@@ -10,6 +10,7 @@
 #include "updater/part_store.hpp"
 
 #include <utils/cryptography.hpp>
+#include <utils/properties.hpp>
 #include <utils/string.hpp>
 
 #include <rapidjson/writer.h>
@@ -94,8 +95,14 @@ namespace show23::fingerprint
             const handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                 &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
             const std::array arguments{utils::string::convert(std::string(capability_switch))};
+            // The engine makes a user folder in its working directory before it reads its arguments. Run it
+            // in the launcher's own data folder, so asking never writes into an install's runtime.
+            std::error_code error;
+            const auto folder = utils::properties::get_appdata_path() / "data" / "engine-probe";
+            fs::create_directories(folder, error);
+            if (error) return 0;
             child_process child;
-            if (!input || !child.start(engine, engine.parent_path(), arguments, input.get(), writer.get(), true)) return 0;
+            if (!input || !child.start(engine, folder, arguments, input.get(), writer.get(), true)) return 0;
             writer = {};
 
             std::string output;

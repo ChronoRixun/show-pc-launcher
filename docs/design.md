@@ -92,7 +92,7 @@ Head-to-head play needs both players to run the same game. The launcher describe
 | `packs <n>`, then `pack-<i> <sha256>` | Enabled packs in `data/mods`, in load order as the Mods page reconciles it; each hash covers the pack's relative file names, sizes and file hashes |
 | `cards none` or `cards <sha256> <count>` | The newest complete card import: a hash of its `items-mlb_card.json`, the card list the local server reads |
 | `unlock-all-cards true` or `false` | `data/profiles/default/server/unlock-all-cards.json` |
-| `versus <n>` | `bb-probe.exe --show23-capabilities` (`versus 1` or higher), asked only after the executable matched its manifest; `0` without the capability |
+| `versus <n>` | `bb-probe.exe --show23-capabilities` (`versus 1` or higher), asked only after the executable matched its manifest and started in the launcher's `data\engine-probe` folder, because the engine makes a `user` folder in its working directory and the install must stay as it is; `0` without the capability |
 
 The `get-match-data` command reads the parts on a worker inside a shared runtime lease and the Home page's Match data view shows the digest, each part and its source. `show-pc.exe -selftest fingerprint <install> [<report.json>]` prints the same reading as JSON and exits 0 when every part was read. A part that cannot be read (`setup`, `runtime`, `runtimeInUse`, `packs`, `cards`) gives no digest.
 
