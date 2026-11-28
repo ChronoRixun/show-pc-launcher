@@ -67,6 +67,11 @@ namespace show23::fingerprint
     // that must start what was compared calls compute() inside its own Play lease instead.
     result compute_leased(const std::filesystem::path& install, const capability_probe& probe = query_capability);
 
+    // Only the engine's head-to-head capability of the install's active runtime (0 when the engine is
+    // missing, does not match its manifest or has none). Reads no lease: a hint for the page; a match
+    // start reads the whole fingerprint inside the lease.
+    unsigned engine_capability(const std::filesystem::path& install, const capability_probe& probe = query_capability);
+
     void write_json(const result& value, rapidjson::Value& out, rapidjson::Document::AllocatorType& allocator);
     std::string to_json(const result& value);
 }

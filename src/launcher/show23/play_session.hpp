@@ -19,6 +19,19 @@ namespace show23
         std::string log;
     };
 
+    // A head-to-head match (the engine's --show23-versus option).
+    struct versus_launch
+    {
+        enum class side { host, join };
+        side role = side::host;
+        std::string peer;                   // host: the joiner's address; join: the host's (a.b.c.d)
+        std::uint16_t peer_port = 3450;     // join: the host's head-to-head port
+        std::uint16_t local_port = 3450;    // this copy's head-to-head UDP port
+        fs::path result;                    // the engine's result file
+        std::string bind;                   // a test instance's own loopback address, else empty
+        std::string expected_digest;        // the fingerprint both players compared
+    };
+
     struct play_request
     {
         fs::path install;
@@ -30,6 +43,7 @@ namespace show23
         std::string player_name;
         resolution display_resolution = default_resolution;
         std::string server_version;
+        std::optional<versus_launch> versus;
     };
 
     struct play_options
@@ -49,8 +63,8 @@ namespace show23
     struct launch_plan
     {
         fs::path executable, directory;
-        std::array<std::wstring, 11> arguments;
-        std::array<environment_entry, 17> environment;
+        std::vector<std::wstring> arguments;
+        std::vector<environment_entry> environment;
         std::wstring_view ignored_environment_prefix;
     };
 

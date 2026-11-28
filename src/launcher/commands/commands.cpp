@@ -3,6 +3,8 @@
 #include "commands.hpp"
 #include "game_status.hpp"
 #include "match_commands.hpp"
+#include "games/show23/fingerprint.hpp"
+#include "pvp/friend_match.hpp"
 #include "mod_commands.hpp"
 #include "support_commands.hpp"
 #include "ui_commands.hpp"
@@ -121,6 +123,8 @@ namespace commands
             void verify_runtime_for(const show23::fs::path& install);
             bool start_runtime_change(std::optional<parts::runtime_change> action, std::string target);
             bool play_active() const;
+            bool start_play(const std::string& requested_name, std::optional<show23::versus_launch> versus);
+            const char* versus_block();
             bool restart(std::string& error);
             void stop_workers();
         };
@@ -703,83 +707,7 @@ namespace commands
 
             ui.add_command(command.play, [this](const auto& value, rapidjson::Document& response)
             {
-                using enum show23::play_phase;
-                std::lock_guard lock(verify.mutex);
-                if (setup_busy || verify.busy || runtime_worker_busy || play_active() || importing_cards)
-                {
-                    response.SetBool(false);
-                    return;
-                }
-                play_stop = false;
-                last_play = {};
-                const auto name = show23::normalize_player_name(string(value, "playerName")).value_or(
-                    show23::normalize_player_name(utils::properties::load(property_keys::PLAYER_NAME).value_or("")).value_or(""));
-                play_status = checking;
-                try
-                {
-                    play_worker = std::jthread([this, name]
-                    {
-                        show23::play_result outcome{"paths"};
-                        bool verified{};
-                        try
-                        {
-                            const auto install = descriptor.install_folder();
-                            const auto game = install ? descriptor.inspect(*install) : show23::game_presence{};
-                            if (install && game.state == show23::record_state::ready)
-                            {
-                                outcome = {"runtime"};
-                                if (!prepare_runtime(*install, descriptor))
-                                {
-                                    if (parts::runtime_in_use(*install)) outcome = {"runtimeInUse"};
-                                    else outcome.log = inspect_play_runtime(*install, descriptor).message;
-                                }
-                                else
-                                {
-                                    parts::runtime_lease lease(*install, false);
-                                    if (!lease)
-                                    {
-                                        outcome = {"runtimeInUse"};
-                                        throw std::runtime_error("The runtime lease is unavailable.");
-                                    }
-                                    const auto runtime = parts::read_runtime(*install);
-                                    std::string details;
-                                    verified = parts::verify_play_runtime(runtime, launcher_update::running_version(), details);
-                                    if (verified)
-                                    {
-                                        const auto server_folder = parts::component_folder(runtime, parts::id::server);
-                                        const auto server = show23::server_paths(server_folder, descriptor);
-                                        const auto engine = parts::component_folder(runtime, parts::id::emulator);
-                                        const show23::play_request request{*install, game.record->base.path,
-                                            server.python, server.script, engine,
-                                            utils::properties::load(property_keys::FULLSCREEN) == "true", name,
-                                            saved_resolution(), runtime.manifests[parts::index(parts::id::server)]->version};
-                                        show23::play_options options;
-                                        options.ports = descriptor.ports;
-                                        options.stop = [this] { return play_stop.load(); };
-                                        options.phase = [this](auto phase)
-                                        {
-                                            if (!play_stop.load()) play_status = phase;
-                                        };
-                                        outcome = descriptor.play(request, options);
-                                    }
-                                    else outcome.log = std::move(details);
-                                }
-                            }
-                        }
-                        catch (...) {}
-                        std::lock_guard completed(verify.mutex);
-                        runtime_target.reset(); // Play may have advanced the server-state floor.
-                        last_play = play_stop.load() ? show23::play_result{"stopped"} : std::move(outcome);
-                        play_status = idle;
-                    });
-                    response.SetBool(true);
-                }
-                catch (...)
-                {
-                    play_status = idle;
-                    last_play = {"paths"};
-                    response.SetBool(false);
-                }
+                response.SetBool(start_play(string(value, "playerName"), std::nullopt));
             });
 
             ui.add_command(command.play_status, [this](const auto&, rapidjson::Document& response)
@@ -859,6 +787,105 @@ namespace commands
             });
         }
 
+        bool game_session::start_play(const std::string& requested_name, std::optional<show23::versus_launch> versus)
+        {
+            using enum show23::play_phase;
+            std::lock_guard lock(verify.mutex);
+            if (setup_busy || verify.busy || runtime_worker_busy || play_active() || importing_cards) return false;
+            play_stop = false;
+            last_play = {};
+            const auto name = show23::normalize_player_name(requested_name).value_or(
+                show23::normalize_player_name(utils::properties::load(property_keys::PLAYER_NAME).value_or("")).value_or(""));
+            play_status = checking;
+            try
+            {
+                play_worker = std::jthread([this, name, versus = std::move(versus)]
+                {
+                    show23::play_result outcome{"paths"};
+                    bool verified{};
+                    try
+                    {
+                        const auto install = descriptor.install_folder();
+                        const auto game = install ? descriptor.inspect(*install) : show23::game_presence{};
+                        if (install && game.state == show23::record_state::ready)
+                        {
+                            outcome = {"runtime"};
+                            if (!prepare_runtime(*install, descriptor))
+                            {
+                                if (parts::runtime_in_use(*install)) outcome = {"runtimeInUse"};
+                                else outcome.log = inspect_play_runtime(*install, descriptor).message;
+                            }
+                            else
+                            {
+                                parts::runtime_lease lease(*install, false);
+                                if (!lease)
+                                {
+                                    outcome = {"runtimeInUse"};
+                                    throw std::runtime_error("The runtime lease is unavailable.");
+                                }
+                                const auto runtime = parts::read_runtime(*install);
+                                std::string details;
+                                verified = parts::verify_play_runtime(runtime, launcher_update::running_version(), details);
+                                if (verified)
+                                {
+                                    const auto server_folder = parts::component_folder(runtime, parts::id::server);
+                                    const auto server = show23::server_paths(server_folder, descriptor);
+                                    const auto engine = parts::component_folder(runtime, parts::id::emulator);
+                                    show23::play_request request{*install, game.record->base.path,
+                                        server.python, server.script, engine,
+                                        utils::properties::load(property_keys::FULLSCREEN) == "true", name,
+                                        saved_resolution(), runtime.manifests[parts::index(parts::id::server)]->version};
+                                    request.versus = versus;
+                                    show23::play_options options;
+                                    options.ports = descriptor.ports;
+                                    options.stop = [this] { return play_stop.load(); };
+                                    options.phase = [this](auto phase)
+                                    {
+                                        if (!play_stop.load()) play_status = phase;
+                                    };
+                                    // A head-to-head start plays what both players compared: the match data is
+                                    // read again inside this lease, so no runtime change can land in between.
+                                    const auto changed = versus && (&descriptor != &games::show23 ||
+                                        show23::fingerprint::compute(*install).digest != versus->expected_digest);
+                                    outcome = changed ? show23::play_result{"versusChanged"} : descriptor.play(request, options);
+                                }
+                                else outcome.log = std::move(details);
+                            }
+                        }
+                    }
+                    catch (...) {}
+                    std::lock_guard completed(verify.mutex);
+                    runtime_target.reset(); // Play may have advanced the server-state floor.
+                    last_play = play_stop.load() ? show23::play_result{"stopped"} : std::move(outcome);
+                    play_status = idle;
+                });
+                return true;
+            }
+            catch (...)
+            {
+                play_status = idle;
+                last_play = {"paths"};
+                return false;
+            }
+        }
+
+        // Why a friend match cannot be hosted or joined now, or nullptr.
+        const char* game_session::versus_block()
+        {
+            std::lock_guard lock(verify.mutex);
+            if (play_active()) return "play";
+            if (importing_cards) return "cards";
+            if (setup_busy) return "setupBusy";
+            if (verify.busy) return "verify";
+            if (runtime_worker_busy || repair_busy) return "runtime";
+            const auto install = descriptor.install_folder();
+            if (!install || descriptor.inspect(*install).state != show23::record_state::ready) return "setup";
+            // The runtime lease itself is not probed here (the page asks often); the match start reads
+            // the match data inside the lease and refuses then.
+            if (runtime_target == install && !runtime_status.ready) return "runtimeNotReady";
+            return nullptr;
+        }
+
         // One row of get-games: what the tile list and the generic game page need to know about a game.
         void game_session::write_tile(rapidjson::Value& tile, rapidjson::Document::AllocatorType& a)
         {
@@ -880,6 +907,7 @@ namespace commands
             // The versions panel shows the runtime bundled with the launcher, which today is Show 23's.
             features.AddMember("versions", show23, a);
             features.AddMember("matchData", show23, a);
+            features.AddMember("versus", descriptor.versus, a);
             tile.AddMember("features", features, a);
 
             const char* state = "notSetUp";
@@ -977,6 +1005,7 @@ namespace commands
 
     void stop_workers()
     {
+        pvp::friend_match::stop_workers();
         for (auto& [key, session] : sessions()) session.stop_workers();
         match_commands::stop_workers();
     }
@@ -993,6 +1022,17 @@ namespace commands
         auto& session = sessions().at(games::show23.key);
         session.register_game(ui);
         session.register_cards(ui);
+        pvp::friend_match::register_commands(ui, {
+            .game = &games::show23,
+            .block = [&session] { return session.versus_block(); },
+            .start_play = [&session](show23::versus_launch launch) { return session.start_play({}, std::move(launch)); },
+            .play_phase = [&session] { return session.play_status.load(); },
+            .play_result = [&session]
+            {
+                std::lock_guard lock(session.verify.mutex);
+                return std::string(session.last_play.message ? session.last_play.message : "");
+            },
+        });
         if (utils::test_instance::active())
             ui.add_command("get-test-instance", [](const auto&, rapidjson::Document& response)
             {

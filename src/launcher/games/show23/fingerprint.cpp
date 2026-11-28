@@ -270,6 +270,15 @@ namespace show23::fingerprint
         return out;
     }
 
+    unsigned engine_capability(const fs::path& install, const capability_probe& probe)
+    {
+        const auto runtime = parts::read_runtime(install);
+        if (!runtime.error.empty() || runtime.root.empty()) return 0;
+        const auto engine = parts::component_folder(runtime, parts::id::emulator) / games::show23.engine_executable;
+        const auto engine_hash = verified_engine(runtime, engine);
+        return engine_hash && probe ? probe(engine, *engine_hash) : 0;
+    }
+
     result compute_leased(const fs::path& install, const capability_probe& probe)
     {
         // A lease opens manifests\runtime.lock; only an install that is set up gets one.

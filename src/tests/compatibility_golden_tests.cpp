@@ -124,13 +124,13 @@ TEST(play_engine_launch_plan_matches_028)
     const auto plan = show23::build_launch_plan(request, paths);
     CHECK(plan.executable.native() == LR"(C:\Fixture Install\runtime\0.2.8\emulator\bb-probe.exe)");
     CHECK(plan.directory.native() == LR"(C:\Fixture Install\runtime\0.2.8\emulator)");
-    const std::array<std::wstring, 11> args{
+    const std::vector<std::wstring> args{
         LR"(C:\Fixture Install\data\engine-cache\CUSA35521\fixture\boot-linked.bin)", L"--content-profile",
         LR"(C:\Fixture Install\data\engine-cache\CUSA35521\fixture\content.bin)", L"--app0", LR"(C:\Fixture Base)",
         L"--user", LR"(C:\Fixture Install\data\profiles\default\engine\user)", L"--timeout", L"0",
         L"--show23-local-ca", LR"(C:\Fixture Install\data\profiles\default\server\ca.pem)"};
     CHECK(plan.arguments == args);
-    const std::array<show23::environment_entry, 17> expected{{
+    const std::vector<show23::environment_entry> expected{
         {L"BB_CONFIG", LR"(C:\Fixture Install\data\profiles\default\engine\bbport.ini)"},
         {L"BB_INPUT_CONFIG", LR"(C:\Fixture Install\data\profiles\default\engine\input.ini)"},
         {L"BB_GPU_USER_DIR", LR"(C:\Fixture Install\data\profiles\default\engine\user)"},
@@ -139,7 +139,7 @@ TEST(play_engine_launch_plan_matches_028)
         {L"BB_READBACK_TARGETS", L"256x512"}, {L"BB_UPNP", L"0"}, {L"BB_LOG_BUFFER", L"1"},
         {L"BB_WINDOW_SIZE", L"1280x720"}, {L"BB_FULLSCREEN", L"1"}, {L"BB_USER_NAME", L"Local Player"},
         {L"TEMP", LR"(C:\Fixture Install\data\logs)"}, {L"TMP", LR"(C:\Fixture Install\data\logs)"}
-    }};
+    };
     CHECK(plan.environment == expected);
     CHECK(plan.ignored_environment_prefix == L"BB_");
 

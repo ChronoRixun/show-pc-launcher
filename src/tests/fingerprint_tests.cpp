@@ -305,6 +305,15 @@ TEST(fingerprint_capability_comes_only_from_a_matching_engine)
     CHECK((asked == std::vector<std::string>{"bb-probe.exe " + sha("stand-in engine\n")}));
     // A file that is not a program answers no capability.
     CHECK(fp::query_capability(f.install / "runtime/0.2.8/emulator/bb-probe.exe", sha("stand-in engine\n")) == 0);
+    // The capability alone, for the tile's Head-to-head button: the same engine check, no lease.
+    asked.clear();
+    CHECK(fp::engine_capability(f.install, [&](const fs::path& engine, const std::string& digest)
+    {
+        asked.push_back(engine.filename().string() + ' ' + digest);
+        return 1u;
+    }) == 1);
+    CHECK((asked == std::vector<std::string>{"bb-probe.exe " + sha("stand-in engine\n")}));
+    CHECK(fp::engine_capability(f.install / "missing", [](const fs::path&, const std::string&) { return 1u; }) == 0);
 }
 
 TEST(pack_order_reads_like_the_mods_page)
