@@ -219,9 +219,9 @@ def tiles_independent(work, exe, env, name, packager):
                     "!document.getElementById('play').hidden && !document.getElementById('play').disabled")
     with session(instance, port, exe, env) as launcher:
         games = launcher.command("get-games")
-        expect([game["key"] for game in games], ["show23", "fixture"])
+        expect([game["key"] for game in games], ["show23", "show24", "fixture"])
         launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
-        page("document.querySelectorAll('#game-list [data-game]').length === 2 && " + show23_ready)
+        page("document.querySelectorAll('#game-list [data-game]').length === 3 && " + show23_ready)
         expect(text("games-caption").lower(), "games")
         shot("show23-ready")
 
@@ -283,6 +283,244 @@ def tiles_independent(work, exe, env, name, packager):
     return {"instance": instance, "install": str(install), "games": games, "setup": setup_state["stages"]["finish"],
             "trace": trace, "show23": show23_state, "page": page_state, "stopped": stopped,
             "screenshots": shots, "visibleOrForegroundWindows": windows}
+
+
+SHOW24_CONTENT = "UP9000-CUSA43942_00-MLBTHESHOW24SHIP"
+SHOW24_DIRECTORIES = ("PS4", "CROSS", "FLUX", "FRONTEND")
+SHOW24_MODULES = ("libc.prx", "libSceFace.prx", "libSceFios2.prx", "libSceHand.prx", "libSceS3DConversion.prx")
+
+
+def param_sfo(update, title="CUSA43942", content=SHOW24_CONTENT):
+    """A param.sfo with the four fields the launcher reads (as src/tests/input_fixtures.hpp builds it)."""
+    fields = [("TITLE_ID", title), ("CATEGORY", "gp" if update else "gd"),
+              ("APP_VER", "01.21" if update else "01.00"), ("CONTENT_ID", content)]
+    table = bytearray(20 + len(fields) * 16)
+    keys, values = b"", b""
+    table[0:4] = b"\0PSF"
+    struct.pack_into("<IIII", table, 4, 0x101, len(table), 0, len(fields))
+    for i, (key, value) in enumerate(fields):
+        data = value.encode("ascii") + b"\0"
+        struct.pack_into("<HHIII", table, 20 + i * 16, len(keys), 0x0204, len(data), len(data), len(values))
+        keys += key.encode("ascii") + b"\0"
+        values += data
+    struct.pack_into("<I", table, 12, len(table) + len(keys))
+    return bytes(table) + keys + values
+
+
+def show24_game_folder(root, update):
+    """A tiny unpacked Show 24 folder in the layout of the real dumps (the update has no sce_module).
+    Returns its references for LAUNCHER_FIXTURE_SHOW24_REFERENCE."""
+    eboot = b"Synthetic Show 24 " + (b"update\n" if update else b"base\n")
+    write(root / "eboot.bin", eboot)
+    write(root / "sce_sys/param.sfo", param_sfo(update))
+    write(root / ("PATCHLIST.BIN" if update else "FILELIST.BIN"), b"list\n")
+    if not update:
+        (root / "BOOT").mkdir(parents=True, exist_ok=True)
+    directories = []
+    for name in SHOW24_DIRECTORIES:
+        write(root / name / "asset.bin", name.encode("ascii"))
+        directories.append(len(name))
+    reference = {"executable": {"size": len(eboot), "sha256": hashlib.sha256(eboot).hexdigest()},
+                 "directories": directories}
+    if not update:
+        modules = []
+        for name in SHOW24_MODULES:
+            data = b"Synthetic module " + name.encode("ascii")
+            write(root / "sce_module" / name, data)
+            modules.append({"size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+        reference["modules"] = modules
+    return reference
+
+
+def listening(host, port):
+    with socket.socket() as sock:
+        sock.settimeout(1)
+        return sock.connect_ex((host, port)) == 0
+
+
+def show24_tile(work, exe, env, name, packager):
+    """The Show 24 tile beside a ready Show 23 tile: set up from a tiny synthetic game folder, a plain
+    "no engine and server yet" until a runtime exists, then Play with the stand-ins: the engine gets the
+    Show 24 command line and the server runs on 127.0.0.24 with SHOW24_BUILD; Show 23 stays Ready."""
+    instance = f"{name}-s24"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "show24"
+    show23_install = show23_028_install.write_install(root / "show23 install", packager, "0.2.8")
+    game = root / "Show 24 game"
+    references = {"base": show24_game_folder(game / "base", False),
+                  "update": show24_game_folder(game / "update", True)}
+    reference_file = root / "references.json"
+    write(reference_file, json.dumps(references).encode("ascii"))
+    install = root / "Show 24 install"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    properties = {"show23-install": str(show23_install), "show23-player-name": "Show 24 Player"}
+    write(data / "user/properties.json", (json.dumps(properties, indent=2) + "\n").encode())
+    engine_log, server_log = root / "engine.json", root / "server.json"
+    port, first, second = available_ports()
+    env = dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine_log), LAUNCHER_FIXTURE_SERVER_OUTPUT=str(server_log),
+               LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}", LAUNCHER_FIXTURE_SERVER_HOST="127.0.0.24",
+               LAUNCHER_FIXTURE_SHOW24_REFERENCE=str(reference_file),
+               # A development variable of the port: the launcher must not hand it to the server.
+               SHOW24_BASE=str(root / "not the install"))
+    skip = {"manifests/runtime.lock"}
+    show23_before = tree_digest(show23_install, skip)
+    shots = {}
+
+    def shot(label):
+        path = work / f"show24-tile-{len(shots) + 1}-{label}.png"
+        launcher.screenshot(path)
+        shots[label] = str(path)
+        if SCREENSHOTS:
+            SCREENSHOTS.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, SCREENSHOTS / path.name)
+
+    def page(expression, timeout=20):
+        return launcher.wait_command("get-games", lambda _: launcher.evaluate(expression), timeout=timeout)
+
+    def text(element_id):
+        return launcher.evaluate(f"document.getElementById('{element_id}').textContent.trim()")
+
+    show23_ready = ("document.getElementById('hero-title').textContent === 'MLB The Show 23' && "
+                    "document.getElementById('game-state').textContent === 'Ready' && "
+                    "!document.getElementById('play').hidden && !document.getElementById('play').disabled")
+    show24_shown = "document.getElementById('hero-title').textContent === 'MLB The Show 24'"
+    windows = []
+    with session(instance, port, exe, env) as launcher:
+        games = launcher.command("get-games")
+        expect([game["key"] for game in games], ["show23", "show24", "fixture"])
+        tile = games[1]
+        expect((tile["displayName"], tile["titleId"], tile["state"]), ("MLB The Show 24", "CUSA43942", "notSetUp"))
+        expect(tile["art"], {"card": "", "banner": ""})
+        expect({key: tile["features"][key] for key in ("cardImport", "mods", "matchData", "versus", "setupPackages")},
+               {"cardImport": False, "mods": False, "matchData": False, "versus": False, "setupPackages": False})
+        expect(tile["commands"]["play"], "play-show24")
+        launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
+        page(show23_ready)
+
+        before = launcher.command("get-show24")
+        assert not before["setUp"] and before["folder"] == "", before
+        launcher.evaluate("document.getElementById('show24').click()")
+        page(show24_shown + " && document.getElementById('game-state').textContent === 'Not set up'")
+        expect(launcher.evaluate("document.querySelector('#show24 .nav-thumb-blank')?.textContent"), "M24")
+        shot("not-set-up")
+        launcher.evaluate("document.getElementById('setup-open').click()")
+        page("!document.getElementById('setup').hidden && document.getElementById('base-kind').hidden && "
+             "document.getElementById('update-package').hidden && !document.getElementById('update-folder').hidden")
+        expect(text("setup-title"), "Set up MLB The Show 24")
+        shot("setup-folders-only")
+
+        # Packages are refused by the native side as well.
+        refused = launcher.command("setup-show24", {"kind": "package", "base": str(game / "base"), "install": str(install)})
+        if refused.get("busy"):
+            refused = launcher.wait_command("get-show24-setup", lambda state: not state["busy"])
+        expect(refused["stages"]["check"]["findings"][0]["id"], "check.selection")
+        expect(launcher.command("setup-show24", {"kind": "folder", "base": str(game / "base"),
+                                                 "update": str(game / "update"), "install": str(install)}), {"busy": True})
+        setup_state = launcher.wait_command("get-show24-setup", lambda state: not state["busy"])
+        assert setup_state["stages"]["finish"]["state"] == "done", setup_state
+        record = json.loads((install / "data/games/CUSA43942/game.json").read_bytes())
+        expect(record["title_id"], "CUSA43942")
+        expect((install / "manifests/game-ready.txt").read_bytes(), b"CUSA43942\n")
+        stored = json.loads((data / "user/properties.json").read_bytes())
+        assert Path(stored["show24-install"]) == install and Path(stored["show23-install"]) == show23_install, stored
+
+        # Set up, and no engine and server exist yet: the page says so plainly and Play stays off.
+        waiting = launcher.wait_command("get-show24", lambda state: not state["checkingRuntime"])
+        assert waiting["setUp"] and not waiting["ready"] and not waiting["runtimeFresh"], waiting
+        expect(waiting.get("runtimeUnavailable"), True)
+        launcher.evaluate("document.getElementById('setup-done').click()")
+        notice = "No engine and local server for MLB The Show 24 have been published yet."
+        page(show24_shown + f" && document.getElementById('game-source-notice').textContent.startsWith('{notice}') && "
+             "document.getElementById('play').disabled")
+        shot("no-runtime-yet")
+        # Its channel row in Settings > Updates: a test instance is offline, so nothing is asked.
+        launcher.command("check-game-channel", {"game": "show24"})
+        channel = launcher.wait_command("get-game-channel", lambda state: not state["busy"], {"game": "show24"})
+        expect(channel["phase"], "offline")
+        expect(channel["installed"], "")
+
+        # A runtime arrives (here the synthetic one a test instance reads from its data folder); Verify
+        # Files makes the tile look again.
+        stage_bundle(data / "show24-bundle")
+        expect(launcher.command("verify-show24"), True)
+        verified = launcher.wait_command("get-show24-verify", lambda state: not state["busy"])
+        assert verified["findings"] and all(row["state"] == "passed" for row in verified["findings"]), verified
+        prepared = launcher.wait_command("get-show24", lambda state: not state["checkingRuntime"] and
+                                         (state["ready"] or state["runtimeFresh"]))
+        assert "runtimeUnavailable" not in prepared, prepared
+        # The page reads the tile again when the tile is chosen.
+        launcher.evaluate("document.getElementById('show24').click()")
+        page(show24_shown + " && !document.getElementById('play').disabled")
+        shot("ready")
+
+        dry = subprocess.run([exe, "-dry-run-play", "show24", install, "-portable", "-test-instance", instance],
+                             capture_output=True, env=env, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+        assert dry.returncode == 0, dry.stderr
+        plan = json.loads(dry.stdout)
+        expect(plan["arguments"][-2:], ["--local-service-ca", str(install / "data/profiles/default/server/ca.pem")])
+
+        launcher.evaluate("document.getElementById('play').click()")
+        try:
+            playing = launcher.wait_command("get-show24-play", lambda state: state["phase"] == "playing" or "result" in state)
+        except TimeoutError:
+            playing = launcher.command("get-show24-play")
+        if playing["phase"] != "playing":
+            shot("play-refused")
+            raise AssertionError(playing)
+        launcher.wait_command("get-show24-play", lambda _: engine_log.exists() and server_log.exists())
+        trace = json.loads(engine_log.read_bytes())
+        server = json.loads(server_log.read_bytes())
+        argv = trace["argv"]
+        assert Path(argv[0]).name == "bb-probe.exe", trace
+        assert "CUSA43942" in argv[1] and argv[1].endswith("boot-linked.bin"), argv
+        expect(argv[2], "--content-profile")
+        expect(Path(argv[argv.index("--app0") + 1]), game / "base")
+        expect(argv[-2:], ["--local-service-ca", str(install / "data/profiles/default/server/ca.pem")])
+        assert not any(argument.startswith("--show23") for argument in argv), argv
+        environment = trace["environment"]
+        expect({key: environment.get(key) for key in ("BB_USER_NAME", "BB_VBLANK_HZ", "BB_EXE", "BB_LOG_BUFFER")},
+               {"BB_USER_NAME": "Show 24 Player", "BB_VBLANK_HZ": "60", "BB_EXE": "eboot.bin", "BB_LOG_BUFFER": "1"})
+        expect(Path(environment["BB_LOADEXEC_FILE"]), install / "data/logs/loadexec.txt")
+        assert not {"BB_FPS_LIMIT", "BB_UPNP", "BB_IME_TEXT"} & environment.keys(), environment
+        expect(server["argv"], ["run", "--install", str(install)])
+        expect(server["host"], "127.0.0.24")
+        expect(server["environment"], {"SHOW24_BUILD": "0100"})
+        assert listening("127.0.0.24", first) and listening("127.0.0.24", second)
+        assert not listening(LOOPBACK, first) and not listening(LOOPBACK, second)
+        page(show24_shown + " && document.getElementById('game-state').textContent.startsWith('Playing')")
+        shot("playing")
+
+        launcher.evaluate("document.getElementById('show23').click()")
+        page(show23_ready + " && document.getElementById('stop-play').hidden && "
+             "document.querySelector('#show24 .nav-state').classList.contains('accent')")
+        show23_state = launcher.command("get-show23")
+        assert show23_state["ready"] and not show23_state["runtimeInUse"], show23_state
+        expect(launcher.command("get-play")["phase"], "idle")
+        expect(launcher.command("get-show24-play")["phase"], "playing")
+        shot("show23-ready-while-show24-plays")
+        windows = visible_windows(launcher.pid) + visible_windows(trace["pid"])
+        assert not windows, windows
+
+        expect(launcher.command("stop-show24-play"), True)
+        stopped = launcher.wait_command("get-show24-play", lambda state: state["phase"] == "idle")
+        expect(stopped["result"], "stopped")
+        assert not listening("127.0.0.24", first) and not listening("127.0.0.24", second)
+        launcher.evaluate("document.getElementById('show24').click()")
+        page(show24_shown + " && document.getElementById('stop-play').hidden")
+        shot("stopped")
+        after = launcher.command("get-show23")
+        assert after["ready"], after
+    show23_after = tree_digest(show23_install, skip)
+    assert show23_before == show23_after, sorted(set(show23_before.items()) ^ set(show23_after.items()))
+    # Outside a test instance this build does not list the tile.
+    hidden = subprocess.run([exe, "-dry-run-play", "show24", install], capture_output=True, env=env, timeout=15,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
+    expect(hidden.returncode, 2)
+    return {"instance": instance, "install": str(install), "tile": tile, "setup": setup_state["stages"]["finish"],
+            "record": record, "waiting": waiting, "channel": channel, "verify": verified, "plan": plan,
+            "trace": trace, "server": server, "show23": show23_state, "stopped": stopped, "screenshots": shots,
+            "visibleOrForegroundWindows": windows}
 
 
 def versus_engine(install):
@@ -1035,6 +1273,7 @@ def run(out, packager):
         report.check("launcher-session", startup_failure)
     report.check("show23-existing-install", lambda: show23_existing_install(work, exe, env, name, packager))
     report.check("tiles-independent", lambda: tiles_independent(work, exe, env, name, packager))
+    report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
     report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
     report.check("show23-import", lambda: show23_import(work, exe, env, name, packager))
     report.check("friend-match", lambda: friend_match(work, exe, env, name, packager))

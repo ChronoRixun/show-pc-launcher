@@ -18,6 +18,29 @@ Setup uses verified unpacked folders in place. The install folder contains launc
 
 The sidebar lists the games that `get-games` returns, one row per game descriptor ([game.hpp](../src/launcher/games/game.hpp)) with its name, art, features and the names of its commands. Home, Set up and Mods are one generic page that shows the selected tile. Each tile keeps its own status, Set up choices and progress, Play session, Verify Files result and runtime messages, so starting Set up or Play on one tile leaves the other tiles as they were, and switching back returns to the view the tile was left on. A game without art gets a plain card with its initials. The versions panel and Settings > Updates show the active Show 23 runtime, and Settings > Updates has one row per game for its runtime channel ([game-channel.md](game-channel.md)). Test instances of fixture builds also list the synthetic Fixture game.
 
+### Show 24 tile
+
+MLB The Show 24 (CUSA43942) has its own descriptor ([show24.cpp](../src/launcher/games/show24.cpp)) and module ([show24/](../src/launcher/games/show24/)). Setup, Verify Files, the game record, the ready marker and Play are the Show 23 code with this game's names: the record is `data/games/CUSA43942/game.json`, the marker `manifests/game-ready.txt` holds `CUSA43942`, the engine cache is `data/engine-cache/CUSA43942`, the locks are `show24-game-setup` and `show24-local-server-activity`, and the install folder is the property `show24-install`. One install folder per game, as for every tile.
+
+**Listed** in every test instance. Other builds list it only when their solution comes from the Premake option `--show24-tile` (define `LAUNCHER_SHOW24_TILE`); it is off by default until Show 24 is ready to show to players. `-dry-run-play show24 <install>` follows the same rule.
+
+**Set up** takes the unpacked 01.00 base folder and, optionally, the unpacked 01.21 update folder, in place. Packages are not offered yet (the page hides the choice and the command refuses `package` with `check.selection`). The checks are Show 23's with Show 24's title, content ID `UP9000-CUSA43942_00-MLBTHESHOW24SHIP`, versions 01.00 and 01.21, and the two `eboot.bin` builds the engine's local service supports (01.00: 45,843,193 bytes; 01.21: 46,209,529 bytes; SHA-256 in the descriptor). The update folder of a Show 24 dump has no `sce_module`, so its modules are not checked. A test instance of a fixture build can replace the references with the JSON file named by `LAUNCHER_FIXTURE_SHOW24_REFERENCE`, so a tiny synthetic folder sets up.
+
+**Runtime.** The launcher package carries no Show 24 runtime. It comes from the game's channel (`ChronoRixun/show24-pc`, [game-channel.md](game-channel.md#show-24)); until one exists, a set-up tile says that no engine and local server have been published yet and Play stays off (status field `runtimeUnavailable`). A test instance stages its synthetic runtime at `<data>\show24-bundle`.
+
+**Play** plays the 1.00 base. The local server is started as for Show 23 (`python olserver.py gen-certs|run --install <install>`) with `SHOW24_BUILD=0100` and without any other inherited `SHOW24_*` variable; Play waits for it on the title's own loopback address, `127.0.0.24`, ports 10000 and 10080, so a Show 23 server on 127.0.0.1 is unaffected. The engine command line is the one the port's `tools/play.sh` starts through `run.py`:
+
+| | Show 24 launch plan |
+| --- | --- |
+| Arguments | `<cache>\boot-linked.bin --content-profile <cache>\content.bin --app0 <base> --user <profile>\engine\user --timeout 0 [--trophies <cache>\trophy] --local-service-ca <profile>\server\ca.pem` |
+| From `run.py` | `BB_CONFIG`, `BB_INPUT_CONFIG` (the install's engine profile), `BB_GPU_USER_DIR`, `BB_VBLANK_HZ=60`, `BB_READBACK_SMALL_BUFFERS=1`, `BB_READBACK_SMALL_GATE=1`, `BB_READBACK_SMALL_MAX=4096`, `BB_READBACK_TARGETS=256x512`, `BB_EXE=eboot.bin`, `BB_LOADEXEC_FILE` (in `data\logs`) |
+| From `dev-run.sh` | `BB_LOG_BUFFER=1` |
+| From the launcher | `BB_WINDOW_SIZE`, `BB_FULLSCREEN`, `BB_USER_NAME` (the player name; the engine's text box starts with it, where `play.sh` presets `BB_IME_TEXT`), `TEMP`/`TMP` in `data\logs` |
+
+`--trophies` is added when the preparation wrote `<cache>\trophy\trophies.txt`. Not set: `BB_RESTART_COMMAND` (the game's Apply and restart ends the game; Play starts it again), Show 23's `BB_FPS_LIMIT`, `BB_PRESENT_MODE` and `BB_UPNP` (the local service turns UPnP off). The engine part of a Show 24 runtime set must therefore hold, besides `bb-probe.exe` and its libraries, default `bbport.ini` and `input.ini` and a `prepare.py` that speaks the launcher's preparation protocol (`prepare.py <install> --launcher-result <file>` writes `<engine cache>\<key>\{boot-linked.bin,content.bin}` and the key); the server part holds `python\python.exe`, `olserver.py` with its `tables` and `replies`.
+
+**Not yet:** card import, mods, match data and head-to-head (the descriptor has none of them), art (a plain M24 card), packages, and Play on 01.21, which needs a merged base and update folder that Setup does not build.
+
 ## Package setup
 
 Package setup extracts into a uniquely named staging folder beneath the selected install's game directory. After the same folder verification used for an in-place install, it moves the verified base and optional update into the game directory, writes a record with mode "installed", and publishes the ready marker last. The previous installed copy is moved aside during publication and the launcher rolls it back if publication fails. The Home removal action applies only to an installed copy and keeps the original packages, profiles, logs and other launcher data.

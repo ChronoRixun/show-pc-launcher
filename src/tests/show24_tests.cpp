@@ -1,0 +1,303 @@
+#include "std_include.hpp"
+#include "test.hpp"
+#include "input_fixtures.hpp"
+#include "games/dry_run.hpp"
+#include "games/game.hpp"
+#include "games/show24/show24.hpp"
+#include "show23/input_paths.hpp"
+
+#include <atomic>
+#include <fstream>
+
+// MLB The Show 24: its descriptor, Setup and Verify Files through the shared machinery with
+// Show 24's names, and the engine command line (as the port's tools/play.sh starts it).
+
+namespace
+{
+    using namespace show23;
+    constexpr auto allowance = 2ull * 1024 * 1024 * 1024;
+    constexpr std::string_view abc_hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    constexpr std::string_view content24 = "UP9000-CUSA43942_00-MLBTHESHOW24SHIP";
+    constexpr auto index(setup_stage stage) { return static_cast<std::size_t>(stage); }
+
+    void write(const fs::path& path, const std::string_view data)
+    {
+        fs::create_directories(path.parent_path());
+        std::ofstream file(path, std::ios::binary);
+        if (!file.write(data.data(), static_cast<std::streamsize>(data.size()))) throw std::runtime_error("Fixture write failed");
+    }
+
+    std::string read(const fs::path& path)
+    {
+        std::ifstream file(path, std::ios::binary);
+        return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    }
+
+    bool has(const std::vector<finding>& findings, const std::string_view id, const finding_state state)
+    {
+        return std::ranges::any_of(findings, [&](const auto& row) { return row.id == id && row.state == state; });
+    }
+
+    std::string sfo24(bool update, std::string title = "CUSA43942")
+    {
+        return input_fixtures::sfo(update, std::move(title), {}, std::string(content24));
+    }
+
+    // A tiny Show 24 base and update in the layout of the real dumps: the update has no sce_module.
+    struct fixture
+    {
+        fs::path root;
+        setup_request request;
+        setup_options options;
+
+        fixture()
+        {
+            static std::atomic_uint serial{};
+            const auto builds = fs::current_path() / "build";
+            fs::create_directories(builds);
+            root = builds / (L"show24-fixture-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+                std::to_wstring(GetTickCount64()) + L"-" + std::to_wstring(++serial));
+            if (!fs::create_directory(root)) throw std::runtime_error("Fixture directory already exists");
+            request = {source_kind::folder, root / "base", root / "update", root / "install"};
+            options.inputs.game = &games::show24;
+            options.inputs.base = options.inputs.update = {3, abc_hash};
+            options.inputs.free_space = [](const auto&) { return allowance; };
+            options.base.directories.fill(4);
+            options.base.modules.fill({3, abc_hash});
+            options.update = options.base;
+            options.update.has_modules = false;
+            game(request.base, false);
+            game(*request.update, true);
+        }
+
+        ~fixture()
+        {
+            std::error_code ec;
+            fs::remove_all(root, ec);
+        }
+
+        static void game(const fs::path& path, bool update, std::string title = "CUSA43942")
+        {
+            write(path / "eboot.bin", "abc");
+            write(path / "sce_sys" / "param.sfo", sfo24(update, std::move(title)));
+            write(path / (update ? "PATCHLIST.BIN" : "FILELIST.BIN"), "list");
+            if (!update) fs::create_directory(path / "BOOT");
+            for (const auto* name : games::show24.directory_names) write(path / name / "asset.bin", "1234");
+            if (!update) for (const auto* name : games::show24.module_names) write(path / "sce_module" / name, "abc");
+        }
+
+        fs::path marker() const { return request.install / "manifests" / "game-ready.txt"; }
+        fs::path record() const { return request.install / "data" / "games" / "CUSA43942" / "game.json"; }
+    };
+
+    const auto test_launch_paths = []
+    {
+        return launch_paths{
+            LR"(C:\Show24 Install\runtime\0.1.0\emulator\bb-probe.exe)",
+            LR"(C:\Show24 Install\data\engine-cache\CUSA43942\fixture\boot-linked.bin)",
+            LR"(C:\Show24 Install\data\engine-cache\CUSA43942\fixture\content.bin)", LR"(C:\Show24 Base)",
+            LR"(C:\Show24 Install\data\profiles\default\engine)",
+            LR"(C:\Show24 Install\data\profiles\default\engine\user)",
+            LR"(C:\Show24 Install\data\profiles\default\server\ca.pem)", LR"(C:\Show24 Install\data\logs)"};
+    };
+}
+
+TEST(show24_descriptor_names_its_title_server_and_channel)
+{
+    const auto& game = games::show24;
+    CHECK(std::string_view(game.key) == "show24" && std::string_view(game.title_id) == "CUSA43942");
+    CHECK(std::string_view(game.display_name) == "MLB The Show 24");
+    CHECK(std::string_view(game.content_id) == content24);
+    CHECK(!*game.card_art && !*game.banner_art);
+    CHECK(std::string_view(game.base.version) == "1.00" && std::string_view(game.update.version) == "1.21");
+    CHECK(std::string_view(game.base.metadata_version) == "01.00" && std::string_view(game.update.metadata_version) == "01.21");
+    // The builds the engine's local service accepts.
+    CHECK(game.base.executable.size == 45'843'193 && game.update.executable.size == 46'209'529);
+    CHECK(game.base.executable.sha256.starts_with("7f3bc0f8") && game.update.executable.sha256.starts_with("c5a832f6"));
+    CHECK(game.base.folder.has_modules && !game.update.folder.has_modules);
+    CHECK(std::string_view(game.playable_version) == "1.00");
+    CHECK(std::string_view(game.game_directory) == R"(data\games\CUSA43942)");
+    CHECK(std::string_view(game.ready_text) == "CUSA43942\n");
+    CHECK(std::string_view(game.engine_cache) == "data/engine-cache/CUSA43942");
+    CHECK(std::string_view(game.runtime_repo) == "ChronoRixun/show24-pc");
+    CHECK(std::string_view(game.server_host) == "127.0.0.24" && (game.ports == std::array<std::uint16_t, 2>{10000, 10080}));
+    CHECK(game.server_environment.size() == 1 && std::wstring_view(game.server_environment[0].name) == L"SHOW24_BUILD" &&
+        std::wstring_view(game.server_environment[0].value) == L"0100");
+    CHECK(std::wstring_view(game.server_ignored_prefix) == L"SHOW24_");
+    CHECK(!game.card_import && !game.unlock_all_cards && !game.mods && !game.manual_commands && !game.versus);
+    CHECK(!game.setup_packages && games::show23.setup_packages);
+    // Its own locks: Show 23 setup or play never waits for Show 24, and the reverse.
+    CHECK(std::string_view(game.activity_mutex) != games::show23.activity_mutex);
+    CHECK(std::string_view(game.setup_mutex) != games::show23.setup_mutex);
+    CHECK(std::string_view(games::show23.server_host) == "127.0.0.1" && games::show23.server_environment.empty());
+}
+
+TEST(show24_launch_plan_matches_the_port_play_script)
+{
+    const play_request request{LR"(C:\Show24 Install)", LR"(C:\Show24 Base)", {}, {},
+        LR"(C:\Show24 Install\runtime\0.1.0\emulator)", true, "Local Player", {"720p", 1280, 720}, "0.1.0"};
+    auto paths = test_launch_paths();
+    const auto plan = show24::build_launch_plan(request, paths);
+    CHECK(plan.executable.native() == LR"(C:\Show24 Install\runtime\0.1.0\emulator\bb-probe.exe)");
+    CHECK(plan.directory.native() == LR"(C:\Show24 Install\runtime\0.1.0\emulator)");
+    const std::vector<std::wstring> args{
+        LR"(C:\Show24 Install\data\engine-cache\CUSA43942\fixture\boot-linked.bin)", L"--content-profile",
+        LR"(C:\Show24 Install\data\engine-cache\CUSA43942\fixture\content.bin)", L"--app0", LR"(C:\Show24 Base)",
+        L"--user", LR"(C:\Show24 Install\data\profiles\default\engine\user)", L"--timeout", L"0",
+        L"--local-service-ca", LR"(C:\Show24 Install\data\profiles\default\server\ca.pem)"};
+    CHECK(plan.arguments == args);
+    const std::vector<environment_entry> expected{
+        {L"BB_CONFIG", LR"(C:\Show24 Install\data\profiles\default\engine\bbport.ini)"},
+        {L"BB_INPUT_CONFIG", LR"(C:\Show24 Install\data\profiles\default\engine\input.ini)"},
+        {L"BB_GPU_USER_DIR", LR"(C:\Show24 Install\data\profiles\default\engine\user)"},
+        {L"BB_VBLANK_HZ", L"60"}, {L"BB_READBACK_SMALL_BUFFERS", L"1"}, {L"BB_READBACK_SMALL_GATE", L"1"},
+        {L"BB_READBACK_SMALL_MAX", L"4096"}, {L"BB_READBACK_TARGETS", L"256x512"}, {L"BB_EXE", L"eboot.bin"},
+        {L"BB_LOADEXEC_FILE", LR"(C:\Show24 Install\data\logs\loadexec.txt)"}, {L"BB_LOG_BUFFER", L"1"},
+        {L"BB_WINDOW_SIZE", L"1280x720"}, {L"BB_FULLSCREEN", L"1"}, {L"BB_USER_NAME", L"Local Player"},
+        {L"TEMP", LR"(C:\Show24 Install\data\logs)"}, {L"TMP", LR"(C:\Show24 Install\data\logs)"}};
+    CHECK(plan.environment == expected);
+    CHECK(plan.ignored_environment_prefix == L"BB_");
+    // No Show 23 options reach the Show 24 engine.
+    for (const auto& argument : plan.arguments) CHECK(!argument.starts_with(L"--show23"));
+
+    // A preparation that wrote the trophy set: --trophies before the local-service option, as run.py orders them.
+    paths.trophies = LR"(C:\Show24 Install\data\engine-cache\CUSA43942\fixture\trophy)";
+    auto with_trophies = args;
+    with_trophies.insert(with_trophies.end() - 2, {L"--trophies", paths.trophies.native()});
+    CHECK(show24::build_launch_plan(request, paths).arguments == with_trophies);
+
+    auto defaults = request;
+    defaults.fullscreen = false;
+    defaults.player_name.clear();
+    defaults.display_resolution = default_resolution;
+    auto default_environment = expected;
+    default_environment[11].second = L"1920x1080";
+    default_environment[12].second = L"0";
+    default_environment[13].second = L"Player";
+    CHECK(show24::build_launch_plan(defaults, test_launch_paths()).environment == default_environment);
+}
+
+TEST(show24_dry_run_plan_json)
+{
+    const auto install = LR"(C:\Launcher Dry Run 24)";
+    CHECK(games::dry_run_plan(games::show24, install, "0.1.0") ==
+        R"({"executable":"C:\\Launcher Dry Run 24\\runtime\\0.1.0\\emulator\\bb-probe.exe",)"
+        R"("arguments":["C:\\Launcher Dry Run 24\\data\\engine-cache\\CUSA43942\\<cache-key>\\boot-linked.bin","--content-profile",)"
+        R"("C:\\Launcher Dry Run 24\\data\\engine-cache\\CUSA43942\\<cache-key>\\content.bin","--app0",)"
+        R"("C:\\Launcher Dry Run 24\\data\\games\\CUSA43942\\base","--user",)"
+        R"("C:\\Launcher Dry Run 24\\data\\profiles\\default\\engine\\user","--timeout","0","--local-service-ca",)"
+        R"("C:\\Launcher Dry Run 24\\data\\profiles\\default\\server\\ca.pem"],)"
+        R"("environment":{"BB_CONFIG":"C:\\Launcher Dry Run 24\\data\\profiles\\default\\engine\\bbport.ini",)"
+        R"("BB_INPUT_CONFIG":"C:\\Launcher Dry Run 24\\data\\profiles\\default\\engine\\input.ini",)"
+        R"("BB_GPU_USER_DIR":"C:\\Launcher Dry Run 24\\data\\profiles\\default\\engine\\user",)"
+        R"("BB_VBLANK_HZ":"60","BB_READBACK_SMALL_BUFFERS":"1","BB_READBACK_SMALL_GATE":"1","BB_READBACK_SMALL_MAX":"4096",)"
+        R"("BB_READBACK_TARGETS":"256x512","BB_EXE":"eboot.bin","BB_LOADEXEC_FILE":"C:\\Launcher Dry Run 24\\data\\logs\\loadexec.txt",)"
+        R"("BB_LOG_BUFFER":"1","BB_WINDOW_SIZE":"1920x1080","BB_FULLSCREEN":"0","BB_USER_NAME":"Player",)"
+        R"("TEMP":"C:\\Launcher Dry Run 24\\data\\logs","TMP":"C:\\Launcher Dry Run 24\\data\\logs"},)"
+        R"("workingDirectory":"C:\\Launcher Dry Run 24\\runtime\\0.1.0\\emulator"})" "\n");
+}
+
+TEST(show24_input_checks_want_its_title_content_and_executables)
+{
+    fixture f;
+    const auto checked = check_inputs(f.request, f.options.inputs);
+    CHECK(checked.passed());
+    CHECK(has(checked.findings, "base.title", finding_state::passed) && has(checked.findings, "base.content", finding_state::passed));
+    CHECK(has(checked.findings, "update.version", finding_state::passed) && has(checked.findings, "update.matches", finding_state::passed));
+    CHECK(checked.base_version == "1.00" && checked.update_version == "1.21");
+
+    // A Show 23 folder is not Show 24: its title and content ID differ.
+    fixture other;
+    write(other.request.base / "sce_sys" / "param.sfo", input_fixtures::sfo());
+    const auto show23_inputs = check_inputs(other.request, other.options.inputs);
+    CHECK(!show23_inputs.passed());
+    CHECK(has(show23_inputs.findings, "base.title", finding_state::failed));
+    CHECK(has(show23_inputs.findings, "base.content", finding_state::failed));
+
+    // And Show 23's checks refuse the Show 24 folder.
+    auto show23_options = f.options.inputs;
+    show23_options.game = &games::show23;
+    CHECK(has(check_inputs(f.request, show23_options).findings, "base.title", finding_state::failed));
+
+    // The real references: the fixture's three-byte eboot.bin is not a supported build.
+    auto real = f.options.inputs;
+    real.base = games::show24.base.executable;
+    real.update = games::show24.update.executable;
+    const auto unknown = check_inputs(f.request, real);
+    CHECK(has(unknown.findings, "base.executable", finding_state::failed));
+    CHECK(has(unknown.findings, "update.executable", finding_state::failed));
+}
+
+TEST(show24_setup_in_place_writes_its_record_and_marker)
+{
+    fixture f;
+    unsigned remembered = 0;
+    f.options.remember = [&](const fs::path&) { ++remembered; return true; };
+    const auto result = run_setup(f.request, f.options);
+    CHECK(result.finished());
+    CHECK(has(result.stages[index(setup_stage::unpack)].findings, "unpack.inPlace", finding_state::passed));
+    CHECK(remembered == 1);
+    CHECK(read(f.marker()) == "CUSA43942\n");
+    const auto bytes = read(f.record());
+    CHECK(bytes.find(R"("title_id":"CUSA43942")") != std::string::npos);
+    CHECK(!fs::exists(f.request.install / "data" / "games" / "CUSA35521"));
+    fs::path source;
+    const auto record = decode_game(bytes, source, games::show24);
+    CHECK(record && record->base.version == "1.00" && record->update && record->update->version == "1.21");
+    CHECK(record && record->base.executable_sha256 == abc_hash);
+    CHECK(!decode_game(bytes, source, games::show23));
+    CHECK(inspect_game(f.request.install, games::show24).state == record_state::ready);
+    CHECK(show24::inspect(f.request.install).state == record_state::ready);
+    // The install belongs to Show 24: Show 23 reads its marker as another title's.
+    CHECK(inspect_game(f.request.install).state == record_state::invalid);
+    CHECK(fs::is_directory(f.request.install / "data/profiles/default/server"));
+    CHECK(fs::is_directory(f.request.install / "data/logs"));
+
+    // Verify Files with the same references passes; the update needs no sce_module.
+    std::vector<finding> findings;
+    verify_folder(record->base.path, false, f.options.inputs.base, f.options.base, findings, games::show24);
+    verify_folder(record->update->path, true, f.options.inputs.update, f.options.update, findings, games::show24);
+    CHECK(findings_pass(findings));
+    CHECK(std::ranges::none_of(findings, [](const auto& row) { return row.id == "verify.moduleSize"; }));
+    // With Show 23's rule (modules in every folder) the same update fails.
+    auto with_modules = f.options.update;
+    with_modules.has_modules = true;
+    std::vector<finding> strict;
+    verify_folder(record->update->path, true, f.options.inputs.update, with_modules, strict, games::show24);
+    CHECK(!findings_pass(strict));
+}
+
+TEST(show24_setup_refuses_packages_and_unreadable_references)
+{
+    fixture f;
+    auto request = f.request;
+    request.kind = source_kind::package;
+    const auto refused = show24::setup(request, f.options, {});
+    CHECK(refused.stages[index(setup_stage::check)].state == stage_state::failed);
+    CHECK(has(refused.stages[index(setup_stage::check)].findings, "check.selection", finding_state::failed));
+    CHECK(!fs::exists(f.request.install));
+}
+
+TEST(show24_references_parse_strictly)
+{
+    const std::string module = R"({"size":3,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"})";
+    const auto json = R"({"base":{"executable":)" + module + R"(,"directories":[1,2,3,4],"modules":[)" +
+        module + "," + module + "," + module + "," + module + "," + module + R"(]},"update":{"executable":)" + module +
+        R"(,"directories":[5,6,7,8]}})";
+    const auto parsed = show24::parse_references(json);
+    CHECK(parsed && parsed->base_executable.size == 3 && parsed->base_executable.sha256 == abc_hash);
+    CHECK(parsed && (parsed->update.directories == std::array<std::uint64_t, 4>{5, 6, 7, 8}));
+    CHECK(parsed && parsed->base.has_modules && !parsed->update.has_modules);
+    CHECK(parsed && parsed->base.modules[4].sha256 == abc_hash);
+    CHECK(!show24::parse_references("{}"));
+    CHECK(!show24::parse_references(R"({"base":{},"update":{}})"));
+    auto upper = json;
+    upper.replace(upper.find("ba78"), 4, "BA78");
+    CHECK(!show24::parse_references(upper));
+    auto short_list = json;
+    short_list.replace(short_list.find("[1,2,3,4]"), 9, "[1,2,3]");
+    CHECK(!show24::parse_references(short_list));
+    // Without the fixture override (none outside a test instance) the descriptor's references apply.
+    const auto active = show24::active_references();
+    CHECK(active && active->base_executable.size == games::show24.base.executable.size);
+}

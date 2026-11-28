@@ -18,7 +18,8 @@ namespace show23
     }
 
     game_folder verify_folder(const fs::path& root, const bool update, const executable_reference& executable,
-                              const folder_reference& reference, std::vector<finding>& findings)
+                              const folder_reference& reference, std::vector<finding>& findings,
+                              const games::game_descriptor& game)
     {
         using enum finding_state;
         const std::string part = update ? "update" : "base";
@@ -27,7 +28,7 @@ namespace show23
             values.emplace("part", part);
             findings.push_back({"verify." + kind, state, std::move(values)});
         };
-        game_folder record{root, update ? games::show23.update.version : games::show23.base.version};
+        game_folder record{root, update ? game.update.version : game.base.version};
         const auto folder = input_paths::inspect(root);
         if (folder.error != input_paths::path_error::none || !folder.directory)
         {
@@ -42,7 +43,7 @@ namespace show23
                 add("entry", failed, {{"name", std::string(name)}});
             return item;
         };
-        const auto binary = entry(games::show23.source_executable, false, true);
+        const auto binary = entry(game.source_executable, false, true);
         if (binary.present && !binary.directory && binary.error == input_paths::path_error::none)
         {
             const auto digest = binary.length == executable.size ? input_paths::sha256(binary) : std::nullopt;
@@ -57,10 +58,10 @@ namespace show23
         entry("sce_sys/param.sfo", false, true);
         entry(update ? "PATCHLIST.BIN" : "FILELIST.BIN", false, true);
         if (!update) entry("BOOT", true);
-        entry("sce_module", true);
-        for (std::size_t i = 0; i < module_names.size(); ++i)
+        if (reference.has_modules) entry("sce_module", true);
+        for (std::size_t i = 0; reference.has_modules && i < game.module_names.size() && i < reference.modules.size(); ++i)
         {
-            const std::string name = module_names[i];
+            const std::string name = game.module_names[i];
             const auto module = entry(("sce_module/" + name).c_str(), false, true);
             if (!module.present || module.directory || module.error != input_paths::path_error::none) continue;
             const auto& expected = reference.modules[i];
@@ -73,10 +74,10 @@ namespace show23
             if (!digest) add("entry", failed, {{"name", name}});
             else if (*digest != expected.sha256) add("moduleDigest", notice, {{"name", name}});
         }
-        for (std::size_t i = 0; i < directory_names.size(); ++i)
+        for (std::size_t i = 0; i < game.directory_names.size() && i < record.directories.size(); ++i)
         {
-            const std::string name = directory_names[i];
-            const auto directory = entry(directory_names[i], true);
+            const std::string name = game.directory_names[i];
+            const auto directory = entry(game.directory_names[i], true);
             if (!directory.directory || directory.error != input_paths::path_error::none) continue;
             const auto size = input_paths::folder_size(directory.path);
             if (!size)
@@ -96,10 +97,14 @@ namespace show23
 
     std::vector<finding> verify_recorded_game(const game_record& record)
     {
-        const input_check_options options;
+        return verify_recorded_game(record, games::show23);
+    }
+
+    std::vector<finding> verify_recorded_game(const game_record& record, const games::game_descriptor& game)
+    {
         std::vector<finding> findings;
-        verify_folder(record.base.path, false, options.base, reference_folder(false), findings);
-        if (record.update) verify_folder(record.update->path, true, options.update, reference_folder(true), findings);
+        verify_folder(record.base.path, false, game.base.executable, game.base.folder, findings, game);
+        if (record.update) verify_folder(record.update->path, true, game.update.executable, game.update.folder, findings, game);
         return findings;
     }
 }

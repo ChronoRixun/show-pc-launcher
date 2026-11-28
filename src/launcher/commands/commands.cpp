@@ -82,6 +82,9 @@ namespace commands
         constexpr command_names show23_commands{"get-show23", "setup-show23", "get-setup-inputs", "cancel-setup",
             "play-show23", "get-play", "stop-play", "verify-show23", "get-verify", "repair-runtime", "change-runtime",
             "get-runtime-repair"};
+        constexpr command_names show24_commands{"get-show24", "setup-show24", "get-show24-setup",
+            "cancel-show24-setup", "play-show24", "get-show24-play", "stop-show24-play", "verify-show24",
+            "get-show24-verify", "repair-show24-runtime", "change-show24-runtime", "get-show24-runtime-repair"};
         constexpr command_names fixture_commands{"get-fixture", "setup-fixture", "get-fixture-setup",
             "cancel-fixture-setup", "play-fixture", "get-fixture-play", "stop-fixture-play", "verify-fixture",
             "get-fixture-verify", "repair-fixture-runtime", "change-fixture-runtime", "get-fixture-runtime-repair"};
@@ -92,7 +95,8 @@ namespace commands
             const games::game_descriptor& descriptor;
             const command_names& names() const
             {
-                return &descriptor == &games::show23 ? show23_commands : fixture_commands;
+                return &descriptor == &games::show23 ? show23_commands :
+                    &descriptor == &games::show24 ? show24_commands : fixture_commands;
             }
 
             task verify;
@@ -141,6 +145,7 @@ namespace commands
             {
                 std::map<std::string_view, game_session> entries;
                 entries.try_emplace(games::show23.key, games::show23);
+                if (games::show24_listed()) entries.try_emplace(games::show24.key, games::show24);
 #ifdef LAUNCHER_UPDATE_FIXTURE
                 if (utils::test_instance::active()) entries.try_emplace(games::fixture.key, games::fixture);
 #endif
@@ -254,9 +259,11 @@ namespace commands
             });
         }
 
-        // The runtime this launcher carries for a game; game_channel adds the assembled sets.
+        // The runtime this launcher carries for a game; game_channel adds the assembled sets. The package
+        // carries only Show 23's: <data>\show24-bundle exists only where a test instance staged one.
         std::filesystem::path launcher_bundle(const games::game_descriptor& game)
         {
+            if (&game == &games::show24) return utils::properties::get_appdata_path() / "show24-bundle";
             if (&game != &games::show23) return utils::properties::get_appdata_path() / "fixture-bundle";
             const auto& layout = versioned_start::layout();
             return layout ? layout.release : utils::properties::get_appdata_path();
@@ -601,6 +608,11 @@ namespace commands
                 const auto first_start = set_up && !show23::input_paths::inspect(
                     *install / "data/profiles/default/engine/user", true).present;
                 write_game_status(response, install, game, status, first_start);
+                // No launcher bundle and no downloaded set: nothing to install yet (Show 24 until its
+                // engine and server are published); the page says so instead of a verification error.
+                if (set_up && !status.current.value_or(parts::runtime_check{}).ready &&
+                    game_channel::release_of(bundle_root(descriptor)).empty() && parts::read_runtime(*install).root.empty())
+                    response.AddMember("runtimeUnavailable", true, response.GetAllocator());
                 if (const auto blocked = shared_install_block())
                     response.AddMember("sharedInstallBlock", rapidjson::StringRef(blocked), response.GetAllocator());
             });
@@ -948,6 +960,8 @@ namespace commands
             features.AddMember("mods", descriptor.mods, a);
             features.AddMember("unlockAllCards", descriptor.unlock_all_cards, a);
             features.AddMember("removeCopy", show23, a);
+            // Set up offers a game package (.pkg) besides an unpacked folder.
+            features.AddMember("setupPackages", descriptor.setup_packages, a);
             // The versions panel shows the runtime bundled with the launcher, which today is Show 23's.
             features.AddMember("versions", show23, a);
             features.AddMember("matchData", show23, a);
@@ -1036,14 +1050,13 @@ namespace commands
 
     bool restart_launcher(std::string& error)
     {
-#ifdef LAUNCHER_UPDATE_FIXTURE
-        if (auto fixture = sessions().find(games::fixture.key);
-            fixture != sessions().end() && fixture->second.play_active())
+        // Another tile's Play keeps the launcher running; Show 23's own checks follow.
+        for (auto& [key, session] : sessions())
         {
+            if (&session.descriptor == &games::show23 || !session.play_active()) continue;
             error = "busy";
             return false;
         }
-#endif
         return sessions().at(games::show23.key).restart(error);
     }
 
@@ -1084,10 +1097,8 @@ namespace commands
             {
                 response.SetString(utils::test_instance::current().name, response.GetAllocator());
             });
-#ifdef LAUNCHER_UPDATE_FIXTURE
-        if (auto fixture = sessions().find(games::fixture.key); fixture != sessions().end())
-            fixture->second.register_game(ui);
-#endif
+        for (auto& [key, other] : sessions())
+            if (&other.descriptor != &games::show23) other.register_game(ui);
         std::vector<game_channel_commands::game_hooks> channels;
         for (auto& [key, entry] : sessions())
         {
@@ -1124,10 +1135,12 @@ namespace commands
         {
             response.SetArray();
             auto& a = response.GetAllocator();
-            // Show 23 first, then the other games in key order.
+            // Show 23 first, then the other games in key order, and the synthetic fixture last.
             std::vector<game_session*> ordered{&sessions().at(games::show23.key)};
             for (auto& [key, session] : sessions())
-                if (&session.descriptor != &games::show23) ordered.push_back(&session);
+                if (&session.descriptor != &games::show23 && key != "fixture") ordered.push_back(&session);
+            if (const auto fixture = sessions().find("fixture"); fixture != sessions().end())
+                ordered.push_back(&fixture->second);
             for (auto* session : ordered)
             {
                 rapidjson::Value tile;

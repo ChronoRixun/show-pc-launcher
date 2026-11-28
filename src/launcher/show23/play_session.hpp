@@ -58,6 +58,7 @@ namespace show23
     struct launch_paths
     {
         fs::path executable, boot, content, base, engine_profile, user, certificate, logs;
+        fs::path trophies; // the prepared trophy set, or empty
     };
 
     struct launch_plan
@@ -72,6 +73,9 @@ namespace show23
     bool local_server_ports_available();
     const char* phase_name(play_phase phase);
     play_result run_play(const play_request& request, const play_options& options);
+    // Play for another game's descriptor: its own activity lock is the caller's. A test instance of a
+    // fixture build may move the server's ports (LAUNCHER_FIXTURE_SERVER_PORTS).
+    play_result run_game_play(const games::game_descriptor& game, const play_request& request, const play_options& options);
 #ifdef LAUNCHER_UPDATE_FIXTURE
     play_result run_fixture_play(const play_request& request, const play_options& options);
 #endif

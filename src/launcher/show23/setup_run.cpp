@@ -11,6 +11,7 @@
 
 #include <utils/named_mutex.hpp>
 #include <atomic>
+#include <map>
 #include <cstring>
 #include <format>
 #include <memory>
@@ -46,15 +47,20 @@ namespace show23
                                utc.wHour, utc.wMinute, utc.wSecond);
         }
 
-        const utils::named_mutex& setup_lock()
+        // One setup at a time per game, across launcher processes.
+        const utils::named_mutex& setup_lock(const games::game_descriptor& title)
         {
-            static const utils::named_mutex lock{games::show23.setup_mutex};
-            return lock;
+            static std::mutex guard;
+            static std::map<std::string, std::unique_ptr<utils::named_mutex>, std::less<>> locks;
+            std::lock_guard lock(guard);
+            auto& entry = locks[title.setup_mutex];
+            if (!entry) entry = std::make_unique<utils::named_mutex>(title.setup_mutex);
+            return *entry;
         }
 
-        fs::path make_staging(const fs::path& install)
+        fs::path make_staging(const fs::path& install, const games::game_descriptor& title)
         {
-            const auto root = ensure_directory(game_directory(install));
+            const auto root = ensure_directory(game_directory(install, title));
             if (!root.directory || root.error != path_error::none) return {};
             std::array<unsigned char, 16> bytes{};
             if (BCryptGenRandom(nullptr, bytes.data(), static_cast<ULONG>(bytes.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
@@ -147,15 +153,15 @@ namespace show23
             }
         };
 
-        const char* publish_record(const fs::path& install, const game_record& game)
+        const char* publish_record(const fs::path& install, const game_record& game, const games::game_descriptor& title)
         {
             for (const auto* relative : {"data/profiles/default/server", "data/logs", "manifests"})
             {
                 const auto folder = ensure_directory(install / relative);
                 if (folder.error != path_error::none || !folder.directory) return "settings.tree";
             }
-            const auto folder = ensure_directory(game_directory(install));
-            return atomically_write(folder, games::show23.record_file, encode_game(game)) ? nullptr : "settings.record";
+            const auto folder = ensure_directory(game_directory(install, title));
+            return atomically_write(folder, title.record_file, encode_game(game, title)) ? nullptr : "settings.record";
         }
     }
 
@@ -209,10 +215,11 @@ namespace show23
             row().state = stage_state::failed;
             return report;
         };
+        const auto& title = *options.inputs.game;
         try
         {
             start(check);
-            std::unique_lock lock(setup_lock(), std::try_to_lock);
+            std::unique_lock lock(setup_lock(title), std::try_to_lock);
             if (!lock.owns_lock()) return fail("check.busy");
             auto checked = check_inputs(request, options.inputs);
             row().state = checked.passed() ? stage_state::done : stage_state::failed;
@@ -236,9 +243,9 @@ namespace show23
                 if (install.error != path_error::none || (install.present && !install.directory)) return fail("unpack.staging");
                 for (const auto* input : {&checked.request.base, checked.has_update ? &*checked.request.update : nullptr})
                     if (input && contains(install.path, *input)) return fail("unpack.staging");
-                const auto root = game_directory(install.path);
-                const auto previous = inspect_game(install.path);
-                const auto previous_owned = previous.record && installed_paths_match(*previous.record, install.path);
+                const auto root = game_directory(install.path, title);
+                const auto previous = inspect_game(install.path, title);
+                const auto previous_owned = previous.record && installed_paths_match(*previous.record, install.path, title);
                 for (const auto* name : {"base", "update"})
                 {
                     const auto destination = inspect(root / name, true);
@@ -258,9 +265,9 @@ namespace show23
                         add("unpack.kept", passed);
                         row().state = stage_state::not_needed;
                         start(verify);
-                        verify_folder(previous.record->base.path, false, options.inputs.base, options.base, row().findings);
+                        verify_folder(previous.record->base.path, false, options.inputs.base, options.base, row().findings, title);
                         if (previous.record->update)
-                            verify_folder(previous.record->update->path, true, options.inputs.update, options.update, row().findings);
+                            verify_folder(previous.record->update->path, true, options.inputs.update, options.update, row().findings, title);
                         row().state = findings_pass(row().findings) ? stage_state::done : stage_state::failed;
                         if (row().state != stage_state::done) return report;
                         start(finish);
@@ -294,7 +301,7 @@ namespace show23
                 report.can_cancel = true;
                 add("unpack.program", notice, {{"path", program_path}});
                 show();
-                const auto staging = make_staging(install.path);
+                const auto staging = make_staging(install.path, title);
                 if (staging.empty()) return fail("unpack.staging");
                 publication transaction{staging};
                 auto cleanup = utils::finally([&]
@@ -348,8 +355,8 @@ namespace show23
                 start(verify);
                 game_record game;
                 game.installed = true;
-                game.base = verify_folder(base, false, options.inputs.base, options.base, row().findings);
-                if (checked.has_update) game.update = verify_folder(update, true, options.inputs.update, options.update, row().findings);
+                game.base = verify_folder(base, false, options.inputs.base, options.base, row().findings, title);
+                if (checked.has_update) game.update = verify_folder(update, true, options.inputs.update, options.update, row().findings, title);
                 if (options.cancel && options.cancel())
                 {
                     report.canceled = true;
@@ -366,8 +373,8 @@ namespace show23
                 if (row().state != stage_state::done) return report;
 
                 start(settings);
-                const auto marker = install.path / games::show23.ready_marker;
-                const auto record = root / games::show23.record_file;
+                const auto marker = install.path / title.ready_marker;
+                const auto record = root / title.record_file;
                 const auto manifests = ensure_directory(marker.parent_path());
                 if (manifests.error != path_error::none || !manifests.directory) return fail("settings.tree");
                 const auto abort_publish = [&](const char* error)
@@ -392,12 +399,12 @@ namespace show23
                     if (marker_written) clear_marker(marker);
                     if (record_written) clear_marker(record);
                 });
-                if (const auto error = publish_record(install.path, game)) return abort_publish(error);
+                if (const auto error = publish_record(install.path, game, title)) return abort_publish(error);
                 record_written = true;
                 add("settings.written", passed);
                 row().state = stage_state::done;
                 start(finish);
-                if (!atomically_write(manifests, marker.filename(), games::show23.ready_text))
+                if (!atomically_write(manifests, marker.filename(), title.ready_text))
                     return fail("finish.marker");
                 marker_written = true;
                 if (options.remember && !options.remember(install.path)) return fail("finish.remember");
@@ -427,25 +434,25 @@ namespace show23
                         return fail("verify.paths");
                 }
             }
-            const auto marker = install.path / games::show23.ready_marker;
+            const auto marker = install.path / title.ready_marker;
             if (!clear_marker(marker)) return fail("finish.marker");
 
             game_record game;
-            game.base = verify_folder(base.path, false, options.inputs.base, options.base, row().findings);
-            if (checked.has_update) game.update = verify_folder(update.path, true, options.inputs.update, options.update, row().findings);
+            game.base = verify_folder(base.path, false, options.inputs.base, options.base, row().findings, title);
+            if (checked.has_update) game.update = verify_folder(update.path, true, options.inputs.update, options.update, row().findings, title);
             row().state = findings_pass(row().findings) ? stage_state::done : stage_state::failed;
             if (row().state != stage_state::done) return report;
 
             start(settings);
             game.created_utc = now_utc();
-            if (const auto error = publish_record(install.path, game)) return fail(error);
+            if (const auto error = publish_record(install.path, game, title)) return fail(error);
             add("settings.written", passed);
             row().state = stage_state::done;
 
             start(finish);
             {
                 const auto manifests = inspect(marker.parent_path());
-                if (!atomically_write(manifests, marker.filename(), games::show23.ready_text)) return fail("finish.marker");
+                if (!atomically_write(manifests, marker.filename(), title.ready_text)) return fail("finish.marker");
                 try
                 {
                     if (options.remember && !options.remember(install.path))
@@ -470,14 +477,14 @@ namespace show23
 
     bool remove_game_copy(const fs::path& install)
     {
-        std::unique_lock lock(setup_lock(), std::try_to_lock);
+        std::unique_lock lock(setup_lock(games::show23), std::try_to_lock);
         if (!lock.owns_lock()) return false;
         const auto root = inspect(game_directory(install));
         if (!root.directory || root.error != path_error::none) return false;
         const auto current = inspect_game(install);
         if (!current.record || !installed_paths_match(*current.record, install)) return false;
 
-        const auto staging = make_staging(install);
+        const auto staging = make_staging(install, games::show23);
         if (staging.empty()) return false;
         publication transaction{staging};
         const bool moved = transaction.save(install / games::show23.ready_marker, "ready", false) &&

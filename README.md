@@ -97,6 +97,8 @@ build\bin\x64\Release\show-pc-tests.exe
 node src\tests\ui\run.js
 ~~~
 
+The MLB The Show 24 tile is listed only in test instances unless the solution comes from `generate.bat --show24-tile` (Premake option `--show24-tile`, define `LAUNCHER_SHOW24_TILE`). Leave it off for releases until Show 24 has a published engine and server ([design.md](docs/design.md#show-24-tile)).
+
 The build produces the real launcher at `build\bin\x64\Release\show-pc.exe` and the bootstrap at `build\bin\x64\Release\show-pc-bootstrap.exe`. For an offline runtime staging check, use `tools\stage-runtime.ps1` with the same local inputs as the packager. For a launcher test, extract the portable ZIP and use Setup. In a release ZIP, browser files are kept with their version and the Settings data location control moves user settings only.
 
 For source setup, `generate.bat` fetches the five repositories listed in `.gitmodules` from GitHub when initialized as submodules. In a plain source directory it fetches the pinned source archives from `https://codeload.github.com/<owner>/<repo>/zip/<commit>`. CEF is fetched from `https://cef-builds.spotifycdn.com/<cef-build>.tar.bz2`. These are developer build-time contacts.

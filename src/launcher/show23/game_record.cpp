@@ -18,7 +18,7 @@ namespace show23
             out.String(value.data(), static_cast<rapidjson::SizeType>(value.size()));
         }
 
-        void write_folder(writer& out, const game_folder& folder)
+        void write_folder(writer& out, const game_folder& folder, const games::game_descriptor& game)
         {
             out.StartObject();
             out.Key("path"); text(out, utils::string::path_to_utf8(folder.path));
@@ -28,9 +28,9 @@ namespace show23
             out.Key("size"); out.Uint64(folder.executable_size);
             out.EndObject();
             out.Key("directory_bytes"); out.StartObject();
-            for (std::size_t i = 0; i < directory_names.size(); ++i)
+            for (std::size_t i = 0; i < game.directory_names.size() && i < folder.directories.size(); ++i)
             {
-                out.Key(directory_names[i]); out.Uint64(folder.directories[i]);
+                out.Key(game.directory_names[i]); out.Uint64(folder.directories[i]);
             }
             out.EndObject();
             out.EndObject();
@@ -60,12 +60,12 @@ namespace show23
             return is_local_path(path) ? path : fs::path{};
         }
 
-        std::optional<game_folder> read_folder(const Value& value, const bool update)
+        std::optional<game_folder> read_folder(const Value& value, const bool update, const games::game_descriptor& game)
         {
             if (!value.IsObject() || value.MemberCount() != 4) return std::nullopt;
             const auto path = read_path(field(value, "path"));
             const auto version = string(field(value, "version"));
-            if (path.empty() || version != (update ? games::show23.update.version : games::show23.base.version)) return std::nullopt;
+            if (path.empty() || version != (update ? game.update.version : game.base.version)) return std::nullopt;
             const auto& executable = field(value, "executable");
             if (!executable.IsObject() || executable.MemberCount() != 2) return std::nullopt;
             const auto digest = string(field(executable, "sha256"));
@@ -73,11 +73,12 @@ namespace show23
             if (!size.IsUint64() || !size.GetUint64() || digest.size() != 64 ||
                 digest.find_first_not_of("0123456789abcdef") != digest.npos) return std::nullopt;
             const auto& totals = field(value, "directory_bytes");
-            if (!totals.IsObject() || totals.MemberCount() != directory_names.size()) return std::nullopt;
+            if (!totals.IsObject() || totals.MemberCount() != game.directory_names.size()) return std::nullopt;
             game_folder folder{path, std::string(version), size.GetUint64(), std::string(digest)};
-            for (std::size_t i = 0; i < directory_names.size(); ++i)
+            if (game.directory_names.size() > folder.directories.size()) return std::nullopt;
+            for (std::size_t i = 0; i < game.directory_names.size(); ++i)
             {
-                const auto& total = field(totals, directory_names[i]);
+                const auto& total = field(totals, game.directory_names[i]);
                 if (!total.IsUint64()) return std::nullopt;
                 folder.directories[i] = total.GetUint64();
             }
@@ -104,30 +105,30 @@ namespace show23
             return bytes;
         }
 
-        bool executable_present(const game_folder& game)
+        bool executable_present(const game_folder& folder, const games::game_descriptor& game)
         {
-            const auto executable = input_paths::inspect(game.path / games::show23.source_executable);
+            const auto executable = input_paths::inspect(folder.path / game.source_executable);
             return executable.present && executable.error == input_paths::path_error::none &&
-                !executable.directory && executable.length == game.executable_size;
+                !executable.directory && executable.length == folder.executable_size;
         }
     }
 
-    std::string encode_game(const game_record& record)
+    std::string encode_game(const game_record& record, const games::game_descriptor& game)
     {
         rapidjson::StringBuffer buffer;
         writer out(buffer);
         out.StartObject();
         out.Key("schema"); out.Int(1);
-        out.Key("title_id"); out.String(games::show23.title_id);
+        out.Key("title_id"); out.String(game.title_id);
         out.Key("mode"); out.String(record.installed ? "installed" : "in_place");
-        out.Key("base"); write_folder(out, record.base);
-        if (record.update) { out.Key("update"); write_folder(out, *record.update); }
+        out.Key("base"); write_folder(out, record.base, game);
+        if (record.update) { out.Key("update"); write_folder(out, *record.update, game); }
         out.Key("created_utc"); text(out, record.created_utc);
         out.EndObject();
         return std::string(buffer.GetString(), buffer.GetSize()) + '\n';
     }
 
-    std::optional<game_record> decode_game(const std::string_view bytes, fs::path& source_path)
+    std::optional<game_record> decode_game(const std::string_view bytes, fs::path& source_path, const games::game_descriptor& game)
     {
         rapidjson::Document doc;
         if (bytes.find('\0') != bytes.npos || doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(bytes.data(), bytes.size()).HasParseError() ||
@@ -138,23 +139,23 @@ namespace show23
         const auto mode = string(field(doc, "mode"));
         const auto created = string(field(doc, "created_utc"));
         if (doc.MemberCount() != (updated ? 6u : 5u) || !schema.IsInt() || schema.GetInt() != 1 ||
-            (mode != "in_place" && mode != "installed") || string(field(doc, "title_id")) != games::show23.title_id || !utc(created))
+            (mode != "in_place" && mode != "installed") || string(field(doc, "title_id")) != game.title_id || !utc(created))
             return std::nullopt;
-        auto base = read_folder(field(doc, "base"), false);
+        auto base = read_folder(field(doc, "base"), false, game);
         if (!base) return std::nullopt;
-        auto update = updated ? read_folder(field(doc, "update"), true) : std::nullopt;
+        auto update = updated ? read_folder(field(doc, "update"), true, game) : std::nullopt;
         if (updated && !update) return std::nullopt;
         return game_record{std::move(*base), std::move(update), std::string(created), mode == "installed"};
     }
 
-    fs::path game_directory(const fs::path& install)
+    fs::path game_directory(const fs::path& install, const games::game_descriptor& game)
     {
-        return install / games::show23.game_directory;
+        return install / game.game_directory;
     }
 
-    bool installed_paths_match(const game_record& record, const fs::path& install)
+    bool installed_paths_match(const game_record& record, const fs::path& install, const games::game_descriptor& game)
     {
-        const auto root = game_directory(install);
+        const auto root = game_directory(install, game);
         const auto same = [](const fs::path& a, const fs::path& b)
         {
             return input_paths::contains(a, b) && input_paths::contains(b, a);
@@ -165,22 +166,27 @@ namespace show23
 
     game_presence inspect_game(const fs::path& install)
     {
+        return inspect_game(install, games::show23);
+    }
+
+    game_presence inspect_game(const fs::path& install, const games::game_descriptor& game)
+    {
         game_presence result;
-        const auto marker_path = install / games::show23.ready_marker;
+        const auto marker_path = install / game.ready_marker;
         if (input_paths::inspect(marker_path).error == input_paths::path_error::missing) return result;
         result.state = record_state::invalid;
-        const auto bytes = read_small(game_directory(install) / games::show23.record_file, 256 * 1024);
-        if (bytes) result.record = decode_game(*bytes, result.source_path);
+        const auto bytes = read_small(game_directory(install, game) / game.record_file, 256 * 1024);
+        if (bytes) result.record = decode_game(*bytes, result.source_path, game);
         const auto marker = read_small(marker_path, 32);
-        if (!marker || *marker != games::show23.ready_text)
+        if (!marker || *marker != game.ready_text)
         {
             result.record.reset();
             return result;
         }
-        if (result.record && result.record->installed && !installed_paths_match(*result.record, install))
+        if (result.record && result.record->installed && !installed_paths_match(*result.record, install, game))
             result.record.reset();
-        if (!result.record || !executable_present(result.record->base)) return result;
-        if (result.record->update && !executable_present(*result.record->update))
+        if (!result.record || !executable_present(result.record->base, game)) return result;
+        if (result.record->update && !executable_present(*result.record->update, game))
         {
             result.source_path = result.record->update->path;
             return result;

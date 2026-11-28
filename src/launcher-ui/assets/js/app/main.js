@@ -12,7 +12,7 @@
     const show23Game = {
         key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521',
         art: { card: 'show23-card.png', banner: 'show23-banner.png' },
-        features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true, matchData: true, versus: false },
+        features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true, matchData: true, versus: false, setupPackages: true },
         commands: {
             status: 'get-show23', setup: 'setup-show23', setupStatus: 'get-setup-inputs', cancelSetup: 'cancel-setup',
             play: 'play-show23', playStatus: 'get-play', stopPlay: 'stop-play', verify: 'verify-show23',
@@ -119,8 +119,12 @@
         return name.replace(/(\.[a-z0-9]+)$/i, '-2x$1');
     }
 
+    // A game without art: its first letter and, for a numbered title, the number ("MLB The Show 24" is M24).
     function initials(name) {
-        return String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+        const words = String(name || '?').split(/\s+/).filter(Boolean);
+        const number = words.length > 1 && /^\d+$/.test(words[words.length - 1]) ? words[words.length - 1] : '';
+        if (number) return (words[0][0] + number).toUpperCase();
+        return words.slice(0, 2).map(word => word[0]).join('').toUpperCase();
     }
 
     function tileSummary(tile) {
@@ -288,6 +292,7 @@
         const sourceMessage = shared ? t('migration.block.' + shared) :
             missing ? t(game.sourcePath ? 'inPlace.missingPath' : 'inPlace.invalidRecord', { path: game.sourcePath }) :
             game.checkingRuntime ? t('play.runtimeChecking') :
+            game.runtimeUnavailable ? t('inPlace.runtimeUnavailable', { game: tile.desc.displayName }) :
             game.runtimeFresh ? t('runtimeRepair.fresh') :
             game.runtimeError ? t('runtimeRepair.problem', { detail: game.runtimeError }) :
             setUp && !ready ? t('inPlace.runtimeMissing') :
@@ -569,6 +574,11 @@
     function paintSetup() {
         const tile = cur();
         for (const field of ['base', 'update', 'install']) $(field + '-path').value = tile.inputs[field];
+        // A game set up only from unpacked folders shows no package choice, for the base or the update.
+        const foldersOnly = tile.desc.features.setupPackages === false;
+        if (foldersOnly) tile.sourceKind = 'folder';
+        $('base-kind').hidden = foldersOnly;
+        $('update-package').hidden = foldersOnly;
         setRadio('base-kind', tile.sourceKind);
         if (tile.setupView === 'progress') renderStage(tile.setupReply);
         else showPicker();
@@ -1117,6 +1127,7 @@
         for (const kind of ['package', 'folder']) {
             bind('base-' + kind, 'click', () => {
                 const tile = cur();
+                if (kind === 'package' && tile.desc.features.setupPackages === false) return;
                 if (tile.sourceKind !== kind) setInput('base', '');
                 tile.sourceKind = kind;
                 setRadio('base-kind', kind);
@@ -1131,6 +1142,7 @@
         });
         bind('update-package', 'click', async () => {
             const tile = cur();
+            if (tile.desc.features.setupPackages === false) return;
             const path = await pickPackage('setup.pickUpdate');
             if (path && isCurrent(tile)) setInput('update', path);
             setupInputsChanged();

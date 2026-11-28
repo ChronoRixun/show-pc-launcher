@@ -71,7 +71,8 @@ namespace show23
             return parsed;
         }
 
-        void package_findings(checked_inputs& report, const std::string& prefix, const input_paths::location& input, source& found)
+        void package_findings(checked_inputs& report, const std::string& prefix, const input_paths::location& input, source& found,
+                              const games::game_descriptor& game)
         {
             const auto package = read_package(input.length, [&input](const std::uint64_t at, std::span<char> out)
             {
@@ -103,7 +104,7 @@ namespace show23
             add(report, prefix + ".type", package.header.content_type == 0x1a ? passed : failed);
             found.metadata = read_sfo(package.metadata);
             add(report, prefix + ".metadata", found.metadata ? passed : failed, {{"reason", std::string(found.metadata ? "" : "invalid")}});
-            const auto header_id_ok = package.header.content_id == games::show23.content_id;
+            const auto header_id_ok = package.header.content_id == game.content_id;
             const auto sfo_id_ok = !found.metadata || found.metadata->content_id.empty() || found.metadata->content_id == package.header.content_id;
             add(report, prefix + ".content", header_id_ok && sfo_id_ok ? passed : failed);
             if (found.metadata) found.metadata->content_id = package.header.content_id;
@@ -112,9 +113,9 @@ namespace show23
         }
 
         void check_executable(checked_inputs& report, const std::string& prefix, const fs::path& folder,
-                              const executable_reference& expected)
+                              const executable_reference& expected, const games::game_descriptor& game)
         {
-            const auto binary = input_paths::inspect(folder / games::show23.source_executable, false, true);
+            const auto binary = input_paths::inspect(folder / game.source_executable, false, true);
             if (binary.error != path_error::none || binary.directory)
             {
                 add(report, prefix + ".executable", failed, {{"reason", std::string(binary.directory ? "missing" : path_reason(binary.error))}});
@@ -132,7 +133,7 @@ namespace show23
         }
 
         source check_source(checked_inputs& report, const fs::path& path, const source_kind kind,
-                            const bool is_update, const executable_reference& expected)
+                            const bool is_update, const executable_reference& expected, const games::game_descriptor& game)
         {
             const std::string prefix = is_update ? "update" : "base";
             source found;
@@ -158,18 +159,18 @@ namespace show23
                 add(report, prefix + ".complete", found.needed ? passed : failed,
                     {{"kind", std::string("folder")}, {"reason", std::string(found.needed ? "" : "folder")}});
                 if (found.metadata)
-                    add(report, prefix + ".content", found.metadata->content_id == games::show23.content_id ? passed : failed);
+                    add(report, prefix + ".content", found.metadata->content_id == game.content_id ? passed : failed);
             }
             else
             {
-                package_findings(report, prefix, input, found);
+                package_findings(report, prefix, input, found, game);
             }
             if (!found.metadata) return found;
 
             const auto& metadata = *found.metadata;
-            const bool title = metadata.title == games::show23.title_id;
+            const bool title = metadata.title == game.title_id;
             const bool category = metadata.category == (is_update ? "gp" : "gd");
-            const auto& reference = is_update ? games::show23.update : games::show23.base;
+            const auto& reference = is_update ? game.update : game.base;
             const bool version = metadata.version == reference.metadata_version;
             add(report, prefix + ".title", title ? passed : failed);
             add(report, prefix + ".category", category ? passed : failed);
@@ -182,7 +183,7 @@ namespace show23
             }
             if (title && category && version)
             {
-                if (input.directory) check_executable(report, prefix, input.path, expected);
+                if (input.directory) check_executable(report, prefix, input.path, expected, game);
                 else add(report, prefix + ".executable", later);
             }
             return found;
@@ -282,12 +283,13 @@ namespace show23
         checked_inputs answer;
         answer.request = request;
         answer.has_update = request.update.has_value();
-        const auto base = check_source(answer, request.base, request.kind, false, options.base);
+        const auto& game = *options.game;
+        const auto base = check_source(answer, request.base, request.kind, false, options.base, game);
         source update;
         if (request.update)
         {
             const auto start = answer.findings.size();
-            update = check_source(answer, *request.update, source_kind::automatic, true, options.update);
+            update = check_source(answer, *request.update, source_kind::automatic, true, options.update, game);
             if (base.metadata && update.metadata)
             {
                 const auto same = base.metadata->title == update.metadata->title &&

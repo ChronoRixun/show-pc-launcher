@@ -33,6 +33,13 @@ namespace games
         std::string_view sha256;
     };
 
+    // An environment variable the launcher sets for a game's local server.
+    struct server_variable
+    {
+        const wchar_t* name;
+        const wchar_t* value;
+    };
+
     struct input_version
     {
         const char* version;
@@ -70,11 +77,19 @@ namespace games
         const char* server_python;
         const char* server_script;
         std::array<std::uint16_t, 2> ports;
+        // The loopback address the game's engine resolves its online services to (each title has its
+        // own, so two games' servers can listen on the same ports).
+        const char* server_host;
+        // Set for the server; inherited variables starting with server_ignored_prefix are dropped.
+        std::span<const server_variable> server_environment;
+        const wchar_t* server_ignored_prefix;
 
         bool card_import;
         bool unlock_all_cards;
         bool mods;
         bool manual_commands;
+        // Set up from a game package (.pkg) with an unpacker, besides an unpacked folder.
+        bool setup_packages;
         // Head-to-head friend matches (the engine's --show23-versus option) and the match code prefix.
         bool versus;
         const char* code_prefix;
@@ -89,6 +104,10 @@ namespace games
     };
 
     extern const game_descriptor show23;
+    // MLB The Show 24 on the ChronoRixun/show24-pc engine. Listed in a test instance, and in other
+    // builds only when they are made with the show24-tile option (docs/design.md, Show 24 tile).
+    extern const game_descriptor show24;
+    bool show24_listed();
 #ifdef LAUNCHER_UPDATE_FIXTURE
     extern const game_descriptor fixture;
 #endif

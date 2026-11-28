@@ -2,20 +2,22 @@
 
 import argparse
 import contextlib
+import json
 import os
+import sys
 from pathlib import Path
 import selectors
 import socket
 
 
-def serve(ports):
+def serve(host, ports):
     with contextlib.ExitStack() as stack:
         selector = stack.enter_context(selectors.DefaultSelector())
         for port in ports:
             listener = stack.enter_context(socket.socket())
             if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                 listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-            listener.bind(("127.0.0.1", port))
+            listener.bind((host, port))
             listener.listen()
             selector.register(listener, selectors.EVENT_READ)
         print("Ready", *ports, flush=True)
@@ -55,7 +57,18 @@ def main():
         ports = tuple(map(int, os.environ.get("LAUNCHER_FIXTURE_SERVER_PORTS", "10000,10080").split(",")))
         if len(ports) != 2 or len(set(ports)) != 2 or any(not 1024 <= port <= 65535 for port in ports):
             parser.error("Choose two distinct loopback ports.")
-        serve(ports)
+        # The title's own loopback address, as the real servers bind it (Show 24: 127.0.0.24).
+        host = os.environ.get("LAUNCHER_FIXTURE_SERVER_HOST", "127.0.0.1")
+        if not host.startswith("127."):
+            parser.error("Choose a loopback address.")
+        output = os.environ.get("LAUNCHER_FIXTURE_SERVER_OUTPUT")
+        if output:
+            # What the launcher passed: the command line and the game variables of the environment.
+            record = {"argv": sys.argv[1:], "host": host, "ports": ports,
+                      "environment": {key: value for key, value in os.environ.items()
+                                      if key.upper().startswith(("SHOW23_", "SHOW24_"))}}
+            Path(output).write_text(json.dumps(record), encoding="utf-8")
+        serve(host, ports)
     else:
         parser.error("Expected gen-certs --install <path> or run.")
 

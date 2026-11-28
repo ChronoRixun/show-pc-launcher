@@ -14,6 +14,8 @@ namespace show23
     {
         std::array<std::uint64_t, 4> directories;
         std::array<executable_reference, 5> modules;
+        // False for a folder that carries no sce_module (a Show 24 update): its modules are not checked.
+        bool has_modules = true;
     };
 
     struct game_folder
@@ -36,6 +38,8 @@ namespace show23
     const folder_reference& reference_folder(bool update);
     bool findings_pass(const std::vector<finding>& findings);
     game_folder verify_folder(const fs::path& root, bool update, const executable_reference& executable,
-                              const folder_reference& reference, std::vector<finding>& findings);
+                              const folder_reference& reference, std::vector<finding>& findings,
+                              const games::game_descriptor& game = games::show23);
     std::vector<finding> verify_recorded_game(const game_record& record);
+    std::vector<finding> verify_recorded_game(const game_record& record, const games::game_descriptor& game);
 }

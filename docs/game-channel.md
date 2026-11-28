@@ -52,6 +52,10 @@ The bundle for a game is the newest of the launcher's own bundled runtime and th
 
 A game follows the launcher's update channel unless `<game>-runtime-channel` (`stable` or `beta`) says otherwise; Settings > Updates has the choice per game. Check for updates also asks each game's feed. Settings > Updates shows one row per game: the installed runtime version and the channel's state (up to date, available with its download size, downloading, downloaded). Download fetches and assembles the set; Update engine and server then activates it as before. Downloads wait while Play, Setup, card import, Verify Files or a runtime change runs, and those wait while a download runs.
 
+## Show 24
+
+Show 24's channel is `ChronoRixun/show24-pc` with the same `set-v<version>` releases and strict schema-1 `set.json` (`"game": "show24"`). No set is published yet: Settings > Updates says so (`unpublished`, or `offline` in offline mode) and the tile cannot play. Schema 1 lists part ZIPs of the one release, so the engine ZIP built from the show24-pc engine and the server ZIP from the Show 24 server must both be uploaded to that release. Taking the engine from a release of another repository needs a schema 2 (a `repo` and `tag` per part, each checked against its own download allow-list); it is not defined yet.
+
 ## Launcher package
 
 The portable package still carries one Show 23 runtime so that Setup works offline, labelled with the Show 23 runtime version given explicitly (`--runtime-version`, required), never with the launcher version.

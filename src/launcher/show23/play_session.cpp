@@ -5,6 +5,7 @@
 #include "card_import.hpp"
 #include "updater/part_store.hpp"
 
+#include <WS2tcpip.h>
 #include <iphlpapi.h>
 #include <utils/string.hpp>
 #include <utils/named_mutex.hpp>
@@ -41,31 +42,40 @@ namespace show23
             ~socket_handle() { if (value != INVALID_SOCKET) closesocket(value); }
         };
 
-        sockaddr_in endpoint(std::uint16_t port)
+        // A game's server address in network order (127.0.0.1 for Show 23), or 0 when it is not loopback.
+        std::uint32_t server_address(const games::game_descriptor& game)
+        {
+            in_addr parsed{};
+            if (!game.server_host || inet_pton(AF_INET, game.server_host, &parsed) != 1 ||
+                (ntohl(parsed.s_addr) >> 24) != 127) return 0;
+            return parsed.s_addr;
+        }
+
+        sockaddr_in endpoint(std::uint32_t host, std::uint16_t port)
         {
             sockaddr_in address{};
             address.sin_family = AF_INET;
-            address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            address.sin_addr.s_addr = host;
             address.sin_port = htons(port);
             return address;
         }
 
-        bool available(std::uint16_t port)
+        bool available(std::uint32_t host, std::uint16_t port)
         {
             const socket_handle s;
             if (s.value == INVALID_SOCKET) return false;
-            const auto address = endpoint(port);
+            const auto address = endpoint(host, port);
             BOOL exclusive = TRUE;
             return setsockopt(s.value, SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
                               reinterpret_cast<const char*>(&exclusive), sizeof(exclusive)) == 0 &&
                 bind(s.value, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0;
         }
 
-        bool connected(std::uint16_t port)
+        bool connected(std::uint32_t host, std::uint16_t port)
         {
             const socket_handle s;
             if (s.value == INVALID_SOCKET) return false;
-            const auto address = endpoint(port);
+            const auto address = endpoint(host, port);
             u_long nonblocking = 1;
             if (ioctlsocket(s.value, FIONBIO, &nonblocking) != 0) return false;
             if (connect(s.value, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0) return true;
@@ -77,7 +87,7 @@ namespace show23
                 getsockopt(s.value, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &size) == 0 && !error;
         }
 
-        bool owns_listeners(DWORD pid, const std::array<std::uint16_t, 2>& ports)
+        bool owns_listeners(DWORD pid, std::uint32_t host, const std::array<std::uint16_t, 2>& ports)
         {
             DWORD bytes{};
             if (GetExtendedTcpTable(nullptr, &bytes, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0) != ERROR_INSUFFICIENT_BUFFER)
@@ -95,7 +105,7 @@ namespace show23
                 {
                     return std::ranges::any_of(rows, [&](const auto& row)
                     {
-                        return row.dwOwningPid == pid && row.dwLocalAddr == htonl(INADDR_LOOPBACK) &&
+                        return row.dwOwningPid == pid && row.dwLocalAddr == host &&
                             ntohs(static_cast<u_short>(row.dwLocalPort)) == port;
                     });
                 });
@@ -196,7 +206,8 @@ namespace show23
     bool local_server_ports_available()
     {
         const winsock network;
-        return network.ready && std::ranges::all_of(games::show23.ports, available);
+        const auto host = server_address(games::show23);
+        return network.ready && std::ranges::all_of(games::show23.ports, [host](auto port) { return available(host, port); });
     }
 
     const char* phase_name(play_phase phase)
@@ -221,9 +232,10 @@ namespace show23
             return {"paths"};
 
         const winsock network;
-        if (!network.ready) return {"network"};
+        const auto host = server_address(game);
+        if (!network.ready || !host) return {"network"};
         for (const auto port : options.ports)
-            if (!available(port)) return {"port", port};
+            if (!available(host, port)) return {"port", port};
         if (stopped()) return {"stopped"};
 
         SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
@@ -275,7 +287,10 @@ namespace show23
         {
             const auto output = open_log(log, inherit);
             const std::array args{script.path.native(), std::wstring(mode), std::wstring(L"--install"), request.install.native()};
-            return output && child.start(python.path, script.path.parent_path(), args, input.get(), output.get(), true);
+            std::vector<environment_entry> environment;
+            for (const auto& [name, value] : game.server_environment) environment.emplace_back(name, value);
+            return output && child.start(python.path, script.path.parent_path(), args, input.get(), output.get(), true,
+                environment, game.server_ignored_prefix ? game.server_ignored_prefix : L"");
         };
         const auto ca = server_data.path / "ca.pem";
         bool has_ca{};
@@ -311,8 +326,8 @@ namespace show23
         const auto deadline = clock::now() + options.ready_timeout;
         while (!stopped() && server.running() && clock::now() < deadline)
         {
-            if (owns_listeners(server.id(), options.ports) &&
-                std::ranges::all_of(options.ports, connected)) break;
+            if (owns_listeners(server.id(), host, options.ports) &&
+                std::ranges::all_of(options.ports, [host](auto port) { return connected(host, port); })) break;
             Sleep(100);
         }
         if (stopped()) { server.stop(); return {"stopped"}; }
@@ -337,8 +352,11 @@ namespace show23
         if (stopped()) { server.stop(); return {"stopped"}; }
 
         const auto engine_log = logs.path / ("engine-" + suffix);
+        // An engine whose preparation wrote the game's trophy set gets it (Show 24); Show 23's plan ignores it.
+        const auto trophies = inspect(cache / "trophy" / "trophies.txt", false, true);
         const auto plan = game.build_launch_plan(request, {exe.path, boot.path, content.path,
-            source.path.parent_path(), engine_profile.path, user.path, certificate.path, logs.path});
+            source.path.parent_path(), engine_profile.path, user.path, certificate.path, logs.path,
+            plain_file(trophies) ? trophies.path.parent_path() : fs::path{}});
         child_process engine;
         {
             const auto output = open_log(engine_log, inherit);
@@ -400,6 +418,19 @@ namespace show23
         }
 #endif
         return run_game(games::show23, request, options);
+    }
+
+    play_result run_game_play(const games::game_descriptor& game, const play_request& request, const play_options& options)
+    {
+#ifdef LAUNCHER_UPDATE_FIXTURE
+        if (utils::test_instance::active())
+        {
+            auto configured = options;
+            if (!fixture_ports(configured)) return {"port"};
+            return run_game(game, request, configured);
+        }
+#endif
+        return run_game(game, request, options);
     }
 
 #ifdef LAUNCHER_UPDATE_FIXTURE

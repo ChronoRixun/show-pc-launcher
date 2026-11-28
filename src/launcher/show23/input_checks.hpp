@@ -12,6 +12,8 @@ namespace show23
 
     struct input_check_options
     {
+        // The game whose title, content ID, versions and executable name the inputs must have.
+        const games::game_descriptor* game = &games::show23;
         executable_reference base = games::show23.base.executable;
         executable_reference update = games::show23.update.executable;
         std::function<std::optional<std::uint64_t>(const fs::path&)> free_space;

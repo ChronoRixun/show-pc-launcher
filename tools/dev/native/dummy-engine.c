@@ -79,7 +79,9 @@ int wmain(int argc, wchar_t **argv)
         L"BB_CONFIG", L"BB_INPUT_CONFIG", L"BB_GPU_USER_DIR", L"BB_VBLANK_HZ", L"BB_FPS_LIMIT",
         L"BB_PRESENT_MODE", L"BB_READBACK_SMALL_BUFFERS", L"BB_READBACK_SMALL_GATE",
         L"BB_READBACK_SMALL_MAX", L"BB_READBACK_TARGETS", L"BB_UPNP", L"BB_LOG_BUFFER",
-        L"BB_WINDOW_SIZE", L"BB_FULLSCREEN", L"BB_USER_NAME", L"TEMP", L"TMP"
+        L"BB_WINDOW_SIZE", L"BB_FULLSCREEN", L"BB_USER_NAME", L"TEMP", L"TMP",
+        /* The Show 24 engine's run.py settings. */
+        L"BB_EXE", L"BB_LOADEXEC_FILE", L"BB_IME_TEXT"
     };
     // The runtime's capability query: one line on stdout, nothing started.
     if (argc == 2 && !wcscmp(argv[1], L"--show23-capabilities"))

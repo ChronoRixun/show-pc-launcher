@@ -79,6 +79,7 @@ namespace games
             const game_descriptor* game{};
             const std::wstring_view key(args[i + 1]);
             if (key == L"show23") game = &show23;
+            if (key == L"show24" && show24_listed()) game = &show24;
 #ifdef LAUNCHER_UPDATE_FIXTURE
             if (key == L"fixture" && utils::test_instance::active()) game = &fixture;
 #endif

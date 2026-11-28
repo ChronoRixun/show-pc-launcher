@@ -40,6 +40,11 @@ newoption {
     description = "Enable the isolated loopback update fixture."
 }
 
+newoption {
+    trigger = "show24-tile",
+    description = "List the MLB The Show 24 tile in every instance (by default only test instances list it)."
+}
+
 if _OPTIONS["update-fixture"] then
     assert(os.getenv("LAUNCHER_BUILD_UPDATE_FIXTURE") == "1", "Explicit fixture build approval is required.")
 end
@@ -173,6 +178,7 @@ dependencies.imports()
 
 project "show-pc"
 if _OPTIONS["update-fixture"] then defines {"LAUNCHER_UPDATE_FIXTURE"} end
+if _OPTIONS["show24-tile"] then defines {"LAUNCHER_SHOW24_TILE"} end
 kind "WindowedApp"
 language "C++"
 
@@ -239,6 +245,7 @@ kind "ConsoleApp"
 language "C++"
 files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp", "./src/launcher/versioned_start.cpp",
        "./src/launcher/games/show23.cpp", "./src/launcher/games/dry_run.cpp", "./src/launcher/games/fixture.cpp",
+       "./src/launcher/games/show24.cpp", "./src/launcher/games/show24/show24.cpp",
        "./src/launcher/commands/game_status.cpp",
        "./src/launcher/updater/versioned_update_files.cpp", "./src/launcher/updater/release_channel.cpp",
        "./src/launcher/updater/release_resolver.cpp", "./src/launcher/updater/part_manifest.cpp",
