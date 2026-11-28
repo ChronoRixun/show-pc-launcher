@@ -6,15 +6,55 @@
     const t = (key, values) => window.LauncherI18n.t(key, values);
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     const partNames = ['launcher', 'emulator', 'server', 'profile'];
-    const pages = { show23: 'show23-page', setup: 'setup', mods: 'mods-panel', settings: 'settings-page', support: 'support-page' };
+    const pages = { game: 'game-page', setup: 'setup', mods: 'mods-panel', settings: 'settings-page', support: 'support-page' };
+    const gamePages = new Set(['game', 'setup', 'mods']);
+    // The Show 23 tile as a launcher without get-games describes it; get-show23 and its companions stay as its names.
+    const show23Game = {
+        key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521',
+        art: { card: 'show23-card.png', banner: 'show23-banner.png' },
+        features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true },
+        commands: {
+            status: 'get-show23', setup: 'setup-show23', setupStatus: 'get-setup-inputs', cancelSetup: 'cancel-setup',
+            play: 'play-show23', playStatus: 'get-play', stopPlay: 'stop-play', verify: 'verify-show23',
+            verifyStatus: 'get-verify', repair: 'repair-runtime', changeRuntime: 'change-runtime',
+            runtimeStatus: 'get-runtime-repair'
+        }
+    };
     const state = {
-        page: 'show23', settings: {}, game: {}, parts: {}, mods: null,
-        play: {}, followingPlay: false, startingPlay: false, followingRuntime: false, confirmingClose: false,
-        sourceKind: 'folder', setupBusy: false, setupDetails: '', location: 'installed',
-        cards: {}, startingCards: false, followingCards: false,
-        startup: {}, repairing: false, watchingRepair: false,
+        page: 'game', settings: {}, parts: {}, games: [], tiles: {}, current: '',
+        confirmingClose: false, location: 'installed', startup: {},
         checking: false, savingChannel: false, maximized: false, diagnostics: ''
     };
+
+    // Everything a game tile owns. Each tile keeps its own state while another one is shown.
+    function newTile(desc) {
+        return {
+            desc, page: 'game', game: {}, play: {}, cards: {}, mods: null,
+            followingPlay: false, startingPlay: false, followingRuntime: false, nameSaveFailed: false,
+            sourceKind: 'folder', inputs: { base: '', update: '', install: '' },
+            setupBusy: false, setupView: 'picker', setupReply: null, setupDetails: '', cancelRequested: false,
+            startingCards: false, followingCards: false, repairing: false, watchingRepair: false,
+            verifying: false, verifyFindings: [], gameStatus: '', results: { repair: '', update: '' }
+        };
+    }
+
+    function describe(game) {
+        const legacy = game.key === show23Game.key ? show23Game : {};
+        return {
+            ...legacy, ...game,
+            art: { ...(legacy.art || {}), ...(game.art || {}) },
+            features: { ...(legacy.features || {}), ...(game.features || {}) },
+            commands: { ...(legacy.commands || {}), ...(game.commands || {}) },
+            displayName: game.displayName || legacy.displayName || game.key
+        };
+    }
+
+    const cur = () => state.tiles[state.current];
+    const isCurrent = tile => tile === cur();
+    const tiles = () => state.games.map(game => state.tiles[game.key]);
+    const phaseActive = tile => !!(tile.play.phase && tile.play.phase !== 'idle');
+    // The versions panel and Settings > Updates show the runtime bundled with the launcher.
+    const versionsTile = () => tiles().find(tile => tile.desc.features.versions);
 
     function make(tag, classes, text) {
         const el = document.createElement(tag);
@@ -40,13 +80,14 @@
     }
 
     function showPage(page, focusId) {
-        const nav = page === 'setup' || page === 'mods' ? 'show23' : page;
         state.page = page;
+        const gamePage = gamePages.has(page);
+        if (gamePage && cur()) cur().page = page;
         for (const [name, id] of Object.entries(pages)) $(id).hidden = name !== page;
         // Keep sub-view visibility explicit so navigation and tests can track the hero.
-        $('home-hero').hidden = page !== 'show23';
+        $('home-hero').hidden = page !== 'game';
         for (const button of document.querySelectorAll('[data-page]')) {
-            const active = button.dataset.page === nav;
+            const active = button.dataset.game ? gamePage && button.dataset.game === state.current : button.dataset.page === page;
             button.classList.toggle('active', active);
             if (active) button.setAttribute('aria-current', 'page');
             else button.removeAttribute('aria-current');
@@ -68,13 +109,168 @@
         return t(state.settings.channel === 'beta' ? 'updateChannel.betaFooter' : 'updateChannel.stableFooter');
     }
 
+    // ---- games list ----
+
+    function artPath(name) {
+        return './assets/img/' + name;
+    }
+
+    function retina(name) {
+        return name.replace(/(\.[a-z0-9]+)$/i, '-2x$1');
+    }
+
+    function initials(name) {
+        return String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+    }
+
+    function tileSummary(tile) {
+        const game = tile.game;
+        if (phaseActive(tile)) return { tone: 'accent', key: 'play.' + tile.play.phase };
+        if (game.ready) return { tone: 'ok', key: 'game.ready' };
+        if (game.setUp) return { tone: 'ok', key: 'inPlace.gameSetUp' };
+        if (game.gameMissing) return { tone: 'warn', key: 'inPlace.gameMissing' };
+        if (game.setUp === undefined && tile.desc.state) {
+            const known = { playing: ['accent', 'play.playing'], setUp: ['ok', 'inPlace.gameSetUp'],
+                missing: ['warn', 'inPlace.gameMissing'], settingUp: ['accent', 'setup.settingUp'] }[tile.desc.state];
+            if (known) return { tone: known[0], key: known[1] };
+        }
+        return { tone: 'warn', key: 'game.notReady' };
+    }
+
+    function renderGameList() {
+        const list = $('game-list');
+        list.textContent = '';
+        const several = state.games.length > 1;
+        for (const desc of state.games) {
+            const button = make('button', 'nav nav-item nav-game');
+            button.type = 'button';
+            button.id = desc.key;
+            button.dataset.page = 'game';
+            button.dataset.game = desc.key;
+            if (desc.art.card) {
+                const thumb = make('img', 'nav-thumb');
+                thumb.setAttribute('src', artPath(desc.art.card));
+                thumb.setAttribute('alt', '');
+                thumb.setAttribute('draggable', 'false');
+                button.appendChild(thumb);
+            } else {
+                const thumb = make('span', 'nav-thumb nav-thumb-blank', initials(desc.displayName));
+                thumb.setAttribute('aria-hidden', 'true');
+                button.appendChild(thumb);
+            }
+            button.appendChild(make('span', 'nav-label', desc.displayName));
+            if (several) {
+                const dot = make('i', 'dot nav-state');
+                dot.setAttribute('aria-hidden', 'true');
+                button.appendChild(dot);
+            }
+            button.addEventListener('click', async () => {
+                try {
+                    await selectGame(desc.key);
+                } catch (error) {
+                    console.error(error);
+                    window.showToast(t('support.error'), 'error');
+                }
+            });
+            list.appendChild(button);
+        }
+        const caption = several ? 'nav.games' : 'nav.caption';
+        $('games-caption').setAttribute('data-i18n', caption);
+        $('games-caption').textContent = t(caption);
+        paintGameList();
+        showPage(state.page);
+    }
+
+    function paintGameList() {
+        if (state.games.length < 2) return;
+        for (const tile of tiles()) {
+            const button = $(tile.desc.key);
+            const dot = button && button.querySelector('.nav-state');
+            if (!dot) continue;
+            const summary = tileSummary(tile);
+            dot.className = 'dot nav-state ' + summary.tone;
+            button.setAttribute('title', t(summary.key, { game: tile.desc.displayName }));
+        }
+    }
+
+    async function loadGames() {
+        let listed = null;
+        try { listed = await run('get-games'); }
+        catch (error) { console.error(error); }
+        const games = (Array.isArray(listed) ? listed : []).filter(game => game && typeof game.key === 'string' && game.key);
+        state.games = (games.length ? games : [show23Game]).map(describe);
+        const kept = state.tiles;
+        state.tiles = {};
+        for (const desc of state.games) {
+            const tile = kept[desc.key] || newTile(desc);
+            tile.desc = desc;
+            state.tiles[desc.key] = tile;
+        }
+        if (!state.tiles[state.current]) state.current = state.games[0].key;
+        renderGameList();
+        paintTile();
+    }
+
+    async function selectGame(key) {
+        const tile = state.tiles[key];
+        if (!tile) return;
+        if (key === state.current) {
+            await returnHome();
+            return;
+        }
+        state.current = key;
+        paintTile();
+        const page = tile.page || 'game';
+        showPage(page);
+        if (page === 'mods') window.ModsView.render(key);
+        await gameState(tile);
+    }
+
+    // Paints what belongs to the shown tile and is not repainted on every status poll.
+    function paintTile() {
+        const tile = cur();
+        if (!tile) return;
+        const desc = tile.desc;
+        const hero = $('home-hero');
+        hero.dataset.game = desc.key;
+        hero.classList.toggle('no-banner', !desc.art.banner);
+        hero.style.backgroundImage = desc.art.banner ? 'url("' + artPath(desc.art.banner) + '")' : '';
+        if (desc.art.banner) {
+            hero.style.backgroundImage = 'image-set(url("' + artPath(desc.art.banner) + '") 1x, url("' +
+                artPath(retina(desc.art.banner)) + '") 2x)';
+        }
+        const card = $('hero-card');
+        card.hidden = !desc.art.card;
+        if (desc.art.card) {
+            card.setAttribute('src', artPath(desc.art.card));
+            card.setAttribute('srcset', artPath(retina(desc.art.card)) + ' 2x');
+        }
+        $('hero-card-blank').hidden = !!desc.art.card;
+        $('hero-card-blank').textContent = desc.art.card ? '' : initials(desc.displayName);
+        $('hero-title').textContent = desc.displayName;
+        $('setup-back').textContent = desc.displayName;
+        $('mods-back').textContent = desc.displayName;
+        $('cards-panel').hidden = !desc.features.cardImport;
+        $('mods').hidden = !desc.features.mods;
+        status('game-status', tile.gameStatus);
+        showChecklist(tile.verifyFindings, 'game-verify-findings', 'game-verification');
+        renderPlayResult();
+        paintSetup();
+        paintHome();
+    }
+
+    // ---- home ----
+
     function paintHome() {
-        const game = state.game;
+        const tile = cur();
+        if (!tile) return;
+        const game = tile.game;
+        const features = tile.desc.features;
         const ready = !!game.ready;
         const canPlay = ready || !!game.runtimeFresh;
         const setUp = ready || !!game.setUp;
         const missing = !!game.gameMissing;
-        const phase = state.play.phase || 'idle';
+        const phase = tile.play.phase || 'idle';
         const active = phase !== 'idle';
         $('game-state').textContent = t(active ? 'play.' + phase : ready ? 'game.ready' : setUp ? 'inPlace.gameSetUp' : missing ? 'inPlace.gameMissing' : 'game.notReady');
         $('game-pill').className = setUp ? 'pill ok' : 'pill warn';
@@ -88,29 +284,38 @@
             [game.firstStart && t('play.firstStart'), game.updated && t('play.baseOnly')].filter(Boolean).join(' ');
         status('game-source-notice', sourceMessage);
         const locked = state.startup.waiting || state.startup.deferred;
+        const runtimeLocked = owner => phaseActive(owner) || owner.game.runtimeInUse || owner.repairing ||
+            owner.cards.busy || owner.setupBusy || locked;
         const repair = $('repair-runtime');
         repair.hidden = !game.runtimeRepairable || locked;
-        repair.disabled = active || game.runtimeInUse || state.repairing || state.cards.busy || state.setupBusy || locked;
-        for (const id of ['update-runtime', 'settings-update-runtime', 'settings-rollback-runtime']) {
-            const version = id === 'settings-rollback-runtime' ? game.runtimeRollbackVersion : game.runtimeUpdateVersion;
+        repair.disabled = runtimeLocked(tile);
+        $('update-runtime').hidden = !game.runtimeUpdateVersion || locked;
+        $('update-runtime').disabled = repair.disabled || tile.startingPlay;
+        const bundled = versionsTile();
+        for (const id of ['settings-update-runtime', 'settings-rollback-runtime']) {
+            const version = !bundled ? '' : id === 'settings-rollback-runtime' ? bundled.game.runtimeRollbackVersion :
+                bundled.game.runtimeUpdateVersion;
             $(id).hidden = !version || locked;
-            $(id).disabled = repair.disabled || state.startingPlay;
+            $(id).disabled = !bundled || runtimeLocked(bundled) || bundled.startingPlay;
         }
-        status('settings-runtime-note', game.runtimeRollbackBlocked ? t('runtimeChange.blocked') : '');
+        status('settings-runtime-note', bundled?.game.runtimeRollbackBlocked ? t('runtimeChange.blocked') : '');
+        status('runtime-repair-result', tile.results.repair);
+        status('runtime-update-result', tile.results.update);
+        status('settings-runtime-result', bundled?.results.update || '');
         const updateAction = $('launcher-update-action');
         if (window.LauncherUpdate.status?.state === 'ready') updateAction.disabled = restartBlocked();
-        $('play').disabled = !canPlay || locked || active || state.startingPlay || state.cards.busy ||
-            state.startingCards || game.runtimeInUse || state.repairing;
+        $('play').disabled = !canPlay || locked || active || tile.startingPlay || tile.cards.busy ||
+            tile.startingCards || game.runtimeInUse || tile.repairing;
         $('play').hidden = active;
         $('stop-play').hidden = !active;
         $('stop-play').disabled = phase === 'stopping';
-        $('verify').disabled = active || !!game.checkingRuntime || !!state.cards.busy;
-        $('remove-game-copy').hidden = !game.installedCopy || active || !!state.cards.busy;
+        $('verify').disabled = active || !!game.checkingRuntime || !!tile.cards.busy || tile.verifying;
+        $('remove-game-copy').hidden = !features.removeCopy || !game.installedCopy || active || !!tile.cards.busy;
         $('play').classList.toggle('btn-primary', canPlay);
         $('play').classList.toggle('btn-secondary', !canPlay);
         if (canPlay && !active) $('play').setAttribute('data-autofocus', '');
         else $('play').removeAttribute('data-autofocus');
-        $('setup-open').hidden = active || !!state.cards.busy || !!game.checkingRuntime || (ready && !game.installedCopy);
+        $('setup-open').hidden = active || !!tile.cards.busy || !!game.checkingRuntime || (ready && !game.installedCopy);
         const setupLabel = setUp || missing ? 'inPlace.setUpAgain' : 'game.setup';
         $('setup-open-label').setAttribute('data-i18n', setupLabel);
         $('setup-open-label').textContent = t(setupLabel);
@@ -118,10 +323,11 @@
         $('setup-open').classList.toggle('btn-secondary', setUp);
         $('setup-open').classList.toggle('btn-lg', !setUp);
         $('home-before').hidden = setUp || missing;
-        $('home-ready').hidden = !ready;
-        $('scorebug').hidden = !ready;
+        $('home-ready').hidden = !ready || !features.versions;
+        $('scorebug').hidden = !ready || !features.versions;
 
         paintCards();
+        paintGameList();
         const meta = $('game-meta');
         meta.textContent = '';
         if (!setUp) {
@@ -130,8 +336,8 @@
         }
         const fields = [make('span', '', t('game.versionLine', { version: game.version || t('game.unknown') }))];
         if (game.folder) fields.push(make('span', 'mono', game.folder));
-        if (state.mods) {
-            fields.push(make('span', '', t('game.modsOn', { enabled: state.mods.enabled, total: state.mods.total })));
+        if (tile.mods) {
+            fields.push(make('span', '', t('game.modsOn', { enabled: tile.mods.enabled, total: tile.mods.total })));
         }
         fields.forEach((field, index) => {
             if (index) {
@@ -146,57 +352,55 @@
     }
 
     function restartBlocked() {
-        return !!(state.game.runtimeInUse || state.startingPlay || (state.play.phase && state.play.phase !== 'idle') ||
-            state.cards.busy || state.setupBusy || state.repairing || state.followingRuntime);
+        return tiles().some(tile => !!(tile.game.runtimeInUse || tile.startingPlay || phaseActive(tile) ||
+            tile.cards.busy || tile.setupBusy || tile.repairing || tile.followingRuntime));
     }
 
-    function watchRepairAvailability() {
-        const available = () => state.game.runtimeRepairable || state.game.runtimeUpdateVersion || state.game.runtimeRollbackVersion;
-        if (state.watchingRepair || !available()) return;
-        state.watchingRepair = true;
+    function watchRepairAvailability(tile) {
+        const available = () => tile.game.runtimeRepairable || tile.game.runtimeUpdateVersion || tile.game.runtimeRollbackVersion;
+        if (tile.watchingRepair || !available()) return;
+        tile.watchingRepair = true;
         void (async () => {
             try {
                 while (available()) {
                     await sleep(1000);
-                    if (state.repairing || state.setupBusy) continue;
-                    const latest = await run('get-show23');
+                    if (tile.repairing || tile.setupBusy) continue;
+                    const latest = await run(tile.desc.commands.status);
                     if (!latest) break;
-                    state.game = latest;
+                    tile.game = latest;
                     paintHome();
                 }
             } finally {
-                state.watchingRepair = false;
+                tile.watchingRepair = false;
             }
         })().catch(console.error);
     }
 
-    async function changeRuntime(button, operation = 'repair') {
-        if ($(button).disabled || $(button).hidden) return;
+    async function changeRuntime(tile, button, operation = 'repair') {
+        if (!tile || $(button).disabled || $(button).hidden) return;
         const repair = operation === 'repair';
-        const version = operation === 'update' ? state.game.runtimeUpdateVersion : state.game.runtimeRollbackVersion;
+        const version = operation === 'update' ? tile.game.runtimeUpdateVersion : tile.game.runtimeRollbackVersion;
         const key = repair ? 'runtimeRepair.button' : 'runtimeChange.' + operation;
         const prompt = repair ? 'runtimeRepair.confirm' : 'runtimeChange.confirm.' + operation;
         const confirm = await window.showMessageBox(t(key), t(prompt, { version }),
             [{ label: t('common.cancel'), cancel: true }, t(key)]);
-        if (confirm !== 1 || state.repairing || $(button).disabled || $(button).hidden) return;
+        if (confirm !== 1 || tile.repairing || $(button).disabled || $(button).hidden) return;
+        const commands = tile.desc.commands;
         const output = (text) => {
-            if (repair) status('runtime-repair-result', text);
-            else {
-                status('runtime-update-result', text);
-                status('settings-runtime-result', text);
-            }
+            tile.results[repair ? 'repair' : 'update'] = text;
+            paintHome();
         };
-        state.repairing = true;
+        tile.repairing = true;
         paintHome();
         output(t(repair ? 'runtimeRepair.working' : 'runtimeChange.working'));
         try {
-            if (!await (repair ? run('repair-runtime') : run('change-runtime', { operation, version }))) {
+            if (!await (repair ? run(commands.repair) : run(commands.changeRuntime, { operation, version }))) {
                 output(t('runtimeRepair.inUse'));
                 return;
             }
             let result;
             do {
-                result = await run('get-runtime-repair');
+                result = await run(commands.runtimeStatus);
                 if (!result?.busy) break;
                 await sleep(250);
             } while (true);
@@ -204,48 +408,49 @@
                 result?.error === 'in-use' ? t('runtimeRepair.inUse') :
                     t(repair ? 'runtimeRepair.failed' : 'runtimeChange.failed', { detail: result?.error || '' }));
         } finally {
-            state.repairing = false;
-            await gameState();
+            tile.repairing = false;
+            await gameState(tile);
             await refreshParts();
         }
     }
 
-    async function gameState() {
-        state.game = await run('get-show23') || {};
-        state.mods = null;
+    async function gameState(tile = cur()) {
+        tile.game = await run(tile.desc.commands.status) || {};
+        tile.mods = null;
         paintHome();
-        if (state.game.checkingRuntime && !state.followingRuntime) {
-            state.followingRuntime = true;
+        if (tile.game.checkingRuntime && !tile.followingRuntime) {
+            tile.followingRuntime = true;
             try {
                 do {
                     await sleep(250);
-                    state.game = await run('get-show23') || {};
+                    tile.game = await run(tile.desc.commands.status) || {};
                     paintHome();
-                } while (state.game.checkingRuntime);
-                if (state.game.ready) await refreshParts();
+                } while (tile.game.checkingRuntime);
+                if (tile.game.ready && tile.desc.features.versions) await refreshParts();
             } finally {
-                state.followingRuntime = false;
+                tile.followingRuntime = false;
                 paintHome();
             }
         }
-        watchRepairAvailability();
-        await refreshCards();
-        if (state.game.ready) {
-            const folder = state.game.folder;
-            const result = await run('get-mods', { game: 'show23' });
-            if (state.game.folder === folder && result?.installed) {
+        watchRepairAvailability(tile);
+        await refreshCards(tile);
+        if (tile.game.ready && tile.desc.features.mods) {
+            const folder = tile.game.folder;
+            const result = await run('get-mods', { game: tile.desc.key });
+            if (tile.game.folder === folder && result?.installed) {
                 const mods = result.mods || [];
-                state.mods = { enabled: mods.filter(mod => mod.enabled).length, total: mods.length };
+                tile.mods = { enabled: mods.filter(mod => mod.enabled).length, total: mods.length };
                 paintHome();
             }
         }
     }
 
     function paintCards() {
-        const card = state.cards;
+        const tile = cur();
+        const card = tile.cards;
         const blocked = state.settings.offline || state.settings.offlineSaved ? 'offline' :
-            state.startingPlay || (state.play.phase && state.play.phase !== 'idle') ? 'playing' :
-            card.blocked || (!state.game.ready ? 'setup' : '');
+            tile.startingPlay || phaseActive(tile) ? 'playing' :
+            card.blocked || (!tile.game.ready ? 'setup' : '');
         const imported = card.date && Number.isSafeInteger(card.cards);
         const locale = window.LauncherI18n.getLanguage();
         const date = imported && new Date(card.date + 'T00:00:00Z');
@@ -257,11 +462,11 @@
         const action = 'cards.' + (imported ? 'update' : 'start');
         button.setAttribute('data-i18n', action);
         button.textContent = t(action);
-        button.disabled = !!(blocked || card.busy || state.startingCards);
+        button.disabled = !!(blocked || card.busy || tile.startingCards);
         status('cards-blocked', blocked && !card.busy ? t('cards.' + blocked) : '');
         $('cancel-card-import').hidden = !card.busy;
         $('cancel-card-import').disabled = !!card.canceling;
-        $('cards-progress-row').hidden = !(card.busy || state.startingCards);
+        $('cards-progress-row').hidden = !(card.busy || tile.startingCards);
         const progress = $('cards-progress');
         if (card.busy && card.total) {
             progress.setAttribute('max', String(card.total));
@@ -272,57 +477,70 @@
         status('cards-result', card.result && card.result !== 'complete' ? t('cards.' + card.result, { path: card.log || '' }) : '');
     }
 
-    async function refreshCards() {
-        state.cards = await run('get-card-import') || {};
+    async function refreshCards(tile = cur()) {
+        if (!tile.desc.features.cardImport) {
+            tile.cards = {};
+            return;
+        }
+        tile.cards = await run('get-card-import') || {};
         paintHome();
     }
 
-    async function startCards() {
-        if (state.startingCards || state.followingCards || state.cards.busy) return;
-        state.startingCards = true;
+    async function startCards(tile = cur()) {
+        if (!tile.desc.features.cardImport || tile.startingCards || tile.followingCards || tile.cards.busy) return;
+        tile.startingCards = true;
         paintHome();
         try {
             const result = await run('start-card-import');
             if (result !== 'started') {
-                await refreshCards();
-                state.cards.result = result || 'launch';
+                await refreshCards(tile);
+                tile.cards.result = result || 'launch';
                 return;
             }
-            state.followingCards = true;
+            tile.followingCards = true;
             do {
-                await refreshCards();
-                if (!state.cards.busy) break;
+                await refreshCards(tile);
+                if (!tile.cards.busy) break;
                 await sleep(250);
             } while (true);
         } catch (error) {
-            state.cards.result = 'launch';
+            tile.cards.result = 'launch';
             throw error;
         } finally {
-            state.startingCards = false;
-            state.followingCards = false;
+            tile.startingCards = false;
+            tile.followingCards = false;
             paintHome();
         }
     }
 
-    async function offerCardImport() {
-        const card = state.cards;
-        if (state.settings.cardsOffered || state.settings.offline || state.settings.offlineSaved || card.date ||
-            !state.game.ready || state.page !== 'setup') return;
+    async function offerCardImport(tile) {
+        const card = tile.cards;
+        if (!tile.desc.features.cardImport || !isCurrent(tile) || state.settings.cardsOffered ||
+            state.settings.offline || state.settings.offlineSaved || card.date ||
+            !tile.game.ready || state.page !== 'setup') return;
         state.settings.cardsOffered = true;
         await run('save-setting', { key: 'cardsOffered', value: 'true' });
         const answer = await window.showMessageBox(t('cards.offer'), t('cards.note'),
             [{ label: t('cards.later'), cancel: true }, t('cards.import')]);
         if (answer === 1) {
-            showPage('show23');
-            void startCards().catch(() => window.showToast(t('cards.launch'), 'error'));
+            if (isCurrent(tile)) showPage('game');
+            void startCards(tile).catch(() => window.showToast(t('cards.launch'), 'error'));
         }
     }
 
+    // ---- setup ----
+
+    function setInput(field, value) {
+        cur().inputs[field] = value || '';
+        $(field + '-path').value = cur().inputs[field];
+    }
+
     function setupInputsChanged() {
-        const base = $('base-path').value;
-        $('setup-continue').disabled = state.setupBusy || !base || !$('install-path').value;
-        $('update-clear').disabled = !$('update-path').value;
-        const packageMode = state.sourceKind === 'package';
+        const tile = cur();
+        const base = tile.inputs.base;
+        $('setup-continue').disabled = tile.setupBusy || !base || !tile.inputs.install;
+        $('update-clear').disabled = !tile.inputs.update;
+        const packageMode = tile.sourceKind === 'package';
         $('setup-unpacker').hidden = !packageMode;
         paintUnpacker();
         $('base-choose').textContent = t(packageMode ? 'setup.package' : 'setup.folder');
@@ -337,22 +555,33 @@
         }
     }
 
+    // Shows the shown tile's Set up view: its choices, or the progress of its running or last setup.
+    function paintSetup() {
+        const tile = cur();
+        for (const field of ['base', 'update', 'install']) $(field + '-path').value = tile.inputs[field];
+        setRadio('base-kind', tile.sourceKind);
+        if (tile.setupView === 'progress') renderStage(tile.setupReply);
+        else showPicker();
+    }
+
     function showPicker(focusId) {
+        const tile = cur();
+        tile.setupView = 'picker';
         $('setup-picker').hidden = false;
         $('setup-progress').hidden = true;
-        $('setup-title').textContent = t('setup.title');
+        $('setup-title').textContent = t('setup.title', { game: tile.desc.displayName });
         $('setup-lede').textContent = t('setup.intro');
         setupInputsChanged();
         if (focusId) $(focusId).focus();
     }
 
     function openSetup() {
-        if (state.setupBusy) return;
-        state.sourceKind = 'folder';
-        $('base-path').value = '';
-        $('update-path').value = '';
-        $('install-path').value = state.game.folder || '';
-        setRadio('base-kind', state.sourceKind);
+        const tile = cur();
+        if (tile.setupBusy) return;
+        tile.sourceKind = 'folder';
+        tile.inputs = { base: '', update: '', install: tile.game.folder || '' };
+        for (const field of ['base', 'update', 'install']) $(field + '-path').value = tile.inputs[field];
+        setRadio('base-kind', tile.sourceKind);
         showPage('setup');
         showPicker('base-folder');
     }
@@ -464,7 +693,15 @@
         });
     }
 
-    function showStage(reply) {
+    // Records a tile's setup reply and shows it when that tile is the one on screen.
+    function showStage(tile, reply) {
+        tile.setupView = 'progress';
+        tile.setupReply = reply;
+        if (isCurrent(tile)) renderStage(reply, true);
+    }
+
+    function renderStage(reply, latest = false) {
+        const tile = cur();
         const busy = reply?.busy ?? !reply;
         const stages = reply?.stages || { check: { state: busy ? 'running' : 'failed', findings: busy ? [] : [{ id: 'check.internal', state: 'failed' }] } };
         const finished = stages.finish?.state === 'done';
@@ -472,7 +709,8 @@
         const states = { waiting: 'todo', running: 'current', done: 'done', not_needed: 'not-needed', stopped: 'stopped', failed: 'failed' };
         $('setup-picker').hidden = true;
         $('setup-progress').hidden = false;
-        $('setup-title').textContent = t(busy ? 'setup.settingUp' : finished ? 'inPlace.setupComplete' : 'setup.stopped');
+        $('setup-title').textContent = t(busy ? 'setup.settingUp' : finished ? 'inPlace.setupComplete' : 'setup.stopped',
+            { game: tile.desc.displayName });
         $('setup-lede').textContent = '';
         for (const node of $('setup-stages').querySelectorAll('[data-stage]')) {
             const stage = node.dataset.stage;
@@ -490,13 +728,14 @@
         }
         $('setup-pending').hidden = !busy;
         $('cancel-unpack').hidden = !reply?.canCancel;
+        $('cancel-unpack').disabled = tile.cancelRequested;
         const program = stages.unpack?.findings?.find(row => row.id === 'unpack.program');
         status('running-unpacker', busy && program ? findingText(program) : '');
         const extraction = reply?.unpackProgress;
         status('unpack-progress', busy && extraction ? t('package.progress', {
             elapsed: extraction.elapsed, written: spaceText(extraction.written), expected: spaceText(extraction.expected)
         }) : '');
-        $('setup-stop-note').hidden = state.sourceKind === 'package';
+        $('setup-stop-note').hidden = tile.sourceKind === 'package';
         $('setup-alert').hidden = busy || finished;
         $('setup-alert').classList.toggle('is-stopped', unpackStop);
         $('setup-stop-icon').setAttribute('href', unpackStop ? '#icon-info' : '#icon-alert');
@@ -512,33 +751,37 @@
         const input = showChecklist(stages.check?.findings || [], 'setup-findings', 'setup-checklist');
         const verification = showChecklist(stages.verify?.findings || [], 'setup-verify-findings', 'setup-verification');
         const other = ['unpack', 'settings', 'finish'].flatMap(stage => (stages[stage]?.findings || []).map(findingText));
-        state.setupDetails = [...new Set([message, ...input, ...verification, ...other].filter(Boolean))].join('\n');
-        if (!busy && state.page === 'setup') $(finished ? 'setup-done' : unpackStop ? 'setup-edit' : 'setup-retry').focus();
+        tile.setupDetails = [...new Set([message, ...input, ...verification, ...other].filter(Boolean))].join('\n');
+        if (latest && !busy && state.page === 'setup') $(finished ? 'setup-done' : unpackStop ? 'setup-edit' : 'setup-retry').focus();
     }
 
     async function submitSetup() {
-        if (state.setupBusy || !$('base-path').value || !$('install-path').value) return;
-        state.setupBusy = true;
+        const tile = cur();
+        if (tile.setupBusy || !tile.inputs.base || !tile.inputs.install) return;
+        const commands = tile.desc.commands;
+        tile.setupBusy = true;
         let finished = false;
         try {
-            showStage(null);
+            showStage(tile, null);
             const payload = {
-                kind: state.sourceKind, base: $('base-path').value,
-                update: $('update-path').value, install: $('install-path').value,
+                kind: tile.sourceKind, base: tile.inputs.base,
+                update: tile.inputs.update, install: tile.inputs.install,
                 displayedUnpacker: $('setup-unpacker-path').value
             };
             for (;;) {
-                $('cancel-unpack').disabled = false;
-                let reply = await run('setup-show23', { ...payload });
+                tile.cancelRequested = false;
+                if (isCurrent(tile)) $('cancel-unpack').disabled = false;
+                let reply = await run(commands.setup, { ...payload });
                 while (reply?.busy) {
-                    reply = await run('get-setup-inputs');
-                    if (reply?.busy) { showStage(reply); await sleep(160); }
+                    reply = await run(commands.setupStatus);
+                    if (reply?.busy) { showStage(tile, reply); await sleep(160); }
                 }
                 if (reply?.canceled) {
-                    showPicker('base-choose');
+                    tile.setupView = 'picker';
+                    if (isCurrent(tile)) showPicker('base-choose');
                     break;
                 }
-                showStage(reply || {});
+                showStage(tile, reply || {});
                 finished = reply?.stages?.finish?.state === "done";
                 const decision = reply?.stages?.unpack?.findings?.find(row =>
                     ['unpack.consent', 'unpack.existing', 'unpack.preview'].includes(row.id));
@@ -562,37 +805,51 @@
                         [cancel, t('setup.continue')]) !== 1) break;
                 }
             }
-            await gameState();
+            await gameState(tile);
         } catch (error) {
             console.error(error);
-            showStage({});
+            showStage(tile, {});
         } finally {
-            state.setupBusy = false;
-            setupInputsChanged();
+            tile.setupBusy = false;
+            if (isCurrent(tile)) setupInputsChanged();
         }
-        if (finished) await offerCardImport();
+        if (finished) await offerCardImport(tile);
     }
 
     async function verify() {
+        const tile = cur();
+        const commands = tile.desc.commands;
+        tile.verifying = true;
         $('verify').disabled = true;
-        showChecklist([], 'game-verify-findings', 'game-verification');
-        status('game-status', t('game.verifying'));
+        tile.verifyFindings = [];
+        tile.gameStatus = t('game.verifying');
+        if (isCurrent(tile)) {
+            showChecklist([], 'game-verify-findings', 'game-verification');
+            status('game-status', tile.gameStatus);
+        }
         try {
-            await run('verify-show23');
+            await run(commands.verify);
             for (let attempt = 0; attempt < 1800; attempt++) {
-                const result = await run('get-verify') || {};
+                const result = await run(commands.verifyStatus) || {};
                 if (!result.busy) {
-                    status('game-status', result.message || t('support.error'));
-                    showChecklist(result.findings || [], 'game-verify-findings', 'game-verification');
-                    await gameState();
+                    tile.gameStatus = result.message || t('support.error');
+                    tile.verifyFindings = result.findings || [];
+                    if (isCurrent(tile)) {
+                        status('game-status', tile.gameStatus);
+                        showChecklist(tile.verifyFindings, 'game-verify-findings', 'game-verification');
+                    }
+                    await gameState(tile);
                     break;
                 }
                 await sleep(500);
             }
         } finally {
-            $('verify').disabled = false;
+            tile.verifying = false;
+            paintHome();
         }
     }
+
+    // ---- settings ----
 
     function paintSettings() {
         const saved = state.settings;
@@ -615,6 +872,10 @@
         $('offline-status').hidden = !saved.offline;
         $('check-parts').disabled = !!saved.offline || state.checking;
         window.__setMaximized(state.maximized);
+        if (cur()) {
+            $('setup-title').textContent = cur().setupView === 'progress' ? $('setup-title').textContent :
+                t('setup.title', { game: cur().desc.displayName });
+        }
         paintHome();
         paintStartup();
         window.LauncherUpdate.render();
@@ -791,8 +1052,8 @@
     }
 
     async function returnHome(button) {
-        showPage('show23', button);
-        await gameState();
+        showPage('game', button);
+        await gameState(cur());
     }
 
     async function copy(text, okKey) {
@@ -811,17 +1072,24 @@
             bind(view + '-unpacker-clear', 'click', () => save('unpacker', ''));
         }
         bind('cancel-unpack', 'click', async () => {
+            const tile = cur();
+            tile.cancelRequested = true;
             $('cancel-unpack').disabled = true;
-            if (!await run('cancel-setup')) $('cancel-unpack').disabled = false;
+            if (!await run(tile.desc.commands.cancelSetup)) {
+                tile.cancelRequested = false;
+                if (isCurrent(tile)) $('cancel-unpack').disabled = false;
+            }
         });
         bind('remove-game-copy', 'click', async () => {
-            if (!state.game.installedCopy) return;
+            const tile = cur();
+            if (!tile.desc.features.removeCopy || !tile.game.installedCopy) return;
             const choice = await window.showMessageBox(t('package.remove'), t('package.removeBody'),
                 [{ label: t('common.cancel'), cancel: true }, { label: t('package.remove'), danger: true }]);
             if (choice !== 1) return;
             const removed = await run('remove-game-copy');
-            await gameState();
-            status('game-status', t(removed ? 'package.removed' : 'package.removeFailed'));
+            await gameState(tile);
+            tile.gameStatus = t(removed ? 'package.removed' : 'package.removeFailed');
+            if (isCurrent(tile)) status('game-status', tile.gameStatus);
         });
         bind('setup-open', 'click', openSetup);
         bind('setup-back', 'click', () => returnHome('setup-open'));
@@ -830,38 +1098,43 @@
         bind('setup-done', 'click', () => returnHome('setup-open'));
         bind('setup-retry', 'click', submitSetup);
         bind('setup-continue', 'click', submitSetup);
-        bind('copy-setup', 'click', () => copy(state.setupDetails, 'setup.detailsCopied'));
+        bind('copy-setup', 'click', () => copy(cur().setupDetails, 'setup.detailsCopied'));
 
         for (const kind of ['package', 'folder']) {
             bind('base-' + kind, 'click', () => {
-                if (state.sourceKind !== kind) $('base-path').value = '';
-                state.sourceKind = kind;
+                const tile = cur();
+                if (tile.sourceKind !== kind) setInput('base', '');
+                tile.sourceKind = kind;
                 setRadio('base-kind', kind);
                 setupInputsChanged();
             });
         }
         bind('base-choose', 'click', async () => {
-            const path = state.sourceKind === 'package' ? await pickPackage('setup.package') : await run('browse-folder');
-            if (path) $('base-path').value = path;
+            const tile = cur();
+            const path = tile.sourceKind === 'package' ? await pickPackage('setup.package') : await run('browse-folder');
+            if (path && isCurrent(tile)) setInput('base', path);
             setupInputsChanged();
         });
         bind('update-package', 'click', async () => {
+            const tile = cur();
             const path = await pickPackage('setup.pickUpdate');
-            if (path) $('update-path').value = path;
+            if (path && isCurrent(tile)) setInput('update', path);
             setupInputsChanged();
         });
         bind('update-folder', 'click', async () => {
+            const tile = cur();
             const path = await run('browse-folder');
-            if (path) $('update-path').value = path;
+            if (path && isCurrent(tile)) setInput('update', path);
             setupInputsChanged();
         });
         bind('update-clear', 'click', () => {
-            $('update-path').value = '';
+            setInput('update', '');
             setupInputsChanged();
         });
         bind('install-folder', 'click', async () => {
+            const tile = cur();
             const path = await run('browse-folder');
-            if (path) $('install-path').value = path;
+            if (path && isCurrent(tile)) setInput('install', path);
             setupInputsChanged();
         });
     }
@@ -992,30 +1265,33 @@
         });
     }
 
+    // ---- play ----
+
     function renderPlayResult() {
-        const current = state.play;
+        const tile = cur();
+        const current = tile.play;
         const message = current.result === 'runtimeInUse' ? t('runtimeRepair.inUse') :
             current.result ? t('play.' + current.result, { code: current.code, port: current.code }) : '';
         status('play-result-text', message);
         status('play-result-log', current.log);
         $('play-result').hidden = !message;
-        const warning = state.nameSaveFailed ? 'saveFailed' : '';
+        const warning = tile.nameSaveFailed ? 'saveFailed' : '';
         status('player-name-warning', warning ? t('playerName.' + warning) : '');
     }
 
-    async function followPlay() {
-        if (state.followingPlay) return;
-        state.followingPlay = true;
+    async function followPlay(tile) {
+        if (tile.followingPlay) return;
+        tile.followingPlay = true;
         try {
             do {
-                state.play = await run('get-play') || {};
+                tile.play = await run(tile.desc.commands.playStatus) || {};
                 paintHome();
-                renderPlayResult();
-                if (!state.play.phase || state.play.phase === 'idle') break;
+                if (isCurrent(tile)) renderPlayResult();
+                if (!tile.play.phase || tile.play.phase === 'idle') break;
                 await sleep(250);
             } while (true);
-            await gameState();
-        } finally { state.followingPlay = false; }
+            await gameState(tile);
+        } finally { tile.followingPlay = false; }
     }
 
     async function requestLauncherClose() {
@@ -1023,8 +1299,12 @@
         if (state.confirmingClose) return;
         state.confirmingClose = true;
         try {
-            const play = await run('get-play');
-            if (play?.phase && play.phase !== 'idle') {
+            let playing = false;
+            for (const tile of tiles()) {
+                const play = await run(tile.desc.commands.playStatus);
+                if (play?.phase && play.phase !== 'idle') playing = true;
+            }
+            if (playing) {
                 const choice = await window.showMessageBox(t('play.closeTitle'), t('play.closeBody'),
                     [{ label: t('common.cancel'), cancel: true }, t('play.stopClose')]);
                 if (choice !== 1) return;
@@ -1034,7 +1314,6 @@
     }
 
     function wireControls() {
-        bind('show23', 'click', () => returnHome());
         bind('settings', 'click', openSettings);
         bind('manage-updates', 'click', async () => {
             await openSettings();
@@ -1064,49 +1343,59 @@
             }
         });
         bind('play', 'click', async () => {
-            if (state.followingPlay || state.startingPlay || state.cards.busy || state.startingCards) return;
-            state.startingPlay = true;
+            const tile = cur();
+            if (tile.followingPlay || tile.startingPlay || tile.cards.busy || tile.startingCards) return;
+            tile.startingPlay = true;
             $('play').disabled = true;
             try {
-                state.nameSaveFailed = false;
+                tile.nameSaveFailed = false;
                 let name = state.settings.playerName;
                 if (!name) {
                     name = await promptForPlayerName();
-                    state.nameSaveFailed = !await persistPlayerName(name);
+                    tile.nameSaveFailed = !await persistPlayerName(name);
                     // Avoid repeating the prompt in this run if settings cannot be written.
                     state.settings.playerName = name;
                 }
-                if (!await run('play-show23', { playerName: name })) {
-                    state.play = { result: 'busy' };
-                    renderPlayResult();
+                if (!await run(tile.desc.commands.play, { playerName: name })) {
+                    tile.play = { result: 'busy' };
+                    if (isCurrent(tile)) renderPlayResult();
                     return;
                 }
-                await followPlay();
+                await followPlay(tile);
             } finally {
-                state.startingPlay = false;
+                tile.startingPlay = false;
                 paintHome();
             }
         });
-        bind('repair-runtime', 'click', () => changeRuntime('repair-runtime'));
-        bind('update-runtime', 'click', () => changeRuntime('update-runtime', 'update'));
-        bind('settings-update-runtime', 'click', () => changeRuntime('settings-update-runtime', 'update'));
-        bind('settings-rollback-runtime', 'click', () => changeRuntime('settings-rollback-runtime', 'rollback'));
+        bind('repair-runtime', 'click', () => changeRuntime(cur(), 'repair-runtime'));
+        bind('update-runtime', 'click', () => changeRuntime(cur(), 'update-runtime', 'update'));
+        bind('settings-update-runtime', 'click', () => changeRuntime(versionsTile(), 'settings-update-runtime', 'update'));
+        bind('settings-rollback-runtime', 'click', () => changeRuntime(versionsTile(), 'settings-rollback-runtime', 'rollback'));
         bind('retry-launcher-version', 'click', () => window.LauncherUpdate.retry());
         bind('stop-play', 'click', async () => {
-            if (await run('stop-play')) $('stop-play').disabled = true;
-            await followPlay();
+            const tile = cur();
+            if (await run(tile.desc.commands.stopPlay)) $('stop-play').disabled = true;
+            await followPlay(tile);
         });
-        bind('import-cards', 'click', startCards);
+        bind('import-cards', 'click', () => startCards(cur()));
         bind('cancel-card-import', 'click', async () => {
-            if (await run('cancel-card-import') && state.cards.busy) {
-                state.cards.canceling = true;
+            const tile = cur();
+            if (await run('cancel-card-import') && tile.cards.busy) {
+                tile.cards.canceling = true;
                 paintHome();
             }
         });
         bind('verify', 'click', verify);
         bind('mods', 'click', () => {
+            const key = cur().desc.key;
+            if (!$(key + '-mods-panel')) {
+                const panel = make('div', 'mods-view');
+                panel.id = key + '-mods-panel';
+                $('mods-panel').appendChild(panel);
+            }
+            for (const view of $('mods-panel').querySelectorAll('.mods-view')) view.hidden = view.id !== key + '-mods-panel';
             showPage('mods', 'mods-back');
-            window.ModsView.render('show23');
+            window.ModsView.render(key);
         });
         bind('mods-back', 'click', () => returnHome('mods'));
         bind('refresh-diagnostics', 'click', diagnostics);
@@ -1129,6 +1418,13 @@
     }
 
     async function init() {
+        // Until the native list arrives, the page shows the Show 23 tile as main.html does.
+        state.games = [describe(show23Game)];
+        state.tiles = { show23: newTile(state.games[0]) };
+        state.current = 'show23';
+        for (const button of document.querySelectorAll('#game-list [data-game]')) {
+            button.addEventListener('click', () => selectGame(button.dataset.game).catch(console.error));
+        }
         wireControls();
         window.paintLauncherSummary = paintUpdateSummary;
         window.isLauncherRestartBlocked = restartBlocked;
@@ -1138,7 +1434,8 @@
             paintSettings();
             state.startup = await run('get-startup') || {};
             paintStartup();
-            await Promise.all([gameState(), refreshParts()]);
+            await loadGames();
+            await Promise.all([...tiles().map(tile => gameState(tile)), refreshParts()]);
         } catch (error) {
             console.error(error);
             status('game-status', t('support.error'));
@@ -1154,7 +1451,7 @@
             }
             if (state.startup.waiting) state.startup = { deferred: true };
             paintStartup();
-            await gameState();
+            await Promise.all(tiles().map(tile => gameState(tile)));
         }
         if (!state.startup.deferred) await window.LauncherUpdate.init();
     }

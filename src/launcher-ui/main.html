@@ -55,11 +55,13 @@
         </header>
         <div class="body">
             <nav class="sidebar" data-i18n-aria="nav.launcher" aria-label="Launcher">
-                <div class="side-caption" data-i18n="nav.caption">Game</div>
-                <button type="button" id="show23" class="nav nav-item nav-game active" data-page="show23" aria-current="page">
-                    <img class="nav-thumb" src="./assets/img/show23-card.png" alt="" draggable="false">
-                    <span>MLB The Show 23</span>
-                </button>
+                <div class="side-caption" id="games-caption" data-i18n="nav.caption">Game</div>
+                <div class="game-list" id="game-list">
+                    <button type="button" id="show23" class="nav nav-item nav-game active" data-page="game" data-game="show23" aria-current="page">
+                        <img class="nav-thumb" src="./assets/img/show23-card.png" alt="" draggable="false">
+                        <span class="nav-label">MLB The Show 23</span>
+                    </button>
+                </div>
                 <div class="side-spacer"></div>
                 <button type="button" id="settings" class="nav nav-item" data-page="settings"><svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-settings"></use></svg><span data-i18n="settings.title">Settings</span></button>
                 <button type="button" id="support" class="nav nav-item" data-page="support"><svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-support"></use></svg><span data-i18n="support.title">Support</span></button>
@@ -77,12 +79,13 @@
                     <button type="button" class="btn btn-sm btn-outline-accent" id="launcher-update-action"></button>
                     <button type="button" class="icon-btn" id="launcher-update-dismiss" data-i18n-aria="launcherUpdate.later" aria-label="Later"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-close"></use></svg></button>
                 </div>
-                <section id="show23-page" class="page-section">
+                <section id="game-page" class="page-section">
                     <header id="home-hero" class="hero is-unset">
-                        <img class="hero-card" src="./assets/img/show23-card.png" srcset="./assets/img/show23-card-2x.png 2x" width="150" height="225" alt="" draggable="false">
+                        <img class="hero-card" id="hero-card" src="./assets/img/show23-card.png" srcset="./assets/img/show23-card-2x.png 2x" width="150" height="225" alt="" draggable="false">
+                        <div class="hero-card hero-card-blank" id="hero-card-blank" aria-hidden="true" hidden></div>
                         <div class="hero-info">
                             <span class="pill warn" id="game-pill" role="status"><i class="dot warn" id="game-state-dot" aria-hidden="true"></i><span id="game-state">Not set up</span></span>
-                            <h1 class="hero-title">MLB The Show 23</h1>
+                            <h1 class="hero-title" id="hero-title">MLB The Show 23</h1>
                             <div class="hero-meta" id="game-meta"></div>
                             <div class="actions">
                                 <button type="button" class="btn btn-primary btn-lg" id="setup-open" data-autofocus data-view-target="setup"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-box"></use></svg><span id="setup-open-label" data-i18n="game.setup">Set up</span></button>
@@ -119,7 +122,7 @@
                                 <li><span class="step-num" aria-hidden="true">3</span><div><strong data-i18n="game.beforeInstall">An install folder</strong><p data-i18n="game.beforeInstallHelp">On a local drive with at least 2 GiB free.</p></div></li>
                             </ol>
                         </section>
-                        <section class="panel cards-panel" aria-labelledby="cards-title">
+                        <section class="panel cards-panel" id="cards-panel" aria-labelledby="cards-title">
                             <h2 class="section-h" id="cards-title" data-i18n="cards.title">Cards</h2>
                             <p id="cards-status" role="status"></p>
                             <p class="hint" data-i18n="cards.note">Downloads the card list and missing pictures from the publisher's public website to this PC. About 35 MB and 5 minutes.</p>
@@ -150,7 +153,7 @@
                     </div>
                 </section>
 
-                <section id="setup" class="page page-section" data-page-parent="show23" hidden>
+                <section id="setup" class="page page-section" data-page-parent="game" hidden>
                     <header class="page-head">
                         <nav class="crumb" data-i18n-aria="game.setup" aria-label="Set up"><button id="setup-back" type="button" data-page-back>MLB The Show 23</button><span aria-hidden="true">/</span><span data-i18n="game.setup">Set up</span></nav>
                         <div>
@@ -245,7 +248,7 @@
                     </div>
                 </section>
 
-                <section id="mods-panel" class="page page-section" data-page-parent="show23" hidden>
+                <section id="mods-panel" class="page page-section" data-page-parent="game" hidden>
                     <header class="page-head">
                         <nav class="crumb" data-i18n-aria="game.mods" aria-label="Mods"><button id="mods-back" type="button" data-page-back>MLB The Show 23</button><span aria-hidden="true">/</span><span data-i18n="game.mods">Mods</span></nav>
                         <div>

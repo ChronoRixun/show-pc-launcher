@@ -62,9 +62,6 @@ namespace cef
                             bool is_download, const CefString& request_initiator, bool& disable_default_handling) override;
 
         void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
-#ifdef LAUNCHER_UPDATE_FIXTURE
-        void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int status) override;
-#endif
         void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
 
         bool DoClose(CefRefPtr<CefBrowser> browser) override;

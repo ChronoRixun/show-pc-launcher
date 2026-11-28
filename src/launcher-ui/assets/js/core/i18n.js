@@ -274,6 +274,7 @@
                 "settings": "Settings",
                 "game": "MLB The Show 23",
                 "caption": "Game",
+                "games": "Games",
                 "launcher": "Launcher",
                 "launcherVersion": "Launcher {{version}}"
             },
@@ -375,7 +376,7 @@
                 "modsOn": "{{enabled}} of {{total}} mods on"
             },
             "setup": {
-                "title": "Set up MLB The Show 23",
+                "title": "Set up {{game}}",
                 "base": "Base game",
                 "package": "Choose package",
                 "folder": "Choose unpacked folder",
@@ -399,7 +400,7 @@
                 "folderSelected": "Selected folder: {{name}}",
                 "installHint": "Choose a destination on a local drive.",
                 "changeLater": "You can change these choices by running Set up again.",
-                "settingUp": "Setting up MLB The Show 23",
+                "settingUp": "Setting up {{game}}",
                 "stopped": "Set up stopped",
                 "stageCheck": "Check inputs",
                 "stageUnpack": "Unpack",
@@ -813,6 +814,7 @@
                 "settings": "Parametres",
                 "game": "MLB The Show 23",
                 "caption": "Jeu",
+                "games": "Jeux",
                 "launcher": "Lanceur",
                 "launcherVersion": "Lanceur {{version}}"
             },
@@ -915,7 +917,7 @@
                 "checking": "Recherche de mises à jour…"
             },
             "setup": {
-                "title": "Configurer MLB The Show 23",
+                "title": "Configurer {{game}}",
                 "base": "Jeu de base",
                 "package": "Choisir un paquet",
                 "folder": "Choisir un dossier extrait",
@@ -939,7 +941,7 @@
                 "folderSelected": "Dossier sélectionné : {{name}}",
                 "installHint": "Choisissez une destination sur un disque local.",
                 "changeLater": "Vous pouvez modifier ces choix en relançant la configuration.",
-                "settingUp": "Configuration de MLB The Show 23",
+                "settingUp": "Configuration de {{game}}",
                 "stopped": "Configuration interrompue",
                 "stageCheck": "Vérifier les sources",
                 "stageUnpack": "Décompresser",
@@ -1347,6 +1349,7 @@
                 "settings": "Ajustes",
                 "game": "MLB The Show 23",
                 "caption": "Juego",
+                "games": "Juegos",
                 "launcher": "Lanzador",
                 "launcherVersion": "Lanzador {{version}}"
             },
@@ -1449,7 +1452,7 @@
                 "checking": "Buscando actualizaciones…"
             },
             "setup": {
-                "title": "Configurar MLB The Show 23",
+                "title": "Configurar {{game}}",
                 "base": "Juego base",
                 "package": "Elegir paquete",
                 "folder": "Elegir carpeta extraída",
@@ -1473,7 +1476,7 @@
                 "folderSelected": "Carpeta seleccionada: {{name}}",
                 "installHint": "Elige un destino en una unidad local.",
                 "changeLater": "Puedes cambiar estas opciones volviendo a abrir la configuración.",
-                "settingUp": "Configurando MLB The Show 23",
+                "settingUp": "Configurando {{game}}",
                 "stopped": "Configuración detenida",
                 "stageCheck": "Comprobar fuentes",
                 "stageUnpack": "Extraer",
@@ -1814,6 +1817,7 @@
                 "settings": "Настройки",
                 "game": "MLB The Show 23",
                 "caption": "Игра",
+                "games": "Игры",
                 "launcher": "Лаунчер",
                 "launcherVersion": "Лаунчер {{version}}"
             },
@@ -1916,7 +1920,7 @@
                 "checking": "Проверка обновлений…"
             },
             "setup": {
-                "title": "Настроить MLB The Show 23",
+                "title": "Настроить {{game}}",
                 "base": "Базовая игра",
                 "package": "Выбрать пакет",
                 "folder": "Выбрать распакованную папку",
@@ -1940,7 +1944,7 @@
                 "folderSelected": "Выбранная папка: {{name}}",
                 "installHint": "Выберите папку на локальном диске.",
                 "changeLater": "Чтобы изменить выбор, запустите настройку снова.",
-                "settingUp": "Настройка MLB The Show 23",
+                "settingUp": "Настройка {{game}}",
                 "stopped": "Настройка остановлена",
                 "stageCheck": "Проверить источники",
                 "stageUnpack": "Распаковать",

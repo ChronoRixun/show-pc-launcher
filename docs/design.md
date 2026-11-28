@@ -14,6 +14,10 @@ The desktop interface and update model follow the companion project's [launcher 
 Setup uses verified unpacked folders in place. The install folder contains launcher files, including `data/games/CUSA35521/game.json`. Setup writes the game record before `manifests/game-ready.txt`, then remembers the install folder. Startup checks that the marker and record are valid and that each recorded executable still exists at the saved size. Verify Files rechecks both folders and checks any installed runtime against its manifests. The bundled runtime can be staged again if its installed files fail verification. Download-based runtime installation is pending. Mods handles local pack folders and their enabled state. Pack schema validation and loading belong to the runtime.
 
 
+## Game tiles
+
+The sidebar lists the games that `get-games` returns, one row per game descriptor ([game.hpp](../src/launcher/games/game.hpp)) with its name, art, features and the names of its commands. Home, Set up and Mods are one generic page that shows the selected tile. Each tile keeps its own status, Set up choices and progress, Play session, Verify Files result and runtime messages, so starting Set up or Play on one tile leaves the other tiles as they were, and switching back returns to the view the tile was left on. A game without art gets a plain card with its initials. The versions panel and Settings > Updates show the runtime bundled with the launcher, which is the Show 23 runtime. Test instances of fixture builds also list the synthetic Fixture game.
+
 ## Package setup
 
 Package setup extracts into a uniquely named staging folder beneath the selected install's game directory. After the same folder verification used for an in-place install, it moves the verified base and optional update into the game directory, writes a record with mode "installed", and publishes the ready marker last. The previous installed copy is moved aside during publication and the launcher rolls it back if publication fails. The Home removal action applies only to an installed copy and keeps the original packages, profiles, logs and other launcher data.

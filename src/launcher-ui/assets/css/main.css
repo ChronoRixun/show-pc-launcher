@@ -115,6 +115,14 @@ svg { flex: none; }
 }
 .nav-thumb { width: 24px; height: 32px; border-radius: 4px; object-fit: cover; display: block; box-shadow: 0 0 0 1px rgba(255,255,255,0.1); }
 .nav-game { height: 52px; }
+.game-list { display: flex; flex-direction: column; }
+.nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-state { margin-left: auto; }
+.nav-thumb-blank {
+  display: flex; align-items: center; justify-content: center; flex: none;
+  background: linear-gradient(160deg, var(--surface-3), var(--surface-1));
+  font: 600 13px/1 var(--font-display); color: var(--text-2);
+}
 .nav-ico { width: 20px; height: 20px; color: currentColor; }
 .side-spacer { flex: 1; }
 .side-rule { height: 1px; background: var(--line-faint); margin: 8px 0 12px; }
@@ -140,8 +148,12 @@ svg { flex: none; }
 /* hero */
 .hero {
   position: relative; height: 368px; flex: none; display: flex; align-items: flex-end; gap: 28px;
-  padding: 0 36px 26px; background: var(--canvas) url("../img/show23-banner.png") right top / auto 100% no-repeat;
-  background-image: image-set(url("../img/show23-banner.png") 1x, url("../img/show23-banner-2x.png") 2x);
+  padding: 0 36px 26px; background: var(--canvas) none right top / auto 100% no-repeat;
+}
+/* A game without banner art: a plain field glow in the accent colour. */
+.hero.no-banner {
+  background-image: radial-gradient(ellipse 60% 90% at 82% 0%, rgba(92,200,255,0.16) 0%, rgba(92,200,255,0) 70%);
+  background-size: 100% 100%;
 }
 .hero::before {
   content: ""; position: absolute; inset: 0;
@@ -381,7 +393,12 @@ svg.icon { width: 16px; height: 16px; }
 .crumb button:hover { color: var(--accent); }
 .page-head { flex-direction: column; align-items: flex-start; gap: 8px; }
 .page-head .page-lede { max-width: none; }
-#show23-page { flex: 1 0 auto; display: flex; flex-direction: column; }
+#game-page { flex: 1 0 auto; display: flex; flex-direction: column; }
+.hero-card-blank {
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(160deg, var(--surface-3) 0%, var(--surface-1) 70%);
+  font: 600 64px/1 var(--font-display); letter-spacing: 0.02em; color: var(--text-2);
+}
 .hero.is-unset .hero-card { filter: grayscale(.6) brightness(.75); }
 .hero-card { flex: 0 0 auto; }
 .hero-meta .mono { overflow-wrap: anywhere; }

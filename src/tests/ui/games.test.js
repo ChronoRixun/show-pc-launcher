@@ -1,0 +1,273 @@
+const assert = require('node:assert/strict');
+const { page, test } = require('./harness');
+
+// get-games as the native launcher returns it in a test instance: Show 23 and the synthetic fixture.
+const show23 = {
+    key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521', state: 'setUp',
+    art: { card: 'show23-card.png', banner: 'show23-banner.png' },
+    features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true },
+    commands: {
+        status: 'get-show23', setup: 'setup-show23', setupStatus: 'get-setup-inputs', cancelSetup: 'cancel-setup',
+        play: 'play-show23', playStatus: 'get-play', stopPlay: 'stop-play', verify: 'verify-show23',
+        verifyStatus: 'get-verify', repair: 'repair-runtime', changeRuntime: 'change-runtime', runtimeStatus: 'get-runtime-repair'
+    }
+};
+const fixture = {
+    key: 'fixture', displayName: 'Fixture', titleId: 'TEST00000', state: 'notSetUp',
+    art: { card: '', banner: '' },
+    features: { cardImport: false, mods: false, unlockAllCards: false, removeCopy: false, versions: false },
+    commands: {
+        status: 'get-fixture', setup: 'setup-fixture', setupStatus: 'get-fixture-setup', cancelSetup: 'cancel-fixture-setup',
+        play: 'play-fixture', playStatus: 'get-fixture-play', stopPlay: 'stop-fixture-play', verify: 'verify-fixture',
+        verifyStatus: 'get-fixture-verify', repair: 'repair-fixture-runtime', changeRuntime: 'change-fixture-runtime',
+        runtimeStatus: 'get-fixture-runtime-repair'
+    }
+};
+const ready = folder => ({ ready: true, setUp: true, version: '1.00', folder });
+
+function open(overrides = {}) {
+    const requests = [];
+    const replies = {
+        'get-settings': { playerName: 'Player', language: 'en', offline: true, channel: 'stable' },
+        'get-launcher-update': { enabled: false },
+        'get-games': [show23, fixture],
+        'get-show23': ready('Q:\\Fixture\\Show23'),
+        'get-fixture': ready('Q:\\Fixture\\fixture-install'),
+        'get-play': { phase: 'idle' },
+        'get-fixture-play': { phase: 'idle' },
+        'browse-folder': 'Q:\\Fixture\\Chosen',
+        ...overrides
+    };
+    const view = page({
+        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/mods-view.js', 'app/launcher-update.js', 'app/main.js'],
+        backend: { handle(command, payload) {
+            requests.push({ command, payload });
+            const reply = replies[command];
+            return typeof reply === 'function' ? reply(requests, payload) : (reply ?? null);
+        } }
+    });
+    const id = name => view.document.getElementById(name);
+    const sent = command => requests.filter(item => item.command === command);
+    return { ...view, requests, id, sent };
+}
+
+// A fake play session: Play starts it, Stop ends it, the status command reports it.
+function session() {
+    const play = { started: 0, stopped: false };
+    play.start = () => { play.started++; return true; };
+    play.stop = () => { play.stopped = true; return true; };
+    play.status = () => play.stopped ? { phase: 'idle', result: 'stopped' } : play.started ? { phase: 'playing' } : { phase: 'idle' };
+    return play;
+}
+
+test('games: the list comes from the descriptors with Show 23 first and its art', async () => {
+    const view = open();
+    await view.clock.advance(0);
+    const buttons = view.id('game-list').querySelectorAll('[data-game]');
+    assert.deepEqual(buttons.map(button => button.dataset.game), ['show23', 'fixture']);
+    assert.equal(buttons[0].textContent, 'MLB The Show 23');
+    assert.equal(buttons[0].querySelector('img').getAttribute('src'), './assets/img/show23-card.png');
+    assert.equal(buttons[1].querySelector('img'), null, 'no art: a neutral thumb');
+    assert.equal(buttons[1].querySelector('.nav-thumb-blank').textContent, 'F');
+    assert.equal(view.id('games-caption').textContent, 'Games');
+    assert.equal(buttons[0].classList.contains('active'), true);
+    assert.equal(view.id('hero-title').textContent, 'MLB The Show 23');
+    assert.equal(view.id('hero-card').hidden, false);
+    assert.equal(view.id('hero-card-blank').hidden, true);
+    assert.match(view.id('home-hero').style.backgroundImage, /show23-banner\.png.*show23-banner-2x\.png/);
+    assert.equal(view.sent('get-show23').length >= 1 && view.sent('get-fixture').length >= 1, true, 'each tile reads its own state');
+});
+
+test('games: the generic page shows a game without art or Show 23 features', async () => {
+    const view = open();
+    await view.clock.advance(0);
+    view.id('fixture').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('fixture').classList.contains('active'), true);
+    assert.equal(view.id('show23').classList.contains('active'), false);
+    assert.equal(view.id('hero-title').textContent, 'Fixture');
+    assert.equal(view.id('hero-card').hidden, true);
+    assert.equal(view.id('hero-card-blank').hidden, false);
+    assert.equal(view.id('hero-card-blank').textContent, 'F');
+    assert.equal(view.id('home-hero').classList.contains('no-banner'), true);
+    assert.equal(view.id('home-hero').style.backgroundImage, '');
+    assert.equal(view.id('cards-panel').hidden, true);
+    assert.equal(view.id('mods').hidden, true);
+    assert.equal(view.id('scorebug').hidden, true, 'the versions panel belongs to the bundled runtime');
+    assert.equal(view.id('game-state').textContent, 'Ready');
+    assert.match(view.id('game-meta').textContent, /fixture-install/);
+    view.id('show23').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('cards-panel').hidden, false);
+    assert.equal(view.id('mods').hidden, false);
+    assert.equal(view.id('scorebug').hidden, false);
+    assert.equal(view.id('home-hero').classList.contains('no-banner'), false);
+});
+
+test('games: Play on the fixture tile leaves the Show 23 tile Ready', async () => {
+    const play = session();
+    const view = open({ 'play-fixture': play.start, 'stop-fixture-play': play.stop, 'get-fixture-play': play.status });
+    await view.clock.advance(0);
+    view.id('fixture').click();
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('play-fixture').length, 1);
+    assert.equal(view.sent('play-fixture')[0].payload.playerName, 'Player');
+    assert.match(view.id('game-state').textContent, /^Playing/);
+    assert.equal(view.id('stop-play').hidden, false);
+
+    view.id('show23').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('hero-title').textContent, 'MLB The Show 23');
+    assert.equal(view.id('game-state').textContent, 'Ready');
+    assert.equal(view.id('play').hidden, false);
+    assert.equal(view.id('play').disabled, false);
+    assert.equal(view.id('stop-play').hidden, true);
+    assert.equal(view.id('fixture').querySelector('.nav-state').classList.contains('accent'), true, 'the list shows the fixture playing');
+    assert.equal(view.id('show23').querySelector('.nav-state').classList.contains('ok'), true);
+    await view.clock.advance(1000);
+    assert.equal(view.id('game-state').textContent, 'Ready', 'the fixture session keeps polling without repainting Show 23');
+
+    view.id('fixture').click();
+    await view.clock.advance(0);
+    assert.match(view.id('game-state').textContent, /^Playing/);
+    view.id('stop-play').click();
+    await view.clock.advance(300);
+    assert.equal(play.stopped, true);
+    assert.equal(view.id('stop-play').hidden, true);
+    assert.match(view.id('play-result-text').textContent, /stopped/i);
+    assert.equal(view.sent('play-show23').length, 0);
+    assert.equal(view.sent('stop-play').length, 0);
+});
+
+test('games: Show 23 Play leaves the fixture tile alone', async () => {
+    const play = session();
+    const view = open({ 'play-show23': play.start, 'stop-play': play.stop, 'get-play': play.status });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.match(view.id('game-state').textContent, /^Playing/);
+    view.id('fixture').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('game-state').textContent, 'Ready');
+    assert.equal(view.id('play').disabled, false);
+    assert.equal(view.id('play-result').hidden, true);
+    assert.equal(view.sent('play-fixture').length, 0);
+    assert.equal(view.sent('get-fixture-play').length, 0, 'the fixture tile never polled a session it did not start');
+});
+
+test('games: setup runs per tile and each tile keeps its Set up view', async () => {
+    let fixtureDone = false;
+    const view = open({
+        'get-fixture': { ready: false, setUp: false, folder: 'Q:\\Fixture\\fixture-install' },
+        'setup-fixture': { busy: true },
+        'get-fixture-setup': () => fixtureDone
+            ? { busy: false, stages: { check: { state: 'done', findings: [] }, finish: { state: 'done', findings: [] } } }
+            : { busy: true, stages: { check: { state: 'done', findings: [] }, verify: { state: 'running', findings: [] } } },
+        'get-show23': { ready: false, setUp: false, folder: '' }
+    });
+    await view.clock.advance(0);
+    view.id('fixture').click();
+    await view.clock.advance(0);
+    view.id('setup-open').click();
+    assert.equal(view.id('setup-title').textContent, 'Set up Fixture');
+    assert.equal(view.id('setup-back').textContent, 'Fixture');
+    assert.equal(view.id('install-path').value, 'Q:\\Fixture\\fixture-install', 'the install folder is prefilled');
+    view.id('base-choose').click();
+    await view.clock.advance(0);
+    view.id('setup-continue').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('setup-fixture').length, 1);
+    assert.equal(view.sent('setup-fixture')[0].payload.install, 'Q:\\Fixture\\fixture-install');
+    assert.equal(view.id('setup-progress').hidden, false);
+    assert.equal(view.id('setup-title').textContent, 'Setting up Fixture');
+
+    view.id('show23').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('setup').hidden, true, 'Show 23 opens on its own Home');
+    assert.equal(view.id('game-state').textContent, 'Not set up');
+    view.id('setup-open').click();
+    assert.equal(view.id('setup-picker').hidden, false, 'Show 23 has no setup running');
+    assert.equal(view.id('setup-title').textContent, 'Set up MLB The Show 23');
+    assert.equal(view.id('base-path').value, '');
+    assert.equal(view.id('install-path').value, '');
+    assert.equal(view.id('setup-continue').disabled, true);
+    await view.clock.advance(480);
+    assert.equal(view.id('setup-picker').hidden, false, 'the fixture polls do not repaint Show 23 setup');
+
+    view.id('fixture').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('setup').hidden, false, 'the fixture returns to its Set up view');
+    assert.equal(view.id('setup-progress').hidden, false);
+    assert.equal(view.id('setup-title').textContent, 'Setting up Fixture');
+    fixtureDone = true;
+    await view.clock.advance(200);
+    assert.equal(view.id('setup-done').hidden, false, 'the fixture setup finished');
+    assert.equal(view.id('setup-pending').hidden, true);
+    assert.equal(view.sent('setup-show23').length, 0);
+
+    view.id('show23').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('setup').hidden, false, 'Show 23 also returns to the view it was left on');
+    assert.equal(view.id('setup-picker').hidden, false);
+    view.id('show23').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('setup').hidden, true, 'the shown tile goes back to its Home');
+    assert.equal(view.id('home-hero').hidden, false);
+});
+
+test('games: Verify Files results stay with their tile', async () => {
+    const view = open({
+        'verify-show23': true,
+        'get-verify': { busy: false, message: 'Verified 3 files.', findings: [
+            { id: 'verify.executable', state: 'passed', values: { part: 'base' } }] }
+    });
+    await view.clock.advance(0);
+    view.id('verify').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('game-verification').hidden, false);
+    assert.match(view.id('game-status').textContent, /Verified 3 files/);
+    view.id('fixture').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('game-verification').hidden, true);
+    assert.equal(view.id('game-status').hidden, true);
+    view.id('show23').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('game-verification').hidden, false);
+    assert.match(view.id('game-status').textContent, /Verified 3 files/);
+    assert.equal(view.sent('verify-fixture').length, 0);
+});
+
+test('games: closing asks first when any tile is playing', async () => {
+    const view = open({ 'get-fixture-play': { phase: 'playing' } });
+    await view.clock.advance(0);
+    view.window.requestLauncherClose();
+    await view.clock.advance(0);
+    assert.equal(view.messages.length, 1, 'a confirmation');
+    assert.equal(view.sent('close').length, 0);
+});
+
+test('games: without a games list the launcher shows the Show 23 tile alone', async () => {
+    const view = open({ 'get-games': null });
+    await view.clock.advance(0);
+    const buttons = view.id('game-list').querySelectorAll('[data-game]');
+    assert.deepEqual(buttons.map(button => button.dataset.game), ['show23']);
+    assert.equal(view.id('games-caption').textContent, 'Game');
+    assert.equal(buttons[0].querySelector('.nav-state'), null, 'one tile needs no state dot');
+    assert.equal(view.id('hero-title').textContent, 'MLB The Show 23');
+    assert.equal(view.sent('get-fixture').length, 0);
+});
+
+test('games: the new list strings exist in every language', async () => {
+    const view = open();
+    await view.clock.advance(0);
+    const i18n = view.window.LauncherI18n;
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        i18n.setLanguage(language);
+        assert.notEqual(i18n.t('nav.games'), 'nav.games', language);
+        assert.notEqual(i18n.t('nav.games'), i18n.t('nav.caption'), language);
+        assert.match(i18n.t('setup.title', { game: 'Fixture' }), /Fixture/, language);
+        assert.match(i18n.t('setup.title', { game: 'MLB The Show 23' }), /MLB The Show 23$/, language);
+    }
+});

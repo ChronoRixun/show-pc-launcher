@@ -186,6 +186,104 @@ def show23_existing_install(work, exe, env, name, packager):
             "installFiles": len(before), "visibleOrForegroundWindows": windows}
 
 
+def tiles_independent(work, exe, env, name, packager):
+    """Two tiles on one instance: Play started from the fixture tile leaves the Show 23 tile Ready."""
+    instance = f"{name}-tiles"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    install = show23_028_install.write_install(work / "tiles-show23", packager, "0.2.8")
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    stage_bundle(data / "fixture-bundle")
+    # A saved player name: Play starts without the first-Play name prompt.
+    properties = {"show23-install": str(install), "show23-player-name": "Tile Player"}
+    write(data / "user/properties.json", (json.dumps(properties, indent=2) + "\n").encode())
+    engine_log = work / "tiles-engine.json"
+    port, first, second = available_ports()
+    env = dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine_log), LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}")
+    shots = {}
+
+    def shot(label):
+        path = work / f"tiles-{len(shots) + 1}-{label}.png"
+        launcher.screenshot(path)
+        shots[label] = str(path)
+
+    def page(expression, timeout=20):
+        return launcher.wait_command("get-games", lambda _: launcher.evaluate(expression), timeout=timeout)
+
+    def text(element_id):
+        return launcher.evaluate(f"document.getElementById('{element_id}').textContent.trim()")
+
+    show23_ready = ("document.getElementById('hero-title').textContent === 'MLB The Show 23' && "
+                    "document.getElementById('game-state').textContent === 'Ready' && "
+                    "!document.getElementById('play').hidden && !document.getElementById('play').disabled")
+    with session(instance, port, exe, env) as launcher:
+        games = launcher.command("get-games")
+        expect([game["key"] for game in games], ["show23", "fixture"])
+        launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
+        page("document.querySelectorAll('#game-list [data-game]').length === 2 && " + show23_ready)
+        expect(text("games-caption").lower(), "games")
+        shot("show23-ready")
+
+        expect(launcher.command("get-settings")["playerName"], "Tile Player")
+        expect(launcher.command("setup-fixture", {"kind": "folder"}), {"busy": True})
+        setup_state = launcher.wait_command("get-fixture-setup", lambda state: not state["busy"])
+        assert setup_state["stages"]["finish"]["state"] == "done", setup_state
+        launcher.wait_command("get-fixture", lambda state: state["ready"] and not state["checkingRuntime"])
+        launcher.evaluate("document.getElementById('fixture').click()")
+        page("document.getElementById('hero-title').textContent === 'Fixture' && "
+             "document.getElementById('game-state').textContent === 'Ready' && !document.getElementById('play').disabled")
+        shot("fixture-ready")
+
+        launcher.evaluate("document.getElementById('play').click()")
+        # The click starts Play asynchronously: wait for the session, or for the page to report why it did not start.
+        refused = "document.getElementById('play-result-text').textContent"
+        try:
+            playing = launcher.wait_command("get-fixture-play", lambda state: state["phase"] == "playing" or
+                                            "result" in state or launcher.evaluate(refused))
+        except TimeoutError:
+            playing = launcher.command("get-fixture-play")
+        if playing["phase"] != "playing":
+            shot("play-refused")
+            raise AssertionError((playing, launcher.evaluate(
+                "JSON.stringify({state: document.getElementById('game-state').textContent, result: "
+                "document.getElementById('play-result-text').textContent, toasts: "
+                "document.getElementById('toast-container').textContent, nameDialog: "
+                "!document.getElementById('player-name-dialog').hidden})")))
+        launcher.wait_command("get-fixture-play", lambda _: engine_log.exists())
+        trace = json.loads(engine_log.read_bytes())
+        assert Path(trace["argv"][0]).name == "bb-probe.exe" and "TEST00000" in trace["argv"][1], trace
+        assert trace["environment"]["BB_USER_NAME"] == "Tile Player", trace
+        page("document.getElementById('game-state').textContent.startsWith('Playing') && "
+             "!document.getElementById('stop-play').hidden")
+        shot("fixture-playing")
+
+        launcher.evaluate("document.getElementById('show23').click()")
+        page(show23_ready + " && document.getElementById('stop-play').hidden && "
+             "document.querySelector('#fixture .nav-state').classList.contains('accent')")
+        show23_state = launcher.command("get-show23")
+        assert show23_state["ready"] and not show23_state["runtimeInUse"], show23_state
+        expect(launcher.command("get-play")["phase"], "idle")
+        expect(launcher.command("get-fixture-play")["phase"], "playing")
+        page_state = {"title": text("hero-title"), "gameState": text("game-state"), "play": text("play"),
+                      "fixtureTitle": launcher.evaluate("document.getElementById('fixture').title")}
+        shot("show23-ready-while-fixture-plays")
+        windows = visible_windows(launcher.pid) + visible_windows(trace["pid"])
+        assert not windows, windows
+
+        launcher.evaluate("document.getElementById('fixture').click()")
+        page("document.getElementById('game-state').textContent.startsWith('Playing')")
+        launcher.evaluate("document.getElementById('stop-play').click()")
+        stopped = launcher.wait_command("get-fixture-play", lambda state: state["phase"] == "idle")
+        assert stopped["result"] == "stopped", stopped
+        page("document.getElementById('stop-play').hidden && "
+             "document.getElementById('play-result-text').textContent !== ''")
+        shot("fixture-stopped")
+        expect(launcher.command("get-play")["phase"], "idle")
+    return {"instance": instance, "install": str(install), "games": games, "setup": setup_state["stages"]["finish"],
+            "trace": trace, "show23": show23_state, "page": page_state, "stopped": stopped,
+            "screenshots": shots, "visibleOrForegroundWindows": windows}
+
+
 def run(out, packager):
     work = out / f"run-{uuid.uuid4().hex[:12]}"
     work.mkdir()
@@ -243,7 +341,7 @@ def run(out, packager):
     try:
         with session(name, port, exe, env) as launcher:
             def isolation():
-                assert launcher.evaluate("document.getElementById('fixture')?.textContent") == "Fixture"
+                assert launcher.evaluate("document.querySelector('#fixture .nav-label')?.textContent") == "Fixture"
                 span = launcher.evaluate("({width: innerWidth, height: innerHeight})")
                 shot = work / "page.png"
                 launcher.screenshot(shot)
@@ -373,6 +471,7 @@ def run(out, packager):
             raise RuntimeError(f"{error} {log.read_text(errors='replace') if log.is_file() else ''}") from error
         report.check("launcher-session", startup_failure)
     report.check("show23-existing-install", lambda: show23_existing_install(work, exe, env, name, packager))
+    report.check("tiles-independent", lambda: tiles_independent(work, exe, env, name, packager))
     return report.finish()
 
 

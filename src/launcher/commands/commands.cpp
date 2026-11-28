@@ -66,10 +66,27 @@ namespace commands
             std::string message;
             std::vector<show23::finding> findings;
         };
+        // The commands of one game tile. Show 23 keeps the names it had before there were tiles.
+        struct command_names
+        {
+            const char *status, *setup, *setup_status, *cancel_setup, *play, *play_status, *stop_play,
+                *verify, *verify_status, *repair, *change_runtime, *runtime_status;
+        };
+        constexpr command_names show23_commands{"get-show23", "setup-show23", "get-setup-inputs", "cancel-setup",
+            "play-show23", "get-play", "stop-play", "verify-show23", "get-verify", "repair-runtime", "change-runtime",
+            "get-runtime-repair"};
+        constexpr command_names fixture_commands{"get-fixture", "setup-fixture", "get-fixture-setup",
+            "cancel-fixture-setup", "play-fixture", "get-fixture-play", "stop-fixture-play", "verify-fixture",
+            "get-fixture-verify", "repair-fixture-runtime", "change-fixture-runtime", "get-fixture-runtime-repair"};
+
         struct game_session
         {
             explicit game_session(const games::game_descriptor& game) : descriptor(game) {}
             const games::game_descriptor& descriptor;
+            const command_names& names() const
+            {
+                return &descriptor == &games::show23 ? show23_commands : fixture_commands;
+            }
 
             task verify;
             std::jthread verify_worker;
@@ -99,6 +116,7 @@ namespace commands
             const char* card_import_block(const std::optional<show23::fs::path>& install);
             void register_cards(cef::cef_ui& ui);
             void register_game(cef::cef_ui& ui);
+            void write_tile(rapidjson::Value& tile, rapidjson::Document::AllocatorType& allocator);
             void verify_runtime_for(const show23::fs::path& install);
             bool start_runtime_change(std::optional<parts::runtime_change> action, std::string target);
             bool play_active() const;
@@ -533,11 +551,8 @@ namespace commands
 
         void game_session::register_game(cef::cef_ui& ui)
         {
-            const auto command = [this](const char* show23, const char* fixture)
-            {
-                return &descriptor == &games::show23 ? show23 : fixture;
-            };
-            ui.add_command(command("get-show23", "get-fixture"), [this](const auto&, rapidjson::Document& response)
+            const auto& command = names();
+            ui.add_command(command.status, [this](const auto&, rapidjson::Document& response)
             {
                 const auto install = descriptor.install_folder();
                 const auto game = install ? descriptor.inspect(*install) : show23::game_presence{};
@@ -557,11 +572,11 @@ namespace commands
                 write_game_status(response, install, game, status, first_start);
             });
 
-            ui.add_command(command("repair-runtime", "repair-fixture-runtime"), [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command.repair, [this](const auto&, rapidjson::Document& response)
             {
                 response.SetBool(start_runtime_change(std::nullopt, {}));
             });
-            ui.add_command(command("change-runtime", "change-fixture-runtime"), [this](const auto& value, rapidjson::Document& response)
+            ui.add_command(command.change_runtime, [this](const auto& value, rapidjson::Document& response)
             {
                 const auto operation = string(value, "operation");
                 const auto target = string(value, "version");
@@ -573,7 +588,7 @@ namespace commands
                 response.SetBool(start_runtime_change(operation == "update" ? parts::runtime_change::update :
                     parts::runtime_change::rollback, target));
             });
-            ui.add_command(command("get-runtime-repair", "get-fixture-runtime-repair"), [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command.runtime_status, [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 response.SetObject();
@@ -583,7 +598,7 @@ namespace commands
                 response.AddMember("error", json(repair_error, a), a);
             });
 
-            ui.add_command(command("setup-show23", "setup-fixture"), [this](const rapidjson::Value& value, rapidjson::Document& response)
+            ui.add_command(command.setup, [this](const rapidjson::Value& value, rapidjson::Document& response)
             {
                 const auto kind = string(value, "kind");
                 if (kind != "package" && kind != "folder")
@@ -664,13 +679,13 @@ namespace commands
                 }
             });
 
-            ui.add_command(command("get-setup-inputs", "get-fixture-setup"), [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command.setup_status, [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 write_setup(response, setup_result, setup_busy);
             });
 
-            ui.add_command(command("cancel-setup", "cancel-fixture-setup"), [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command.cancel_setup, [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 const bool accepted = setup_busy && setup_result.can_cancel;
@@ -685,7 +700,7 @@ namespace commands
                 response.SetBool(!setup_busy && !verify.busy && !runtime_worker_busy && !play_active() && !importing_cards && install && show23::remove_game_copy(*install));
             });
 
-            ui.add_command(command("play-show23", "play-fixture"), [this](const auto& value, rapidjson::Document& response)
+            ui.add_command(command.play, [this](const auto& value, rapidjson::Document& response)
             {
                 using enum show23::play_phase;
                 std::lock_guard lock(verify.mutex);
@@ -766,7 +781,7 @@ namespace commands
                 }
             });
 
-            ui.add_command(command("get-play", "get-fixture-play"), [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command.play_status, [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 response.SetObject();
@@ -777,7 +792,7 @@ namespace commands
                 response.AddMember("log", json(last_play.log, a), a);
             });
 
-            ui.add_command(command("stop-play", "stop-fixture-play"), [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command.stop_play, [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 const auto active = play_active();
@@ -789,7 +804,7 @@ namespace commands
                 response.SetBool(active);
             });
 
-            ui.add_command(command("verify-show23", "verify-fixture"), [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command.verify, [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 response.SetBool(false);
@@ -834,13 +849,63 @@ namespace commands
                 }
             });
 
-            ui.add_command(command("get-verify", "get-fixture-verify"), [this](const auto&, rapidjson::Document& response)
+            ui.add_command(command.verify_status, [this](const auto&, rapidjson::Document& response)
             {
                 std::lock_guard lock(verify.mutex);
                 result(response, verify.message);
                 response.AddMember("busy", verify.busy, response.GetAllocator());
                 response.AddMember("findings", write_findings(verify.findings, response.GetAllocator()), response.GetAllocator());
             });
+        }
+
+        // One row of get-games: what the tile list and the generic game page need to know about a game.
+        void game_session::write_tile(rapidjson::Value& tile, rapidjson::Document::AllocatorType& a)
+        {
+            const auto text = [&](const char* value) { return rapidjson::Value(rapidjson::StringRef(value ? value : "")); };
+            tile.SetObject();
+            tile.AddMember("key", text(descriptor.key), a);
+            tile.AddMember("displayName", text(descriptor.display_name), a);
+            tile.AddMember("titleId", text(descriptor.title_id), a);
+            rapidjson::Value art(rapidjson::kObjectType);
+            art.AddMember("card", text(descriptor.card_art), a);
+            art.AddMember("banner", text(descriptor.banner_art), a);
+            tile.AddMember("art", art, a);
+            const auto show23 = &descriptor == &games::show23;
+            rapidjson::Value features(rapidjson::kObjectType);
+            features.AddMember("cardImport", descriptor.card_import, a);
+            features.AddMember("mods", descriptor.mods, a);
+            features.AddMember("unlockAllCards", descriptor.unlock_all_cards, a);
+            features.AddMember("removeCopy", show23, a);
+            // The versions panel shows the runtime bundled with the launcher, which today is Show 23's.
+            features.AddMember("versions", show23, a);
+            tile.AddMember("features", features, a);
+
+            const char* state = "notSetUp";
+            bool busy;
+            {
+                std::lock_guard lock(verify.mutex);
+                busy = setup_busy;
+            }
+            if (play_active()) state = "playing";
+            else if (busy) state = "settingUp";
+            else if (const auto install = descriptor.install_folder())
+            {
+                const auto presence = descriptor.inspect(*install).state;
+                state = presence == show23::record_state::ready ? "setUp" :
+                    presence == show23::record_state::invalid ? "missing" : "notSetUp";
+            }
+            tile.AddMember("state", rapidjson::StringRef(state), a);
+
+            const auto& command = names();
+            rapidjson::Value commands(rapidjson::kObjectType);
+            for (const auto& [name, value] : std::initializer_list<std::pair<const char*, const char*>>{
+                {"status", command.status}, {"setup", command.setup}, {"setupStatus", command.setup_status},
+                {"cancelSetup", command.cancel_setup}, {"play", command.play}, {"playStatus", command.play_status},
+                {"stopPlay", command.stop_play}, {"verify", command.verify}, {"verifyStatus", command.verify_status},
+                {"repair", command.repair}, {"changeRuntime", command.change_runtime},
+                {"runtimeStatus", command.runtime_status}})
+                commands.AddMember(rapidjson::StringRef(name), rapidjson::StringRef(value), a);
+            tile.AddMember("commands", commands, a);
         }
     }
 
@@ -933,6 +998,21 @@ namespace commands
         if (auto fixture = sessions().find(games::fixture.key); fixture != sessions().end())
             fixture->second.register_game(ui);
 #endif
+        ui.add_command("get-games", [](const auto&, rapidjson::Document& response)
+        {
+            response.SetArray();
+            auto& a = response.GetAllocator();
+            // Show 23 first, then the other games in key order.
+            std::vector<game_session*> ordered{&sessions().at(games::show23.key)};
+            for (auto& [key, session] : sessions())
+                if (&session.descriptor != &games::show23) ordered.push_back(&session);
+            for (auto* session : ordered)
+            {
+                rapidjson::Value tile;
+                session->write_tile(tile, a);
+                response.PushBack(tile, a);
+            }
+        });
         ui.add_command("confirm-launcher-started", [&ui](const auto&, auto&)
         {
             if (versioned_start::layout() && IsWindowVisible(ui.get_window())) versioned_start::confirm();
