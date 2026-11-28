@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include "versioned_start.hpp"
 #include "commands.hpp"
+#include "game_channel_commands.hpp"
 #include "game_status.hpp"
 #include "match_commands.hpp"
 #include "games/show23/fingerprint.hpp"
@@ -241,11 +242,17 @@ namespace commands
             });
         }
 
-        std::filesystem::path bundle_root(const games::game_descriptor& game = games::show23)
+        // The runtime this launcher carries for a game; game_channel adds the assembled sets.
+        std::filesystem::path launcher_bundle(const games::game_descriptor& game)
         {
             if (&game != &games::show23) return utils::properties::get_appdata_path() / "fixture-bundle";
             const auto& layout = versioned_start::layout();
-            return game_channel::select_bundle(game, layout ? layout.release : utils::properties::get_appdata_path());
+            return layout ? layout.release : utils::properties::get_appdata_path();
+        }
+
+        std::filesystem::path bundle_root(const games::game_descriptor& game = games::show23)
+        {
+            return game_channel::select_bundle(game, launcher_bundle(game));
         }
 
         bool prepare_runtime(const std::filesystem::path& install, const games::game_descriptor& game)
@@ -256,7 +263,7 @@ namespace commands
 
         parts::runtime_check inspect_play_runtime(const show23::fs::path& install, const games::game_descriptor& game)
         {
-            return parts::inspect_bundled_runtime(bundle_root(game), install, launcher_update::running_version());
+            return game_channel::inspect(game, launcher_bundle(game), install, launcher_update::running_version());
         }
 
         void game_session::verify_runtime_for(const show23::fs::path& install)
@@ -526,7 +533,8 @@ namespace commands
             std::lock_guard lock(verify.mutex);
             const auto install = descriptor.install_folder();
             if (!install || runtime_target != install || !versioned_start::unlocked() || play_active() ||
-                importing_cards || setup_busy || verify.busy || runtime_worker_busy) return false;
+                importing_cards || setup_busy || verify.busy || runtime_worker_busy ||
+                game_channel_commands::busy(descriptor.key)) return false;
             if (action ? target != (*action == parts::runtime_change::update ? runtime_status.update_version :
                 runtime_status.rollback_version) : !runtime_status.repairable) return false;
             repair_busy = runtime_worker_busy = true;
@@ -541,10 +549,11 @@ namespace commands
                     try
                     {
                         const auto version = launcher_update::running_version();
-                        const auto bundle = bundle_root(descriptor);
+                        const auto bundle = action ? bundle_root(descriptor) :
+                            game_channel::repair_bundle(descriptor, launcher_bundle(descriptor), install);
                         error = action ? parts::change_runtime(bundle, install, version, *action, target) :
                             parts::repair_bundled_runtime(bundle, install, version);
-                        checked = parts::inspect_bundled_runtime(bundle, install, version);
+                        checked = inspect_play_runtime(install, descriptor);
                     }
                     catch (...) { error = "Could not change the runtime."; }
                     std::lock_guard completed(verify.mutex);
@@ -627,7 +636,8 @@ namespace commands
                     string(value, "displayedUnpacker")
                 };
                 std::lock_guard lock(verify.mutex);
-                if (verify.busy || setup_busy || runtime_worker_busy || play_active() || importing_cards)
+                if (verify.busy || setup_busy || runtime_worker_busy || play_active() || importing_cards ||
+                    game_channel_commands::busy(descriptor.key))
                 {
                     write_setup(response, setup_failure("check.busy"));
                     return;
@@ -796,7 +806,8 @@ namespace commands
         {
             using enum show23::play_phase;
             std::lock_guard lock(verify.mutex);
-            if (setup_busy || verify.busy || runtime_worker_busy || play_active() || importing_cards) return false;
+            if (setup_busy || verify.busy || runtime_worker_busy || play_active() || importing_cards ||
+                game_channel_commands::busy(descriptor.key)) return false;
             play_stop = false;
             last_play = {};
             const auto name = show23::normalize_player_name(requested_name).value_or(
@@ -1013,6 +1024,7 @@ namespace commands
         pvp::friend_match::stop_workers();
         for (auto& [key, session] : sessions()) session.stop_workers();
         match_commands::stop_workers();
+        game_channel_commands::stop_workers();
     }
 
     void register_all_commands(cef::cef_ui& ui)
@@ -1047,6 +1059,25 @@ namespace commands
         if (auto fixture = sessions().find(games::fixture.key); fixture != sessions().end())
             fixture->second.register_game(ui);
 #endif
+        std::vector<game_channel_commands::game_hooks> channels;
+        for (auto& [key, entry] : sessions())
+        {
+            auto* tile = &entry;
+            channels.push_back({&tile->descriptor, [tile] { return launcher_bundle(tile->descriptor); },
+                [tile]
+                {
+                    std::lock_guard lock(tile->verify.mutex);
+                    return !(tile->setup_busy || tile->verify.busy || tile->runtime_worker_busy || tile->play_active() ||
+                             tile->importing_cards);
+                },
+                [tile]
+                {
+                    // The next status read inspects the runtime again and can offer the new set.
+                    std::lock_guard lock(tile->verify.mutex);
+                    if (!tile->runtime_worker_busy) tile->runtime_target.reset();
+                }});
+        }
+        game_channel_commands::register_commands(ui, std::move(channels));
         ui.add_command("get-games", [](const auto&, rapidjson::Document& response)
         {
             response.SetArray();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "part_store.hpp"
 #include "release_channel.hpp"
 #include "set_manifest.hpp"
 
@@ -26,8 +27,24 @@ namespace game_channel
     fs::path download_folder(const fs::path& root, std::string_view game);
 
     // The newest of `launcher_bundle` and the game's assembled sets; a tie keeps `launcher_bundle`.
-    fs::path select_bundle(const fs::path& root, std::string_view game, const fs::path& launcher_bundle);
+    // With `release`, the one holding exactly that runtime release (empty when none does).
+    fs::path select_bundle(const fs::path& root, std::string_view game, const fs::path& launcher_bundle,
+                           std::string_view release = {});
     fs::path select_bundle(const games::game_descriptor& game, const fs::path& launcher_bundle);
+    // The runtime release a bundle or install folder selects ("" when none).
+    std::string release_of(const fs::path& folder);
+
+    // inspect_bundled_runtime against the newest bundle. When that offers neither Play, a fresh stage
+    // nor a repair, a bundle of the install's active release is asked whether it can repair it.
+    parts::runtime_check inspect(const games::game_descriptor& game, const fs::path& launcher_bundle,
+                                 const fs::path& install, std::string_view launcher_version);
+    // Repair uses the bundle of the install's active release, else the newest.
+    fs::path repair_bundle(const games::game_descriptor& game, const fs::path& launcher_bundle, const fs::path& install);
+
+    // <game>-runtime-channel: "stable" or "beta", or empty to follow the launcher's channel.
+    std::string channel_setting(const games::game_descriptor& game);
+    bool set_channel_setting(const games::game_descriptor& game, std::string_view value);
+    release_channel::channel channel_for(const games::game_descriptor& game);
 
     struct offer
     {
@@ -59,9 +76,13 @@ namespace game_channel
     using progress_callback = std::function<void(std::uint64_t done, std::uint64_t total)>;
     using cancel_check = std::function<bool()>;
 
-    // Downloads the missing part ZIPs of `found` into the cache and assembles the set.
+    // Downloads the missing part ZIPs of `found` into the cache and assembles the set. Afterwards only
+    // that set and the one of `install`'s active release stay assembled.
     fetch_result fetch(const games::game_descriptor& game, const offer& found, std::string_view launcher_version,
-                       const progress_callback& progress, const cancel_check& cancelled);
+                       const progress_callback& progress, const cancel_check& cancelled, const fs::path& install = {});
+
+    // Removes assembled sets other than `keep` and cached ZIPs that no kept set lists.
+    void prune(const fs::path& root, std::string_view game, const std::vector<std::string>& keep);
 
     // Assembles `set` from verified ZIPs (emulator, server, profile) into set_folder(root, ...).
     // Empty on success, also when that set is already assembled with the same set.json.

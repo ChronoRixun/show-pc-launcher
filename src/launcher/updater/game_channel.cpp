@@ -3,6 +3,7 @@
 #include "part_store.hpp"
 #include "release_source.hpp"
 #include "games/game.hpp"
+#include "versioned_update_files.hpp"
 #include "tools/checked_download.hpp"
 
 #include <versions/update_fixture.hpp>
@@ -38,12 +39,6 @@ namespace game_channel
         {
             const auto attributes = GetFileAttributesW(path.c_str());
             return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
-        }
-
-        std::string release_of(const fs::path& bundle)
-        {
-            const auto runtime = parts::read_runtime(bundle);
-            return runtime.error.empty() && !runtime.root.empty() ? runtime.root.filename().string() : std::string{};
         }
 
         std::optional<std::string> read_limited(const fs::path& path, std::uint64_t limit)
@@ -106,6 +101,13 @@ namespace game_channel
             return std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()) + "-" + std::to_string(++serial);
         }
 
+        bool space_for(const fs::path& root, std::uint64_t archive, std::uint64_t expanded)
+        {
+            std::error_code error;
+            const auto available = fs::space(root, error).available;
+            return !error && versioned_update_files::has_space(available, archive, expanded);
+        }
+
         struct zip_reader
         {
             FILE* file{};
@@ -134,6 +136,26 @@ namespace game_channel
             output.hash.update(data, size);
             output.remaining -= size;
             return output.stream ? size : 0;
+        }
+
+        // The bytes a part ZIP expands to, from its central directory (nullopt: not a readable ZIP).
+        std::optional<std::uint64_t> expanded_size(const fs::path& zip_path)
+        {
+            std::error_code error;
+            const auto size = fs::file_size(zip_path, error);
+            zip_reader reader;
+            if (error || _wfopen_s(&reader.file, zip_path.c_str(), L"rb") != 0 || !reader.file) return std::nullopt;
+            reader.opened = mz_zip_reader_init_cfile(&reader.zip, reader.file, size, 0);
+            if (!reader.opened) return std::nullopt;
+            std::uint64_t total = 0;
+            for (mz_uint index = 0, count = mz_zip_reader_get_num_files(&reader.zip); index < count; ++index)
+            {
+                mz_zip_archive_file_stat info{};
+                if (!mz_zip_reader_file_stat(&reader.zip, index, &info) ||
+                    info.m_uncomp_size > (std::numeric_limits<std::uint64_t>::max)() - total) return std::nullopt;
+                total += info.m_uncomp_size;
+            }
+            return total;
         }
 
         // Extracts one part ZIP into `folder` and lists its files in ZIP order. The names are checked
@@ -225,10 +247,19 @@ namespace game_channel
         return root / (std::string(game) + "-downloads");
     }
 
-    fs::path select_bundle(const fs::path& root, std::string_view game, const fs::path& launcher_bundle)
+    std::string release_of(const fs::path& folder)
+    {
+        const auto runtime = parts::read_runtime(folder);
+        return runtime.error.empty() && !runtime.root.empty() ? runtime.root.filename().string() : std::string{};
+    }
+
+    fs::path select_bundle(const fs::path& root, std::string_view game, const fs::path& launcher_bundle,
+                           std::string_view release)
     {
         auto best = launcher_bundle;
         auto best_version = release_of(launcher_bundle);
+        if (!release.empty() && best_version == release) return best;
+        if (!release.empty()) best.clear();
         const auto prefix = std::string(game) + "-";
         std::error_code error;
         if (!plain_directory(root)) return best;
@@ -239,6 +270,11 @@ namespace game_channel
             const auto version = name.substr(prefix.size());
             if (!parts::is_version(version) || !plain_directory(entry->path())) continue;
             if (release_of(entry->path()) != version) continue;
+            if (!release.empty())
+            {
+                if (version == release) return entry->path();
+                continue;
+            }
             if (best_version.empty() || release_channel::compare(version, best_version) > 0)
             {
                 best = entry->path();
@@ -251,6 +287,86 @@ namespace game_channel
     fs::path select_bundle(const games::game_descriptor& game, const fs::path& launcher_bundle)
     {
         return select_bundle(packages_root(), game.key, launcher_bundle);
+    }
+
+    parts::runtime_check inspect(const games::game_descriptor& game, const fs::path& launcher_bundle,
+                                 const fs::path& install, std::string_view launcher_version)
+    {
+        const auto newest = select_bundle(game, launcher_bundle);
+        auto status = parts::inspect_bundled_runtime(newest, install, launcher_version);
+        if (status.ready || status.fresh || status.repairable) return status;
+        const auto active = release_of(install);
+        const auto matching = active.empty() ? fs::path{} : select_bundle(packages_root(), game.key, launcher_bundle, active);
+        if (matching.empty() || matching == newest) return status;
+        auto repair = parts::inspect_bundled_runtime(matching, install, launcher_version);
+        return repair.repairable ? repair : status;
+    }
+
+    fs::path repair_bundle(const games::game_descriptor& game, const fs::path& launcher_bundle, const fs::path& install)
+    {
+        const auto active = release_of(install);
+        auto matching = active.empty() ? fs::path{} : select_bundle(packages_root(), game.key, launcher_bundle, active);
+        return matching.empty() ? select_bundle(game, launcher_bundle) : matching;
+    }
+
+    std::string channel_setting(const games::game_descriptor& game)
+    {
+        const auto value = utils::properties::load(std::string(game.key) + "-runtime-channel").value_or("");
+        return value == "stable" || value == "beta" ? value : std::string{};
+    }
+
+    bool set_channel_setting(const games::game_descriptor& game, std::string_view value)
+    {
+        if (!value.empty() && value != "stable" && value != "beta") return false;
+        utils::properties::store(std::string(game.key) + "-runtime-channel", std::string(value));
+        return channel_setting(game) == value;
+    }
+
+    release_channel::channel channel_for(const games::game_descriptor& game)
+    {
+        const auto value = channel_setting(game);
+        return value.empty() ? release_source::current_channel() : release_channel::parse_channel(value);
+    }
+
+    void prune(const fs::path& root, std::string_view game, const std::vector<std::string>& keep)
+    {
+        if (!plain_directory(root)) return;
+        const auto prefix = std::string(game) + "-";
+        std::set<std::string> listed;
+        std::vector<fs::path> remove;
+        std::error_code error;
+        for (fs::directory_iterator entry(root, error), end; !error && entry != end; entry.increment(error))
+        {
+            const auto name = entry->path().filename().string();
+            if (!name.starts_with(prefix) || !parts::is_version(name.substr(prefix.size())) || !plain_directory(entry->path()))
+                continue;
+            if (std::ranges::find(keep, name.substr(prefix.size())) == keep.end())
+            {
+                remove.push_back(entry->path());
+                continue;
+            }
+            std::string parse_error;
+            const auto json = read_limited(entry->path() / release_source::set_file, set_limit);
+            const auto set = json ? set_manifest::parse(*json, parse_error) : std::nullopt;
+            if (!set) return; // Keep everything when a kept set cannot be read.
+            for (const auto& package : set->packages) listed.insert(package.sha256 + ".zip");
+        }
+        if (error) return;
+        for (const auto& folder : remove)
+        {
+            std::error_code ignored;
+            fs::remove_all(folder, ignored);
+            utils::logger::write("runtime set: removed {}", folder.filename().string());
+        }
+        const auto downloads = download_folder(root, game);
+        if (!plain_directory(downloads)) return;
+        for (fs::directory_iterator entry(downloads, error), end; !error && entry != end; entry.increment(error))
+        {
+            const auto name = entry->path().filename().string();
+            if (name.size() != 68 || !name.ends_with(".zip") || listed.contains(name)) continue;
+            std::error_code ignored;
+            fs::remove(entry->path(), ignored);
+        }
     }
 
     check_result check(const games::game_descriptor& game, release_channel::channel selected, std::string_view launcher_version)
@@ -331,6 +447,15 @@ namespace game_channel
             if (error) return "Could not replace an earlier copy of runtime set " + set.version + ".";
         }
 
+        std::uint64_t expanded = 0;
+        for (const auto& zip : zips)
+        {
+            const auto size = expanded_size(zip);
+            if (!size || *size > (std::numeric_limits<std::uint64_t>::max)() - expanded) return "A runtime package is not a valid ZIP.";
+            expanded += *size;
+        }
+        if (!space_for(root, 0, expanded)) return "There is not enough disk space to unpack the runtime and 10% extra space.";
+
         const auto stage = root / (L"." + utils::string::convert(std::string(set.game)) + L"-" + utils::string::convert(unique_suffix()));
         if (!fs::create_directories(stage, error) || error) return "Could not create a runtime set staging folder.";
         auto clean = utils::finally([&]
@@ -370,7 +495,7 @@ namespace game_channel
     }
 
     fetch_result fetch(const games::game_descriptor& game, const offer& found, std::string_view launcher_version,
-                       const progress_callback& progress, const cancel_check& cancelled)
+                       const progress_callback& progress, const cancel_check& cancelled, const fs::path& install)
     {
         fetch_result result;
         const auto root = packages_root();
@@ -386,6 +511,13 @@ namespace game_channel
         remove_temporaries(downloads, L".partial-");
 
         const auto& set = found.set;
+        const auto keep = [&]
+        {
+            std::vector<std::string> versions{set.version};
+            if (const auto active = install.empty() ? std::string{} : release_of(install); !active.empty())
+                versions.push_back(active);
+            prune(root, game.key, versions);
+        };
         if (const auto target = set_folder(root, set.game, set.version); plain_directory(target))
         {
             const auto existing = read_limited(target / release_source::set_file, set_limit);
@@ -393,6 +525,7 @@ namespace game_channel
             if (existing == found.set_json && parts::verify_runtime(parts::read_runtime(target), launcher_version, verification))
             {
                 result.bundle = target;
+                keep();
                 return result;
             }
         }
@@ -404,6 +537,11 @@ namespace game_channel
         {
             held[i] = cache_holds(root, game.key, set.packages[i]);
             if (!held[i]) total += set.packages[i].size;
+        }
+        if (total && !space_for(root, total, 0))
+        {
+            result.error = "There is not enough disk space for the runtime download and 10% extra space.";
+            return result;
         }
         std::array<fs::path, set_manifest::runtime_parts.size()> zips;
         for (std::size_t i = 0; i < set.packages.size(); ++i)
@@ -459,7 +597,9 @@ namespace game_channel
         }
 
         result.error = assemble(root, set, found.set_json, zips, launcher_version);
-        if (result.error.empty()) result.bundle = set_folder(root, set.game, set.version);
+        if (!result.error.empty()) return result;
+        result.bundle = set_folder(root, set.game, set.version);
+        keep();
         return result;
     }
 }

@@ -297,6 +297,9 @@ svg { flex: none; }
 .parts td { padding: 11px 0; border-top: 1px solid var(--line); vertical-align: middle; }
 .parts td.v { font: 13.5px/1 var(--font-mono); color: var(--text-1); }
 .parts .state { font-size: 12.5px; color: var(--text-2); display: inline-flex; align-items: center; gap: 7px; }
+.game-channels { margin: 0 0 16px; }
+.game-channels .set-row:last-child { border-bottom: 1px solid var(--line); }
+.game-channel .set-help { overflow-wrap: anywhere; }
 
 /* ---------- update bar ---------- */
 .update-bar {

@@ -108,18 +108,18 @@ Set `LAUNCHER_PACKAGE_VERSION` from `tools/release-version.txt` before building 
 ```powershell
 $env:LAUNCHER_PACKAGE_VERSION = (Get-Content -Raw tools/release-version.txt).Trim()
 msbuild build/show-pc.sln /m /p:Configuration=Release /p:Platform=x64
-.\tools\package-release.ps1 -EnginePackage $engine -ServerFolder $server -ManualMode $manual -ServerLicense $serverLicense
+.\tools\package-release.ps1 -RuntimeVersion 0.2.9 -EnginePackage $engine -ServerFolder $server -ManualMode $manual -ServerLicense $serverLicense
 ```
 
-The bundled Show 23 runtime is labelled with its own version, `tools/show23-runtime-version.txt` (or `-RuntimeVersion`), which continues the show23-pc numbering below 1.0.0 and never takes the launcher version. To publish a runtime set for the game's update channel, see [Game runtime channel](docs/game-channel.md).
+The bundled Show 23 runtime is labelled with its own version, which you give with `-RuntimeVersion` (it continues the show23-pc numbering, for example 0.2.9) and which is never taken from the launcher version. To publish a runtime set for the game's update channel, see [Game runtime channel](docs/game-channel.md).
 
-The engine folder supplies `MANIFEST.tsv`, the executable, DLLs, defaults and preparation scripts. The server folder supplies the Python program, its replies and tables, embedded Python, and optional local Pillow files. The packager reads local files and creates the portable archive, `launcher.json` and `SHA256SUMS.txt`. `package-portable.ps1` accepts the same inputs. To stage a runtime without an archive, use `stage-runtime.ps1` with those inputs and a fresh `-OutDir`.
+The engine folder supplies `MANIFEST.tsv`, the executable, DLLs, defaults and preparation scripts. The server folder supplies the Python program, its replies and tables, embedded Python, and optional local Pillow files. The packager reads local files and creates the portable archive, `launcher.json` and `SHA256SUMS.txt`. `package-portable.ps1` accepts the same inputs. To stage a runtime without an archive, use `stage-runtime.ps1` with those inputs, the runtime `-Version` and a fresh `-OutDir`.
 
 Before publishing, fill in the corresponding-source link in `tools/engine-source.txt`. Provide the bundled libraries' required licence texts and notices under `LICENSES/` in the engine input and list them in its manifest. For later releases, use `-MinLauncher` to name the oldest compatible native launcher when offering an in-app update.
 
 ### Update channels
 
-Stable selects final native releases and Beta includes native pre-releases. The game engine, local server and profile arrive in the launcher download. After updating and restarting the launcher, stop Play and choose **Update engine and server** on Home or in **Settings > Updates**. Activation keeps your game install, saves, settings, and Diamond Dynasty progress. **Verify Files** checks the selected slot.
+Stable selects final native releases and Beta includes native pre-releases. The launcher download carries a game engine, local server and profile for MLB The Show 23. Newer ones have their own releases: **Check for updates** in **Settings > Updates** also looks for them, and **Download** fetches them (by default on the launcher's channel; each game can choose Stable or Beta). Then stop Play and choose **Update engine and server** on Home or in **Settings > Updates**. Activation keeps your game install, saves, settings, and Diamond Dynasty progress. **Verify Files** checks the selected slot.
 
 **Restore previous engine and server** in Settings is available while the retained version is compatible with your progress. Starting a newer local server can close that rollback window. **Repair runtime** restores damaged files from a matching bundle. See [Release manifests](docs/release-manifest.md).
 
@@ -131,6 +131,8 @@ The launcher does not send game paths, game files, saves, content packs or diagn
 | --- | --- |
 | `https://api.github.com/repos/ChronoRixun/show-pc-launcher/releases/latest` on Stable, or `https://api.github.com/repos/ChronoRixun/show-pc-launcher/releases?per_page=30` on Beta | Startup for tagged release builds, a channel change, or a player-requested update check |
 | `https://github.com/ChronoRixun/show-pc-launcher/releases/download/<tag>/<asset>` | After the player approves an update. Assets are `launcher.json`, `SHA256SUMS.txt` and `show-pc-<version>-win64-native-portable.zip` |
+| `https://api.github.com/repos/ChronoRixun/show23-pc/releases?per_page=30` | When the player chooses Check for updates: the MLB The Show 23 engine and server releases (`set-v<version>`) |
+| `https://github.com/ChronoRixun/show23-pc/releases/download/set-v<version>/<asset>` | `set.json` after that check; the engine, server and profile ZIPs only after the player chooses Download |
 | `https://release-assets.githubusercontent.com/…` and `https://objects.githubusercontent.com/…` | When GitHub redirects a release asset download |
 | `https://github.com/ChronoRixun/show-pc-launcher/releases/tag/v<version>` | Opens the offered version's release page in the default browser when requested from the updater |
 | `https://mlb23.theshow.com/apis/items.json?type=mlb_card&page=<n>` and the picture addresses that list names | Only when the player chooses Import special cards. The bundled server makes these requests, at least 750 ms apart, with a generic user agent and nothing about the player |

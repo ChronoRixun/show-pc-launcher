@@ -31,6 +31,7 @@ import package_golden  # noqa: E402
 
 LAUNCHER = (SOURCE / "tools/release-version.txt").read_text(encoding="ascii").strip()
 GAME_REPO = re.search(r'runtime_repository = "([^"]+)"', (SOURCE / "src/common/brand.hpp").read_text(encoding="utf-8"))[1]
+FIXTURE_REPO = re.search(r'runtime_repo = "([^"]+)"', (SOURCE / "src/launcher/games/fixture.cpp").read_text(encoding="utf-8"))[1]
 PACKAGER = runpy.run_path(str(SOURCE / "tools/package-versioned.py"))
 RUNTIME_SET = runpy.run_path(str(SOURCE / "tools/package-runtime.py"))
 PARTS = {"emulator": "emulator", "server": "server", "profile": "tools/profile"}
@@ -81,8 +82,10 @@ def staged_runtime(root, version, engine="1", server="1"):
 class Releases:
     """Runtime set releases of the game repository, newest last, built with package-runtime.py."""
 
-    def __init__(self, root):
+    def __init__(self, root, game="show23", repo=GAME_REPO):
         self.root = root
+        self.game = game
+        self.repo = repo
         self.sets = {}
         self.tampered = {}
 
@@ -91,17 +94,17 @@ class Releases:
         earlier = None
         if previous:
             earlier = self.root / f"set-{previous}.json"
-        assets = RUNTIME_SET["build"](runtime, version, "show23", version, earlier)
+        assets = RUNTIME_SET["build"](runtime, version, self.game, version, earlier)
         write(self.root / f"set-{version}.json", assets["set.json"])
         self.sets[version] = assets
         return json.loads(assets["set.json"]), runtime
 
 
 @contextmanager
-def feed(releases):
+def feed(*feeds):
+    """The release lists and downloads of one or more game repositories."""
     requests = []
-    listing = f"/repos/{GAME_REPO}/releases?per_page=30"
-    downloads = f"/{GAME_REPO}/releases/download/"
+    by_repo = {releases.repo: releases for releases in feeds}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -110,6 +113,13 @@ def feed(releases):
         def do_GET(self):
             requests.append(self.path)
             origin = f"http://127.0.0.1:{self.server.server_port}"
+            releases = next((item for repo, item in by_repo.items()
+                             if self.path.startswith(f"/repos/{repo}/") or self.path.startswith(f"/{repo}/")), None)
+            if releases is None:
+                self.send_error(404)
+                return
+            listing = f"/repos/{releases.repo}/releases?per_page=30"
+            downloads = f"/{releases.repo}/releases/download/"
             if self.path == listing:
                 body = [{"tag_name": "v0.2.8", "prerelease": False, "draft": False, "assets": []}]
                 for version, assets in releases.sets.items():
@@ -193,11 +203,13 @@ class Top:
         write(self.install / "data/games/CUSA35521/game.json", b'{"fixture":true}\n')
         write(self.install / "manifests/game-ready.txt", b"CUSA35521\n")
 
-    def action(self, action, port=1, cut=None):
+    def action(self, action, port=1, cut=None, game=None, install=None):
         result = self.data / ("fixture-game-result.json" if action == "game-fetch" else "fixture-runtime-result.json")
         result.unlink(missing_ok=True)
         env = dict(self.env, LAUNCHER_FIXTURE_PORT=str(port), LAUNCHER_FIXTURE_ACTION=action,
-                   LAUNCHER_FIXTURE_INSTALL=str(self.install))
+                   LAUNCHER_FIXTURE_INSTALL=str(install or self.install))
+        if game:
+            env["LAUNCHER_FIXTURE_GAME"] = game
         if cut:
             env["LAUNCHER_FIXTURE_KILL_AT"] = cut
         process = subprocess.run([self.top / brand.ENTRY, *fixture_flags(self.top)], cwd=self.top, env=env,
@@ -209,19 +221,30 @@ class Top:
         assert process.returncode == 0, (action, process.returncode, detail.read_text() if detail.exists() else process.stderr)
         return json.loads(result.read_bytes())
 
-    def marker(self):
-        return (self.install / "manifests/runtime.txt").read_text(encoding="ascii").strip()
+    def marker(self, install=None):
+        return ((install or self.install) / "manifests/runtime.txt").read_text(encoding="ascii").strip()
 
-    def floor(self):
-        return (self.install / "manifests/server-state-version.txt").read_text(encoding="ascii").strip()
+    def floor(self, install=None):
+        return ((install or self.install) / "manifests/server-state-version.txt").read_text(encoding="ascii").strip()
+
+    def offline(self, value=True):
+        write(self.data / "user/properties.json", json.dumps({"launcher-offline-mode": str(value).lower()}).encode())
+
+    def transient(self):
+        """Temporaries the channel leaves in the package cache (there should be none)."""
+        found = [p.name for p in self.packages.iterdir() if p.name.startswith(".")] if self.packages.exists() else []
+        downloads = self.packages / "show23-downloads"
+        if downloads.exists():
+            found += [p.name for p in downloads.iterdir() if p.name.startswith(".")]
+        return found
 
     def protected(self):
         assert all((self.install / name).read_bytes() == data for name, data in PROTECTED.items())
 
 
-def assembled_matches(top, version, staged):
+def assembled_matches(top, version, staged, game="show23"):
     """The assembled set has the staged runtime's manifests byte for byte and the same files."""
-    bundle = top.packages / f"show23-{version}"
+    bundle = top.packages / f"{game}-{version}"
     for part in PARTS:
         name = f"manifests/{version}/{part}.json"
         assert (bundle / name).read_bytes() == (staged / name).read_bytes(), name
@@ -325,7 +348,7 @@ def version_line(ctx):
     """The launcher package's bundled Show 23 runtime keeps the Show 23 version line on a 0.2.8 install."""
     work = ctx.root / "game channel" / "V1-package"
     work.mkdir(parents=True)
-    runtime_version = PACKAGER["RUNTIME_VERSION_FILE"].read_text(encoding="ascii").strip()
+    runtime_version = "0.2.9"
     with PACKAGER["staging"](work) as root:
         (root / "engine").mkdir()
         engine, server = package_golden.fixture(root)
@@ -335,11 +358,16 @@ def version_line(ctx):
         package.__globals__["REPO"] = root
         out = work / "out"
         package(LAUNCHER, "0.2.0", engine, server, out, runtime=runtime_version)
+        # The runtime version is never derived from the launcher version: it must be given.
         try:
-            package(LAUNCHER, "0.2.0", engine, server, work / "refused", runtime=LAUNCHER)
-            raise AssertionError("The packager labelled the Show 23 runtime with the launcher version.")
-        except ValueError:
+            package(LAUNCHER, "0.2.0", engine, server, work / "refused")
+            raise AssertionError("The packager accepted a package without a runtime version.")
+        except TypeError:
             pass
+        cli = subprocess.run([sys.executable, "-B", str(SOURCE / "tools/package-versioned.py"), "--version", LAUNCHER,
+                              "--engine", str(engine), "--server", str(server), "--out", str(work / "refused-cli")],
+                             capture_output=True, text=True, timeout=60)
+        assert cli.returncode != 0 and "--runtime-version" in cli.stderr and not (work / "refused-cli").exists(), cli
         package.__globals__["REPO"] = SOURCE
     archive = out / f"{brand.archive_stem(LAUNCHER)}.zip"
     prefix = f"{brand.archive_stem(LAUNCHER)}/{brand.ROOT}/versions/{LAUNCHER}/"
@@ -363,10 +391,155 @@ def version_line(ctx):
     played = top.action("play-floor")
     assert played["ok"], played
     floor = top.floor()
-    assert floor == runtime_version and PACKAGER["version"](floor)[:3] < PACKAGER["RUNTIME_CEILING"], floor
+    assert floor == runtime_version != LAUNCHER, floor
     assert tree(install / "data") == data_before
     return {"launcher": LAUNCHER, "bundledRuntime": bundled, "floorAfterPlay": floor, "rollbackOffered": activated["rollback"],
-            "launcherVersionRefused": True}
+            "runtimeVersionRequired": True}
+
+
+def fetched_update(ctx, case, engine="2", server="2"):
+    """A top set up at 0.2.9 from the channel with 0.2.10 downloaded and assembled, not yet active."""
+    releases = Releases(ctx.root / "game channel" / f"{case}-sets")
+    top, _ = set_up_from_channel(ctx, case, releases)
+    _, staged = releases.add("0.2.10", engine=engine, server=server, previous="0.2.9")
+    with feed(releases) as (port, _):
+        assert top.action("game-fetch", port)["ok"]
+    return top, releases, staged
+
+
+def restore(ctx):
+    top, _, _ = fetched_update(ctx, "G5")
+    assert top.action("activate-runtime")["ok"] and top.marker() == "0.2.10"
+    restored = top.action("restore-runtime")
+    assert restored["ok"] and top.marker() == "0.2.9" and restored["update"] == "0.2.10", restored
+    again = top.action("activate-runtime")
+    assert again["ok"] and top.marker() == "0.2.10" and again["rollback"] == "0.2.9", again
+    assert top.action("play-floor")["ok"] and top.floor() == "0.2.10"
+    blocked = top.action("inspect-runtime")
+    assert blocked["ready"] and blocked["rollback"] == "", blocked
+    refused = top.action("restore-runtime")
+    assert not refused["ok"] and top.marker() == "0.2.10", refused
+    top.protected()
+    return {"restored": restored["message"], "afterNewerServer": refused["message"]}
+
+
+FETCH_CUTS = (("game-download", False), ("game-downloaded", False), ("game-before-publish", False),
+              ("game-after-publish", True))
+ACTIVATION_CUTS = ("after-copy", "after-manifests", "after-slot", "after-history", "after-selection")
+
+
+def crash_cuts(ctx):
+    evidence = {}
+    for cut, published in FETCH_CUTS:
+        releases = Releases(ctx.root / "game channel" / f"G6-{cut}-sets")
+        top, _ = set_up_from_channel(ctx, f"G6-{cut}", releases)
+        install_before = tree(top.install)
+        _, staged = releases.add("0.2.10", engine="2", server="2", previous="0.2.9")
+        with feed(releases) as (port, _):
+            top.action("game-fetch", port, cut=cut)
+            assert (top.packages / "show23-0.2.10").is_dir() is published, cut
+            assert tree(top.install) == install_before, cut
+            state = top.action("inspect-runtime")
+            assert state["ready"] and state["update"] == ("0.2.10" if published else ""), (cut, state)
+            retried = top.action("game-fetch", port)
+        assert retried["ok"], (cut, retried)
+        assembled_matches(top, "0.2.10", staged)
+        assert not top.transient(), (cut, top.transient())
+        assert top.action("inspect-runtime")["update"] == "0.2.10"
+        evidence[cut] = {"assembledAtCut": published, "retryDownloads": retried["downloaded"]}
+
+    top, _, _ = fetched_update(ctx, "G6-activation")
+    original = top.install
+    data_before = tree(original / "data")
+    for cut in ACTIVATION_CUTS:
+        copy = top.top / ("interrupted-" + cut)
+        shutil.copytree(original, copy)
+        top.action("activate-runtime", cut="runtime-update-" + cut, install=copy)
+        want = "0.2.10" if cut == "after-selection" else "0.2.9"
+        assert top.marker(copy) == want, (cut, top.marker(copy))
+        assert top.action("inspect-runtime", install=copy)["ready"], cut
+        if want == "0.2.9":
+            assert top.action("activate-runtime", install=copy)["ok"], cut
+        assert top.marker(copy) == "0.2.10" and tree(copy / "data") == data_before, cut
+        evidence["runtime-update-" + cut] = {"markerAtCut": want}
+    return evidence
+
+
+def offline_cache(ctx):
+    top, releases, _ = fetched_update(ctx, "G7")
+    top.offline()
+    with feed(releases) as (port, requests):
+        checked = top.action("game-fetch", port)
+        offered = top.action("inspect-runtime", port)
+        activated = top.action("activate-runtime", port)
+    assert not checked["ok"] and "Offline" in checked["message"], checked
+    assert requests == [], requests
+    assert offered["ready"] and offered["update"] == "0.2.10", offered
+    assert activated["ok"] and top.marker() == "0.2.10", activated
+    verified = top.action("verify-runtime")
+    assert verified["message"].startswith("Verified "), verified
+    return {"offlineCheck": checked["message"], "feedRequests": requests, "activatedFromCache": top.marker()}
+
+
+def second_game(ctx):
+    show23_sets = Releases(ctx.root / "game channel" / "G8-show23-sets")
+    top, _ = set_up_from_channel(ctx, "G8", show23_sets)
+    fixture_sets = Releases(ctx.root / "game channel" / "G8-fixture-sets", "fixture", FIXTURE_REPO)
+    other = top.top / "fixture install"
+    write(other / "data/games/TEST00000/game.json", b'{"fixture":true}\n')
+    _, staged = fixture_sets.add("0.2.9", engine="f1", server="f1")
+    with feed(show23_sets, fixture_sets) as (port, _):
+        assert top.action("game-fetch", port, game="fixture", install=other)["ok"]
+    assembled_matches(top, "0.2.9", staged, "fixture")
+    assert top.action("stage", game="fixture", install=other)["ready"] and top.marker(other) == "0.2.9"
+
+    first_install = tree(top.install)
+    first_packages = {name: digest for name, digest in tree(top.packages).items() if name.startswith("show23-")}
+    _, staged = fixture_sets.add("0.2.10", engine="f2", server="f2", previous="0.2.9")
+    with feed(show23_sets, fixture_sets) as (port, requests):
+        fetched = top.action("game-fetch", port, game="fixture", install=other)
+    assert fetched["ok"] and all(name.startswith("fixture-") for name in fetched["downloaded"]), fetched
+    assert all(path.startswith(f"/repos/{FIXTURE_REPO}/") or path.startswith(f"/{FIXTURE_REPO}/") for path in requests), requests
+    assert top.action("activate-runtime", game="fixture", install=other)["ok"] and top.marker(other) == "0.2.10"
+    assert top.action("play-floor", game="fixture", install=other)["ok"] and top.floor(other) == "0.2.10"
+    assert tree(top.install) == first_install, "the Show 23 install changed"
+    after = {name: digest for name, digest in tree(top.packages).items() if name.startswith("show23-")}
+    assert after == first_packages, "the Show 23 package cache changed"
+    assert top.action("inspect-runtime")["ready"] and top.marker() == "0.2.9" and top.floor() == "0.2.9"
+    return {"fixtureDownloads": fetched["downloaded"], "show23InstallEntries": len(first_install),
+            "show23PackageEntries": len(first_packages)}
+
+
+def prune(ctx):
+    top, releases, _ = fetched_update(ctx, "G9")
+    assert top.action("activate-runtime")["ok"]
+    _, staged = releases.add("0.2.11", engine="3", server="2", previous="0.2.10")
+    listed = json.loads(releases.sets["0.2.11"]["set.json"])
+    with feed(releases) as (port, _):
+        assert top.action("game-fetch", port)["ok"]
+    kept = sorted(p.name for p in top.packages.iterdir() if p.is_dir() and p.name != "show23-downloads")
+    assert kept == ["show23-0.2.10", "show23-0.2.11"], kept
+    wanted = {entry["sha256"] + ".zip" for version in ("0.2.10", "0.2.11")
+              for entry in json.loads(releases.sets[version]["set.json"])["parts"]}
+    cached = {p.name for p in (top.packages / "show23-downloads").iterdir()}
+    assert cached == wanted, (cached, wanted)
+    assembled_matches(top, "0.2.11", staged)
+    assert top.action("inspect-runtime")["update"] == "0.2.11"
+    return {"assembled": kept, "cachedZips": len(cached), "partVersions": {e["part"]: e["version"] for e in listed["parts"]}}
+
+
+def repair_matching(ctx):
+    top, _, _ = fetched_update(ctx, "G10")
+    engine = top.install / "runtime/0.2.9/emulator/bb-probe.exe"
+    original = engine.read_bytes()
+    engine.write_bytes(b"damaged engine\n")
+    status = top.action("inspect-runtime")
+    assert not status["ready"] and status["repairable"], status
+    repaired = top.action("repair")
+    assert repaired["ok"] and repaired["ready"] and repaired["update"] == "0.2.10", repaired
+    assert engine.read_bytes() == original and top.marker() == "0.2.9"
+    top.protected()
+    return {"damaged": status["message"], "repaired": repaired["message"]}
 
 
 def run(ctx):
@@ -379,5 +552,16 @@ def run(ctx):
     ctx.record("G3", "An engine-only update downloads exactly one ZIP.", lambda: update(ctx, "G3", engine_only=True))
     ctx.record("G4", "A part ZIP with a bad SHA-256 is refused; nothing is assembled and the install is unchanged.",
                lambda: bad_sha(ctx))
+    ctx.record("G5", "Restore brings back the previous runtime until a newer server has run.", lambda: restore(ctx))
+    ctx.record("G6", "A crash at each download, assembly and activation step recovers on the next run.",
+               lambda: crash_cuts(ctx))
+    ctx.record("G7", "Offline, an assembled set is still offered and activates without contacting the feed.",
+               lambda: offline_cache(ctx))
+    ctx.record("G8", "A second game's update leaves the first game's install and package cache unchanged.",
+               lambda: second_game(ctx))
+    ctx.record("G9", "A new set keeps only itself and the active set assembled, and only their ZIPs cached.",
+               lambda: prune(ctx))
+    ctx.record("G10", "Repair uses the set of the active release when a newer set is also assembled.",
+               lambda: repair_matching(ctx))
     ctx.record("V1", "The launcher package's Show 23 runtime keeps a 0.2.8 install's server floor on the Show 23 line.",
                lambda: version_line(ctx))

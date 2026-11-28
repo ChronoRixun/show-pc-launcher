@@ -967,6 +967,7 @@
             scoreCell.appendChild(make('div', 'sb-sub part-status'));
         }
         paintUpdateSummary();
+        window.GameChannelView?.render();
     }
 
     function paintUpdateSummary() {
@@ -1227,6 +1228,11 @@
             await followUpdates();
         });
         bind('switch-stable', 'click', stable);
+        // A downloaded runtime set: the tile's status can now offer Update engine and server.
+        document.addEventListener('game-runtime-ready', event => {
+            const tile = state.tiles[event.detail?.game];
+            if (tile) gameState(tile);
+        });
         bind('save-player-name', 'click', async () => {
             const name = validatedName($('player-name'), 'player-name-status');
             if (!name) return;

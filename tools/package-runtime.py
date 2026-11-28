@@ -22,8 +22,6 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 PARTS = {"emulator": "emulator", "server": "server", "profile": "tools/profile"}
 VERSION = re.compile(r"(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-[0-9a-z]+(?:\.[0-9a-z]+)*)?", re.ASCII)
-# Show 23 runtime versions continue the show23-pc numbering (package-versioned.py RUNTIME_CEILING).
-CEILINGS = {"show23": (1, 0, 0)}
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 
 
@@ -31,12 +29,9 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def check_version(value, game=None):
+def check_version(value):
     if not VERSION.fullmatch(value):
         raise ValueError(f"Expected a version such as 0.2.9 or 0.2.10-beta.1: {value}")
-    core = tuple(int(part) for part in value.split("-", 1)[0].split("."))
-    if game in CEILINGS and core >= CEILINGS[game]:
-        raise ValueError(f"{game} runtime versions stay below {'.'.join(map(str, CEILINGS[game]))}: {value}")
     return value
 
 
@@ -93,7 +88,7 @@ def part_zip(files):
 
 def build(runtime, version, game, min_launcher, previous=None):
     """The set's files: {asset name: bytes}, set.json and SHA256SUMS.txt included."""
-    check_version(version, game)
+    check_version(version)
     check_version(min_launcher)
     earlier = {}
     if previous is not None:

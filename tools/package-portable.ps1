@@ -1,7 +1,7 @@
 param(
     [string] $Version,
     [string] $MinLauncher,
-    [string] $RuntimeVersion,
+    [Parameter(Mandatory)] [string] $RuntimeVersion,
     [Parameter(Mandatory)] [string] $EnginePackage,
     [Parameter(Mandatory)] [string] $ServerFolder,
     [string] $ManualMode,

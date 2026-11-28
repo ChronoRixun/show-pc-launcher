@@ -93,6 +93,7 @@ namespace games
         game.engine_cache = "data/engine-cache/TEST00000";
         game.activity_mutex = "fixture-local-server-activity";
         game.setup_mutex = "fixture-game-setup";
+        game.runtime_repo = "ChronoRixun/show-pc-fixture-runtime";
         game.card_import = game.unlock_all_cards = game.mods = game.manual_commands = game.versus = false;
         game.code_prefix = "";
         game.install_folder = fixture_install;

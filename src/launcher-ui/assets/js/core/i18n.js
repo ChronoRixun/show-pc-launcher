@@ -571,6 +571,24 @@
                 "checkingInputs": "Checking the selected paths…",
                 "pickUpdateFolder": "Choose folder"
             },
+            "gameChannel": {
+                "title": "{{game}} engine and server",
+                "follow": "Same as the launcher ({{channel}})",
+                "installed": "Installed {{version}}. Use Check for updates to look for a newer one.",
+                "notSetUp": "Not set up yet. Check for updates looks for a newer engine and server.",
+                "checking": "Checking for a newer engine and server...",
+                "upToDate": "{{version}} is up to date.",
+                "available": "{{version}} is available ({{size}} to download).",
+                "download": "Download {{version}}",
+                "downloading": "Downloading {{version}}: {{percent}}%",
+                "ready": "{{version}} is downloaded. Choose Update engine and server to switch to it.",
+                "unpublished": "No engine and server update has been published on this channel yet.",
+                "offline": "Offline mode is on, so engine and server updates are not checked.",
+                "error": "Could not update the engine and server: {{error}}",
+                "busy": "Stop Play, Setup and card import before downloading.",
+                "mb": "{{size}} MB",
+                "kb": "{{size}} KB"
+            },
             "settings": {
                 "developerVersus": "Developer: head-to-head test page",
                 "developerVersusHelp": "Shows Head-to-head on the game page, for two-PC tests and LAN play when you know how to open the ports. Players will start matches from the game's own menus later.",
@@ -1176,6 +1194,24 @@
                 "baseOnly": "Jeu de base",
                 "modsOn": "Mods actifs : {{enabled}} sur {{total}}",
                 "verifying": "Vérification des fichiers des composants…"
+            },
+            "gameChannel": {
+                "title": "Fichiers du jeu de {{game}}",
+                "follow": "Comme le lanceur ({{channel}})",
+                "installed": "Version {{version}} installée. Rechercher des mises à jour cherche une version plus récente.",
+                "notSetUp": "Pas encore installé. Rechercher des mises à jour cherche des fichiers du jeu plus récents.",
+                "checking": "Recherche de fichiers du jeu plus récents...",
+                "upToDate": "{{version}} est à jour.",
+                "available": "{{version}} est disponible ({{size}} à télécharger).",
+                "download": "Télécharger {{version}}",
+                "downloading": "Téléchargement de {{version}} : {{percent}} %",
+                "ready": "{{version}} est téléchargé. Choisissez Mettre à jour les fichiers du jeu pour l'utiliser.",
+                "unpublished": "Aucune mise à jour des fichiers du jeu n'a encore été publiée sur ce canal.",
+                "offline": "Le mode hors ligne est activé : les mises à jour des fichiers du jeu ne sont pas recherchées.",
+                "error": "Impossible de mettre à jour les fichiers du jeu : {{error}}",
+                "busy": "Arrêtez la partie, l'installation et l'import de cartes avant de télécharger.",
+                "mb": "{{size}} Mo",
+                "kb": "{{size}} Ko"
             },
             "settings": {
                 "developerVersus": "Développeur : page de test du face-à-face",
@@ -1865,6 +1901,24 @@
                 "modsOn": "Mods activos: {{enabled}} de {{total}}",
                 "verifying": "Verificando los archivos de los componentes…"
             },
+            "gameChannel": {
+                "title": "Archivos del juego de {{game}}",
+                "follow": "Igual que el lanzador ({{channel}})",
+                "installed": "Versión {{version}} instalada. Buscar actualizaciones busca una más reciente.",
+                "notSetUp": "Aún no está instalado. Buscar actualizaciones busca archivos del juego más recientes.",
+                "checking": "Buscando archivos del juego más recientes...",
+                "upToDate": "{{version}} está al día.",
+                "available": "{{version}} está disponible ({{size}} para descargar).",
+                "download": "Descargar {{version}}",
+                "downloading": "Descargando {{version}}: {{percent}} %",
+                "ready": "{{version}} está descargado. Elige Actualizar archivos del juego para usarlo.",
+                "unpublished": "Todavía no se ha publicado ninguna actualización de los archivos del juego en este canal.",
+                "offline": "El modo sin conexión está activado, así que no se buscan actualizaciones de los archivos del juego.",
+                "error": "No se pudieron actualizar los archivos del juego: {{error}}",
+                "busy": "Detén la partida, la instalación y la importación de cartas antes de descargar.",
+                "mb": "{{size}} MB",
+                "kb": "{{size}} KB"
+            },
             "settings": {
                 "developerVersus": "Desarrollo: página de prueba del cara a cara",
                 "developerVersusHelp": "Muestra Cara a cara en la página del juego, para pruebas con dos PC y partidas en red local si sabes abrir los puertos. Más adelante los jugadores empezarán los partidos desde los menús del juego.",
@@ -2485,6 +2539,24 @@
                 "baseOnly": "Основная игра",
                 "modsOn": "Включено модов: {{enabled}} из {{total}}",
                 "verifying": "Проверка файлов компонентов…"
+            },
+            "gameChannel": {
+                "title": "Файлы игры {{game}}",
+                "follow": "Как у лаунчера ({{channel}})",
+                "installed": "Установлена версия {{version}}. «Проверить обновления» ищет более новую.",
+                "notSetUp": "Ещё не установлено. «Проверить обновления» ищет более новые файлы игры.",
+                "checking": "Поиск более новых файлов игры...",
+                "upToDate": "Версия {{version}} актуальна.",
+                "available": "Доступна версия {{version}} (загрузка {{size}}).",
+                "download": "Загрузить {{version}}",
+                "downloading": "Загрузка {{version}}: {{percent}}%",
+                "ready": "Версия {{version}} загружена. Выберите «Обновить файлы игры», чтобы перейти на неё.",
+                "unpublished": "В этом канале ещё не опубликовано обновлений файлов игры.",
+                "offline": "Включён автономный режим, поэтому обновления файлов игры не проверяются.",
+                "error": "Не удалось обновить файлы игры: {{error}}",
+                "busy": "Остановите игру, установку и импорт карт перед загрузкой.",
+                "mb": "{{size}} МБ",
+                "kb": "{{size}} КБ"
             },
             "settings": {
                 "developerVersus": "Для разработчиков: тестовая страница «Один на один»",

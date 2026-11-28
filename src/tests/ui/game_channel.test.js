@@ -1,0 +1,118 @@
+const assert = require('node:assert/strict');
+const { page, test } = require('./harness');
+
+const show23 = {
+    key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521', state: 'setUp',
+    art: { card: 'show23-card.png', banner: 'show23-banner.png' },
+    features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true, matchData: true },
+    commands: {
+        status: 'get-show23', setup: 'setup-show23', setupStatus: 'get-setup-inputs', cancelSetup: 'cancel-setup',
+        play: 'play-show23', playStatus: 'get-play', stopPlay: 'stop-play', verify: 'verify-show23',
+        verifyStatus: 'get-verify', repair: 'repair-runtime', changeRuntime: 'change-runtime', runtimeStatus: 'get-runtime-repair'
+    }
+};
+const fixture = { ...show23, key: 'fixture', displayName: 'Fixture', features: { ...show23.features, versions: false } };
+const channel = extra => ({ game: 'show23', setting: '', channel: 'stable', installed: '0.2.9', bundled: '0.2.9',
+    phase: 'idle', busy: false, latest: '', missing: 0, done: 0, total: 0, error: '', checkedAt: 0, ...extra });
+
+function open(replies = {}) {
+    const requests = [];
+    const backend = {
+        'get-settings': { playerName: 'Player', language: 'en', offline: false, channel: 'stable' },
+        'get-launcher-update': { enabled: false },
+        'get-games': [show23, fixture],
+        'get-show23': { ready: true, setUp: true, version: '1.00', folder: 'Q:\\Fixture\\Show23' },
+        'get-fixture': { ready: true, setUp: true, version: '1.00', folder: 'Q:\\Fixture\\fixture-install' },
+        'get-play': { phase: 'idle' },
+        'get-fixture-play': { phase: 'idle' },
+        'get-game-channel': channel(),
+        ...replies
+    };
+    const view = page({
+        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/mods-view.js', 'app/launcher-update.js',
+                  'app/game-channel-view.js', 'app/main.js'],
+        backend: { handle(command, payload) {
+            requests.push({ command, payload });
+            const reply = backend[command];
+            return typeof reply === 'function' ? reply(payload, requests) : (reply ?? null);
+        } }
+    });
+    const id = name => view.document.getElementById(name);
+    const sent = command => requests.filter(item => item.command === command);
+    return { ...view, id, sent, backend };
+}
+
+test('game channel: Settings > Updates has one row per game with a versions panel, showing the installed runtime', async () => {
+    const view = open();
+    await view.clock.advance(0);
+    const rows = view.id('game-channels').querySelectorAll('[data-game]');
+    assert.deepEqual(rows.map(row => row.dataset.game), ['show23'], 'only games whose runtime is versioned');
+    assert.equal(view.id('game-channel-label-show23').textContent, 'MLB The Show 23 engine and server');
+    assert.match(view.id('game-channel-status-show23').textContent, /Installed 0\.2\.9/);
+    assert.equal(view.id('game-channel-show23').value, '');
+    assert.match(view.id('game-channel-show23').querySelectorAll('option')[0].textContent, /Same as the launcher \(Stable\)/);
+    assert.equal(view.id('game-channel-download-show23').hidden, true);
+    assert.equal(view.sent('get-game-channel').at(-1).payload.game, 'show23');
+});
+
+test('game channel: Check for updates asks the game channel, offers the download and refreshes the tile after it', async () => {
+    let phase = 'idle';
+    const view = open({
+        'check-game-channel': () => { phase = 'available'; return true; },
+        'download-game-channel': () => { phase = 'downloading'; return true; },
+        'get-game-channel': () => {
+            if (phase === 'downloading') {
+                phase = 'ready';
+                return channel({ phase: 'downloading', busy: true, latest: '0.2.10', done: 512, total: 1024 });
+            }
+            return channel({ phase, latest: phase === 'idle' ? '' : '0.2.10', missing: 3 * 1024 * 1024 });
+        }
+    });
+    await view.clock.advance(0);
+    view.id('check-parts').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('check-game-channel').at(-1).payload.game, 'show23');
+    assert.match(view.id('game-channel-status-show23').textContent, /0\.2\.10 is available \(3\.0 MB to download\)/);
+    const download = view.id('game-channel-download-show23');
+    assert.equal(download.hidden, false);
+    assert.equal(download.textContent, 'Download 0.2.10');
+    const statusReads = view.sent('get-show23').length;
+    download.click();
+    await view.clock.advance(1000);
+    assert.equal(JSON.stringify(view.sent('download-game-channel').at(-1).payload), JSON.stringify({ game: 'show23', version: '0.2.10' }));
+    assert.match(view.id('game-channel-status-show23').textContent, /0\.2\.10 is downloaded\. Choose Update engine and server/);
+    assert.equal(view.id('game-channel-download-show23').hidden, true);
+    assert.ok(view.sent('get-show23').length > statusReads, 'the tile reads its status again and can offer the update');
+});
+
+test('game channel: the channel choice is saved per game and a refused download says why', async () => {
+    const view = open({
+        'set-game-channel': () => true,
+        'get-game-channel': () => channel({ phase: 'available', latest: '0.2.10-beta.1', missing: 2048 }),
+        'download-game-channel': () => false
+    });
+    await view.clock.advance(0);
+    const select = view.id('game-channel-show23');
+    select.value = 'beta';
+    select.dispatchEvent(new view.window.Event('change'));
+    await view.clock.advance(0);
+    assert.equal(JSON.stringify(view.sent('set-game-channel').at(-1).payload), JSON.stringify({ game: 'show23', channel: 'beta' }));
+    view.id('game-channel-download-show23').click();
+    await view.clock.advance(0);
+    assert.match(view.id('game-channel-status-show23').textContent, /Stop Play, Setup and card import/);
+});
+
+test('game channel: offline mode and errors are reported, and every string exists in every language', async () => {
+    const view = open({ 'get-game-channel': channel({ phase: 'offline' }) });
+    await view.clock.advance(0);
+    assert.match(view.id('game-channel-status-show23').textContent, /Offline mode is on/);
+    const i18n = view.window.LauncherI18n;
+    const keys = ['title', 'follow', 'installed', 'notSetUp', 'checking', 'upToDate', 'available', 'download',
+                  'downloading', 'ready', 'unpublished', 'offline', 'error', 'busy', 'mb', 'kb'];
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        i18n.setLanguage(language);
+        for (const key of keys) assert.notEqual(i18n.t('gameChannel.' + key), 'gameChannel.' + key, `${language} ${key}`);
+        assert.match(i18n.t('gameChannel.title', { game: 'MLB The Show 23' }), /MLB The Show 23/, language);
+        assert.match(i18n.t('gameChannel.ready', { version: '0.2.10' }), new RegExp(i18n.t('runtimeChange.update')), language);
+    }
+});

@@ -20,10 +20,8 @@ EXE = BRAND["SLOT_EXE"]
 MARKERS = ("LAUNCHER_FIXTURE_PORT", "LAUNCHER_UPDATE_FIXTURE", "show-pc-update-fixture-",
            "fixture-mode", "fixture-before-image")
 PARTS = {"emulator": "emulator", "server": "server", "profile": "tools/profile"}
-# The bundled Show 23 runtime keeps the show23-pc numbering, independent of the launcher version. An
-# install's server floor follows it, and a floor of 1.0.0 or more would lock out every show23-pc launcher.
-RUNTIME_VERSION_FILE = REPO / "tools/show23-runtime-version.txt"
-RUNTIME_CEILING = (1, 0, 0)
+# The bundled Show 23 runtime has its own version line (docs/game-channel.md). It is always given
+# explicitly and never taken from the launcher version: an install's server floor follows it.
 
 
 def version(value):
@@ -34,12 +32,6 @@ def version(value):
     if core < FIRST_VERSIONED:
         raise ValueError("A versioned tag starts at 0.1.3.")
     return (*core, match[4] is None, int(match[4] or 0))
-
-
-def runtime_version(value):
-    if version(value)[:3] >= RUNTIME_CEILING:
-        raise ValueError(f"The Show 23 runtime version continues the show23-pc line below 1.0.0, not {value}.")
-    return value
 
 
 def digest(path):
@@ -271,7 +263,7 @@ def staging(out):
 
 
 def package(tag, floor, engine, server, out, manual_mode=None, server_license=None, *, runtime):
-    runtime_version(runtime)
+    version(runtime)
     if version(floor) > version(tag):
         raise ValueError("The first versioned tag cannot be newer than this release.")
     channel = "beta" if "-beta." in tag else "stable"
@@ -336,10 +328,10 @@ def package(tag, floor, engine, server, out, manual_mode=None, server_license=No
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default=(REPO / "tools/release-version.txt").read_text(encoding="ascii").strip())
+    parser.add_argument("--version", help="Launcher version (default: tools/release-version.txt); "
+                        "with --stage-only, the runtime version, which must be given")
     parser.add_argument("--min-launcher")
-    parser.add_argument("--runtime-version", default=RUNTIME_VERSION_FILE.read_text(encoding="ascii").strip(),
-                        help="Version of the bundled Show 23 runtime (default: tools/show23-runtime-version.txt)")
+    parser.add_argument("--runtime-version", help="Version of the bundled Show 23 runtime (required to package)")
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--server", type=Path, required=True)
     parser.add_argument("--manual-mode", type=Path)
@@ -348,6 +340,12 @@ if __name__ == "__main__":
     parser.add_argument("--stage-only", action="store_true", help="Stage only the runtime into a new output folder")
     args = parser.parse_args()
     try:
+        if args.stage_only and not args.version:
+            raise ValueError("Give the runtime version to stage with --version.")
+        if not args.stage_only and not args.runtime_version:
+            raise ValueError("Give the bundled runtime's version with --runtime-version; it is never the launcher version.")
+        if not args.version:
+            args.version = (REPO / "tools/release-version.txt").read_text(encoding="ascii").strip()
         if args.stage_only:
             if args.out.exists():
                 raise ValueError("Choose a new output folder for runtime staging.")

@@ -329,12 +329,15 @@ namespace
         const auto action = setting("LAUNCHER_FIXTURE_ACTION");
         if (action == "confirm") return 0;
         const auto install = std::filesystem::path(setting("LAUNCHER_FIXTURE_INSTALL"));
+        // LAUNCHER_FIXTURE_GAME=fixture runs the runtime actions for the synthetic game's channel and bundle.
+        const auto& tile = setting("LAUNCHER_FIXTURE_GAME") == games::fixture.key ? games::fixture : games::show23;
+        const auto launcher_bundle = &tile == &games::show23 ? layout.release : data / "fixture-bundle";
         if (action == "game-fetch")
         {
-            // Check the Show 23 runtime channel and download and assemble its newest set.
-            const auto checked = game_channel::check(games::show23, release_source::current_channel(), current);
+            // Check the game's runtime channel and download and assemble its newest set.
+            const auto checked = game_channel::check(tile, game_channel::channel_for(tile), current);
             game_channel::fetch_result fetched;
-            if (checked.found) fetched = game_channel::fetch(games::show23, *checked.found, current, {}, {});
+            if (checked.found) fetched = game_channel::fetch(tile, *checked.found, current, {}, {}, install);
             rapidjson::Document doc(rapidjson::kObjectType);
             auto& allocator = doc.GetAllocator();
             const auto& message = checked.found ? fetched.error : checked.error;
@@ -351,23 +354,29 @@ namespace
             return 0;
         }
         if (action == "stage" || action == "inspect-runtime" || action == "repair" ||
-            action == "activate-runtime" || action == "verify-runtime" || action == "play-floor")
+            action == "activate-runtime" || action == "verify-runtime" || action == "play-floor" ||
+            action == "restore-runtime")
         {
             const auto relative = install.lexically_relative(data.parent_path());
             if (relative.empty() || relative == "." || *relative.begin() == ".." ||
                 !versions::plain_path(install, true)) return 6;
-            const auto bundle = game_channel::select_bundle(games::show23, layout.release);
+            const auto bundle = game_channel::select_bundle(tile, launcher_bundle);
             bool ok = true;
             std::string error;
             if (action == "stage") ok = parts::stage_bundled_runtime(bundle, install, current);
             if (action == "repair")
             {
-                error = parts::repair_bundled_runtime(bundle, install, current);
+                error = parts::repair_bundled_runtime(game_channel::repair_bundle(tile, launcher_bundle, install), install, current);
                 ok = error.empty();
             }
             if (action == "activate-runtime")
             {
                 error = parts::change_runtime(bundle, install, current, parts::runtime_change::update);
+                ok = error.empty();
+            }
+            if (action == "restore-runtime")
+            {
+                error = parts::change_runtime(bundle, install, current, parts::runtime_change::rollback);
                 ok = error.empty();
             }
             if (action == "play-floor")
@@ -391,7 +400,7 @@ namespace
                     });
                 }
             }
-            const auto status = parts::inspect_bundled_runtime(bundle, install, current);
+            const auto status = game_channel::inspect(tile, launcher_bundle, install, current);
             rapidjson::Document doc(rapidjson::kObjectType);
             auto& allocator = doc.GetAllocator();
             doc.AddMember("ready", status.ready, allocator);

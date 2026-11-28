@@ -42,15 +42,19 @@ Under the launcher data folder (portable `show-pc\`, else `%LOCALAPPDATA%\show-p
 | `packages\<game>-<version>\` | An assembled set: the slot shape above plus the `set.json` it came from. Published by one rename of a finished temporary folder. |
 | `packages\.<game>-*` | Temporaries; removed at the next fetch. |
 
-A part whose SHA-256 is already cached is not downloaded again, so an engine-only update downloads one ZIP. Offline, the assembled sets on disk are still offered.
+A part whose SHA-256 is already cached is not downloaded again, so an engine-only update downloads one ZIP. Offline, the assembled sets on disk are still offered. A download needs room for the missing ZIPs plus 10%, and assembly room for the ZIPs' expanded size plus 10%. After a new set is assembled, only that set and the set of the install's active release stay assembled, and only the ZIPs those two list stay cached.
 
 ## Selection
 
-The bundle for a game is the newest of the launcher's own bundled runtime and the assembled sets of that game; a tie keeps the launcher's bundle. Setup, Play, Update engine and server, Restore and Repair all use that one choice.
+The bundle for a game is the newest of the launcher's own bundled runtime and the assembled sets of that game; a tie keeps the launcher's bundle. Setup, Play, Update engine and server and Restore use that choice. When the active runtime is damaged and the newest bundle is another release, the status check and Repair use the bundle of the active release instead, so Repair still works after a newer set was downloaded.
+
+## Channel and Settings
+
+A game follows the launcher's update channel unless `<game>-runtime-channel` (`stable` or `beta`) says otherwise; Settings > Updates has the choice per game. Check for updates also asks each game's feed. Settings > Updates shows one row per game: the installed runtime version and the channel's state (up to date, available with its download size, downloading, downloaded). Download fetches and assembles the set; Update engine and server then activates it as before. Downloads wait while Play, Setup, card import, Verify Files or a runtime change runs, and those wait while a download runs.
 
 ## Launcher package
 
-The portable package still carries one Show 23 runtime so that Setup works offline, labelled with the Show 23 runtime version given explicitly (`--runtime-version`, default `tools/show23-runtime-version.txt`), never with the launcher version. The packager refuses a Show 23 runtime version of 1.0.0 or higher.
+The portable package still carries one Show 23 runtime so that Setup works offline, labelled with the Show 23 runtime version given explicitly (`--runtime-version`, required), never with the launcher version.
 
 ## Publishing a set
 

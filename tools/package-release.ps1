@@ -1,7 +1,7 @@
 param(
     [string] $Version,
     [string] $MinLauncher,
-    [string] $RuntimeVersion,
+    [Parameter(Mandatory)] [string] $RuntimeVersion,
     [Parameter(Mandatory)] [string] $EnginePackage,
     [Parameter(Mandatory)] [string] $ServerFolder,
     [string] $ManualMode,
@@ -27,7 +27,7 @@ foreach ($name in $brand['ENTRY_EXE'], $brand['BOOTSTRAP_BUILD_EXE']) {
 $packageArgs = @('--version', $Version, '--engine', $EnginePackage,
                  '--server', $ServerFolder, '--out', $OutDir)
 if ($MinLauncher) { $packageArgs += @('--min-launcher', $MinLauncher) }
-if ($RuntimeVersion) { $packageArgs += @('--runtime-version', $RuntimeVersion) }
+$packageArgs += @('--runtime-version', $RuntimeVersion)
 if ($ManualMode) { $packageArgs += @('--manual-mode', $ManualMode) }
 if ($ServerLicense) { $packageArgs += @('--server-license', $ServerLicense) }
 & python -B (Join-Path $PSScriptRoot 'package-versioned.py') @packageArgs

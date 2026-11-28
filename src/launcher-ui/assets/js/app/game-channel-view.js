@@ -1,0 +1,142 @@
+// Settings > Updates: one row per game runtime channel (docs/game-channel.md). Check for updates also
+// asks each game's channel; a newer runtime set is downloaded on request, and Update engine and server
+// then switches to it.
+(function () {
+    'use strict';
+
+    const POLL_MS = 400;
+    const $ = id => document.getElementById(id);
+    const t = (key, values) => window.LauncherI18n ? window.LauncherI18n.t(key, values) : key;
+    const run = (command, data) => window.executeCommand(command, data);
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const state = { games: [], channels: {}, following: false };
+
+    function make(tag, classes, text) {
+        const element = document.createElement(tag);
+        if (classes) element.className = classes;
+        if (text !== undefined) element.textContent = text;
+        return element;
+    }
+
+    function size(bytes) {
+        const mb = (bytes || 0) / (1024 * 1024);
+        return mb >= 1 ? t('gameChannel.mb', { size: mb.toFixed(mb >= 100 ? 0 : 1) }) : t('gameChannel.kb', { size: Math.max(1, Math.round((bytes || 0) / 1024)) });
+    }
+
+    function line(game, info) {
+        const installed = info.installed || '';
+        switch (info.phase) {
+            case 'checking': return t('gameChannel.checking');
+            case 'up-to-date': return t('gameChannel.upToDate', { version: installed || info.bundled || info.latest });
+            case 'available': return t('gameChannel.available', { version: info.latest, size: size(info.missing) });
+            case 'downloading': {
+                const percent = info.total ? Math.floor(100 * info.done / info.total) : 0;
+                return t('gameChannel.downloading', { version: info.latest, percent });
+            }
+            case 'ready': return t('gameChannel.ready', { version: info.latest || info.bundled });
+            case 'unpublished': return t('gameChannel.unpublished');
+            case 'offline': return t('gameChannel.offline');
+            case 'error': return t('gameChannel.error', { error: info.error || '' });
+            default:
+                return installed ? t('gameChannel.installed', { version: installed }) : t('gameChannel.notSetUp');
+        }
+    }
+
+    function render() {
+        const box = $('game-channels');
+        if (!box) return;
+        box.textContent = '';
+        box.hidden = !state.games.length;
+        for (const game of state.games) {
+            const info = state.channels[game.key] || {};
+            const row = make('div', 'set-row game-channel');
+            row.dataset.game = game.key;
+            const text = make('div');
+            const name = make('span', 'set-name', t('gameChannel.title', { game: game.displayName }));
+            name.id = 'game-channel-label-' + game.key;
+            text.appendChild(name);
+            const help = make('span', 'set-help', line(game, info));
+            help.id = 'game-channel-status-' + game.key;
+            help.setAttribute('role', 'status');
+            text.appendChild(help);
+            row.appendChild(text);
+
+            const controls = make('div', 'actions settings-controls');
+            const select = make('select');
+            select.id = 'game-channel-' + game.key;
+            select.setAttribute('aria-labelledby', name.id);
+            const follow = info.setting ? '' : info.channel;
+            for (const [value, key] of [['', 'gameChannel.follow'], ['stable', 'updateChannel.stable'], ['beta', 'updateChannel.beta']]) {
+                const option = make('option', '', value ? t(key) : t(key, { channel: t('updateChannel.' + (follow || 'stable')) }));
+                option.value = value;
+                select.appendChild(option);
+            }
+            select.value = info.setting || '';
+            select.disabled = !!info.busy;
+            select.addEventListener('change', () => choose(game.key, select.value));
+            controls.appendChild(select);
+
+            const download = make('button', 'btn btn-secondary', t('gameChannel.download', { version: info.latest || '' }));
+            download.type = 'button';
+            download.id = 'game-channel-download-' + game.key;
+            download.hidden = info.phase !== 'available';
+            download.disabled = !!info.busy || !!window.IS_OFFLINE;
+            download.addEventListener('click', () => fetchSet(game.key));
+            controls.appendChild(download);
+            row.appendChild(controls);
+            box.appendChild(row);
+        }
+    }
+
+    async function refresh(key) {
+        state.channels[key] = await run('get-game-channel', { game: key }) || {};
+        return !!state.channels[key].busy;
+    }
+
+    async function follow() {
+        if (state.following) return;
+        state.following = true;
+        try {
+            for (let attempt = 0; attempt < 3000; attempt++) {
+                let busy = false;
+                for (const game of state.games) busy = await refresh(game.key) || busy;
+                render();
+                if (!busy) break;
+                await sleep(POLL_MS);
+            }
+        } finally { state.following = false; }
+    }
+
+    async function check() {
+        for (const game of state.games) await run('check-game-channel', { game: game.key });
+        await follow();
+    }
+
+    async function fetchSet(key) {
+        const info = state.channels[key] || {};
+        if (!await run('download-game-channel', { game: key, version: info.latest })) {
+            state.channels[key] = { ...info, phase: 'error', error: t('gameChannel.busy') };
+            render();
+            return;
+        }
+        await follow();
+        if (state.channels[key]?.phase === 'ready') document.dispatchEvent(new CustomEvent('game-runtime-ready', { detail: { game: key } }));
+    }
+
+    async function choose(key, channel) {
+        await run('set-game-channel', { game: key, channel });
+        await refresh(key);
+        render();
+    }
+
+    async function init() {
+        let games = [];
+        try { games = await run('get-games'); } catch (_) { games = []; }
+        state.games = (Array.isArray(games) ? games : []).filter(game => game?.features?.versions);
+        for (const game of state.games) await refresh(game.key);
+        render();
+        $('check-parts')?.addEventListener('click', () => { if (!window.IS_OFFLINE) check(); });
+    }
+
+    window.GameChannelView = { render, check, refresh: follow, ready: init() };
+})();

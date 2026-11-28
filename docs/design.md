@@ -16,7 +16,7 @@ Setup uses verified unpacked folders in place. The install folder contains launc
 
 ## Game tiles
 
-The sidebar lists the games that `get-games` returns, one row per game descriptor ([game.hpp](../src/launcher/games/game.hpp)) with its name, art, features and the names of its commands. Home, Set up and Mods are one generic page that shows the selected tile. Each tile keeps its own status, Set up choices and progress, Play session, Verify Files result and runtime messages, so starting Set up or Play on one tile leaves the other tiles as they were, and switching back returns to the view the tile was left on. A game without art gets a plain card with its initials. The versions panel and Settings > Updates show the runtime bundled with the launcher, which is the Show 23 runtime. Test instances of fixture builds also list the synthetic Fixture game.
+The sidebar lists the games that `get-games` returns, one row per game descriptor ([game.hpp](../src/launcher/games/game.hpp)) with its name, art, features and the names of its commands. Home, Set up and Mods are one generic page that shows the selected tile. Each tile keeps its own status, Set up choices and progress, Play session, Verify Files result and runtime messages, so starting Set up or Play on one tile leaves the other tiles as they were, and switching back returns to the view the tile was left on. A game without art gets a plain card with its initials. The versions panel and Settings > Updates show the active Show 23 runtime, and Settings > Updates has one row per game for its runtime channel ([game-channel.md](game-channel.md)). Test instances of fixture builds also list the synthetic Fixture game.
 
 ## Package setup
 

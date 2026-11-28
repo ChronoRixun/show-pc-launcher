@@ -16,6 +16,7 @@
     <script defer src="./assets/js/app/match-data-view.js"></script>
     <script defer src="./assets/js/app/versus-view.js"></script>
     <script defer src="./assets/js/app/launcher-update.js"></script>
+    <script defer src="./assets/js/app/game-channel-view.js"></script>
     <script defer src="./assets/js/app/main.js"></script>
 </head>
 <body>
@@ -380,6 +381,7 @@
                                 <thead><tr><th scope="col" data-i18n="settings.part">Part</th><th scope="col" data-i18n="settings.installed">Installed</th><th scope="col" data-i18n="settings.status">Status</th></tr></thead>
                                 <tbody id="parts"></tbody>
                             </table>
+                            <div class="game-channels" id="game-channels" hidden></div>
                             <div class="actions settings-actions">
                                 <button type="button" class="btn btn-secondary" id="check-parts"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-refresh"></use></svg><span data-i18n="settings.check">Check for updates</span></button>
                                 <button type="button" class="btn btn-secondary" id="settings-update-runtime" data-i18n="runtimeChange.update" hidden>Update engine and server</button>

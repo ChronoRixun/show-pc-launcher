@@ -542,7 +542,7 @@ if __name__ == "__main__":
         parser.add_argument("--" + name, type=lambda path: Path(path).resolve())
     parser.add_argument("--normal-zip", type=lambda path: Path(path).resolve())
     parser.add_argument("--game-launcher", type=lambda path: Path(path).resolve(),
-                        help="Fixture launcher at tools/release-version.txt for the game channel cases (G1-G4, V1)")
+                        help="Fixture launcher at tools/release-version.txt for the game channel cases (G1-G10, V1)")
     parser.add_argument("--capture-tool", type=lambda path: Path(path).resolve())
     parser.add_argument("--archived-legacy", action="store_true", help="Run historical cases with archived 0.1.x inputs")
     parser.add_argument("--legacy-runtime-probe", type=lambda path: Path(path).resolve())
