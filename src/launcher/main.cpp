@@ -581,7 +581,13 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
 #ifdef LAUNCHER_UPDATE_FIXTURE
         if (utils::flags::has_flag("-update-fixture")) return run_update_fixture(path);
 #endif
-        if (test) utils::flags::add_flag("offline");
+        // A test instance stays offline, except in a fixture build pointed at a loopback fixture feed:
+        // then every release request goes only to that feed (utils/http.cpp).
+        bool fixture_feed = false;
+#ifdef LAUNCHER_UPDATE_FIXTURE
+        fixture_feed = !utils::http::fixture_origin().empty();
+#endif
+        if (test && !fixture_feed) utils::flags::add_flag("offline");
         try { if (versioned_start::unlocked()) show23::update_shortcuts(false); }
         catch (...) { printf("Error creating shortcuts\n"); }
 

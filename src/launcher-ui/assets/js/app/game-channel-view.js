@@ -74,7 +74,11 @@
             select.value = info.setting || '';
             select.disabled = !!info.busy;
             select.addEventListener('change', () => choose(game.key, select.value));
-            controls.appendChild(select);
+            // The same control as Settings > Game > Resolution.
+            const wrap = make('div', 'select-wrap');
+            wrap.innerHTML = '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg>';
+            wrap.appendChild(select);
+            controls.appendChild(wrap);
 
             const download = make('button', 'btn btn-secondary', t('gameChannel.download', { version: info.latest || '' }));
             download.type = 'button';
