@@ -519,6 +519,8 @@ namespace commands
             {
                 const auto runtime = parts::installed();
                 const auto bundle = parts::read_runtime(bundle_root());
+                const auto source = game_channel::source_name(game_channel::source_of(game_channel::packages_root(),
+                    games::show23.key, launcher_bundle(games::show23), show23::install_folder().value_or(show23::fs::path{})));
                 response.SetObject();
                 auto& a = response.GetAllocator();
                 rapidjson::Value rows(rapidjson::kArrayType);
@@ -533,7 +535,12 @@ namespace commands
                     row.AddMember("version", json(version, a), a);
                     row.AddMember("prerelease", release_channel::is_prerelease(version), a);
                     if (part != parts::id::launcher)
-                        row.AddMember("bundled", installed.has_value() || parts::has_bundled_part(bundle, part), a);
+                    {
+                        const auto bundled = installed.has_value() || parts::has_bundled_part(bundle, part);
+                        row.AddMember("bundled", bundled, a);
+                        // Where the active runtime (or, before Setup, the one Setup would use) came from.
+                        if (bundled && !source.empty()) row.AddMember("source", rapidjson::StringRef(source.data(), source.size()), a);
+                    }
                     rows.PushBack(row, a);
                 }
                 response.AddMember("parts", rows, a);

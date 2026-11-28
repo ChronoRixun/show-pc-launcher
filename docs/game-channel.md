@@ -52,6 +52,8 @@ The bundle for a game is the newest of the launcher's own bundled runtime and th
 
 A game follows the launcher's update channel unless `<game>-runtime-channel` (`stable` or `beta`) says otherwise; Settings > Updates has the choice per game. Check for updates also asks each game's feed. Settings > Updates shows one row per game: the installed runtime version and the channel's state (up to date, available with its download size, downloading, downloaded). Download fetches and assembles the set; Update engine and server then activates it as before. Downloads wait while Play, Setup, card import, Verify Files or a runtime change runs, and those wait while a download runs.
 
+The Game engine, Local server and Game profile rows (Settings > Updates and the game page's versions panel) name where the active runtime came from (`get-parts` `source`): `launcher` when its release is the launcher's own bundle ("Included with the launcher"), `channel` when it is an assembled set ("Downloaded update"), and `install` for any other release, which was already in the install folder, for example set up by show23-pc ("From the install folder"). Before Setup they describe the bundle Setup would use.
+
 ## Launcher package
 
 The portable package still carries one Show 23 runtime so that Setup works offline, labelled with the Show 23 runtime version given explicitly (`--runtime-version`, required), never with the launcher version.

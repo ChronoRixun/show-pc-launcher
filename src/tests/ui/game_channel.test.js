@@ -116,3 +116,29 @@ test('game channel: offline mode and errors are reported, and every string exist
         assert.match(i18n.t('gameChannel.ready', { version: '0.2.10' }), new RegExp(i18n.t('runtimeChange.update')), language);
     }
 });
+
+test('game channel: activating a downloaded set updates the installed release and the versions rows', async () => {
+    let active = '0.2.9';
+    const parts = () => ({ parts: ['emulator', 'server', 'profile'].map(part => ({ part, version: active, bundled: true,
+        source: active === '0.2.10' ? 'channel' : 'launcher' })) });
+    const view = open({
+        'get-show23': () => active === '0.2.10' ? { ready: true, setUp: true, version: '1.00', runtimeRollbackVersion: '0.2.9' } :
+            { ready: true, setUp: true, version: '1.00', runtimeUpdateVersion: '0.2.10' },
+        'get-parts': parts,
+        'get-game-channel': () => channel({ installed: active, latest: '0.2.10', phase: active === '0.2.10' ? 'idle' : 'ready' }),
+        'change-runtime': () => { active = '0.2.10'; return true; },
+        'get-runtime-repair': { busy: false, success: true }
+    });
+    view.window.showMessageBox = async () => 1;
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('part-status-emulator').textContent, 'Included with the launcher');
+    assert.match(view.id('game-channel-status-show23').textContent, /0\.2\.10 is downloaded/);
+    view.id('settings-update-runtime').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('change-runtime').at(-1).payload.version, '0.2.10');
+    for (const part of ['emulator', 'server', 'profile'])
+        assert.equal(view.id('part-status-' + part).textContent, 'Downloaded update');
+    assert.match(view.id('game-channel-status-show23').textContent, /Installed 0\.2\.10/);
+});

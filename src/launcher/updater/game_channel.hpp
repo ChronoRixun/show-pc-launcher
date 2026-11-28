@@ -34,6 +34,16 @@ namespace game_channel
     // The runtime release a bundle or install folder selects ("" when none).
     std::string release_of(const fs::path& folder);
 
+    // Where the runtime the Versions rows describe came from: the install's active release, or without
+    // one the bundle Setup would use. The release of the launcher's own bundle is `launcher` (a tie keeps
+    // the launcher's bundle, as in select_bundle); one assembled in `root` is `channel`; any other active
+    // release was already in the install folder (for example set up by show23-pc), `install`.
+    enum class runtime_source { none, launcher, channel, install };
+    runtime_source source_of(const fs::path& root, std::string_view game, const fs::path& launcher_bundle,
+                             const fs::path& install);
+    // "launcher", "channel", "install", or "" for none.
+    std::string_view source_name(runtime_source source);
+
     // inspect_bundled_runtime against the newest bundle. When that offers neither Play, a fresh stage
     // nor a repair, a bundle of the install's active release is asked whether it can repair it.
     parts::runtime_check inspect(const games::game_descriptor& game, const fs::path& launcher_bundle,

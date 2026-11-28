@@ -35,8 +35,8 @@ def write(path, data):
     path.write_bytes(data)
 
 
-def stage_bundle(data):
-    version = (ROOT / "tools/release-version.txt").read_text().strip()
+def stage_bundle(data, version=None):
+    version = version or (ROOT / "tools/release-version.txt").read_text().strip()
     emulator = {name: b"Synthetic fixture\n" for name in (
         "MANIFEST.tsv", "bbport.ini", "input.ini", "prep/prepare.py",
         "prep/link_modules.py", "prep/link_libc.py", "prep/content_profile.py")}
@@ -846,6 +846,81 @@ def friend_match(work, exe, env, name, packager):
             "changed": changed, "pages": steps, "screenshots": shots}
 
 
+def show23_versions_source(work, exe, env, name, packager):
+    """The Versions rows name where the active Show 23 runtime came from: an install set up by show23-pc
+    0.2.8 says From the install folder; after Update engine and server activates a downloaded set (an
+    assembled packages/show23-0.2.10 beside the launcher's own 0.2.9) Settings and the game page's versions
+    panel say Downloaded update; Restore brings back the 0.2.8 wording."""
+    instance = f"{name}-ver"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    install = show23_028_install.write_install(work / "versions-show23", packager, "0.2.8")
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    stage_bundle(data, "0.2.9")                                # the launcher's own runtime
+    stage_bundle(data / "packages/show23-0.2.10", "0.2.10")    # a set the channel assembled
+    write(data / "user/properties.json", (json.dumps({"show23-install": str(install)}, indent=2) + "\n").encode())
+    names = ("emulator", "server", "profile")
+    shots = {}
+
+    def rows(launcher):
+        return {part: {
+            "settings": launcher.evaluate(f"document.getElementById('part-status-{part}').textContent"),
+            "hint": launcher.evaluate(f"document.querySelector('#part-status-{part} .status-text')?.title"),
+            "panel": launcher.evaluate(f"document.querySelector('#scorebug [data-part=\"{part}\"] .part-status').textContent"),
+        } for part in names}
+
+    def showing(launcher, text):
+        return lambda _: all(row["settings"] == text and row["panel"] == text for row in rows(launcher).values())
+
+    def sources(launcher):
+        return {row["part"]: row.get("source") for row in launcher.command("get-parts")["parts"] if row["part"] in names}
+
+    def change(launcher, button, version):
+        launcher.wait_command("get-show23", lambda _: launcher.evaluate(
+            f"!document.getElementById('{button}').hidden && !document.getElementById('{button}').disabled"))
+        launcher.evaluate(f"document.getElementById('{button}').click()")
+        launcher.wait_command("get-show23", lambda _: launcher.evaluate(
+            "document.getElementById('message-box').classList.contains('visible')"))
+        launcher.evaluate("document.querySelector('#message-box .mb-buttons .btn-primary').click()")
+        launcher.wait_command("get-show23", lambda _: (install / "manifests/runtime.txt").read_text().strip() == version)
+        result = launcher.wait_command("get-runtime-repair", lambda state: not state["busy"], timeout=60)
+        assert result["success"], result
+
+    def shot(launcher, label):
+        path = work / f"versions-{label}.png"
+        launcher.evaluate("document.getElementById('parts').scrollIntoView({block: 'center'})")
+        launcher.screenshot(path)
+        shots[label] = str(path)
+        if SCREENSHOTS:
+            shutil.copyfile(path, SCREENSHOTS / path.name)
+
+    with session(instance, available_ports()[0], exe, env) as launcher:
+        game = launcher.wait_command("get-show23", lambda state: not state["checkingRuntime"] and
+                                     state["runtimeUpdateVersion"] == "0.2.10")
+        assert game["ready"], game
+        launcher.evaluate("document.getElementById('settings').click()")
+        launcher.wait_command("get-parts", showing(launcher, "From the install folder"))
+        before = {"sources": expect(sources(launcher), dict.fromkeys(names, "install")), "rows": rows(launcher)}
+        shot(launcher, "install-folder")
+
+        change(launcher, "settings-update-runtime", "0.2.10")
+        launcher.wait_command("get-parts", showing(launcher, "Downloaded update"))
+        after = {"sources": expect(sources(launcher), dict.fromkeys(names, "channel")), "rows": rows(launcher)}
+        for row in after["rows"].values():
+            expect(row["hint"], "Downloaded by this launcher as an engine and server update.")
+        versions = {row["part"]: row["version"] for row in launcher.command("get-parts")["parts"] if row["part"] in names}
+        expect(versions, dict.fromkeys(names, "0.2.10"))
+        shot(launcher, "downloaded-set")
+
+        change(launcher, "settings-rollback-runtime", "0.2.8")
+        launcher.wait_command("get-parts", showing(launcher, "From the install folder"))
+        restored = {"sources": expect(sources(launcher), dict.fromkeys(names, "install")), "rows": rows(launcher)}
+        windows = visible_windows(launcher.pid)
+        assert not windows, windows
+    return {"instance": instance, "install": str(install), "before": before, "afterUpdate": after,
+            "afterRestore": restored, "screenshots": shots, "visibleOrForegroundWindows": windows}
+
+
 def run(out, packager):
     work = out / f"run-{uuid.uuid4().hex[:12]}"
     work.mkdir()
@@ -1034,6 +1109,7 @@ def run(out, packager):
             raise RuntimeError(f"{error} {log.read_text(errors='replace') if log.is_file() else ''}") from error
         report.check("launcher-session", startup_failure)
     report.check("show23-existing-install", lambda: show23_existing_install(work, exe, env, name, packager))
+    report.check("show23-versions-source", lambda: show23_versions_source(work, exe, env, name, packager))
     report.check("tiles-independent", lambda: tiles_independent(work, exe, env, name, packager))
     report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
     report.check("show23-import", lambda: show23_import(work, exe, env, name, packager))

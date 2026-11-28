@@ -421,6 +421,8 @@
             tile.repairing = false;
             await gameState(tile);
             await refreshParts();
+            // The game's engine and server row names the installed release too.
+            await window.GameChannelView?.refresh();
         }
     }
 
@@ -905,8 +907,15 @@
     function getPartStatus(item) {
         const launcher = window.LauncherUpdate.status;
         const own = item.part === 'launcher';
-        if (!own && item.bundled)
+        if (!own && item.bundled) {
+            // Where the active runtime came from: the launcher download, a downloaded engine and
+            // server update, or the install folder itself (for example set up by show23-pc).
+            if (item.source === 'channel')
+                return { tone: 'ok', text: t('settings.downloaded'), hint: t('settings.downloadedHint') };
+            if (item.source === 'install')
+                return { tone: 'ok', text: t('settings.fromInstall'), hint: t('settings.fromInstallHint') };
             return { tone: 'ok', text: t('settings.included'), hint: t('settings.bundledDownload') };
+        }
         if (window.IS_OFFLINE) return { text: t('launcherUpdate.offline'), tone: '' };
         const info = own ? launcher : item;
         const noRelease = /^(No release has been published|No release with all its files has been published)/i;
