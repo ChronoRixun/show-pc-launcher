@@ -58,10 +58,20 @@ The Game engine, Local server and Game profile rows (Settings > Updates and the 
 
 Show 24's channel is `ChronoRixun/show24-pc` with the same `set-v<version>` releases and strict schema-1 `set.json` (`"game": "show24"`). No set is published yet: Settings > Updates says so (`unpublished`, or `offline` in offline mode) and the tile cannot play. Schema 1 lists part ZIPs of the one release, so the engine ZIP built from the show24-pc engine and the server ZIP from the Show 24 server must both be uploaded to that release. Taking the engine from a release of another repository needs a schema 2 (a `repo` and `tag` per part, each checked against its own download allow-list); it is not defined yet.
 
+Show 24's runtime versions start at 0.1.0 and are staged with `tools/package-versioned.py --stage-only --game show24`. The parts hold:
+
+| Part | Files |
+| --- | --- |
+| Game engine | `bb-probe.exe` and its DLLs, `MANIFEST.tsv` (each file's licence and package), `LICENSE`, `SOURCE.txt` (the source offer; no launcher package carries Show 24's notices), `licenses/`, default `bbport.ini` and `input.ini`, `prepare.py` ([tools/show24-runtime/prepare.py](../tools/show24-runtime/prepare.py)) and the engine's `prep/prepare.py`, `prep/link_modules.py`, `prep/link_libc.py`, `prep/content_profile.py` |
+| Local server | `olserver.py`, `roster_decode.py`, `card_import.py`, `LICENSE.txt`, `tables/ol-messages-CUSA43942-<build>.csv`, `replies/`, `content/`, the embedded `python/` and `vendor/` (Pillow). No `manual_mode.py`: the tile has no manual commands |
+| Game profile | `defaults.txt` |
+
+`prepare.py` checks the recorded 01.00 base (`game.json`, `param.sfo` `APP_VER` 01.00, the `eboot.bin` size and SHA-256) and builds `boot-linked.bin` and `content.bin` into `data\engine-cache\CUSA43942\v1-<eboot sha256>-<16 hex>` as the port's `run.py` does; the key covers the eboot, `param.sfo`, `libc.prx`, `libSceFios2.prx`, `PS4\ffmpeg.prx` and the scripts. It prepares no trophies: the engine's trophy reader carries a decryption key, so it is not packaged (as for Show 23), and the launch plan leaves `--trophies` out.
+
 ## Launcher package
 
 The portable package still carries one Show 23 runtime so that Setup works offline, labelled with the Show 23 runtime version given explicitly (`--runtime-version`, required), never with the launcher version.
 
 ## Publishing a set
 
-`tools/package-runtime.py --runtime <slot-shaped runtime folder> --version <set version> --out <new folder> [--previous <earlier set.json>]` writes `set.json`, the part ZIPs and `SHA256SUMS.txt`. Output is deterministic: the same inputs give the same bytes. With `--previous`, a part whose ZIP is byte-identical to the earlier set's keeps its earlier part version and asset name. Upload every file of the output folder to the `set-v<version>` release.
+`tools/package-runtime.py --runtime <slot-shaped runtime folder> --version <set version> [--game show24] --out <new folder> [--previous <earlier set.json>]` writes `set.json`, the part ZIPs and `SHA256SUMS.txt`. Output is deterministic: the same inputs give the same bytes. With `--previous`, a part whose ZIP is byte-identical to the earlier set's keeps its earlier part version and asset name. Upload every file of the output folder to the `set-v<version>` release.
