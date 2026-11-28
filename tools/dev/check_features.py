@@ -320,7 +320,9 @@ def tiles_independent(work, exe, env, name, packager):
         expect(text("games-caption").lower(), "games")
         shot("show23-ready")
 
-        expect(launcher.command("get-settings")["playerName"], "Tile Player")
+        # A name saved with a space (the game shows it as X) is replaced once, and the page is told.
+        named = launcher.command("get-settings")
+        expect((named["playerName"], named["playerNameReplaced"]), ("Tile_Player", "Tile Player"))
         expect(launcher.command("setup-fixture", {"kind": "folder"}), {"busy": True})
         setup_state = launcher.wait_command("get-fixture-setup", lambda state: not state["busy"])
         assert setup_state["stages"]["finish"]["state"] == "done", setup_state
@@ -449,7 +451,7 @@ def show24_tile(work, exe, env, name, packager):
     install = root / "Show 24 install"
     shutil.copytree(CEF, data / "data/cef/release")
     shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
-    properties = {"show23-install": str(show23_install), "show23-player-name": "Show 24 Player"}
+    properties = {"show23-install": str(show23_install), "show23-player-name": "Show24-Player"}
     write(data / "user/properties.json", (json.dumps(properties, indent=2) + "\n").encode())
     engine_log, server_log = root / "engine.json", root / "server.json"
     port, first, second = available_ports()
@@ -854,13 +856,17 @@ def show23_import(work, exe, env, name, packager):
         shot(launcher, "import-settings")
         settings = launcher.command("get-settings")
         expect((settings["playerName"], settings["resolution"], settings["language"], settings["channel"]),
-               ("Old Player", "720p", "fr", "beta"))
+               ("Old_Player", "720p", "fr", "beta"))
+        expect(settings["playerNameReplaced"], "Old Player")
 
         saved = json.loads((data / "user/properties.json").read_bytes())
         for key in ("show23-install", "show23-player-name", "show23-resolution", "show23-fullscreen",
                     "show23-cards-offered", "show23-unpacker", "show23-unpacker-consent", "launcher-language",
                     "launcher-offline-mode"):
-            expect(saved.get(key), json.loads((old / "user/properties.json").read_bytes())[key])
+            expected = json.loads((old / "user/properties.json").read_bytes())[key]
+            # The old launcher allowed spaces; the name is repaired when the settings are first read.
+            expect(saved.get(key), "Old_Player" if key == "show23-player-name" else expected)
+        expect(saved.get("show23-player-name-replaced"), "Old Player")
         for key in saved:
             assert not key.startswith(("release-cache-", "launcher-shortcut", "launcher-start-menu", "launcher-auto",
                                        "launcher-window")), key
@@ -936,7 +942,7 @@ def show23_import(work, exe, env, name, packager):
         assert local["problem"] == "" and local["recorded"], local
         expect(local["channel"], {"name": "beta", "action": "copied"})
         launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
-        expect(launcher.command("get-settings")["playerName"], "Local Player")
+        expect(launcher.command("get-settings")["playerName"], "Local_Player")
     return {"instance": instance, "install": str(install), "oldTree": str(old), "packager": str(packager),
             "plan": plan, "import": result, "second": again, "refusal": refused["result"], "play": play,
             "blockedTile": blocked, "local": local, "installFiles": len(install_before), "screenshots": shots,
@@ -969,8 +975,8 @@ def friend_match(work, exe, env, name, packager):
     sides = {}
     cdp_ports = available_ports()
     server_ports = available_ports() + available_ports()
-    for index, (role, address, player) in enumerate((("host", host_address, "Host Player"),
-                                                     ("join", join_address, "Join Player"))):
+    for index, (role, address, player) in enumerate((("host", host_address, "Host_Player"),
+                                                     ("join", join_address, "Join_Player"))):
         instance = f"{name}-v{role[0]}"
         data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
         install = playable_show23_install(show23_028_install.write_install(root / role, packager, "0.2.8"))
@@ -1061,7 +1067,7 @@ def friend_match(work, exe, env, name, packager):
             failed(host, "oldLauncher")
         until(host, lambda s: s["blocked"] == "")
 
-        expect(join.command("play-show23", {"playerName": "Join Player"}), True)
+        expect(join.command("play-show23", {"playerName": "Join_Player"}), True)
         join.wait_command("get-play", lambda s: s["phase"] == "playing", timeout=60)
         until(join, lambda s: s["blocked"] == "play")
         shown(join, "document.getElementById('versus-join').disabled && "
@@ -1114,13 +1120,13 @@ def friend_match(work, exe, env, name, packager):
         click(join, "versus-target", code)
         click(join, "versus-join")
         joined = until(join, lambda s: s["phase"] == "accepted")
-        expect(joined["peer"], {"address": host_address, "player": "Host Player"})
+        expect(joined["peer"], {"address": host_address, "player": "Host_Player"})
         accepted = until(host, lambda s: s["phase"] == "accepted")
-        expect(accepted["peer"], {"address": join_address, "player": "Join Player"})
+        expect(accepted["peer"], {"address": join_address, "player": "Join_Player"})
         for ui in (host, join):
             shown(ui, "!document.getElementById('versus-teams').hidden")
-        assert text(host, "versus-teams-text").startswith("Home: Host Player (host). Away: Join Player (joiner)."), page(host)
-        assert text(join, "versus-teams-text").startswith("Home: Host Player (host). Away: Join Player (joiner)."), page(join)
+        assert text(host, "versus-teams-text").startswith("Home: Host_Player (host). Away: Join_Player (joiner)."), page(host)
+        assert text(join, "versus-teams-text").startswith("Home: Host_Player (host). Away: Join_Player (joiner)."), page(join)
         shot("joined")
         click(host, "versus-start")
         until(host, lambda s: s["phase"] == "playing" and s["playPhase"] == "playing", 60)
@@ -1382,13 +1388,13 @@ def run(out, packager):
                 return plan
 
             def play_start():
-                expect(launcher.command("play-fixture", {"playerName": "Fixture Player"}), True)
+                expect(launcher.command("play-fixture", {"playerName": "Fixture_Player"}), True)
                 phase = launcher.wait_command("get-fixture-play", lambda state: state["phase"] in ("playing", "idle"))
                 assert phase["phase"] == "playing", phase
                 launcher.wait_command("get-fixture-play", lambda state: engine_log.exists())
                 trace = json.loads(engine_log.read_bytes())
                 assert Path(trace["argv"][0]).name == "bb-probe.exe", trace
-                assert trace["argv"][2] == "--content-profile" and trace["environment"]["BB_USER_NAME"] == "Fixture Player", trace
+                assert trace["argv"][2] == "--content-profile" and trace["environment"]["BB_USER_NAME"] == "Fixture_Player", trace
                 assert "TEST00000" in trace["argv"][1], trace
                 assert not visible_windows(trace["pid"])
                 return {"state": phase, "trace": trace}
@@ -1450,9 +1456,9 @@ def run(out, packager):
                 expect(launcher.command("copy-to-clipboard", {"text": "Fixture diagnostics"}), {"success": False})
                 expect(launcher.command("check-parts"), False)
                 expect(launcher.command("start-launcher-update"), False)
-                expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture Player"}), True)
+                expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
                 settings = launcher.command("get-settings")
-                expect(settings["playerName"], "Fixture Player")
+                expect(settings["playerName"], "Fixture_Player")
                 return {"cards": cards, "mods": mods, "settings": settings}
 
             for feature, check in (

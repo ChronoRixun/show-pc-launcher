@@ -500,6 +500,97 @@ test('Settings saves a trimmed player name after checking length and characters'
     assert.equal(input.value, 'Batter_3-Home');
 });
 
+test('Settings refuses a space in the player name, which the game shows as X', async () => {
+    const view = open({ 'get-settings': { language: 'en', playerName: '' }, 'save-setting': true });
+    await view.clock.advance(0);
+    const input = view.id('player-name');
+    assert.doesNotMatch(view.id('player-name-help').textContent, /space/i);
+    input.value = 'RC';
+    input.dispatchEvent(new view.window.Event('input', { bubbles: true }));
+    await view.clock.advance(0);
+    assert.equal(view.id('player-name-status').hidden, true, 'a short name is only checked on save');
+    input.value = 'RC T';
+    input.dispatchEvent(new view.window.Event('input', { bubbles: true }));
+    await view.clock.advance(0);
+    assert.match(view.id('player-name-status').textContent, /cannot show a space.*hyphen or an underscore/);
+    input.value = 'RC Tester';
+    view.id('save-player-name').click();
+    await view.clock.advance(0);
+    assert.match(view.id('player-name-status').textContent, /cannot show a space/);
+    assert.equal(view.requests.filter(row => row.command === 'save-setting').length, 0);
+    input.value = 'RC_Tester';
+    input.dispatchEvent(new view.window.Event('input', { bubbles: true }));
+    await view.clock.advance(0);
+    assert.equal(view.id('player-name-status').hidden, true);
+    view.id('save-player-name').click();
+    await view.clock.advance(0);
+    assert.equal(view.requests.find(row => row.command === 'save-setting').payload.value, 'RC_Tester');
+});
+
+test('A saved name that had a space is shown as replaced until a name is saved', async () => {
+    const view = open({
+        'get-settings': { language: 'en', playerName: 'RC_Tester', playerNameReplaced: 'RC Tester' },
+        'get-show23': { ready: true },
+        'save-setting': true
+    });
+    await view.clock.advance(0);
+    const notice = /“RC Tester” had a space, which the game shows as X\. It is now “RC_Tester”/;
+    assert.match(view.id('player-name-warning').textContent, notice);
+    assert.equal(view.id('player-name-warning').hidden, false);
+    assert.match(view.id('player-name-status').textContent, notice);
+    assert.equal(view.id('player-name').value, 'RC_Tester');
+    view.id('save-player-name').click();
+    await view.clock.advance(0);
+    assert.equal(view.requests.find(row => row.command === 'save-setting').payload.value, 'RC_Tester');
+    assert.match(view.id('player-name-status').textContent, /saved/);
+    assert.equal(view.id('player-name-warning').hidden, true);
+});
+
+test('First Play refuses a space in the typed name', async () => {
+    const view = open({
+        'get-settings': { language: 'en', playerName: '' },
+        'get-show23': { ready: true },
+        'suggest-player-name': 'Suggested',
+        'save-setting': true, 'play-show23': true, 'get-play': { phase: 'idle', result: 'finished' }
+    });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(0);
+    const input = view.id('first-player-name');
+    input.value = 'Two Words';
+    input.dispatchEvent(new view.window.Event('input', { bubbles: true }));
+    await view.clock.advance(0);
+    assert.match(view.id('first-player-name-error').textContent, /cannot show a space/);
+    view.id('save-player-name-play').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('player-name-dialog').hidden, false);
+    assert.equal(view.requests.some(row => row.command === 'play-show23'), false);
+    input.value = 'Two-Words';
+    view.id('save-player-name-play').click();
+    await view.clock.advance(0);
+    assert.equal(view.requests.find(row => row.command === 'play-show23').payload.playerName, 'Two-Words');
+});
+
+test('Player name messages exist in every language and leave out spaces', async () => {
+    const view = open();
+    await view.clock.advance(0);
+    const i18n = view.window.LauncherI18n;
+    const english = {};
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        i18n.setLanguage(language);
+        for (const key of ['rules', 'noSpaces', 'replaced']) {
+            const text = i18n.t('playerName.' + key, { old: 'RC Tester', name: 'RC_Tester' });
+            assert.notEqual(text, 'playerName.' + key, `${language} ${key}`);
+            if (language === 'en') english[key] = text;
+            else assert.notEqual(text, english[key], `${language} ${key} is translated`);
+        }
+        assert.doesNotMatch(i18n.t('playerName.rules'), /space|espace|espacio|пробел/i, language);
+        assert.match(i18n.t('playerName.noSpaces'), /X/, language);
+        const replaced = i18n.t('playerName.replaced', { old: 'RC Tester', name: 'RC_Tester' });
+        assert.ok(replaced.includes('RC Tester') && replaced.includes('RC_Tester') && replaced.includes('X'), language);
+    }
+});
+
 test('First Play prefills a name and validates before saving and starting', async () => {
     const view = open({
         'get-settings': { language: 'en', playerName: '' },
@@ -521,13 +612,13 @@ test('First Play prefills a name and validates before saving and starting', asyn
     await view.clock.advance(0);
     assert.equal(dialog.hidden, false);
     assert.equal(view.requests.some(row => row.command === 'play-show23'), false);
-    input.value = '  Edited Name  ';
+    input.value = '  Edited_Name  ';
     submit.click();
     await view.clock.advance(0);
     assert.equal(dialog.hidden, true);
     const relevant = view.requests.filter(row => ['save-setting', 'play-show23'].includes(row.command));
-    assert.equal(relevant[0].payload.value, 'Edited Name');
-    assert.equal(relevant[1].payload.playerName, 'Edited Name');
+    assert.equal(relevant[0].payload.value, 'Edited_Name');
+    assert.equal(relevant[1].payload.playerName, 'Edited_Name');
     view.id('play').click();
     await view.clock.advance(0);
     assert.equal(view.requests.filter(row => row.command === 'suggest-player-name').length, 1);

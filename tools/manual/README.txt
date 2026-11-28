@@ -11,8 +11,9 @@ and use your own unpacked 1.00 game. The unpacked 1.21 update is optional.
 The import-cards command is optional. Omit --fullscreen for windowed play.
 Use --resolution 720 or --resolution 1080 to set the initial window size.
 Fullscreen uses the desktop dimensions. The local name defaults to Player.
-Names take 3 to 16 letters, digits, spaces, hyphens or underscores. The local
-server uses its fixed Diamond Dynasty account.
+Names take 3 to 16 letters, digits, hyphens or underscores. The game shows
+any other character, a space included, as X. The local server uses its fixed
+Diamond Dynasty account.
 
 The first launch can take a few minutes. The game starts with fresh saves
 and shows the first-launch tutorial. The local server stops when the game

@@ -384,8 +384,9 @@ namespace commands
             {
                 response.SetObject();
                 auto& a = response.GetAllocator();
-                const auto name = show23::normalize_player_name(utils::properties::load(property_keys::PLAYER_NAME).value_or(""));
-                response.AddMember("playerName", json(name.value_or(""), a), a);
+                const auto name = show23::load_player_name();
+                response.AddMember("playerName", json(name.name, a), a);
+                response.AddMember("playerNameReplaced", json(name.replaced, a), a);
                 response.AddMember("cardsOffered", utils::properties::load(property_keys::CARDS_OFFERED) == "true", a);
                 response.AddMember("resolution", json(std::string(saved_resolution().id), a), a);
                 response.AddMember("fullscreen", utils::properties::load(property_keys::FULLSCREEN) == "true", a);
@@ -415,8 +416,7 @@ namespace commands
                 else if (key == "playerName")
                 {
                     const auto name = show23::normalize_player_name(value);
-                    if (name) utils::properties::store(property_keys::PLAYER_NAME, *name);
-                    response.SetBool(name && utils::properties::load(property_keys::PLAYER_NAME) == name);
+                    response.SetBool(name && show23::store_player_name(*name));
                     return;
                 }
                 else if (key == "cardsOffered" && value == "true")
@@ -859,8 +859,7 @@ namespace commands
             }
             play_stop = false;
             last_play = {};
-            const auto name = show23::normalize_player_name(requested_name).value_or(
-                show23::normalize_player_name(utils::properties::load(property_keys::PLAYER_NAME).value_or("")).value_or(""));
+            const auto name = show23::normalize_player_name(requested_name).value_or(show23::load_player_name().name);
             play_status = checking;
             try
             {

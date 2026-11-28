@@ -222,8 +222,7 @@ namespace pvp::friend_match
             me.fingerprint = reading.digest;
             for (const auto& item : reading.parts) me.parts.push_back({item.key, item.value});
             me.launcher = launcher_update::running_version().substr(0, 32);
-            me.player = show23::normalize_player_name(
-                utils::properties::load(property_keys::PLAYER_NAME).value_or("")).value_or("");
+            me.player = show23::load_player_name().name;
             return me;
         }
 

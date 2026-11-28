@@ -13,7 +13,7 @@ Set up
 Extract the entire zip and run show-pc.exe. Select Set up, choose your game (and the update if you have it), and pick a fresh install folder. The launcher checks your files and copies the bundled runtime into that install. An unpacked folder is used where it is; nothing is written inside it.
 
 Play
-Select Play. Choose a local player name. The first launch prepares files and can take a few minutes. A fresh save shows the game's first-launch tutorial. Closing the game stops the local server. Play always starts game version 1.00, even when the 1.21 update is set up (the update is used for card pictures).
+Select Play. Choose a local player name: 3 to 16 letters (A-Z), digits, hyphens or underscores. The game shows any other character, a space included, as X, so a name saved earlier with a space gets an underscore instead (Home tells you). The first launch prepares files and can take a few minutes. A fresh save shows the game's first-launch tutorial. Closing the game stops the local server. Play always starts game version 1.00, even when the 1.21 update is set up (the update is used for card pictures).
 Settings has Fullscreen and Resolution. The default is 1080p (1920x1080). Choose 720p (1280x720) if you prefer. The new window size applies the next time you press Play. Fullscreen uses the desktop dimensions.
 In Diamond Dynasty you start with a 26-player squad of Common cards from the game's roster and 5,000 Stubs. Packs, exchanges, programs, Showdown, Mini Seasons and Conquest work. The Community Market and buying Stubs are off, and there is no play against other people.
 

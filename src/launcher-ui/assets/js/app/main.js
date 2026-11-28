@@ -902,6 +902,7 @@
         $('unlock-all-cards').checked = saved.unlockAllCards === true;
         $('unlock-all-cards').disabled = saved.unlockAllCardsAvailable !== true;
         $('player-name').value = saved.playerName || '';
+        status('player-name-status', replacedNameNotice());
         $('offline-status').hidden = !saved.offline;
         $('check-parts').disabled = !!saved.offline || state.checking;
         window.__setMaximized(state.maximized);
@@ -1186,18 +1187,38 @@
         });
     }
 
+    // The game shows the name like a PSN online ID: letters, digits, '-' and '_'; it shows a space as X.
+    function nameProblem(name, complete = true) {
+        if (name.includes(' ')) return 'playerName.noSpaces';
+        if (/[^A-Za-z0-9_-]/.test(name)) return 'playerName.rules';
+        return complete && (name.length < 3 || name.length > 16) ? 'playerName.rules' : '';
+    }
+
     function validatedName(input, feedback) {
         const name = input.value.replace(/^ +| +$/g, '');
-        const valid = name.length >= 3 && name.length <= 16 && !/[^A-Za-z0-9 _-]/.test(name);
-        status(feedback, valid ? '' : t('playerName.rules'));
-        if (!valid) input.focus();
-        return valid ? name : '';
+        const problem = nameProblem(name);
+        status(feedback, problem ? t(problem) : '');
+        if (problem) input.focus();
+        return problem ? '' : name;
+    }
+
+    // While typing: say at once why a space or another character will not do (length is checked on save).
+    function checkNameWhileTyping(input, feedback) {
+        const problem = nameProblem(input.value.replace(/^ +| +$/g, ''), false);
+        status(feedback, problem ? t(problem) : '');
+    }
+
+    function replacedNameNotice() {
+        const replaced = state.settings?.playerNameReplaced;
+        return replaced && state.settings.playerName ?
+            t('playerName.replaced', { old: replaced, name: state.settings.playerName }) : '';
     }
 
     async function persistPlayerName(name) {
         try {
             if (await run('save-setting', { key: 'playerName', value: name })) {
                 state.settings.playerName = name;
+                state.settings.playerNameReplaced = '';
                 $('player-name').value = name;
                 return true;
             }
@@ -1285,6 +1306,7 @@
             try {
                 const saved = await persistPlayerName(name);
                 status('player-name-status', t(saved ? 'playerName.saved' : 'settings.saveError'));
+                if (saved && cur()) renderPlayResult();
             } finally { $('save-player-name').disabled = false; }
         });
         bind('resolution', 'change', async () => {
@@ -1341,8 +1363,7 @@
         status('play-result-text', message);
         status('play-result-log', current.log);
         $('play-result').hidden = !message;
-        const warning = tile.nameSaveFailed ? 'saveFailed' : '';
-        status('player-name-warning', warning ? t('playerName.' + warning) : '');
+        status('player-name-warning', tile.nameSaveFailed ? t('playerName.saveFailed') : replacedNameNotice());
     }
 
     async function followPlay(tile) {
@@ -1402,6 +1423,8 @@
 
         bind('save-player-name-play', 'click', () => state.finishNamePrompt?.(false));
         bind('dismiss-player-name', 'click', () => state.finishNamePrompt?.(true));
+        bind('first-player-name', 'input', () => checkNameWhileTyping($('first-player-name'), 'first-player-name-error'));
+        bind('player-name', 'input', () => checkNameWhileTyping($('player-name'), 'player-name-status'));
         bind('first-player-name', 'keydown', event => {
             if (event.key === 'Enter' && !event.isComposing) {
                 event.preventDefault();

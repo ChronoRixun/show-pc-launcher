@@ -28,7 +28,7 @@ This is a beta. The MLB The Show 23 tile includes Setup, Play, Diamond Dynasty a
 
 Press **Play**. The first launch prepares game files and can take a few minutes. The game creates fresh saves and shows its first-launch tutorial. **Stop** cancels preparation or Play. When you close the game, the local server stops too.
 
-Set the local player name, **Fullscreen**, and **Resolution** in Settings. Resolution defaults to **1080p (1920x1080)**. Choose **720p (1280x720)** for a smaller window. Fullscreen uses the desktop dimensions.
+Set the local player name, **Fullscreen**, and **Resolution** in Settings. A player name has 3 to 16 letters (A-Z), digits, hyphens or underscores, like a PSN online ID: the game shows any other character, a space included, as X. A name saved by an earlier version with a space gets an underscore in its place, and Home says so once until you save a name. Resolution defaults to **1080p (1920x1080)**. Choose **720p (1280x720)** for a smaller window. Fullscreen uses the desktop dimensions.
 
 Play always starts version 1.00 of the game, also when the 1.21 update is set up. The update is used for card pictures; this release has no way to play 1.21 itself.
 

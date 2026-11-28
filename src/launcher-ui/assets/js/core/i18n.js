@@ -270,7 +270,9 @@
             },
             "playerName": {
                 "label": "Player name",
-                "rules": "Use 3 to 16 letters (A–Z), digits, spaces, hyphens or underscores.",
+                "rules": "Use 3 to 16 letters (A–Z), digits, hyphens or underscores.",
+                "noSpaces": "The game cannot show a space in a name (it shows it as X). Use a hyphen or an underscore instead.",
+                "replaced": "Your player name “{{old}}” had a space, which the game shows as X. It is now “{{name}}”; you can change it in Settings.",
                 "save": "Save",
                 "savePlay": "Save and play",
                 "saved": "Player name saved.",
@@ -1029,7 +1031,9 @@
             },
             "playerName": {
                 "label": "Nom du joueur",
-                "rules": "Utilisez de 3 à 16 lettres (A–Z), chiffres, espaces, tirets ou traits de soulignement.",
+                "rules": "Utilisez de 3 à 16 lettres (A–Z), chiffres, tirets ou traits de soulignement.",
+                "noSpaces": "Le jeu ne peut pas afficher d’espace dans un nom (il l’affiche comme un X). Utilisez plutôt un tiret ou un trait de soulignement.",
+                "replaced": "Votre nom de joueur « {{old}} » contenait une espace, que le jeu affiche comme un X. Il devient « {{name}} » ; vous pouvez le modifier dans les paramètres.",
                 "save": "Enregistrer",
                 "savePlay": "Enregistrer et jouer",
                 "saved": "Nom du joueur enregistré.",
@@ -1782,7 +1786,9 @@
             },
             "playerName": {
                 "label": "Nombre del jugador",
-                "rules": "Usa entre 3 y 16 letras (A–Z), números, espacios, guiones o guiones bajos.",
+                "rules": "Usa entre 3 y 16 letras (A–Z), números, guiones o guiones bajos.",
+                "noSpaces": "El juego no puede mostrar espacios en un nombre (los muestra como X). Usa un guion o un guion bajo en su lugar.",
+                "replaced": "Tu nombre de jugador «{{old}}» tenía un espacio, que el juego muestra como X. Ahora es «{{name}}»; puedes cambiarlo en Configuración.",
                 "save": "Guardar",
                 "savePlay": "Guardar y jugar",
                 "saved": "Nombre del jugador guardado.",
@@ -2535,7 +2541,9 @@
             },
             "playerName": {
                 "label": "Имя игрока",
-                "rules": "Введите от 3 до 16 латинских букв (A–Z), цифр, пробелов, дефисов или знаков подчёркивания.",
+                "rules": "Введите от 3 до 16 латинских букв (A–Z), цифр, дефисов или знаков подчёркивания.",
+                "noSpaces": "Игра не может показать пробел в имени (вместо него будет X). Используйте дефис или знак подчёркивания.",
+                "replaced": "В имени игрока «{{old}}» был пробел, который игра показывает как X. Теперь имя — «{{name}}»; его можно изменить в настройках.",
                 "save": "Сохранить",
                 "savePlay": "Сохранить и играть",
                 "saved": "Имя игрока сохранено.",
