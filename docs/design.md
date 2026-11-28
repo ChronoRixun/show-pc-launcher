@@ -56,3 +56,32 @@ Head-to-head play needs both players to run the same game. The launcher describe
 | `versus <n>` | `bb-probe.exe --show23-capabilities` (`versus 1` or higher), asked only after the executable matched its manifest; `0` without the capability |
 
 The `get-match-data` command reads the parts on a worker inside a shared runtime lease and the Home page's Match data view shows the digest, each part and its source. `show-pc.exe -selftest fingerprint <install> [<report.json>]` prints the same reading as JSON and exits 0 when every part was read. A part that cannot be read (`setup`, `runtime`, `runtimeInUse`, `packs`, `cards`) gives no digest.
+
+## Friend match
+
+A tile whose descriptor has `versus` and whose engine answers `versus 1` shows **Head-to-head** ([friend_match.cpp](../src/launcher/pvp/friend_match.cpp), page `versus-view.js`). One player hosts, the other joins with the host's match code or address; both launchers then start Play with the engine's head-to-head option.
+
+**Match code.** `S23-<a.b.c.d>[:<port>]-<8 hex>` ([match_code.cpp](../src/launcher/pvp/match_code.cpp)): the game's prefix, a host address (IPv4, the port only when it is not 3450) and the first 8 hex digits of the host's fingerprint. The host page lists one code per usable address of the PC (local network, VPN such as 100.64/10, other). A joiner may paste a code or type `a.b.c.d[:port]`; a code whose 8 digits differ from the joiner's own fingerprint is refused before anything is sent.
+
+**Lobby.** A TCP conversation on the same port number as the game's UDP port (3450 by default, so a player opens one number), lines of JSON ([lobby.hpp](../src/launcher/pvp/lobby.hpp)):
+
+| Direction | Message |
+| --- | --- |
+| joiner → host | `{"lobby":1,"type":"hello","title":…,"fingerprint":…,"parts":[{"key":…,"value":…}],"launcher":…,"player":…}` (optional `home`, `away`) |
+| host → joiner | `{"lobby":1,"type":"accept",…}` with the host's title, fingerprint, launcher and player, or `{"lobby":1,"type":"refuse","reason":…,"part":…}` |
+| host → joiner | `{"lobby":1,"type":"start"}` once the host's engine has started; the host then closes the lobby |
+| joiner → host | `{"lobby":1,"type":"leave"}` |
+
+Limits: one player at a time (a second connection is answered `busy`), 16 KiB per line, at most 64 parts of at most 200 characters without path separators, a hello within 10 seconds, no sizes read from the peer. A line with another `lobby` number is answered `protocol` and nothing else in it is read; fields a version does not know are ignored, so later versions (a pairing service, an open-games list) can add them. The host checks that the joiner's fingerprint is the SHA-256 of its parts, then compares it with its own and names the first part that differs (`fingerprint` / `engine`). Other reasons: `title`, `address` (loopback or the host's own address), `timeout`, `invalid`, `changed`, `hostFailed`, `canceled`.
+
+**Start.** The host presses **Start match** after a player joined. Both launchers start Play with
+
+- host: `--show23-versus host:<joiner address>` (the address the lobby connection came from), `--show23-versus-port <n>` when the port is not 3450;
+- joiner: `--show23-versus join:<host address>[:<port>]`;
+- both: `--show23-versus-result <install>\data\logs\pvp-<time>.json`.
+
+Inside the Play lease the fingerprint is read again; if it no longer matches what the lobby compared, Play is not started (`versusChanged`) and the other player hears `changed`. The joiner starts when it hears `start`. The page follows the result file (connected, end reason) and shows the end in player words: the game finished, the opponent quit, you quit, the connection was lost, the game was closed, or no result.
+
+**Refusals before the lobby.** Play, card import, Set up, Verify Files or a runtime change active; the game not set up or its runtime not ready; no `versus` capability; the match data unreadable; the UDP port in use (from the UDP table, nothing is bound to check it); the TCP port in use; the show23-pc launcher running (its named mutexes).
+
+**Tests.** A test instance never listens or connects beyond loopback: its own address is 127.0.0.1, or in a fixture build the loopback address in `LAUNCHER_FIXTURE_VERSUS_ADDRESS`, which is also passed to the engine as `BB_SHOW23_BIND`. Loopback peers are allowed there; only the instance's own address counts as "this PC". `tools/dev/check_features.py` runs two such instances (host 127.0.0.2, joiner 127.0.0.3) with the stand-in engine, which writes a result file and ends with the reason written to `LAUNCHER_FIXTURE_ENGINE_FINISH`.

@@ -45,6 +45,14 @@ Without an import you have the Live roster cards from your game files, with play
 
 The import is optional and runs only when you press the button. It uses a website run by the publisher, so please be aware of that site's terms before you use it. Nothing is sent to this project.
 
+### Head-to-head with a friend (when the game engine supports it)
+
+When the bundled game engine can play head-to-head, the MLB The Show 23 tile shows **Head-to-head**. One player chooses **Host** and gives the other one of the match codes the page lists (for example `S23-192.168.1.20-1a2b3c4d`); the other pastes it under **Join** (an address works too). The launchers compare their **Match data**: the game version, engine, server, enabled mods, imported special cards and gameplay settings must be the same. When the friend has joined, the host presses **Start match** and both games start.
+
+- The game does not share the team choice: both players pick the same two teams in Exhibition, the host on HOME and the joiner on AWAY.
+- On the same network or a VPN (Tailscale, ZeroTier and similar), the host allows incoming UDP and TCP on port 3450 on private networks for the game engine and the launcher. Over the internet without a VPN the host forwards UDP and TCP 3450 in the router; a host behind carrier-grade NAT cannot host. Never forward 10000 or 10080.
+- Stop the game from Home as usual. The page then shows how the match ended.
+
 ### Windows command-line play
 
 The portable release includes `manual/README.txt`. From the extracted folder, run `manual\setup.cmd <install> <base> [update]` with unpacked game folders, then `manual\play.cmd <install> [--fullscreen]`. The launcher window is optional. You can select the same native install later in the launcher.
@@ -124,6 +132,8 @@ The launcher does not send game paths, game files, saves, content packs or diagn
 | `https://release-assets.githubusercontent.com/…` and `https://objects.githubusercontent.com/…` | When GitHub redirects a release asset download |
 | `https://github.com/ChronoRixun/show-pc-launcher/releases/tag/v<version>` | Opens the offered version's release page in the default browser when requested from the updater |
 | `https://mlb23.theshow.com/apis/items.json?type=mlb_card&page=<n>` and the picture addresses that list names | Only when the player chooses Import special cards. The bundled server makes these requests, at least 750 ms apart, with a generic user agent and nothing about the player |
+
+Head-to-head contacts only the other player's PC, at the address the joiner typed or pasted, on the chosen port (3450 by default): the launchers exchange the match data parts (versions, hashes and counts, no paths), the player name and the launcher version, and the game engines then talk to each other directly. Nothing else is sent and no other server is involved.
 
 The embedded interface uses `http://show-pc.invalid/` internally. CEF serves that origin from local files and native commands. The default browser and Windows handle their own networking, including certificate validation. Play starts the local server on 127.0.0.1 and the game talks only to it. Use `-offline` at startup or enable **Offline mode** in Settings and restart to disable the launcher's release contacts and the card import.
 
