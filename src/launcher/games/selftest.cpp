@@ -2,6 +2,8 @@
 #include "selftest.hpp"
 #include "show23/fingerprint.hpp"
 #include "show23/setup.hpp"
+#include "migration/import.hpp"
+#include "updater/launcher_update.hpp"
 
 #include <shellapi.h>
 #include <utils/finally.hpp>
@@ -32,6 +34,26 @@ namespace games
             if (!report.empty() && !utils::io::write_file(report, json)) return 1;
             return write(STD_OUTPUT_HANDLE, json) && result.problem.empty() ? 0 : 1;
         }
+
+        // What "Import from show23-pc" would do with this folder, without writing anything.
+        int migration(const std::filesystem::path& picked, const std::filesystem::path& report)
+        {
+            const auto root = ::migration::data_root(picked);
+            ::migration::options how;
+            how.launcher_version = launcher_update::running_version();
+            how.dry_run = true;
+            auto result = root ? ::migration::run(*root, {}, how) : ::migration::report{};
+            if (!root)
+            {
+                result.dry_run = true;
+                result.source = picked;
+                result.problem = "source";
+            }
+            auto json = ::migration::to_json(result);
+            json.insert(1, R"("selftest":"migration",)");
+            if (!report.empty() && !utils::io::write_file(report, json)) return 1;
+            return write(STD_OUTPUT_HANDLE, json) && result.problem.empty() ? 0 : 1;
+        }
     }
 
     int run_selftest()
@@ -43,13 +65,15 @@ namespace games
         for (int i = 1; i + 2 < count; ++i)
         {
             if (_wcsicmp(args[i], L"-selftest") != 0) continue;
-            if (std::wstring_view(args[i + 1]) != L"fingerprint" || !*args[i + 2]) break;
+            const std::wstring_view mode = args[i + 1];
+            if ((mode != L"fingerprint" && mode != L"migration") || !*args[i + 2]) break;
             try
             {
                 const auto install = std::filesystem::absolute(args[i + 2]).lexically_normal();
                 std::filesystem::path report;
                 if (i + 3 < count && args[i + 3][0] != L'-') report = std::filesystem::absolute(args[i + 3]);
-                if (::show23::is_local_path(install)) return fingerprint(install, report);
+                if (::show23::is_local_path(install))
+                    return mode == L"migration" ? migration(install, report) : fingerprint(install, report);
             }
             catch (const std::exception& error)
             {

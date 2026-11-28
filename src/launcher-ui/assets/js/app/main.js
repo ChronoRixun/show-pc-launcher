@@ -284,7 +284,9 @@
         $('game-pill').className = setUp ? 'pill ok' : 'pill warn';
         $('game-state-dot').className = setUp ? 'dot ok' : 'dot warn';
         $('home-hero').classList.toggle('is-unset', !setUp);
-        const sourceMessage = missing ? t(game.sourcePath ? 'inPlace.missingPath' : 'inPlace.invalidRecord', { path: game.sourcePath }) :
+        const shared = game.sharedInstallBlock;
+        const sourceMessage = shared ? t('migration.block.' + shared) :
+            missing ? t(game.sourcePath ? 'inPlace.missingPath' : 'inPlace.invalidRecord', { path: game.sourcePath }) :
             game.checkingRuntime ? t('play.runtimeChecking') :
             game.runtimeFresh ? t('runtimeRepair.fresh') :
             game.runtimeError ? t('runtimeRepair.problem', { detail: game.runtimeError }) :
@@ -293,7 +295,7 @@
         status('game-source-notice', sourceMessage);
         const locked = state.startup.waiting || state.startup.deferred;
         const runtimeLocked = owner => phaseActive(owner) || owner.game.runtimeInUse || owner.repairing ||
-            owner.cards.busy || owner.setupBusy || locked;
+            owner.cards.busy || owner.setupBusy || locked || !!owner.game.sharedInstallBlock;
         const repair = $('repair-runtime');
         repair.hidden = !game.runtimeRepairable || locked;
         repair.disabled = runtimeLocked(tile);
@@ -313,7 +315,7 @@
         const updateAction = $('launcher-update-action');
         if (window.LauncherUpdate.status?.state === 'ready') updateAction.disabled = restartBlocked();
         $('play').disabled = !canPlay || locked || active || tile.startingPlay || tile.cards.busy ||
-            tile.startingCards || game.runtimeInUse || tile.repairing;
+            tile.startingCards || game.runtimeInUse || tile.repairing || !!shared;
         $('play').hidden = active;
         $('stop-play').hidden = !active;
         $('stop-play').disabled = phase === 'stopping';
@@ -889,6 +891,7 @@
         paintHome();
         paintStartup();
         window.LauncherUpdate.render();
+        window.MigrationView?.render();
     }
 
     async function save(key, value) {
@@ -1228,6 +1231,15 @@
             await followUpdates();
         });
         bind('switch-stable', 'click', stable);
+        // Import from show23-pc finished: its settings and install are this launcher's now.
+        document.addEventListener('show23-imported', async () => {
+            try {
+                state.settings = await run('get-settings') || {};
+                paintSettings();
+                await loadGames();
+                await Promise.all([...tiles().map(tile => gameState(tile)), refreshParts()]);
+            } catch (error) { console.error(error); }
+        });
         // A downloaded runtime set: the tile's status can now offer Update engine and server.
         document.addEventListener('game-runtime-ready', event => {
             const tile = state.tiles[event.detail?.game];
@@ -1479,6 +1491,8 @@
             paintStartup();
             await Promise.all(tiles().map(tile => gameState(tile)));
         }
+        // Import from show23-pc that a show23-pc update asked for: only once the start is settled.
+        window.MigrationView?.begin(!state.startup.waiting && !state.startup.deferred);
         if (!state.startup.deferred) await window.LauncherUpdate.init();
     }
 

@@ -4,6 +4,8 @@
 #include "game_channel_commands.hpp"
 #include "game_status.hpp"
 #include "match_commands.hpp"
+#include "migration_commands.hpp"
+#include "migration/import.hpp"
 #include "games/show23/fingerprint.hpp"
 #include "pvp/friend_match.hpp"
 #include "mod_commands.hpp"
@@ -127,6 +129,8 @@ namespace commands
             bool play_active() const;
             bool start_play(const std::string& requested_name, std::optional<show23::versus_launch> versus);
             const char* versus_block();
+            // Show 23 only: the show23-pc launcher shares the install and is running, or an import is.
+            const char* shared_install_block() const;
             bool restart(std::string& error);
             void stop_workers();
         };
@@ -145,10 +149,18 @@ namespace commands
             return games_by_key;
         }
 
+        const char* game_session::shared_install_block() const
+        {
+            if (&descriptor != &games::show23) return nullptr;
+            if (migration_commands::active()) return "importing";
+            return migration::old_launcher_running() ? "oldLauncher" : nullptr;
+        }
+
         const char* game_session::card_import_block(const std::optional<show23::fs::path>& install)
         {
             if (utils::flags::has_flag("offline") || utils::properties::load(property_keys::OFFLINE_MODE) == "true")
                 return "offline";
+            if (const auto blocked = shared_install_block()) return blocked;
             if (play_active()) return "playing";
             if (setup_busy || verify.busy || runtime_worker_busy) return "busy";
             if (!install || descriptor.inspect(*install).state != show23::record_state::ready) return "setup";
@@ -534,7 +546,7 @@ namespace commands
             const auto install = descriptor.install_folder();
             if (!install || runtime_target != install || !versioned_start::unlocked() || play_active() ||
                 importing_cards || setup_busy || verify.busy || runtime_worker_busy ||
-                game_channel_commands::busy(descriptor.key)) return false;
+                game_channel_commands::busy(descriptor.key) || shared_install_block()) return false;
             if (action ? target != (*action == parts::runtime_change::update ? runtime_status.update_version :
                 runtime_status.rollback_version) : !runtime_status.repairable) return false;
             repair_busy = runtime_worker_busy = true;
@@ -589,6 +601,8 @@ namespace commands
                 const auto first_start = set_up && !show23::input_paths::inspect(
                     *install / "data/profiles/default/engine/user", true).present;
                 write_game_status(response, install, game, status, first_start);
+                if (const auto blocked = shared_install_block())
+                    response.AddMember("sharedInstallBlock", rapidjson::StringRef(blocked), response.GetAllocator());
             });
 
             ui.add_command(command.repair, [this](const auto&, rapidjson::Document& response)
@@ -640,6 +654,11 @@ namespace commands
                     game_channel_commands::busy(descriptor.key))
                 {
                     write_setup(response, setup_failure("check.busy"));
+                    return;
+                }
+                if (const auto blocked = shared_install_block())
+                {
+                    write_setup(response, setup_failure(std::string_view(blocked) == "importing" ? "check.busy" : "check.oldLauncher"));
                     return;
                 }
                 setup_result = {};
@@ -717,7 +736,8 @@ namespace commands
             {
                 std::lock_guard lock(verify.mutex);
                 const auto install = descriptor.install_folder();
-                response.SetBool(!setup_busy && !verify.busy && !runtime_worker_busy && !play_active() && !importing_cards && install && show23::remove_game_copy(*install));
+                response.SetBool(!setup_busy && !verify.busy && !runtime_worker_busy && !play_active() && !importing_cards &&
+                    !shared_install_block() && install && show23::remove_game_copy(*install));
             });
 
             ui.add_command(command.play, [this](const auto& value, rapidjson::Document& response)
@@ -808,6 +828,13 @@ namespace commands
             std::lock_guard lock(verify.mutex);
             if (setup_busy || verify.busy || runtime_worker_busy || play_active() || importing_cards ||
                 game_channel_commands::busy(descriptor.key)) return false;
+            if (const auto blocked = shared_install_block())
+            {
+                // Refused with a reason the page shows, as when Play ends.
+                if (std::string_view(blocked) == "importing") return false;
+                last_play = {"oldLauncher"};
+                return true;
+            }
             play_stop = false;
             last_play = {};
             const auto name = show23::normalize_player_name(requested_name).value_or(
@@ -891,6 +918,7 @@ namespace commands
             std::lock_guard lock(verify.mutex);
             if (play_active()) return "play";
             if (importing_cards) return "cards";
+            if (migration_commands::active()) return "setupBusy";
             if (setup_busy) return "setupBusy";
             if (verify.busy) return "verify";
             if (runtime_worker_busy || repair_busy) return "runtime";
@@ -1022,6 +1050,7 @@ namespace commands
     void stop_workers()
     {
         pvp::friend_match::stop_workers();
+        migration_commands::stop_workers();
         for (auto& [key, session] : sessions()) session.stop_workers();
         match_commands::stop_workers();
         game_channel_commands::stop_workers();
@@ -1078,6 +1107,19 @@ namespace commands
                 }});
         }
         game_channel_commands::register_commands(ui, std::move(channels));
+        migration_commands::register_commands(ui, {
+            .idle = [&session]
+            {
+                std::lock_guard lock(session.verify.mutex);
+                return !(session.setup_busy || session.verify.busy || session.runtime_worker_busy || session.play_active() ||
+                         session.importing_cards || game_channel_commands::busy(session.descriptor.key));
+            },
+            .changed = [&session]
+            {
+                std::lock_guard lock(session.verify.mutex);
+                if (!session.runtime_worker_busy) session.runtime_target.reset();
+            },
+        });
         ui.add_command("get-games", [](const auto&, rapidjson::Document& response)
         {
             response.SetArray();

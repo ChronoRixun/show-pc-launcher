@@ -139,6 +139,7 @@ namespace versioned_start
             "confirm-launcher-started", "get-startup", "get-settings", "get-show23",
             "get-parts", "get-launcher-update", "get-play", "get-card-import", "get-verify",
             "get-setup-inputs", "get-mod-import", "get-support-diagnostics", "suggest-player-name", "get-games",
+            "get-import-show23-pc",
             "get-fixture", "get-fixture-play", "get-fixture-setup", "get-fixture-verify", "get-fixture-runtime-repair"
         };
         return std::ranges::find(allowed, command) != std::end(allowed);

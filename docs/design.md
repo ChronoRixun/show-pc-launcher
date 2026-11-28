@@ -40,6 +40,22 @@ Fresh setup records the initial server version in `manifests/server-state-versio
 Play raises the server floor before starting a newer server. Manual Play records it before handing off to the timed session. Runtime restoration, Play, card import and Repair enforce this floor. Runtime activation and restoration write only runtime files and manifests. Standalone server executables still need their own check of the state file's writer version.
 
 
+## Import from show23-pc
+
+The show23-pc launcher (0.2.x) and this one share the Show 23 install format, so an install set up by show23-pc is adopted where it is, by path ([import.cpp](../src/launcher/migration/import.cpp)). Saves, Diamond Dynasty progress, imported cards and the runtime records stay in the install; the import writes nothing there and repairs nothing.
+
+**Source.** `show-pc\user\migrate-from.txt` (first line: the old data root, written by a show23-pc update that moves players over), else the `show23-pc` folder beside this launcher's portable folder, else `%LOCALAPPDATA%\show23-pc`. Settings > Import from show23-pc also takes a folder the player picks: the old data root, or the folder that holds `show23-pc.exe` and `show23-pc\`. A test instance looks for the old launcher's test instance of the same name and never at the real `%LOCALAPPDATA%`; a fixture build can redirect it with `LAUNCHER_FIXTURE_LOCALAPPDATA`.
+
+**Refusals, before anything is written.** The show23-pc launcher or its bootstrap is running (the `show23-pc-app` and `show23-pc` mutexes, with the test-instance suffix in a test instance); the folder has no readable `user\properties.json`; it is this launcher's own folder; it names no local `show23-install`; the install is not set up and ready (`inspect_game`); its active runtime does not read (`read_runtime`), is in use, or does not verify as Verify Files checks it (`verify_play_runtime`, including the server-state floor); this launcher already uses another install that is set up, unless the player chooses to switch; Show 23 Setup, Play, card import, Verify Files or a runtime change is running.
+
+**Copied.** From the old `user\properties.json`, read only: every `show23-*` key verbatim, `launcher-language` and `launcher-offline-mode` when this launcher knows the value. The update channel from the old `versions\channel.txt` (`show23-pc channel 1`), or the old `launcher-update-channel` key when that record is missing (a non-portable data root), applied as the Settings channel choice. The files of the old `unpacker\` folder that this launcher's `unpacker\` lacks; a file already there with other bytes is kept. Not copied: the `release-cache-*` keys, the shortcut flags, the window placement. `show23-install` is written last.
+
+**Finished.** `user\migrated.txt` (`show-pc migrated 1`, then `time`, `source`, `install`, `runtime`, one `key` line per copied key, `channel`, one `unpacker` line per file) is written when something was copied or the file is missing. A second import of the same tree finds every value the same and writes nothing. The request in `migrate-from.txt` runs once on its own at the first start without `migrated.txt`; it waits up to 60 seconds for the show23-pc launcher to close, and Home shows the result, with Try again after a refusal. `-selftest migration <folder> [<report.json>]` runs the same checks and prints the plan without writing.
+
+**While show23-pc runs.** Show 23 Play, Setup, card import, Remove game copy and runtime changes (Repair, Update engine and server, Restore previous engine and server) are refused and Home says why. The shared install locks (the activity and setup mutexes and `runtime.lock`) are unchanged.
+
+**Rollback.** Close this launcher and start `show23-pc.exe`: both use the same install. Once this launcher activates a newer engine and server and that server has written progress, the raised `server-state-version.txt` floor makes the older show23-pc runtime refuse the install; before that, Restore previous engine and server brings the old one back. The Settings text and the Home card say this.
+
 ## Match data
 
 Head-to-head play needs both players to run the same game. The launcher describes an install by a match fingerprint ([fingerprint.cpp](../src/launcher/games/show23/fingerprint.cpp)): SHA-256 over a canonical text of one `key value` line per part, in a fixed order. Values hold hashes, versions and counts only, never a path, so the same inputs in two install folders give the same digest. The sources shown beside the parts name files relative to the install folder.

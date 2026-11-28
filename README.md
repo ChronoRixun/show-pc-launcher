@@ -4,7 +4,7 @@ A Windows launcher for PC ports of MLB The Show games. Each game has its own til
 
 This is a beta. The MLB The Show 23 tile includes Setup, Play, Diamond Dynasty against the local server and optional special-card import. Read [Known limits](#known-limits) before you start.
 
-**Already using show23-pc?** Keep using it for now. This launcher is a separate program with its own settings, and it does not yet bring over a show23-pc install. A later release will adopt your existing install in place, without moving your saves or progress. Do not run both launchers at the same time.
+**Already using show23-pc?** Close it, then use **Settings > Import from show23-pc**. The launcher copies your show23-pc settings and its unpacker folder and uses your existing MLB The Show 23 install where it is: nothing in the install moves, so saves and Diamond Dynasty progress stay as they are. To go back, close this launcher and start `show23-pc.exe`; that works until this launcher installs a newer engine and server and you play with them. Do not run both launchers at the same time: while show23-pc is open, Play, Set up and engine and server changes wait.
 
 ## For players
 

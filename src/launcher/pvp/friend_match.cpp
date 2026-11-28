@@ -6,6 +6,7 @@
 #include "versus_result.hpp"
 #include "cef/cef_ui.hpp"
 #include "games/show23/fingerprint.hpp"
+#include "migration/import.hpp"
 #include "show23/player_name.hpp"
 #include "updater/launcher_update.hpp"
 
@@ -203,18 +204,7 @@ namespace pvp::friend_match
         }
 
         // The show23-pc launcher (the one before this one) shares installs with it.
-        bool old_launcher_running()
-        {
-            for (const auto* name : {"show23-pc-app", "show23-pc"})
-            {
-                if (const auto handle = OpenMutexA(SYNCHRONIZE, FALSE, utils::test_instance::object_name(name).c_str()))
-                {
-                    CloseHandle(handle);
-                    return true;
-                }
-            }
-            return false;
-        }
+        bool old_launcher_running() { return migration::old_launcher_running(); }
 
         std::string result_file_name()
         {

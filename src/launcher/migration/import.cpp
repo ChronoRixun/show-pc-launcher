@@ -1,0 +1,412 @@
+#include "std_include.hpp"
+#include "import.hpp"
+
+#include <brand.hpp>
+#include <versions/records.hpp>
+#include "show23/game_record.hpp"
+#include "show23/setup.hpp"
+#include "updater/part_store.hpp"
+
+#include <utils/property_keys.hpp>
+#include <utils/string.hpp>
+#include <utils/test_instance.hpp>
+
+#include <rapidjson/writer.h>
+
+#include <Windows.h>
+
+#include <map>
+
+namespace migration
+{
+    namespace
+    {
+        constexpr std::size_t properties_limit = 4 * 1024 * 1024;
+        // The unpacker folder holds a program or two the player supplied; anything far larger is not one.
+        constexpr std::size_t unpacker_file_limit = 256 * 1024 * 1024;
+        constexpr std::uint64_t unpacker_total_limit = 512ull * 1024 * 1024;
+        constexpr std::size_t unpacker_files_limit = 64;
+
+        std::string utf8(const fs::path& path) { return utils::string::path_to_utf8(path); }
+
+        bool same_folder(const fs::path& a, const fs::path& b)
+        {
+            std::error_code error;
+            const auto equal = fs::equivalent(a, b, error);
+            return !error && equal;
+        }
+
+        bool is_file(const fs::path& path)
+        {
+            std::error_code error;
+            return fs::is_regular_file(fs::symlink_status(path, error)) && !error;
+        }
+
+        bool is_folder(const fs::path& path)
+        {
+            std::error_code error;
+            return fs::is_directory(fs::symlink_status(path, error)) && !error;
+        }
+
+        bool has_properties(const fs::path& root)
+        {
+            return versions::plain_path(root) && is_file(root / "user" / "properties.json");
+        }
+
+        std::string now_utc()
+        {
+            SYSTEMTIME now{};
+            GetSystemTime(&now);
+            return std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", now.wYear, now.wMonth, now.wDay,
+                               now.wHour, now.wMinute, now.wSecond);
+        }
+
+        // The string members of the old properties.json, by name.
+        std::optional<std::map<std::string, std::string>> read_properties(const fs::path& root)
+        {
+            const auto bytes = versions::read_record(root / "user" / "properties.json", properties_limit);
+            if (bytes.empty()) return std::nullopt;
+            rapidjson::Document document;
+            if (document.Parse(bytes.data(), bytes.size()).HasParseError() || !document.IsObject()) return std::nullopt;
+            std::map<std::string, std::string> values;
+            for (auto member = document.MemberBegin(); member != document.MemberEnd(); ++member)
+                if (member->name.IsString() && member->value.IsString())
+                    values[{member->name.GetString(), member->name.GetStringLength()}] =
+                        {member->value.GetString(), member->value.GetStringLength()};
+            return values;
+        }
+
+        // Copied: the show23-* keys verbatim, the language and offline mode when this launcher knows the
+        // value. Not copied: the release caches, the shortcut flags, the window placement, the channel key
+        // (the channel is handled on its own).
+        bool copied_key(const std::string& name, const std::string& value, bool& valid)
+        {
+            valid = true;
+            if (name.starts_with("show23-")) return true;
+            if (name == property_keys::LANGUAGE)
+            {
+                valid = value == "en" || value == "fr" || value == "es" || value == "ru";
+                return true;
+            }
+            if (name == property_keys::OFFLINE_MODE)
+            {
+                valid = value == "true" || value == "false";
+                return true;
+            }
+            return false;
+        }
+
+        std::string old_channel(const fs::path& root, const std::map<std::string, std::string>& properties)
+        {
+            // The bootstrap's record in the portable tree; a non-portable data root has none, and the
+            // launcher-update-channel key is what that launcher used then.
+            const auto record = versions::read_record(root / "versions" / "channel.txt", 64);
+            for (const auto* name : {"stable", "beta"})
+                if (record == std::string(old_record_prefix) + " channel 1\n" + name + "\n") return name;
+            const auto saved = properties.find(old_channel_key);
+            if (saved != properties.end() && (saved->second == "stable" || saved->second == "beta")) return saved->second;
+            return {};
+        }
+
+        struct unpacker_file
+        {
+            fs::path from, to;
+            std::string name;
+        };
+
+        // The regular files under <old root>\unpacker, or nullopt when the folder is unsafe or too large.
+        std::optional<std::vector<unpacker_file>> unpacker_files(const fs::path& source, const fs::path& target,
+                                                                 std::vector<item>& skipped)
+        {
+            std::vector<unpacker_file> files;
+            const auto folder = source / "unpacker";
+            if (!is_folder(folder)) return files;
+            if (!versions::plain_path(folder)) return std::nullopt;
+            std::uint64_t total{};
+            std::error_code error;
+            for (fs::recursive_directory_iterator it(folder, fs::directory_options::none, error), end;
+                 !error && it != end; it.increment(error))
+            {
+                const auto status = it->symlink_status(error);
+                if (error) break;
+                const auto relative = it->path().lexically_relative(folder);
+                auto name = utf8(relative);
+                std::ranges::replace(name, '\\', '/');
+                if (fs::is_directory(status))
+                {
+                    if (!versions::plain_path(it->path()))
+                    {
+                        it.disable_recursion_pending();
+                        skipped.push_back({name + "/", "skipped"});
+                    }
+                    continue;
+                }
+                const auto size = fs::is_regular_file(status) ? it->file_size(error) : 0;
+                if (error) break;
+                if (!fs::is_regular_file(status) || !size || size > unpacker_file_limit)
+                {
+                    skipped.push_back({name, "skipped"});
+                    continue;
+                }
+                total += size;
+                if (files.size() >= unpacker_files_limit || total > unpacker_total_limit) return std::nullopt;
+                files.push_back({it->path(), target / "unpacker" / relative, std::move(name)});
+            }
+            if (error) return std::nullopt;
+            std::ranges::sort(files, {}, &unpacker_file::name);
+            return files;
+        }
+
+        const char* game_state(const show23::record_state state)
+        {
+            return state == show23::record_state::absent ? "absent" : "invalid";
+        }
+    }
+
+    bool old_launcher_running(const std::vector<std::string>& names)
+    {
+        std::vector<std::string> probed = names;
+        if (probed.empty())
+            for (const auto* name : old_mutexes) probed.push_back(utils::test_instance::object_name(name));
+        for (const auto& name : probed)
+        {
+            if (const auto handle = OpenMutexA(SYNCHRONIZE, FALSE, name.c_str()))
+            {
+                CloseHandle(handle);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    std::optional<fs::path> data_root(const fs::path& picked)
+    {
+        if (!picked.is_absolute()) return std::nullopt;
+        const auto folder = picked.lexically_normal();
+        if (has_properties(folder)) return folder;
+        if (has_properties(folder / old_root_name)) return folder / old_root_name;
+        return std::nullopt;
+    }
+
+    std::optional<fs::path> read_request(const fs::path& root)
+    {
+        auto text = versions::read_record(root / "user" / request_file, 64 * 1024);
+        if (text.starts_with("\xEF\xBB\xBF")) text.erase(0, 3);
+        const auto end = text.find_first_of("\r\n");
+        if (end != std::string::npos) text.resize(end);
+        while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) text.pop_back();
+        if (text.empty()) return std::nullopt;
+        auto path = utils::string::utf8_to_path(text);
+        if (!path.is_absolute()) return std::nullopt;
+        return path.lexically_normal();
+    }
+
+    bool imported(const fs::path& root)
+    {
+        return is_file(root / "user" / done_file);
+    }
+
+    std::optional<source_choice> find_source(const fs::path& root, const fs::path& portable_root,
+                                             const std::string& portable_name, const std::optional<fs::path>& local_base)
+    {
+        if (const auto requested = read_request(root)) return source_choice{*requested, "request"};
+        const auto beside = portable_root.parent_path() / utils::string::utf8_to_path(portable_name);
+        if (!portable_root.parent_path().empty() && has_properties(beside)) return source_choice{beside, "portable"};
+        if (local_base && !local_base->empty() && has_properties(*local_base / old_root_name))
+            return source_choice{*local_base / old_root_name, "local"};
+        return std::nullopt;
+    }
+
+    report run(const fs::path& source, const target& into, const options& how)
+    {
+        report result;
+        result.dry_run = how.dry_run;
+        result.source = source;
+        const auto refuse = [&](const char* problem, std::string detail = {})
+        {
+            result.problem = problem;
+            result.detail = std::move(detail);
+            return result;
+        };
+
+        std::vector<std::string> guard = how.guard;
+        if (old_launcher_running(guard)) return refuse("oldLauncher");
+        if (!source.is_absolute() || !has_properties(source)) return refuse("source");
+        if (!into.root.empty() && same_folder(source, into.root)) return refuse("sameRoot");
+
+        const auto properties = read_properties(source);
+        if (!properties) return refuse("properties");
+        const auto saved_install = properties->find(property_keys::INSTALL);
+        if (saved_install == properties->end()) return refuse("noInstall");
+        const auto install = utils::string::utf8_to_path(saved_install->second);
+        result.install = install;
+        if (!show23::is_local_path(install)) return refuse("noInstall");
+
+        // Adoption: set up, with a runtime that reads and verifies as Verify Files checks it. Nothing is
+        // repaired here; Home offers Repair later if the player wants it.
+        const auto game = show23::inspect_game(install);
+        if (game.state != show23::record_state::ready) return refuse("installNotReady", game_state(game.state));
+        const auto runtime = parts::read_runtime(install);
+        if (runtime.root.empty()) return refuse("runtime", "No active runtime.");
+        if (!runtime.error.empty()) return refuse("runtime", runtime.error);
+        result.runtime = runtime.root.filename().string();
+        if (parts::runtime_in_use(install)) return refuse("runtimeInUse");
+        std::string verification;
+        if (!parts::verify_play_runtime(runtime, how.launcher_version, verification))
+            return refuse("runtimeVerify", verification);
+
+        if (into.load && !how.replace_install)
+        {
+            const auto current = into.load(property_keys::INSTALL);
+            if (current && *current != saved_install->second)
+            {
+                const auto path = utils::string::utf8_to_path(*current);
+                if (show23::is_local_path(path) && !same_folder(path, install) &&
+                    show23::inspect_game(path).state == show23::record_state::ready)
+                    return refuse("otherInstall", *current);
+            }
+        }
+
+        // The plan: what differs from this launcher's data now.
+        std::vector<std::pair<std::string, std::string>> writes;
+        for (const auto& [name, value] : *properties)
+        {
+            bool valid{};
+            if (!copied_key(name, value, valid)) continue;
+            if (!valid)
+            {
+                result.keys.push_back({name, "skipped"});
+                continue;
+            }
+            const auto same = into.load && into.load(name) == value;
+            result.keys.push_back({name, same ? "same" : how.dry_run ? "copy" : "copied"});
+            if (!same) writes.emplace_back(name, value);
+        }
+        // The install last: the tile moves to it only after everything else landed.
+        std::ranges::stable_partition(writes, [](const auto& entry) { return entry.first != property_keys::INSTALL; });
+
+        const auto channel = old_channel(source, *properties);
+        result.channel.name = channel;
+        const auto channel_same = !channel.empty() && into.channel && into.channel() == channel;
+        result.channel.action = channel.empty() ? "none" : channel_same ? "same" : how.dry_run ? "copy" : "copied";
+
+        std::vector<item> skipped;
+        const auto files = unpacker_files(source, into.root, skipped);
+        if (!files) return refuse("source", "unpacker");
+        std::vector<const unpacker_file*> copies;
+        for (const auto& file : *files)
+        {
+            std::string action = how.dry_run ? "copy" : "copied";
+            if (!into.root.empty() && fs::exists(fs::symlink_status(file.to)))
+            {
+                const auto there = is_file(file.to) ? versions::read_record(file.to, unpacker_file_limit) : std::string{};
+                const auto here = versions::read_record(file.from, unpacker_file_limit);
+                if (here.empty()) return refuse("source", "unpacker");
+                action = !there.empty() && there == here ? "same" : "kept";
+            }
+            if (action == "copied" || action == "copy") copies.push_back(&file);
+            result.unpacker.push_back({file.name, std::move(action)});
+        }
+        result.unpacker.insert(result.unpacker.end(), skipped.begin(), skipped.end());
+        result.changed = !writes.empty() || !copies.empty() || result.channel.action == "copied" ||
+                         result.channel.action == "copy";
+        result.time = how.time.empty() ? now_utc() : how.time;
+        if (how.dry_run) return result;
+
+        for (const auto* file : copies)
+        {
+            const auto bytes = versions::read_record(file->from, unpacker_file_limit);
+            std::error_code error;
+            fs::create_directories(file->to.parent_path(), error);
+            if (bytes.empty() || error || !versions::write_record(file->to, bytes)) return refuse("write", file->name);
+        }
+        for (const auto& [name, value] : writes)
+            if (!into.store || !into.store(name, value)) return refuse("write", name);
+        if (result.channel.action == "copied" && (!into.set_channel || !into.set_channel(channel)))
+            result.channel.action = "kept";
+
+        const auto done = into.root / "user" / done_file;
+        if (result.changed || !is_file(done))
+        {
+            std::error_code error;
+            fs::create_directories(done.parent_path(), error);
+            if (error || !versions::write_record(done, encode_done(result))) return refuse("write", done_file);
+            result.recorded = true;
+        }
+        return result;
+    }
+
+    std::string encode_done(const report& value)
+    {
+        std::string text = LAUNCHER_BRAND_RECORD_PREFIX " migrated 1\n";
+        text += "time " + value.time + "\n";
+        text += "source " + utf8(value.source) + "\n";
+        text += "install " + utf8(value.install) + "\n";
+        text += "runtime " + value.runtime + "\n";
+        for (const auto& key : value.keys)
+            if (key.action != "skipped") text += "key " + key.name + "\n";
+        if (!value.channel.name.empty()) text += "channel " + value.channel.name + "\n";
+        for (const auto& file : value.unpacker)
+            if (file.action != "skipped") text += "unpacker " + file.name + "\n";
+        return text;
+    }
+
+    std::string to_json(const report& value)
+    {
+        rapidjson::StringBuffer buffer;
+        rapidjson::Writer<rapidjson::StringBuffer> json(buffer);
+        const auto text = [&](const std::string& string)
+        {
+            json.String(string.data(), static_cast<rapidjson::SizeType>(string.size()));
+        };
+        const auto items = [&](const char* name, const std::vector<item>& rows)
+        {
+            json.Key(name);
+            json.StartArray();
+            for (const auto& row : rows)
+            {
+                json.StartObject();
+                json.Key("name");
+                text(row.name);
+                json.Key("action");
+                text(row.action);
+                json.EndObject();
+            }
+            json.EndArray();
+        };
+        json.StartObject();
+        json.Key("imported");
+        json.Bool(value.problem.empty() && !value.dry_run);
+        json.Key("ready");
+        json.Bool(value.problem.empty());
+        json.Key("dryRun");
+        json.Bool(value.dry_run);
+        json.Key("problem");
+        text(value.problem);
+        json.Key("detail");
+        text(value.detail);
+        json.Key("source");
+        text(utf8(value.source));
+        json.Key("install");
+        text(utf8(value.install));
+        json.Key("runtime");
+        text(value.runtime);
+        items("keys", value.keys);
+        json.Key("channel");
+        json.StartObject();
+        json.Key("name");
+        text(value.channel.name);
+        json.Key("action");
+        text(value.channel.action);
+        json.EndObject();
+        items("unpacker", value.unpacker);
+        json.Key("changed");
+        json.Bool(value.changed);
+        json.Key("recorded");
+        json.Bool(value.recorded);
+        json.Key("time");
+        text(value.time);
+        json.EndObject();
+        return {buffer.GetString(), buffer.GetSize()};
+    }
+}

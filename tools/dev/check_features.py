@@ -26,7 +26,7 @@ import show23_028_install  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = Path(__file__).with_name("native")
 RELEASE = ROOT / "build/bin/x64/Release"
-SCREENSHOTS = None  # --screenshots: a folder that also receives the friend-match pictures
+SCREENSHOTS = None  # --screenshots: a folder that also receives the friend-match and import pictures
 CEF = ROOT / "build/runtime/x64/Release/cef"
 
 
@@ -415,6 +415,190 @@ def create_mutex(name):
     handle = kernel.CreateMutexW(None, False, name)
     assert handle, name
     return contextlib.closing(type("Mutex", (), {"close": lambda self: kernel.CloseHandle(handle)})())
+
+
+def show23_028_portable_tree(top, install, extra=None):
+    """The data folder show23-pc 0.2.8 keeps beside show23-pc.exe after Setup: properties.json as its
+    rapidjson PrettyWriter writes it, the bootstrap's channel record, a version folder and the unpacker folder."""
+    old = top / "show23-pc"
+    write(top / "show23-pc.exe", b"MZ stand-in bootstrap\n")
+    write(old / "portable.marker", b"")
+    write(old / "versions/channel.txt", b"show23-pc channel 1\nbeta\n")
+    write(old / "versions/0.2.8/show23-pc-launcher.exe", b"MZ stand-in launcher\n")
+    write(old / "unpacker/orbis-unpkg.exe", b"MZ stand-in unpacker\n")
+    properties = {
+        "launcher-shortcut-created": "true", "launcher-start-menu-shortcut-created": "true",
+        "launcher-auto-shortcuts": "true", "launcher-language": "fr", "launcher-offline-mode": "false",
+        "launcher-window-x": "200", "launcher-window-maximized": "0",
+        "release-cache-beta-ChronoRixun/show23-pc-launcher": json.dumps({"tag": "v0.2.8", "checked": 1}),
+        "show23-install": str(install), "show23-player-name": "Old Player", "show23-resolution": "720p",
+        "show23-fullscreen": "false", "show23-cards-offered": "true", "show23-unpacker": "",
+        "show23-unpacker-consent": "0" * 64 + ":" + str(old / "unpacker/orbis-unpkg.exe"),
+        **(extra or {}),
+    }
+    write(old / "user/properties.json", json.dumps(properties, indent=4).encode("ascii"))
+    return old
+
+
+def show23_import(work, exe, env, name, packager):
+    """Import from show23-pc: a 0.2.8 portable tree and an install whose runtime the 0.2.8 packager staged.
+    The self-test plans it without writing; the first start with migrate-from.txt imports on its own and the
+    Show 23 tile is Ready; the install and the old tree are unchanged; the old launcher's mutex refuses the
+    import, Play and Setup; a second import and a second start change nothing; %LOCALAPPDATA% (redirected)."""
+    instance = f"{name}-import"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "import"
+    install = show23_028_install.write_install(root / "show23-028", packager, "0.2.8")
+    old = show23_028_portable_tree(root / "Old Launcher", install)
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/migrate-from.txt", (str(old) + "\r\n").encode("utf-8"))
+    skip = {"manifests/runtime.lock"}  # the tile's runtime checks may open the shared lease
+    install_before, old_before = tree_digest(install, skip), tree_digest(old.parent)
+    shots = {}
+
+    def shot(launcher, label):
+        path = work / f"stage5-{label}.png"
+        launcher.screenshot(path)
+        shots[label] = str(path)
+        if SCREENSHOTS:
+            shutil.copyfile(path, SCREENSHOTS / path.name)
+
+    # The dry run: the plan, and nothing written anywhere.
+    report = root / "selftest-migration.json"
+    planned = subprocess.run([exe, "-selftest", "migration", old.parent, report, "-portable", "-test-instance", instance],
+                             capture_output=True, env=env, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+    assert planned.returncode == 0, (planned.returncode, planned.stdout, planned.stderr)
+    plan = json.loads(planned.stdout)
+    assert plan == json.loads(report.read_bytes()) and plan["selftest"] == "migration", plan
+    assert plan["ready"] and plan["dryRun"] and not plan["imported"] and not plan["recorded"], plan
+    expect(Path(plan["source"]), old)
+    expect(Path(plan["install"]), install)
+    expect(plan["runtime"], "0.2.8")
+    expect(sorted(row["name"] for row in plan["keys"] if row["action"] == "copy"),
+           ["launcher-language", "launcher-offline-mode", "show23-cards-offered", "show23-fullscreen", "show23-install",
+            "show23-player-name", "show23-resolution", "show23-unpacker", "show23-unpacker-consent"])
+    expect(plan["channel"], {"name": "beta", "action": "copy"})
+    expect(plan["unpacker"], [{"name": "orbis-unpkg.exe", "action": "copy"}])
+    assert not (data / "user/migrated.txt").exists() and not (data / "user/properties.json").exists()
+    missing = subprocess.run([exe, "-selftest", "migration", root / "nothing here"], capture_output=True, env=env,
+                             timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+    expect(missing.returncode, 1)
+    expect(json.loads(missing.stdout)["problem"], "source")
+
+    tile_ready = ("document.getElementById('hero-title').textContent === 'MLB The Show 23' && "
+                  "document.getElementById('game-state').textContent === 'Prêt' && "
+                  "!document.getElementById('play').hidden && !document.getElementById('play').disabled")
+    with session(instance, available_ports()[0], exe, env) as launcher:
+        status = launcher.wait_command("get-import-show23-pc", lambda state: state["imported"] and not state["busy"]
+                                       and state["result"] is not None, timeout=60)
+        result = status["result"]
+        assert result["imported"] and result["problem"] == "" and result["recorded"] and result["changed"], result
+        assert not status["pending"] and status["requested"] and status["origin"] == "request", status
+        game = launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
+        expect(Path(game["folder"]), install)
+        # The imported language (fr) is the page's language now.
+        launcher.wait_command("get-show23", lambda _: launcher.evaluate(
+            tile_ready + " && !document.getElementById('migration-card').hidden && "
+            "document.getElementById('migration-card-text').textContent.startsWith('Importé depuis show23-pc')"))
+        card = launcher.evaluate("document.getElementById('migration-card').textContent")
+        assert "show23-pc.exe" in card and str(install) in card, card
+        shot(launcher, "import-home")
+        launcher.evaluate("document.getElementById('settings').click()")
+        launcher.wait_command("get-settings", lambda _: launcher.evaluate(
+            "!document.getElementById('settings-page').hidden && "
+            "document.getElementById('import-source').textContent.includes('show23-pc')"))
+        launcher.evaluate("document.getElementById('settings-import').scrollIntoView()")
+        shot(launcher, "import-settings")
+        settings = launcher.command("get-settings")
+        expect((settings["playerName"], settings["resolution"], settings["language"], settings["channel"]),
+               ("Old Player", "720p", "fr", "beta"))
+
+        saved = json.loads((data / "user/properties.json").read_bytes())
+        for key in ("show23-install", "show23-player-name", "show23-resolution", "show23-fullscreen",
+                    "show23-cards-offered", "show23-unpacker", "show23-unpacker-consent", "launcher-language",
+                    "launcher-offline-mode"):
+            expect(saved.get(key), json.loads((old / "user/properties.json").read_bytes())[key])
+        for key in saved:
+            assert not key.startswith(("release-cache-", "launcher-shortcut", "launcher-start-menu", "launcher-auto",
+                                       "launcher-window")), key
+        expect((data / "unpacker/orbis-unpkg.exe").read_bytes(), b"MZ stand-in unpacker\n")
+        done = (data / "user/migrated.txt").read_text(encoding="utf-8")
+        assert done.startswith("show-pc migrated 1\ntime ") and f"\nsource {old}\n" in done, done
+        assert f"\ninstall {install}\n" in done and "\nchannel beta\n" in done and "release-cache" not in done, done
+
+        # The old launcher is running: import, Play and Setup are refused, and Home says why.
+        with create_mutex(f"show23-pc-app-test-{instance.lower()}"):
+            expect(launcher.command("import-show23-pc"), {"started": True})
+            refused = launcher.wait_command("get-import-show23-pc", lambda state: not state["busy"])
+            expect(refused["result"]["problem"], "oldLauncher")
+            assert refused["oldLauncher"], refused
+            expect(launcher.command("play-show23"), True)
+            play = launcher.wait_command("get-play", lambda state: state["phase"] == "idle")
+            expect(play["result"], "oldLauncher")
+            setup = launcher.command("setup-show23", {"kind": "folder"})
+            expect(setup["stages"]["check"]["findings"][0]["id"], "check.oldLauncher")
+            expect(launcher.command("repair-runtime"), False)
+            blocked = launcher.wait_command("get-show23", lambda state: state.get("sharedInstallBlock") == "oldLauncher")
+            launcher.evaluate("document.getElementById('show23').click()")
+            launcher.wait_command("get-show23", lambda _: launcher.evaluate(
+                "document.getElementById('play').disabled && document.getElementById('game-source-notice')"
+                ".textContent.startsWith('Le lanceur show23-pc est ouvert')"))
+            shot(launcher, "old-launcher-running")
+        launcher.wait_command("get-show23", lambda state: "sharedInstallBlock" not in state)
+
+        # A second import of the same tree: the same result, nothing written.
+        properties_bytes = (data / "user/properties.json").read_bytes()
+        done_bytes = (data / "user/migrated.txt").read_bytes()
+        expect(launcher.command("import-show23-pc"), {"started": True})
+        again = launcher.wait_command("get-import-show23-pc", lambda state: not state["busy"])["result"]
+        assert again["problem"] == "" and not again["changed"] and not again["recorded"], again
+        assert all(row["action"] == "same" for row in again["keys"]) and again["channel"]["action"] == "same", again
+        expect(again["unpacker"], [{"name": "orbis-unpkg.exe", "action": "same"}])
+        expect((data / "user/properties.json").read_bytes(), properties_bytes)
+        expect((data / "user/migrated.txt").read_bytes(), done_bytes)
+        windows = visible_windows(launcher.pid)
+        assert not windows, windows
+
+    # A second start: migrated.txt is there, so nothing is imported on its own.
+    with session(instance, available_ports()[0], exe, env) as launcher:
+        second = launcher.wait_command("get-import-show23-pc", lambda state: state["imported"])
+        assert not second["pending"] and second["result"] is None and not second["busy"], second
+        launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
+        launcher.wait_command("get-show23", lambda _: launcher.evaluate(
+            tile_ready + " && document.getElementById('migration-card').hidden"))
+    expect((data / "user/properties.json").read_bytes(), properties_bytes)
+    expect((data / "user/migrated.txt").read_bytes(), done_bytes)
+    after = tree_digest(install, skip)
+    assert install_before == after, sorted(set(install_before.items()) ^ set(after.items()))
+    expect(tree_digest(old.parent), old_before)
+
+    # Non-portable show23-pc: its data under %LOCALAPPDATA%\show23-pc, here a redirected test folder.
+    local_instance = f"{name}-local"
+    local_data = exe.parent / f"{brand.ROOT}-test-{local_instance.lower()}"
+    local_base = root / "LocalAppData"
+    local_install = show23_028_install.write_install(root / "local-028", packager, "0.2.8")
+    local_old = local_base / "show23-pc"
+    write(local_old / "user/properties.json", json.dumps({
+        "launcher-update-channel": "beta", "show23-install": str(local_install),
+        "show23-player-name": "Local Player"}, indent=4).encode("ascii"))
+    shutil.copytree(CEF, local_data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", local_data / "data/launcher-ui")
+    local_env = dict(env, LAUNCHER_FIXTURE_LOCALAPPDATA=str(local_base))
+    with session(local_instance, available_ports()[0], exe, local_env) as launcher:
+        found = launcher.command("get-import-show23-pc")
+        assert not found["pending"] and found["result"] is None, found
+        expect((Path(found["source"]), found["origin"]), (local_old, "local"))
+        expect(launcher.command("import-show23-pc"), {"started": True})
+        local = launcher.wait_command("get-import-show23-pc", lambda state: not state["busy"])["result"]
+        assert local["problem"] == "" and local["recorded"], local
+        expect(local["channel"], {"name": "beta", "action": "copied"})
+        launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
+        expect(launcher.command("get-settings")["playerName"], "Local Player")
+    return {"instance": instance, "install": str(install), "oldTree": str(old), "packager": str(packager),
+            "plan": plan, "import": result, "second": again, "refusal": refused["result"], "play": play,
+            "blockedTile": blocked, "local": local, "installFiles": len(install_before), "screenshots": shots,
+            "visibleOrForegroundWindows": windows}
 
 
 def lobby_line(source, host, port=3450, send=b""):
@@ -852,6 +1036,7 @@ def run(out, packager):
     report.check("show23-existing-install", lambda: show23_existing_install(work, exe, env, name, packager))
     report.check("tiles-independent", lambda: tiles_independent(work, exe, env, name, packager))
     report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
+    report.check("show23-import", lambda: show23_import(work, exe, env, name, packager))
     report.check("friend-match", lambda: friend_match(work, exe, env, name, packager))
     return report.finish()
 
@@ -861,7 +1046,7 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "build/feature-checks")
     parser.add_argument("--show23-packager", type=Path, default=ROOT / "tools/package-versioned.py",
                         help="Packager that stages the runtime of the existing Show 23 install (for example 0.2.8's)")
-    parser.add_argument("--screenshots", type=Path, help="Also copy the friend-match screenshots to this folder")
+    parser.add_argument("--screenshots", type=Path, help="Also copy the friend-match and import screenshots to this folder")
     args = parser.parse_args()
     global SCREENSHOTS
     SCREENSHOTS = args.screenshots.resolve() if args.screenshots else None

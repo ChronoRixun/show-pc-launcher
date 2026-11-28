@@ -253,7 +253,8 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/show23/profile_settings.cpp",
        "./src/launcher/updater/bundled_runtime.cpp",
        "./src/launcher/games/show23/fingerprint.cpp", "./src/launcher/mods/pack_order.cpp",
-       "./src/launcher/pvp/lobby.cpp", "./src/launcher/pvp/match_code.cpp", "./src/launcher/pvp/versus_result.cpp"}
+       "./src/launcher/pvp/lobby.cpp", "./src/launcher/pvp/match_code.cpp", "./src/launcher/pvp/versus_result.cpp",
+       "./src/launcher/migration/import.cpp"}
 includedirs {"./src/common", "./src/tests", "./src/launcher", "%{prj.location}/src", path.join(dependencies.basePath, "rapidjson/include")}
 defines {"RAPIDJSON_HAS_STDSTRING", "NOMINMAX"}
 links {"common"}

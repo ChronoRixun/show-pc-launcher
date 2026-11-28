@@ -716,13 +716,14 @@ test('Settings groups controls by the player tasks in every language', async () 
         ['settings-game', ['player-name', 'resolution', 'fullscreen', 'unlock-all-cards']],
         ['settings-updates', ['channel', 'parts', 'check-parts']],
         ['settings-setup', ['settings-unpacker-path', 'location', 'switch-mode']],
+        ['settings-import', ['import-source', 'import-show23-pc', 'import-show23-pc-pick']],
         ['settings-launcher', ['offline', 'language', 'use-this-copy']]
     ];
     const headings = {
-        en: ['Game', 'Updates', 'Setup and files', 'Launcher'],
-        fr: ['Jeu', 'Mises à jour', 'Installation et fichiers', 'Lanceur'],
-        es: ['Juego', 'Actualizaciones', 'Instalación y archivos', 'Iniciador'],
-        ru: ['Игра', 'Обновления', 'Установка и файлы', 'Лаунчер']
+        en: ['Game', 'Updates', 'Setup and files', 'Import from show23-pc', 'Launcher'],
+        fr: ['Jeu', 'Mises à jour', 'Installation et fichiers', 'Importer depuis show23-pc', 'Lanceur'],
+        es: ['Juego', 'Actualizaciones', 'Instalación y archivos', 'Importar desde show23-pc', 'Iniciador'],
+        ru: ['Игра', 'Обновления', 'Установка и файлы', 'Импорт из show23-pc', 'Лаунчер']
     };
     for (const [language, labels] of Object.entries(headings)) {
         const view = open({ 'get-settings': { language } });

@@ -2,7 +2,7 @@ show-pc launcher @VERSION@
 
 A launcher for PC ports of MLB The Show games, one tile per game. This release has MLB The Show 23: play your own copy (PS4, CUSA35521) on Windows, with Diamond Dynasty kept alive by a small server that runs on your own PC.
 
-Already using show23-pc? Keep using it for now. This launcher has its own settings and does not yet bring over a show23-pc install. Do not run both launchers at the same time.
+Already using show23-pc? Close it, then use Settings > Import from show23-pc. Your settings come over, and your MLB The Show 23 install is used where it is: nothing in it moves. To go back, close this launcher and start show23-pc.exe; that works until this launcher installs a newer engine and server and you play with them. Do not run both launchers at the same time.
 
 This is an unofficial fan project. It is not affiliated with or endorsed by Sony Interactive Entertainment, San Diego Studio, Major League Baseball or the MLB Players Association. Names are used only to identify what the software works with. You need your own legally obtained copy of the game. This download contains no game files and no card art.
 
