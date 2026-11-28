@@ -143,7 +143,7 @@ namespace show23
             if (complete == doc.MemberEnd() || !complete->value.IsTrue() || count == doc.MemberEnd() ||
                 !count->value.IsUint() || stamp == doc.MemberEnd() || !stamp->value.IsString() ||
                 std::string_view(stamp->value.GetString(), stamp->value.GetStringLength()) != date) continue;
-            newest = card_status{count->value.GetUint(), date};
+            newest = card_status{count->value.GetUint(), date, cache.path / folder};
         }
         return newest;
     }

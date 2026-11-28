@@ -2,6 +2,7 @@
 #include "versioned_start.hpp"
 #include "commands.hpp"
 #include "game_status.hpp"
+#include "match_commands.hpp"
 #include "mod_commands.hpp"
 #include "support_commands.hpp"
 #include "ui_commands.hpp"
@@ -976,6 +977,7 @@ namespace commands
     void stop_workers()
     {
         for (auto& [key, session] : sessions()) session.stop_workers();
+        match_commands::stop_workers();
     }
 
     void register_all_commands(cef::cef_ui& ui)
@@ -984,6 +986,7 @@ namespace commands
         ui_commands::register_commands(ui, context);
         mod_commands::register_commands(ui, context);
         support_commands::register_commands(ui, context);
+        match_commands::register_commands(ui);
         register_settings(ui);
         register_updates(ui);
         auto& session = sessions().at(games::show23.key);

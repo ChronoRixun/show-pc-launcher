@@ -11,6 +11,7 @@ namespace show23
     {
         unsigned cards{};
         std::string date;
+        fs::path folder; // data/import-cache/<date>
     };
 
     struct card_progress

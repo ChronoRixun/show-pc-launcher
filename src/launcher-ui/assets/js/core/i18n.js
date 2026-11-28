@@ -1,6 +1,41 @@
 (function () {
     const translations = {
         "en": {
+            "matchData": {
+                "button": "Match data",
+                "title": "Match data",
+                "intro": "Both players need the same match data to play head-to-head: the game version, the game engine, local server and profile, the enabled mods, the imported special cards and the gameplay settings.",
+                "reading": "Reading the match data…",
+                "digest": "Fingerprint",
+                "part": "Part",
+                "value": "Value",
+                "source": "Read from",
+                "refresh": "Refresh",
+                "versusYes": "This game engine can play head-to-head.",
+                "versusNo": "This game engine cannot play head-to-head.",
+                "unsupported": "This game has no match data.",
+                "problem": {
+                    "setup": "Set up the game first.",
+                    "runtime": "The game engine and server files could not be read. Use Verify Files.",
+                    "runtimeInUse": "The game engine and server are being changed. Try again when that has finished.",
+                    "packs": "A mod could not be read.",
+                    "cards": "The imported special cards could not be read."
+                },
+                "parts": {
+                    "fingerprint": "Format",
+                    "title": "Game",
+                    "version": "Game version",
+                    "executable": "Game executable",
+                    "engine": "Game engine",
+                    "server": "Local server",
+                    "profile": "Game profile",
+                    "packs": "Enabled mods",
+                    "pack": "Mod {{n}}",
+                    "cards": "Special cards",
+                    "unlock-all-cards": "Unlock all cards",
+                    "versus": "Head-to-head"
+                }
+            },
             "runtimeChange": {
                 "update": "Update engine and server",
                 "rollback": "Restore previous engine and server",
@@ -542,6 +577,41 @@
             }
         },
         "fr": {
+            "matchData": {
+                "button": "Données de match",
+                "title": "Données de match",
+                "intro": "Pour jouer l’un contre l’autre, les deux joueurs doivent avoir les mêmes données de match : la version du jeu, le moteur du jeu, le serveur local et le profil, les mods activés, les cartes spéciales importées et les réglages de jeu.",
+                "reading": "Lecture des données de match…",
+                "digest": "Empreinte",
+                "part": "Élément",
+                "value": "Valeur",
+                "source": "Lu dans",
+                "refresh": "Actualiser",
+                "versusYes": "Ce moteur du jeu permet de jouer l’un contre l’autre.",
+                "versusNo": "Ce moteur du jeu ne permet pas de jouer l’un contre l’autre.",
+                "unsupported": "Ce jeu n’a pas de données de match.",
+                "problem": {
+                    "setup": "Installez d’abord le jeu.",
+                    "runtime": "Impossible de lire les fichiers du moteur et du serveur. Utilisez Vérifier les fichiers.",
+                    "runtimeInUse": "Le moteur et le serveur sont en cours de modification. Réessayez une fois l’opération terminée.",
+                    "packs": "Impossible de lire un mod.",
+                    "cards": "Impossible de lire les cartes spéciales importées."
+                },
+                "parts": {
+                    "fingerprint": "Format",
+                    "title": "Jeu",
+                    "version": "Version du jeu",
+                    "executable": "Exécutable du jeu",
+                    "engine": "Moteur du jeu",
+                    "server": "Serveur local",
+                    "profile": "Profil du jeu",
+                    "packs": "Mods activés",
+                    "pack": "Mod {{n}}",
+                    "cards": "Cartes spéciales",
+                    "unlock-all-cards": "Débloquer toutes les cartes",
+                    "versus": "Face-à-face"
+                }
+            },
             "runtimeChange": {
                 "update": "Mettre à jour les fichiers du jeu",
                 "rollback": "Restaurer les fichiers précédents",
@@ -1077,6 +1147,41 @@
             }
         },
         "es": {
+            "matchData": {
+                "button": "Datos de partido",
+                "title": "Datos de partido",
+                "intro": "Para jugar uno contra otro, los dos jugadores necesitan los mismos datos de partido: la versión del juego, el motor del juego, el servidor local y el perfil, los mods activados, las cartas especiales importadas y los ajustes de juego.",
+                "reading": "Leyendo los datos de partido…",
+                "digest": "Huella",
+                "part": "Elemento",
+                "value": "Valor",
+                "source": "Leído de",
+                "refresh": "Actualizar",
+                "versusYes": "Este motor del juego permite jugar uno contra otro.",
+                "versusNo": "Este motor del juego no permite jugar uno contra otro.",
+                "unsupported": "Este juego no tiene datos de partido.",
+                "problem": {
+                    "setup": "Instala primero el juego.",
+                    "runtime": "No se pudieron leer los archivos del motor y del servidor. Usa Verificar archivos.",
+                    "runtimeInUse": "Se están cambiando el motor y el servidor. Inténtalo de nuevo cuando termine.",
+                    "packs": "No se pudo leer un mod.",
+                    "cards": "No se pudieron leer las cartas especiales importadas."
+                },
+                "parts": {
+                    "fingerprint": "Formato",
+                    "title": "Juego",
+                    "version": "Versión del juego",
+                    "executable": "Ejecutable del juego",
+                    "engine": "Motor del juego",
+                    "server": "Servidor local",
+                    "profile": "Perfil del juego",
+                    "packs": "Mods activados",
+                    "pack": "Mod {{n}}",
+                    "cards": "Cartas especiales",
+                    "unlock-all-cards": "Desbloquear todas las cartas",
+                    "versus": "Uno contra otro"
+                }
+            },
             "runtimeChange": {
                 "update": "Actualizar archivos del juego",
                 "rollback": "Restaurar archivos anteriores",
@@ -1612,6 +1717,41 @@
             }
         },
         "ru": {
+            "matchData": {
+                "button": "Данные матча",
+                "title": "Данные матча",
+                "intro": "Чтобы играть друг против друга, у обоих игроков должны совпадать данные матча: версия игры, игровой движок, локальный сервер и профиль, включённые моды, импортированные особые карточки и игровые настройки.",
+                "reading": "Чтение данных матча…",
+                "digest": "Отпечаток",
+                "part": "Часть",
+                "value": "Значение",
+                "source": "Источник",
+                "refresh": "Обновить",
+                "versusYes": "Этот игровой движок поддерживает игру друг против друга.",
+                "versusNo": "Этот игровой движок не поддерживает игру друг против друга.",
+                "unsupported": "У этой игры нет данных матча.",
+                "problem": {
+                    "setup": "Сначала установите игру.",
+                    "runtime": "Не удалось прочитать файлы движка и сервера. Используйте «Проверить файлы».",
+                    "runtimeInUse": "Движок и сервер сейчас изменяются. Повторите попытку, когда это закончится.",
+                    "packs": "Не удалось прочитать мод.",
+                    "cards": "Не удалось прочитать импортированные особые карточки."
+                },
+                "parts": {
+                    "fingerprint": "Формат",
+                    "title": "Игра",
+                    "version": "Версия игры",
+                    "executable": "Исполняемый файл игры",
+                    "engine": "Игровой движок",
+                    "server": "Локальный сервер",
+                    "profile": "Профиль игры",
+                    "packs": "Включённые моды",
+                    "pack": "Мод {{n}}",
+                    "cards": "Особые карточки",
+                    "unlock-all-cards": "Открыть все карточки",
+                    "versus": "Друг против друга"
+                }
+            },
             "runtimeChange": {
                 "update": "Обновить файлы игры",
                 "rollback": "Восстановить предыдущие файлы",

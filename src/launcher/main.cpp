@@ -3,6 +3,7 @@
 #include "cef/cef_ui.hpp"
 #include "commands/commands.hpp"
 #include "games/dry_run.hpp"
+#include "games/selftest.hpp"
 #include "show23/shortcuts.hpp"
 #include "updater/launcher_update.hpp"
 #include "versioned_start.hpp"
@@ -479,6 +480,7 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
         const auto test = utils::test_instance::active();
         if (utils::test_instance::current().requested && !test) return 2;
         if (utils::flags::has_flag("dry-run-play")) return games::run_dry_run();
+        if (utils::flags::has_flag("selftest")) return games::run_selftest();
         versioned_start::initialize(executable);
         const auto versioned = static_cast<bool>(versioned_start::layout());
         if (test)

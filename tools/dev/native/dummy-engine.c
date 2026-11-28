@@ -59,6 +59,12 @@ int wmain(int argc, wchar_t **argv)
         L"BB_READBACK_SMALL_MAX", L"BB_READBACK_TARGETS", L"BB_UPNP", L"BB_LOG_BUFFER",
         L"BB_WINDOW_SIZE", L"BB_FULLSCREEN", L"BB_USER_NAME", L"TEMP", L"TMP"
     };
+    // The runtime's capability query: one line on stdout, nothing started.
+    if (argc == 2 && !wcscmp(argv[1], L"--show23-capabilities"))
+    {
+        fputs("versus 1\n", stdout);
+        return fflush(stdout) ? 3 : 0;
+    }
     wchar_t env_output[32768], exit_text[32];
     const DWORD output_size = GetEnvironmentVariableW(L"LAUNCHER_FIXTURE_ENGINE_OUTPUT", env_output, ARRAYSIZE(env_output));
     const DWORD exit_size = GetEnvironmentVariableW(L"LAUNCHER_FIXTURE_ENGINE_EXIT", exit_text, ARRAYSIZE(exit_text));

@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include <brand.hpp>
 #include "game_mods.hpp"
+#include "pack_order.hpp"
 #include "tools/archive.hpp"
 #include "updater/part_store.hpp"
 
@@ -24,20 +25,11 @@ namespace game_mods
         constexpr auto load_order_name = L"load-order.txt";
         constexpr auto staging_prefix = ".staging-";
 
-        struct order_entry
-        {
-            std::string name;
-            bool enabled{};
-        };
+        using order_entry = pack_order::entry;
 
         std::string lower(const std::string& text)
         {
             return utils::string::to_lower(text);
-        }
-
-        bool is_hidden(const std::string& name)
-        {
-            return name.empty() || name.front() == '.';
         }
 
         // Folder names Windows accepts, minus leading dots (reserved for staging).
@@ -69,33 +61,12 @@ namespace game_mods
 
         std::vector<order_entry> read_order(const std::filesystem::path& folder)
         {
-            std::vector<order_entry> entries;
             std::string text;
             if (!parts::ordinary_path(folder / load_order_name) || !utils::io::read_file(folder / load_order_name, &text))
             {
-                return entries;
+                return {};
             }
-            if (text.starts_with("\xEF\xBB\xBF"))
-            {
-                text.erase(0, 3);
-            }
-
-            for (auto line : utils::string::split(text, '\n'))
-            {
-                while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t'))
-                {
-                    line.pop_back();
-                }
-                if (line.size() < 2 || (line.front() != '+' && line.front() != '-'))
-                {
-                    continue;
-                }
-
-                const auto name = line.substr(1);
-                std::erase_if(entries, [&](const order_entry& e) { return lower(e.name) == lower(name); });
-                entries.push_back({name, line.front() == '+'});
-            }
-            return entries;
+            return pack_order::parse(std::move(text));
         }
 
         bool write_order(const std::filesystem::path& folder, const std::vector<order_entry>& entries)
@@ -120,44 +91,11 @@ namespace game_mods
             return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
         }
 
-        std::vector<std::string> mod_folders(const std::filesystem::path& folder)
-        {
-            std::vector<std::string> names;
-            std::error_code error;
-            for (const auto& entry : std::filesystem::directory_iterator(folder, error))
-            {
-                const auto name = utils::string::path_to_utf8(entry.path().filename());
-                if (entry.is_directory(error) && parts::ordinary_path(entry.path()) && !is_hidden(name) && has_pack_manifest(entry.path()))
-                {
-                    names.push_back(name);
-                }
-            }
-            std::ranges::sort(names, [](const auto& a, const auto& b) { return lower(a) < lower(b); });
-            return names;
-        }
-
         // Brings the load order in line with the folders: drops missing mods, appends new ones.
         std::vector<order_entry> reconcile(const std::filesystem::path& folder)
         {
-            auto entries = read_order(folder);
-            const auto folders = mod_folders(folder);
-            const auto before = entries.size();
-
-            std::erase_if(entries, [&](const order_entry& entry)
-            {
-                return std::ranges::none_of(folders, [&](const auto& name) { return lower(name) == lower(entry.name); });
-            });
-            auto changed = entries.size() != before;
-
-            for (const auto& name : folders)
-            {
-                const auto listed = std::ranges::any_of(entries, [&](const auto& entry) { return lower(entry.name) == lower(name); });
-                if (!listed)
-                {
-                    entries.push_back({name, true});
-                    changed = true;
-                }
-            }
+            bool changed{};
+            auto entries = pack_order::reconcile(read_order(folder), pack_order::folders(folder), changed);
 
             if (changed || !utils::io::file_exists(folder / load_order_name))
             {
