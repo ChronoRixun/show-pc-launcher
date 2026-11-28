@@ -118,19 +118,31 @@ namespace release_source
         return shared().last(repo, value);
     }
 
-    std::array<release_channel::outcome, 2> resolve_shared_parts(const channel selected)
+    release_channel::outcome resolve_set(const std::string& repo, const channel selected)
     {
-        std::array<release_channel::outcome, 2> outcomes;
-        if (utils::flags::has_flag("offline")) return outcomes;
-        const auto reply = get(api_base() + "/repos/" + parts_repo + "/releases?per_page=30");
-        outcomes[0] = release_resolver::select_from_feed(reply, selected, {"server.json", "SHA256SUMS.txt"}, "server-");
-        outcomes[1] = release_resolver::select_from_feed(reply, selected, {"profile.json", "SHA256SUMS.txt"}, "profile-");
-        return outcomes;
+        release_channel::outcome outcome;
+        if (utils::flags::has_flag("offline"))
+        {
+            outcome.error = "Offline mode.";
+            return outcome;
+        }
+        const auto reply = get(api_base() + "/repos/" + repo + "/releases?per_page=30");
+        outcome = release_resolver::select_from_feed(reply, selected, {set_file}, set_tag_prefix);
+        if (!outcome.chosen)
+            utils::logger::write("runtime set: {} ({}): {}", repo, release_channel::channel_name(selected), outcome.error);
+        return outcome;
     }
 
     bool allowed_download_url(const std::string_view url)
     {
-        const auto path = "/" + std::string(launcher_repo) + "/releases/download/";
+        return allowed_download_url(url, launcher_repo);
+    }
+
+    bool allowed_download_url(const std::string_view url, const std::string_view repo)
+    {
+        if (repo.empty() || repo.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-/") != repo.npos ||
+            std::ranges::count(repo, '/') != 1 || repo.front() == '/' || repo.back() == '/') return false;
+        const auto path = "/" + std::string(repo) + "/releases/download/";
 #ifdef LAUNCHER_UPDATE_FIXTURE
         if (const auto local = utils::http::fixture_origin(); !local.empty())
             return url.starts_with(local + path);

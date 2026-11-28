@@ -242,6 +242,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/commands/game_status.cpp",
        "./src/launcher/updater/versioned_update_files.cpp", "./src/launcher/updater/release_channel.cpp",
        "./src/launcher/updater/release_resolver.cpp", "./src/launcher/updater/part_manifest.cpp",
+       "./src/launcher/updater/set_manifest.cpp",
        "./src/launcher/support/redact.cpp", "./src/launcher/support/report_rules.cpp",
        "./src/launcher/show23/sfo.cpp", "./src/launcher/show23/package_header.cpp",
        "./src/launcher/show23/input_paths.cpp", "./src/launcher/show23/input_checks.cpp",

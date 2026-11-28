@@ -11,6 +11,7 @@
 #include "show23/card_import.hpp"
 #include "show23/play_session.hpp"
 #include "show23/server_paths.hpp"
+#include "updater/game_channel.hpp"
 #include "updater/part_store.hpp"
 #include "updater/release_source.hpp"
 #include "show23/game_record.hpp"
@@ -182,6 +183,7 @@ namespace
         };
         const auto& layout = versioned_start::layout();
         if (!layout) return error("Extract the entire launcher ZIP before using the manual commands.");
+        const auto bundle_root = game_channel::select_bundle(games::show23, layout.release);
         int count{};
         const auto args = CommandLineToArgvW(GetCommandLineW(), &count);
         if (!args) return 1;
@@ -237,7 +239,7 @@ namespace
         if (action == manual_action::setup)
         {
             if (count < 4 || count > 5) return error("Choose an unpacked base folder and an optional update folder.");
-            const auto bundle = parts::read_runtime(layout.release);
+            const auto bundle = parts::read_runtime(bundle_root);
             std::string details;
             if (!parts::verify_play_runtime(bundle, version, details)) return error(details);
             const auto script = manual_script(bundle);
@@ -248,11 +250,11 @@ namespace
             {
                 const parts::runtime_lease lease(install, true);
                 if (!lease) return error("The game runtime is in use or its lock cannot be opened.");
-                const auto status = parts::inspect_bundled_runtime(layout.release, install, version);
+                const auto status = parts::inspect_bundled_runtime(bundle_root, install, version);
                 if (!status.fresh) return error("Choose a fresh install folder for manual setup.");
                 if (const auto code = launch(bundle, command); code) return code;
             }
-            if (!parts::stage_bundled_runtime(layout.release, install, version))
+            if (!parts::stage_bundled_runtime(bundle_root, install, version))
                 return error("The game folders were recorded, but the bundled runtime could not be installed.");
             return 0;
         }
@@ -264,13 +266,13 @@ namespace
         {
             const auto rollback = count == 4 && std::wstring_view(args[3]) == L"--rollback";
             if (count != 3 && !rollback) return error("Give an install folder and optional --rollback.");
-            const auto result = parts::change_runtime(layout.release, install, version,
+            const auto result = parts::change_runtime(bundle_root, install, version,
                 rollback ? parts::runtime_change::rollback : parts::runtime_change::update);
             if (result == "in-use") return error("Stop Play and close card import before changing the runtime.");
             return result.empty() ? 0 : error(result);
         }
-        if (!parts::stage_bundled_runtime(layout.release, install, version))
-            return error(parts::inspect_bundled_runtime(layout.release, install, version).message);
+        if (!parts::stage_bundled_runtime(bundle_root, install, version))
+            return error(parts::inspect_bundled_runtime(bundle_root, install, version).message);
         const parts::runtime_lease lease(install, false);
         if (!lease) return error("The game runtime is in use or its lock cannot be opened.");
         const auto runtime = parts::read_runtime(install);
@@ -327,13 +329,34 @@ namespace
         const auto action = setting("LAUNCHER_FIXTURE_ACTION");
         if (action == "confirm") return 0;
         const auto install = std::filesystem::path(setting("LAUNCHER_FIXTURE_INSTALL"));
+        if (action == "game-fetch")
+        {
+            // Check the Show 23 runtime channel and download and assemble its newest set.
+            const auto checked = game_channel::check(games::show23, release_source::current_channel(), current);
+            game_channel::fetch_result fetched;
+            if (checked.found) fetched = game_channel::fetch(games::show23, *checked.found, current, {}, {});
+            rapidjson::Document doc(rapidjson::kObjectType);
+            auto& allocator = doc.GetAllocator();
+            const auto& message = checked.found ? fetched.error : checked.error;
+            doc.AddMember("ok", checked.found && fetched.error.empty(), allocator);
+            doc.AddMember("version", rapidjson::Value(checked.found ? checked.found->set.version.c_str() : "", allocator), allocator);
+            rapidjson::Value names(rapidjson::kArrayType);
+            for (const auto& name : fetched.downloaded) names.PushBack(rapidjson::Value(name.c_str(), allocator), allocator);
+            doc.AddMember("downloaded", names, allocator);
+            doc.AddMember("message", rapidjson::Value(message.c_str(), allocator), allocator);
+            rapidjson::StringBuffer buffer;
+            rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+            doc.Accept(writer);
+            utils::io::write_file(data / "fixture-game-result.json", buffer.GetString());
+            return 0;
+        }
         if (action == "stage" || action == "inspect-runtime" || action == "repair" ||
-            action == "activate-runtime" || action == "verify-runtime")
+            action == "activate-runtime" || action == "verify-runtime" || action == "play-floor")
         {
             const auto relative = install.lexically_relative(data.parent_path());
             if (relative.empty() || relative == "." || *relative.begin() == ".." ||
                 !versions::plain_path(install, true)) return 6;
-            const auto& bundle = layout.release;
+            const auto bundle = game_channel::select_bundle(games::show23, layout.release);
             bool ok = true;
             std::string error;
             if (action == "stage") ok = parts::stage_bundled_runtime(bundle, install, current);
@@ -346,6 +369,13 @@ namespace
             {
                 error = parts::change_runtime(bundle, install, current, parts::runtime_change::update);
                 ok = error.empty();
+            }
+            if (action == "play-floor")
+            {
+                // What Play records before it starts the local server.
+                const auto runtime = parts::read_runtime(install);
+                ok = parts::verify_play_runtime(runtime, current, error) &&
+                    parts::remember_server_state_version(install, runtime.manifests[parts::index(parts::id::server)]->version);
             }
             if (action == "verify-runtime")
             {

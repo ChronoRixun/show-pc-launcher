@@ -1,0 +1,96 @@
+#include "std_include.hpp"
+#include "test.hpp"
+#include "updater/set_manifest.hpp"
+
+namespace
+{
+    std::string package(const std::string& part, const std::string& version = "0.2.9", const std::string& name = {},
+                        const std::string& size = "10", const std::string& sha = std::string(64, 'a'))
+    {
+        return std::format(R"({{"part":"{}","version":"{}","name":"{}","size":{},"sha256":"{}"}})", part, version,
+                           name.empty() ? "show23-" + part + "-" + version + ".zip" : name, size, sha);
+    }
+
+    std::string set_json(const std::string& version = "0.2.9", const std::string& channel = "stable",
+                         const std::string& packages = {}, const std::string& extra = {})
+    {
+        const auto listed = packages.empty() ? package("emulator") + "," + package("server") + "," + package("profile") : packages;
+        return std::format(R"({{"schema":1,"game":"show23","version":"{}","channel":"{}","min_launcher":"0.2.9",{}"parts":[{}]}})",
+                           version, channel, extra, listed);
+    }
+}
+
+TEST(set_manifest_accepts_the_strict_schema)
+{
+    std::string error;
+    const auto parsed = set_manifest::parse(set_json(), error);
+    CHECK(parsed && error.empty());
+    CHECK(parsed && parsed->game == "show23" && parsed->version == "0.2.9" && parsed->min_launcher == "0.2.9");
+    CHECK(parsed && parsed->packages[1].part == parts::id::server && parsed->packages[1].name == "show23-server-0.2.9.zip");
+    CHECK(parsed && parsed->packages[2].size == 10 && parsed->packages[2].sha256 == std::string(64, 'a'));
+    // A part kept from an earlier set names that set's version.
+    CHECK(set_manifest::parse(set_json("0.2.10", "stable", package("emulator", "0.2.10") + "," + package("server") + "," +
+                                       package("profile")), error));
+    CHECK(set_manifest::parse(set_json("0.2.10-beta.1", "beta"), error));
+}
+
+TEST(set_manifest_rejects_unknown_shapes_and_unsafe_packages)
+{
+    std::string error;
+    const auto ordered = [](const std::string& a, const std::string& b, const std::string& c) { return a + "," + b + "," + c; };
+    for (const auto& invalid : {
+             "null"s, "[]"s, set_json() + "junk", set_json() + '\0',
+             set_json("0.2.9", "stable", {}, R"("extra":1,)"),                     // unknown field
+             set_json("0.2.9", "beta"), set_json("0.2.9-beta.1", "stable"),        // channel and version disagree
+             set_json("0.2"),                                                     // not three numbers
+             set_json("0.2.9", "stable", ordered(package("server"), package("emulator"), package("profile"))),
+             set_json("0.2.9", "stable", package("emulator") + "," + package("server")),
+             set_json("0.2.9", "stable", ordered(package("emulator", "0.2.10"), package("server"), package("profile"))),
+             set_json("0.2.9", "stable", ordered(package("emulator", "0.2.9", "../x.zip"), package("server"), package("profile"))),
+             set_json("0.2.9", "stable", ordered(package("emulator", "0.2.9", "a/b.zip"), package("server"), package("profile"))),
+             set_json("0.2.9", "stable", ordered(package("emulator", "0.2.9", "engine.exe"), package("server"), package("profile"))),
+             set_json("0.2.9", "stable", ordered(package("emulator", "0.2.9", "same.zip"), package("server", "0.2.9", "same.zip"),
+                                                 package("profile"))),
+             set_json("0.2.9", "stable", ordered(package("emulator", "0.2.9", {}, "0"), package("server"), package("profile"))),
+             set_json("0.2.9", "stable", ordered(package("emulator", "0.2.9", {}, "-1"), package("server"), package("profile"))),
+             set_json("0.2.9", "stable", ordered(package("emulator", "0.2.9", {}, "10", std::string(64, 'A')), package("server"),
+                                                 package("profile"))),
+             set_json("0.2.9", "stable", ordered(package("emulator", "0.2.9", {}, "10", std::string(63, 'a')), package("server"),
+                                                 package("profile"))),
+         })
+        CHECK(!set_manifest::parse(invalid, error) && !error.empty());
+}
+
+TEST(set_manifest_offer_checks_game_release_channel_and_launcher)
+{
+    std::string error;
+    const auto set = *set_manifest::parse(set_json(), error);
+    const auto beta = *set_manifest::parse(set_json("0.2.10-beta.1", "beta"), error);
+    using release_channel::channel;
+    CHECK(set_manifest::offer_error(set, "show23", "0.2.9", false, "1.0.0-beta.1", channel::stable).empty());
+    CHECK(!set_manifest::offer_error(set, "show24", "0.2.9", false, "1.0.0-beta.1", channel::stable).empty());
+    CHECK(!set_manifest::offer_error(set, "show23", "0.2.10", false, "1.0.0-beta.1", channel::stable).empty());
+    CHECK(!set_manifest::offer_error(set, "show23", "0.2.9", true, "1.0.0-beta.1", channel::stable).empty());
+    CHECK(!set_manifest::offer_error(set, "show23", "0.2.9", false, "0.2.8", channel::stable).empty());
+    CHECK(set_manifest::offer_error(beta, "show23", "0.2.10-beta.1", true, "1.0.0-beta.1", channel::beta).empty());
+    CHECK(!set_manifest::offer_error(beta, "show23", "0.2.10-beta.1", true, "1.0.0-beta.1", channel::stable).empty());
+}
+
+TEST(set_manifest_writes_part_manifests_in_the_packager_format)
+{
+    std::string error;
+    const auto set = *set_manifest::parse(set_json("0.2.10-beta.1", "beta", package("emulator", "0.2.10-beta.1") + "," +
+                                                    package("server", "0.2.10-beta.1") + "," + package("profile")), error);
+    const std::vector<parts::file> files{{"olserver.py", 3, std::string(64, 'a')}, {"replies/x.bin", 0, std::string(64, 'b')}};
+    // json.dumps(manifest, indent=2) + "\n" from tools/package-versioned.py for the same manifest.
+    const auto expected =
+        "{\n  \"schema\": 1,\n  \"part\": \"server\",\n  \"version\": \"0.2.10-beta.1\",\n  \"channel\": \"beta\",\n"
+        "  \"min_launcher\": \"0.2.9\",\n  \"files\": [\n    {\n      \"path\": \"olserver.py\",\n      \"size\": 3,\n"
+        "      \"sha256\": \"" + std::string(64, 'a') + "\"\n    },\n    {\n      \"path\": \"replies/x.bin\",\n"
+        "      \"size\": 0,\n      \"sha256\": \"" + std::string(64, 'b') + "\"\n    }\n  ],\n  \"compatibility\": {\n"
+        "    \"launcher\": \">=0.2.9\",\n    \"emulator\": \"=0.2.10-beta.1\",\n    \"profile\": \"=0.2.10-beta.1\"\n  }\n}\n";
+    const auto json = set_manifest::part_manifest_json(set, parts::id::server, files);
+    CHECK(json == expected);
+    const auto parsed = parts::parse(json, error);
+    CHECK(parsed && parsed->version == "0.2.10-beta.1" && parsed->files.size() == 2 && parsed->min_launcher == "0.2.9");
+}

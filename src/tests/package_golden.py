@@ -72,7 +72,7 @@ def main():
         engine, server = fixture(root)
         package.__globals__["REPO"] = root
         out = root / "out"
-        package(TAG, "0.2.0", engine, server, out)
+        package(TAG, "0.2.0", engine, server, out, runtime=TAG)
         with ZipFile(out / (ARCHIVE + ".zip")) as archive:
             paths = archive.namelist()
             check("portable-paths.txt", ("\n".join(paths) + "\n").encode())

@@ -20,6 +20,10 @@ EXE = BRAND["SLOT_EXE"]
 MARKERS = ("LAUNCHER_FIXTURE_PORT", "LAUNCHER_UPDATE_FIXTURE", "show-pc-update-fixture-",
            "fixture-mode", "fixture-before-image")
 PARTS = {"emulator": "emulator", "server": "server", "profile": "tools/profile"}
+# The bundled Show 23 runtime keeps the show23-pc numbering, independent of the launcher version. An
+# install's server floor follows it, and a floor of 1.0.0 or more would lock out every show23-pc launcher.
+RUNTIME_VERSION_FILE = REPO / "tools/show23-runtime-version.txt"
+RUNTIME_CEILING = (1, 0, 0)
 
 
 def version(value):
@@ -30,6 +34,12 @@ def version(value):
     if core < FIRST_VERSIONED:
         raise ValueError("A versioned tag starts at 0.1.3.")
     return (*core, match[4] is None, int(match[4] or 0))
+
+
+def runtime_version(value):
+    if version(value)[:3] >= RUNTIME_CEILING:
+        raise ValueError(f"The Show 23 runtime version continues the show23-pc line below 1.0.0, not {value}.")
+    return value
 
 
 def digest(path):
@@ -260,7 +270,8 @@ def staging(out):
         shutil.rmtree(root)
 
 
-def package(tag, floor, engine, server, out, manual_mode=None, server_license=None):
+def package(tag, floor, engine, server, out, manual_mode=None, server_license=None, *, runtime):
+    runtime_version(runtime)
     if version(floor) > version(tag):
         raise ValueError("The first versioned tag cannot be newer than this release.")
     channel = "beta" if "-beta." in tag else "stable"
@@ -289,7 +300,7 @@ def package(tag, floor, engine, server, out, manual_mode=None, server_license=No
                 raise ValueError(f"Release build asset missing: {required.name}")
         copy_tree(cef, release / "cef/release")
         copy_tree(ui, release / "ui")
-        stage_runtime(release, tag, engine, server, manual_mode, server_license)
+        stage_runtime(release, runtime, engine, server, manual_mode, server_license)
         if not (release / "LICENSES/server.txt").is_file():
             raise ValueError("Supply the staged server licence with --server-license.")
         launcher_notices(release)
@@ -327,6 +338,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", default=(REPO / "tools/release-version.txt").read_text(encoding="ascii").strip())
     parser.add_argument("--min-launcher")
+    parser.add_argument("--runtime-version", default=RUNTIME_VERSION_FILE.read_text(encoding="ascii").strip(),
+                        help="Version of the bundled Show 23 runtime (default: tools/show23-runtime-version.txt)")
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--server", type=Path, required=True)
     parser.add_argument("--manual-mode", type=Path)
@@ -346,6 +359,6 @@ if __name__ == "__main__":
             print(f"Staged runtime {args.version} in {args.out}")
         else:
             package(args.version, args.min_launcher or FIRST_NATIVE, args.engine, args.server, args.out,
-                    args.manual_mode, args.server_license)
+                    args.manual_mode, args.server_license, runtime=args.runtime_version)
     except (OSError, ValueError, KeyError, TypeError) as error:
         sys.exit(str(error))

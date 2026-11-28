@@ -17,7 +17,6 @@
 namespace release_source
 {
     constexpr auto launcher_repo = brand::launcher_repository;
-    constexpr auto parts_repo = brand::runtime_repository;
 
     // The setting (launcher-update-channel): Stable unless the player chose Beta.
     release_channel::channel current_channel();
@@ -32,10 +31,15 @@ namespace release_source
     // The last outcome for `repo` and `channel` this run, without asking GitHub (nullopt: none yet).
     std::optional<release_channel::outcome> last(const std::string& repo, release_channel::channel channel);
 
-    // One feed is shared by server and profile. Filter on distinct tag prefixes.
-    std::array<release_channel::outcome, 2> resolve_shared_parts(release_channel::channel channel);
+    // A game's runtime sets (docs/game-channel.md): the newest `set-v<version>` release of `repo` with a
+    // set.json, from the release list on both channels. Not cached; never called with -offline.
+    inline constexpr auto set_tag_prefix = "set-";
+    inline constexpr auto set_file = "set.json";
+    release_channel::outcome resolve_set(const std::string& repo, release_channel::channel channel);
 
-    // Where a file of `chosen` is: by its tag (never releases/latest).
+    // Where a file of `chosen` is: by its tag (never releases/latest). Only the launcher's own
+    // repository, or for a game's runtime set exactly that game's repository.
     bool allowed_download_url(std::string_view url);
+    bool allowed_download_url(std::string_view url, std::string_view repo);
     std::string file_url(const std::string& repo, const release_channel::release& chosen, const std::string& file);
 }

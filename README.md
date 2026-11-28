@@ -103,6 +103,8 @@ msbuild build/show-pc.sln /m /p:Configuration=Release /p:Platform=x64
 .\tools\package-release.ps1 -EnginePackage $engine -ServerFolder $server -ManualMode $manual -ServerLicense $serverLicense
 ```
 
+The bundled Show 23 runtime is labelled with its own version, `tools/show23-runtime-version.txt` (or `-RuntimeVersion`), which continues the show23-pc numbering below 1.0.0 and never takes the launcher version. To publish a runtime set for the game's update channel, see [Game runtime channel](docs/game-channel.md).
+
 The engine folder supplies `MANIFEST.tsv`, the executable, DLLs, defaults and preparation scripts. The server folder supplies the Python program, its replies and tables, embedded Python, and optional local Pillow files. The packager reads local files and creates the portable archive, `launcher.json` and `SHA256SUMS.txt`. `package-portable.ps1` accepts the same inputs. To stage a runtime without an archive, use `stage-runtime.ps1` with those inputs and a fresh `-OutDir`.
 
 Before publishing, fill in the corresponding-source link in `tools/engine-source.txt`. Provide the bundled libraries' required licence texts and notices under `LICENSES/` in the engine input and list them in its manifest. For later releases, use `-MinLauncher` to name the oldest compatible native launcher when offering an in-app update.

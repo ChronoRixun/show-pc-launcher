@@ -1,0 +1,57 @@
+# Game runtime channel and package cache
+
+Each game's runtime (for Show 23: game engine, local server and profile) has its own version line and its own release feed. The launcher's version only labels the launcher. Show 23 runtime versions continue the show23-pc numbering (0.2.9 and up), so an install's `manifests/server-state-version.txt` never moves above what the show23-pc launchers accept.
+
+The activation machinery is unchanged: `parts::inspect_bundled_runtime`, `stage_bundled_runtime`, `change_runtime` and `repair_bundled_runtime` take a *bundle* folder with the slot shape (`manifests/runtime.txt`, `manifests/<version>/{emulator,server,profile}.json`, `runtime/<version>/{emulator,server,tools/profile}`). The channel only produces more bundle folders. Lease, server floor, history, restore and repair work as before.
+
+## Set release
+
+A game's repository publishes one release per runtime set, tagged `set-v<version>` (for example `set-v0.2.9` in `ChronoRixun/show23-pc`). Its assets are `set.json`, one ZIP per part and `SHA256SUMS.txt` for people. The launcher reads the release list (`releases?per_page=30`) on both channels: Stable takes the newest final `set-v*` release, Beta also takes pre-releases. Other tags in the repository are ignored.
+
+`set.json` is strict schema 1. Unknown and duplicate fields are rejected.
+
+~~~json
+{
+  "schema": 1,
+  "game": "show23",
+  "version": "0.2.9",
+  "channel": "stable",
+  "min_launcher": "0.2.9",
+  "parts": [
+    {"part": "emulator", "version": "0.2.9", "name": "show23-emulator-0.2.9.zip", "size": 123, "sha256": "<64 hex>"},
+    {"part": "server", "version": "0.2.9", "name": "show23-server-0.2.9.zip", "size": 456, "sha256": "<64 hex>"},
+    {"part": "profile", "version": "0.2.9", "name": "show23-profile-0.2.9.zip", "size": 78, "sha256": "<64 hex>"}
+  ]
+}
+~~~
+
+- `version` equals the tag's version; `channel` is `beta` exactly for a pre-release version, as in part manifests.
+- `min_launcher` is the oldest launcher that may install the set.
+- `parts` lists emulator, server and profile, in that order. A part's `version` is the set in which its ZIP last changed. `name` is the release asset, a plain file name ending in `.zip`.
+- A part ZIP holds the part's files at their paths in the component folder, and nothing else.
+
+The launcher writes each part manifest of the assembled bundle itself: version and channel from the set, `min_launcher` from the set, `compatibility.launcher` `>=<min_launcher>`, the other parts `=<set version>`, and the files in ZIP order with their sizes and SHA-256. `tools/package-versioned.py` writes the bundled runtime's manifests with the same rules and byte format, so a set and a launcher package of the same version give identical manifests (and the same match fingerprint).
+
+## Package cache
+
+Under the launcher data folder (portable `show-pc\`, else `%LOCALAPPDATA%\show-pc`):
+
+| Path | Contents |
+| --- | --- |
+| `packages\<game>-downloads\<sha256>.zip` | Verified part ZIPs, named by content. Rehashed before each use; a mismatch is deleted. |
+| `packages\<game>-<version>\` | An assembled set: the slot shape above plus the `set.json` it came from. Published by one rename of a finished temporary folder. |
+| `packages\.<game>-*` | Temporaries; removed at the next fetch. |
+
+A part whose SHA-256 is already cached is not downloaded again, so an engine-only update downloads one ZIP. Offline, the assembled sets on disk are still offered.
+
+## Selection
+
+The bundle for a game is the newest of the launcher's own bundled runtime and the assembled sets of that game; a tie keeps the launcher's bundle. Setup, Play, Update engine and server, Restore and Repair all use that one choice.
+
+## Launcher package
+
+The portable package still carries one Show 23 runtime so that Setup works offline, labelled with the Show 23 runtime version given explicitly (`--runtime-version`, default `tools/show23-runtime-version.txt`), never with the launcher version. The packager refuses a Show 23 runtime version of 1.0.0 or higher.
+
+## Publishing a set
+
+`tools/package-runtime.py --runtime <slot-shaped runtime folder> --version <set version> --out <new folder> [--previous <earlier set.json>]` writes `set.json`, the part ZIPs and `SHA256SUMS.txt`. Output is deterministic: the same inputs give the same bytes. With `--previous`, a part whose ZIP is byte-identical to the earlier set's keeps its earlier part version and asset name. Upload every file of the output folder to the `set-v<version>` release.

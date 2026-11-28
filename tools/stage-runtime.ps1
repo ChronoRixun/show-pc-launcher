@@ -9,7 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (!$Version) { $Version = (Get-Content -LiteralPath "$PSScriptRoot/release-version.txt" -Raw).Trim() }
+if (!$Version) { $Version = (Get-Content -LiteralPath "$PSScriptRoot/show23-runtime-version.txt" -Raw).Trim() }
 $stageArgs = @('--stage-only', '--version', $Version, '--engine', $EnginePackage,
                '--server', $ServerFolder, '--out', $OutDir)
 if ($ManualMode) { $stageArgs += @('--manual-mode', $ManualMode) }

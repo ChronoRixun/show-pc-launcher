@@ -11,7 +11,7 @@ The desktop interface and update model follow the companion project's [launcher 
 | [part_store.cpp](../src/launcher/updater/part_store.cpp) | Active runtime metadata, Ready state and Verify Files |
 | [release-manifest.md](release-manifest.md) | Release assets, compatibility rules and install records |
 
-Setup uses verified unpacked folders in place. The install folder contains launcher files, including `data/games/CUSA35521/game.json`. Setup writes the game record before `manifests/game-ready.txt`, then remembers the install folder. Startup checks that the marker and record are valid and that each recorded executable still exists at the saved size. Verify Files rechecks both folders and checks any installed runtime against its manifests. The bundled runtime can be staged again if its installed files fail verification. Download-based runtime installation is pending. Mods handles local pack folders and their enabled state. Pack schema validation and loading belong to the runtime.
+Setup uses verified unpacked folders in place. The install folder contains launcher files, including `data/games/CUSA35521/game.json`. Setup writes the game record before `manifests/game-ready.txt`, then remembers the install folder. Startup checks that the marker and record are valid and that each recorded executable still exists at the saved size. Verify Files rechecks both folders and checks any installed runtime against its manifests. The bundled runtime can be staged again if its installed files fail verification. Runtime sets can also be downloaded per game ([game-channel.md](game-channel.md)). Mods handles local pack folders and their enabled state. Pack schema validation and loading belong to the runtime.
 
 
 ## Game tiles

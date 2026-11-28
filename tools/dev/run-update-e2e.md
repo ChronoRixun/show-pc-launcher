@@ -45,6 +45,10 @@ python -B tools/update-e2e.py @common --work $work --cases E1,E2,E3,E4,E5,E6,E7,
 
 Read `results.json` under `--work` for case results and paths. Add or remove case families with `--cases`. `--cases E1` runs the local extraction, confirmation and staging case without fetching a release.
 
+## Game runtime channel cases
+
+G1 to G4 and V1 ([game-channel.md](../../docs/game-channel.md)) need a fifth fixture build at the version in `tools/release-version.txt`. Build it with the recipe above (`$env:LAUNCHER_PACKAGE_VERSION = (Get-Content -Raw tools/release-version.txt).Trim()`), copy it to `build/update-e2e/inputs/<version>.exe`, and add `--game-launcher <that exe>` and `G1,G2,G3,G4,V1` to the headless command. The cases build their runtime sets with `tools/package-runtime.py`, serve them as the game repository's release list on loopback, and check fresh setup, update, engine-only update (one download), a bad SHA-256 and the bundled runtime's version line on a 0.2.8 install.
+
 ## Cases that need extra inputs
 
 | Case | Inputs and invocation |

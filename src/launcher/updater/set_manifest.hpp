@@ -1,0 +1,45 @@
+#pragma once
+
+#include "part_manifest.hpp"
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// A game's runtime set (set.json, docs/game-channel.md): the engine, server and profile packages of
+// one runtime version. Strict schema 1, like part manifests. No network or file I/O.
+namespace set_manifest
+{
+    inline constexpr std::array runtime_parts{parts::id::emulator, parts::id::server, parts::id::profile};
+
+    struct package
+    {
+        parts::id part;
+        std::string version; // the set in which this ZIP last changed
+        std::string name;    // release asset
+        std::uint64_t size;
+        std::string sha256;
+    };
+
+    struct manifest
+    {
+        std::string game;
+        std::string version;
+        release_channel::channel channel;
+        std::string min_launcher;
+        std::array<package, runtime_parts.size()> packages; // emulator, server, profile
+    };
+
+    std::optional<manifest> parse(std::string_view json, std::string& error);
+
+    // Empty when `set` belongs to `game`, matches the release it came from and may be installed by
+    // `running_launcher` on `selected`.
+    std::string offer_error(const manifest& set, std::string_view game, std::string_view release_version,
+                            bool prerelease, std::string_view running_launcher, release_channel::channel selected);
+
+    // The part manifest an assembled set gets, in the byte format tools/package-versioned.py writes.
+    std::string part_manifest_json(const manifest& set, parts::id part, const std::vector<parts::file>& files);
+}

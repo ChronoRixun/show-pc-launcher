@@ -16,6 +16,7 @@
 #include "show23/profile_settings.hpp"
 #include "show23/shortcuts.hpp"
 #include "show23/unpacker.hpp"
+#include "updater/game_channel.hpp"
 #include "updater/launcher_update.hpp"
 #include "updater/part_store.hpp"
 #include "updater/release_source.hpp"
@@ -240,7 +241,7 @@ namespace commands
         {
             if (&game != &games::show23) return utils::properties::get_appdata_path() / "fixture-bundle";
             const auto& layout = versioned_start::layout();
-            return layout ? layout.release : utils::properties::get_appdata_path();
+            return game_channel::select_bundle(game, layout ? layout.release : utils::properties::get_appdata_path());
         }
 
         bool prepare_runtime(const std::filesystem::path& install, const games::game_descriptor& game)

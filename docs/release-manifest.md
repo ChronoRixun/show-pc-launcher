@@ -5,11 +5,11 @@ Send a UTF-8 JSON manifest with each part release. Each manifest is capped at 25
 | Part | Repository | Tag | Manifest |
 | --- | --- | --- | --- |
 | Launcher | ChronoRixun/show-pc-launcher | v1.2.3 | launcher.json |
-| Game engine | Bundled with the launcher | Launcher version | emulator.json |
-| Server | Bundled with the launcher | Launcher version | server.json |
-| Profile | Bundled with the launcher | Launcher version | profile.json |
+| Game engine | Bundled with the launcher, or a runtime set of ChronoRixun/show23-pc | Show 23 runtime version (0.2.9 and up); runtime sets `set-v0.2.9` | emulator.json |
+| Server | Same as the game engine | Same | server.json |
+| Profile | Same as the game engine | Same | profile.json |
 
-A final version uses channel `stable`. A pre-release such as `1.2.3-beta.1` uses channel `beta` and the GitHub pre-release flag. The launcher downloads only launcher releases. Runtime components are verified from the selected launcher's local bundle.
+A final version uses channel `stable`. A pre-release such as `1.2.3-beta.1` uses channel `beta` and the GitHub pre-release flag. Runtime components are verified from a local bundle: the launcher's own, or a runtime set downloaded and assembled as [game-channel.md](game-channel.md) describes. The bundled runtime is labelled with the Show 23 runtime version, never the launcher version.
 
 Example `server.json` for a three-byte fixture whose contents are `abc`.
 
