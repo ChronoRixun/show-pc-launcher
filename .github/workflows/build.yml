@@ -1,0 +1,52 @@
+name: Build and test
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  release-x64:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: microsoft/setup-msbuild@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate fixture build
+        shell: pwsh
+        env:
+          LAUNCHER_BUILD_UPDATE_FIXTURE: '1'
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'premake.zip'
+          $premake = Join-Path $env:RUNNER_TEMP 'premake'
+          Invoke-WebRequest 'https://github.com/premake/premake-core/releases/download/v5.0.0-beta2/premake-5.0.0-beta2-windows.zip' -OutFile $zip
+          Expand-Archive $zip $premake
+          $env:LAUNCHER_PREMAKE = Join-Path $premake 'premake5.exe'
+          .\generate.bat --update-fixture
+      - name: Build Release x64
+        run: |
+          $env:LAUNCHER_PACKAGE_VERSION = (Get-Content tools/release-version.txt -Raw).Trim()
+          msbuild build/show-pc.sln /m:1 /p:Configuration=Release /p:Platform=x64 /p:TrackFileAccess=false /p:UseStructuredOutput=false
+      - name: Native suite
+        run: .\build\bin\x64\Release\show-pc-tests.exe
+      - name: UI suite
+        run: node src/tests/ui/run.js
+      - name: Package golden
+        run: python -B src/tests/package_golden.py
+      - name: Launcher feature checks
+        run: python -B tools/dev/check_features.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launcher-feature-evidence
+          path: |
+            build/feature-checks/run-*/*.json
+            build/feature-checks/run-*/page.png
+          if-no-files-found: ignore

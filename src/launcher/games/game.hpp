@@ -1,0 +1,92 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace show23
+{
+    struct folder_reference;
+    struct game_presence;
+    struct game_record;
+    struct finding;
+    struct setup_request;
+    struct setup_options;
+    struct setup_report;
+    struct play_request;
+    struct play_options;
+    struct play_result;
+    struct launch_paths;
+    struct launch_plan;
+}
+
+namespace games
+{
+    struct executable_reference
+    {
+        std::uint64_t size;
+        std::string_view sha256;
+    };
+
+    struct input_version
+    {
+        const char* version;
+        const char* metadata_version;
+        executable_reference executable;
+        const show23::folder_reference& folder;
+    };
+
+    struct game_descriptor
+    {
+        const char* key;
+        const char* title_id;
+        const char* display_name;
+        const char* card_art;
+        const char* banner_art;
+        const char* content_id;
+        input_version base, update;
+        const char* playable_version;
+        std::span<const char* const> directory_names, module_names;
+        const char* source_executable;
+        std::array<const wchar_t*, 2> unpackers;
+
+        const char* game_directory;
+        const char* record_file;
+        const char* ready_marker;
+        const char* ready_text;
+        const char* engine_cache;
+        const char* import_cache;
+        const char* activity_mutex;
+        const char* setup_mutex;
+
+        const char* runtime_repo;
+        const char* engine_executable;
+        const char* preparer;
+        const char* server_python;
+        const char* server_script;
+        std::array<std::uint16_t, 2> ports;
+
+        bool card_import;
+        bool unlock_all_cards;
+        bool mods;
+        bool manual_commands;
+
+        std::optional<std::filesystem::path> (*install_folder)();
+        show23::game_presence (*inspect)(const std::filesystem::path&);
+        show23::setup_report (*setup)(const show23::setup_request&, const show23::setup_options&,
+            const std::function<void(const show23::setup_report&)>&);
+        std::vector<show23::finding> (*verify)(const show23::game_record&);
+        show23::play_result (*play)(const show23::play_request&, const show23::play_options&);
+        show23::launch_plan (*build_launch_plan)(const show23::play_request&, const show23::launch_paths&);
+    };
+
+    extern const game_descriptor show23;
+#ifdef LAUNCHER_UPDATE_FIXTURE
+    extern const game_descriptor fixture;
+#endif
+}

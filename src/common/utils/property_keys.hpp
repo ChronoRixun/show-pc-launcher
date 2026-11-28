@@ -1,0 +1,18 @@
+#pragma once
+
+namespace property_keys
+{
+    constexpr auto SHORTCUT_CREATED = "launcher-shortcut-created";
+    constexpr auto START_MENU_SHORTCUT_CREATED = "launcher-start-menu-shortcut-created";
+    constexpr auto AUTO_SHORTCUTS = "launcher-auto-shortcuts";
+    constexpr auto OFFLINE_MODE = "launcher-offline-mode";
+    constexpr auto UPDATE_CHANNEL = "launcher-update-channel";
+    constexpr auto LANGUAGE = "launcher-language";
+    constexpr auto UNPACKER = "show23-unpacker";
+    constexpr auto UNPACKER_CONSENT = "show23-unpacker-consent";
+    constexpr auto PLAYER_NAME = "show23-player-name";
+    constexpr auto CARDS_OFFERED = "show23-cards-offered";
+    constexpr auto RESOLUTION = "show23-resolution";
+    constexpr auto FULLSCREEN = "show23-fullscreen";
+    constexpr auto INSTALL = "show23-install";
+}
