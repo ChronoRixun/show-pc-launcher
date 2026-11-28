@@ -42,17 +42,43 @@
         }
     }
 
+    // One group per game under its name: Show 23's runtime rows (the table main.js fills, moved here
+    // from its place under the launcher row) and then the game's channel row. Built once, when the
+    // game list is known; a game list without a versioned game leaves the runtime table where it is.
+    function build() {
+        const box = $('game-channels');
+        const runtime = $('runtime-parts-table');
+        if (!box) return;
+        box.textContent = '';
+        for (const game of state.games) {
+            const group = make('div', 'game-group');
+            group.dataset.gameGroup = game.key;
+            group.setAttribute('role', 'group');
+            const heading = make('h3', 'game-group-h', game.displayName);
+            heading.id = 'game-group-' + game.key;
+            group.setAttribute('aria-labelledby', heading.id);
+            group.appendChild(heading);
+            if (game.features?.versions && runtime && !box.contains(runtime)) {
+                runtime.setAttribute('aria-labelledby', heading.id);
+                group.appendChild(runtime);
+            }
+            const slot = make('div', 'game-channel-slot');
+            slot.id = 'game-channel-slot-' + game.key;
+            group.appendChild(slot);
+            box.appendChild(group);
+        }
+    }
+
     function render() {
         const box = $('game-channels');
         if (!box) return;
-        box.textContent = '';
         box.hidden = !state.games.length;
         for (const game of state.games) {
             const info = state.channels[game.key] || {};
             const row = make('div', 'set-row game-channel');
             row.dataset.game = game.key;
             const text = make('div');
-            const name = make('span', 'set-name', t('gameChannel.title', { game: game.displayName }));
+            const name = make('span', 'set-name', t('gameChannel.name'));
             name.id = 'game-channel-label-' + game.key;
             text.appendChild(name);
             const help = make('span', 'set-help', line(game, info));
@@ -64,7 +90,8 @@
             const controls = make('div', 'actions settings-controls');
             const select = make('select');
             select.id = 'game-channel-' + game.key;
-            select.setAttribute('aria-labelledby', name.id);
+            // Read as "MLB The Show 23 Engine and server".
+            select.setAttribute('aria-labelledby', 'game-group-' + game.key + ' ' + name.id);
             const follow = info.setting ? '' : info.channel;
             for (const [value, key] of [['', 'gameChannel.follow'], ['stable', 'updateChannel.stable'], ['beta', 'updateChannel.beta']]) {
                 const option = make('option', '', value ? t(key) : t(key, { channel: t('updateChannel.' + (follow || 'stable')) }));
@@ -88,7 +115,9 @@
             download.addEventListener('click', () => fetchSet(game.key));
             controls.appendChild(download);
             row.appendChild(controls);
-            box.appendChild(row);
+            const slot = $('game-channel-slot-' + game.key);
+            slot.textContent = '';
+            slot.appendChild(row);
         }
     }
 
@@ -138,6 +167,7 @@
         try { games = await run('get-games'); } catch (_) { games = []; }
         state.games = (Array.isArray(games) ? games : [])
             .filter(game => game?.features?.versions || game?.features?.runtimeChannel);
+        build();
         for (const game of state.games) await refresh(game.key);
         render();
         $('check-parts')?.addEventListener('click', () => { if (!window.IS_OFFLINE) check(); });

@@ -299,6 +299,12 @@ svg { flex: none; }
 .parts .state { font-size: 12.5px; color: var(--text-2); display: inline-flex; align-items: center; gap: 7px; }
 .game-channels { margin: 0 0 16px; }
 .game-channels .set-row:last-child { border-bottom: 1px solid var(--line); }
+/* Settings > Updates: each game's rows under its name, below the launcher row. */
+.game-group-h { margin: 6px 0 10px; font: 600 12.5px/1 var(--font-display); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-1); }
+.game-group + .game-group .game-group-h { margin-top: 22px; }
+.game-group .runtime-parts { margin: 0; }
+.game-group .game-channel { border-top: 1px solid var(--line); padding-top: 13px; }
+.parts + .runtime-parts { margin-top: -16px; }
 .game-channel .set-help { overflow-wrap: anywhere; }
 
 /* ---------- update bar ---------- */
@@ -425,8 +431,8 @@ svg.icon { width: 16px; height: 16px; }
 .settings-inputs { flex: 0 1 25rem; min-width: min(17rem, 100%); max-width: 100%; }
 .settings-controls { max-width: 100%; justify-content: flex-end; }
 .settings-grid .parts { table-layout: fixed; overflow-wrap: anywhere; }
-.settings-grid .parts th:nth-child(1) { width: 31%; }
-.settings-grid .parts th:nth-child(2) { width: 24%; }
+.settings-grid .parts th:nth-child(1), .settings-grid .runtime-parts td:nth-child(1) { width: 31%; }
+.settings-grid .parts th:nth-child(2), .settings-grid .runtime-parts td:nth-child(2) { width: 24%; }
 .settings-grid .parts td.v { line-height: 1.4; }
 .channel-settings { margin-bottom: 18px; }
 .channel-settings p, .set-help { margin: 3px 0 0; }

@@ -156,7 +156,7 @@ test('show24: Settings > Updates has a Show 24 engine and server row that never 
     await view.clock.advance(0);
     const rows = view.id('game-channels').querySelectorAll('.game-channel');
     assert.deepEqual(rows.map(row => row.dataset.game), ['show23', 'show24'], 'no row for the fixture');
-    assert.equal(view.id('game-channel-label-show24').textContent, 'MLB The Show 24 engine and server');
+    assert.equal(view.id('game-channel-label-show24').textContent, 'Engine and server');
     assert.equal(view.id('game-channel-status-show24').textContent,
         'No engine and server update has been published on this channel yet.');
     assert.doesNotMatch(view.id('game-channel-status-show24').textContent, /Included with the launcher/);
@@ -177,4 +177,39 @@ test('show24: every language carries the no-engine notice', async () => {
     }
     assert.equal(texts.size, 4, 'each language has its own text');
     i18n.setLanguage('en');
+});
+
+test('show24: Settings > Updates groups the rows per game: Show 23 runtime and channel, then Show 24 channel', async () => {
+    const view = open({
+        'get-show24': setUpWithoutRuntime,
+        'get-game-channel': (requests, payload) => ({ game: payload.game, setting: '', channel: 'stable',
+            installed: payload.game === 'show23' ? '0.2.9' : '', phase: payload.game === 'show23' ? 'up-to-date' : 'unpublished',
+            busy: false, latest: '', missing: 0, done: 0, total: 0, error: '', checkedAt: 1 }),
+        'get-parts': { parts: [{ part: 'launcher', version: '1.0.0' },
+            ...['emulator', 'server', 'profile'].map(part => ({ part, version: '0.2.9', bundled: true, source: 'install' }))] }
+    });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    const box = view.id('game-channels');
+    const groups = box.querySelectorAll('.game-group');
+    assert.deepEqual(groups.map(group => group.dataset.gameGroup), ['show23', 'show24'], 'no group for the fixture');
+    assert.deepEqual(groups.map(group => group.querySelector('.game-group-h').textContent), ['MLB The Show 23', 'MLB The Show 24']);
+    const layout = group => group.children.map(child => child.className);
+    assert.deepEqual(layout(groups[0]), ['game-group-h', 'parts runtime-parts', 'game-channel-slot']);
+    assert.deepEqual(layout(groups[1]), ['game-group-h', 'game-channel-slot'], 'Show 24 has no runtime rows');
+    assert.deepEqual(view.id('parts').children.map(row => row.dataset.part), ['launcher']);
+    assert.equal(box.contains(view.id('parts')), false);
+    assert.deepEqual(groups[0].querySelectorAll('[data-part]').map(row => row.dataset.part), ['emulator', 'server', 'profile']);
+    assert.equal(groups[0].querySelector('#part-status-emulator').textContent, 'From the install folder');
+    assert.deepEqual(groups.map(group => group.querySelector('.game-channel').dataset.game), ['show23', 'show24']);
+    assert.equal(view.id('game-channel-show24').getAttribute('aria-labelledby'), 'game-group-show24 game-channel-label-show24');
+    for (const language of ['fr', 'es', 'ru']) {
+        view.window.LauncherI18n.setLanguage(language);
+        view.window.GameChannelView.render();
+        const label = view.id('game-channel-label-show24').textContent;
+        assert.ok(label && !label.includes('{{') && label !== 'gameChannel.name' && label !== 'Engine and server', language);
+        assert.equal(view.id('game-group-show24').textContent, 'MLB The Show 24', 'game names are not translated');
+    }
+    view.window.LauncherI18n.setLanguage('en');
 });

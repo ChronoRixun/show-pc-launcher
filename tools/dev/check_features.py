@@ -13,6 +13,7 @@ import socket
 import struct
 import subprocess
 import sys
+import time
 import traceback
 import uuid
 
@@ -185,6 +186,81 @@ def show23_existing_install(work, exe, env, name, packager):
     return {"instance": instance, "install": str(install), "packager": str(packager), "state": page,
             "page": {"play": play_label, "gameState": game_state}, "screenshot": str(shot),
             "installFiles": len(before), "visibleOrForegroundWindows": windows}
+
+
+def settings_per_game(work, exe, env, name, packager):
+    """Settings > Updates groups the rows per game under the game's name, the launcher row on top: as a test
+    instance lists the games (Show 23, Show 24, fixture), then as the release build lists them (Show 23 alone;
+    the page sees get-games answer with the Show 23 tile only)."""
+    instance = f"{name}-rows"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    install = show23_028_install.write_install(work / "rows-show23", packager, "0.2.8")
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", (json.dumps({"show23-install": str(install)}, indent=2) + "\n").encode())
+    shots, layouts = {}, {}
+    only_show23 = """(() => {
+        const fetch = window.fetch.bind(window);
+        window.fetch = async (url, init) => {
+            const response = await fetch(url, init);
+            if (url !== '/command' || JSON.parse(init.body).command !== 'get-games') return response;
+            const games = (await response.json()).filter(game => game.key === 'show23');
+            return new Response(JSON.stringify(games), { headers: { 'Content-Type': 'application/json' } });
+        };
+    })();"""
+    layout = """JSON.stringify({
+        launcher: [...document.querySelectorAll('#parts [data-part]')].map(row => row.dataset.part),
+        groups: [...document.querySelectorAll('#game-channels .game-group')].map(group => ({
+            game: group.dataset.gameGroup, heading: group.querySelector('.game-group-h').textContent,
+            parts: [...group.querySelectorAll('[data-part]')].map(row => row.dataset.part),
+            channel: [...group.querySelectorAll('.game-channel')].map(row => row.dataset.game),
+            label: group.querySelector('.game-channel .set-name')?.textContent || ''})),
+        tiles: [...document.querySelectorAll('#game-list [data-game]')].map(tile => tile.dataset.game)})"""
+
+    def settings(launcher, label, games):
+        launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
+        launcher.wait_command("get-games", lambda _: launcher.evaluate(
+            f"document.querySelectorAll('#game-list [data-game]').length === {len(games)}"))
+        launcher.evaluate("document.getElementById('settings').click()")
+        launcher.wait_command("get-games", lambda _: launcher.evaluate(
+            f"document.querySelectorAll('#game-channels .game-channel').length === {len(games) - games.count('fixture')} && "
+            "document.getElementById('part-status-emulator').textContent === 'From the install folder' && "
+            "[...document.querySelectorAll('#game-channels .game-channel .set-help')].every(line => line.textContent)"))
+        launcher.evaluate("document.getElementById('settings-updates').scrollIntoView({block: 'start'})")
+        path = work / f"settings-per-game-{label}.png"
+        launcher.screenshot(path)
+        shots[label] = str(path)
+        if SCREENSHOTS:
+            SCREENSHOTS.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, SCREENSHOTS / path.name)
+        layouts[label] = json.loads(launcher.evaluate(layout))
+        return layouts[label]
+
+    runtime = {"game": "show23", "heading": "MLB The Show 23", "parts": ["emulator", "server", "profile"],
+               "channel": ["show23"], "label": "Engine and server"}
+    with session(instance, available_ports()[0], exe, env) as launcher:
+        two = settings(launcher, "two-games", ["show23", "show24", "fixture"])
+        expect(two, {"launcher": ["launcher"], "tiles": ["show23", "show24", "fixture"], "groups": [
+            runtime, {"game": "show24", "heading": "MLB The Show 24", "parts": [], "channel": ["show24"],
+                      "label": "Engine and server"}]})
+        launcher.call("Page.enable")  # without it the script is not added to the reloaded page
+        launcher.call("Page.addScriptToEvaluateOnNewDocument", source=only_show23)
+        launcher.call("Page.reload")
+        # Until the page has loaded again there is no window.executeCommand to wait with.
+        deadline = time.monotonic() + 20
+        while True:
+            with contextlib.suppress(RuntimeError):  # the old page's context may go away mid-call
+                if launcher.evaluate("document.readyState === 'complete' && typeof window.executeCommand === 'function' "
+                                     "&& !!window.GameChannelView"):
+                    break
+            assert time.monotonic() < deadline, "the page did not load again"
+            time.sleep(0.1)
+        one = settings(launcher, "one-game", ["show23"])
+        expect(one, {"launcher": ["launcher"], "tiles": ["show23"], "groups": [runtime]})
+        windows = visible_windows(launcher.pid)
+        assert not windows, windows
+    return {"instance": instance, "install": str(install), "layouts": layouts, "screenshots": shots,
+            "visibleOrForegroundWindows": windows}
 
 
 def tiles_independent(work, exe, env, name, packager):
@@ -1135,7 +1211,7 @@ def show23_versions_source(work, exe, env, name, packager):
 
     def shot(launcher, label):
         path = work / f"versions-{label}.png"
-        launcher.evaluate("document.getElementById('parts').scrollIntoView({block: 'center'})")
+        launcher.evaluate("document.getElementById('runtime-parts').scrollIntoView({block: 'center'})")
         launcher.screenshot(path)
         shots[label] = str(path)
         if SCREENSHOTS:
@@ -1358,6 +1434,7 @@ def run(out, packager):
     report.check("show23-existing-install", lambda: show23_existing_install(work, exe, env, name, packager))
     report.check("show23-versions-source", lambda: show23_versions_source(work, exe, env, name, packager))
     report.check("tiles-independent", lambda: tiles_independent(work, exe, env, name, packager))
+    report.check("settings-per-game", lambda: settings_per_game(work, exe, env, name, packager))
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
     report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
     report.check("show23-import", lambda: show23_import(work, exe, env, name, packager))

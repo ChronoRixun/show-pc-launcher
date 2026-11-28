@@ -613,7 +613,7 @@
                 "pickUpdateFolder": "Choose folder"
             },
             "gameChannel": {
-                "title": "{{game}} engine and server",
+                "name": "Engine and server",
                 "follow": "Same as the launcher ({{channel}})",
                 "installed": "Installed {{version}}. Use Check for updates to look for a newer one.",
                 "notSetUp": "Not set up yet. Check for updates looks for a newer engine and server.",
@@ -1283,7 +1283,7 @@
                 "verifying": "Vérification des fichiers des composants…"
             },
             "gameChannel": {
-                "title": "Fichiers du jeu de {{game}}",
+                "name": "Fichiers du jeu",
                 "follow": "Comme le lanceur ({{channel}})",
                 "installed": "Version {{version}} installée. Rechercher des mises à jour cherche une version plus récente.",
                 "notSetUp": "Pas encore installé. Rechercher des mises à jour cherche des fichiers du jeu plus récents.",
@@ -2035,7 +2035,7 @@
                 "verifying": "Verificando los archivos de los componentes…"
             },
             "gameChannel": {
-                "title": "Archivos del juego de {{game}}",
+                "name": "Archivos del juego",
                 "follow": "Igual que el lanzador ({{channel}})",
                 "installed": "Versión {{version}} instalada. Buscar actualizaciones busca una más reciente.",
                 "notSetUp": "Aún no está instalado. Buscar actualizaciones busca archivos del juego más recientes.",
@@ -2720,7 +2720,7 @@
                 "verifying": "Проверка файлов компонентов…"
             },
             "gameChannel": {
-                "title": "Файлы игры {{game}}",
+                "name": "Файлы игры",
                 "follow": "Как у лаунчера ({{channel}})",
                 "installed": "Установлена версия {{version}}. «Проверить обновления» ищет более новую.",
                 "notSetUp": "Ещё не установлено. «Проверить обновления» ищет более новые файлы игры.",

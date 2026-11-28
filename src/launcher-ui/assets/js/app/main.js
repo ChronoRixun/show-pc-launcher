@@ -968,7 +968,10 @@
     }
 
     function paintVersions() {
+        // The launcher row stays at the top; the runtime rows go to their own table, which
+        // game-channel-view.js places under the heading of the game they belong to.
         $('parts').textContent = '';
+        $('runtime-parts').textContent = '';
         for (const name of partNames) {
             const item = currentPart(name);
             const title = t('settings.' + name);
@@ -984,7 +987,7 @@
             line.id = 'part-status-' + name;
             statusCell.appendChild(line);
             row.appendChild(statusCell);
-            $('parts').appendChild(row);
+            $(name === 'launcher' ? 'parts' : 'runtime-parts').appendChild(row);
 
             const scoreCell = $('scorebug').querySelector('[data-part="' + name + '"]');
             scoreCell.textContent = '';

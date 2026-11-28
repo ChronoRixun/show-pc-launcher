@@ -97,10 +97,11 @@ test('show23: Settings shows four installed versions and the unpublished-release
     await view.clock.advance(0);
     view.id('settings').click();
     await view.clock.advance(0);
-    assert.equal(view.id('parts').children.length, 4, String(view.logs.at(-1)?.[1] || ''));
+    assert.equal(view.id('parts').children.length, 1, String(view.logs.at(-1)?.[1] || ''));
+    assert.equal(view.id('runtime-parts').children.length, 3);
     assert.equal(view.id('part-status-launcher').textContent, 'No release published yet');
-    assert.match(view.id('parts').textContent, /1\.2\.3-beta\.1Beta/);
-    assert.match(view.id('parts').textContent, /Not installed/);
+    assert.match(view.id('runtime-parts').textContent, /1\.2\.3-beta\.1Beta/);
+    assert.match(view.id('runtime-parts').textContent, /Not installed/);
 });
 
 test('night game: Home highlights Set up and disables the large Play button', async () => {

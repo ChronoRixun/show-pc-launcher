@@ -47,7 +47,7 @@ test('game channel: Settings > Updates has one row per game with a versions pane
     await view.clock.advance(0);
     const rows = view.id('game-channels').querySelectorAll('[data-game]');
     assert.deepEqual(rows.map(row => row.dataset.game), ['show23'], 'only games whose runtime is versioned');
-    assert.equal(view.id('game-channel-label-show23').textContent, 'MLB The Show 23 engine and server');
+    assert.equal(view.id('game-channel-label-show23').textContent, 'Engine and server');
     assert.match(view.id('game-channel-status-show23').textContent, /Installed 0\.2\.9/);
     assert.equal(view.id('game-channel-show23').value, '');
     assert.match(view.id('game-channel-show23').querySelectorAll('option')[0].textContent, /Same as the launcher \(Stable\)/);
@@ -107,12 +107,11 @@ test('game channel: offline mode and errors are reported, and every string exist
     await view.clock.advance(0);
     assert.match(view.id('game-channel-status-show23').textContent, /Offline mode is on/);
     const i18n = view.window.LauncherI18n;
-    const keys = ['title', 'follow', 'installed', 'notSetUp', 'checking', 'upToDate', 'available', 'download',
+    const keys = ['name', 'follow', 'installed', 'notSetUp', 'checking', 'upToDate', 'available', 'download',
                   'downloading', 'ready', 'unpublished', 'offline', 'error', 'busy', 'mb', 'kb'];
     for (const language of ['en', 'fr', 'es', 'ru']) {
         i18n.setLanguage(language);
         for (const key of keys) assert.notEqual(i18n.t('gameChannel.' + key), 'gameChannel.' + key, `${language} ${key}`);
-        assert.match(i18n.t('gameChannel.title', { game: 'MLB The Show 23' }), /MLB The Show 23/, language);
         assert.match(i18n.t('gameChannel.ready', { version: '0.2.10' }), new RegExp(i18n.t('runtimeChange.update')), language);
     }
 });
@@ -141,4 +140,52 @@ test('game channel: activating a downloaded set updates the installed release an
     for (const part of ['emulator', 'server', 'profile'])
         assert.equal(view.id('part-status-' + part).textContent, 'Downloaded update');
     assert.match(view.id('game-channel-status-show23').textContent, /Installed 0\.2\.10/);
+});
+
+const fourParts = { busy: false, parts: [
+    { part: 'launcher', version: '1.0.0' },
+    ...['emulator', 'server', 'profile'].map(part => ({ part, version: '0.2.9', bundled: true, source: 'launcher' }))
+] };
+const layout = group => group.children.map(child => child.className);
+
+test('game channel: with Show 23 alone, Settings > Updates puts its runtime rows and channel row under its name', async () => {
+    const view = open({ 'get-games': [show23], 'get-parts': fourParts, 'check-game-channel': () => true });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    const box = view.id('game-channels');
+    const groups = box.querySelectorAll('.game-group');
+    assert.deepEqual(groups.map(group => group.dataset.gameGroup), ['show23']);
+    assert.equal(box.hidden, false);
+    const [group] = groups;
+    assert.equal(group.querySelector('.game-group-h').textContent, 'MLB The Show 23');
+    assert.equal(group.getAttribute('role'), 'group');
+    assert.equal(group.getAttribute('aria-labelledby'), 'game-group-show23');
+    assert.deepEqual(layout(group), ['game-group-h', 'parts runtime-parts', 'game-channel-slot']);
+    assert.deepEqual(view.id('parts').children.map(row => row.dataset.part), ['launcher'], 'the launcher row stays on top');
+    assert.equal(box.contains(view.id('parts')), false);
+    assert.equal(group.contains(view.id('runtime-parts')), true);
+    assert.deepEqual(view.id('runtime-parts').children.map(row => row.dataset.part), ['emulator', 'server', 'profile']);
+    assert.equal(view.id('runtime-parts-table').getAttribute('aria-labelledby'), 'game-group-show23');
+    assert.equal(view.id('game-channel-label-show23').textContent, 'Engine and server');
+    assert.equal(view.id('game-channel-show23').getAttribute('aria-labelledby'), 'game-group-show23 game-channel-label-show23');
+
+    // Check for updates repaints the rows in place: one channel row, the runtime rows still under the name.
+    view.id('check-parts').click();
+    await view.clock.advance(1000);
+    assert.equal(view.sent('check-game-channel').length, 1);
+    assert.equal(group.querySelectorAll('.game-channel').length, 1);
+    assert.deepEqual(layout(group), ['game-group-h', 'parts runtime-parts', 'game-channel-slot']);
+    assert.equal(view.id('runtime-parts').children.length, 3);
+});
+
+test('game channel: without a game list the runtime rows stay under the launcher row, with no game name', async () => {
+    const view = open({ 'get-games': [], 'get-parts': fourParts });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('game-channels').hidden, true);
+    assert.equal(view.id('game-channels').querySelectorAll('.game-group-h').length, 0);
+    assert.equal(view.id('runtime-parts-table').parentNode, view.id('parts').parentNode.parentNode);
+    assert.equal(view.id('runtime-parts').children.length, 3);
 });
