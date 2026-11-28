@@ -94,13 +94,14 @@ ENGINE_DEVELOPMENT_FILES = {"play.py", "play.ps1", "SOURCE.txt"}
 # What each game's staged runtime must hold (--stage-only --game). Show 23's runtime also travels in the
 # launcher package, whose LICENSES folder carries the engine's notices and source offer. Show 24's comes
 # only from its channel (docs/game-channel.md), so its engine part keeps SOURCE.txt and its server part
-# its own licence, and it has no manual commands. Its version line starts at 0.1.0.
+# its own licence. Its version line starts at 0.1.0. Staging a bundle into an install (parts'
+# complete_layout) asks every server part for manual_mode.py and tables/ol-messages.csv, so Show 24's
+# carries both although its tile offers no manual commands and its server reads the per-build table.
 GAMES = {
     "show23": {"floor": FIRST_VERSIONED, "engine_kept": frozenset(), "server": SERVER_REQUIRED,
                "server_extra": {"manual_mode.py", "LICENSE", "LICENSE.txt"}, "manual": True, "notices": True},
     "show24": {"floor": (0, 1, 0), "engine_kept": frozenset({"SOURCE.txt"}),
-               "server": {"olserver.py", "roster_decode.py", "card_import.py", "python/python.exe",
-                          "tables/ol-messages-CUSA43942-0100.csv", "LICENSE.txt"},
+               "server": SERVER_REQUIRED | {"manual_mode.py", "tables/ol-messages-CUSA43942-0100.csv", "LICENSE.txt"},
                "server_extra": set(), "manual": False, "notices": False},
 }
 
@@ -159,7 +160,7 @@ def copy_server(source, target, manual_mode, game="show23"):
         raise ValueError("Supply a staged server with its embedded Python, tables and protocol replies.")
     if not GAMES[game]["manual"]:
         if manual_mode is not None:
-            raise ValueError(f"The {game} server has no manual commands: leave out --manual-mode.")
+            raise ValueError(f"The {game} server takes its manual_mode.py from the staged folder: leave out --manual-mode.")
         return
     if manual_mode is not None:
         copy_file(manual_mode, target / "manual_mode.py")
