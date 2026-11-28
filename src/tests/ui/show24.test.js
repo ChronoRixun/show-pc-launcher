@@ -14,10 +14,10 @@ const show23 = {
     }
 };
 const show24 = {
-    key: 'show24', displayName: 'MLB The Show 24', titleId: 'CUSA43942', state: 'notSetUp',
+    key: 'show24', displayName: 'MLB The Show 24', titleId: 'CUSA43942', playableVersion: '1.00', state: 'notSetUp',
     art: { card: '', banner: '' },
     features: { cardImport: false, mods: false, unlockAllCards: false, removeCopy: false, versions: false, matchData: false,
-        versus: false, setupPackages: false },
+        versus: false, setupPackages: false, runtimeChannel: true },
     commands: {
         status: 'get-show24', setup: 'setup-show24', setupStatus: 'get-show24-setup', cancelSetup: 'cancel-show24-setup',
         play: 'play-show24', playStatus: 'get-show24-play', stopPlay: 'stop-show24-play', verify: 'verify-show24',
@@ -37,7 +37,7 @@ const fixture = {
 };
 const setUpWithoutRuntime = {
     ready: false, setUp: true, runtimeFresh: false, checkingRuntime: false, runtimeUnavailable: true,
-    runtimeError: 'No runtime is installed.', version: '1.00', folder: 'Q:\\Show24'
+    runtimeError: 'No runtime is installed.', version: '1.21', updated: true, folder: 'Q:\\Show24'
 };
 
 function open(overrides = {}) {
@@ -55,7 +55,7 @@ function open(overrides = {}) {
         ...overrides
     };
     const view = page({
-        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/mods-view.js', 'app/launcher-update.js', 'app/main.js'],
+        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/mods-view.js', 'app/launcher-update.js', 'app/game-channel-view.js', 'app/main.js'],
         backend: { handle(command, payload) {
             requests.push({ command, payload });
             const reply = replies[command];
@@ -124,9 +124,42 @@ test('show24: set up without an engine and server, the page says none is publish
         'No engine and local server for MLB The Show 24 have been published yet. When they are, Settings > Updates offers them.');
     assert.equal(view.id('play').disabled, true);
     assert.equal(view.id('repair-runtime').hidden, true);
+    // The recorded 1.21 update is not what Play runs: the page names the 1.00 base.
+    assert.match(view.id('game-meta').textContent, /^Game 1\.00 \(1\.21 update found; Play runs 1\.00\)/);
     view.id('play').click();
     await view.clock.advance(0);
     assert.equal(view.sent('play-show24').length, 0);
+});
+
+test('show24: Show 23 keeps its version line; Show 24 without an update shows 1.00', async () => {
+    const view = open({ 'get-show23': { ready: true, setUp: true, version: '1.21', updated: true, folder: 'Q:\\Show23' },
+        'get-show24': { ...setUpWithoutRuntime, version: '1.00', updated: false } });
+    await view.clock.advance(0);
+    assert.match(view.id('game-meta').textContent, /^Game 1\.21/, 'Show 23 explains the base in its versions panel');
+    view.id('show24').click();
+    await view.clock.advance(0);
+    assert.match(view.id('game-meta').textContent, /^Game 1\.00(?! \()/);
+});
+
+test('show24: Settings > Updates has a Show 24 engine and server row that never claims a launcher runtime', async () => {
+    const channel = game => ({ game, setting: '', channel: 'stable', installed: game === 'show23' ? '0.2.9' : '',
+        bundled: game === 'show23' ? '0.2.9' : '', phase: game === 'show23' ? 'up-to-date' : 'unpublished', busy: false,
+        latest: '', prerelease: false, missing: 0, done: 0, total: 0, error: '', checkedAt: 1 });
+    const view = open({
+        'get-show24': setUpWithoutRuntime,
+        'get-game-channel': (requests, payload) => channel(payload.game),
+        'get-parts': { parts: ['emulator', 'server', 'profile'].map(part => ({ part, version: '0.2.9', bundled: true, source: 'launcher' })) }
+    });
+    view.window.LauncherI18n.setLanguage('en');
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    const rows = view.id('game-channels').querySelectorAll('.game-channel');
+    assert.deepEqual(rows.map(row => row.dataset.game), ['show23', 'show24'], 'no row for the fixture');
+    assert.equal(view.id('game-channel-label-show24').textContent, 'MLB The Show 24 engine and server');
+    assert.equal(view.id('game-channel-status-show24').textContent,
+        'No engine and server update has been published on this channel yet.');
+    assert.doesNotMatch(view.id('game-channel-status-show24').textContent, /Included with the launcher/);
 });
 
 test('show24: every language carries the no-engine notice', async () => {
@@ -139,6 +172,8 @@ test('show24: every language carries the no-engine notice', async () => {
         const text = i18n.t('inPlace.runtimeUnavailable', { game: 'MLB The Show 24' });
         assert.ok(text.includes('MLB The Show 24') && !text.includes('{{'), language);
         texts.add(text);
+        const line = i18n.t('game.versionLineNotPlayed', { version: '1.00', update: '1.21' });
+        assert.ok(line.includes('1.00') && line.includes('1.21') && !line.includes('{{'), language);
     }
     assert.equal(texts.size, 4, 'each language has its own text');
     i18n.setLanguage('en');

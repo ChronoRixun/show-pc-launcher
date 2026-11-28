@@ -349,7 +349,14 @@
             if (!missing) meta.textContent = t('game.intro');
             return;
         }
-        const fields = [make('span', '', t('game.versionLine', { version: game.version || t('game.unknown') }))];
+        // A tile without the versions panel names the version Play runs when an update is recorded but
+        // not played (Show 24: "Game 1.00 (1.21 update found; Play runs 1.00)"). Show 23 says so in its
+        // versions panel and Play note.
+        const played = tile.desc.playableVersion;
+        const line = game.updated && played && game.version && played !== game.version && !features.versions ?
+            t('game.versionLineNotPlayed', { version: played, update: game.version }) :
+            t('game.versionLine', { version: game.version || t('game.unknown') });
+        const fields = [make('span', '', line)];
         if (game.folder) fields.push(make('span', 'mono', game.folder));
         if (tile.mods) {
             fields.push(make('span', '', t('game.modsOn', { enabled: tile.mods.enabled, total: tile.mods.total })));
@@ -426,6 +433,8 @@
             tile.repairing = false;
             await gameState(tile);
             await refreshParts();
+            // The game's engine and server row names the installed release too.
+            await window.GameChannelView?.refresh();
         }
     }
 
@@ -915,8 +924,15 @@
     function getPartStatus(item) {
         const launcher = window.LauncherUpdate.status;
         const own = item.part === 'launcher';
-        if (!own && item.bundled)
+        if (!own && item.bundled) {
+            // Where the active runtime came from: the launcher download, a downloaded engine and
+            // server update, or the install folder itself (for example set up by show23-pc).
+            if (item.source === 'channel')
+                return { tone: 'ok', text: t('settings.downloaded'), hint: t('settings.downloadedHint') };
+            if (item.source === 'install')
+                return { tone: 'ok', text: t('settings.fromInstall'), hint: t('settings.fromInstallHint') };
             return { tone: 'ok', text: t('settings.included'), hint: t('settings.bundledDownload') };
+        }
         if (window.IS_OFFLINE) return { text: t('launcherUpdate.offline'), tone: '' };
         const info = own ? launcher : item;
         const noRelease = /^(No release has been published|No release with all its files has been published)/i;

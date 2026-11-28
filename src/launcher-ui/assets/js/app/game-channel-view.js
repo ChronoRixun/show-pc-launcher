@@ -136,7 +136,8 @@
     async function init() {
         let games = [];
         try { games = await run('get-games'); } catch (_) { games = []; }
-        state.games = (Array.isArray(games) ? games : []).filter(game => game?.features?.versions);
+        state.games = (Array.isArray(games) ? games : [])
+            .filter(game => game?.features?.versions || game?.features?.runtimeChannel);
         for (const game of state.games) await refresh(game.key);
         render();
         $('check-parts')?.addEventListener('click', () => { if (!window.IS_OFFLINE) check(); });

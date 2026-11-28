@@ -258,7 +258,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/show23/unpacker.cpp", "./src/launcher/show23/child_process.cpp",
        "./src/launcher/show23/play_session.cpp", "./src/launcher/show23/resolution.cpp", "./src/launcher/show23/player_name.cpp", "./src/launcher/show23/shortcuts.cpp", "./src/launcher/show23/card_import.cpp", "./src/launcher/updater/part_store.cpp",
        "./src/launcher/show23/profile_settings.cpp",
-       "./src/launcher/updater/bundled_runtime.cpp",
+       "./src/launcher/updater/bundled_runtime.cpp", "./src/launcher/updater/bundle_choice.cpp",
        "./src/launcher/games/show23/fingerprint.cpp", "./src/launcher/mods/pack_order.cpp",
        "./src/launcher/pvp/lobby.cpp", "./src/launcher/pvp/match_code.cpp", "./src/launcher/pvp/versus_result.cpp",
        "./src/launcher/migration/import.cpp"}

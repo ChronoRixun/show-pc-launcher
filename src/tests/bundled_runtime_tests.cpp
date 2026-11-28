@@ -3,6 +3,7 @@
 #include "show23/input_paths.hpp"
 #include "show23/card_import.hpp"
 #include "updater/part_store.hpp"
+#include "updater/game_channel.hpp"
 #include <Windows.h>
 
 #include <chrono>
@@ -628,4 +629,54 @@ TEST(bundled_part_badge_requires_manifest_and_regular_listed_files)
     const auto invalid = parts::read_runtime(f.bundle);
     CHECK(!parts::has_bundled_part(invalid, parts::id::profile));
     CHECK(!parts::has_bundled_part(invalid, server));
+}
+
+TEST(versions_rows_name_where_the_active_runtime_came_from)
+{
+    using game_channel::runtime_source;
+    fixture launcher("0.2.9"), set("0.2.10"), same("0.2.9");
+    const auto packages = launcher.root / "packages";
+    const auto install = launcher.install;
+    const auto source = [&](const fs::path& root = {}) { return game_channel::source_of(root.empty() ? packages : root,
+        "show23", launcher.bundle, install); };
+    fs::create_directories(packages);
+    fs::copy(set.bundle, packages / "show23-0.2.10", fs::copy_options::recursive);
+
+    // Before Setup: the bundle Setup would use, the newest of the launcher's and the assembled sets.
+    CHECK(source(launcher.root / "no packages") == runtime_source::launcher);
+    CHECK(source() == runtime_source::channel);
+    CHECK(game_channel::source_of(packages, "show23", launcher.root / "no bundle", {}) == runtime_source::channel);
+    CHECK(game_channel::source_of(launcher.root / "no packages", "show23", launcher.root / "no bundle", {}) ==
+          runtime_source::none);
+
+    // Set up from the launcher's bundle; a newer assembled set does not change the active one's source.
+    CHECK(parts::stage_bundled_runtime(launcher.bundle, install, launcher.version));
+    CHECK(source() == runtime_source::launcher);
+
+    // After activating the downloaded set.
+    CHECK(parts::change_runtime(packages / "show23-0.2.10", install, set.version, parts::runtime_change::update).empty());
+    CHECK(game_channel::release_of(install) == "0.2.10");
+    CHECK(source() == runtime_source::channel);
+
+    // Restore brings the launcher's runtime back.
+    CHECK(parts::change_runtime(packages / "show23-0.2.10", install, set.version, parts::runtime_change::rollback).empty());
+    CHECK(source() == runtime_source::launcher);
+
+    // An active release that neither the launcher nor the cache holds was already in the install.
+    CHECK(parts::change_runtime(packages / "show23-0.2.10", install, set.version, parts::runtime_change::update).empty());
+    fs::remove_all(packages / "show23-0.2.10");
+    CHECK(source() == runtime_source::install);
+
+    // A set of the launcher's own release: the tie keeps the launcher, as select_bundle does.
+    fs::copy(same.bundle, packages / "show23-0.2.9", fs::copy_options::recursive);
+    CHECK(game_channel::source_of(packages, "show23", launcher.bundle, same.install) == runtime_source::launcher);
+    CHECK(parts::stage_bundled_runtime(packages / "show23-0.2.9", same.install, same.version));
+    CHECK(game_channel::source_of(packages, "show23", launcher.bundle, same.install) == runtime_source::launcher);
+    // Another game's sets are not this game's.
+    CHECK(game_channel::source_of(packages, "fixture", launcher.root / "no bundle", {}) == runtime_source::none);
+
+    CHECK(game_channel::source_name(runtime_source::launcher) == "launcher");
+    CHECK(game_channel::source_name(runtime_source::channel) == "channel");
+    CHECK(game_channel::source_name(runtime_source::install) == "install");
+    CHECK(game_channel::source_name(runtime_source::none).empty());
 }

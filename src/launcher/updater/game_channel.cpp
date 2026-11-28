@@ -247,43 +247,6 @@ namespace game_channel
         return root / (std::string(game) + "-downloads");
     }
 
-    std::string release_of(const fs::path& folder)
-    {
-        const auto runtime = parts::read_runtime(folder);
-        return runtime.error.empty() && !runtime.root.empty() ? runtime.root.filename().string() : std::string{};
-    }
-
-    fs::path select_bundle(const fs::path& root, std::string_view game, const fs::path& launcher_bundle,
-                           std::string_view release)
-    {
-        auto best = launcher_bundle;
-        auto best_version = release_of(launcher_bundle);
-        if (!release.empty() && best_version == release) return best;
-        if (!release.empty()) best.clear();
-        const auto prefix = std::string(game) + "-";
-        std::error_code error;
-        if (!plain_directory(root)) return best;
-        for (fs::directory_iterator entry(root, error), end; !error && entry != end; entry.increment(error))
-        {
-            const auto name = entry->path().filename().string();
-            if (!name.starts_with(prefix)) continue;
-            const auto version = name.substr(prefix.size());
-            if (!parts::is_version(version) || !plain_directory(entry->path())) continue;
-            if (release_of(entry->path()) != version) continue;
-            if (!release.empty())
-            {
-                if (version == release) return entry->path();
-                continue;
-            }
-            if (best_version.empty() || release_channel::compare(version, best_version) > 0)
-            {
-                best = entry->path();
-                best_version = version;
-            }
-        }
-        return best;
-    }
-
     fs::path select_bundle(const games::game_descriptor& game, const fs::path& launcher_bundle)
     {
         return select_bundle(packages_root(), game.key, launcher_bundle);

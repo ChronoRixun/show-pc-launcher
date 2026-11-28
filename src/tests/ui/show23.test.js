@@ -924,6 +924,59 @@ test('Bundled parts identify the launcher download in every language', async () 
     }
 });
 
+test('Versions rows name the source of the active runtime in every language', async () => {
+    const labels = {
+        en: { launcher: ['Included with the launcher', 'Bundled in the launcher download.'],
+              channel: ['Downloaded update', 'Downloaded by this launcher as an engine and server update.'],
+              install: ['From the install folder', 'Already in the install folder (for example set up by show23-pc), not from this launcher.'] },
+        fr: { launcher: ['Inclus avec le lanceur', 'Fait partie du téléchargement du lanceur.'],
+              channel: ['Mise à jour téléchargée', 'Téléchargée par ce lanceur comme mise à jour des fichiers du jeu.'],
+              install: ['Depuis le dossier d’installation', 'Déjà présent dans le dossier d’installation (par exemple installé par show23-pc), pas fourni par ce lanceur.'] },
+        es: { launcher: ['Incluido con el iniciador', 'Incluido en la descarga del iniciador.'],
+              channel: ['Actualización descargada', 'Descargada por este iniciador como actualización de los archivos del juego.'],
+              install: ['Desde la carpeta de instalación', 'Ya estaba en la carpeta de instalación (por ejemplo, instalado por show23-pc), no viene de este iniciador.'] },
+        ru: { launcher: ['Входит в комплект лаунчера', 'Входит в загружаемый комплект лаунчера.'],
+              channel: ['Загруженное обновление', 'Загружено этим лаунчером как обновление файлов игры.'],
+              install: ['Из папки установки', 'Уже было в папке установки (например, установлено через show23-pc), а не получено от этого лаунчера.'] }
+    };
+    for (const [language, sources] of Object.entries(labels)) {
+        for (const [source, [label, hint]] of Object.entries(sources)) {
+            const view = open({
+                'get-settings': { language, offline: false, channel: 'stable' },
+                'get-parts': { parts: [
+                    { part: 'launcher', version: '1.0.0' },
+                    { part: 'emulator', version: '0.2.10', bundled: true, source, state: 'unpublished' },
+                    { part: 'server', version: '0.2.10', bundled: true, source, state: 'available', availableVersion: '0.2.11' },
+                    { part: 'profile', version: '0.2.10', bundled: true, source }
+                ] }
+            });
+            await view.clock.advance(0);
+            view.id('settings').click();
+            await view.clock.advance(0);
+            for (const part of ['emulator', 'server', 'profile']) {
+                const cell = view.id('part-status-' + part);
+                assert.equal(cell.textContent, label, `${language} ${source} ${part}`);
+                assert.ok(cell.querySelector('.dot.ok'));
+                assert.equal(cell.querySelector('.status-text').getAttribute('title'), hint);
+                // The game page's versions panel says the same.
+                const panel = view.id('scorebug').querySelector(`[data-part="${part}"] .part-status`);
+                assert.equal(panel.textContent, label, `${language} ${source} ${part} panel`);
+                assert.equal(panel.querySelector('.status-text').getAttribute('title'), hint);
+            }
+        }
+    }
+});
+
+test('Versions rows without a source keep the launcher wording', async () => {
+    const view = open({
+        'get-settings': { language: 'en', offline: false, channel: 'stable' },
+        'get-parts': { parts: [{ part: 'emulator', version: '0.2.9', bundled: true }, { part: 'server', source: 'channel' }] }
+    });
+    await view.clock.advance(0);
+    assert.equal(view.id('part-status-emulator').textContent, 'Included with the launcher');
+    assert.notEqual(view.id('part-status-server').textContent, 'Downloaded update', 'a part not on disk has no source');
+});
+
 test('Unbundled or offline parts keep their existing status', async () => {
     for (const [offline, expected] of [[false, 'No release published yet'], [true, 'Included with the launcher']]) {
         const view = open({

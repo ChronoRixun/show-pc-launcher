@@ -5,6 +5,7 @@
 #include "games/game.hpp"
 #include "games/show24/show24.hpp"
 #include "show23/input_paths.hpp"
+#include "updater/game_channel.hpp"
 
 #include <atomic>
 #include <fstream>
@@ -265,6 +266,21 @@ TEST(show24_setup_in_place_writes_its_record_and_marker)
     std::vector<finding> strict;
     verify_folder(record->update->path, true, f.options.inputs.update, with_modules, strict, games::show24);
     CHECK(!findings_pass(strict));
+}
+
+TEST(show24_without_a_runtime_has_no_source)
+{
+    // The Versions rows' source: with no launcher bundle, no assembled set and nothing in the install,
+    // Show 24's runtime came from nowhere (never "Included with the launcher").
+    fixture f;
+    f.options.remember = [](const fs::path&) { return true; };
+    CHECK(run_setup(f.request, f.options).finished());
+    const auto packages = f.root / "packages";
+    const auto bundle = f.root / "show24-bundle";
+    const auto source = game_channel::source_of(packages, games::show24.key, bundle, f.request.install);
+    CHECK(source == game_channel::runtime_source::none);
+    CHECK(game_channel::source_name(source).empty());
+    CHECK(game_channel::release_of(game_channel::select_bundle(packages, games::show24.key, bundle)).empty());
 }
 
 TEST(show24_setup_refuses_packages_and_unreadable_references)
