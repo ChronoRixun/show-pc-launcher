@@ -3,7 +3,8 @@
 (function () {
     'use strict';
 
-    const GAME = 'show23';
+    // The game of the tile shown; the button carries it (main.js sets it per tile).
+    const game = () => document.getElementById('match-data-open')?.dataset.game || 'show23';
     const POLL_MS = 250;
     const PROBLEMS = new Set(['setup', 'runtime', 'runtimeInUse', 'packs', 'cards']);
     let request = 0;
@@ -55,11 +56,11 @@
         const mine = ++request;
         let data = null;
         try {
-            data = await window.executeCommand('get-match-data', { game: GAME, refresh: !!refresh });
+            data = await window.executeCommand('get-match-data', { game: game(), refresh: !!refresh });
             while (data && data.busy && mine === request && isOpen()) {
                 render(data);
                 await sleep(POLL_MS);
-                data = await window.executeCommand('get-match-data', { game: GAME });
+                data = await window.executeCommand('get-match-data', { game: game() });
             }
         } catch (error) {
             console.error(error);

@@ -879,6 +879,7 @@ namespace commands
             features.AddMember("removeCopy", show23, a);
             // The versions panel shows the runtime bundled with the launcher, which today is Show 23's.
             features.AddMember("versions", show23, a);
+            features.AddMember("matchData", show23, a);
             tile.AddMember("features", features, a);
 
             const char* state = "notSetUp";

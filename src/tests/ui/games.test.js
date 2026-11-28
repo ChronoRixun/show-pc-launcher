@@ -5,7 +5,7 @@ const { page, test } = require('./harness');
 const show23 = {
     key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521', state: 'setUp',
     art: { card: 'show23-card.png', banner: 'show23-banner.png' },
-    features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true },
+    features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true, matchData: true },
     commands: {
         status: 'get-show23', setup: 'setup-show23', setupStatus: 'get-setup-inputs', cancelSetup: 'cancel-setup',
         play: 'play-show23', playStatus: 'get-play', stopPlay: 'stop-play', verify: 'verify-show23',
@@ -15,7 +15,7 @@ const show23 = {
 const fixture = {
     key: 'fixture', displayName: 'Fixture', titleId: 'TEST00000', state: 'notSetUp',
     art: { card: '', banner: '' },
-    features: { cardImport: false, mods: false, unlockAllCards: false, removeCopy: false, versions: false },
+    features: { cardImport: false, mods: false, unlockAllCards: false, removeCopy: false, versions: false, matchData: false },
     commands: {
         status: 'get-fixture', setup: 'setup-fixture', setupStatus: 'get-fixture-setup', cancelSetup: 'cancel-fixture-setup',
         play: 'play-fixture', playStatus: 'get-fixture-play', stopPlay: 'stop-fixture-play', verify: 'verify-fixture',
@@ -25,7 +25,7 @@ const fixture = {
 };
 const ready = folder => ({ ready: true, setUp: true, version: '1.00', folder });
 
-function open(overrides = {}) {
+function open(overrides = {}, extraScripts = []) {
     const requests = [];
     const replies = {
         'get-settings': { playerName: 'Player', language: 'en', offline: true, channel: 'stable' },
@@ -39,7 +39,7 @@ function open(overrides = {}) {
         ...overrides
     };
     const view = page({
-        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/mods-view.js', 'app/launcher-update.js', 'app/main.js'],
+        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/mods-view.js', 'app/launcher-update.js', ...extraScripts, 'app/main.js'],
         backend: { handle(command, payload) {
             requests.push({ command, payload });
             const reply = replies[command];
@@ -102,6 +102,24 @@ test('games: the generic page shows a game without art or Show 23 features', asy
     assert.equal(view.id('mods').hidden, false);
     assert.equal(view.id('scorebug').hidden, false);
     assert.equal(view.id('home-hero').classList.contains('no-banner'), false);
+});
+
+test('games: Match data is offered only on a tile that has it, and reads the game of that tile', async () => {
+    const view = open({ 'get-match-data': { supported: true, busy: false, ready: false, problem: 'setup' } },
+        ['app/match-data-view.js']);
+    await view.clock.advance(0);
+    const button = view.id('match-data-open');
+    assert.equal(button.hidden, false, 'Show 23 offers Match data');
+    button.click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('get-match-data').at(-1).payload.game, 'show23');
+    view.id('match-data-close').click();
+    view.id('fixture').click();
+    await view.clock.advance(0);
+    assert.equal(button.hidden, true, 'the fixture tile has no match data');
+    view.id('show23').click();
+    await view.clock.advance(0);
+    assert.equal(button.hidden, false);
 });
 
 test('games: Play on the fixture tile leaves the Show 23 tile Ready', async () => {

@@ -12,7 +12,7 @@
     const show23Game = {
         key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521',
         art: { card: 'show23-card.png', banner: 'show23-banner.png' },
-        features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true },
+        features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true, matchData: true },
         commands: {
             status: 'get-show23', setup: 'setup-show23', setupStatus: 'get-setup-inputs', cancelSetup: 'cancel-setup',
             play: 'play-show23', playStatus: 'get-play', stopPlay: 'stop-play', verify: 'verify-show23',
@@ -252,6 +252,11 @@
         $('mods-back').textContent = desc.displayName;
         $('cards-panel').hidden = !desc.features.cardImport;
         $('mods').hidden = !desc.features.mods;
+        const matchData = $('match-data-open');
+        if (matchData) {
+            matchData.hidden = !desc.features.matchData;
+            matchData.dataset.game = desc.key;
+        }
         status('game-status', tile.gameStatus);
         showChecklist(tile.verifyFindings, 'game-verify-findings', 'game-verification');
         renderPlayResult();
