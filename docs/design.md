@@ -34,3 +34,21 @@ Play rechecks the active runtime. The embedded interpreter prepares and verifies
 Fresh setup records the initial server version in `manifests/server-state-version.txt`. It refuses an existing server state file. The launcher updater changes its own version folder independently of the selected runtime. Runtime activation holds the exclusive lease and Play activity lock, publishes the verified new slot and its predecessor record, and replaces `runtime.txt` last. Before that replacement, the preceding slot continues to work. Retrying can reuse matching inactive files.
 
 Play raises the server floor before starting a newer server. Manual Play records it before handing off to the timed session. Runtime restoration, Play, card import and Repair enforce this floor. Runtime activation and restoration write only runtime files and manifests. Standalone server executables still need their own check of the state file's writer version.
+
+
+## Match data
+
+Head-to-head play needs both players to run the same game. The launcher describes an install by a match fingerprint ([fingerprint.cpp](../src/launcher/games/show23/fingerprint.cpp)): SHA-256 over a canonical text of one `key value` line per part, in a fixed order. Values hold hashes, versions and counts only, never a path, so the same inputs in two install folders give the same digest. The sources shown beside the parts name files relative to the install folder.
+
+| Line | Read from |
+| --- | --- |
+| `fingerprint 1` | Format of the text |
+| `title CUSA35521`, `version 1.00` | The game descriptor |
+| `executable <sha256> <size>` | `data/games/CUSA35521/game.json`, base executable |
+| `engine`, `server`, `profile` `<version> <sha256>` | `manifests/<release>/<part>.json`: the version and a hash of the manifest bytes, which list every runtime file |
+| `packs <n>`, then `pack-<i> <sha256>` | Enabled packs in `data/mods`, in load order as the Mods page reconciles it; each hash covers the pack's relative file names, sizes and file hashes |
+| `cards none` or `cards <sha256> <count>` | The newest complete card import: a hash of its `items-mlb_card.json`, the card list the local server reads |
+| `unlock-all-cards true` or `false` | `data/profiles/default/server/unlock-all-cards.json` |
+| `versus <n>` | `bb-probe.exe --show23-capabilities` (`versus 1` or higher), asked only after the executable matched its manifest; `0` without the capability |
+
+The `get-match-data` command reads the parts on a worker inside a shared runtime lease and the Home page's Match data view shows the digest, each part and its source. `show-pc.exe -selftest fingerprint <install> [<report.json>]` prints the same reading as JSON and exits 0 when every part was read. A part that cannot be read (`setup`, `runtime`, `runtimeInUse`, `packs`, `cards`) gives no digest.

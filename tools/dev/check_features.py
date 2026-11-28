@@ -186,6 +186,96 @@ def show23_existing_install(work, exe, env, name, packager):
             "installFiles": len(before), "visibleOrForegroundWindows": windows}
 
 
+def versus_engine(install):
+    """Give an install the stand-in engine that answers the capability query, listed in its manifest."""
+    data = (RELEASE / "dummy-engine.exe").read_bytes()
+    release = (install / "manifests/runtime.txt").read_text().strip()
+    (install / "runtime" / release / "emulator/bb-probe.exe").write_bytes(data)
+    path = install / "manifests" / release / "emulator.json"
+    manifest = json.loads(path.read_bytes())
+    for entry in manifest["files"]:
+        if entry["path"] == "bb-probe.exe":
+            entry.update(size=len(data), sha256=hashlib.sha256(data).hexdigest())
+    path.write_bytes(json.dumps(manifest).encode("ascii"))
+
+
+def show23_match_data(work, exe, env, name, packager):
+    """Match data for a 0.2.8 install: the same digest from -selftest, from the page and from a second
+    start; the same digest for a second install in another folder; another one with a versus engine."""
+    instance = f"{name}-md"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "match-data"
+    first = show23_028_install.write_install(root / "first", packager, "0.2.8")
+    second = show23_028_install.write_install(root / "second place", packager, "0.2.8")
+    versus = show23_028_install.write_install(root / "versus", packager, "0.2.8")
+    versus_engine(versus)
+
+    def selftest(install):
+        report = root / f"{install.parent.name}.json"
+        result = subprocess.run([exe, "-selftest", "fingerprint", install, report], capture_output=True, env=env,
+                                timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+        assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
+        printed = json.loads(result.stdout)
+        assert printed == json.loads(report.read_bytes()) and printed["selftest"] == "fingerprint", printed
+        assert printed["ready"] and len(printed["digest"]) == 64, printed
+        assert printed["digest"] == hashlib.sha256(printed["text"].encode("utf-8")).hexdigest(), printed
+        words = printed["text"] + "".join(part["value"] + part["source"] for part in printed["parts"])
+        assert str(root) not in words and ":" not in words, printed
+        return printed
+
+    skip = {"manifests/runtime.lock"}
+    before = tree_digest(first, skip)
+    one, two, three = selftest(first), selftest(second), selftest(versus)
+    expect(one["digest"], two["digest"])
+    expect(one["text"], two["text"])
+    expect(one["versus"], 0)
+    expect(three["versus"], 1)
+    assert three["digest"] != one["digest"], three
+    assert not (exe.parent / brand.ROOT).exists()
+    missing = subprocess.run([exe, "-selftest", "fingerprint", root / "nothing here"], capture_output=True, env=env,
+                             timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+    expect(missing.returncode, 1)
+    expect(json.loads(missing.stdout)["problem"], "setup")
+    assert not (root / "nothing here").exists()
+
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", (json.dumps({"show23-install": str(first)}, indent=2) + "\n").encode())
+    starts = []
+    for start in (1, 2):
+        port = available_ports()[0]
+        shot = work / f"show23-match-data-{start}.png"
+        with session(instance, port, exe, env) as launcher:
+            launcher.wait_command("get-show23", lambda state: not state["checkingRuntime"] and state["ready"])
+            expect(launcher.command("get-match-data", {"game": "fixture"}), {"supported": False})
+            assert launcher.command("get-match-data", {"game": "show23", "refresh": True})["busy"]
+            page = launcher.wait_command("get-match-data", lambda state: not state["busy"], {"game": "show23"}, timeout=30)
+            launcher.evaluate("document.getElementById('match-data-open').click()")
+            shown = launcher.wait_command("get-match-data", lambda _: launcher.evaluate(
+                "!document.getElementById('match-data-digest').hidden"), {"game": "show23"}, timeout=30)
+            view = {
+                "status": launcher.evaluate("document.getElementById('match-data-status').textContent"),
+                "digest": launcher.evaluate("document.getElementById('match-data-digest').textContent"),
+                "rows": launcher.evaluate("document.querySelectorAll('#match-data-parts tr').length"),
+            }
+            launcher.screenshot(shot)
+            windows = visible_windows(launcher.pid)
+            assert not windows, windows
+        expect(page["digest"], one["digest"])
+        expect(shown["digest"], one["digest"])
+        expect(page["parts"], one["parts"])
+        assert " ".join(one["digest"][i:i + 8] for i in range(0, 64, 8)) in view["digest"], view
+        expect(view["status"], "This game engine cannot play head-to-head.")
+        expect(view["rows"], len(one["parts"]))
+        starts.append({"digest": page["digest"], "view": view, "screenshot": str(shot)})
+    expect(starts[0]["digest"], starts[1]["digest"])
+    after = tree_digest(first, skip)
+    assert before == after, sorted(set(before.items()) ^ set(after.items()))
+    return {"instance": instance, "digest": one["digest"], "text": one["text"], "parts": one["parts"],
+            "secondInstallDigest": two["digest"], "versusInstall": {"digest": three["digest"], "versus": three["versus"]},
+            "starts": starts}
+
+
 def run(out, packager):
     work = out / f"run-{uuid.uuid4().hex[:12]}"
     work.mkdir()
@@ -373,6 +463,7 @@ def run(out, packager):
             raise RuntimeError(f"{error} {log.read_text(errors='replace') if log.is_file() else ''}") from error
         report.check("launcher-session", startup_failure)
     report.check("show23-existing-install", lambda: show23_existing_install(work, exe, env, name, packager))
+    report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
     return report.finish()
 
 
