@@ -26,6 +26,7 @@ import show23_028_install  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = Path(__file__).with_name("native")
 RELEASE = ROOT / "build/bin/x64/Release"
+SCREENSHOTS = None  # --screenshots: a folder that also receives the friend-match pictures
 CEF = ROOT / "build/runtime/x64/Release/cef"
 
 
@@ -374,6 +375,290 @@ def show23_match_data(work, exe, env, name, packager):
             "starts": starts}
 
 
+def playable_show23_install(install):
+    """Make a Show 23 install in the 0.2.8 layout playable with the stand-ins: the dummy engine (it
+    answers the capability query with "versus 1"), the dummy preparation and server and this Python,
+    each listed in the install's manifests; plus the profile and log folders Setup creates."""
+    release = (install / "manifests/runtime.txt").read_text().strip()
+    script = (NATIVE / "dummy_server.py").read_bytes()
+    base = Path(sys.base_prefix)
+    server = {"olserver.py": script, "python/python.exe": (base / "python.exe").read_bytes()}
+    for pattern in ("python3*.dll", "vcruntime140*.dll"):
+        for path in base.glob(pattern):
+            server[f"python/{path.name}"] = path.read_bytes()
+    abi = f"{sys.version_info.major}{sys.version_info.minor}"
+    server[f"python/python{abi}._pth"] = f"{base / 'Lib'}\n{base / 'DLLs'}\n".encode("utf-8")
+    parts = {"emulator": {"bb-probe.exe": (RELEASE / "dummy-engine.exe").read_bytes(), "prepare.py": script},
+             "server": server}
+    for part, files in parts.items():
+        path = install / "manifests" / release / f"{part}.json"
+        manifest = json.loads(path.read_bytes())
+        listed = {entry["path"]: entry for entry in manifest["files"]}
+        for name, payload in files.items():
+            write(install / "runtime" / release / part / name, payload)
+            entry = listed.get(name)
+            if entry is None:
+                entry = {"path": name}
+                manifest["files"].append(entry)
+            entry.update(size=len(payload), sha256=hashlib.sha256(payload).hexdigest())
+        path.write_bytes(json.dumps(manifest).encode("ascii"))
+    for folder in ("data/profiles/default/server", "data/logs"):
+        (install / folder).mkdir(parents=True, exist_ok=True)
+    return install
+
+
+def create_mutex(name):
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel.CreateMutexW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel.CreateMutexW(None, False, name)
+    assert handle, name
+    return contextlib.closing(type("Mutex", (), {"close": lambda self: kernel.CloseHandle(handle)})())
+
+
+def lobby_line(source, host, port=3450, send=b""):
+    """Connect from one loopback address to a lobby, send a line, and read its answer."""
+    with socket.socket() as client:
+        client.settimeout(5)
+        client.bind((source, 0))
+        client.connect((host, port))
+        if send:
+            client.sendall(send)
+        answer = b""
+        while not answer.endswith(b"\n"):
+            chunk = client.recv(4096)
+            if not chunk:
+                break
+            answer += chunk
+        return json.loads(answer) if answer else None
+
+
+def friend_match(work, exe, env, name, packager):
+    """Two test instances on one PC host and join a friend match over loopback addresses with the
+    stand-in engine and server: refusals, a match data mismatch on both sides, a full match from
+    lobby to end reason, and match data that changes before the start."""
+    host_address, join_address = "127.0.0.2", "127.0.0.3"
+    root = work / "friend-match"
+    sides = {}
+    cdp_ports = available_ports()
+    server_ports = available_ports() + available_ports()
+    for index, (role, address, player) in enumerate((("host", host_address, "Host Player"),
+                                                     ("join", join_address, "Join Player"))):
+        instance = f"{name}-v{role[0]}"
+        data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+        install = playable_show23_install(show23_028_install.write_install(root / role, packager, "0.2.8"))
+        shutil.copytree(CEF, data / "data/cef/release")
+        shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+        write(data / "user/properties.json", (json.dumps(
+            {"show23-install": str(install), "show23-player-name": player}, indent=2) + "\n").encode())
+        trace, finish = root / f"{role}-engine.json", root / f"{role}-finish.txt"
+        sides[role] = {
+            "instance": instance, "install": install, "address": address, "trace": trace, "finish": finish,
+            "port": cdp_ports[index],
+            "env": dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(trace), LAUNCHER_FIXTURE_ENGINE_FINISH=str(finish),
+                        LAUNCHER_FIXTURE_VERSUS_ADDRESS=address,
+                        LAUNCHER_FIXTURE_SERVER_PORTS=f"{server_ports[2 * index]},{server_ports[2 * index + 1]}")}
+    shots, steps = [], {}
+
+    with contextlib.ExitStack() as stack:
+        for role, side in sides.items():
+            side["ui"] = stack.enter_context(session(side["instance"], side["port"], exe, side["env"]))
+        host, join = sides["host"]["ui"], sides["join"]["ui"]
+
+        def state(ui):
+            return ui.command("get-versus", {"game": "show23"})
+
+        def until(ui, predicate, timeout=30):
+            return ui.wait_command("get-versus", predicate, {"game": "show23"}, timeout=timeout)
+
+        def shown(ui, expression, timeout=20):
+            return ui.wait_command("get-games", lambda _: ui.evaluate(expression), timeout=timeout)
+
+        def text(ui, element):
+            return ui.evaluate(f"document.getElementById('{element}').textContent.trim()")
+
+        def page(ui):
+            return {key: text(ui, key) for key in ("versus-status", "versus-alert-text", "versus-host-state",
+                                                    "versus-teams-text", "versus-match-text")}
+
+        def shot(step):
+            for role in ("host", "join"):
+                path = work / f"stage9-{len(steps) + 1:02}-{step}-{role}.png"
+                sides[role]["ui"].screenshot(path)
+                shots.append(str(path))
+                if SCREENSHOTS:
+                    shutil.copyfile(path, SCREENSHOTS / path.name)
+            steps[step] = {role: page(sides[role]["ui"]) for role in ("host", "join")}
+
+        def click(ui, element, value=None):
+            # A button the page has disabled (while it waits for an answer) ignores clicks.
+            shown(ui, f"(e => e && !e.hidden && !e.disabled)(document.getElementById('{element}'))")
+            if value is not None:
+                ui.evaluate(f"document.getElementById('{element}').value = {json.dumps(value)}")
+            ui.evaluate(f"document.getElementById('{element}').click()")
+
+        def failed(ui, reason, timeout=30):
+            return until(ui, lambda s: s["phase"] == "idle" and s["error"] == reason, timeout)
+
+        def unlock(ui, value):
+            expect(ui.command("save-setting", {"key": "unlockAllCards", "value": "true" if value else "false"}), True)
+
+        for side in sides.values():
+            side["ui"].wait_command("get-show23", lambda s: s["ready"] and not s["checkingRuntime"])
+            until(side["ui"], lambda s: s["capability"] == 1 and not s["checking"])
+            shown(side["ui"], "!document.getElementById('versus-open').hidden")
+            click(side["ui"], "versus-open")
+            shown(side["ui"], "!document.getElementById('versus-panel').hidden && "
+                              "document.getElementById('versus-status').textContent.startsWith('Host a match')")
+        shot("ready")
+
+        # Refusals before anything listens or starts.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as busy_udp:
+            busy_udp.bind((host_address, 3450))
+            click(host, "versus-host")
+            failed(host, "udpPort")
+        with socket.socket() as busy_tcp:
+            busy_tcp.bind((host_address, 3450))
+            busy_tcp.listen()
+            click(host, "versus-host")
+            failed(host, "lobbyPort")
+        with create_mutex(f"show23-pc-app-test-{sides['host']['instance'].lower()}"):
+            until(host, lambda s: s["blocked"] == "oldLauncher")
+            # The page keeps Host disabled and says why; the command refuses too.
+            shown(host, "document.getElementById('versus-host').disabled && document.getElementById('versus-status')"
+                        ".textContent === 'The show23-pc launcher is running. Close it first.'")
+            expect(host.command("host-versus", {"game": "show23"}), {"started": True})
+            failed(host, "oldLauncher")
+        until(host, lambda s: s["blocked"] == "")
+
+        expect(join.command("play-show23", {"playerName": "Join Player"}), True)
+        join.wait_command("get-play", lambda s: s["phase"] == "playing", timeout=60)
+        until(join, lambda s: s["blocked"] == "play")
+        shown(join, "document.getElementById('versus-join').disabled && "
+                    "document.getElementById('versus-status').textContent === 'Stop Play first.'")
+        expect(join.command("join-versus", {"game": "show23", "target": host_address}), {"started": True})
+        failed(join, "play")
+        shown(join, "document.getElementById('versus-alert-text').textContent === 'Stop Play first.'")
+        shot("busy-refusals")
+        plain_trace = json.loads(sides["join"]["trace"].read_bytes())
+        assert "--show23-versus" not in plain_trace["argv"], plain_trace
+        expect(join.command("stop-play"), True)
+        join.wait_command("get-play", lambda s: s["phase"] == "idle", timeout=30)
+        sides["join"]["trace"].unlink()
+        until(join, lambda s: s["blocked"] == "")
+
+        expect(join.command("join-versus", {"game": "show23", "target": join_address})["started"], True)
+        failed(join, "address")
+        expect(join.command("join-versus", {"game": "show23", "target": "S24-127.0.0.2-00000000"}),
+               {"started": False, "error": "otherGame"})
+        expect(join.command("join-versus", {"game": "show23", "target": "not a code"}), {"started": False, "error": "code"})
+
+        # Different match data: refused early by the code, then by the lobby on both screens.
+        click(host, "versus-host")
+        hosting = until(host, lambda s: s["phase"] == "hosting")
+        code = hosting["addresses"][0]["code"]
+        assert code == f"S23-{host_address}-{hosting['fingerprint']}" and len(hosting["fingerprint"]) == 8, hosting
+        unlock(join, True)
+        click(join, "versus-target", code)
+        click(join, "versus-join")
+        failed(join, "codeMismatch")
+        click(join, "versus-target", host_address)
+        click(join, "versus-join")
+        mismatch = failed(join, "fingerprint")
+        expect(mismatch["errorPart"], "unlock-all-cards")
+        turned = until(host, lambda s: s.get("refused", {}).get("reason") == "fingerprint")
+        expect(turned["refused"], {"reason": "fingerprint", "part": "unlock-all-cards", "address": join_address, "count": 1})
+        expect(turned["phase"], "hosting")
+        shown(join, "document.getElementById('versus-alert-text').textContent.includes('Unlock all cards differs')")
+        shown(host, "document.getElementById('versus-host-state').textContent.includes('turned away')")
+        shot("different-match-data")
+        unlock(join, False)
+
+        # The host turns away its own address and another lobby version.
+        expect(lobby_line(host_address, host_address), {"lobby": 1, "type": "refuse", "reason": "address"})
+        expect(lobby_line("127.0.0.4", host_address, send=b'{"lobby":2,"type":"hello"}\n'),
+               {"lobby": 1, "type": "refuse", "reason": "protocol"})
+        until(host, lambda s: s.get("refused", {}).get("reason") == "protocol" and s["refused"]["count"] == 3)
+
+        # A full match: join by code, the team reminder, start, the engine arguments, the end reasons.
+        click(join, "versus-target", code)
+        click(join, "versus-join")
+        joined = until(join, lambda s: s["phase"] == "accepted")
+        expect(joined["peer"], {"address": host_address, "player": "Host Player"})
+        accepted = until(host, lambda s: s["phase"] == "accepted")
+        expect(accepted["peer"], {"address": join_address, "player": "Join Player"})
+        for ui in (host, join):
+            shown(ui, "!document.getElementById('versus-teams').hidden")
+        assert text(host, "versus-teams-text").startswith("Home: Host Player (host). Away: Join Player (joiner)."), page(host)
+        assert text(join, "versus-teams-text").startswith("Home: Host Player (host). Away: Join Player (joiner)."), page(join)
+        shot("joined")
+        click(host, "versus-start")
+        until(host, lambda s: s["phase"] == "playing" and s["playPhase"] == "playing", 60)
+        until(join, lambda s: s["phase"] == "playing" and s["playPhase"] == "playing", 60)
+        traces = {}
+        for role, side in sides.items():
+            side["ui"].wait_command("get-play", lambda _: side["trace"].exists(), timeout=30)
+            traces[role] = json.loads(side["trace"].read_bytes())
+            assert not visible_windows(traces[role]["pid"]), role
+        host_argv, join_argv = traces["host"]["argv"], traces["join"]["argv"]
+        expect(host_argv[12:16], ["--show23-versus", f"host:{join_address}", "--show23-versus-result", host_argv[15]])
+        expect(join_argv[12:16], ["--show23-versus", f"join:{host_address}", "--show23-versus-result", join_argv[15]])
+        assert len(host_argv) == 16 and len(join_argv) == 16, (host_argv, join_argv)
+        for role, argv in (("host", host_argv), ("join", join_argv)):
+            result = Path(argv[15])
+            expect(result.parent, sides[role]["install"] / "data/logs")
+            assert result.name.startswith("pvp-") and result.suffix == ".json" and result.is_file(), result
+        expect(host_argv[10], "--show23-local-ca")
+        with socket.socket() as probe:
+            probe.settimeout(2)
+            assert probe.connect_ex((host_address, 3450)) != 0, "the host closes the lobby once its game runs"
+        for ui in (host, join):
+            shown(ui, "document.getElementById('versus-match-text').textContent === 'The two games are connected.'")
+        shot("playing")
+
+        sides["host"]["finish"].write_text("QUIT_ON")
+        sides["join"]["finish"].write_text("QUIT")
+        host_over = until(host, lambda s: s["phase"] == "idle" and s["outcome"], 30)
+        join_over = until(join, lambda s: s["phase"] == "idle" and s["outcome"], 30)
+        expect((host_over["outcome"], host_over["match"]["endReason"], host_over["match"]["final"]), ("opponentQuit", "QUIT_ON", True))
+        expect((join_over["outcome"], join_over["match"]["endReason"], join_over["match"]["final"]), ("youQuit", "QUIT", True))
+        shown(host, "document.getElementById('versus-match-text').textContent === 'Match over: your opponent quit.'")
+        shown(join, "document.getElementById('versus-match-text').textContent === 'Match over: you quit the game.'")
+        expect(host.command("get-play")["result"], "finished")
+        shot("over")
+
+        # Match data that changes after the lobby compared it: the start is refused on both sides.
+        for ui in (host, join):
+            click(ui, "versus-done")
+        for side in sides.values():
+            side["trace"].unlink()
+            side["finish"].unlink()
+        click(host, "versus-host")
+        until(host, lambda s: s["phase"] == "hosting")
+        click(join, "versus-target", code)
+        click(join, "versus-join")
+        until(host, lambda s: s["phase"] == "accepted")
+        until(join, lambda s: s["phase"] == "accepted")
+        unlock(host, True)
+        click(host, "versus-start")
+        changed = failed(host, "changed", 60)
+        failed(join, "changed")
+        expect(host.command("get-play")["result"], "versusChanged")
+        assert not sides["host"]["trace"].exists() and not sides["join"]["trace"].exists()
+        for ui in (host, join):
+            shown(ui, "document.getElementById('versus-alert-text').textContent === "
+                      "'The match data changed before the start. Host or join again.'")
+        shot("changed-before-start")
+        unlock(host, False)
+        windows = visible_windows(host.pid) + visible_windows(join.pid)
+        assert not windows, windows
+
+    return {"instances": {role: side["instance"] for role, side in sides.items()}, "code": code,
+            "hostArguments": host_argv, "joinArguments": join_argv, "hostOver": host_over, "joinOver": join_over,
+            "changed": changed, "pages": steps, "screenshots": shots}
+
+
 def run(out, packager):
     work = out / f"run-{uuid.uuid4().hex[:12]}"
     work.mkdir()
@@ -563,6 +848,7 @@ def run(out, packager):
     report.check("show23-existing-install", lambda: show23_existing_install(work, exe, env, name, packager))
     report.check("tiles-independent", lambda: tiles_independent(work, exe, env, name, packager))
     report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
+    report.check("friend-match", lambda: friend_match(work, exe, env, name, packager))
     return report.finish()
 
 
@@ -571,7 +857,10 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "build/feature-checks")
     parser.add_argument("--show23-packager", type=Path, default=ROOT / "tools/package-versioned.py",
                         help="Packager that stages the runtime of the existing Show 23 install (for example 0.2.8's)")
+    parser.add_argument("--screenshots", type=Path, help="Also copy the friend-match screenshots to this folder")
     args = parser.parse_args()
+    global SCREENSHOTS
+    SCREENSHOTS = args.screenshots.resolve() if args.screenshots else None
     out = args.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
     return run(out, args.show23_packager.resolve())

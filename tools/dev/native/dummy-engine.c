@@ -51,6 +51,28 @@ static int write_guest(FILE *output, const wchar_t *path)
     return ok;
 }
 
+/* The head-to-head result file as the runtime writes it (--show23-versus-result): replaced whole. */
+static int write_result(const wchar_t *path, const wchar_t *mode, const char *state, int final, const char *reason)
+{
+    wchar_t temporary[32768];
+    if (swprintf_s(temporary, ARRAYSIZE(temporary), L"%ls.tmp", path) < 0) return 0;
+    FILE *output;
+    if (_wfopen_s(&output, temporary, L"wb")) return 0;
+    const int host = mode && !wcsncmp(mode, L"host", 4);
+    const wchar_t *peer = mode && wcschr(mode, L':') ? wcschr(mode, L':') + 1 : L"";
+    fprintf(output, "{\"versus_protocol\":1,\"role\":\"%s\",\"peer\":", host ? "host" : "join");
+    int ok = write_wide(output, peer);
+    fprintf(output, ",\"connection_established\":true,\"packets_in\":%d,\"packets_out\":%d,\"end_reason\":\"%s\","
+            "\"state\":\"%s\",\"final\":%s}\n", final ? 40 : 4, final ? 41 : 5, reason, state, final ? "true" : "false");
+    if (fclose(output)) ok = 0;
+    if (!ok || !MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING))
+    {
+        DeleteFileW(temporary);
+        return 0;
+    }
+    return 1;
+}
+
 int wmain(int argc, wchar_t **argv)
 {
     static const wchar_t *const names[] = {
@@ -70,13 +92,16 @@ int wmain(int argc, wchar_t **argv)
     const DWORD exit_size = GetEnvironmentVariableW(L"LAUNCHER_FIXTURE_ENGINE_EXIT", exit_text, ARRAYSIZE(exit_text));
     const wchar_t *path = output_size && output_size < ARRAYSIZE(env_output) ? env_output : NULL;
     const wchar_t *exit_code = exit_size && exit_size < ARRAYSIZE(exit_text) ? exit_text : NULL;
-    const wchar_t *guest = NULL;
+    const wchar_t *guest = NULL, *versus = NULL, *result = NULL;
     for (int i = 1; i + 1 < argc; ++i)
     {
         if (!wcscmp(argv[i], L"--output")) path = argv[++i];
         else if (!wcscmp(argv[i], L"--exit-code")) exit_code = argv[++i];
         else if (!wcscmp(argv[i], L"--guest-args")) guest = argv[++i];
+        else if (!wcscmp(argv[i], L"--show23-versus")) versus = argv[++i];
+        else if (!wcscmp(argv[i], L"--show23-versus-result")) result = argv[++i];
     }
+    if (result && !write_result(result, versus, "running", 0, "none")) return 3;
     wchar_t *end = NULL;
     const long code = exit_code ? wcstol(exit_code, &end, 10) : 0;
     if (!path || !*path || (exit_code && (end == exit_code || *end || code < 0 || code > 255))) return 2;
@@ -114,6 +139,29 @@ int wmain(int argc, wchar_t **argv)
     {
         DeleteFileW(temporary);
         return 3;
+    }
+    /* LAUNCHER_FIXTURE_ENGINE_FINISH names a file: once it exists, its first word is the end reason the
+       final result file reports ("QUIT_ON", ...), as if the window had been closed, and the stand-in exits 0. */
+    wchar_t finish[32768];
+    const DWORD finish_size = GetEnvironmentVariableW(L"LAUNCHER_FIXTURE_ENGINE_FINISH", finish, ARRAYSIZE(finish));
+    if (!exit_code && result && finish_size && finish_size < ARRAYSIZE(finish))
+    {
+        for (;;)
+        {
+            FILE *input;
+            if (!_wfopen_s(&input, finish, L"rb"))
+            {
+                char reason[32] = {0};
+                const size_t size = fread(reason, 1, sizeof(reason) - 1, input);
+                fclose(input);
+                size_t length = 0;
+                while (length < size && ((reason[length] >= 'A' && reason[length] <= 'Z') || reason[length] == '_' ||
+                                         (reason[length] >= 'a' && reason[length] <= 'z'))) ++length;
+                reason[length] = '\0';
+                return write_result(result, versus, "window closed", 1, length ? reason : "none") ? 0 : 3;
+            }
+            Sleep(100);
+        }
     }
     if (!exit_code) Sleep(INFINITE);
     return (int)code;

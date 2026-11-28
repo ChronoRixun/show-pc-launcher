@@ -50,7 +50,6 @@ namespace cef
         if (utils::test_instance::active())
         {
             command_line->AppendSwitchWithValue("remote-debugging-address", "127.0.0.1");
-            command_line->AppendSwitch("single-process");
             command_line->AppendSwitch("disable-gpu");
         }
         command_line->AppendSwitch("disable-background-networking");
