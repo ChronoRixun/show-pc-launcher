@@ -28,6 +28,9 @@ namespace games
             {24'552, "9acbd9d0cc1047d00c2d3272bf5784cec1d05f52cdc67b592e64b1dcace2c2cb"},
             {352'641, "43a28ea85d5774352bfae2313aedd42d0263d82193d84bd8e0e79d65718735fb"}
         }}};
+        // The disc roster reader, the manual commands, the card importer, the message table and the replies.
+        constexpr std::array server_files{
+            "roster_decode.py", "manual_mode.py", "card_import.py", "tables/ol-messages.csv", "replies/"};
     }
 
     constexpr game_descriptor show23{
@@ -59,6 +62,7 @@ namespace games
         .preparer = brand::engine_preparer,
         .server_python = brand::server_python,
         .server_script = brand::server_script,
+        .server_files = server_files,
         .ports = {10000, 10080},
         .server_host = "127.0.0.1",
         .server_environment = {},

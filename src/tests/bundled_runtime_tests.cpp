@@ -4,6 +4,7 @@
 #include "show23/card_import.hpp"
 #include "updater/part_store.hpp"
 #include "updater/game_channel.hpp"
+#include "games/game.hpp"
 #include <Windows.h>
 
 #include <chrono>
@@ -15,6 +16,8 @@
 namespace
 {
     namespace fs = std::filesystem;
+    // The descriptor list these Show 23-shaped fixtures satisfy.
+    const parts::server_files show23_server = games::show23.server_files;
     constexpr auto digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     void write(const fs::path& path, std::string_view data)
     {
@@ -96,28 +99,28 @@ namespace
 TEST(runtime_update_commits_a_verified_slot_and_preserves_the_previous_one)
 {
     fixture old("0.2.0"), next("0.2.1");
-    CHECK(parts::stage_bundled_runtime(old.bundle, old.install, old.version));
+    CHECK(parts::stage_bundled_runtime(old.bundle, old.install, old.version, show23_server));
     const auto state = old.install / "data/profiles/default/server/state.json";
     const auto floor = old.install / "manifests/server-state-version.txt";
     write(state, "player progress");
-    const auto status = parts::inspect_bundled_runtime(next.bundle, old.install, next.version);
+    const auto status = parts::inspect_bundled_runtime(next.bundle, old.install, next.version, show23_server);
     CHECK(status.ready && status.update_version == next.version && status.rollback_version.empty());
-    CHECK(parts::change_runtime(next.bundle, old.install, next.version, parts::runtime_change::update).empty());
+    CHECK(parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::update).empty());
     std::string details;
     CHECK(parts::verify_play_runtime(parts::read_runtime(old.install), next.version, details));
     CHECK(read(old.install / "manifests/runtime.txt") == "0.2.1\n");
     CHECK(fs::exists(old.install / "runtime/0.2.0/emulator/bb-probe.exe"));
     CHECK(read(state) == "player progress" && read(floor) == "0.2.0\n");
-    CHECK(parts::inspect_bundled_runtime(next.bundle, old.install, next.version).rollback_version == old.version);
-    CHECK(parts::change_runtime(next.bundle, old.install, next.version, parts::runtime_change::rollback).empty());
+    CHECK(parts::inspect_bundled_runtime(next.bundle, old.install, next.version, show23_server).rollback_version == old.version);
+    CHECK(parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::rollback).empty());
     CHECK(read(old.install / "manifests/runtime.txt") == "0.2.0\n");
 }
 
 TEST(runtime_update_refuses_busy_incompatible_or_corrupt_targets)
 {
     fixture old("0.2.0"), next("0.2.1");
-    CHECK(parts::stage_bundled_runtime(old.bundle, old.install, old.version));
-    const auto update = [&] { return parts::change_runtime(next.bundle, old.install, next.version, parts::runtime_change::update); };
+    CHECK(parts::stage_bundled_runtime(old.bundle, old.install, old.version, show23_server));
+    const auto update = [&] { return parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::update); };
     {
         const parts::runtime_lease playing(old.install, false);
         CHECK(playing);
@@ -149,7 +152,7 @@ TEST(runtime_update_retries_each_inactive_publication_state)
     for (const unsigned reached : {0u, 1u, 2u, 3u})
     {
         fixture old("0.2.0"), next("0.2.1");
-        CHECK(parts::stage_bundled_runtime(old.bundle, old.install, old.version));
+        CHECK(parts::stage_bundled_runtime(old.bundle, old.install, old.version, show23_server));
         if (reached >= 1) fs::copy(next.bundle / "manifests/0.2.1", old.install / "manifests/0.2.1", fs::copy_options::recursive);
         if (reached >= 2) fs::copy(next.bundle / "runtime/0.2.1", old.install / "runtime/0.2.1", fs::copy_options::recursive);
         if (reached >= 3) write(old.install / "manifests/runtime-history/0.2.1.txt", "0.2.0\n");
@@ -160,11 +163,11 @@ TEST(runtime_update_retries_each_inactive_publication_state)
         {
             const auto file = old.install / "runtime/0.2.1/server/olserver.py";
             write(file, "bad");
-            CHECK(!parts::change_runtime(next.bundle, old.install, next.version, parts::runtime_change::update).empty());
+            CHECK(!parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::update).empty());
             CHECK(read(file) == "bad" && read(old.install / "manifests/runtime.txt") == "0.2.0\n");
             write(file, "abc");
         }
-        CHECK(parts::change_runtime(next.bundle, old.install, next.version, parts::runtime_change::update).empty());
+        CHECK(parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::update).empty());
         CHECK(read(old.install / "manifests/runtime.txt") == "0.2.1\n");
     }
 }
@@ -172,30 +175,30 @@ TEST(runtime_update_retries_each_inactive_publication_state)
 TEST(runtime_rollback_refuses_an_older_server_after_the_floor_advances)
 {
     fixture old("0.2.0"), next("0.2.1");
-    CHECK(parts::stage_bundled_runtime(old.bundle, old.install, old.version));
-    CHECK(parts::change_runtime(next.bundle, old.install, next.version, parts::runtime_change::update).empty());
+    CHECK(parts::stage_bundled_runtime(old.bundle, old.install, old.version, show23_server));
+    CHECK(parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::update).empty());
     CHECK(parts::remember_server_state_version(old.install, next.version));
-    const auto status = parts::inspect_bundled_runtime(next.bundle, old.install, next.version);
+    const auto status = parts::inspect_bundled_runtime(next.bundle, old.install, next.version, show23_server);
     CHECK(status.rollback_version.empty() && status.rollback_blocked);
-    CHECK(!parts::change_runtime(next.bundle, old.install, next.version, parts::runtime_change::rollback).empty());
+    CHECK(!parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::rollback).empty());
     CHECK(read(old.install / "manifests/runtime.txt") == "0.2.1\n");
 }
 
 TEST(runtime_update_leaves_the_active_slot_when_the_marker_cannot_be_replaced)
 {
     fixture old("0.2.0"), next("0.2.1");
-    CHECK(parts::stage_bundled_runtime(old.bundle, old.install, old.version));
+    CHECK(parts::stage_bundled_runtime(old.bundle, old.install, old.version, show23_server));
     const auto marker = old.install / "manifests/runtime.txt";
     {
         const show23::input_paths::handle lock(CreateFileW(marker.c_str(), GENERIC_READ, FILE_SHARE_READ,
             nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
         CHECK(lock);
         if (!lock) return;
-        CHECK(!parts::change_runtime(next.bundle, old.install, next.version, parts::runtime_change::update).empty());
+        CHECK(!parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::update).empty());
         CHECK(read(marker) == "0.2.0\n");
         CHECK(fs::is_directory(old.install / "runtime/0.2.1"));
     }
-    CHECK(parts::change_runtime(next.bundle, old.install, next.version, parts::runtime_change::update).empty());
+    CHECK(parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::update).empty());
     CHECK(read(marker) == "0.2.1\n");
 }
 
@@ -207,7 +210,7 @@ TEST(play_verification_requires_listed_engine_files_and_checks_their_hashes)
     CHECK(parts::verify_runtime(parts::read_runtime(f.bundle), "0.1.0", message));
     CHECK(!parts::verify_play_runtime(parts::read_runtime(f.bundle), "0.1.0", message));
     CHECK(message.find("bb-probe.exe") != std::string::npos);
-    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(fs::remove(f.bundle / "runtime/0.1.0/emulator/shadPS4.exe"));
     f.engine({"fixture-codec.dll"});
     CHECK(parts::verify_play_runtime(parts::read_runtime(f.bundle), "0.1.0", message));
@@ -220,7 +223,7 @@ TEST(play_verification_requires_listed_engine_files_and_checks_their_hashes)
 TEST(bundled_runtime_stages_and_verifies_files_without_touching_user_data)
 {
     fixture f;
-    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     std::string error;
     CHECK(parts::verify_runtime(parts::read_runtime(f.install), "0.1.0", error));
     const auto save = f.install / "data/profiles/default/user/save";
@@ -229,7 +232,7 @@ TEST(bundled_runtime_stages_and_verifies_files_without_touching_user_data)
     const auto before = fs::last_write_time(exe);
     const auto before_marker = fs::last_write_time(marker);
     fs::remove_all(f.bundle);
-    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(fs::last_write_time(exe) == before && fs::last_write_time(marker) == before_marker);
     std::string content;
     std::ifstream(save) >> content;
@@ -242,26 +245,26 @@ TEST(bundled_runtime_refuses_downgraded_or_unidentified_server_state)
     const auto floor = f.install / "manifests/server-state-version.txt";
     const auto state = f.install / "data/profiles/default/server/state.json";
     write(state, R"({"progress":"preserve"})");
-    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(read(state) == R"({"progress":"preserve"})");
     CHECK(fs::remove(state));
-    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(read(floor) == "0.1.0\n");
     write(state, R"({"progress":"newer"})");
     write(floor, "0.2.0\n");
     std::string message;
     CHECK(!parts::verify_play_runtime(parts::read_runtime(f.install), "0.1.0", message));
     CHECK(message.find("newer local server") != std::string::npos);
-    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
-    CHECK(!parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0").repairable);
-    CHECK(!parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0").empty());
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
+    CHECK(!parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).repairable);
+    CHECK(!parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).empty());
     CHECK(read(floor) == "0.2.0\n" && read(state) == R"({"progress":"newer"})");
 }
 
 TEST(bundled_runtime_leaves_damage_for_explicit_same_version_repair)
 {
     fixture f;
-    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     const auto exe = f.install / "runtime/0.1.0/emulator/bb-probe.exe";
     const auto marker = f.install / "manifests/runtime.txt";
     const auto old_manifest = f.install / "manifests/0.1.0/emulator.json";
@@ -275,13 +278,13 @@ TEST(bundled_runtime_leaves_damage_for_explicit_same_version_repair)
     const auto healthy_time = fs::last_write_time(healthy);
     write(extra, "keep in slot");
     write(exe, "bad");
-    const auto damaged = parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0");
+    const auto damaged = parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server);
     CHECK(!damaged.ready && !damaged.fresh && damaged.repairable);
     CHECK(damaged.message.find("Game engine / bb-probe.exe") != std::string::npos);
-    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(read(exe) == "bad");
-    CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0").empty());
-    CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0").ready);
+    CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).empty());
+    CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).ready);
     CHECK(read(exe) == "abc");
     CHECK(fs::last_write_time(marker) == marker_time);
     CHECK(read(old_manifest) == manifest && fs::last_write_time(old_manifest) == manifest_time);
@@ -290,7 +293,7 @@ TEST(bundled_runtime_leaves_damage_for_explicit_same_version_repair)
     CHECK(read(f.install / "data/profiles/default/user/save") == "preserve");
 
     write(exe, "more damage");
-    CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0").empty());
+    CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).empty());
     CHECK(read(exe) == "abc");
     CHECK(fs::last_write_time(healthy) == healthy_time);
     CHECK(read(extra) == "keep in slot");
@@ -302,7 +305,7 @@ TEST(bundled_runtime_keeps_completed_repairs_when_a_later_file_is_locked)
     {
         fixture f;
         f.engine({"support.dll"});
-        CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+        CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
         const auto slot = f.install / "runtime/0.1.0";
         const auto exe = slot / "emulator/bb-probe.exe";
         const auto target = slot / locked_file;
@@ -319,15 +322,15 @@ TEST(bundled_runtime_keeps_completed_repairs_when_a_later_file_is_locked)
                 nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
             CHECK(lock);
             CHECK(!parts::runtime_in_use(f.install));
-            CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0") == "in-use");
+            CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server) == "in-use");
             CHECK(read(exe) == "abc");
             CHECK(read(target) == "bad");
             CHECK(!fs::exists(missing));
         }
         fs::last_write_time(exe, fs::last_write_time(exe) - std::chrono::hours(48));
         const auto repaired_time = fs::last_write_time(exe);
-        CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0").empty());
-        CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0").ready);
+        CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).empty());
+        CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).ready);
         CHECK(fs::last_write_time(exe) == repaired_time);
         CHECK(read(target) == "abc" && read(missing) == "abc");
     }
@@ -336,48 +339,48 @@ TEST(bundled_runtime_keeps_completed_repairs_when_a_later_file_is_locked)
 TEST(bundled_runtime_refuses_staging_and_repair_from_a_corrupt_bundle)
 {
     fixture f;
-    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     const auto exe = f.install / "runtime/0.1.0/emulator/bb-probe.exe";
     write(exe, "bad");
     write(f.bundle / "runtime/0.1.0/server/python/python.exe", "bad");
     const auto other = f.root / "other";
-    CHECK(!parts::stage_bundled_runtime(f.bundle, other, "0.1.0"));
+    CHECK(!parts::stage_bundled_runtime(f.bundle, other, "0.1.0", show23_server));
     CHECK(!fs::exists(other / "manifests/runtime.txt"));
-    CHECK(!parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0").empty());
+    CHECK(!parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).empty());
     CHECK(read(exe) == "bad");
 }
 
 TEST(bundled_runtime_completes_a_markerless_slot_only_with_exact_manifests_and_files)
 {
     fixture f;
-    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     const auto marker = f.install / "manifests/runtime.txt";
     const auto manifest = f.install / "manifests/0.1.0/emulator.json";
     const auto exe = f.install / "runtime/0.1.0/emulator/bb-probe.exe";
     CHECK(fs::remove(marker));
     const auto original = read(manifest);
     write(manifest, original + "\n");
-    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(!fs::exists(marker));
     write(manifest, original);
     write(exe, "bad");
-    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(!fs::exists(marker));
     CHECK(read(exe) == "bad");
     write(exe, "abc");
     const auto extra = f.install / "runtime/0.1.0/emulator/unlisted.txt";
     write(extra, "unknown");
-    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(!fs::exists(marker));
     CHECK(read(extra) == "unknown");
     CHECK(fs::remove(extra));
     const auto extra_manifest = f.install / "manifests/0.1.0/unlisted.json";
     write(extra_manifest, "{}");
-    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(read(extra_manifest) == "{}");
     CHECK(fs::remove(extra_manifest));
     const auto before = fs::last_write_time(exe);
-    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(read(marker) == "0.1.0\n");
     CHECK(fs::last_write_time(exe) == before);
 }
@@ -385,7 +388,7 @@ TEST(bundled_runtime_completes_a_markerless_slot_only_with_exact_manifests_and_f
 TEST(bundled_runtime_recovers_between_slot_and_manifest_renames)
 {
     fixture f;
-    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     const auto marker = f.install / "manifests/runtime.txt";
     const auto manifests = f.install / "manifests/0.1.0";
     const auto private_stage = f.install / "runtime/.bundled-123-456-7";
@@ -405,16 +408,16 @@ TEST(bundled_runtime_recovers_between_slot_and_manifest_renames)
     const auto candidate = private_stage / "manifests/0.1.0/emulator.json";
     const auto expected = read(candidate);
     write(candidate, expected + "\n");
-    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(!fs::exists(marker) && !fs::exists(manifests));
     write(candidate, expected);
     write(exe, "bad");
-    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(!fs::exists(marker) && !fs::exists(manifests));
     write(exe, "abc");
     const auto before = fs::last_write_time(exe);
-    CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0").fresh);
-    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).fresh);
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(read(marker) == "0.1.0\n");
     CHECK(read(manifests / "emulator.json") == expected);
     CHECK(fs::last_write_time(exe) == before);
@@ -429,24 +432,24 @@ TEST(bundled_runtime_preserves_unknown_ahead_and_unreadable_install_states)
     const auto unknown = f.install / "runtime/9.1.0/server/preserve";
     const auto marker = f.install / "manifests/runtime.txt";
     write(unknown, "existing");
-    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(!fs::exists(marker));
     CHECK(read(unknown) == "existing");
     write(marker, "9.1.0\n");
-    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
-    CHECK(!parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0").repairable);
-    CHECK(!parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0").empty());
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
+    CHECK(!parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).repairable);
+    CHECK(!parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).empty());
     CHECK(read(marker) == "9.1.0\n");
     write(marker, "?\n");
-    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
-    CHECK(!parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0").empty());
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
+    CHECK(!parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).empty());
     CHECK(read(marker) == "?\n");
 }
 
 TEST(bundled_runtime_repair_requires_known_exact_part_versions)
 {
     fixture f;
-    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     const auto manifest = f.install / "manifests/0.1.0/emulator.json";
     const auto exe = f.install / "runtime/0.1.0/emulator/bb-probe.exe";
     auto ahead = read(manifest);
@@ -454,17 +457,17 @@ TEST(bundled_runtime_repair_requires_known_exact_part_versions)
     CHECK(version != std::string::npos);
     ahead.replace(version, std::string_view("\"version\":\"0.1.0\"").size(), "\"version\":\"9.1.0\"");
     write(manifest, ahead);
-    CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0").ready);
-    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
-    CHECK(!parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0").empty());
+    CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).ready);
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
+    CHECK(!parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).empty());
     write(exe, "bad");
-    CHECK(!parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0").repairable);
-    CHECK(!parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0").empty());
+    CHECK(!parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).repairable);
+    CHECK(!parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).empty());
     CHECK(read(manifest) == ahead);
     CHECK(read(exe) == "bad");
     write(manifest, "unreadable");
-    CHECK(!parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0").repairable);
-    CHECK(!parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0").empty());
+    CHECK(!parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).repairable);
+    CHECK(!parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).empty());
     CHECK(read(manifest) == "unreadable");
     CHECK(read(exe) == "bad");
 }
@@ -474,7 +477,7 @@ TEST(bundled_runtime_only_resumes_an_interrupted_repair_on_request)
     for (unsigned interruption = 0; interruption <= 3; ++interruption)
     {
         fixture f;
-        CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+        CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
         const auto slot = f.install / "runtime/0.1.0";
         const auto manifests = f.install / "manifests/0.1.0";
         write(slot / "emulator/bb-probe.exe", "bad");
@@ -487,18 +490,18 @@ TEST(bundled_runtime_only_resumes_an_interrupted_repair_on_request)
         if (interruption >= 1) fs::rename(slot, transaction / "old/runtime/0.1.0");
         if (interruption >= 2) fs::rename(manifests, transaction / "old/manifests/0.1.0");
         if (interruption >= 3) fs::rename(transaction / "new/manifests/0.1.0", manifests);
-        CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+        CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
         CHECK(fs::exists(slot) == (interruption == 0));
         CHECK(fs::exists(manifests) == (interruption != 2));
-        CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0").repairable);
+        CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).repairable);
         if (interruption == 2)
         {
             // A later in-place Repair may have been interrupted while restoring individual manifests.
             fs::create_directories(manifests);
             fs::copy_file(f.bundle / "manifests/0.1.0/emulator.json", manifests / "emulator.json");
         }
-        CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0").empty());
-        CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0").ready);
+        CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).empty());
+        CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).ready);
         const auto original = transaction / "old/runtime/0.1.0/emulator/bb-probe.exe";
         CHECK(fs::exists(original) == (interruption >= 1));
         if (interruption >= 1) CHECK(read(original) == "bad");
@@ -511,7 +514,7 @@ TEST(bundled_runtime_leases_allow_shared_play_and_exclude_repair)
     const auto manifests = f.install / "manifests";
     CHECK(!parts::runtime_in_use(f.install));
     CHECK(!fs::exists(manifests));
-    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     const auto exe = f.install / "runtime/0.1.0/emulator/bb-probe.exe";
     write(exe, "bad");
     {
@@ -519,7 +522,7 @@ TEST(bundled_runtime_leases_allow_shared_play_and_exclude_repair)
         const parts::runtime_lease manual(f.install, false);
         CHECK(play && manual);
         CHECK(parts::runtime_in_use(f.install));
-        CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0") == "in-use");
+        CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server) == "in-use");
         CHECK(read(exe) == "bad");
     }
     CHECK(!parts::runtime_in_use(f.install));
@@ -529,7 +532,7 @@ TEST(bundled_runtime_leases_allow_shared_play_and_exclude_repair)
         const parts::runtime_lease play(f.install, false);
         CHECK(!play);
     }
-    CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0").empty());
+    CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).empty());
 }
 
 TEST(bundled_runtime_excludes_unleased_images_from_new_and_interrupted_repair)
@@ -543,7 +546,7 @@ TEST(bundled_runtime_excludes_unleased_images_from_new_and_interrupted_repair)
     for (const bool pending : {false, true})
     {
         fixture f;
-        CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+        CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
         const auto slot = f.install / "runtime/0.1.0";
         const auto damaged = slot / "emulator/bb-probe.exe";
         const auto image = slot / "emulator/fixture-child.exe";
@@ -582,9 +585,9 @@ TEST(bundled_runtime_excludes_unleased_images_from_new_and_interrupted_repair)
                 const parts::runtime_lease exclusive(f.install, true);
                 CHECK(exclusive);
             }
-            CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0").repairable);
+            CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).repairable);
             CHECK(parts::runtime_in_use(f.install));
-            CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0") == "in-use");
+            CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server) == "in-use");
             CHECK(fs::exists(damaged) && read(damaged) == "bad");
             CHECK(fs::exists(transaction) == pending);
             CHECK(!fs::exists(backup));
@@ -594,8 +597,8 @@ TEST(bundled_runtime_excludes_unleased_images_from_new_and_interrupted_repair)
         const show23::input_paths::handle directory(CreateFileW(slot.c_str(), FILE_READ_ATTRIBUTES,
             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
         CHECK(directory);
-        CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0").empty());
-        CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0").ready);
+        CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).empty());
+        CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).ready);
         CHECK(!fs::exists(backup));
         CHECK(fs::exists(image));
     }
@@ -606,8 +609,112 @@ TEST(bundled_runtime_requires_the_card_importer_in_the_manifest)
     fixture f;
     f.part("server", "server", {"python/python.exe", "olserver.py", "roster_decode.py", "manual_mode.py",
         "tables/ol-messages.csv", "replies/fixture.xml"});
-    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0"));
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
     CHECK(!fs::exists(f.install / "manifests/runtime.txt"));
+}
+
+namespace
+{
+    // A Show 24 server part: its per-build table and content, no manual commands or Show 23 table.
+    void show24_server(fixture& f, std::initializer_list<const char*> drop = {})
+    {
+        fs::remove_all(f.bundle / "runtime" / f.version / "server");
+        std::vector<const char*> files;
+        for (const auto* file : {"python/python.exe", "olserver.py", "roster_decode.py", "card_import.py",
+                                 "tables/ol-messages-CUSA43942-0100.csv", "tables/ol-messages-CUSA43942-0121.csv",
+                                 "replies/policy.view.xml", "content/CUSA43942/r16/manifest.json",
+                                 "content/CUSA43942/r7/manifest.json", "LICENSE.txt"})
+            if (std::ranges::find_if(drop, [&](const char* name) { return std::string_view(name) == file; }) == drop.end())
+                files.push_back(file);
+        f.part("server", "server", files);
+    }
+}
+
+TEST(game_descriptors_name_the_server_files_their_servers_read)
+{
+    const auto names = [](parts::server_files files) { return std::vector<std::string>(files.begin(), files.end()); };
+    CHECK(names(games::show23.server_files) == std::vector<std::string>({"roster_decode.py", "manual_mode.py",
+        "card_import.py", "tables/ol-messages.csv", "replies/"}));
+#ifdef LAUNCHER_UPDATE_FIXTURE
+    // The fixture game follows Show 23's layout.
+    CHECK(names(games::fixture.server_files) == names(games::show23.server_files));
+#endif
+    const auto show24 = names(games::show24.server_files);
+    CHECK(show24 == std::vector<std::string>({"roster_decode.py", "tables/ol-messages-CUSA43942-0100.csv", "replies/",
+        "content/CUSA43942/r16/", "content/CUSA43942/r7/"}));
+    CHECK(std::ranges::find(show24, "manual_mode.py") == show24.end());
+    CHECK(std::ranges::find(show24, "tables/ol-messages.csv") == show24.end());
+}
+
+TEST(server_file_check_matches_paths_and_folders)
+{
+    fixture f;
+    const auto runtime = parts::read_runtime(f.bundle);
+    constexpr std::array none = std::array<const char*, 0>{};
+    CHECK(parts::lists_server_files(runtime, none));
+    CHECK(parts::lists_server_files(runtime, show23_server));
+    constexpr std::array folder{"replies/"};
+    CHECK(parts::lists_server_files(runtime, folder));
+    // A folder needs a file inside it; a file name is matched whole, not as a prefix.
+    constexpr std::array other_folder{"content/"};
+    CHECK(!parts::lists_server_files(runtime, other_folder));
+    constexpr std::array partial{"tables/ol-messages"};
+    CHECK(!parts::lists_server_files(runtime, partial));
+    constexpr std::array folder_without_slash{"replies"};
+    CHECK(!parts::lists_server_files(runtime, folder_without_slash));
+    // Without a server manifest nothing is listed.
+    CHECK(!parts::lists_server_files(parts::installed_runtime{}, none));
+}
+
+TEST(show24_runtime_installs_without_show23_server_files)
+{
+    const parts::server_files show24 = games::show24.server_files;
+    fixture f;
+    show24_server(f);
+    // Show 23's list refuses it (the earlier launcher behaviour); Show 24's own list installs it.
+    CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server));
+    CHECK(!fs::exists(f.install / "manifests/runtime.txt"));
+    CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show24).fresh);
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show24));
+    CHECK(read(f.install / "manifests/runtime.txt") == "0.1.0\n");
+    CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show24).ready);
+    CHECK(!fs::exists(f.install / "runtime/0.1.0/server/manual_mode.py"));
+    CHECK(fs::exists(f.install / "runtime/0.1.0/server/tables/ol-messages-CUSA43942-0100.csv"));
+
+    // A newer Show 24 set activates and restores under its own list.
+    fixture next("0.1.1");
+    show24_server(next);
+    const auto update = parts::inspect_bundled_runtime(next.bundle, f.install, "0.1.1", show24);
+    CHECK(update.update_version == "0.1.1");
+    CHECK(!parts::change_runtime(next.bundle, f.install, "0.1.1", show23_server, parts::runtime_change::update).empty());
+    CHECK(parts::change_runtime(next.bundle, f.install, "0.1.1", show24, parts::runtime_change::update).empty());
+    CHECK(read(f.install / "manifests/runtime.txt") == "0.1.1\n");
+    CHECK(parts::change_runtime(next.bundle, f.install, "0.1.1", show24, parts::runtime_change::rollback).empty());
+    CHECK(read(f.install / "manifests/runtime.txt") == "0.1.0\n");
+
+    // Repair restores a damaged Show 24 file under the same list.
+    write(f.install / "runtime/0.1.0/server/roster_decode.py", "bad");
+    CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show24).repairable);
+    CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show24).empty());
+    CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show24).ready);
+}
+
+TEST(show24_runtime_needs_each_file_its_server_reads)
+{
+    const parts::server_files show24 = games::show24.server_files;
+    for (const auto* missing : {"roster_decode.py", "tables/ol-messages-CUSA43942-0100.csv", "replies/policy.view.xml",
+                                "content/CUSA43942/r16/manifest.json", "content/CUSA43942/r7/manifest.json"})
+    {
+        fixture f;
+        show24_server(f, {missing});
+        CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show24));
+        CHECK(!parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show24).fresh);
+        CHECK(!fs::exists(f.install / "manifests/runtime.txt"));
+    }
+    // The 01.21 table and the card importer are optional for the 01.00 Play.
+    fixture f;
+    show24_server(f, {"tables/ol-messages-CUSA43942-0121.csv", "card_import.py"});
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show24));
 }
 
 TEST(bundled_part_badge_requires_manifest_and_regular_listed_files)
@@ -650,27 +757,27 @@ TEST(versions_rows_name_where_the_active_runtime_came_from)
           runtime_source::none);
 
     // Set up from the launcher's bundle; a newer assembled set does not change the active one's source.
-    CHECK(parts::stage_bundled_runtime(launcher.bundle, install, launcher.version));
+    CHECK(parts::stage_bundled_runtime(launcher.bundle, install, launcher.version, show23_server));
     CHECK(source() == runtime_source::launcher);
 
     // After activating the downloaded set.
-    CHECK(parts::change_runtime(packages / "show23-0.2.10", install, set.version, parts::runtime_change::update).empty());
+    CHECK(parts::change_runtime(packages / "show23-0.2.10", install, set.version, show23_server, parts::runtime_change::update).empty());
     CHECK(game_channel::release_of(install) == "0.2.10");
     CHECK(source() == runtime_source::channel);
 
     // Restore brings the launcher's runtime back.
-    CHECK(parts::change_runtime(packages / "show23-0.2.10", install, set.version, parts::runtime_change::rollback).empty());
+    CHECK(parts::change_runtime(packages / "show23-0.2.10", install, set.version, show23_server, parts::runtime_change::rollback).empty());
     CHECK(source() == runtime_source::launcher);
 
     // An active release that neither the launcher nor the cache holds was already in the install.
-    CHECK(parts::change_runtime(packages / "show23-0.2.10", install, set.version, parts::runtime_change::update).empty());
+    CHECK(parts::change_runtime(packages / "show23-0.2.10", install, set.version, show23_server, parts::runtime_change::update).empty());
     fs::remove_all(packages / "show23-0.2.10");
     CHECK(source() == runtime_source::install);
 
     // A set of the launcher's own release: the tie keeps the launcher, as select_bundle does.
     fs::copy(same.bundle, packages / "show23-0.2.9", fs::copy_options::recursive);
     CHECK(game_channel::source_of(packages, "show23", launcher.bundle, same.install) == runtime_source::launcher);
-    CHECK(parts::stage_bundled_runtime(packages / "show23-0.2.9", same.install, same.version));
+    CHECK(parts::stage_bundled_runtime(packages / "show23-0.2.9", same.install, same.version, show23_server));
     CHECK(game_channel::source_of(packages, "show23", launcher.bundle, same.install) == runtime_source::launcher);
     // Another game's sets are not this game's.
     CHECK(game_channel::source_of(packages, "fixture", launcher.root / "no bundle", {}) == runtime_source::none);

@@ -76,6 +76,10 @@ namespace games
         const char* preparer;
         const char* server_python;
         const char* server_script;
+        // What the game's server reads besides server_python and server_script: a runtime's server part
+        // must list each before the launcher installs, activates or repairs from it. A path ending in '/'
+        // asks for at least one file in that folder.
+        std::span<const char* const> server_files;
         std::array<std::uint16_t, 2> ports;
         // The loopback address the game's engine resolves its online services to (each title has its
         // own, so two games' servers can listen on the same ports).

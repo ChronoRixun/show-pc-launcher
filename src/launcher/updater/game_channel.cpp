@@ -256,12 +256,12 @@ namespace game_channel
                                  const fs::path& install, std::string_view launcher_version)
     {
         const auto newest = select_bundle(game, launcher_bundle);
-        auto status = parts::inspect_bundled_runtime(newest, install, launcher_version);
+        auto status = parts::inspect_bundled_runtime(newest, install, launcher_version, game.server_files);
         if (status.ready || status.fresh || status.repairable) return status;
         const auto active = release_of(install);
         const auto matching = active.empty() ? fs::path{} : select_bundle(packages_root(), game.key, launcher_bundle, active);
         if (matching.empty() || matching == newest) return status;
-        auto repair = parts::inspect_bundled_runtime(matching, install, launcher_version);
+        auto repair = parts::inspect_bundled_runtime(matching, install, launcher_version, game.server_files);
         return repair.repairable ? repair : status;
     }
 

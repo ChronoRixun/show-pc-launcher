@@ -277,7 +277,7 @@ namespace commands
         bool prepare_runtime(const std::filesystem::path& install, const games::game_descriptor& game)
         {
             if (!versioned_start::unlocked()) return false;
-            return parts::stage_bundled_runtime(bundle_root(game), install, launcher_update::running_version());
+            return parts::stage_bundled_runtime(bundle_root(game), install, launcher_update::running_version(), game.server_files);
         }
 
         parts::runtime_check inspect_play_runtime(const show23::fs::path& install, const games::game_descriptor& game)
@@ -577,8 +577,8 @@ namespace commands
                         const auto version = launcher_update::running_version();
                         const auto bundle = action ? bundle_root(descriptor) :
                             game_channel::repair_bundle(descriptor, launcher_bundle(descriptor), install);
-                        error = action ? parts::change_runtime(bundle, install, version, *action, target) :
-                            parts::repair_bundled_runtime(bundle, install, version);
+                        error = action ? parts::change_runtime(bundle, install, version, descriptor.server_files, *action, target) :
+                            parts::repair_bundled_runtime(bundle, install, version, descriptor.server_files);
                         checked = inspect_play_runtime(install, descriptor);
                     }
                     catch (...) { error = "Could not change the runtime."; }

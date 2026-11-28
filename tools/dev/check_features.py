@@ -36,7 +36,15 @@ def write(path, data):
     path.write_bytes(data)
 
 
-def stage_bundle(data, version=None):
+# The server files each game's descriptor asks for (games::game_descriptor::server_files), as placeholders.
+SERVER_FILES = {
+    "show23": ("roster_decode.py", "manual_mode.py", "card_import.py", "tables/ol-messages.csv", "replies/fixture.txt"),
+    "show24": ("roster_decode.py", "tables/ol-messages-CUSA43942-0100.csv", "replies/fixture.txt",
+               "content/CUSA43942/r16/manifest.json", "content/CUSA43942/r7/manifest.json"),
+}
+
+
+def stage_bundle(data, version=None, game="show23"):
     version = version or (ROOT / "tools/release-version.txt").read_text().strip()
     emulator = {name: b"Synthetic fixture\n" for name in (
         "MANIFEST.tsv", "bbport.ini", "input.ini", "prep/prepare.py",
@@ -44,8 +52,7 @@ def stage_bundle(data, version=None):
     script = (NATIVE / "dummy_server.py").read_bytes()
     emulator.update({"bb-probe.exe": (RELEASE / "dummy-engine.exe").read_bytes(), "prepare.py": script})
     base = Path(sys.base_prefix)
-    server = {name: b"Synthetic fixture\n" for name in (
-        "roster_decode.py", "manual_mode.py", "card_import.py", "tables/ol-messages.csv", "replies/fixture.txt")}
+    server = {name: b"Synthetic fixture\n" for name in SERVER_FILES[game]}
     server.update({"olserver.py": script, "python/python.exe": (base / "python.exe").read_bytes()})
     for pattern in ("python3*.dll", "vcruntime140*.dll"):
         for path in base.glob(pattern):
@@ -539,7 +546,7 @@ def show24_tile(work, exe, env, name, packager):
 
         # A runtime arrives (here the synthetic one a test instance reads from its data folder); Verify
         # Files makes the tile look again.
-        stage_bundle(data / "show24-bundle")
+        stage_bundle(data / "show24-bundle", game="show24")
         expect(launcher.command("verify-show24"), True)
         verified = launcher.wait_command("get-show24-verify", lambda state: not state["busy"])
         assert verified["findings"] and all(row["state"] == "passed" for row in verified["findings"]), verified

@@ -250,11 +250,11 @@ namespace
             {
                 const parts::runtime_lease lease(install, true);
                 if (!lease) return error("The game runtime is in use or its lock cannot be opened.");
-                const auto status = parts::inspect_bundled_runtime(bundle_root, install, version);
+                const auto status = parts::inspect_bundled_runtime(bundle_root, install, version, games::show23.server_files);
                 if (!status.fresh) return error("Choose a fresh install folder for manual setup.");
                 if (const auto code = launch(bundle, command); code) return code;
             }
-            if (!parts::stage_bundled_runtime(bundle_root, install, version))
+            if (!parts::stage_bundled_runtime(bundle_root, install, version, games::show23.server_files))
                 return error("The game folders were recorded, but the bundled runtime could not be installed.");
             return 0;
         }
@@ -266,13 +266,13 @@ namespace
         {
             const auto rollback = count == 4 && std::wstring_view(args[3]) == L"--rollback";
             if (count != 3 && !rollback) return error("Give an install folder and optional --rollback.");
-            const auto result = parts::change_runtime(bundle_root, install, version,
+            const auto result = parts::change_runtime(bundle_root, install, version, games::show23.server_files,
                 rollback ? parts::runtime_change::rollback : parts::runtime_change::update);
             if (result == "in-use") return error("Stop Play and close card import before changing the runtime.");
             return result.empty() ? 0 : error(result);
         }
-        if (!parts::stage_bundled_runtime(bundle_root, install, version))
-            return error(parts::inspect_bundled_runtime(bundle_root, install, version).message);
+        if (!parts::stage_bundled_runtime(bundle_root, install, version, games::show23.server_files))
+            return error(parts::inspect_bundled_runtime(bundle_root, install, version, games::show23.server_files).message);
         const parts::runtime_lease lease(install, false);
         if (!lease) return error("The game runtime is in use or its lock cannot be opened.");
         const auto runtime = parts::read_runtime(install);
@@ -363,20 +363,21 @@ namespace
             const auto bundle = game_channel::select_bundle(tile, launcher_bundle);
             bool ok = true;
             std::string error;
-            if (action == "stage") ok = parts::stage_bundled_runtime(bundle, install, current);
+            if (action == "stage") ok = parts::stage_bundled_runtime(bundle, install, current, tile.server_files);
             if (action == "repair")
             {
-                error = parts::repair_bundled_runtime(game_channel::repair_bundle(tile, launcher_bundle, install), install, current);
+                error = parts::repair_bundled_runtime(game_channel::repair_bundle(tile, launcher_bundle, install), install, current,
+                    tile.server_files);
                 ok = error.empty();
             }
             if (action == "activate-runtime")
             {
-                error = parts::change_runtime(bundle, install, current, parts::runtime_change::update);
+                error = parts::change_runtime(bundle, install, current, tile.server_files, parts::runtime_change::update);
                 ok = error.empty();
             }
             if (action == "restore-runtime")
             {
-                error = parts::change_runtime(bundle, install, current, parts::runtime_change::rollback);
+                error = parts::change_runtime(bundle, install, current, tile.server_files, parts::runtime_change::rollback);
                 ok = error.empty();
             }
             if (action == "play-floor")
