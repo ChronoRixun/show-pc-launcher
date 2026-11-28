@@ -139,6 +139,13 @@ class Report:
     def finish(self):
         for name, status, path in [("Feature", "Result", "Evidence file"), *self.rows]:
             print(f"{name:28} {status:8} {path}")
+        # A runner keeps the evidence only as an artifact; put each failure's reason in the log as well.
+        for name, status, path in self.rows:
+            if status != "pass":
+                details = json.loads(Path(path).read_text(encoding="utf-8"))
+                print()
+                print(f"{name}: {details.get('error')}")
+                print(details.get("traceback", ""))
         return int(any(status != "pass" for _, status, _ in self.rows))
 
 
@@ -1321,7 +1328,10 @@ def run(out, packager):
     try:
         with session(name, port, exe, env) as launcher:
             def isolation():
-                assert launcher.evaluate("document.querySelector('#fixture .nav-label')?.textContent") == "Fixture"
+                # The page fills the sidebar after its first commands answer; a slow runner can be asked first.
+                label = "document.querySelector('#fixture .nav-label')?.textContent ?? null"
+                launcher.wait_command("get-fixture", lambda _: launcher.evaluate(label) is not None)
+                expect(launcher.evaluate(label), "Fixture")
                 span = launcher.evaluate("({width: innerWidth, height: innerHeight})")
                 shot = work / "page.png"
                 launcher.screenshot(shot)
