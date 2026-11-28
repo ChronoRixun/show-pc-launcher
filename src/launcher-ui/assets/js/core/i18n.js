@@ -210,7 +210,8 @@
                 "inUse": "The runtime is in use. Stop Play or close the manual session.",
                 "failed": "Repair failed. {{detail}}",
                 "problem": "The launcher left the runtime unchanged. {{detail}}",
-                "fresh": "The bundled runtime will be installed when you press Play."
+                "fresh": "The bundled runtime will be installed when you press Play.",
+                "freshDownloaded": "The downloaded engine and server will be installed when you press Play."
             },
             "versionedUpdate": {
                 "retry": "Retry version {{version}}",
@@ -968,7 +969,8 @@
                 "inUse": "Les composants sont utilisés. Arrêtez le jeu ou fermez la session manuelle.",
                 "failed": "La réparation a échoué. {{detail}}",
                 "problem": "Le lanceur a laissé les composants en place. {{detail}}",
-                "fresh": "Les composants inclus seront installés en lançant le jeu."
+                "fresh": "Les composants inclus seront installés en lançant le jeu.",
+                "freshDownloaded": "Les fichiers du jeu téléchargés seront installés en lançant le jeu."
             },
             "versionedUpdate": {
                 "retry": "Réessayer la version {{version}}",
@@ -1720,7 +1722,8 @@
                 "inUse": "Los componentes están en uso. Detén el juego o cierra la sesión manual.",
                 "failed": "No se pudo reparar. {{detail}}",
                 "problem": "El lanzador dejó los componentes intactos. {{detail}}",
-                "fresh": "Los componentes incluidos se instalarán al jugar."
+                "fresh": "Los componentes incluidos se instalarán al jugar.",
+                "freshDownloaded": "Los archivos del juego descargados se instalarán al jugar."
             },
             "versionedUpdate": {
                 "retry": "Reintentar la versión {{version}}",
@@ -2472,7 +2475,8 @@
                 "inUse": "Компоненты используются. Остановите игру или закройте ручной сеанс.",
                 "failed": "Не удалось восстановить компоненты. {{detail}}",
                 "problem": "Компоненты оставлены без изменений. {{detail}}",
-                "fresh": "Встроенные компоненты будут установлены при запуске игры."
+                "fresh": "Встроенные компоненты будут установлены при запуске игры.",
+                "freshDownloaded": "Загруженные файлы игры будут установлены при запуске игры."
             },
             "versionedUpdate": {
                 "retry": "Повторить запуск версии {{version}}",

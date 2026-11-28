@@ -216,3 +216,57 @@ test('show24: Settings > Updates groups the rows per game: Show 23 runtime and c
     }
     view.window.LauncherI18n.setLanguage('en');
 });
+
+test('show24: a set downloaded from its channel is named as downloaded, not bundled, until Play installs it', async () => {
+    const fresh = { ready: false, setUp: true, runtimeFresh: true, runtimeFreshSource: 'channel', checkingRuntime: false,
+        version: '1.21', updated: true, folder: 'Q:\Show24' };
+    const expected = {
+        en: 'The downloaded engine and server will be installed when you press Play.',
+        fr: 'Les fichiers du jeu téléchargés seront installés en lançant le jeu.',
+        es: 'Los archivos del juego descargados se instalarán al jugar.',
+        ru: 'Загруженные файлы игры будут установлены при запуске игры.'
+    };
+    const bundled = {
+        en: 'The bundled runtime will be installed when you press Play.',
+        fr: 'Les composants inclus seront installés en lançant le jeu.',
+        es: 'Los componentes incluidos se instalarán al jugar.',
+        ru: 'Встроенные компоненты будут установлены при запуске игры.'
+    };
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        const view = open({ 'get-show24': fresh, 'play-show24': true,
+            'get-settings': { playerName: 'Player', language, offline: true, channel: 'stable' } });
+        view.window.LauncherI18n.setLanguage(language);
+        await view.clock.advance(0);
+        view.id('show24').click();
+        await view.clock.advance(0);
+        const notice = view.id('game-source-notice').textContent;
+        assert.equal(notice, expected[language], language);
+        assert.notEqual(notice, bundled[language], language);
+        assert.equal(view.id('play').disabled, false, language);
+    }
+});
+
+test('show24: a runtime from the launcher bundle (test instance) keeps the bundled wording', async () => {
+    for (const source of ['launcher', undefined]) {
+        const view = open({ 'get-show24': { ready: false, setUp: true, runtimeFresh: true, runtimeFreshSource: source,
+            checkingRuntime: false, version: '1.00', updated: false, folder: 'Q:\Show24' } });
+        view.window.LauncherI18n.setLanguage('en');
+        await view.clock.advance(0);
+        view.id('show24').click();
+        await view.clock.advance(0);
+        assert.equal(view.id('game-source-notice').textContent, 'The bundled runtime will be installed when you press Play.',
+            String(source));
+    }
+});
+
+test('show24: Show 23 with a downloaded set also says downloaded; its bundled runtime keeps the old text', async () => {
+    const view = open({ 'get-show23': { setUp: true, runtimeFresh: true, runtimeFreshSource: 'channel', folder: 'Q:\Show23' } });
+    view.window.LauncherI18n.setLanguage('en');
+    await view.clock.advance(0);
+    assert.equal(view.id('game-source-notice').textContent,
+        'The downloaded engine and server will be installed when you press Play.');
+    const own = open({ 'get-show23': { setUp: true, runtimeFresh: true, runtimeFreshSource: 'launcher', folder: 'Q:\Show23' } });
+    own.window.LauncherI18n.setLanguage('en');
+    await own.clock.advance(0);
+    assert.equal(own.id('game-source-notice').textContent, 'The bundled runtime will be installed when you press Play.');
+});

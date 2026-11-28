@@ -189,6 +189,28 @@ TEST(get_show23_json_matches_028)
         R"({"checkingRuntime":false,"ready":false,"runtimeFresh":false,"runtimeRepairable":true,"runtimeInUse":false,"runtimeUpdateVersion":"","runtimeRollbackVersion":"","runtimeRollbackBlocked":false,"runtimeError":"Damaged runtime.","setUp":true,"gameMissing":false,"installedCopy":true,"firstStart":false,"sourcePath":"C:\\Fixture Install\\data\\games\\CUSA35521\\base","version":"1.21","updated":true,"folder":"C:\\Fixture Install"})");
 }
 
+TEST(game_status_names_where_a_fresh_runtime_comes_from)
+{
+    using show23::record_state;
+    rapidjson::Document response;
+    const show23::fs::path install = LR"(C:\Fixture Install)";
+    const show23::fs::path base = LR"(C:\Fixture Base)";
+    const show23::game_record record{{base, "1.00", 42, digest_a, {}}, {}, "2026-01-02T03:04:05Z", false};
+    const show23::game_presence ready{record_state::ready, base, record};
+    const parts::runtime_check fresh{false, true, false, "", "", "", false};
+    commands::write_game_status(response, install, ready, {fresh, false, false, "channel"}, true);
+    CHECK(json_text(response) ==
+        R"({"checkingRuntime":false,"ready":false,"runtimeFresh":true,"runtimeFreshSource":"channel","runtimeRepairable":false,"runtimeInUse":false,"runtimeUpdateVersion":"","runtimeRollbackVersion":"","runtimeRollbackBlocked":false,"setUp":true,"gameMissing":false,"installedCopy":false,"firstStart":true,"sourcePath":"C:\\Fixture Base","version":"1.00","updated":false,"folder":"C:\\Fixture Install"})");
+    commands::write_game_status(response, install, ready, {fresh, false, false, "launcher"}, true);
+    CHECK(json_text(response).find(R"("runtimeFreshSource":"launcher")") != std::string::npos);
+    // Without a source, and for a runtime that is not fresh, the 0.2.8 shape stays.
+    commands::write_game_status(response, install, ready, {fresh, false, false}, true);
+    CHECK(json_text(response).find("runtimeFreshSource") == std::string::npos);
+    const parts::runtime_check ready_runtime{true, false, false, "", "", "", false};
+    commands::write_game_status(response, install, ready, {ready_runtime, false, false, "channel"}, true);
+    CHECK(json_text(response).find("runtimeFreshSource") == std::string::npos);
+}
+
 TEST(show23_dry_run_plan_json)
 {
     // The fallback plan is fully specified even before an install or its cache exists.

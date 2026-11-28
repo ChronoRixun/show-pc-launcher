@@ -3,6 +3,7 @@
 #include "part_manifest.hpp"
 
 #include <filesystem>
+#include <span>
 
 namespace parts
 {
@@ -50,16 +51,22 @@ namespace parts
     installed_runtime read_runtime(const std::filesystem::path& install);
     installed_runtime read_runtime(const std::filesystem::path& install, const std::string& release);
     bool runtime_in_use(const std::filesystem::path& install);
+    // The game's server files (games::game_descriptor::server_files) that a bundle's server part must
+    // list, besides its Python and script, before it is installed, activated or used for a repair.
+    // A path ending in '/' asks for at least one listed file in that folder.
+    using server_files = std::span<const char* const>;
+    bool lists_server_files(const installed_runtime& runtime, server_files required);
     runtime_check inspect_bundled_runtime(const std::filesystem::path& bundle, const std::filesystem::path& install,
-                                          std::string_view launcher_version);
+                                          std::string_view launcher_version, server_files required);
     bool stage_bundled_runtime(const std::filesystem::path& bundle, const std::filesystem::path& install,
-                               std::string_view launcher_version);
+                               std::string_view launcher_version, server_files required);
     // Empty on success. A version supplied by the caller binds the confirmation to its offer.
     std::string change_runtime(const std::filesystem::path& bundle, const std::filesystem::path& install,
-                               std::string_view launcher_version, runtime_change action, std::string_view expected = {});
+                               std::string_view launcher_version, server_files required, runtime_change action,
+                               std::string_view expected = {});
     // Empty on success, "in-use" if leased, an active-slot image is running, or a replacement is blocked by a lock.
     std::string repair_bundled_runtime(const std::filesystem::path& bundle, const std::filesystem::path& install,
-                                       std::string_view launcher_version);
+                                       std::string_view launcher_version, server_files required);
     bool has_bundled_part(const installed_runtime& bundle, id part);
     bool verify_card_import_runtime(const installed_runtime& runtime, std::string_view launcher_version, std::string& message);
     bool verify_runtime(const installed_runtime& runtime, std::string_view launcher_version, std::string& message);

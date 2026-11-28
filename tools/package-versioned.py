@@ -24,13 +24,13 @@ PARTS = {"emulator": "emulator", "server": "server", "profile": "tools/profile"}
 # explicitly and never taken from the launcher version: an install's server floor follows it.
 
 
-def version(value):
+def version(value, floor=FIRST_VERSIONED):
     match = re.fullmatch(r"(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-beta\.(0|[1-9]\d{0,8}))?", value, re.ASCII)
     if not match:
         raise ValueError("Expected a versioned stable or numbered Beta tag.")
     core = tuple(int(part) for part in match.groups()[:3])
-    if core < FIRST_VERSIONED:
-        raise ValueError("A versioned tag starts at 0.1.3.")
+    if core < floor:
+        raise ValueError(f"A versioned tag starts at {'.'.join(map(str, floor))}.")
     return (*core, match[4] is None, int(match[4] or 0))
 
 
@@ -91,9 +91,25 @@ SERVER_REQUIRED = {"olserver.py", "roster_decode.py", "card_import.py", "python/
                    "tables/ol-messages.csv"}
 # Development launch wrappers and build provenance are replaced by the portable entry points and notice.
 ENGINE_DEVELOPMENT_FILES = {"play.py", "play.ps1", "SOURCE.txt"}
+# What each game's staged runtime must hold (--stage-only --game). Show 23's runtime also travels in the
+# launcher package, whose LICENSES folder carries the engine's notices and source offer. Show 24's comes
+# only from its channel (docs/game-channel.md), so its engine part keeps SOURCE.txt and its server part
+# its own licence, and it has no manual commands. Its version line starts at 0.1.0. "server" and
+# "server_folders" hold at least what the launcher asks of the game's server part (its descriptor's
+# server_files; a folder needs a file in it).
+GAMES = {
+    "show23": {"floor": FIRST_VERSIONED, "engine_kept": frozenset(), "server": SERVER_REQUIRED,
+               "server_folders": ("replies/",),
+               "server_extra": {"manual_mode.py", "LICENSE", "LICENSE.txt"}, "manual": True, "notices": True},
+    "show24": {"floor": (0, 1, 0), "engine_kept": frozenset({"SOURCE.txt"}),
+               "server": {"olserver.py", "roster_decode.py", "card_import.py", "python/python.exe",
+                          "tables/ol-messages-CUSA43942-0100.csv", "LICENSE.txt"},
+               "server_folders": ("replies/", "content/CUSA43942/r16/", "content/CUSA43942/r7/"),
+               "server_extra": set(), "manual": False, "notices": False},
+}
 
 
-def copy_engine(package_root, target, notices):
+def copy_engine(package_root, target, notices, kept=frozenset()):
     files = tree(package_root)
     inventory_path = files.pop("MANIFEST.tsv", None)
     if inventory_path is None:
@@ -109,11 +125,11 @@ def copy_engine(package_root, target, notices):
             if name in verified or name not in files or checksum != digest(files[name]):
                 raise ValueError(f"Invalid or damaged engine inventory entry: {name}")
             verified[name] = (checksum, row["msys2_package"], row["license"])
-    if verified.keys() != files.keys() or not ENGINE_REQUIRED.issubset(files):
+    if verified.keys() != files.keys() or not (ENGINE_REQUIRED | kept).issubset(files):
         raise ValueError("The engine inventory must list the entire payload, including the executable, defaults and preparation scripts.")
     output = []
     for name, (checksum, dependency, license_name) in sorted(verified.items()):
-        if name in ENGINE_DEVELOPMENT_FILES:
+        if name in ENGINE_DEVELOPMENT_FILES - kept:
             continue
         installed = target / name
         copy_file(files[name], installed)
@@ -124,6 +140,8 @@ def copy_engine(package_root, target, notices):
         writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
         writer.writerow(["file", "sha256", "dependency", "license"])
         writer.writerows(output)
+    if notices is None:
+        return
     copy_file(target / "MANIFEST.tsv", notices / "DEPENDENCIES.tsv")
     copy_file(files["LICENSE"], notices / "GPL-2.0.txt")
     copy_file(REPO / "tools/engine-source.txt", notices / "SOURCE.txt")
@@ -131,17 +149,23 @@ def copy_engine(package_root, target, notices):
         copy_tree(target / "LICENSES", notices / "third-party")
 
 
-def copy_server(source, target, manual_mode):
+def copy_server(source, target, manual_mode, game="show23"):
     files = tree(source)
     roots = {"python", "vendor", "tables", "replies", "content"}
+    required = GAMES[game]["server"]
     for name, path in files.items():
-        if name not in SERVER_REQUIRED | {"manual_mode.py", "LICENSE", "LICENSE.txt"} and name.split("/")[0] not in roots:
+        if name not in required | GAMES[game]["server_extra"] and name.split("/")[0] not in roots:
             raise ValueError(f"Unexpected file in the staged server: {name}")
         if "__pycache__" in name.split("/") or path.suffix.lower() in {".pyc", ".key", ".pem", ".log"}:
             raise ValueError(f"Unexpected generated or private server file: {name}")
         copy_file(path, target / name)
-    if not SERVER_REQUIRED.issubset(files) or not any(name.startswith("replies/") for name in files):
+    if not required.issubset(files) or not all(any(name.startswith(folder) for name in files)
+                                               for folder in GAMES[game]["server_folders"]):
         raise ValueError("Supply a staged server with its embedded Python, tables and protocol replies.")
+    if not GAMES[game]["manual"]:
+        if manual_mode is not None:
+            raise ValueError(f"The {game} server has no manual commands: leave out --manual-mode.")
+        return
     if manual_mode is not None:
         copy_file(manual_mode, target / "manual_mode.py")
     if not (target / "manual_mode.py").is_file():
@@ -153,17 +177,21 @@ def copy_file(source, destination):
     shutil.copyfile(source, destination)
 
 
-def stage_runtime(release, tag, engine, server, manual_mode=None, server_license=None):
-    version(tag)
+def stage_runtime(release, tag, engine, server, manual_mode=None, server_license=None, game="show23"):
+    layout = GAMES[game]
+    version(tag, layout["floor"])
     channel = "beta" if "-beta." in tag else "stable"
     runtime = release / "runtime" / tag
     manifests = release / "manifests" / tag
     manifests.mkdir(parents=True)
     # The original part key and path are kept for existing manifests and release interfaces.
-    copy_engine(engine, runtime / PARTS["emulator"], release / "LICENSES/engine")
+    copy_engine(engine, runtime / PARTS["emulator"], release / "LICENSES/engine" if layout["notices"] else None,
+                layout["engine_kept"])
     server_target = runtime / PARTS["server"]
-    copy_server(server, server_target, manual_mode)
-    if server_license is None:
+    copy_server(server, server_target, manual_mode, game)
+    if not layout["notices"] and server_license is not None:
+        raise ValueError(f"The {game} server carries its licence in its part: leave out --server-license.")
+    if server_license is None and layout["notices"]:
         server_license = next((server_target / name for name in ("LICENSE", "LICENSE.txt")
                                if (server_target / name).is_file()), None)
     if server_license is not None:
@@ -338,8 +366,12 @@ if __name__ == "__main__":
     parser.add_argument("--server-license", type=Path)
     parser.add_argument("--out", type=Path, default=REPO / "dist")
     parser.add_argument("--stage-only", action="store_true", help="Stage only the runtime into a new output folder")
+    parser.add_argument("--game", choices=sorted(GAMES), default="show23",
+                        help="With --stage-only: the game whose runtime is staged (the launcher package carries show23)")
     args = parser.parse_args()
     try:
+        if args.game != "show23" and not args.stage_only:
+            raise ValueError("Only the Show 23 runtime travels in the launcher package; stage other games with --stage-only.")
         if args.stage_only and not args.version:
             raise ValueError("Give the runtime version to stage with --version.")
         if not args.stage_only and not args.runtime_version:
@@ -352,7 +384,8 @@ if __name__ == "__main__":
             args.out.parent.mkdir(parents=True, exist_ok=True)
             with staging(args.out.parent) as root:
                 bundle = root / "bundle"
-                stage_runtime(bundle, args.version, args.engine, args.server, args.manual_mode, args.server_license)
+                stage_runtime(bundle, args.version, args.engine, args.server, args.manual_mode, args.server_license,
+                              args.game)
                 bundle.rename(args.out)
             print(f"Staged runtime {args.version} in {args.out}")
         else:

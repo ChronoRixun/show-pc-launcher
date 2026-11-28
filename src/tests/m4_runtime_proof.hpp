@@ -1,5 +1,6 @@
 #pragma once
 
+#include "games/game.hpp"
 #include "show23/setup.hpp"
 #include "updater/part_store.hpp"
 #include <utils/properties.hpp>
@@ -25,7 +26,7 @@ inline int m4_runtime_proof(const int argc, wchar_t** argv)
     const auto bundle = bundle_subpath == "." ? portable : portable / bundle_subpath;
     if (show23::install_folder() != install && !show23::remember_install(install)) return 3;
     if (show23::install_folder() != install) return 3;
-    if (!parts::stage_bundled_runtime(bundle, install, launcher))
+    if (!parts::stage_bundled_runtime(bundle, install, launcher, games::show23.server_files))
     {
         std::string failure;
         parts::verify_runtime(parts::read_runtime(bundle), launcher, failure);
