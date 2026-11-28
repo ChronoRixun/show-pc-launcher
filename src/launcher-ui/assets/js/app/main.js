@@ -313,6 +313,8 @@
             $(id).hidden = !version || locked;
             $(id).disabled = !bundled || runtimeLocked(bundled) || bundled.startingPlay;
         }
+        // The two buttons sit in their own row under the game's rows (game-channel-view.js moves it).
+        $('runtime-action-buttons').hidden = $('settings-update-runtime').hidden && $('settings-rollback-runtime').hidden;
         status('settings-runtime-note', bundled?.game.runtimeRollbackBlocked ? t('runtimeChange.blocked') : '');
         status('runtime-repair-result', tile.results.repair);
         status('runtime-update-result', tile.results.update);

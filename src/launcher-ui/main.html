@@ -395,18 +395,22 @@
                             <table class="parts runtime-parts" id="runtime-parts-table">
                                 <tbody id="runtime-parts"></tbody>
                             </table>
+                            <div class="runtime-actions" id="runtime-actions">
+                                <div class="actions" id="runtime-action-buttons" hidden>
+                                    <button type="button" class="btn btn-secondary" id="settings-update-runtime" data-i18n="runtimeChange.update" hidden>Update engine and server</button>
+                                    <button type="button" class="btn btn-ghost" id="settings-rollback-runtime" data-i18n="runtimeChange.rollback" hidden>Restore previous engine and server</button>
+                                </div>
+                                <p class="status-line" id="settings-runtime-result" role="status" hidden></p>
+                                <p class="status-line" id="settings-runtime-note" hidden></p>
+                            </div>
                             <div class="game-channels" id="game-channels" hidden></div>
                             <div class="actions settings-actions">
                                 <button type="button" class="btn btn-secondary" id="check-parts"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-refresh"></use></svg><span data-i18n="settings.check">Check for updates</span></button>
-                                <button type="button" class="btn btn-secondary" id="settings-update-runtime" data-i18n="runtimeChange.update" hidden>Update engine and server</button>
-                                <button type="button" class="btn btn-ghost" id="settings-rollback-runtime" data-i18n="runtimeChange.rollback" hidden>Restore previous engine and server</button>
                                 <button type="button" class="btn btn-ghost" id="switch-stable" hidden><span data-i18n="settings.goStable">Switch back to Stable</span></button>
                                 <button type="button" class="btn btn-ghost" id="retry-launcher-version" hidden></button>
                                 <time class="small faint checked" id="parts-checked" hidden></time>
                             </div>
                             <p class="status-line" id="update-status" role="status" hidden></p>
-                            <p class="status-line" id="settings-runtime-result" role="status" hidden></p>
-                            <p class="status-line" id="settings-runtime-note" hidden></p>
                         </section>
                         <section class="panel" id="settings-setup">
                             <h2 class="section-h" data-i18n="settings.setupFiles">Setup and files</h2>

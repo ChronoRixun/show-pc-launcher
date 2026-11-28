@@ -161,7 +161,7 @@ test('game channel: with Show 23 alone, Settings > Updates puts its runtime rows
     assert.equal(group.querySelector('.game-group-h').textContent, 'MLB The Show 23');
     assert.equal(group.getAttribute('role'), 'group');
     assert.equal(group.getAttribute('aria-labelledby'), 'game-group-show23');
-    assert.deepEqual(layout(group), ['game-group-h', 'parts runtime-parts', 'game-channel-slot']);
+    assert.deepEqual(layout(group), ['game-group-h', 'parts runtime-parts', 'game-channel-slot', 'runtime-actions']);
     assert.deepEqual(view.id('parts').children.map(row => row.dataset.part), ['launcher'], 'the launcher row stays on top');
     assert.equal(box.contains(view.id('parts')), false);
     assert.equal(group.contains(view.id('runtime-parts')), true);
@@ -175,7 +175,7 @@ test('game channel: with Show 23 alone, Settings > Updates puts its runtime rows
     await view.clock.advance(1000);
     assert.equal(view.sent('check-game-channel').length, 1);
     assert.equal(group.querySelectorAll('.game-channel').length, 1);
-    assert.deepEqual(layout(group), ['game-group-h', 'parts runtime-parts', 'game-channel-slot']);
+    assert.deepEqual(layout(group), ['game-group-h', 'parts runtime-parts', 'game-channel-slot', 'runtime-actions']);
     assert.equal(view.id('runtime-parts').children.length, 3);
 });
 
@@ -188,4 +188,69 @@ test('game channel: without a game list the runtime rows stay under the launcher
     assert.equal(view.id('game-channels').querySelectorAll('.game-group-h').length, 0);
     assert.equal(view.id('runtime-parts-table').parentNode, view.id('parts').parentNode.parentNode);
     assert.equal(view.id('runtime-parts').children.length, 3);
+    const section = view.id('runtime-parts-table').parentNode.children.map(child => child.id || child.className);
+    assert.deepEqual(section.slice(section.indexOf('runtime-parts-table'), section.indexOf('game-channels') + 2),
+        ['runtime-parts-table', 'runtime-actions', 'game-channels', 'actions settings-actions'],
+        'the update and restore buttons stay under the runtime rows, apart from Check for updates');
+    assert.equal(view.id('settings-update-runtime').hasAttribute('aria-labelledby'), false);
+});
+
+test('game channel: Update and Restore sit in the Show 23 group, Check for updates stays alone below the groups', async () => {
+    let active = '0.2.9';
+    const view = open({
+        'get-show23': () => active === '0.2.10' ? { ready: true, setUp: true, version: '1.00', runtimeRollbackVersion: '0.2.9' } :
+            { ready: true, setUp: true, version: '1.00', runtimeUpdateVersion: '0.2.10' },
+        'get-parts': fourParts,
+        'get-game-channel': () => channel({ installed: active, latest: '0.2.10', phase: active === '0.2.10' ? 'idle' : 'ready' }),
+        'change-runtime': () => { active = '0.2.10'; return true; },
+        'get-runtime-repair': { busy: false, success: true }
+    });
+    view.window.showMessageBox = async () => 1;
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    const [group] = view.id('game-channels').querySelectorAll('.game-group');
+    assert.deepEqual(layout(group), ['game-group-h', 'parts runtime-parts', 'game-channel-slot', 'runtime-actions']);
+    const update = view.id('settings-update-runtime');
+    const restore = view.id('settings-rollback-runtime');
+    assert.equal(group.contains(update) && group.contains(restore) && group.contains(view.id('settings-runtime-result')), true);
+    assert.equal(view.id('runtime-action-buttons').hidden, false);
+    assert.equal(update.hidden, false);
+    assert.equal(restore.hidden, true);
+    assert.equal(update.getAttribute('aria-labelledby'), 'game-group-show23 settings-update-runtime');
+    assert.equal(restore.getAttribute('aria-labelledby'), 'game-group-show23 settings-rollback-runtime');
+    const shared = view.id('check-parts').parentNode;
+    assert.equal(view.id('game-channels').contains(shared), false);
+    assert.deepEqual(shared.querySelectorAll('button').map(button => button.id),
+        ['check-parts', 'switch-stable', 'retry-launcher-version'], 'only the launcher-wide buttons below the groups');
+
+    update.click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('change-runtime').at(-1).payload.version, '0.2.10');
+    assert.match(view.id('settings-runtime-result').textContent, /Updated the engine and server to 0\.2\.10/);
+    assert.equal(update.hidden, true);
+    assert.equal(restore.hidden, false);
+    assert.equal(view.id('runtime-action-buttons').hidden, false);
+    assert.equal(group.contains(restore), true);
+});
+
+test('game channel: with nothing to update or restore, the Show 23 group has no button row', async () => {
+    const view = open({ 'get-parts': fourParts });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('settings-update-runtime').hidden && view.id('settings-rollback-runtime').hidden, true);
+    assert.equal(view.id('runtime-action-buttons').hidden, true);
+    assert.equal(view.document.querySelector('[data-game-group="show23"]').contains(view.id('runtime-actions')), true);
+});
+
+test('game channel: the Download button is read with the game name and sits in that game group', async () => {
+    const view = open({ 'get-game-channel': channel({ phase: 'available', latest: '0.2.10', missing: 5 * 1024 * 1024 }) });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    const download = view.id('game-channel-download-show23');
+    assert.equal(download.hidden, false);
+    assert.equal(download.getAttribute('aria-labelledby'), 'game-group-show23 game-channel-download-show23');
+    assert.equal(view.document.querySelector('[data-game-group="show23"]').contains(download), true);
 });

@@ -196,8 +196,11 @@ test('show24: Settings > Updates groups the rows per game: Show 23 runtime and c
     assert.deepEqual(groups.map(group => group.dataset.gameGroup), ['show23', 'show24'], 'no group for the fixture');
     assert.deepEqual(groups.map(group => group.querySelector('.game-group-h').textContent), ['MLB The Show 23', 'MLB The Show 24']);
     const layout = group => group.children.map(child => child.className);
-    assert.deepEqual(layout(groups[0]), ['game-group-h', 'parts runtime-parts', 'game-channel-slot']);
-    assert.deepEqual(layout(groups[1]), ['game-group-h', 'game-channel-slot'], 'Show 24 has no runtime rows');
+    assert.deepEqual(layout(groups[0]), ['game-group-h', 'parts runtime-parts', 'game-channel-slot', 'runtime-actions']);
+    assert.deepEqual(layout(groups[1]), ['game-group-h', 'game-channel-slot'], 'Show 24 has no runtime rows or buttons');
+    assert.equal(groups[0].contains(view.id('settings-update-runtime')) && groups[0].contains(view.id('settings-rollback-runtime')), true);
+    assert.equal(groups[1].querySelectorAll('button').length, 1, 'only its hidden Download button');
+    assert.equal(groups[1].querySelector('button').hidden, true);
     assert.deepEqual(view.id('parts').children.map(row => row.dataset.part), ['launcher']);
     assert.equal(box.contains(view.id('parts')), false);
     assert.deepEqual(groups[0].querySelectorAll('[data-part]').map(row => row.dataset.part), ['emulator', 'server', 'profile']);

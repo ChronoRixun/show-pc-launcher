@@ -305,6 +305,9 @@ svg { flex: none; }
 .game-group .runtime-parts { margin: 0; }
 .game-group .game-channel { border-top: 1px solid var(--line); padding-top: 13px; }
 .parts + .runtime-parts { margin-top: -16px; }
+/* Show 23's Update engine and server and Restore previous buttons, under its rows (or under the table without a game list). */
+.runtime-actions > .actions:not([hidden]) { padding-top: 13px; }
+.runtime-parts + .runtime-actions > .actions:not([hidden]) { margin-bottom: 16px; }
 .game-channel .set-help { overflow-wrap: anywhere; }
 
 /* ---------- update bar ---------- */

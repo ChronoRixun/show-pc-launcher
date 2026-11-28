@@ -191,7 +191,8 @@ def show23_existing_install(work, exe, env, name, packager):
 def settings_per_game(work, exe, env, name, packager):
     """Settings > Updates groups the rows per game under the game's name, the launcher row on top: as a test
     instance lists the games (Show 23, Show 24, fixture), then as the release build lists them (Show 23 alone;
-    the page sees get-games answer with the Show 23 tile only)."""
+    the page sees get-games answer with the Show 23 tile only). Show 23's Update and Restore buttons belong to
+    its group; only the launcher-wide buttons (Check for updates first) stay below the groups."""
     instance = f"{name}-rows"
     data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
     install = show23_028_install.write_install(work / "rows-show23", packager, "0.2.8")
@@ -214,7 +215,9 @@ def settings_per_game(work, exe, env, name, packager):
             game: group.dataset.gameGroup, heading: group.querySelector('.game-group-h').textContent,
             parts: [...group.querySelectorAll('[data-part]')].map(row => row.dataset.part),
             channel: [...group.querySelectorAll('.game-channel')].map(row => row.dataset.game),
-            label: group.querySelector('.game-channel .set-name')?.textContent || ''})),
+            label: group.querySelector('.game-channel .set-name')?.textContent || '',
+            buttons: [...group.querySelectorAll('button')].map(button => button.id)})),
+        shared: [...document.getElementById('check-parts').parentNode.querySelectorAll('button')].map(button => button.id),
         tiles: [...document.querySelectorAll('#game-list [data-game]')].map(tile => tile.dataset.game)})"""
 
     def settings(launcher, label, games):
@@ -237,12 +240,14 @@ def settings_per_game(work, exe, env, name, packager):
         return layouts[label]
 
     runtime = {"game": "show23", "heading": "MLB The Show 23", "parts": ["emulator", "server", "profile"],
-               "channel": ["show23"], "label": "Engine and server"}
+               "channel": ["show23"], "label": "Engine and server",
+               "buttons": ["game-channel-download-show23", "settings-update-runtime", "settings-rollback-runtime"]}
+    shared = ["check-parts", "switch-stable", "retry-launcher-version"]
     with session(instance, available_ports()[0], exe, env) as launcher:
         two = settings(launcher, "two-games", ["show23", "show24", "fixture"])
-        expect(two, {"launcher": ["launcher"], "tiles": ["show23", "show24", "fixture"], "groups": [
+        expect(two, {"launcher": ["launcher"], "tiles": ["show23", "show24", "fixture"], "shared": shared, "groups": [
             runtime, {"game": "show24", "heading": "MLB The Show 24", "parts": [], "channel": ["show24"],
-                      "label": "Engine and server"}]})
+                      "label": "Engine and server", "buttons": ["game-channel-download-show24"]}]})
         launcher.call("Page.enable")  # without it the script is not added to the reloaded page
         launcher.call("Page.addScriptToEvaluateOnNewDocument", source=only_show23)
         launcher.call("Page.reload")
@@ -256,7 +261,7 @@ def settings_per_game(work, exe, env, name, packager):
             assert time.monotonic() < deadline, "the page did not load again"
             time.sleep(0.1)
         one = settings(launcher, "one-game", ["show23"])
-        expect(one, {"launcher": ["launcher"], "tiles": ["show23"], "groups": [runtime]})
+        expect(one, {"launcher": ["launcher"], "tiles": ["show23"], "shared": shared, "groups": [runtime]})
         windows = visible_windows(launcher.pid)
         assert not windows, windows
     return {"instance": instance, "install": str(install), "layouts": layouts, "screenshots": shots,
@@ -1209,12 +1214,13 @@ def show23_versions_source(work, exe, env, name, packager):
         result = launcher.wait_command("get-runtime-repair", lambda state: not state["busy"], timeout=60)
         assert result["success"], result
 
-    def shot(launcher, label):
+    def shot(launcher, label, target="runtime-parts", block="center"):
         path = work / f"versions-{label}.png"
-        launcher.evaluate("document.getElementById('runtime-parts').scrollIntoView({block: 'center'})")
+        launcher.evaluate(f"document.getElementById('{target}').scrollIntoView({{block: '{block}'}})")
         launcher.screenshot(path)
         shots[label] = str(path)
         if SCREENSHOTS:
+            SCREENSHOTS.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, SCREENSHOTS / path.name)
 
     with session(instance, available_ports()[0], exe, env) as launcher:
@@ -1225,6 +1231,17 @@ def show23_versions_source(work, exe, env, name, packager):
         launcher.wait_command("get-parts", showing(launcher, "From the install folder"))
         before = {"sources": expect(sources(launcher), dict.fromkeys(names, "install")), "rows": rows(launcher)}
         shot(launcher, "install-folder")
+        # The downloaded set waits for Update engine and server, which shows in the Show 23 group, not below.
+        launcher.wait_command("get-show23", lambda _: launcher.evaluate(
+            "!document.getElementById('settings-update-runtime').hidden"))
+        placement = json.loads(launcher.evaluate("""JSON.stringify({
+            update: document.getElementById('settings-update-runtime').closest('.game-group')?.dataset.gameGroup || '',
+            label: document.getElementById('settings-update-runtime').getAttribute('aria-labelledby'),
+            shared: [...document.getElementById('check-parts').parentNode.querySelectorAll('button:not([hidden])')]
+                .map(button => button.id)})"""))
+        expect(placement, {"update": "show23", "label": "game-group-show23 settings-update-runtime",
+                           "shared": ["check-parts"]})
+        shot(launcher, "update-ready", "settings-updates", "start")
 
         change(launcher, "settings-update-runtime", "0.2.10")
         launcher.wait_command("get-parts", showing(launcher, "Downloaded update"))
@@ -1233,7 +1250,9 @@ def show23_versions_source(work, exe, env, name, packager):
             expect(row["hint"], "Downloaded by this launcher as an engine and server update.")
         versions = {row["part"]: row["version"] for row in launcher.command("get-parts")["parts"] if row["part"] in names}
         expect(versions, dict.fromkeys(names, "0.2.10"))
-        shot(launcher, "downloaded-set")
+        launcher.wait_command("get-show23", lambda _: launcher.evaluate(
+            "!document.getElementById('settings-rollback-runtime').hidden"))
+        shot(launcher, "downloaded-set", "settings-updates", "start")
 
         change(launcher, "settings-rollback-runtime", "0.2.8")
         launcher.wait_command("get-parts", showing(launcher, "From the install folder"))
@@ -1241,7 +1260,7 @@ def show23_versions_source(work, exe, env, name, packager):
         windows = visible_windows(launcher.pid)
         assert not windows, windows
     return {"instance": instance, "install": str(install), "before": before, "afterUpdate": after,
-            "afterRestore": restored, "screenshots": shots, "visibleOrForegroundWindows": windows}
+            "afterRestore": restored, "placement": placement, "screenshots": shots, "visibleOrForegroundWindows": windows}
 
 
 def run(out, packager):

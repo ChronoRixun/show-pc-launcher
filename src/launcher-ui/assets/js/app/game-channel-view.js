@@ -43,11 +43,14 @@
     }
 
     // One group per game under its name: Show 23's runtime rows (the table main.js fills, moved here
-    // from its place under the launcher row) and then the game's channel row. Built once, when the
-    // game list is known; a game list without a versioned game leaves the runtime table where it is.
+    // from its place under the launcher row), the game's channel row, and then its Update engine and
+    // server and Restore previous engine and server buttons with their messages (main.js shows them).
+    // Built once, when the game list is known; a game list without a versioned game leaves the runtime
+    // table and buttons where they are. Check for updates stays below all groups: it asks every feed.
     function build() {
         const box = $('game-channels');
         const runtime = $('runtime-parts-table');
+        const actions = $('runtime-actions');
         if (!box) return;
         box.textContent = '';
         for (const game of state.games) {
@@ -65,6 +68,12 @@
             const slot = make('div', 'game-channel-slot');
             slot.id = 'game-channel-slot-' + game.key;
             group.appendChild(slot);
+            if (game.features?.versions && actions && !box.contains(actions)) {
+                // Read as "MLB The Show 23 Update engine and server".
+                for (const button of actions.querySelectorAll('button[id]'))
+                    button.setAttribute('aria-labelledby', heading.id + ' ' + button.id);
+                group.appendChild(actions);
+            }
             box.appendChild(group);
         }
     }
@@ -110,6 +119,7 @@
             const download = make('button', 'btn btn-secondary', t('gameChannel.download', { version: info.latest || '' }));
             download.type = 'button';
             download.id = 'game-channel-download-' + game.key;
+            download.setAttribute('aria-labelledby', 'game-group-' + game.key + ' ' + download.id);
             download.hidden = info.phase !== 'available';
             download.disabled = !!info.busy || !!window.IS_OFFLINE;
             download.addEventListener('click', () => fetchSet(game.key));
