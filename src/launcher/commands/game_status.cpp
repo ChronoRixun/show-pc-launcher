@@ -21,6 +21,8 @@ namespace commands
         response.AddMember("checkingRuntime", runtime.checking, a);
         response.AddMember("ready", current && current->ready, a);
         response.AddMember("runtimeFresh", current && current->fresh, a);
+        if (current && current->fresh && !runtime.fresh_source.empty())
+            response.AddMember("runtimeFreshSource", json(runtime.fresh_source), a);
         response.AddMember("runtimeRepairable", current && current->repairable, a);
         response.AddMember("runtimeInUse", runtime.in_use, a);
         if (current)

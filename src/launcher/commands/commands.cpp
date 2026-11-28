@@ -614,6 +614,9 @@ namespace commands
                 }
                 const auto first_start = set_up && !show23::input_paths::inspect(
                     *install / "data/profiles/default/engine/user", true).present;
+                if (status.current && status.current->fresh)
+                    status.fresh_source = game_channel::source_name(game_channel::source_of(game_channel::packages_root(),
+                        descriptor.key, launcher_bundle(descriptor), *install));
                 write_game_status(response, install, game, status, first_start);
                 // No launcher bundle and no downloaded set: nothing to install yet (Show 24 until its
                 // engine and server are published); the page says so instead of a verification error.

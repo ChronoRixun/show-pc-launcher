@@ -12,6 +12,9 @@ namespace commands
         std::optional<parts::runtime_check> current;
         bool checking{};
         bool in_use{};
+        // For a fresh install: where the runtime Play will install comes from, "launcher" (the
+        // launcher's own bundle) or "channel" (a set the game's channel downloaded).
+        std::string fresh_source;
     };
 
     void write_game_status(rapidjson::Document& response, const std::optional<show23::fs::path>& install,

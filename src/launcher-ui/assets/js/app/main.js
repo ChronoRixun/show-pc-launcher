@@ -293,7 +293,7 @@
             missing ? t(game.sourcePath ? 'inPlace.missingPath' : 'inPlace.invalidRecord', { path: game.sourcePath }) :
             game.checkingRuntime ? t('play.runtimeChecking') :
             game.runtimeUnavailable ? t('inPlace.runtimeUnavailable', { game: tile.desc.displayName }) :
-            game.runtimeFresh ? t('runtimeRepair.fresh') :
+            game.runtimeFresh ? t(game.runtimeFreshSource === 'channel' ? 'runtimeRepair.freshDownloaded' : 'runtimeRepair.fresh') :
             game.runtimeError ? t('runtimeRepair.problem', { detail: game.runtimeError }) :
             setUp && !ready ? t('inPlace.runtimeMissing') :
             [game.firstStart && t('play.firstStart'), game.updated && t('play.baseOnly')].filter(Boolean).join(' ');
