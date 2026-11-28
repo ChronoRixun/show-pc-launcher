@@ -8,6 +8,8 @@ namespace property_keys
     constexpr auto OFFLINE_MODE = "launcher-offline-mode";
     constexpr auto UPDATE_CHANNEL = "launcher-update-channel";
     constexpr auto LANGUAGE = "launcher-language";
+    // Settings > Launcher > Developer: the Head-to-head test page (off unless set; always on in a test instance).
+    constexpr auto DEVELOPER_VERSUS = "launcher-developer-versus";
     constexpr auto UNPACKER = "show23-unpacker";
     constexpr auto UNPACKER_CONSENT = "show23-unpacker-consent";
     constexpr auto PLAYER_NAME = "show23-player-name";

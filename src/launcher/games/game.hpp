@@ -75,6 +75,9 @@ namespace games
         bool unlock_all_cards;
         bool mods;
         bool manual_commands;
+        // Head-to-head friend matches (the engine's --show23-versus option) and the match code prefix.
+        bool versus;
+        const char* code_prefix;
 
         std::optional<std::filesystem::path> (*install_folder)();
         show23::game_presence (*inspect)(const std::filesystem::path&);

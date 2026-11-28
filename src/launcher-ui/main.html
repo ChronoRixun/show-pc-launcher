@@ -14,6 +14,7 @@
     <script defer src="./assets/js/ui/toast.js"></script>
     <script defer src="./assets/js/app/mods-view.js"></script>
     <script defer src="./assets/js/app/match-data-view.js"></script>
+    <script defer src="./assets/js/app/versus-view.js"></script>
     <script defer src="./assets/js/app/launcher-update.js"></script>
     <script defer src="./assets/js/app/main.js"></script>
 </head>
@@ -41,6 +42,7 @@
         <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="icon-up" viewBox="0 0 24 24"><path d="M12 20V4m-6 6 6-6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="icon-down" viewBox="0 0 24 24"><path d="M12 4v16m-6-6 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="icon-versus" viewBox="0 0 24 24"><path d="M4 5l7 7-7 7M20 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 7h16m-10 0V4h4v3m-8 0 1 13h10l1-13m-8 4v5m4-5v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     </svg>
     <div class="app window">
@@ -95,6 +97,7 @@
                                 <button type="button" class="btn btn-secondary" id="verify"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-shield"></use></svg><span data-i18n="game.verify">Verify Files</span></button>
                                 <button type="button" class="btn btn-ghost" id="remove-game-copy" hidden data-i18n="package.remove">Remove game copy</button>
                                 <button type="button" class="btn btn-secondary" id="mods" data-view-target="mods-panel"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-layers"></use></svg><span data-i18n="game.mods">Mods</span></button>
+                                <button type="button" class="btn btn-secondary" id="versus-open" data-view-target="versus-panel" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-versus"></use></svg><span data-i18n="versus.button">Head-to-head</span></button>
                             </div>
                         </div>
                     </header>
@@ -260,6 +263,68 @@
                     <div id="show23-mods-panel" class="mods-view"></div>
                 </section>
 
+                <section id="versus-panel" class="page page-section" data-page-parent="game" hidden>
+                    <header class="page-head">
+                        <nav class="crumb" data-i18n-aria="versus.title" aria-label="Head-to-head"><button id="versus-back" type="button" data-page-back>MLB The Show 23</button><span aria-hidden="true">/</span><span data-i18n="versus.title">Head-to-head</span></nav>
+                        <div>
+                            <h1 class="page-title" data-i18n="versus.title">Head-to-head</h1>
+                            <p class="page-lede" data-i18n="versus.lede">Play an exhibition game against a friend on another PC. One of you hosts; the other joins with the host's match code.</p>
+                        </div>
+                    </header>
+                    <p class="status-line" id="versus-status" role="status"></p>
+                    <div class="alert" id="versus-alert" role="alert" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-alert"></use></svg><div><p id="versus-alert-text"></p></div></div>
+                    <section class="panel" id="versus-teams" aria-labelledby="versus-teams-title" hidden>
+                        <h2 class="section-h" id="versus-teams-title" data-i18n="versus.teams.title">Teams</h2>
+                        <p id="versus-teams-text"></p>
+                    </section>
+                    <section class="panel" id="versus-match" aria-labelledby="versus-match-title" hidden>
+                        <h2 class="section-h" id="versus-match-title" data-i18n="versus.match.title">Match</h2>
+                        <p id="versus-match-text" role="status"></p>
+                        <div class="actions"><button type="button" class="btn btn-secondary" id="versus-done" data-i18n="versus.done" hidden>Done</button></div>
+                    </section>
+                    <div class="versus-grid">
+                        <section class="panel" id="versus-host-panel" aria-labelledby="versus-host-title">
+                            <h2 class="section-h" id="versus-host-title" data-i18n="versus.hostTitle">Host a match</h2>
+                            <p class="hint" data-i18n="versus.hostHelp">Your friend joins with one of your match codes. Give them the one for the network you share.</p>
+                            <div class="field">
+                                <label class="field-label" for="versus-port" data-i18n="versus.port">Port</label>
+                                <input id="versus-port" class="path versus-port" type="text" inputmode="numeric" autocomplete="off" value="3450" aria-describedby="versus-port-help">
+                                <p class="hint" id="versus-port-help" data-i18n="versus.portHelp">UDP and TCP. Both of you use the same number; 3450 unless you change it.</p>
+                            </div>
+                            <ul id="versus-codes" class="versus-codes" hidden></ul>
+                            <p class="status-line" id="versus-host-state" role="status" hidden></p>
+                            <div class="actions">
+                                <button type="button" class="btn btn-primary" id="versus-host" data-i18n="versus.host">Host</button>
+                                <button type="button" class="btn btn-primary" id="versus-start" data-i18n="versus.start" hidden>Start match</button>
+                                <button type="button" class="btn btn-secondary" id="versus-stop-host" data-i18n="versus.stopHosting" hidden>Stop hosting</button>
+                            </div>
+                        </section>
+                        <section class="panel" id="versus-join-panel" aria-labelledby="versus-join-title">
+                            <h2 class="section-h" id="versus-join-title" data-i18n="versus.joinTitle">Join a match</h2>
+                            <p class="hint" data-i18n="versus.joinHelp">Paste the host's match code, or type the host's address.</p>
+                            <div class="field">
+                                <label class="field-label" for="versus-target" data-i18n="versus.target">Match code or address</label>
+                                <input id="versus-target" class="path" type="text" autocomplete="off" spellcheck="false" placeholder="S23-192.168.1.20-1a2b3c4d">
+                            </div>
+                            <p class="status-line" id="versus-join-state" role="status" hidden></p>
+                            <div class="actions">
+                                <button type="button" class="btn btn-primary" id="versus-join" data-i18n="versus.join">Join</button>
+                                <button type="button" class="btn btn-secondary" id="versus-leave" data-i18n="versus.leave" hidden>Leave</button>
+                            </div>
+                        </section>
+                    </div>
+                    <div class="actions versus-tools"><button type="button" class="btn btn-ghost" id="versus-match-data" data-i18n="matchData.button">Match data</button></div>
+                    <section class="panel" id="versus-help" aria-labelledby="versus-help-title">
+                        <h2 class="section-h" id="versus-help-title" data-i18n="versus.help.title">Connecting</h2>
+                        <ul class="versus-help">
+                            <li data-i18n="versus.help.lan">Same network or a VPN (such as Tailscale or ZeroTier): the host allows incoming UDP and TCP on the port, on private networks, for the game engine and this launcher.</li>
+                            <li data-i18n="versus.help.internet">Over the internet without a VPN: the host forwards UDP and TCP on the port in the router. A host behind carrier-grade NAT cannot host this way.</li>
+                            <li data-i18n="versus.help.never">Never forward ports 10000 or 10080. They stay on this PC.</li>
+                            <li data-i18n="versus.help.teams">The game does not share the team choice: both of you pick the same two teams in Exhibition, the host on HOME and the joiner on AWAY.</li>
+                        </ul>
+                    </section>
+                </section>
+
                 <section id="settings-page" class="page page-section" hidden>
                     <header class="page-head"><h1 class="page-title" data-i18n="settings.title">Settings</h1></header>
                     <div class="settings-grid">
@@ -358,6 +423,10 @@
                             <div class="set-row">
                                 <label for="language" data-i18n="settings.language">Language</label>
                                 <div class="select-wrap"><select id="language"><option value="en">English</option><option value="fr">Français</option><option value="es">Español</option><option value="ru">Русский</option></select><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg></div>
+                            </div>
+                            <div class="set-row">
+                                <div><label for="developer-versus" data-i18n="settings.developerVersus">Developer: head-to-head test page</label><span class="set-help" data-i18n="settings.developerVersusHelp">Shows Head-to-head on the game page, for two-PC tests and LAN play when you know how to open the ports. Players will start matches from the game's own menus later.</span></div>
+                                <input class="switch" type="checkbox" id="developer-versus" role="switch">
                             </div>
                             <div class="set-row">
                                 <button type="button" class="btn btn-secondary" id="use-this-copy" data-i18n="shortcuts.useThisCopy">Use this copy for shortcuts</button>

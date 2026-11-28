@@ -157,10 +157,10 @@ namespace show23
 
     launch_plan build_launch_plan(const play_request& request, const launch_paths& paths)
     {
-        const std::array arguments{paths.boot.native(), std::wstring(L"--content-profile"), paths.content.native(),
-            std::wstring(L"--app0"), paths.base.native(), std::wstring(L"--user"), paths.user.native(),
-            std::wstring(L"--timeout"), std::wstring(L"0"), std::wstring(L"--show23-local-ca"), paths.certificate.native()};
-        const std::array<environment_entry, 17> environment{{
+        std::vector<std::wstring> arguments{paths.boot.native(), L"--content-profile", paths.content.native(),
+            L"--app0", paths.base.native(), L"--user", paths.user.native(),
+            L"--timeout", L"0", L"--show23-local-ca", paths.certificate.native()};
+        std::vector<environment_entry> environment{
             {L"BB_CONFIG", (paths.engine_profile / "bbport.ini").native()},
             {L"BB_INPUT_CONFIG", (paths.engine_profile / "input.ini").native()},
             {L"BB_GPU_USER_DIR", paths.user.native()},
@@ -178,8 +178,19 @@ namespace show23
             {L"BB_USER_NAME", request.player_name.empty() ? L"Player" : utils::string::convert(request.player_name)},
             {L"TEMP", paths.logs.native()},
             {L"TMP", paths.logs.native()},
-        }};
-        return {paths.executable, paths.executable.parent_path(), arguments, environment, L"BB_"};
+        };
+        if (const auto& versus = request.versus)
+        {
+            const auto host = versus->role == versus_launch::side::host;
+            auto mode = std::wstring(host ? L"host:" : L"join:") + utils::string::convert(versus->peer);
+            if (!host && versus->peer_port != 3450) mode += L":" + std::to_wstring(versus->peer_port);
+            arguments.insert(arguments.end(), {L"--show23-versus", std::move(mode)});
+            if (versus->local_port != 3450)
+                arguments.insert(arguments.end(), {L"--show23-versus-port", std::to_wstring(versus->local_port)});
+            arguments.insert(arguments.end(), {L"--show23-versus-result", versus->result.native()});
+            if (!versus->bind.empty()) environment.emplace_back(L"BB_SHOW23_BIND", utils::string::convert(versus->bind));
+        }
+        return {paths.executable, paths.executable.parent_path(), std::move(arguments), std::move(environment), L"BB_"};
     }
 
     bool local_server_ports_available()
@@ -353,10 +364,41 @@ namespace show23
         return {"engineExit", *code, tail(engine_log)};
     }
 
+#ifdef LAUNCHER_UPDATE_FIXTURE
+    // A test instance may move the local server's two ports (LAUNCHER_FIXTURE_SERVER_PORTS=a,b).
+    static bool fixture_ports(play_options& configured)
+    {
+        char text[32]{};
+        const auto length = GetEnvironmentVariableA("LAUNCHER_FIXTURE_SERVER_PORTS", text, sizeof(text));
+        if (!length) return true;
+        if (length >= sizeof(text)) return false;
+        const std::string_view value(text, length);
+        const auto separator = value.find(',');
+        if (separator == value.npos) return false;
+        const std::array fields{value.substr(0, separator), value.substr(separator + 1)};
+        for (std::size_t i = 0; i < fields.size(); ++i)
+        {
+            const auto field = fields[i];
+            auto& port = configured.ports[i];
+            const auto parsed = std::from_chars(field.data(), field.data() + field.size(), port);
+            if (parsed.ec != std::errc{} || parsed.ptr != field.data() + field.size() || port < 1024) return false;
+        }
+        return configured.ports[0] != configured.ports[1];
+    }
+#endif
+
     play_result run_play(const play_request& request, const play_options& options)
     {
         const activity_lock activity;
         if (!activity) return {"importOccupied"};
+#ifdef LAUNCHER_UPDATE_FIXTURE
+        if (utils::test_instance::active())
+        {
+            auto configured = options;
+            if (!fixture_ports(configured)) return {"port"};
+            return run_game(games::show23, request, configured);
+        }
+#endif
         return run_game(games::show23, request, options);
     }
 
@@ -367,24 +409,7 @@ namespace show23
         std::unique_lock lock(activity, std::try_to_lock);
         if (!lock) return {"importOccupied"};
         auto configured = options;
-        char text[32]{};
-        const auto length = GetEnvironmentVariableA("LAUNCHER_FIXTURE_SERVER_PORTS", text, sizeof(text));
-        if (length)
-        {
-            if (length >= sizeof(text)) return {"port"};
-            const std::string_view value(text, length);
-            const auto separator = value.find(',');
-            if (separator == value.npos) return {"port"};
-            const std::array fields{value.substr(0, separator), value.substr(separator + 1)};
-            for (std::size_t i = 0; i < fields.size(); ++i)
-            {
-                const auto field = fields[i];
-                auto& port = configured.ports[i];
-                const auto parsed = std::from_chars(field.data(), field.data() + field.size(), port);
-                if (parsed.ec != std::errc{} || parsed.ptr != field.data() + field.size() || port < 1024) return {"port"};
-            }
-            if (configured.ports[0] == configured.ports[1]) return {"port"};
-        }
+        if (!fixture_ports(configured)) return {"port"};
         configured.ready_timeout = std::chrono::seconds(10);
         return run_game(games::fixture, request, configured);
     }

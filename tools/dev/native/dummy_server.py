@@ -41,7 +41,10 @@ def main():
         install = Path(args.action)
         if os.name == "nt" and install.drive and not str(install).startswith("\\"):
             install = Path("\\\\?\\" + str(install))
-        cache = install / "data/engine-cache/TEST00000" / key
+        # The title the install was set up for (game-ready.txt), so a Show 23 install works too.
+        ready = install / "manifests/game-ready.txt"
+        title = ready.read_text(encoding="ascii").strip() if ready.is_file() else ""
+        cache = install / "data/engine-cache" / (title if title.isalnum() else "TEST00000") / key
         cache.mkdir(parents=True, exist_ok=True)
         for name in ("boot-linked.bin", "content.bin"):
             (cache / name).write_bytes(b"Synthetic fixture\n")

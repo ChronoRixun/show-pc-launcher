@@ -64,6 +64,8 @@ namespace games
         .unlock_all_cards = true,
         .mods = true,
         .manual_commands = true,
+        .versus = true,
+        .code_prefix = "S23",
         .install_folder = ::show23::install_folder,
         .inspect = ::show23::inspect_game,
         .setup = ::show23::run_setup,

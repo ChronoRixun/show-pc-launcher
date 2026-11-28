@@ -6,13 +6,13 @@
     const t = (key, values) => window.LauncherI18n.t(key, values);
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     const partNames = ['launcher', 'emulator', 'server', 'profile'];
-    const pages = { game: 'game-page', setup: 'setup', mods: 'mods-panel', settings: 'settings-page', support: 'support-page' };
-    const gamePages = new Set(['game', 'setup', 'mods']);
+    const pages = { game: 'game-page', setup: 'setup', mods: 'mods-panel', versus: 'versus-panel', settings: 'settings-page', support: 'support-page' };
+    const gamePages = new Set(['game', 'setup', 'mods', 'versus']);
     // The Show 23 tile as a launcher without get-games describes it; get-show23 and its companions stay as its names.
     const show23Game = {
         key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521',
         art: { card: 'show23-card.png', banner: 'show23-banner.png' },
-        features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true, matchData: true },
+        features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true, matchData: true, versus: false },
         commands: {
             status: 'get-show23', setup: 'setup-show23', setupStatus: 'get-setup-inputs', cancelSetup: 'cancel-setup',
             play: 'play-show23', playStatus: 'get-play', stopPlay: 'stop-play', verify: 'verify-show23',
@@ -223,6 +223,7 @@
         const page = tile.page || 'game';
         showPage(page);
         if (page === 'mods') window.ModsView.render(key);
+        if (page === 'versus') window.VersusView?.open(key).catch(console.error);
         await gameState(tile);
     }
 
@@ -250,6 +251,7 @@
         $('hero-title').textContent = desc.displayName;
         $('setup-back').textContent = desc.displayName;
         $('mods-back').textContent = desc.displayName;
+        $('versus-back').textContent = desc.displayName;
         $('cards-panel').hidden = !desc.features.cardImport;
         $('mods').hidden = !desc.features.mods;
         const matchData = $('match-data-open');
@@ -257,6 +259,7 @@
             matchData.hidden = !desc.features.matchData;
             matchData.dataset.game = desc.key;
         }
+        window.VersusView?.tile(desc, state.settings.playerName).catch(console.error);
         status('game-status', tile.gameStatus);
         showChecklist(tile.verifyFindings, 'game-verify-findings', 'game-verification');
         renderPlayResult();
@@ -867,6 +870,8 @@
         setRadio('location', state.location);
         $('switch-mode').disabled = (state.location === 'portable') === !!saved.portable;
         $('offline').checked = !!saved.offlineSaved;
+        $('developer-versus').checked = !!saved.developerVersus;
+        $('developer-versus').disabled = !!saved.testInstance;
         const resolution = $('resolution');
         resolution.value = Array.from(resolution.options).some(option => option.value === saved.resolution)
             ? saved.resolution : '1080p';
@@ -1253,6 +1258,11 @@
                 if (choice === 1) await run('relaunch');
             }
         });
+        bind('developer-versus', 'change', async () => {
+            await save('developerVersus', String($('developer-versus').checked));
+            // The tiles' features follow the setting: the Head-to-head button appears or goes.
+            await loadGames();
+        });
         bind('restart-online', 'click', () => run('relaunch-online'));
         bind('use-this-copy', 'click', async () => {
             const button = $('use-this-copy');
@@ -1403,6 +1413,11 @@
             window.ModsView.render(key);
         });
         bind('mods-back', 'click', () => returnHome('mods'));
+        bind('versus-open', 'click', async () => {
+            showPage('versus', 'versus-back');
+            await window.VersusView?.open(cur().desc.key);
+        });
+        bind('versus-back', 'click', () => returnHome('versus-open'));
         bind('refresh-diagnostics', 'click', diagnostics);
         bind('open-logs', 'click', () => run('open-logs'));
         bind('copy-diagnostics', 'click', () => copy(state.diagnostics, 'support.copied'));
@@ -1417,7 +1432,7 @@
         if (waiting) lines.unshift(t('startup.waiting'));
         if (deferred) lines.unshift(t('startup.deferred'));
         status('startup-notice', lines.join(' '));
-        for (const element of document.querySelectorAll('#home-hero button, #settings-page, #setup, #mods-panel')) {
+        for (const element of document.querySelectorAll('#home-hero button, #settings-page, #setup, #mods-panel, #versus-panel')) {
             element.inert = !!(waiting || deferred);
         }
     }

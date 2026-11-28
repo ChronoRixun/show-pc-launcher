@@ -552,3 +552,18 @@ svg.icon { width: 16px; height: 16px; }
 .match-data .parts td { padding: 8px 12px 8px 0; vertical-align: top; font-size: 12.5px; }
 .match-data .parts td.v { font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; max-width: 300px; }
 .match-data .parts td.s { color: var(--text-3); overflow-wrap: anywhere; }
+
+/* ---------- head-to-head ---------- */
+#versus-panel > .status-line, #versus-panel > .alert, #versus-panel > .panel { margin-bottom: 16px; }
+.versus-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.versus-grid .panel { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.versus-grid .panel.dim { opacity: 0.55; }
+.versus-grid .actions { margin-top: auto; }
+.versus-port { width: 120px; }
+#versus-target { width: 100%; }
+.versus-codes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.versus-codes li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.versus-code { font-size: 15px; color: var(--text-1); overflow-wrap: anywhere; }
+.versus-tools { margin-bottom: 16px; }
+.versus-help { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: var(--text-2); font-size: 13px; }
+#versus-match .actions { margin-top: 12px; }
