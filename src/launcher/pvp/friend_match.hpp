@@ -27,6 +27,10 @@ namespace pvp::friend_match
         std::function<std::string()> play_result;
     };
 
+    // The Head-to-head page is a developer tool: shown when Settings > Developer turns it on, and always in
+    // a test instance. Players are meant to start matches from the game's own menus later.
+    bool page_enabled();
+
     // Registers: get-versus, host-versus, join-versus, start-versus, cancel-versus
     void register_commands(cef::cef_ui& ui, hooks game);
     void stop_workers();

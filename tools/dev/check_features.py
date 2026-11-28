@@ -505,6 +505,9 @@ def friend_match(work, exe, env, name, packager):
             expect(ui.command("save-setting", {"key": "unlockAllCards", "value": "true" if value else "false"}), True)
 
         for side in sides.values():
+            # The page is a developer setting, always on in a test instance.
+            settings = side["ui"].command("get-settings")
+            assert settings["developerVersus"] and settings["testInstance"], settings
             side["ui"].wait_command("get-show23", lambda s: s["ready"] and not s["checkingRuntime"])
             until(side["ui"], lambda s: s["capability"] == 1 and not s["checking"])
             shown(side["ui"], "!document.getElementById('versus-open').hidden")
@@ -678,7 +681,8 @@ def run(out, packager):
     stage_bundle(data / "fixture-bundle")
     port, first, second = available_ports()
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("LAUNCHER_FIXTURE_")}
-    env.update(TEMP=str(temp), TMP=str(temp), LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine_log),
+    # Separate browser processes: in a single one a Play started from the page can end the launcher.
+    env.update(TEMP=str(temp), TMP=str(temp), LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine_log), LAUNCHER_FIXTURE_MULTI_PROCESS="1",
                LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}")
 
     def dry_run(game, folder, *, test=True):

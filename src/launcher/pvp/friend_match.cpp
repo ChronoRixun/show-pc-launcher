@@ -523,7 +523,7 @@ namespace pvp::friend_match
 
         bool supported(const match_state& s, const rapidjson::Value& request)
         {
-            return s.game.game && s.game.game->versus && string(request, "game") == s.game.game->key;
+            return s.game.game && s.game.game->versus && page_enabled() && string(request, "game") == s.game.game->key;
         }
 
         void write_state(match_state& s, const rapidjson::Value& request, rapidjson::Document& response)
@@ -601,6 +601,11 @@ namespace pvp::friend_match
             response.AddMember("outcome", text(s.outcome), a);
             response.AddMember("playResult", text(s.play_result), a);
         }
+    }
+
+    bool page_enabled()
+    {
+        return utils::test_instance::active() || utils::properties::load(property_keys::DEVELOPER_VERSUS) == "true";
     }
 
     void register_commands(cef::cef_ui& ui, hooks game)

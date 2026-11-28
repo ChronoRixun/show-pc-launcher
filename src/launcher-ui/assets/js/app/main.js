@@ -870,6 +870,8 @@
         setRadio('location', state.location);
         $('switch-mode').disabled = (state.location === 'portable') === !!saved.portable;
         $('offline').checked = !!saved.offlineSaved;
+        $('developer-versus').checked = !!saved.developerVersus;
+        $('developer-versus').disabled = !!saved.testInstance;
         const resolution = $('resolution');
         resolution.value = Array.from(resolution.options).some(option => option.value === saved.resolution)
             ? saved.resolution : '1080p';
@@ -1255,6 +1257,11 @@
                     [{ label: t('common.cancel'), cancel: true }, t('settings.restart')]);
                 if (choice === 1) await run('relaunch');
             }
+        });
+        bind('developer-versus', 'change', async () => {
+            await save('developerVersus', String($('developer-versus').checked));
+            // The tiles' features follow the setting: the Head-to-head button appears or goes.
+            await loadGames();
         });
         bind('restart-online', 'click', () => run('relaunch-online'));
         bind('use-this-copy', 'click', async () => {

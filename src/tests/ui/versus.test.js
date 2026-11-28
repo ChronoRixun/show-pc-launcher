@@ -312,3 +312,30 @@ test('versus: every head-to-head string exists in every language', () => {
         'hostFailed', 'canceled', 'playFailed', 'active', 'unknown'])
         assert.equal(keys.includes('versus.error.' + id), true, id);
 });
+
+test('versus: the page is a developer setting; turning it on reloads the tiles and shows the button', async () => {
+    let enabled = false;
+    const view = open(idle, {
+        'get-settings': () => ({ playerName: 'Host Player', language: 'en', offline: true, channel: 'stable',
+            developerVersus: enabled, testInstance: false }),
+        'get-games': () => [{ ...show23, features: { ...show23.features, versus: enabled } }],
+        'save-setting': payload => {
+            if (payload.key === 'developerVersus') enabled = payload.value === 'true';
+            return true;
+        }
+    });
+    await view.clock.advance(0);
+    const { id } = view;
+    assert.equal(id('versus-open').hidden, true, 'off by default');
+    assert.equal(id('developer-versus').checked, false);
+    assert.equal(id('developer-versus').disabled, false);
+    assert.equal(view.sent('get-versus').length, 0);
+    id('developer-versus').checked = true;
+    id('developer-versus').dispatchEvent(new view.window.Event('change'));
+    await view.clock.advance(0);
+    await view.clock.advance(0);
+    assert.equal(JSON.stringify(view.sent('save-setting')[0].payload), '{"key":"developerVersus","value":"true"}');
+    assert.equal(view.sent('get-games').length >= 2, true, 'the tiles are read again');
+    assert.equal(id('developer-versus').checked, true);
+    assert.equal(id('versus-open').hidden, false, 'Head-to-head appears');
+});

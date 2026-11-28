@@ -368,6 +368,8 @@ namespace commands
                 response.AddMember("unlockAllCards", profile_ready && show23::read_unlock_all_cards(*install), a);
                 response.AddMember("offline", utils::flags::has_flag("offline"), a);
                 response.AddMember("offlineSaved", utils::properties::load(property_keys::OFFLINE_MODE) == "true", a);
+                response.AddMember("developerVersus", pvp::friend_match::page_enabled(), a);
+                response.AddMember("testInstance", utils::test_instance::active(), a);
                 response.AddMember("portable", utils::properties::is_portable(), a);
                 response.AddMember("unpacker", json(utils::properties::load(property_keys::UNPACKER).value_or(""), a), a);
                 const auto bundled = show23::find_unpacker({}, utils::properties::get_appdata_path() / "unpacker");
@@ -406,6 +408,8 @@ namespace commands
                     response.SetBool(install && show23::write_unlock_all_cards(*install, value == "true"));
                     return;
                 }
+                else if (key == "developerVersus" && (value == "true" || value == "false"))
+                    utils::properties::store(property_keys::DEVELOPER_VERSUS, value);
                 else if (key == "offline" && (value == "true" || value == "false"))
                 {
                     utils::properties::store(property_keys::OFFLINE_MODE, value);
@@ -907,7 +911,7 @@ namespace commands
             // The versions panel shows the runtime bundled with the launcher, which today is Show 23's.
             features.AddMember("versions", show23, a);
             features.AddMember("matchData", show23, a);
-            features.AddMember("versus", descriptor.versus, a);
+            features.AddMember("versus", descriptor.versus && pvp::friend_match::page_enabled(), a);
             tile.AddMember("features", features, a);
 
             const char* state = "notSetUp";

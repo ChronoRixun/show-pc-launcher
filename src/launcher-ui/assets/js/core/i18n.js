@@ -572,6 +572,8 @@
                 "pickUpdateFolder": "Choose folder"
             },
             "settings": {
+                "developerVersus": "Developer: head-to-head test page",
+                "developerVersusHelp": "Shows Head-to-head on the game page, for two-PC tests and LAN play when you know how to open the ports. Players will start matches from the game's own menus later.",
                 "title": "Settings",
                 "game": "Game",
                 "unlockAllCards": "Unlock all cards",
@@ -1176,6 +1178,8 @@
                 "verifying": "Vérification des fichiers des composants…"
             },
             "settings": {
+                "developerVersus": "Développeur : page de test du face-à-face",
+                "developerVersusHelp": "Affiche Face-à-face sur la page du jeu, pour des tests sur deux PC et le jeu en réseau local si vous savez ouvrir les ports. Les joueurs lanceront plus tard les matchs depuis les menus du jeu.",
                 "title": "Paramètres",
                 "game": "Jeu",
                 "unlockAllCards": "Débloquer toutes les cartes",
@@ -1862,6 +1866,8 @@
                 "verifying": "Verificando los archivos de los componentes…"
             },
             "settings": {
+                "developerVersus": "Desarrollo: página de prueba del cara a cara",
+                "developerVersusHelp": "Muestra Cara a cara en la página del juego, para pruebas con dos PC y partidas en red local si sabes abrir los puertos. Más adelante los jugadores empezarán los partidos desde los menús del juego.",
                 "title": "Ajustes",
                 "game": "Juego",
                 "unlockAllCards": "Desbloquear todas las cartas",
@@ -2481,6 +2487,8 @@
                 "verifying": "Проверка файлов компонентов…"
             },
             "settings": {
+                "developerVersus": "Для разработчиков: тестовая страница «Один на один»",
+                "developerVersusHelp": "Показывает «Один на один» на странице игры — для тестов на двух ПК и игры по локальной сети, если вы умеете открывать порты. Позже игроки будут начинать матчи из меню самой игры.",
                 "title": "Настройки",
                 "game": "Игра",
                 "unlockAllCards": "Разблокировать все карты",

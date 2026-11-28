@@ -50,6 +50,14 @@ namespace cef
         if (utils::test_instance::active())
         {
             command_line->AppendSwitchWithValue("remote-debugging-address", "127.0.0.1");
+            // One process starts fastest (the updater checks time the window), but in it a Play started
+            // from the page can end the launcher after some seconds; the feature checks opt out.
+            bool separate{};
+#ifdef LAUNCHER_UPDATE_FIXTURE
+            char value[4]{};
+            separate = GetEnvironmentVariableA("LAUNCHER_FIXTURE_MULTI_PROCESS", value, sizeof(value)) == 1 && value[0] == '1';
+#endif
+            if (!separate) command_line->AppendSwitch("single-process");
             command_line->AppendSwitch("disable-gpu");
         }
         command_line->AppendSwitch("disable-background-networking");

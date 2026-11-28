@@ -59,7 +59,7 @@ The `get-match-data` command reads the parts on a worker inside a shared runtime
 
 ## Friend match
 
-A tile whose descriptor has `versus` and whose engine answers `versus 1` shows **Head-to-head** ([friend_match.cpp](../src/launcher/pvp/friend_match.cpp), page `versus-view.js`). One player hosts, the other joins with the host's match code or address; both launchers then start Play with the engine's head-to-head option.
+The friend match is a developer and test tool: players are meant to start matches from the game's menus later. With **Settings > Launcher > Developer: head-to-head test page** on (property `launcher-developer-versus`, off by default, always on in a test instance), a tile whose descriptor has `versus` and whose engine answers `versus 1` shows **Head-to-head** ([friend_match.cpp](../src/launcher/pvp/friend_match.cpp), page `versus-view.js`). One player hosts, the other joins with the host's match code or address; both launchers then start Play with the engine's head-to-head option.
 
 **Match code.** `S23-<a.b.c.d>[:<port>]-<8 hex>` ([match_code.cpp](../src/launcher/pvp/match_code.cpp)): the game's prefix, a host address (IPv4, the port only when it is not 3450) and the first 8 hex digits of the host's fingerprint. The host page lists one code per usable address of the PC (local network, VPN such as 100.64/10, other). A joiner may paste a code or type `a.b.c.d[:port]`; a code whose 8 digits differ from the joiner's own fingerprint is refused before anything is sent.
 
