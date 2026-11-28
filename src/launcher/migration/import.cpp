@@ -4,6 +4,7 @@
 #include <brand.hpp>
 #include <versions/records.hpp>
 #include "show23/game_record.hpp"
+#include "show23/player_name.hpp"
 #include "show23/setup.hpp"
 #include "updater/part_store.hpp"
 
@@ -278,7 +279,14 @@ namespace migration
                 result.keys.push_back({name, "skipped"});
                 continue;
             }
-            const auto same = into.load && into.load(name) == value;
+            auto same = into.load && into.load(name) == value;
+            // A name with spaces is repaired when the settings are first read (spaces become '_'); the old
+            // launcher's spelling of the same name is then not a change.
+            if (!same && into.load && name == property_keys::PLAYER_NAME && !show23::normalize_player_name(value))
+            {
+                const auto repaired = show23::repair_player_name(value);
+                same = repaired && into.load(name) == repaired;
+            }
             result.keys.push_back({name, same ? "same" : how.dry_run ? "copy" : "copied"});
             if (!same) writes.emplace_back(name, value);
         }

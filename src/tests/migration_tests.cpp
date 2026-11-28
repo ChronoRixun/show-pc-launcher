@@ -294,6 +294,12 @@ TEST(migration_second_import_changes_nothing)
     CHECK(tree(f.install) == install);
     CHECK(get(f.new_root / "user/migrated.txt") == done);
 
+    // The imported "Old Player" was repaired to "Old_Player" when the settings were read: not a change.
+    f.settings["show23-player-name"] = "Old_Player";
+    const auto repaired = f.run(later);
+    CHECK(repaired.problem.empty() && !repaired.changed && !repaired.recorded);
+    CHECK(action(repaired, "show23-player-name") == "same" && f.settings["show23-player-name"] == "Old_Player");
+
     // A file the player replaced since is kept; one more key in the old tree is copied and recorded.
     put(f.new_root / "unpacker/orbis-unpkg.exe", "MZ newer unpacker\n");
     f.settings["show23-player-name"] = "New Player";
