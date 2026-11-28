@@ -350,7 +350,7 @@ def tiles_independent(work, exe, env, name, packager):
         launcher.wait_command("get-fixture-play", lambda _: engine_log.exists())
         trace = json.loads(engine_log.read_bytes())
         assert Path(trace["argv"][0]).name == "bb-probe.exe" and "TEST00000" in trace["argv"][1], trace
-        assert trace["environment"]["BB_USER_NAME"] == "Tile Player", trace
+        assert trace["environment"]["BB_USER_NAME"] == "Tile_Player", trace
         page("document.getElementById('game-state').textContent.startsWith('Playing') && "
              "!document.getElementById('stop-play').hidden")
         shot("fixture-playing")
@@ -586,7 +586,7 @@ def show24_tile(work, exe, env, name, packager):
         assert not any(argument.startswith("--show23") for argument in argv), argv
         environment = trace["environment"]
         expect({key: environment.get(key) for key in ("BB_USER_NAME", "BB_VBLANK_HZ", "BB_EXE", "BB_LOG_BUFFER")},
-               {"BB_USER_NAME": "Show 24 Player", "BB_VBLANK_HZ": "60", "BB_EXE": "eboot.bin", "BB_LOG_BUFFER": "1"})
+               {"BB_USER_NAME": "Show24-Player", "BB_VBLANK_HZ": "60", "BB_EXE": "eboot.bin", "BB_LOG_BUFFER": "1"})
         expect(Path(environment["BB_LOADEXEC_FILE"]), install / "data/logs/loadexec.txt")
         assert not {"BB_FPS_LIMIT", "BB_UPNP", "BB_IME_TEXT"} & environment.keys(), environment
         expect(server["argv"], ["run", "--install", str(install)])
