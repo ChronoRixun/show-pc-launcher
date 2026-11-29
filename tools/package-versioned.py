@@ -109,7 +109,7 @@ GAMES = {
                "server_extra": set(), "manual": False, "notices": False},
     "show20": {"floor": (0, 1, 0), "engine_kept": frozenset({"SOURCE.txt"}),
                "server": {"server.py", "launcher_server.py", "cards.py", "conquest.py", "cpu.py", "dd.py",
-                          "exchanges.py", "moments.py", "moment_content.py", "pack_types.py", "progression.py",
+                          "collection_content.py", "exchanges.py", "moments.py", "moment_content.py", "pack_types.py", "progression.py",
                           "protocol.py", "rosters.py", "shop.py", "showdown_entry.py", "python/python.exe",
                           "LICENSE.txt"},
                "server_folders": ("vendor/Crypto/",), "server_extra": set(), "manual": False, "notices": False},

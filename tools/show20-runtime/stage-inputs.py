@@ -14,7 +14,7 @@ from zipfile import ZipFile
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SERVER_MODULES = (
-    "server", "cards", "conquest", "cpu", "dd", "exchanges", "moments", "moment_content",
+    "server", "cards", "collection_content", "conquest", "cpu", "dd", "exchanges", "moments", "moment_content",
     "pack_types", "progression", "protocol", "rosters", "shop", "showdown_entry",
 )
 PREP_SCRIPTS = ("prepare.py", "link_modules.py", "link_libc.py", "content_profile.py")
@@ -130,6 +130,9 @@ def stage_engine(engine, msys, target):
 
 def stage_server(server, server_license, python_zip, target):
     target.mkdir(parents=True)
+    found = {path.stem for path in server.glob("*.py") if not path.name.startswith("test_")}
+    if found - set(SERVER_MODULES):
+        raise SystemExit(f"server modules missing from SERVER_MODULES: {sorted(found - set(SERVER_MODULES))}")
     for module in SERVER_MODULES:
         copy(server / f"{module}.py", target / f"{module}.py")
     copy(server_license, target / "LICENSE.txt")
