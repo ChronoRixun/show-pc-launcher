@@ -34,14 +34,34 @@ namespace show23
                                                 std::chrono::day(day)}.ok() && year > 0;
         }
 
+        // "2026-11-29T00:12:38.417116+00:00" (Python's isoformat of a UTC time) on the folder's day.
+        bool utc_timestamp(std::string_view text, std::string_view day)
+        {
+            if (text.size() < 20 || text.size() > 40 || !text.starts_with(day) || text[10] != 'T' ||
+                text[13] != ':' || text[16] != ':') return false;
+            unsigned hour{}, minute{}, second{};
+            if (!number(text.substr(11, 2), hour) || !number(text.substr(14, 2), minute) ||
+                !number(text.substr(17, 2), second) || hour > 23 || minute > 59 || second > 60) return false;
+            auto rest = text.substr(19);
+            if (rest.starts_with('.'))
+            {
+                rest.remove_prefix(1);
+                const auto digits = rest.find_first_not_of("0123456789");
+                if (digits == 0 || digits == rest.npos) return false;
+                rest.remove_prefix(digits);
+            }
+            return rest == "+00:00" || rest == "Z";
+        }
+
         utils::named_mutex& activity_mutex()
         {
             static utils::named_mutex mutex(games::show23.activity_mutex);
             return mutex;
         }
 
-        // Windows mutexes are recursive on one thread. Prevent accidental reentry as well.
-        std::atomic_bool activity_started{};
+        // Windows mutexes are recursive on one thread. Prevent accidental reentry as well: one activity of
+        // this launcher at a time, named so a refusal can say which one runs.
+        std::atomic<activity> activity_started{activity::none};
 
         class output_lines
         {
@@ -72,20 +92,34 @@ namespace show23
         };
     }
 
-    activity_lock::activity_lock()
+    activity_lock::activity_lock(const activity what, const std::chrono::milliseconds wait)
     {
-        if (activity_started.exchange(true)) return;
-        try { held_ = activity_mutex().try_lock(); }
+        using clock = std::chrono::steady_clock;
+        const auto deadline = clock::now() + wait;
+        const auto claimed = what == activity::none ? activity::manual : what;
+        for (auto expected = activity::none; !activity_started.compare_exchange_strong(expected, claimed);
+             expected = activity::none)
+        {
+            if (clock::now() >= deadline) return;
+            Sleep(25);
+        }
+        try
+        {
+            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - clock::now());
+            held_ = activity_mutex().try_lock((std::max)(left, std::chrono::milliseconds{}));
+        }
         catch (...) {}
-        if (!held_) activity_started = false;
+        if (!held_) activity_started = activity::none;
     }
 
     activity_lock::~activity_lock()
     {
         if (!held_) return;
         activity_mutex().unlock();
-        activity_started = false;
+        activity_started = activity::none;
     }
+
+    activity activity_lock::holder() { return activity_started.load(); }
 
     bool parse_card_progress(std::string_view line, card_progress& progress)
     {
@@ -143,7 +177,15 @@ namespace show23
             if (complete == doc.MemberEnd() || !complete->value.IsTrue() || count == doc.MemberEnd() ||
                 !count->value.IsUint() || stamp == doc.MemberEnd() || !stamp->value.IsString() ||
                 std::string_view(stamp->value.GetString(), stamp->value.GetStringLength()) != date) continue;
-            newest = card_status{count->value.GetUint(), date, cache.path / folder};
+            // The folder is named by the UTC day; the finish time lets the page show the player's own day.
+            std::string finished;
+            const auto finish = doc.FindMember("finished_utc");
+            if (finish != doc.MemberEnd() && finish->value.IsString())
+            {
+                const std::string_view text(finish->value.GetString(), finish->value.GetStringLength());
+                if (utc_timestamp(text, date)) finished = text;
+            }
+            newest = card_status{count->value.GetUint(), date, std::move(finished), cache.path / folder};
         }
         return newest;
     }
@@ -151,7 +193,7 @@ namespace show23
     card_import_result import_cards(const fs::path& install, const fs::path& server_folder,
         const std::function<bool()>& cancel, const std::function<void(const card_progress&)>& report)
     {
-        activity_lock lock;
+        activity_lock lock(activity::cards);
         if (!lock) return {"occupied"};
         if (!local_server_ports_available()) return {"serverRunning"};
         const auto requested_cancel = [&] { return cancel && cancel(); };

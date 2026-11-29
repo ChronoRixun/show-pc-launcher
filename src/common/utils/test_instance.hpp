@@ -62,5 +62,18 @@ namespace utils::test_instance
 
     inline bool active() { return !current().name.empty(); }
     inline std::string suffix() { return active() ? "-test-" + current().name : std::string{}; }
-    inline std::string object_name(std::string_view name) { return std::string(name) + suffix(); }
+
+    // A suffix for the named objects of a process that is not a launcher at all: the native test run sets
+    // one, so its locks never meet the ones a launcher on the same PC holds (a test holding the Show 23
+    // activity lock refused that launcher's Play).
+    inline std::string& process_object_suffix()
+    {
+        static std::string value;
+        return value;
+    }
+
+    inline std::string object_name(std::string_view name)
+    {
+        return std::string(name) + (active() ? suffix() : process_object_suffix());
+    }
 }

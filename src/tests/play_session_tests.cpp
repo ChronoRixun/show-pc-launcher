@@ -2,10 +2,16 @@
 #include <WinSock2.h>
 
 #include "play_session_tests.hpp"
+#include "games/game.hpp"
+#include "show23/card_import.hpp"
 #include "show23/play_session.hpp"
 #include "test.hpp"
 
+#include <utils/test_instance.hpp>
+#include <atomic>
 #include <fstream>
+#include <thread>
+#include <utility>
 
 #pragma comment(lib, "ws2_32.lib")
 
@@ -359,4 +365,60 @@ TEST(play_stop_terminates_preparation_without_starting_the_server)
     CHECK(f.terminated("prepare-pid"));
     CHECK(!f.pid("server-pid") && !fs::exists(f.ca()));
     CHECK(!fs::exists(f.request.install / "manifests/server-state-version.txt"));
+}
+
+TEST(play_waits_for_a_finishing_activity_and_names_one_that_keeps_running)
+{
+    play_fixture f;
+    f.modes("listen", "success");
+    std::atomic_int stage{};
+    // A card import that finishes 300 ms after Play was pressed: Play waits for it and starts.
+    std::thread importer([&]
+    {
+        const activity_lock cards(activity::cards);
+        stage = cards ? 1 : 9;
+        Sleep(300);
+    });
+    while (!stage) Sleep(5);
+    CHECK(stage == 1);
+    auto result = run_play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    importer.join();
+
+    // One that does not finish within the wait is named.
+    for (const auto& [what, reason] : {std::pair{activity::cards, "busyCards"}, std::pair{activity::runtime, "busyRuntime"}})
+    {
+        stage = 0;
+        const auto kind = what;
+        std::thread holder([&stage, kind]
+        {
+            const activity_lock held(kind);
+            stage = held ? 1 : 9;
+            while (stage != 2) Sleep(5);
+        });
+        while (!stage) Sleep(5);
+        CHECK(stage == 1);
+        f.options.activity_wait = std::chrono::milliseconds(50);
+        result = run_play(f.request, f.options);
+        CHECK(result.message == std::string_view(reason));
+        stage = 2;
+        holder.join();
+    }
+
+    // Another program (another launcher, a manual command) holds it.
+    stage = 0;
+    std::thread program([&]
+    {
+        const auto mutex = CreateMutexA(nullptr, FALSE, utils::test_instance::object_name(games::show23.activity_mutex).c_str());
+        stage = mutex && WaitForSingleObject(mutex, 0) == WAIT_OBJECT_0 ? 1 : 9;
+        while (stage != 2) Sleep(5);
+        if (mutex) { ReleaseMutex(mutex); CloseHandle(mutex); }
+    });
+    while (!stage) Sleep(5);
+    CHECK(stage == 1);
+    result = run_play(f.request, f.options);
+    CHECK(result.message == std::string_view("busyOther"));
+    stage = 2;
+    program.join();
+    CHECK(!f.pid("server-pid") || f.terminated("server-pid"));
 }

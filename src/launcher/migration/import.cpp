@@ -4,7 +4,9 @@
 #include <brand.hpp>
 #include <versions/records.hpp>
 #include "show23/game_record.hpp"
+#include "show23/input_paths.hpp"
 #include "show23/player_name.hpp"
+#include "show23/resolution.hpp"
 #include "show23/setup.hpp"
 #include "updater/part_store.hpp"
 
@@ -23,10 +25,6 @@ namespace migration
     namespace
     {
         constexpr std::size_t properties_limit = 4 * 1024 * 1024;
-        // The unpacker folder holds a program or two the player supplied; anything far larger is not one.
-        constexpr std::size_t unpacker_file_limit = 256 * 1024 * 1024;
-        constexpr std::uint64_t unpacker_total_limit = 512ull * 1024 * 1024;
-        constexpr std::size_t unpacker_files_limit = 64;
 
         std::string utf8(const fs::path& path) { return utils::string::path_to_utf8(path); }
 
@@ -41,12 +39,6 @@ namespace migration
         {
             std::error_code error;
             return fs::is_regular_file(fs::symlink_status(path, error)) && !error;
-        }
-
-        bool is_folder(const fs::path& path)
-        {
-            std::error_code error;
-            return fs::is_directory(fs::symlink_status(path, error)) && !error;
         }
 
         bool has_properties(const fs::path& root)
@@ -77,24 +69,33 @@ namespace migration
             return values;
         }
 
-        // Copied: the show23-* keys verbatim, the language and offline mode when this launcher knows the
-        // value. Not copied: the release caches, the shortcut flags, the window placement, the channel key
-        // (the channel is handled on its own).
+        // Copied: ordinary settings only, each by name, when this launcher knows the value. The show23-pc
+        // launcher (0.1 to 0.2.8) keeps show23-install, show23-player-name, show23-resolution,
+        // show23-fullscreen, show23-cards-offered, show23-unpacker and show23-unpacker-consent; the last two
+        // choose and approve a program to run and are never copied: an old tree is not trusted to say what
+        // runs here (Setup asks again for its path and SHA-256). Not copied either: any other key (release
+        // caches, shortcut flags, window placement, the channel key; the channel is handled on its own).
+        // Returns whether the key is one to copy; `valid` says whether its value is one this launcher takes.
         bool copied_key(const std::string& name, const std::string& value, bool& valid)
         {
+            const auto one_of = [&](std::initializer_list<std::string_view> values)
+            {
+                return std::ranges::find(values, std::string_view(value)) != values.end();
+            };
             valid = true;
-            if (name.starts_with("show23-")) return true;
-            if (name == property_keys::LANGUAGE)
-            {
-                valid = value == "en" || value == "fr" || value == "es" || value == "ru";
-                return true;
-            }
-            if (name == property_keys::OFFLINE_MODE)
-            {
-                valid = value == "true" || value == "false";
-                return true;
-            }
-            return false;
+            if (name == property_keys::INSTALL || name == property_keys::PLAYER_NAME) return true;
+            if (name == property_keys::RESOLUTION) valid = show23::find_resolution(value) != nullptr;
+            else if (name == property_keys::FULLSCREEN || name == property_keys::OFFLINE_MODE) valid = one_of({"true", "false"});
+            else if (name == property_keys::CARDS_OFFERED) valid = one_of({"true", "false"});
+            else if (name == property_keys::LANGUAGE) valid = one_of({"en", "fr", "es", "ru"});
+            else return false;
+            return true;
+        }
+
+        // Keys the old launcher keeps that are left out on purpose: listed as skipped in the report.
+        bool refused_key(const std::string& name)
+        {
+            return name == property_keys::UNPACKER || name == property_keys::UNPACKER_CONSENT;
         }
 
         std::string old_channel(const fs::path& root, const std::map<std::string, std::string>& properties)
@@ -109,58 +110,111 @@ namespace migration
             return {};
         }
 
-        struct unpacker_file
-        {
-            fs::path from, to;
-            std::string name;
-        };
-
-        // The regular files under <old root>\unpacker, or nullopt when the folder is unsafe or too large.
-        std::optional<std::vector<unpacker_file>> unpacker_files(const fs::path& source, const fs::path& target,
-                                                                 std::vector<item>& skipped)
-        {
-            std::vector<unpacker_file> files;
-            const auto folder = source / "unpacker";
-            if (!is_folder(folder)) return files;
-            if (!versions::plain_path(folder)) return std::nullopt;
-            std::uint64_t total{};
-            std::error_code error;
-            for (fs::recursive_directory_iterator it(folder, fs::directory_options::none, error), end;
-                 !error && it != end; it.increment(error))
-            {
-                const auto status = it->symlink_status(error);
-                if (error) break;
-                const auto relative = it->path().lexically_relative(folder);
-                auto name = utf8(relative);
-                std::ranges::replace(name, '\\', '/');
-                if (fs::is_directory(status))
-                {
-                    if (!versions::plain_path(it->path()))
-                    {
-                        it.disable_recursion_pending();
-                        skipped.push_back({name + "/", "skipped"});
-                    }
-                    continue;
-                }
-                const auto size = fs::is_regular_file(status) ? it->file_size(error) : 0;
-                if (error) break;
-                if (!fs::is_regular_file(status) || !size || size > unpacker_file_limit)
-                {
-                    skipped.push_back({name, "skipped"});
-                    continue;
-                }
-                total += size;
-                if (files.size() >= unpacker_files_limit || total > unpacker_total_limit) return std::nullopt;
-                files.push_back({it->path(), target / "unpacker" / relative, std::move(name)});
-            }
-            if (error) return std::nullopt;
-            std::ranges::sort(files, {}, &unpacker_file::name);
-            return files;
-        }
-
         const char* game_state(const show23::record_state state)
         {
             return state == show23::record_state::absent ? "absent" : "invalid";
+        }
+
+        // How far a source got before it was refused: the one that came closest is the one shown.
+        int progress(const std::string& problem)
+        {
+            constexpr const char* order[] = {"source", "properties", "noInstall", "installNotReady", "runtime",
+                                             "oldRuntime", "runtimeVerify"};
+            if (problem.empty()) return static_cast<int>(std::size(order));
+            for (std::size_t i = 0; i < std::size(order); ++i)
+                if (problem == order[i]) return static_cast<int>(i);
+            return -1;
+        }
+
+        // The engine of an install that show23-pc 0.1 set up (the emulator layout): its release, or its
+        // engine manifest's version, is below the first native runtime, or the engine part lists the
+        // emulator and not the native engine. Empty when it is not one.
+        std::string old_engine(const parts::installed_runtime& runtime)
+        {
+            const auto release = utf8(runtime.root.filename());
+            const auto& engine = runtime.manifests[parts::index(parts::id::emulator)];
+            if (engine && parts::is_version(engine->version) && release_channel::compare(engine->version, first_native_runtime) < 0)
+                return engine->version;
+            if (parts::is_version(release) && release_channel::compare(release, first_native_runtime) < 0) return release;
+            if (!engine) return {};
+            const auto lists = [&](const std::string_view path)
+            {
+                return std::ranges::any_of(engine->files, [&](const auto& file) { return file.path == path; });
+            };
+            if (lists("shadPS4.exe") && !lists(brand::engine_executable)) return engine->version;
+            return {};
+        }
+
+        // verify_play_runtime without the SHA-256: the layout, the server floor, compatibility, and every
+        // listed file there at its listed size. Empty when all of that holds.
+        std::string quick_verify(const parts::installed_runtime& runtime, const std::string_view launcher_version)
+        {
+            auto message = parts::play_layout_error(runtime);
+            if (!message.empty()) return message;
+            message = parts::server_state_error(runtime.root.parent_path().parent_path(),
+                                                runtime.manifests[parts::index(parts::id::server)]->version);
+            if (!message.empty()) return message;
+            message = parts::compatibility_error(runtime.manifests, launcher_version);
+            if (!message.empty()) return message;
+            std::size_t checked{}, failed{};
+            std::string first;
+            for (const auto part : parts::all)
+            {
+                if (part == parts::id::launcher) continue;
+                const auto& item = runtime.manifests[parts::index(part)];
+                if (!item) return "A runtime manifest is missing.";
+                const auto folder = parts::component_folder(runtime, part);
+                for (const auto& file : item->files)
+                {
+                    ++checked;
+                    const auto input = show23::input_paths::inspect(folder / file.path);
+                    if (input.present && !input.directory && input.error == show23::input_paths::path_error::none &&
+                        input.length == file.size) continue;
+                    if (first.empty()) first = std::format("{} / {}", parts::display_name(part), file.path);
+                    ++failed;
+                }
+            }
+            if (!failed) return {};
+            return std::format("{} of {} runtime files failed verification (first: {}).", failed, checked, first);
+        }
+
+        struct source_contents
+        {
+            std::map<std::string, std::string> properties;
+            fs::path install;
+            parts::installed_runtime runtime;
+        };
+
+        // The old tree's settings, its install and the install's runtime, read up to the runtime's
+        // records (nothing hashed). On a refusal `result` says why and nullopt is returned.
+        std::optional<source_contents> read_source(const fs::path& source, report& result)
+        {
+            const auto refuse = [&](const char* problem, std::string detail = {}) -> std::optional<source_contents>
+            {
+                result.problem = problem;
+                result.detail = std::move(detail);
+                return std::nullopt;
+            };
+            if (!source.is_absolute() || !has_properties(source)) return refuse("source");
+            auto properties = read_properties(source);
+            if (!properties) return refuse("properties");
+            const auto saved_install = properties->find(property_keys::INSTALL);
+            if (saved_install == properties->end()) return refuse("noInstall");
+            const auto install = utils::string::utf8_to_path(saved_install->second);
+            result.install = install;
+            if (!show23::is_local_path(install)) return refuse("noInstall");
+
+            // Adoption: set up, with a runtime that reads and verifies as Verify Files checks it. Nothing is
+            // repaired here; Home offers Repair later if the player wants it. An install still on the 0.1
+            // engine is not adopted: show23-pc updates it.
+            const auto game = show23::inspect_game(install);
+            if (game.state != show23::record_state::ready) return refuse("installNotReady", game_state(game.state));
+            auto runtime = parts::read_runtime(install);
+            if (runtime.root.empty()) return refuse("runtime", runtime.error.empty() ? "No active runtime." : runtime.error);
+            result.runtime = utf8(runtime.root.filename());
+            if (const auto old = old_engine(runtime); !old.empty()) return refuse("oldRuntime", old);
+            if (!runtime.error.empty()) return refuse("runtime", runtime.error);
+            return source_contents{std::move(*properties), install, std::move(runtime)};
         }
     }
 
@@ -207,15 +261,57 @@ namespace migration
         return is_file(root / "user" / done_file);
     }
 
-    std::optional<source_choice> find_source(const fs::path& root, const fs::path& portable_root,
-                                             const std::string& portable_name, const std::optional<fs::path>& local_base)
+    report check_source(const fs::path& source, const std::string_view launcher_version)
     {
-        if (const auto requested = read_request(root)) return source_choice{*requested, "request"};
+        report result;
+        result.dry_run = true;
+        result.source = source;
+        const auto contents = read_source(source, result);
+        if (!contents) return result;
+        if (auto message = quick_verify(contents->runtime, launcher_version); !message.empty())
+        {
+            result.problem = "runtimeVerify";
+            result.detail = std::move(message);
+        }
+        return result;
+    }
+
+    std::vector<source_choice> source_candidates(const fs::path& root, const fs::path& portable_root,
+                                                 const std::string& portable_name, const std::optional<fs::path>& local_base,
+                                                 const std::string_view launcher_version)
+    {
+        std::vector<source_choice> found;
+        const auto add = [&](const fs::path& folder, const char* origin)
+        {
+            for (const auto& known : found)
+                if (known.root == folder || same_folder(known.root, folder)) return;
+            const auto checked = check_source(folder, launcher_version);
+            found.push_back({folder, origin, checked.install, checked.problem, checked.detail});
+        };
+        if (const auto requested = read_request(root)) add(*requested, "request");
         const auto beside = portable_root.parent_path() / utils::string::utf8_to_path(portable_name);
-        if (!portable_root.parent_path().empty() && has_properties(beside)) return source_choice{beside, "portable"};
+        if (!portable_root.parent_path().empty() && has_properties(beside)) add(beside, "portable");
         if (local_base && !local_base->empty() && has_properties(*local_base / old_root_name))
-            return source_choice{*local_base / old_root_name, "local"};
-        return std::nullopt;
+            add(*local_base / old_root_name, "local");
+        return found;
+    }
+
+    std::optional<source_choice> pick_source(const std::vector<source_choice>& candidates)
+    {
+        const source_choice* best{};
+        for (const auto& candidate : candidates)
+        {
+            if (candidate.problem.empty()) return candidate;
+            if (!best || progress(candidate.problem) > progress(best->problem)) best = &candidate;
+        }
+        return best ? std::optional(*best) : std::nullopt;
+    }
+
+    std::optional<source_choice> find_source(const fs::path& root, const fs::path& portable_root,
+                                             const std::string& portable_name, const std::optional<fs::path>& local_base,
+                                             const std::string_view launcher_version)
+    {
+        return pick_source(source_candidates(root, portable_root, portable_name, local_base, launcher_version));
     }
 
     report run(const fs::path& source, const target& into, const options& how)
@@ -235,25 +331,14 @@ namespace migration
         if (!source.is_absolute() || !has_properties(source)) return refuse("source");
         if (!into.root.empty() && same_folder(source, into.root)) return refuse("sameRoot");
 
-        const auto properties = read_properties(source);
-        if (!properties) return refuse("properties");
-        const auto saved_install = properties->find(property_keys::INSTALL);
-        if (saved_install == properties->end()) return refuse("noInstall");
-        const auto install = utils::string::utf8_to_path(saved_install->second);
-        result.install = install;
-        if (!show23::is_local_path(install)) return refuse("noInstall");
-
-        // Adoption: set up, with a runtime that reads and verifies as Verify Files checks it. Nothing is
-        // repaired here; Home offers Repair later if the player wants it.
-        const auto game = show23::inspect_game(install);
-        if (game.state != show23::record_state::ready) return refuse("installNotReady", game_state(game.state));
-        const auto runtime = parts::read_runtime(install);
-        if (runtime.root.empty()) return refuse("runtime", "No active runtime.");
-        if (!runtime.error.empty()) return refuse("runtime", runtime.error);
-        result.runtime = runtime.root.filename().string();
+        const auto contents = read_source(source, result);
+        if (!contents) return result;
+        const auto& properties = contents->properties;
+        const auto& install = contents->install;
+        const auto saved_install = properties.find(property_keys::INSTALL);
         if (parts::runtime_in_use(install)) return refuse("runtimeInUse");
         std::string verification;
-        if (!parts::verify_play_runtime(runtime, how.launcher_version, verification))
+        if (!parts::verify_play_runtime(contents->runtime, how.launcher_version, verification))
             return refuse("runtimeVerify", verification);
 
         if (into.load && !how.replace_install)
@@ -270,10 +355,14 @@ namespace migration
 
         // The plan: what differs from this launcher's data now.
         std::vector<std::pair<std::string, std::string>> writes;
-        for (const auto& [name, value] : *properties)
+        for (const auto& [name, value] : properties)
         {
             bool valid{};
-            if (!copied_key(name, value, valid)) continue;
+            if (!copied_key(name, value, valid))
+            {
+                if (refused_key(name)) result.keys.push_back({name, "skipped"});
+                continue;
+            }
             if (!valid)
             {
                 result.keys.push_back({name, "skipped"});
@@ -293,41 +382,17 @@ namespace migration
         // The install last: the tile moves to it only after everything else landed.
         std::ranges::stable_partition(writes, [](const auto& entry) { return entry.first != property_keys::INSTALL; });
 
-        const auto channel = old_channel(source, *properties);
+        const auto channel = old_channel(source, properties);
         result.channel.name = channel;
         const auto channel_same = !channel.empty() && into.channel && into.channel() == channel;
         result.channel.action = channel.empty() ? "none" : channel_same ? "same" : how.dry_run ? "copy" : "copied";
 
-        std::vector<item> skipped;
-        const auto files = unpacker_files(source, into.root, skipped);
-        if (!files) return refuse("source", "unpacker");
-        std::vector<const unpacker_file*> copies;
-        for (const auto& file : *files)
-        {
-            std::string action = how.dry_run ? "copy" : "copied";
-            if (!into.root.empty() && fs::exists(fs::symlink_status(file.to)))
-            {
-                const auto there = is_file(file.to) ? versions::read_record(file.to, unpacker_file_limit) : std::string{};
-                const auto here = versions::read_record(file.from, unpacker_file_limit);
-                if (here.empty()) return refuse("source", "unpacker");
-                action = !there.empty() && there == here ? "same" : "kept";
-            }
-            if (action == "copied" || action == "copy") copies.push_back(&file);
-            result.unpacker.push_back({file.name, std::move(action)});
-        }
-        result.unpacker.insert(result.unpacker.end(), skipped.begin(), skipped.end());
-        result.changed = !writes.empty() || !copies.empty() || result.channel.action == "copied" ||
-                         result.channel.action == "copy";
+        // The old unpacker\ folder is not copied: programs to run come from the player, with consent, not
+        // from an old tree.
+        result.changed = !writes.empty() || result.channel.action == "copied" || result.channel.action == "copy";
         result.time = how.time.empty() ? now_utc() : how.time;
         if (how.dry_run) return result;
 
-        for (const auto* file : copies)
-        {
-            const auto bytes = versions::read_record(file->from, unpacker_file_limit);
-            std::error_code error;
-            fs::create_directories(file->to.parent_path(), error);
-            if (bytes.empty() || error || !versions::write_record(file->to, bytes)) return refuse("write", file->name);
-        }
         for (const auto& [name, value] : writes)
             if (!into.store || !into.store(name, value)) return refuse("write", name);
         if (result.channel.action == "copied" && (!into.set_channel || !into.set_channel(channel)))
@@ -354,8 +419,6 @@ namespace migration
         for (const auto& key : value.keys)
             if (key.action != "skipped") text += "key " + key.name + "\n";
         if (!value.channel.name.empty()) text += "channel " + value.channel.name + "\n";
-        for (const auto& file : value.unpacker)
-            if (file.action != "skipped") text += "unpacker " + file.name + "\n";
         return text;
     }
 
@@ -407,7 +470,6 @@ namespace migration
         json.Key("action");
         text(value.channel.action);
         json.EndObject();
-        items("unpacker", value.unpacker);
         json.Key("changed");
         json.Bool(value.changed);
         json.Key("recorded");

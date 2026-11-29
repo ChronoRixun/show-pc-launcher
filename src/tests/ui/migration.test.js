@@ -147,6 +147,78 @@ test('migration: a refusal is explained, nothing is retried on its own, and anot
     assert.match(none.id('import-result').textContent, /^No show23-pc launcher data was found there/);
 });
 
+test('migration: the panel names the folder and install found before Import, and an old 0.1 engine is refused plainly', async () => {
+    const found = open({ info: { install: 'Q:\\Games\\Real Install' } });
+    await found.clock.advance(0);
+    found.id('settings').click();
+    await found.clock.advance(0);
+    assert.equal(found.id('import-source').textContent, 'Found: Q:\\Old\\show23-pc');
+    assert.equal(found.id('import-install').hidden, false);
+    assert.equal(found.id('import-install').textContent, 'Install: Q:\\Games\\Real Install');
+    assert.equal(found.id('import-show23-pc').disabled, false);
+    assert.equal(found.id('import-result').hidden, true, 'nothing to say before Import');
+    assert.equal(found.id('import-pick-row').hidden, true);
+
+    // The only show23-pc found names an install still on the 0.1 engine: said before Import, Import stays off.
+    const old = open({ info: { source: 'Q:\\Profiles\\P\\AppData\\Local\\show23-pc', origin: 'local',
+        install: 'Q:\\Old Test Install', problem: 'oldRuntime', detail: '0.1.0' } });
+    await old.clock.advance(0);
+    old.id('settings').click();
+    await old.clock.advance(0);
+    assert.equal(old.id('import-source').textContent, 'Found: Q:\\Profiles\\P\\AppData\\Local\\show23-pc');
+    assert.equal(old.id('import-install').textContent, 'Install: Q:\\Old Test Install');
+    assert.equal(old.id('import-result').textContent,
+        'This install still has the old 0.1 engine. Open it in show23-pc and update it first, then import.');
+    assert.equal(old.id('import-show23-pc').disabled, true);
+    assert.equal(old.id('import-pick-row').hidden, false);
+    assert.match(old.id('import-pick-row').textContent, /Not the show23-pc you play from\? Choose its folder\./);
+    old.id('import-show23-pc-pick-again').click();
+    await old.clock.advance(0);
+    assert.deepEqual(plain(old.sent('import-show23-pc')[0].payload), { folder: 'Q:\\Picked' });
+    await old.clock.advance(1000);
+    assert.match(old.id('import-result').textContent, /^Imported from show23-pc: 3 settings\./);
+    assert.equal(old.id('import-pick-row').hidden, true);
+});
+
+test('migration: a refusal names the show23-pc folder and install it used and offers Choose folder there', async () => {
+    const verify = imported({ imported: false, ready: false, problem: 'runtimeVerify', source: 'Q:\\Old\\show23-pc',
+        install: 'Q:\\Gutted Install', detail: '12 of 40 runtime files failed verification (first: Game engine / bb-probe.exe).',
+        keys: [], changed: false, recorded: false });
+    const view = open({ reply: verify });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    view.id('import-show23-pc').click();
+    await view.clock.advance(2000);
+    assert.equal(view.id('import-result').textContent,
+        'The engine and server in the install did not verify (12 of 40 runtime files failed verification (first: Game engine / ' +
+        'bb-probe.exe).). Nothing was changed or repaired. Use Repair runtime in show23-pc, then import again. ' +
+        'show23-pc folder: Q:\\Old\\show23-pc. Install: Q:\\Gutted Install.');
+    assert.equal(view.id('import-pick-row').hidden, false);
+
+    // From the Home card (the import show23-pc asked for), the same naming and a Choose folder button.
+    const card = open({ info: { requested: true, pending: true, origin: 'request' },
+        reply: imported({ imported: false, ready: false, problem: 'oldRuntime', detail: '0.1.0', install: 'Q:\\Old Install',
+            keys: [], changed: false, recorded: false }) });
+    await card.clock.advance(2000);
+    assert.equal(card.id('migration-card-text').textContent,
+        'This install still has the old 0.1 engine. Open it in show23-pc and update it first, then import. ' +
+        'show23-pc folder: Q:\\Old\\show23-pc. Install: Q:\\Old Install.');
+    assert.equal(card.id('migration-card-pick').hidden, false);
+    assert.equal(card.id('migration-card-retry').hidden, false);
+    card.id('migration-card-pick').click();
+    await card.clock.advance(0);
+    assert.deepEqual(plain(card.sent('import-show23-pc').map(item => item.payload)), [{ automatic: true }, { folder: 'Q:\\Picked' }]);
+
+    // Refusals that are not about the folder do not offer another one.
+    const running = open({ reply: imported({ imported: false, ready: false, problem: 'oldLauncher', keys: [] }) });
+    await running.clock.advance(0);
+    running.id('settings').click();
+    running.id('import-show23-pc').click();
+    await running.clock.advance(2000);
+    assert.equal(running.id('import-pick-row').hidden, true);
+    assert.doesNotMatch(running.id('import-result').textContent, /show23-pc folder:/);
+});
+
 test('migration: Home says the show23-pc launcher is running and keeps Play closed', async () => {
     const view = open({ replies: { 'get-show23': { ready: true, setUp: true, version: '1.00', folder: install,
         sharedInstallBlock: 'oldLauncher' } } });
@@ -168,10 +240,10 @@ test('migration: every import string exists in every language', async () => {
         else for (const [key, inner] of Object.entries(value)) walk(prefix ? prefix + '.' + key : key, inner);
     };
     const english = ['title', 'help', 'rollback', 'sourceLabel', 'found', 'notFound', 'import', 'choose', 'replace', 'retry',
-        'dismiss', 'ok', 'waiting', 'working', 'done', 'unchanged'];
+        'dismiss', 'ok', 'waiting', 'working', 'done', 'unchanged', 'install', 'where', 'whereFolder', 'pickOffer'];
     for (const key of english) walk('migration.' + key, 'x');
     for (const problem of ['oldLauncher', 'source', 'sameRoot', 'properties', 'noInstall', 'installNotReady', 'runtime',
-        'runtimeInUse', 'runtimeVerify', 'otherInstall', 'write', 'busy']) keys.push('migration.problem.' + problem);
+        'oldRuntime', 'runtimeInUse', 'runtimeVerify', 'otherInstall', 'write', 'busy']) keys.push('migration.problem.' + problem);
     keys.push('migration.block.oldLauncher', 'migration.block.importing', 'checks.oldLauncher', 'cards.oldLauncher',
               'cards.importing', 'play.oldLauncher');
     i18n.setLanguage('en');
@@ -186,5 +258,10 @@ test('migration: every import string exists in every language', async () => {
         assert.match(i18n.t('migration.found', { path: 'Q:\\X' }), /Q:\\X/, language);
         assert.match(i18n.t('migration.done', { path: 'Q:\\X', count: 4 }), /Q:\\X/, language);
         assert.match(i18n.t('migration.rollback'), /show23-pc\.exe/, language);
+        assert.match(i18n.t('migration.install', { path: 'Q:\\I' }), /Q:\\I/, language);
+        const where = i18n.t('migration.where', { source: 'Q:\\S', install: 'Q:\\I' });
+        assert.ok(where.includes('Q:\\S') && where.includes('Q:\\I'), language);
+        assert.match(i18n.t('migration.whereFolder', { source: 'Q:\\S' }), /Q:\\S/, language);
+        assert.match(i18n.t('migration.problem.oldRuntime'), /0\.1/, language);
     }
 });

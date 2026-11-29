@@ -1,13 +1,15 @@
-"""Stand-in for preparation and the local server's gen-certs and run commands."""
+"""Stand-in for preparation and the local server's gen-certs, run and import-cards commands."""
 
 import argparse
 import contextlib
+from datetime import datetime, timezone
 import json
 import os
 import sys
 from pathlib import Path
 import selectors
 import socket
+import time
 
 
 def serve(host, ports):
@@ -32,11 +34,34 @@ def serve(host, ports):
                                                b"Connection: close\r\n\r\nready")
 
 
+def import_cards(install):
+    """What the card importer prints and writes, with no network: three pages, then the manifest in the
+    folder of the UTC day and "import: done". LAUNCHER_FIXTURE_IMPORT_PAGE_SECONDS paces the pages;
+    LAUNCHER_FIXTURE_IMPORT_LINGER keeps the process running after "done", as the real one does while
+    it closes its files."""
+    pages, cards = 3, 4101
+    pace = float(os.environ.get("LAUNCHER_FIXTURE_IMPORT_PAGE_SECONDS", "0.2"))
+    for page in range(1, pages + 1):
+        time.sleep(pace)
+        print(f"import: page {page}/{pages}", flush=True)
+    finished = datetime.now(timezone.utc)
+    day = finished.strftime("%Y-%m-%d")
+    folder = install / "data/import-cache" / day
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "items-mlb_card.json").write_text(json.dumps({"items": [], "fixture": True}), encoding="utf-8")
+    (folder / "manifest.json").write_text(json.dumps({
+        "complete": True, "cards": cards, "date": day, "finished_utc": finished.isoformat(),
+        "pages": pages, "source": "fixture"}), encoding="utf-8")
+    print(f"import: done {cards} cards", flush=True)
+    time.sleep(float(os.environ.get("LAUNCHER_FIXTURE_IMPORT_LINGER", "0")))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", nargs="?", default="run")
     parser.add_argument("--install", type=Path)
     parser.add_argument("--launcher-result", type=Path)
+    parser.add_argument("--pictures", action="store_true")
     args = parser.parse_args()
     if args.launcher_result:
         key = "v1-" + "0" * 64 + "-" + "0" * 16
@@ -51,6 +76,8 @@ def main():
         for name in ("boot-linked.bin", "content.bin"):
             (cache / name).write_bytes(b"Synthetic fixture\n")
         args.launcher_result.write_text(key, encoding="ascii")
+    elif args.action == "import-cards" and args.install:
+        import_cards(args.install)
     elif args.action == "gen-certs" and args.install:
         (args.install / "data/profiles/default/server/ca.pem").write_bytes(b"Synthetic fixture CA\n")
     elif args.action == "run":
@@ -70,7 +97,7 @@ def main():
             Path(output).write_text(json.dumps(record), encoding="utf-8")
         serve(host, ports)
     else:
-        parser.error("Expected gen-certs --install <path> or run.")
+        parser.error("Expected gen-certs --install <path>, import-cards --install <path> or run.")
 
 
 if __name__ == "__main__":

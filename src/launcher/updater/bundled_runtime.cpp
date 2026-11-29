@@ -709,7 +709,7 @@ namespace parts
             return "Choose an existing game install.";
         const runtime_lease lease(install, true);
         if (!lease) return lease.busy() ? "in-use" : "Could not lock the game runtime.";
-        const show23::activity_lock activity;
+        const show23::activity_lock activity(show23::activity::runtime);
         if (!activity) return "in-use";
         const auto active = read_runtime(install);
         if (!complete_layout(active, required)) return "The active runtime could not be identified.";

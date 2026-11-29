@@ -57,11 +57,14 @@ namespace show23
 
     }
 
-    unpacker_program find_unpacker(const fs::path& selected, const fs::path& bundled)
+    std::vector<std::string> shipped_unpackers() { return {}; }
+
+    unpacker_program find_unpacker(const fs::path& selected, const fs::path& bundled, const std::vector<std::string>& shipped)
     {
         unpacker_program program;
         const auto& [orbis, pkg_tool] = games::show23.unpackers;
         auto path = selected;
+        bool in_folder{};
         if (path.empty() && !bundled.empty())
         {
             for (const auto* name : games::show23.unpackers)
@@ -70,7 +73,7 @@ namespace show23
                 if (file.present && !file.directory && file.error == path_error::none)
                 {
                     path = bundled / name;
-                    program.bundled = true;
+                    in_folder = true;
                     break;
                 }
             }
@@ -83,11 +86,16 @@ namespace show23
             program.file = inspect(path, false, true);
             if (!program.file.present || program.file.directory || program.file.error != path_error::none)
                 program.error = "unpack.programMissing";
-            else if (!program.bundled)
+            else
             {
+                // The file's own bytes decide: a name in the folder is not the release's trust.
                 const auto digest = sha256(program.file);
                 if (!digest) program.error = "unpack.programMissing";
-                else program.consent = *digest + ":" + utils::string::path_to_utf8(program.file.path);
+                else
+                {
+                    program.consent = *digest + ":" + utils::string::path_to_utf8(program.file.path);
+                    program.bundled = in_folder && std::ranges::find(shipped, *digest) != shipped.end();
+                }
             }
         }
         return program;

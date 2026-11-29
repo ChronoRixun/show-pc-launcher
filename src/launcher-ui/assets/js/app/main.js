@@ -482,10 +482,16 @@
             card.blocked || (!tile.game.ready ? 'setup' : '');
         const imported = card.date && Number.isSafeInteger(card.cards);
         const locale = window.LauncherI18n.getLanguage();
-        const date = imported && new Date(card.date + 'T00:00:00Z');
+        // The day the import finished on this PC's clock; the folder's date is the UTC day, used only when
+        // the import did not record its finish time.
+        const finished = imported && typeof card.finished === 'string' &&
+            new Date(card.finished.replace(/(\.\d{3})\d+/, '$1'));
+        const local = finished && Number.isFinite(+finished);
+        const date = local ? finished : imported && new Date(card.date + 'T00:00:00Z');
         status('cards-status', imported && Number.isFinite(+date) ? t('cards.imported', {
             count: new Intl.NumberFormat(locale).format(card.cards),
-            date: new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date)
+            date: new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale,
+                { day: 'numeric', month: 'short', year: 'numeric', ...(local ? {} : { timeZone: 'UTC' }) }).format(date)
         }) : t('cards.none'));
         const button = $('import-cards');
         const action = 'cards.' + (imported ? 'update' : 'start');
@@ -540,6 +546,9 @@
             tile.followingCards = false;
             paintHome();
         }
+        // A status read while the import ran says the runtime is in use, which keeps Play disabled; read
+        // it again now that the import has ended, as Verify Files and Play do when they end.
+        await gameState(tile);
     }
 
     async function offerCardImport(tile) {
@@ -1098,6 +1107,8 @@
 
     async function openSettings() {
         showPage('settings');
+        // Import from show23-pc: look for show23-pc folders again (one may have been updated or moved since).
+        window.MigrationView?.refresh().catch(console.error);
         await window.LauncherUpdate.refresh();
         await refreshParts();
     }
@@ -1450,8 +1461,10 @@
                     // Avoid repeating the prompt in this run if settings cannot be written.
                     state.settings.playerName = name;
                 }
-                if (!await run(tile.desc.commands.play, { playerName: name })) {
-                    tile.play = { result: 'busy' };
+                const started = await run(tile.desc.commands.play, { playerName: name });
+                if (started !== true) {
+                    // The launcher names what is still running (play.busyCards, play.busyVerify, ...).
+                    tile.play = { result: typeof started === 'string' && /^busy[A-Za-z]*$/.test(started) ? started : 'busy' };
                     if (isCurrent(tile)) renderPlayResult();
                     return;
                 }
