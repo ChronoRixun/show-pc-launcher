@@ -102,9 +102,9 @@ namespace parts
 #endif
         }
 
-        bool complete_layout(const installed_runtime& runtime, const server_files required)
+        bool complete_layout(const installed_runtime& runtime, const server_layout required)
         {
-            return play_layout_error(runtime).empty() && lists_server_files(runtime, required);
+            return play_layout_error(runtime, required.script).empty() && lists_server_files(runtime, required.files);
         }
 
         bool copy_file_checked(const fs::path& source, const fs::path& target)
@@ -134,7 +134,7 @@ namespace parts
             });
         }
 
-        bool frozen_source(const installed_runtime& source, std::string_view launcher_version, const server_files required)
+        bool frozen_source(const installed_runtime& source, std::string_view launcher_version, const server_layout required)
         {
             if (!complete_layout(source, required)) return false;
             const auto release = source.root.filename();
@@ -395,7 +395,7 @@ namespace parts
         }
 
         std::string publish_inactive_slot(const fs::path& bundle, const fs::path& install, const installed_runtime& source,
-                                          const std::string& release, std::string_view launcher_version)
+                                          const std::string& release, std::string_view launcher_version, std::string_view script)
         {
             const slot_paths target(install, release), expected(bundle, release);
             const auto manifests = directory_at(target.manifests);
@@ -427,7 +427,7 @@ namespace parts
             const auto installed = read_runtime(install, release);
             std::string verification;
             if (!exact_manifests(target.manifests, expected.manifests) || !exact_runtime_files(installed) ||
-                !verify_play_runtime(installed, launcher_version, verification))
+                !verify_play_runtime(installed, launcher_version, verification, script))
                 return verification.empty() ? "The staged runtime did not match the bundle." : verification;
             return {};
         }
@@ -601,11 +601,11 @@ namespace parts
     }
 
     runtime_check inspect_bundled_runtime(const fs::path& bundle, const fs::path& install, std::string_view launcher_version,
-                                          const server_files required)
+                                          const server_layout required)
     {
         const auto active = read_runtime(install);
         std::string verification;
-        if (verify_play_runtime(active, launcher_version, verification))
+        if (verify_play_runtime(active, launcher_version, verification, required.script))
         {
             runtime_check status{true, false, false, {}};
             const auto source = read_runtime(bundle);
@@ -641,10 +641,10 @@ namespace parts
     }
 
     bool stage_bundled_runtime(const fs::path& bundle, const fs::path& install, std::string_view launcher_version,
-                               const server_files required)
+                               const server_layout required)
     {
         std::string verification;
-        if (verify_play_runtime(read_runtime(install), launcher_version, verification)) return true;
+        if (verify_play_runtime(read_runtime(install), launcher_version, verification, required.script)) return true;
         if (!marker_missing(install) || !separate_roots(bundle, install)) return false;
         const auto source = read_runtime(bundle);
         if (!frozen_source(source, launcher_version, required)) return false;
@@ -654,7 +654,7 @@ namespace parts
         if (inspect_fresh(bundle, install, release, launcher_version).state == fresh_state::invalid) return false;
 
         const runtime_lease lease(install, true);
-        if (verify_play_runtime(read_runtime(install), launcher_version, verification)) return true;
+        if (verify_play_runtime(read_runtime(install), launcher_version, verification, required.script)) return true;
         if (!lease) return false;
         if (!server_state_error(install, server_version).empty()) return false;
         const auto fresh = inspect_fresh(bundle, install, release, launcher_version);
@@ -702,7 +702,7 @@ namespace parts
     }
 
     std::string change_runtime(const fs::path& bundle, const fs::path& install, std::string_view launcher_version,
-                               const server_files required, runtime_change action, std::string_view expected)
+                               const server_layout required, runtime_change action, std::string_view expected)
     {
         // An activation never stages into its source or claims a folder without an active slot.
         if (!separate_roots(bundle, install) || read_runtime(install).root.empty())
@@ -730,7 +730,7 @@ namespace parts
 
         if (updating)
         {
-            if (const auto error = publish_inactive_slot(bundle, install, target, selection, launcher_version); !error.empty())
+            if (const auto error = publish_inactive_slot(bundle, install, target, selection, launcher_version, required.script); !error.empty())
                 return error;
             const auto history = ensure_directory(history_folder(install));
             if (!atomically_write(history, selection + ".txt", current + '\n'))
@@ -750,7 +750,7 @@ namespace parts
     }
 
     std::string repair_bundled_runtime(const fs::path& bundle, const fs::path& install, std::string_view launcher_version,
-                                       const server_files required)
+                                       const server_layout required)
     {
         if (!separate_roots(bundle, install)) return "The runtime install and bundle paths are invalid.";
         if (runtime_in_use(install)) return "in-use";
@@ -768,7 +768,7 @@ namespace parts
         const auto active = read_runtime(install);
         std::string verification;
         if (active.root.filename() == fs::path(release) && versions_match(active, source) &&
-            verify_play_runtime(active, launcher_version, verification)) return {};
+            verify_play_runtime(active, launcher_version, verification, required.script)) return {};
         if (const auto error = repair_error(install, source, active, release, launcher_version); !error.empty()) return error;
         if (runtime_process_running(active.root)) return "in-use";
 
@@ -802,6 +802,6 @@ namespace parts
             if (const auto error = repair_file(bundle, from, live.manifests / filename, bytes->size(), digest, replacement);
                 !error.empty()) return error;
         }
-        return verify_play_runtime(read_runtime(install), launcher_version, verification) ? std::string{} : verification;
+        return verify_play_runtime(read_runtime(install), launcher_version, verification, required.script) ? std::string{} : verification;
     }
 }

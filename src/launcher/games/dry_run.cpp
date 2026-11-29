@@ -28,7 +28,7 @@ namespace games
         const auto plan = game.build_launch_plan(request, {
             native(engine / game.engine_executable), native(cache / "boot-linked.bin"), native(cache / "content.bin"),
             native(base), native(profile / "engine"), native(profile / "engine" / "user"),
-            native(profile / "server" / "ca.pem"), native(install / "data" / "logs")});
+            native(profile / "server" / game.server_credentials), native(install / "data" / "logs")});
 
         rapidjson::StringBuffer buffer;
         rapidjson::Writer writer(buffer);
@@ -80,6 +80,7 @@ namespace games
             const std::wstring_view key(args[i + 1]);
             if (key == L"show23") game = &show23;
             if (key == L"show24" && show24_listed()) game = &show24;
+            if (key == L"show20" && show20_listed()) game = &show20;
 #ifdef LAUNCHER_UPDATE_FIXTURE
             if (key == L"fixture" && utils::test_instance::active()) game = &fixture;
 #endif

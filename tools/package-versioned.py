@@ -107,6 +107,12 @@ GAMES = {
                "server_folders": ("replies/", "content/CUSA43942/r21/", "content/CUSA43942/r19/",
                                   "content/CUSA43942/r7/"),
                "server_extra": set(), "manual": False, "notices": False},
+    "show20": {"floor": (0, 1, 0), "engine_kept": frozenset({"SOURCE.txt"}),
+               "server": {"server.py", "launcher_server.py", "cards.py", "conquest.py", "cpu.py", "dd.py",
+                          "exchanges.py", "moments.py", "moment_content.py", "pack_types.py", "progression.py",
+                          "protocol.py", "rosters.py", "shop.py", "showdown_entry.py", "python/python.exe",
+                          "LICENSE.txt"},
+               "server_folders": ("vendor/Crypto/",), "server_extra": set(), "manual": False, "notices": False},
 }
 
 
@@ -152,7 +158,7 @@ def copy_engine(package_root, target, notices, kept=frozenset()):
 
 def copy_server(source, target, manual_mode, game="show23"):
     files = tree(source)
-    roots = {"python", "vendor", "tables", "replies", "content"}
+    roots = {"python", "vendor"} if game == "show20" else {"python", "vendor", "tables", "replies", "content"}
     required = GAMES[game]["server"]
     for name, path in files.items():
         if name not in required | GAMES[game]["server_extra"] and name.split("/")[0] not in roots:
@@ -178,9 +184,12 @@ def copy_file(source, destination):
     shutil.copyfile(source, destination)
 
 
-def stage_runtime(release, tag, engine, server, manual_mode=None, server_license=None, game="show23"):
+def stage_runtime(release, tag, engine, server, manual_mode=None, server_license=None, game="show23",
+                  *, min_launcher=None):
     layout = GAMES[game]
     version(tag, layout["floor"])
+    floor = min_launcher or tag
+    version(floor, (0, 0, 0))
     channel = "beta" if "-beta." in tag else "stable"
     runtime = release / "runtime" / tag
     manifests = release / "manifests" / tag
@@ -207,8 +216,8 @@ def stage_runtime(release, tag, engine, server, manual_mode=None, server_license
         entries = [{"path": name, "size": path.stat().st_size, "sha256": digest(path)} for name, path in files.items()]
         save_json(manifests / (part + ".json"), {
             "schema": 1, "part": part, "version": tag, "channel": channel,
-            "min_launcher": tag, "files": entries, "compatibility": {
-                "launcher": ">=" + tag, **{other: "=" + tag for other in PARTS if other != part},
+            "min_launcher": floor, "files": entries, "compatibility": {
+                "launcher": ">=" + floor, **{other: "=" + tag for other in PARTS if other != part},
             },
         })
         if (manifests / (part + ".json")).stat().st_size > 256 * 1024:
@@ -386,7 +395,7 @@ if __name__ == "__main__":
             with staging(args.out.parent) as root:
                 bundle = root / "bundle"
                 stage_runtime(bundle, args.version, args.engine, args.server, args.manual_mode, args.server_license,
-                              args.game)
+                              args.game, min_launcher=args.min_launcher)
                 bundle.rename(args.out)
             print(f"Staged runtime {args.version} in {args.out}")
         else:

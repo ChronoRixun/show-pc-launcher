@@ -81,7 +81,7 @@ namespace games
         // must list each before the launcher installs, activates or repairs from it. A path ending in '/'
         // asks for at least one file in that folder.
         std::span<const char* const> server_files;
-        std::array<std::uint16_t, 2> ports;
+        std::array<std::uint16_t, 2> ports; // Zero entries are unused.
         // The loopback address the game's engine resolves its online services to (each title has its
         // own, so two games' servers can listen on the same ports).
         const char* server_host;
@@ -106,6 +106,9 @@ namespace games
         std::vector<show23::finding> (*verify)(const show23::game_record&);
         show23::play_result (*play)(const show23::play_request&, const show23::play_options&);
         show23::launch_plan (*build_launch_plan)(const show23::play_request&, const show23::launch_paths&);
+        const char* server_credentials = "ca.pem";
+        std::vector<std::wstring> (*build_server_arguments)(const show23::play_request&,
+            const std::filesystem::path&, std::uint16_t, bool) = nullptr;
     };
 
     extern const game_descriptor show23;
@@ -113,6 +116,8 @@ namespace games
     // hide-show24-tile option lists it only in a test instance (docs/design.md, Show 24 tile).
     extern const game_descriptor show24;
     bool show24_listed();
+    extern const game_descriptor show20;
+    bool show20_listed();
 #ifdef LAUNCHER_UPDATE_FIXTURE
     extern const game_descriptor fixture;
 #endif

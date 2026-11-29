@@ -86,6 +86,9 @@ namespace commands
         constexpr command_names show24_commands{"get-show24", "setup-show24", "get-show24-setup",
             "cancel-show24-setup", "play-show24", "get-show24-play", "stop-show24-play", "verify-show24",
             "get-show24-verify", "repair-show24-runtime", "change-show24-runtime", "get-show24-runtime-repair"};
+        constexpr command_names show20_commands{"get-show20", "setup-show20", "get-show20-setup",
+            "cancel-show20-setup", "play-show20", "get-show20-play", "stop-show20-play", "verify-show20",
+            "get-show20-verify", "repair-show20-runtime", "change-show20-runtime", "get-show20-runtime-repair"};
         constexpr command_names fixture_commands{"get-fixture", "setup-fixture", "get-fixture-setup",
             "cancel-fixture-setup", "play-fixture", "get-fixture-play", "stop-fixture-play", "verify-fixture",
             "get-fixture-verify", "repair-fixture-runtime", "change-fixture-runtime", "get-fixture-runtime-repair"};
@@ -97,7 +100,8 @@ namespace commands
             const command_names& names() const
             {
                 return &descriptor == &games::show23 ? show23_commands :
-                    &descriptor == &games::show24 ? show24_commands : fixture_commands;
+                    &descriptor == &games::show24 ? show24_commands :
+                    &descriptor == &games::show20 ? show20_commands : fixture_commands;
             }
 
             task verify;
@@ -150,6 +154,7 @@ namespace commands
                 std::map<std::string_view, game_session> entries;
                 entries.try_emplace(games::show23.key, games::show23);
                 if (games::show24_listed()) entries.try_emplace(games::show24.key, games::show24);
+                if (games::show20_listed()) entries.try_emplace(games::show20.key, games::show20);
 #ifdef LAUNCHER_UPDATE_FIXTURE
                 if (utils::test_instance::active()) entries.try_emplace(games::fixture.key, games::fixture);
 #endif
@@ -278,11 +283,11 @@ namespace commands
         }
 
         // The runtime this launcher carries for a game; game_channel adds the assembled sets. The package
-        // carries only Show 23's: <data>\show24-bundle exists only where a test instance staged one.
+        // carries Show 23's runtime. The other games can use a locally staged bundle in the data folder.
         std::filesystem::path launcher_bundle(const games::game_descriptor& game)
         {
-            if (&game == &games::show24) return utils::properties::get_appdata_path() / "show24-bundle";
-            if (&game != &games::show23) return utils::properties::get_appdata_path() / "fixture-bundle";
+            if (&game != &games::show23)
+                return utils::properties::get_appdata_path() / (std::string(game.key) + "-bundle");
             const auto& layout = versioned_start::layout();
             return layout ? layout.release : utils::properties::get_appdata_path();
         }
@@ -295,7 +300,7 @@ namespace commands
         bool prepare_runtime(const std::filesystem::path& install, const games::game_descriptor& game)
         {
             if (!versioned_start::unlocked()) return false;
-            return parts::stage_bundled_runtime(bundle_root(game), install, launcher_update::running_version(), game.server_files);
+            return parts::stage_bundled_runtime(bundle_root(game), install, launcher_update::running_version(), {game.server_files, game.server_script});
         }
 
         parts::runtime_check inspect_play_runtime(const show23::fs::path& install, const games::game_descriptor& game)
@@ -595,8 +600,8 @@ namespace commands
                         const auto version = launcher_update::running_version();
                         const auto bundle = action ? bundle_root(descriptor) :
                             game_channel::repair_bundle(descriptor, launcher_bundle(descriptor), install);
-                        error = action ? parts::change_runtime(bundle, install, version, descriptor.server_files, *action, target) :
-                            parts::repair_bundled_runtime(bundle, install, version, descriptor.server_files);
+                        error = action ? parts::change_runtime(bundle, install, version, {descriptor.server_files, descriptor.server_script}, *action, target) :
+                            parts::repair_bundled_runtime(bundle, install, version, {descriptor.server_files, descriptor.server_script});
                         checked = inspect_play_runtime(install, descriptor);
                     }
                     catch (...) { error = "Could not change the runtime."; }
@@ -920,7 +925,8 @@ namespace commands
                                 }
                                 const auto runtime = parts::read_runtime(*install);
                                 std::string details;
-                                verified = parts::verify_play_runtime(runtime, launcher_update::running_version(), details);
+                                verified = parts::verify_play_runtime(runtime, launcher_update::running_version(), details,
+                                    descriptor.server_script);
                                 if (verified)
                                 {
                                     const auto server_folder = parts::component_folder(runtime, parts::id::server);

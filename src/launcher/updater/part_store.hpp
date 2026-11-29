@@ -55,23 +55,31 @@ namespace parts
     // list, besides its Python and script, before it is installed, activated or used for a repair.
     // A path ending in '/' asks for at least one listed file in that folder.
     using server_files = std::span<const char* const>;
+    struct server_layout
+    {
+        server_files files;
+        std::string_view script;
+
+        server_layout(server_files required, std::string_view entry = "olserver.py") : files(required), script(entry) {}
+    };
     bool lists_server_files(const installed_runtime& runtime, server_files required);
     runtime_check inspect_bundled_runtime(const std::filesystem::path& bundle, const std::filesystem::path& install,
-                                          std::string_view launcher_version, server_files required);
+                                          std::string_view launcher_version, server_layout required);
     bool stage_bundled_runtime(const std::filesystem::path& bundle, const std::filesystem::path& install,
-                               std::string_view launcher_version, server_files required);
+                               std::string_view launcher_version, server_layout required);
     // Empty on success. A version supplied by the caller binds the confirmation to its offer.
     std::string change_runtime(const std::filesystem::path& bundle, const std::filesystem::path& install,
-                               std::string_view launcher_version, server_files required, runtime_change action,
+                               std::string_view launcher_version, server_layout required, runtime_change action,
                                std::string_view expected = {});
     // Empty on success, "in-use" if leased, an active-slot image is running, or a replacement is blocked by a lock.
     std::string repair_bundled_runtime(const std::filesystem::path& bundle, const std::filesystem::path& install,
-                                       std::string_view launcher_version, server_files required);
+                                       std::string_view launcher_version, server_layout required);
     bool has_bundled_part(const installed_runtime& bundle, id part);
     bool verify_card_import_runtime(const installed_runtime& runtime, std::string_view launcher_version, std::string& message);
     bool verify_runtime(const installed_runtime& runtime, std::string_view launcher_version, std::string& message);
-    std::string play_layout_error(const installed_runtime& runtime);
-    bool verify_play_runtime(const installed_runtime& runtime, std::string_view launcher_version, std::string& message);
+    std::string play_layout_error(const installed_runtime& runtime, std::string_view script = "olserver.py");
+    bool verify_play_runtime(const installed_runtime& runtime, std::string_view launcher_version, std::string& message,
+                             std::string_view script = "olserver.py");
     std::string server_state_error(const std::filesystem::path& install, std::string_view server_version);
     // Caller holds the exclusive lease, or a shared lease and the Play activity lock.
     bool remember_server_state_version(const std::filesystem::path& install, std::string_view server_version);

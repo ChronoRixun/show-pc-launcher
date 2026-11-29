@@ -184,7 +184,7 @@ namespace parts
         return !failed;
     }
 
-    std::string play_layout_error(const installed_runtime& runtime)
+    std::string play_layout_error(const installed_runtime& runtime, std::string_view script)
     {
         if (!runtime.error.empty()) return runtime.error;
         if (runtime.root.empty()) return "No active runtime to verify.";
@@ -199,14 +199,15 @@ namespace parts
         for (const auto* path : {brand::engine_executable, "MANIFEST.tsv", "bbport.ini", "input.ini", brand::engine_preparer,
                                 "prep/prepare.py", "prep/link_modules.py", "prep/link_libc.py", "prep/content_profile.py"})
             if (!listed(id::emulator, path)) return std::format("The game engine manifest does not cover {}.", path);
-        for (const auto* path : {brand::server_python, brand::server_script})
+        for (const std::string_view path : {std::string_view(brand::server_python), script})
             if (!listed(id::server, path)) return std::format("The server manifest does not cover {}.", path);
         return {};
     }
 
-    bool verify_play_runtime(const installed_runtime& runtime, const std::string_view launcher_version, std::string& message)
+    bool verify_play_runtime(const installed_runtime& runtime, const std::string_view launcher_version, std::string& message,
+                             std::string_view script)
     {
-        message = play_layout_error(runtime);
+        message = play_layout_error(runtime, script);
         if (message.empty())
             message = server_state_error(runtime.root.parent_path().parent_path(), runtime.manifests[index(id::server)]->version);
         return message.empty() && verify_runtime(runtime, launcher_version, message);

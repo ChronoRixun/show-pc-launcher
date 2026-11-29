@@ -61,6 +61,7 @@ namespace show23
     {
         fs::path executable, boot, content, base, engine_profile, user, certificate, logs;
         fs::path trophies; // the prepared trophy set, or empty
+        std::uint16_t server_port{};
     };
 
     struct launch_plan

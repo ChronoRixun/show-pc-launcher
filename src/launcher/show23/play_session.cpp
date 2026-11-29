@@ -103,7 +103,7 @@ namespace show23
                 const auto rows = std::span(table.table, table.dwNumEntries);
                 return std::ranges::all_of(ports, [&](auto port)
                 {
-                    return std::ranges::any_of(rows, [&](const auto& row)
+                    return !port || std::ranges::any_of(rows, [&](const auto& row)
                     {
                         return row.dwOwningPid == pid && row.dwLocalAddr == host &&
                             ntohs(static_cast<u_short>(row.dwLocalPort)) == port;
@@ -249,7 +249,7 @@ namespace show23
         const auto host = server_address(game);
         if (!network.ready || !host) return {"network"};
         for (const auto port : options.ports)
-            if (!available(host, port)) return {"port", port};
+            if (port && !available(host, port)) return {"port", port};
         if (stopped()) return {"stopped"};
 
         SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
@@ -297,16 +297,19 @@ namespace show23
             return {"prepareOutput", 0, tail(prepare_log)};
         if (stopped()) return {"stopped"};
 
-        const auto run_server = [&](child_process& child, const wchar_t* mode, const fs::path& log)
+        const auto run_server = [&](child_process& child, bool prepare, const fs::path& log)
         {
             const auto output = open_log(log, inherit);
-            const std::array args{script.path.native(), std::wstring(mode), std::wstring(L"--install"), request.install.native()};
+            const auto args = game.build_server_arguments
+                ? game.build_server_arguments(request, server_data.path, options.ports.front(), prepare)
+                : std::vector<std::wstring>{script.path.native(), prepare ? L"gen-certs" : L"run",
+                    L"--install", request.install.native()};
             std::vector<environment_entry> environment;
             for (const auto& [name, value] : game.server_environment) environment.emplace_back(name, value);
             return output && child.start(python.path, script.path.parent_path(), args, input.get(), output.get(), true,
                 environment, game.server_ignored_prefix ? game.server_ignored_prefix : L"");
         };
-        const auto ca = server_data.path / "ca.pem";
+        const auto ca = server_data.path / game.server_credentials;
         bool has_ca{};
         {
             const auto initial_ca = inspect(ca, true);
@@ -318,7 +321,7 @@ namespace show23
             phase(play_phase::certificates);
             const auto log = logs.path / ("server-certs-" + suffix);
             child_process generator;
-            if (!run_server(generator, L"gen-certs", log)) return {"certLaunch"};
+            if (!run_server(generator, true, log)) return {"certLaunch"};
             const auto end = clock::now() + options.ready_timeout;
             while (generator.running() && !stopped() && clock::now() < end) Sleep(30);
             const auto code = generator.exit_code();
@@ -336,12 +339,12 @@ namespace show23
         if (!parts::remember_server_state_version(request.install, request.server_version))
             return {"runtime", 0, "Could not record the local server's progress version."};
         phase(play_phase::server);
-        if (!run_server(server, L"run", server_log)) return {"serverLaunch"};
+        if (!run_server(server, false, server_log)) return {"serverLaunch"};
         const auto deadline = clock::now() + options.ready_timeout;
         while (!stopped() && server.running() && clock::now() < deadline)
         {
             if (owns_listeners(server.id(), host, options.ports) &&
-                std::ranges::all_of(options.ports, [host](auto port) { return connected(host, port); })) break;
+                std::ranges::all_of(options.ports, [host](auto port) { return !port || connected(host, port); })) break;
             Sleep(100);
         }
         if (stopped()) { server.stop(); return {"stopped"}; }
@@ -370,7 +373,7 @@ namespace show23
         const auto trophies = inspect(cache / "trophy" / "trophies.txt", false, true);
         const auto plan = game.build_launch_plan(request, {exe.path, boot.path, content.path,
             source.path.parent_path(), engine_profile.path, user.path, certificate.path, logs.path,
-            plain_file(trophies) ? trophies.path.parent_path() : fs::path{}});
+            plain_file(trophies) ? trophies.path.parent_path() : fs::path{}, options.ports.front()});
         child_process engine;
         {
             const auto output = open_log(engine_log, inherit);
@@ -454,6 +457,7 @@ namespace show23
         {
             auto configured = options;
             if (!fixture_ports(configured)) return {"port"};
+            if (!game.ports.back()) configured.ports.back() = 0;
             return run_game(game, request, configured);
         }
 #endif
