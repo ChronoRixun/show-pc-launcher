@@ -86,6 +86,7 @@ namespace
                 [] { return import_canceled.load(); }, [](const show23::card_progress& progress)
                 {
                     if (progress.done) std::printf("import: done %u cards\n", progress.cards);
+                    else if (progress.counted) std::printf("import: pictures %u/%u\n", progress.pictures, progress.picture_total);
                     else std::printf("import: page %u/%u\n", progress.page, progress.total);
                     std::fflush(stdout);
                 });
@@ -96,7 +97,7 @@ namespace
             if (outcome == "complete") return 0;
             if (outcome == "network")
             {
-                std::fputs("Network failure. Try again; finished pages are kept.\n", stderr);
+                std::fputs("Network failure. Try again; finished pages and pictures are kept.\n", stderr);
                 return 2;
             }
             std::fprintf(stderr, "Import stopped: %s\n", result.status);

@@ -127,6 +127,7 @@ namespace show23
         constexpr std::string_view page_prefix = "import: page ";
         constexpr std::string_view done_prefix = "import: done ";
         constexpr std::string_view done_suffix = " cards";
+        constexpr std::string_view pictures_prefix = "import: pictures ";
         if (line.starts_with(page_prefix))
         {
             line.remove_prefix(page_prefix.size());
@@ -136,6 +137,31 @@ namespace show23
                 !number(line.substr(slash + 1), total) || !page || page > total) return false;
             progress.page = page;
             progress.total = total;
+            progress.done = false;
+            return true;
+        }
+        if (line.starts_with(pictures_prefix))
+        {
+            // "import: pictures N/M", optionally followed by " <bytes> bytes".
+            line.remove_prefix(pictures_prefix.size());
+            if (const auto space = line.find(' '); space != line.npos)
+            {
+                constexpr std::string_view bytes_suffix = " bytes";
+                std::uint64_t bytes{};
+                const auto count = line.substr(space + 1);
+                if (!count.ends_with(bytes_suffix) || count.size() == bytes_suffix.size()) return false;
+                const auto digits = count.substr(0, count.size() - bytes_suffix.size());
+                const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), bytes);
+                if (error != std::errc{} || end != digits.data() + digits.size()) return false;
+                line = line.substr(0, space);
+            }
+            const auto slash = line.find('/');
+            unsigned done{}, total{};
+            if (slash == line.npos || !number(line.substr(0, slash), done) ||
+                !number(line.substr(slash + 1), total) || done > total) return false;
+            progress.pictures = done;
+            progress.picture_total = total;
+            progress.counted = true;
             progress.done = false;
             return true;
         }

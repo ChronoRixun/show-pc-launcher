@@ -195,9 +195,22 @@ namespace commands
                     response.AddMember("date", json(latest->date, a), a);
                     if (!latest->finished.empty()) response.AddMember("finished", json(latest->finished, a), a);
                 }
+                // Without the 1.21 update most card pictures are not in the game files: the first import
+                // downloads thousands of them.
+                if (install)
+                {
+                    const auto game = descriptor.inspect(*install);
+                    if (game.state == show23::record_state::ready && game.record)
+                        response.AddMember("gameUpdate", game.record->update.has_value(), a);
+                }
                 if (card_target != install) return;
                 response.AddMember("page", card_progress.page, a);
                 response.AddMember("total", card_progress.total, a);
+                if (card_progress.counted)
+                {
+                    response.AddMember("pictures", card_progress.pictures, a);
+                    response.AddMember("pictureTotal", card_progress.picture_total, a);
+                }
                 if (card_result.status) response.AddMember("result", rapidjson::StringRef(card_result.status), a);
                 if (!card_result.log.empty()) response.AddMember("log", json(utils::string::path_to_utf8(card_result.log), a), a);
             });

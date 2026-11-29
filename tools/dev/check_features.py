@@ -1202,6 +1202,95 @@ def show23_play_after_cards(work, exe, env, name, packager):
             "screenshot": str(shot)}
 
 
+def show23_card_pictures(work, exe, env, name, packager):
+    """The Cards panel after the last page (stand-in importer). One that counts its picture downloads
+    shows them with the time left, and Cancel stops it; one that prints nothing while it downloads (the
+    0.2.9 runtime's) shows a moving bar instead of a frozen last page. The install has no 1.21 update,
+    so the note says the first import can take about an hour."""
+    instance = f"{name}-pics"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    install = playable_show23_install(show23_028_install.write_install(work / "card-pictures", packager, "0.2.8"))
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", (json.dumps(
+        {"show23-install": str(install), "show23-player-name": "Cards_Player", "show23-cards-offered": "true"},
+        indent=2) + "\n").encode())
+    plan = work / "card-pictures-plan.json"
+    cdp, feed, _ = available_ports()
+    server = available_ports()
+    # A loopback release feed that nothing answers keeps the instance online (card import needs it).
+    run_env = dict(env, LAUNCHER_FIXTURE_PORT=str(feed), LAUNCHER_FIXTURE_SERVER_PORTS=f"{server[0]},{server[1]}",
+                   LAUNCHER_FIXTURE_IMPORT_PLAN=str(plan))
+    shots, seen = {}, {}
+    with session(instance, cdp, exe, run_env) as launcher:
+        def text(element):
+            return launcher.evaluate(f"document.getElementById('{element}').textContent")
+
+        def shown(expression, timeout=30):
+            try:
+                return launcher.wait_command("get-games", lambda _: launcher.evaluate(
+                    "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"),
+                    timeout=timeout)
+            except TimeoutError as error:
+                raise AssertionError({"waitingFor": expression, "cards": launcher.command("get-card-import"),
+                                      "pictures": text("cards-pictures-text"), "pages": text("cards-progress-text"),
+                                      "result": text("cards-result")}) from error
+
+        def shot(label):
+            launcher.evaluate("document.getElementById('cards-panel').scrollIntoView({block: 'center'})")
+            path = work / f"card-pictures-{label}.png"
+            launcher.screenshot(path)
+            shots[label] = str(path)
+            if SCREENSHOTS:
+                shutil.copyfile(path, SCREENSHOTS / path.name)
+
+        def import_with(steps):
+            write(plan, json.dumps(steps).encode())
+            shown("!$('import-cards').disabled")
+            launcher.evaluate("document.getElementById('import-cards').click()")
+
+        def cancel():
+            launcher.evaluate("document.getElementById('cancel-card-import').click()")
+            shown("$('cards-pictures-row').hidden && /canceled/i.test($('cards-result').textContent)")
+            expect(launcher.command("get-card-import")["result"], "canceled")
+            return text("cards-result")
+
+        launcher.wait_command("get-show23", lambda s: s["ready"] and not s["checkingRuntime"], timeout=30)
+        launcher.evaluate("document.getElementById('show23').click()")
+        shown("!$('import-cards').disabled")
+        expect(launcher.command("get-card-import")["gameUpdate"], False)
+        seen["note"] = text("cards-note")
+        assert "1.21" in seen["note"] and "about an hour" in seen["note"], seen
+
+        # Counted: thousands to fetch, about 70 a minute at first; Cancel ends it.
+        import_with({"pictures": 3961, "pictureSeconds": 0.25})
+        shown("/^Card pictures: [0-9,]+ of 3,961 · about [0-9]+ min left$/.test($('cards-pictures-text').textContent)")
+        shot("counted")
+        seen["counted"] = {"pages": text("cards-progress-text"), "pictures": text("cards-pictures-text")}
+        cards = launcher.command("get-card-import")
+        assert cards["busy"] and cards["pictureTotal"] == 3961 and cards["page"] == cards["total"] == 3, cards
+        seen["counted-cancel"] = cancel()
+        assert "pages and pictures are kept" in seen["counted-cancel"], seen
+
+        # Counted to the end.
+        import_with({"pictures": 20, "pictureSeconds": 0.05})
+        shown("$('cards-progress-row').hidden && /4,101/.test($('cards-status').textContent)")
+        expect(launcher.command("get-card-import")["result"], "complete")
+
+        # Not counted: a moving bar after the last page, not "Page 3 of 3" alone.
+        import_with({"quietSeconds": 60})
+        shown("!$('cards-pictures-row').hidden && !$('cards-pictures').hasAttribute('value') && "
+              "$('cards-pictures-text').textContent === 'Downloading card pictures…'")
+        cards = launcher.command("get-card-import")
+        assert cards["busy"] and "pictureTotal" not in cards and cards["page"] == cards["total"] == 3, cards
+        shot("waiting")
+        seen["waiting"] = {"pages": text("cards-progress-text"), "pictures": text("cards-pictures-text")}
+        seen["waiting-cancel"] = cancel()
+        windows = visible_windows(launcher.pid)
+        assert not windows, windows
+    return {"instance": instance, "panel": seen, "screenshots": shots}
+
+
 def show23_010_install(out, packager):
     """An install as show23-pc 0.1.0 left it: the emulator layout (one engine file, shadPS4.exe, in 0.1.0
     manifests) and no server floor yet. Made from the 0.2.8 fixture install; the game record is the same."""
@@ -1916,6 +2005,7 @@ def run(out, packager):
     report.check("show23-import-source", lambda: show23_import_source(work, exe, env, name, packager))
     report.check("friend-match", lambda: friend_match(work, exe, env, name, packager))
     report.check("show23-play-after-cards", lambda: show23_play_after_cards(work, exe, env, name, packager))
+    report.check("show23-card-pictures", lambda: show23_card_pictures(work, exe, env, name, packager))
     return report.finish()
 
 

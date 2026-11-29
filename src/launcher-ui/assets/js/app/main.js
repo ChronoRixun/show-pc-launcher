@@ -509,7 +509,63 @@
         } else progress.removeAttribute('value');
         status('cards-progress-text', t(card.canceling ? 'cards.canceling' :
             card.total ? 'cards.progress' : 'cards.preparing', card));
+        paintCardPictures(tile, locale);
+        const note = cardsNote(card);
+        $('cards-note').setAttribute('data-i18n', note);
+        $('cards-note').textContent = t(note);
         status('cards-result', card.result && card.result !== 'complete' ? t('cards.' + card.result, { path: card.log || '' }) : '');
+    }
+
+    // What the first import costs: without the 1.21 update most card pictures are not in the game files.
+    function cardsNote(card) {
+        return card.gameUpdate === true ? 'cards.note' : card.gameUpdate === false ? 'cards.noteBase' : 'cards.noteUnknown';
+    }
+
+    // The pictures come after the last page. An importer that counts them ("import: pictures N/M") gets a
+    // bar and the time left; the 0.2.9 runtime's prints nothing until it is done, so a moving bar says
+    // it still works.
+    function paintCardPictures(tile, locale) {
+        const card = tile.cards;
+        const counted = Number.isSafeInteger(card.pictureTotal) && Number.isSafeInteger(card.pictures);
+        const pagesDone = card.total > 0 && card.page >= card.total;
+        const shown = !!card.busy && (counted ? card.pictureTotal > 0 : pagesDone);
+        $('cards-pictures-row').hidden = !shown;
+        const bar = $('cards-pictures');
+        if (!shown) {
+            tile.pictureRate = null;
+            bar.removeAttribute('value');
+            return;
+        }
+        if (!counted) {
+            bar.removeAttribute('value');
+            $('cards-pictures-text').textContent = t('cards.picturesWaiting');
+            return;
+        }
+        bar.setAttribute('max', String(card.pictureTotal));
+        bar.setAttribute('value', String(card.pictures));
+        const number = new Intl.NumberFormat(locale);
+        const text = t('cards.pictures', { done: number.format(card.pictures), total: number.format(card.pictureTotal) });
+        const left = picturesLeft(tile, card);
+        $('cards-pictures-text').textContent = left ? text + ' · ' + left : text;
+    }
+
+    // The importer waits 0.75 s between requests (about 70 pictures a minute): the first estimate. After
+    // a few downloads, the pace this import has shown.
+    function picturesLeft(tile, card) {
+        const remaining = card.pictureTotal - card.pictures;
+        if (remaining <= 0) return '';
+        const now = Date.now();
+        const rate = tile.pictureRate;
+        if (!rate || rate.total !== card.pictureTotal || card.pictures < rate.count) {
+            tile.pictureRate = { at: now, count: card.pictures, total: card.pictureTotal };
+        }
+        const start = tile.pictureRate;
+        const done = card.pictures - start.count, elapsed = (now - start.at) / 1000;
+        const each = done >= 5 && elapsed >= 5 ? elapsed / done : 0.86;
+        const minutes = Math.ceil(remaining * each / 60);
+        if (remaining * each < 60) return t('cards.leftUnderMinute');
+        if (minutes < 60) return t('cards.leftMinutes', { minutes });
+        return t('cards.leftHours', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
     }
 
     async function refreshCards(tile = cur()) {
@@ -558,7 +614,7 @@
             !tile.game.ready || state.page !== 'setup') return;
         state.settings.cardsOffered = true;
         await run('save-setting', { key: 'cardsOffered', value: 'true' });
-        const answer = await window.showMessageBox(t('cards.offer'), t('cards.note'),
+        const answer = await window.showMessageBox(t('cards.offer'), t(cardsNote(card)),
             [{ label: t('cards.later'), cancel: true }, t('cards.import')]);
         if (answer === 1) {
             if (isCurrent(tile)) showPage('game');

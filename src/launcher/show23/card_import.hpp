@@ -21,6 +21,11 @@ namespace show23
         unsigned page{};
         unsigned total{};
         unsigned cards{};
+        // After the pages the importer downloads the missing card pictures. One that says how many
+        // ("import: pictures N/M") sets counted; an older importer prints nothing until it is done.
+        unsigned pictures{};
+        unsigned picture_total{};
+        bool counted{};
         bool done{};
     };
 

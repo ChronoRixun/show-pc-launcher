@@ -768,13 +768,126 @@ test('Cards reports a resumable network failure and supports Cancel', async () =
         'cancel-card-import': () => { outcome = { result: 'canceled' }; return true; }
     });
     await view.clock.advance(0);
-    assert.match(view.id('cards-result').textContent, /finished pages are kept/i);
+    assert.match(view.id('cards-result').textContent, /finished pages and pictures are kept/i);
     view.id('import-cards').click();
     await view.clock.advance(0);
     view.id('cancel-card-import').click();
     await view.clock.advance(250);
     assert.equal(view.id('cancel-card-import').hidden, true);
     assert.match(view.id('cards-result').textContent, /canceled/i);
+});
+
+// What get-card-import reports while it follows an importer's output.
+function cardImportView(states) {
+    let state = {};
+    const view = open({
+        'get-settings': { language: 'en' },
+        'get-show23': { ready: true },
+        'get-card-import': () => state,
+        'start-card-import': () => { state = states.shift(); return 'started'; }
+    });
+    view.next = async (reply, ms = 250) => { state = reply; await view.clock.advance(ms); };
+    return view;
+}
+
+test('Cards shows the picture downloads of an importer that counts them, with the time left', async () => {
+    const view = cardImportView([{ busy: true, page: 100, total: 165, gameUpdate: false }]);
+    await view.clock.advance(0);
+    view.id('import-cards').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('cards-pictures-row').hidden, true, 'no pictures row while pages load');
+    assert.match(view.id('cards-progress-text').textContent, /Page 100 of 165/);
+
+    // The pages are done; the importer said how many pictures it downloads. First estimate: 0.86 s each.
+    await view.next({ busy: true, page: 165, total: 165, pictures: 0, pictureTotal: 3961, gameUpdate: false });
+    assert.equal(view.id('cards-pictures-row').hidden, false);
+    assert.equal(view.id('cards-pictures').getAttribute('max'), '3961');
+    assert.equal(view.id('cards-pictures').getAttribute('value'), '0');
+    assert.equal(view.id('cards-pictures-text').textContent, 'Card pictures: 0 of 3,961 · about 57 min left');
+    assert.match(view.id('cards-progress-text').textContent, /Page 165 of 165/);
+
+    // 120 pictures in 100 s: the pace measured here, 0.83 s each.
+    await view.next({ busy: true, page: 165, total: 165, pictures: 120, pictureTotal: 3961, gameUpdate: false }, 100000);
+    assert.equal(view.id('cards-pictures').getAttribute('value'), '120');
+    assert.equal(view.id('cards-pictures-text').textContent, 'Card pictures: 120 of 3,961 · about 54 min left');
+    await view.next({ busy: true, page: 165, total: 165, pictures: 3950, pictureTotal: 3961 });
+    assert.equal(view.id('cards-pictures-text').textContent, 'Card pictures: 3,950 of 3,961 · less than a minute left');
+    await view.next({ busy: true, page: 165, total: 165, pictures: 3961, pictureTotal: 3961 });
+    assert.equal(view.id('cards-pictures-text').textContent, 'Card pictures: 3,961 of 3,961');
+
+    await view.next({ result: 'complete', cards: 4101, date: '2026-11-21' });
+    assert.equal(view.id('cards-pictures-row').hidden, true);
+    assert.equal(view.id('cards-progress-row').hidden, true);
+    assert.match(view.id('cards-status').textContent, /4,101/);
+});
+
+test('Cards says hours when the pictures take more than an hour', async () => {
+    const view = cardImportView([{ busy: true, page: 165, total: 165, pictures: 0, pictureTotal: 5000 }]);
+    await view.clock.advance(0);
+    view.id('import-cards').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('cards-pictures-text').textContent, 'Card pictures: 0 of 5,000 · about 1 h 12 min left');
+});
+
+test('Cards shows nothing more after the pages when no picture is missing', async () => {
+    const view = cardImportView([{ busy: true, page: 165, total: 165, pictures: 0, pictureTotal: 0 }]);
+    await view.clock.advance(0);
+    view.id('import-cards').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('cards-pictures-row').hidden, true);
+    assert.match(view.id('cards-progress-text').textContent, /Page 165 of 165/);
+});
+
+test('Cards keeps moving after the last page of an importer that does not count its pictures', async () => {
+    // The 0.2.9 runtime's importer: "Page 165 of 165", then nothing until it is done.
+    const view = cardImportView([{ busy: true, page: 164, total: 165 }]);
+    await view.clock.advance(0);
+    view.id('import-cards').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('cards-pictures-row').hidden, true);
+    await view.next({ busy: true, page: 165, total: 165 });
+    assert.equal(view.id('cards-pictures-row').hidden, false);
+    assert.equal(view.id('cards-pictures-text').textContent, 'Downloading card pictures…');
+    assert.equal(view.id('cards-pictures').hasAttribute('value'), false, 'an indeterminate bar moves on its own');
+    assert.equal(view.id('cancel-card-import').hidden, false);
+    await view.next({ busy: true, page: 165, total: 165, canceling: true }, 60000);
+    assert.equal(view.id('cards-progress-text').textContent, 'Canceling…');
+    await view.next({ result: 'canceled' });
+    assert.equal(view.id('cards-pictures-row').hidden, true);
+    assert.match(view.id('cards-result').textContent, /pages and pictures are kept/);
+});
+
+test('Cards says what the first import costs with and without the 1.21 update', async () => {
+    for (const [reply, note] of [
+        [{ gameUpdate: true }, /Usually a few minutes\.$/],
+        [{ gameUpdate: false }, /Without the 1\.21 update.*about an hour.*much faster/],
+        [{}, /A few minutes to about an hour on a first import\.$/]
+    ]) {
+        const view = open({ 'get-settings': { language: 'en' }, 'get-show23': { ready: true }, 'get-card-import': reply });
+        await view.clock.advance(0);
+        assert.match(view.id('cards-note').textContent, note);
+        assert.doesNotMatch(view.id('cards-note').textContent, /35 MB/);
+    }
+});
+
+test('Cards: the picture strings exist in every language', async () => {
+    const view = open();
+    await view.clock.advance(0);
+    const i18n = view.window.LauncherI18n;
+    const english = {};
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        i18n.setLanguage(language);
+        for (const key of ['note', 'noteBase', 'noteUnknown', 'picturesWaiting', 'leftUnderMinute']) {
+            const text = i18n.t('cards.' + key);
+            assert.notEqual(text, 'cards.' + key, language + ' ' + key);
+            if (language === 'en') english[key] = text;
+            else assert.notEqual(text, english[key], language + ' ' + key);
+        }
+        assert.match(i18n.t('cards.pictures', { done: '12', total: '3,961' }), /12.*3,961/, language);
+        assert.match(i18n.t('cards.leftMinutes', { minutes: 54 }), /54/, language);
+        assert.match(i18n.t('cards.leftHours', { hours: 1, minutes: 0 }), /1.*0/, language);
+        assert.match(i18n.t('cards.noteBase'), /1\.21/, language);
+    }
 });
 
 test('Cards explains why Offline mode or Play disables import', async () => {
@@ -843,6 +956,8 @@ if (process.env.LAUNCHER_CARD_UI_EVIDENCE === '1') {
         const complete = { cards: 4101, date: '2026-11-21' };
         const states = {
             empty: {}, importing: { busy: true, page: 73, total: 165 }, imported: complete,
+            pictures: { busy: true, page: 165, total: 165, pictures: 120, pictureTotal: 3961, gameUpdate: false },
+            picturesUncounted: { busy: true, page: 165, total: 165, gameUpdate: true },
             network: { ...complete, result: 'network' }, offline: { blocked: 'offline' }, offer: {}
         };
         const rows = [];

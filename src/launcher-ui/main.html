@@ -142,11 +142,15 @@
                         <section class="panel cards-panel" id="cards-panel" aria-labelledby="cards-title">
                             <h2 class="section-h" id="cards-title" data-i18n="cards.title">Cards</h2>
                             <p id="cards-status" role="status"></p>
-                            <p class="hint" data-i18n="cards.note">Downloads the card list and missing pictures from the publisher's public website to this PC. About 35 MB and 5 minutes.</p>
+                            <p class="hint" id="cards-note" data-i18n="cards.note">Downloads the card list and missing pictures from the publisher's public website to this PC. A few minutes to about an hour on a first import.</p>
                             <p id="cards-blocked" class="hint" hidden></p>
                             <div id="cards-progress-row" hidden>
                                 <label id="cards-progress-text" for="cards-progress"></label>
                                 <progress id="cards-progress" max="1"></progress>
+                            </div>
+                            <div id="cards-pictures-row" hidden>
+                                <label id="cards-pictures-text" for="cards-pictures"></label>
+                                <progress id="cards-pictures" max="1"></progress>
                             </div>
                             <p id="cards-result" class="status-line" role="status" hidden></p>
                             <div class="actions">

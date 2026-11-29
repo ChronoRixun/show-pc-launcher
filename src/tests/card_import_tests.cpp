@@ -24,6 +24,58 @@ TEST(card_import_accepts_only_well_formed_progress_lines)
     CHECK(progress.cards == 4101);
 }
 
+TEST(card_import_reads_the_picture_count_and_downloads)
+{
+    card_progress progress;
+    CHECK(parse_card_progress("import: page 165/165", progress));
+    CHECK(!progress.counted);
+    CHECK(parse_card_progress("import: pictures 0/3961 0 bytes\r", progress));
+    CHECK(progress.counted && progress.pictures == 0 && progress.picture_total == 3961);
+    CHECK(progress.page == 165 && progress.total == 165 && !progress.done);
+    CHECK(parse_card_progress("import: pictures 12/3961 1843200 bytes", progress));
+    CHECK(progress.pictures == 12 && progress.picture_total == 3961);
+    // Without the byte count, and nothing to download at all.
+    CHECK(parse_card_progress("import: pictures 13/3961", progress));
+    CHECK(progress.pictures == 13);
+    for (const auto line : {"import: pictures 3962/3961", "import: pictures 5/", "import: pictures /5",
+        "import: pictures 1/2 bytes", "import: pictures 1/2 x bytes", "import: pictures 1/2  5 bytes",
+        "import: pictures 1/2 5 byte", "import: pictures 1/2 -5 bytes", "import: pictures -1/2",
+        "import: reused 3500 pictures from an earlier import"})
+        CHECK(!parse_card_progress(line, progress));
+    CHECK(progress.pictures == 13 && progress.picture_total == 3961);
+    CHECK(parse_card_progress("import: pictures 0/0 0 bytes", progress));
+    CHECK(progress.counted && progress.picture_total == 0);
+    CHECK(parse_card_progress("import: done 4101 cards", progress));
+    CHECK(progress.done && progress.cards == 4101);
+}
+
+TEST(card_import_follows_the_logs_of_old_and_new_importers)
+{
+    const auto follow = [](std::string_view log)
+    {
+        std::vector<card_progress> seen;
+        card_progress progress;
+        while (!log.empty())
+        {
+            const auto end = log.find('\n');
+            if (parse_card_progress(log.substr(0, end), progress)) seen.push_back(progress);
+            log.remove_prefix(end == log.npos ? log.size() : end + 1);
+        }
+        return seen;
+    };
+    // The 0.2.9 runtime's importer: pages, then nothing while it downloads the pictures, then done.
+    auto seen = follow("import: page 1/2\r\nimport: page 2/2\r\nimport: done 4101 cards\r\n");
+    CHECK(seen.size() == 3 && seen[1].page == 2 && seen[1].total == 2 && !seen[1].counted && seen[2].done);
+    // This importer: the count, each download, then done.
+    seen = follow("import: page 1/2\nimport: page 2/2\nimport: reused 6 pictures from an earlier import\n"
+                  "import: pictures 0/2 0 bytes\nimport: pictures 1/2 51200 bytes\nimport: pictures 2/2 99000 bytes\n"
+                  "imported card art: converted 1 cached pictures to WebP\nimport: done 4101 cards\n");
+    CHECK(seen.size() == 6);
+    CHECK(seen[2].counted && seen[2].pictures == 0 && seen[2].picture_total == 2 && seen[2].page == 2);
+    CHECK(seen[4].pictures == 2 && !seen[4].done);
+    CHECK(seen[5].done && seen[5].counted && seen[5].pictures == 2);
+}
+
 TEST(card_import_status_prefers_newest_complete_valid_manifest)
 {
     const auto root = fs::absolute("build") / ("card-status-fixture-" + std::to_string(GetCurrentProcessId()) +

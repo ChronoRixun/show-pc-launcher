@@ -38,12 +38,25 @@ def import_cards(install):
     """What the card importer prints and writes, with no network: three pages, then the manifest in the
     folder of the UTC day and "import: done". LAUNCHER_FIXTURE_IMPORT_PAGE_SECONDS paces the pages;
     LAUNCHER_FIXTURE_IMPORT_LINGER keeps the process running after "done", as the real one does while
-    it closes its files."""
+    it closes its files. LAUNCHER_FIXTURE_IMPORT_PLAN names a JSON file read at each import: "pictures"
+    downloads counted as the current importer prints them ("import: pictures N/M"), "pictureSeconds"
+    apart; "quietSeconds" of silence after the pages, as the 0.2.9 runtime's importer downloads them."""
     pages, cards = 3, 4101
     pace = float(os.environ.get("LAUNCHER_FIXTURE_IMPORT_PAGE_SECONDS", "0.2"))
+    plan = {}
+    if os.environ.get("LAUNCHER_FIXTURE_IMPORT_PLAN"):
+        with contextlib.suppress(OSError, ValueError):
+            plan = json.loads(Path(os.environ["LAUNCHER_FIXTURE_IMPORT_PLAN"]).read_bytes())
     for page in range(1, pages + 1):
         time.sleep(pace)
         print(f"import: page {page}/{pages}", flush=True)
+    time.sleep(float(plan.get("quietSeconds", 0)))
+    if "pictures" in plan:
+        total = int(plan["pictures"])
+        print(f"import: pictures 0/{total} 0 bytes", flush=True)
+        for done in range(1, total + 1):
+            time.sleep(float(plan.get("pictureSeconds", 0.05)))
+            print(f"import: pictures {done}/{total} {done * 51200} bytes", flush=True)
     finished = datetime.now(timezone.utc)
     day = finished.strftime("%Y-%m-%d")
     folder = install / "data/import-cache" / day
