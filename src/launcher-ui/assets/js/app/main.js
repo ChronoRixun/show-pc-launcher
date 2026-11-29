@@ -1093,6 +1093,8 @@
 
     async function openSettings() {
         showPage('settings');
+        // Import from show23-pc: look for show23-pc folders again (one may have been updated or moved since).
+        window.MigrationView?.refresh().catch(console.error);
         await window.LauncherUpdate.refresh();
         await refreshParts();
     }

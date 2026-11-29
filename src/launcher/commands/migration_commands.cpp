@@ -28,6 +28,7 @@ namespace commands::migration_commands
             std::mutex mutex;
             bool busy{}, waiting{};
             std::string last; // the last report, as JSON
+            std::vector<migration::source_choice> candidates; // the last look for show23-pc folders
             std::atomic_bool active{}, stop{};
             std::jthread worker;
         };
@@ -77,10 +78,13 @@ namespace commands::migration_commands
             catch (...) { return std::nullopt; }
         }
 
-        std::optional<migration::source_choice> found_source()
+        // Every show23-pc data folder there is, each checked: Import without a chosen folder takes the
+        // first one that can be imported (migration::pick_source).
+        std::vector<migration::source_choice> candidates()
         {
-            return migration::find_source(root(), utils::properties::get_portable_root(),
-                                          std::string(migration::old_root_name) + utils::test_instance::suffix(), local_base());
+            return migration::source_candidates(root(), utils::properties::get_portable_root(),
+                                                std::string(migration::old_root_name) + utils::test_instance::suffix(),
+                                                local_base(), launcher_update::running_version());
         }
 
         migration::target target()
@@ -170,9 +174,23 @@ namespace commands::migration_commands
             auto& s = state();
             const auto here = root();
             const auto requested = migration::read_request(here);
-            const auto found = found_source();
+            // Looked at again whenever no import runs; while one does, the page polls and the last look stands.
+            std::vector<migration::source_choice> all;
+            {
+                std::unique_lock lock(s.mutex);
+                if (s.busy) all = s.candidates;
+                else
+                {
+                    lock.unlock();
+                    all = candidates();
+                    lock.lock();
+                    s.candidates = all;
+                }
+            }
+            const auto found = migration::pick_source(all);
             response.SetObject();
             auto& a = response.GetAllocator();
+            const auto path = [&](const std::filesystem::path& value) { return text(utils::string::path_to_utf8(value), a); };
             std::lock_guard lock(s.mutex);
             response.AddMember("busy", s.busy, a);
             response.AddMember("waiting", s.waiting, a);
@@ -180,8 +198,24 @@ namespace commands::migration_commands
             const auto done = migration::imported(here);
             response.AddMember("imported", done, a);
             response.AddMember("pending", requested.has_value() && !done, a);
-            response.AddMember("source", text(found ? utils::string::path_to_utf8(found->root) : std::string{}, a), a);
+            // The folder Import would use, the install it names, and what an import of it would refuse.
+            response.AddMember("source", path(found ? found->root : std::filesystem::path{}), a);
             response.AddMember("origin", text(found ? found->origin : std::string{}, a), a);
+            response.AddMember("install", path(found ? found->install : std::filesystem::path{}), a);
+            response.AddMember("problem", text(found ? found->problem : std::string{}, a), a);
+            response.AddMember("detail", text(found ? found->detail : std::string{}, a), a);
+            rapidjson::Value list(rapidjson::kArrayType);
+            for (const auto& candidate : all)
+            {
+                rapidjson::Value row(rapidjson::kObjectType);
+                row.AddMember("source", path(candidate.root), a);
+                row.AddMember("origin", text(candidate.origin, a), a);
+                row.AddMember("install", path(candidate.install), a);
+                row.AddMember("problem", text(candidate.problem, a), a);
+                row.AddMember("detail", text(candidate.detail, a), a);
+                list.PushBack(row, a);
+            }
+            response.AddMember("candidates", list, a);
             response.AddMember("oldLauncher", migration::old_launcher_running(), a);
             rapidjson::Document last;
             if (!s.last.empty() && !last.Parse(s.last).HasParseError())
@@ -218,7 +252,7 @@ namespace commands::migration_commands
                 if (!picked) return refuse("source");
                 source = *picked;
             }
-            else if (const auto found = found_source()) source = found->root;
+            else if (const auto found = migration::pick_source(candidates())) source = found->root;
             else return refuse("source");
             if (s.worker.joinable()) s.worker.join();
             try { start(std::move(source), automatic, flag(request, "replace")); }

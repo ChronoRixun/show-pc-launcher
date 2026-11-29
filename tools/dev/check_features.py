@@ -949,6 +949,145 @@ def show23_import(work, exe, env, name, packager):
             "visibleOrForegroundWindows": windows}
 
 
+def show23_010_install(out, packager):
+    """An install as show23-pc 0.1.0 left it: the emulator layout (one engine file, shadPS4.exe, in 0.1.0
+    manifests) and no server floor yet. Made from the 0.2.8 fixture install; the game record is the same."""
+    install = show23_028_install.write_install(out, packager, "0.2.8")
+    (install / "manifests/0.2.8").rename(install / "manifests/0.1.0")
+    (install / "runtime/0.2.8").rename(install / "runtime/0.1.0")
+    shutil.rmtree(install / "runtime/0.1.0/emulator")
+    engine = b"MZ stand-in emulator\n"
+    write(install / "runtime/0.1.0/emulator/shadPS4.exe", engine)
+    for part in ("emulator", "server", "profile"):
+        path = install / "manifests/0.1.0" / f"{part}.json"
+        manifest = json.loads(path.read_bytes())
+        manifest["version"] = "0.1.0"
+        if part == "emulator":
+            manifest["files"] = [{"path": "shadPS4.exe", "size": len(engine), "sha256": hashlib.sha256(engine).hexdigest()}]
+        path.write_bytes(json.dumps(manifest).encode("ascii"))
+    (install / "manifests/server-state-version.txt").unlink()
+    write(install / "manifests/runtime.txt", b"0.1.0\n")
+    return install
+
+
+def show23_import_source(work, exe, env, name, packager):
+    """Import from show23-pc picks the right source and says which: a stale non-portable profile (in
+    %LOCALAPPDATA%, redirected to a test folder) names an install still on the 0.1 engine, and a good portable
+    show23-pc. With the good one beside the launcher it is found and imported on its own; with only the stale
+    one, the panel names its folder and install and says the old engine, Import stays off, and the good one,
+    chosen by folder, imports. Neither install nor either old tree is changed."""
+    root = work / "import-source"
+    good_install = show23_028_install.write_install(root / "good", packager, "0.2.8")
+    old_install = show23_010_install(root / "old 0.1", packager)
+    local_base = root / "LocalAppData"
+    stale = local_base / "show23-pc"
+    write(stale / "user/properties.json", json.dumps({
+        "launcher-update-channel": "stable", "show23-install": str(old_install),
+        "show23-player-name": "Stale_Profile"}, indent=4).encode("ascii"))
+    good_top = root / "Real show23-pc"
+    good = show23_028_portable_tree(good_top, good_install)
+    skip = {"manifests/runtime.lock"}
+    before = {"good": tree_digest(good_install, skip), "old": tree_digest(old_install, skip),
+              "stale": tree_digest(stale), "tree": tree_digest(good_top)}
+    local_env = dict(env, LAUNCHER_FIXTURE_LOCALAPPDATA=str(local_base))
+    shots = {}
+
+    def prepare(instance):
+        data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+        shutil.copytree(CEF, data / "data/cef/release")
+        shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+        return data
+
+    def panel(launcher, label, ready):
+        launcher.evaluate("document.getElementById('settings').click()")
+        launcher.wait_command("get-import-show23-pc", lambda _: launcher.evaluate(
+            "!document.getElementById('settings-page').hidden && " + ready))
+        launcher.evaluate("document.getElementById('settings-import').scrollIntoView()")
+        path = work / f"import-source-{label}.png"
+        launcher.screenshot(path)
+        shots[label] = str(path)
+        if SCREENSHOTS:
+            shutil.copyfile(path, SCREENSHOTS / path.name)
+        return launcher.evaluate("({source: document.getElementById('import-source').textContent, "
+                                 "install: document.getElementById('import-install').textContent, "
+                                 "result: document.getElementById('import-result').hidden ? '' : "
+                                 "document.getElementById('import-result').textContent, "
+                                 "importDisabled: document.getElementById('import-show23-pc').disabled, "
+                                 "pickOffered: !document.getElementById('import-pick-row').hidden})")
+
+    # The good show23-pc beside the launcher (its portable folder, test-instance name), the stale one in
+    # %LOCALAPPDATA%: the good one is found, the stale one is listed with its problem.
+    instance = f"{name}-src-auto"
+    prepare(instance)
+    beside = exe.parent / f"show23-pc-test-{instance.lower()}"
+    shutil.copytree(good, beside)
+    with session(instance, available_ports()[0], exe, local_env) as launcher:
+        auto_found = launcher.command("get-import-show23-pc")
+        expect((Path(auto_found["source"]), auto_found["origin"], Path(auto_found["install"]), auto_found["problem"]),
+               (beside, "portable", good_install, ""))
+        expect([(Path(row["source"]), row["origin"], row["problem"], row["detail"]) for row in auto_found["candidates"]],
+               [(beside, "portable", "", ""), (stale, "local", "oldRuntime", "0.1.0")])
+        auto_panel = panel(launcher, "auto", "!document.getElementById('import-install').hidden")
+        expect(auto_panel["source"], f"Found: {beside}")
+        expect(auto_panel["install"], f"Install: {good_install}")
+        assert not auto_panel["importDisabled"] and not auto_panel["pickOffered"] and not auto_panel["result"], auto_panel
+        expect(launcher.command("import-show23-pc"), {"started": True})
+        auto = launcher.wait_command("get-import-show23-pc", lambda state: not state["busy"] and state["result"])["result"]
+        assert auto["problem"] == "" and auto["recorded"], auto
+        expect((Path(auto["source"]), Path(auto["install"])), (beside, good_install))
+        launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
+        expect(launcher.command("get-settings")["playerName"], "Old_Player")
+        windows = visible_windows(launcher.pid)
+        assert not windows, windows
+
+    # Only the stale profile is found: the panel names it and its install and says the old engine; Import
+    # without a folder is refused the same way and names them; the good tree chosen by folder imports.
+    instance = f"{name}-src-choose"
+    data = prepare(instance)
+    with session(instance, available_ports()[0], exe, local_env) as launcher:
+        found = launcher.command("get-import-show23-pc")
+        expect((Path(found["source"]), found["origin"], Path(found["install"]), found["problem"], found["detail"]),
+               (stale, "local", old_install, "oldRuntime", "0.1.0"))
+        stale_panel = panel(launcher, "old-engine", "document.getElementById('import-show23-pc').disabled && "
+                            "!document.getElementById('import-pick-row').hidden")
+        expect(stale_panel["source"], f"Found: {stale}")
+        expect(stale_panel["install"], f"Install: {old_install}")
+        expect(stale_panel["result"],
+               "This install still has the old 0.1 engine. Open it in show23-pc and update it first, then import.")
+        expect(launcher.command("import-show23-pc"), {"started": True})
+        refused = launcher.wait_command("get-import-show23-pc", lambda state: not state["busy"] and state["result"])["result"]
+        expect((refused["problem"], refused["detail"], Path(refused["source"]), Path(refused["install"])),
+               ("oldRuntime", "0.1.0", stale, old_install))
+        saved = data / "user/properties.json"
+        assert not (data / "user/migrated.txt").exists()
+        assert not saved.exists() or "show23-install" not in json.loads(saved.read_bytes())
+        launcher.evaluate("window.MigrationView.refresh(); true")
+        launcher.wait_command("get-import-show23-pc", lambda _: launcher.evaluate(
+            "document.getElementById('import-result').textContent.includes('show23-pc folder:')"))
+        named = launcher.evaluate("document.getElementById('import-result').textContent")
+        expect(named, "This install still has the old 0.1 engine. Open it in show23-pc and update it first, then import. "
+                      f"show23-pc folder: {stale}. Install: {old_install}.")
+        # Choose folder: the page sends the folder the dialog returned (a test instance has no dialog).
+        expect(launcher.command("import-show23-pc", {"folder": str(good_top)}), {"started": True})
+        chosen = launcher.wait_command("get-import-show23-pc", lambda state: not state["busy"])["result"]
+        assert chosen["problem"] == "" and chosen["recorded"], chosen
+        expect((Path(chosen["source"]), Path(chosen["install"])), (good, good_install))
+        game = launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
+        expect(Path(game["folder"]), good_install)
+        done = (data / "user/migrated.txt").read_text(encoding="utf-8")
+        assert f"\nsource {good}\n" in done and f"\ninstall {good_install}\n" in done, done
+        windows += visible_windows(launcher.pid)
+        assert not windows, windows
+
+    after = {"good": tree_digest(good_install, skip), "old": tree_digest(old_install, skip),
+             "stale": tree_digest(stale), "tree": tree_digest(good_top)}
+    expect(after, before)
+    return {"goodInstall": str(good_install), "oldInstall": str(old_install), "staleProfile": str(stale),
+            "goodTree": str(good), "auto": {"found": auto_found, "import": auto, "panel": auto_panel},
+            "choose": {"found": found, "panel": stale_panel, "refusal": refused, "named": named, "import": chosen},
+            "screenshots": shots, "visibleOrForegroundWindows": windows}
+
+
 def lobby_line(source, host, port=3450, send=b""):
     """Connect from one loopback address to a lobby, send a line, and read its answer."""
     with socket.socket() as client:
@@ -1480,6 +1619,7 @@ def run(out, packager):
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
     report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
     report.check("show23-import", lambda: show23_import(work, exe, env, name, packager))
+    report.check("show23-import-source", lambda: show23_import_source(work, exe, env, name, packager))
     report.check("friend-match", lambda: friend_match(work, exe, env, name, packager))
     return report.finish()
 

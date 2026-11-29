@@ -18,6 +18,10 @@
                 "working": "Importing from show23-pc…",
                 "done": "Imported from show23-pc: {{count}} settings. MLB The Show 23 uses your install at {{path}}, where it is.",
                 "unchanged": "Already imported from show23-pc; nothing changed. MLB The Show 23 uses your install at {{path}}.",
+                "install": "Install: {{path}}",
+                "where": "show23-pc folder: {{source}}. Install: {{install}}.",
+                "whereFolder": "show23-pc folder: {{source}}.",
+                "pickOffer": "Not the show23-pc you play from? Choose its folder.",
                 "problem": {
                     "oldLauncher": "The show23-pc launcher is running. Close it, then import again.",
                     "source": "No show23-pc launcher data was found there. Choose the folder that holds show23-pc.exe, or its show23-pc folder.",
@@ -28,6 +32,7 @@
                     "runtime": "The engine and server records in the install could not be read ({{detail}}). Nothing was changed or repaired. Use Repair runtime in show23-pc, then import again.",
                     "runtimeInUse": "The game or an engine and server change is using the install. Stop it, then import again.",
                     "runtimeVerify": "The engine and server in the install did not verify ({{detail}}). Nothing was changed or repaired. Use Repair runtime in show23-pc, then import again.",
+                    "oldRuntime": "This install still has the old 0.1 engine. Open it in show23-pc and update it first, then import.",
                     "otherInstall": "This launcher already uses another MLB The Show 23 install ({{detail}}). Choose Use the show23-pc install to switch; the other install stays where it is.",
                     "write": "This launcher's settings could not be written ({{detail}}).",
                     "busy": "Stop Play, Setup, card import, file checks and engine and server changes first, then import again."
@@ -779,6 +784,10 @@
                 "working": "Importation depuis show23-pc…",
                 "done": "Importé depuis show23-pc : {{count}} réglages. MLB The Show 23 utilise votre installation dans {{path}}, là où elle se trouve.",
                 "unchanged": "Déjà importé depuis show23-pc ; rien n’a changé. MLB The Show 23 utilise votre installation dans {{path}}.",
+                "install": "Installation : {{path}}",
+                "where": "Dossier show23-pc : {{source}}. Installation : {{install}}.",
+                "whereFolder": "Dossier show23-pc : {{source}}.",
+                "pickOffer": "Ce n’est pas le show23-pc avec lequel vous jouez ? Choisissez son dossier.",
                 "problem": {
                     "oldLauncher": "Le lanceur show23-pc est ouvert. Fermez-le, puis importez à nouveau.",
                     "source": "Aucune donnée du lanceur show23-pc à cet endroit. Choisissez le dossier qui contient show23-pc.exe, ou son dossier show23-pc.",
@@ -789,6 +798,7 @@
                     "runtime": "Les informations du moteur et du serveur de l’installation sont illisibles ({{detail}}). Rien n’a été modifié ni réparé. Utilisez « Réparer les composants » dans show23-pc, puis importez à nouveau.",
                     "runtimeInUse": "Le jeu ou un changement de moteur et de serveur utilise l’installation. Arrêtez-le, puis importez à nouveau.",
                     "runtimeVerify": "Le moteur et le serveur de l’installation n’ont pas passé la vérification ({{detail}}). Rien n’a été modifié ni réparé. Utilisez « Réparer les composants » dans show23-pc, puis importez à nouveau.",
+                    "oldRuntime": "Cette installation a encore l’ancien moteur 0.1. Ouvrez-la d’abord dans show23-pc et mettez-la à jour, puis importez.",
                     "otherInstall": "Ce lanceur utilise déjà une autre installation de MLB The Show 23 ({{detail}}). Choisissez « Utiliser l’installation de show23-pc » pour changer ; l’autre installation reste où elle est.",
                     "write": "Impossible d’enregistrer les réglages de ce lanceur ({{detail}}).",
                     "busy": "Arrêtez d’abord la partie, la configuration, l’importation de cartes, les vérifications et les changements de moteur et de serveur, puis importez à nouveau."
@@ -1534,6 +1544,10 @@
                 "working": "Importando desde show23-pc…",
                 "done": "Importado desde show23-pc: {{count}} ajustes. MLB The Show 23 usa tu instalación en {{path}}, donde está.",
                 "unchanged": "Ya se importó desde show23-pc; no cambió nada. MLB The Show 23 usa tu instalación en {{path}}.",
+                "install": "Instalación: {{path}}",
+                "where": "Carpeta de show23-pc: {{source}}. Instalación: {{install}}.",
+                "whereFolder": "Carpeta de show23-pc: {{source}}.",
+                "pickOffer": "¿No es el show23-pc con el que juegas? Elige su carpeta.",
                 "problem": {
                     "oldLauncher": "El lanzador show23-pc está abierto. Ciérralo y vuelve a importar.",
                     "source": "Ahí no hay datos del lanzador show23-pc. Elige la carpeta que contiene show23-pc.exe o su carpeta show23-pc.",
@@ -1544,6 +1558,7 @@
                     "runtime": "No se pudieron leer los datos del motor y el servidor de la instalación ({{detail}}). No se cambió ni reparó nada. Usa «Reparar componentes» en show23-pc y vuelve a importar.",
                     "runtimeInUse": "El juego o un cambio de motor y servidor está usando la instalación. Detenlo y vuelve a importar.",
                     "runtimeVerify": "El motor y el servidor de la instalación no superaron la verificación ({{detail}}). No se cambió ni reparó nada. Usa «Reparar componentes» en show23-pc y vuelve a importar.",
+                    "oldRuntime": "Esta instalación todavía tiene el motor antiguo 0.1. Ábrela primero en show23-pc, actualízala y luego vuelve a importar.",
                     "otherInstall": "Este lanzador ya usa otra instalación de MLB The Show 23 ({{detail}}). Elige «Usar la instalación de show23-pc» para cambiar; la otra instalación se queda donde está.",
                     "write": "No se pudieron guardar los ajustes de este lanzador ({{detail}}).",
                     "busy": "Detén primero la partida, la configuración, la importación de cartas, las verificaciones y los cambios de motor y servidor, y vuelve a importar."
@@ -2289,6 +2304,10 @@
                 "working": "Импорт из show23-pc…",
                 "done": "Импортировано из show23-pc: настроек — {{count}}. MLB The Show 23 использует вашу установку в {{path}} на прежнем месте.",
                 "unchanged": "Импорт из show23-pc уже выполнен; ничего не изменилось. MLB The Show 23 использует вашу установку в {{path}}.",
+                "install": "Установка: {{path}}",
+                "where": "Папка show23-pc: {{source}}. Установка: {{install}}.",
+                "whereFolder": "Папка show23-pc: {{source}}.",
+                "pickOffer": "Это не тот show23-pc, в котором вы играете? Выберите его папку.",
                 "problem": {
                     "oldLauncher": "Лаунчер show23-pc запущен. Закройте его и повторите импорт.",
                     "source": "Там нет данных лаунчера show23-pc. Выберите папку с show23-pc.exe или его папку show23-pc.",
@@ -2299,6 +2318,7 @@
                     "runtime": "Не удалось прочитать сведения о движке и сервере установки ({{detail}}). Ничего не изменено и не исправлено. Выполните «Восстановить компоненты» в show23-pc и повторите импорт.",
                     "runtimeInUse": "Установку использует игра или смена движка и сервера. Остановите их и повторите импорт.",
                     "runtimeVerify": "Движок и сервер установки не прошли проверку ({{detail}}). Ничего не изменено и не исправлено. Выполните «Восстановить компоненты» в show23-pc и повторите импорт.",
+                    "oldRuntime": "В этой установке всё ещё старый движок 0.1. Сначала откройте её в show23-pc и обновите, затем повторите импорт.",
                     "otherInstall": "Этот лаунчер уже использует другую установку MLB The Show 23 ({{detail}}). Нажмите «Использовать установку show23-pc», чтобы переключиться; другая установка останется на месте.",
                     "write": "Не удалось сохранить настройки этого лаунчера ({{detail}}).",
                     "busy": "Сначала остановите игру, настройку, импорт карточек, проверку файлов и смену движка и сервера, затем повторите импорт."

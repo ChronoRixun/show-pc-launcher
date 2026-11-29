@@ -4,6 +4,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Import from the show23-pc launcher (docs/design.md, Import from show23-pc). Its launcher settings and its unpacker folder
@@ -37,16 +38,32 @@ namespace migration
     std::optional<fs::path> read_request(const fs::path& root);
     bool imported(const fs::path& root);
 
+    // The runtime release from which the engine is the native one (bb-probe.exe). Older installs have
+    // the 0.1 emulator layout (shadPS4.exe); show23-pc 0.2 or later updates them, this launcher does not.
+    inline constexpr auto first_native_runtime = "0.2.0";
+
     struct source_choice
     {
         fs::path root;
         std::string origin; // "request", "portable" (next to this launcher's folder) or "local"
+        fs::path install;   // the show23-install it names, when it names one
+        // What an import of it would refuse now, from the old tree and the install alone (see
+        // check_source); empty when it can be imported.
+        std::string problem, detail;
     };
-    // <root>\user\migrate-from.txt first, then the old portable folder beside this launcher's
-    // (<parent of portable_root>\<portable_name>: show23-pc, or its test-instance name), then
-    // <local_base>\show23-pc. Without local_base, %LOCALAPPDATA% is not looked at.
+    // Every show23-pc data folder there is, in this order: <root>\user\migrate-from.txt (listed even
+    // when nothing is there), the old portable folder beside this launcher's (<parent of
+    // portable_root>\<portable_name>: show23-pc, or its test-instance name), <local_base>\show23-pc.
+    // Without local_base, %LOCALAPPDATA% is not looked at. Each one is checked (check_source).
+    std::vector<source_choice> source_candidates(const fs::path& root, const fs::path& portable_root,
+                                                 const std::string& portable_name, const std::optional<fs::path>& local_base,
+                                                 std::string_view launcher_version);
+    // The first candidate that can be imported; when none can, the one that came closest (the first of
+    // those): its problem is what the player is shown.
+    std::optional<source_choice> pick_source(const std::vector<source_choice>& candidates);
     std::optional<source_choice> find_source(const fs::path& root, const fs::path& portable_root,
-                                             const std::string& portable_name, const std::optional<fs::path>& local_base);
+                                             const std::string& portable_name, const std::optional<fs::path>& local_base,
+                                             std::string_view launcher_version);
 
     // Where the import writes. Without `load` (a dry run's report) every key counts as one to copy.
     struct target
@@ -77,7 +94,8 @@ namespace migration
     struct report
     {
         // Empty when the import finished. Otherwise: oldLauncher, source, sameRoot, properties,
-        // noInstall, installNotReady, runtime, runtimeInUse, runtimeVerify, otherInstall, write.
+        // noInstall, installNotReady, runtime, oldRuntime (detail: the engine's version), runtimeInUse,
+        // runtimeVerify, otherInstall, write.
         std::string problem;
         std::string detail;
         fs::path source, install;
@@ -91,6 +109,11 @@ namespace migration
     };
 
     report run(const fs::path& source, const target& into, const options& how);
+    // What run would refuse because of the old tree or its install alone, without hashing: source,
+    // properties, noInstall, installNotReady, runtime, oldRuntime, runtimeVerify (layout, compatibility,
+    // server floor, and every listed file there at its size). Whether show23-pc runs, the runtime is in
+    // use, this launcher's own install, and the files' SHA-256 are left to run.
+    report check_source(const fs::path& source, std::string_view launcher_version);
     std::string to_json(const report& value);
 
     // The bytes of migrated.txt for a finished import.
