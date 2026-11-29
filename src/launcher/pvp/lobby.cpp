@@ -1,23 +1,26 @@
 #include "std_include.hpp"
 #include <WinSock2.h>
 #include <WS2tcpip.h>
+#include <bcrypt.h>
 #include "lobby.hpp"
 
 #include <utils/cryptography.hpp>
+#include <utils/finally.hpp>
 
 #include <rapidjson/writer.h>
 
 #include <array>
+#include <atomic>
 #include <utility>
 
 #pragma comment(lib, "ws2_32.lib")
+#pragma comment(lib, "bcrypt.lib")
 
 namespace pvp::lobby
 {
     namespace
     {
         using clock = std::chrono::steady_clock;
-        constexpr auto send_timeout = std::chrono::seconds(2);
 
         bool network()
         {
@@ -148,28 +151,58 @@ namespace pvp::lobby
             return ioctlsocket(s, FIONBIO, &on) == 0;
         }
 
-        bool send_all(SOCKET s, std::string_view data)
+        bool try_send(SOCKET s, const message& value)
         {
-            const auto deadline = clock::now() + send_timeout;
+            const auto data = encode(value);
+            return send(s, data.data(), static_cast<int>(data.size()), 0) == static_cast<int>(data.size());
+        }
+
+        bool send_all(SOCKET s, std::string_view data, const clock::time_point deadline)
+        {
             while (!data.empty())
             {
-                const auto sent = send(s, data.data(), static_cast<int>((std::min)(data.size(), std::size_t{65536})), 0);
+                if (clock::now() >= deadline) return false;
+                const auto sent = send(s, data.data(), static_cast<int>(data.size()), 0);
                 if (sent > 0)
                 {
                     data.remove_prefix(static_cast<std::size_t>(sent));
                     continue;
                 }
                 if (sent == SOCKET_ERROR && WSAGetLastError() != WSAEWOULDBLOCK) return false;
-                if (clock::now() >= deadline) return false;
                 WSAPOLLFD ready{s, POLLWRNORM, 0};
                 if (WSAPoll(&ready, 1, 50) < 0) return false;
             }
-            return true;
+            return clock::now() < deadline;
         }
 
-        bool send_message(SOCKET s, const message& value)
+        std::string lower_hex(std::span<const UCHAR> bytes)
         {
-            return send_all(s, encode(value));
+            constexpr std::string_view digits = "0123456789abcdef";
+            std::string result;
+            result.reserve(bytes.size() * 2);
+            for (const auto byte : bytes)
+            {
+                result += digits[byte >> 4];
+                result += digits[byte & 15];
+            }
+            return result;
+        }
+
+        std::string random_token()
+        {
+            std::array<UCHAR, invitation_digits / 2> bytes{};
+            if (BCryptGenRandom(nullptr, bytes.data(), static_cast<ULONG>(bytes.size()),
+                BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) return {};
+            return lower_hex(bytes);
+        }
+
+        bool matches_proof(std::string_view expected, std::string_view received)
+        {
+            if (expected.size() != 64 || received.size() != 64) return false;
+            volatile unsigned difference = 0;
+            for (std::size_t i = 0; i < 64; ++i)
+                difference = difference | static_cast<unsigned>(expected[i] ^ received[i]);
+            return difference == 0;
         }
 
         message refusal(std::string reason, std::string part = {})
@@ -181,42 +214,22 @@ namespace pvp::lobby
             return out;
         }
 
-        // Reads what is there without waiting: false when the other side closed or failed.
+        // One read per poll, then dispatch frames before reading again.
         bool receive(SOCKET s, line_reader& reader)
         {
-            char buffer[4096];
-            for (;;)
+            char buffer[read_chunk];
+            const auto count = recv(s, buffer, sizeof(buffer), 0);
+            if (count > 0)
             {
-                const auto count = recv(s, buffer, sizeof(buffer), 0);
-                if (count > 0)
-                {
-                    reader.feed({buffer, static_cast<std::size_t>(count)});
-                    if (reader.oversize()) return true;
-                    continue;
-                }
-                if (count == 0) return false;
-                return WSAGetLastError() == WSAEWOULDBLOCK;
+                reader.feed({buffer, static_cast<std::size_t>(count)});
+                return true;
             }
+            return count == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK;
         }
 
-        // Closing a socket with unread bytes resets the connection, and the other side may then lose
-        // the last line sent to it (a refusal). Send the end first and read what still arrives, briefly.
-        void close_gracefully(socket_handle& s)
+        void close_peer(socket_handle& s)
         {
-            if (!s) return;
-            shutdown(s.value, SD_SEND);
-            const auto deadline = clock::now() + std::chrono::milliseconds(500);
-            std::size_t drained{};
-            char buffer[4096];
-            while (clock::now() < deadline && drained < 256 * 1024)
-            {
-                WSAPOLLFD ready{s.value, POLLRDNORM, 0};
-                if (WSAPoll(&ready, 1, 50) < 0) break;
-                if (!(ready.revents & (POLLRDNORM | POLLHUP | POLLERR))) continue;
-                const auto count = recv(s.value, buffer, sizeof(buffer), 0);
-                if (count <= 0 && !(count == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK)) break;
-                if (count > 0) drained += static_cast<std::size_t>(count);
-            }
+            if (s) shutdown(s.value, SD_SEND);
             s.reset();
         }
     }
@@ -231,10 +244,20 @@ namespace pvp::lobby
         writer.Key("lobby");
         writer.Uint(protocol);
         writer.Key("type");
-        constexpr std::array<const char*, 5> names{"hello", "accept", "refuse", "start", "leave"};
+        constexpr std::array<const char*, 6> names{"hello", "accept", "refuse", "start", "leave", "challenge"};
         writer.String(names[static_cast<std::size_t>(value.type)]);
         if (value.type == kind::hello || value.type == kind::accept)
             write_identity(writer, value.who, value.type == kind::hello);
+        if (!value.nonce.empty())
+        {
+            writer.Key("nonce");
+            writer.String(value.nonce.data(), static_cast<rapidjson::SizeType>(value.nonce.size()));
+        }
+        if (!value.proof.empty())
+        {
+            writer.Key("proof");
+            writer.String(value.proof.data(), static_cast<rapidjson::SizeType>(value.proof.size()));
+        }
         if (value.type == kind::refuse)
         {
             writer.Key("reason");
@@ -253,11 +276,11 @@ namespace pvp::lobby
     {
         parsed out;
         while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.remove_suffix(1);
-        if (line.empty() || line.size() > max_line) return out;
+        if (line.empty() || line.size() > max_line || line.find('\0') != line.npos) return out;
         try
         {
             rapidjson::Document document;
-            document.Parse<rapidjson::kParseIterativeFlag>(line.data(), line.size());
+            document.Parse<rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag>(line.data(), line.size());
             if (document.HasParseError() || !document.IsObject()) return out;
             const auto version = document.FindMember("lobby");
             if (version == document.MemberEnd() || !version->value.IsUint()) return out;
@@ -270,15 +293,26 @@ namespace pvp::lobby
             const auto type = text(document, "type", 1, 16, reason_char);
             if (!type) return out;
             auto& value = out.value;
-            if (*type == "hello")
+            if (*type == "hello" || *type == "accept" || *type == "challenge")
             {
-                value.type = kind::hello;
-                out.ok = read_identity(document, value.who, true);
-            }
-            else if (*type == "accept")
-            {
-                value.type = kind::accept;
-                out.ok = read_identity(document, value.who, false);
+                const auto nonce = text(document, "nonce", invitation_digits, invitation_digits, hex_char);
+                if (!nonce) return out;
+                value.nonce = *nonce;
+                if (*type == "challenge")
+                {
+                    value.type = kind::challenge;
+                    out.ok = true;
+                }
+                else
+                {
+                    value.type = *type == "hello" ? kind::hello : kind::accept;
+                    const auto proof = text(document, "proof", 64, 64, hex_char);
+                    if (proof && read_identity(document, value.who, value.type == kind::hello))
+                    {
+                        value.proof = *proof;
+                        out.ok = true;
+                    }
+                }
             }
             else if (*type == "refuse")
             {
@@ -324,10 +358,35 @@ namespace pvp::lobby
         return {};
     }
 
-    message decide(const identity& host, const parsed& hello)
+    std::string handshake_proof(const std::string_view invitation, const std::string_view challenge, const message& value)
+    {
+        if (!all_of(invitation, invitation_digits, invitation_digits, hex_char) ||
+            !all_of(challenge, invitation_digits, invitation_digits, hex_char)) return {};
+        // The encoded message binds the role, joiner nonce and declared identity to this connection.
+        auto signed_message = value;
+        signed_message.proof.clear();
+        const auto bytes = "show-pc-lobby/2\n" + std::string(challenge) + "\n" + encode(signed_message);
+        BCRYPT_ALG_HANDLE provider{};
+        if (BCryptOpenAlgorithmProvider(&provider, BCRYPT_SHA256_ALGORITHM, nullptr, BCRYPT_ALG_HANDLE_HMAC_FLAG) < 0)
+            return {};
+        const auto release_provider = utils::finally([&] { BCryptCloseAlgorithmProvider(provider, 0); });
+        BCRYPT_HASH_HANDLE hash{};
+        if (BCryptCreateHash(provider, &hash, nullptr, 0, reinterpret_cast<PUCHAR>(const_cast<char*>(invitation.data())),
+            static_cast<ULONG>(invitation.size()), 0) < 0) return {};
+        const auto release_hash = utils::finally([&] { BCryptDestroyHash(hash); });
+        std::array<UCHAR, 32> digest{};
+        if (BCryptHashData(hash, reinterpret_cast<PUCHAR>(const_cast<char*>(bytes.data())),
+            static_cast<ULONG>(bytes.size()), 0) < 0 || BCryptFinishHash(hash, digest.data(),
+            static_cast<ULONG>(digest.size()), 0) < 0) return {};
+        return lower_hex(digest);
+    }
+
+    message decide(const identity& host, const parsed& hello, const std::string_view invitation, const std::string_view challenge)
     {
         if (hello.other_version) return refusal("protocol");
         if (!hello.ok || hello.value.type != kind::hello) return refusal("invalid");
+        if (!matches_proof(handshake_proof(invitation, challenge, hello.value), hello.value.proof))
+            return refusal("invitation");
         const auto& joiner = hello.value.who;
         if (joiner.title != host.title) return refusal("title");
         if (digest_of(joiner.parts) != joiner.fingerprint) return refusal("invalid");
@@ -343,12 +402,14 @@ namespace pvp::lobby
         out.who.parts.clear();
         out.who.home.clear();
         out.who.away.clear();
-        return out;
+        out.nonce = hello.value.nonce;
+        out.proof = handshake_proof(invitation, challenge, out);
+        return out.proof.empty() ? refusal("invalid") : out;
     }
 
     const char* known_reason(const std::string_view reason)
     {
-        constexpr std::array<const char*, 10> reasons{"protocol", "title", "fingerprint", "busy", "timeout", "address",
+        constexpr std::array<const char*, 11> reasons{"protocol", "title", "fingerprint", "busy", "timeout", "address", "invitation",
             "invalid", "changed", "hostFailed", "canceled"};
         for (const auto* known : reasons)
             if (reason == known) return known;
@@ -358,6 +419,12 @@ namespace pvp::lobby
     void line_reader::feed(const std::string_view bytes)
     {
         if (oversize_) return;
+        if (bytes.size() > max_queued - buffer_.size())
+        {
+            oversize_ = true;
+            buffer_.clear();
+            return;
+        }
         buffer_.append(bytes);
         const auto end = buffer_.find('\n');
         if ((end == buffer_.npos && buffer_.size() > max_line) || (end != buffer_.npos && end > max_line))
@@ -390,6 +457,8 @@ namespace pvp::lobby
     {
         error = "network";
         if (!network()) return nullptr;
+        auto invitation = random_token();
+        if (invitation.empty()) return nullptr;
         socket_handle listener(socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
         if (!listener) return nullptr;
         BOOL exclusive = TRUE;
@@ -407,6 +476,7 @@ namespace pvp::lobby
         if (getsockname(listener.value, reinterpret_cast<sockaddr*>(&bound), &size) != 0) return nullptr;
         std::unique_ptr<host> out(new host());
         out->port_ = ntohs(bound.sin_port);
+        out->invitation_ = std::move(invitation);
         out->me_ = std::move(me);
         out->options_ = std::move(options);
         out->listener_ = std::exchange(listener.value, INVALID_SOCKET);
@@ -427,212 +497,233 @@ namespace pvp::lobby
         return status_;
     }
 
-    bool host::command(const int kind, std::string reason)
+    bool host::command(const operation action, const connection_id connection, std::string reason)
     {
+        std::lock_guard serial(command_mutex_);
         std::unique_lock lock(mutex_);
         if (status_.phase == host_phase::closed || status_.phase == host_phase::started) return false;
-        pending_ = kind;
+        pending_ = action;
+        pending_connection_ = connection;
         pending_reason_ = std::move(reason);
         pending_done_ = false;
         pending_result_ = false;
-        done_.wait_for(lock, std::chrono::seconds(5), [&] { return pending_done_; });
-        return pending_done_ && pending_result_;
+        done_.wait(lock, [&] { return pending_done_; });
+        return pending_result_;
     }
 
-    bool host::start() { return command(1); }
-    void host::refuse_peer(std::string reason) { command(2, std::move(reason)); }
-    void host::close() { command(3); }
+    bool host::claim(const connection_id connection) { return command(operation::claim, connection); }
+    bool host::start(const connection_id connection) { return command(operation::start, connection); }
+    void host::refuse_peer(const connection_id connection, std::string reason)
+    {
+        command(operation::refuse, connection, std::move(reason));
+    }
+    void host::close() { command(operation::close); }
 
     void host::run()
     {
         socket_handle listener(static_cast<SOCKET>(listener_));
         socket_handle peer;
+        const auto wake = utils::finally([&]
+        {
+            close_peer(peer);
+            listener.reset();
+            std::lock_guard lock(mutex_);
+            if (status_.phase != host_phase::started) status_.phase = host_phase::closed;
+            status_.connection = 0;
+            pending_done_ = true;
+            done_.notify_all();
+        });
         line_reader reader;
+        auto phase = host_phase::listening;
         auto deadline = clock::time_point::max();
+        std::string nonce;
+        ipv4 address{};
+        connection_id connection{};
+        static std::atomic<connection_id> next_connection{};
 
-        const auto record_refusal = [&](const ipv4 address, const message& answer)
+        const auto record_refusal = [&](const ipv4 from, const message& answer)
         {
             std::lock_guard lock(mutex_);
-            status_.refused_peer = address;
+            status_.refused_peer = from;
             status_.refused_reason = answer.reason;
             status_.refused_part = answer.part;
             ++status_.refusals;
         };
         const auto drop_peer = [&]
         {
-            close_gracefully(peer);
+            close_peer(peer);
             reader = {};
             deadline = clock::time_point::max();
+            connection = 0;
+            phase = phase == host_phase::starting ? host_phase::closed : host_phase::listening;
             std::lock_guard lock(mutex_);
-            status_.phase = host_phase::listening;
+            status_.phase = phase;
+            status_.connection = 0;
             status_.peer = {};
             status_.peer_player.clear();
             status_.peer_launcher.clear();
             status_.peer_home.clear();
             status_.peer_away.clear();
         };
-        const auto finish = [&](host_phase phase)
+        const auto refuse = [&](const message& answer)
         {
-            close_gracefully(peer);
-            listener.reset();
-            std::lock_guard lock(mutex_);
-            status_.phase = phase;
+            try_send(peer.value, answer);
+            record_refusal(address, answer);
+            drop_peer();
+        };
+        const auto expire = [&]
+        {
+            if (peer && clock::now() >= deadline) refuse(refusal("timeout"));
         };
 
-        for (;;)
+        while (phase != host_phase::closed)
         {
-            // Commands from the launcher.
-            int pending;
-            std::string reason;
+            expire();
+            if (phase == host_phase::closed) return;
+
+            bool has_command;
             {
                 std::lock_guard lock(mutex_);
-                pending = std::exchange(pending_, 0);
-                reason = pending_reason_;
+                has_command = pending_ != operation::none;
             }
-            if (pending)
-            {
-                bool result{};
-                host_phase phase;
-                {
-                    std::lock_guard lock(mutex_);
-                    phase = status_.phase;
-                }
-                if (pending == 1 && phase == host_phase::accepted && peer)
-                {
-                    message start;
-                    start.type = kind::start;
-                    result = send_message(peer.value, start);
-                    finish(result ? host_phase::started : host_phase::closed);
-                }
-                else if (pending == 2 && peer)
-                {
-                    send_message(peer.value, refusal(reason.empty() ? "canceled" : reason));
-                    drop_peer();
-                    result = true;
-                }
-                else if (pending == 3)
-                {
-                    if (peer) send_message(peer.value, refusal("canceled"));
-                    finish(host_phase::closed);
-                    result = true;
-                }
-                std::lock_guard lock(mutex_);
-                pending_result_ = result;
-                pending_done_ = true;
-                done_.notify_all();
-                if (status_.phase == host_phase::closed || status_.phase == host_phase::started) return;
-                continue;
-            }
+            WSAPOLLFD sockets[2]{{listener.value, POLLRDNORM, 0}, {peer.value, POLLRDNORM, 0}};
+            if (WSAPoll(sockets, peer ? 2 : 1, has_command ? 0 : 50) < 0) return;
 
-            WSAPOLLFD sockets[2]{{listener.value, POLLRDNORM, 0}, {peer ? peer.value : INVALID_SOCKET, POLLRDNORM, 0}};
-            const auto ready = WSAPoll(sockets, peer ? 2 : 1, 50);
-            if (ready < 0)
+            // A readable socket never extends either deadline. Process the current peer before
+            // handling new connections or approving a launch.
+            expire();
+            if (peer && (sockets[1].revents & (POLLRDNORM | POLLHUP | POLLERR)))
             {
-                finish(host_phase::closed);
-                return;
-            }
-
-            if (sockets[0].revents & POLLRDNORM)
-            {
-                sockaddr_in from{};
-                int size = sizeof(from);
-                socket_handle incoming(accept(listener.value, reinterpret_cast<sockaddr*>(&from), &size));
-                if (incoming && nonblocking(incoming.value))
-                {
-                    const ipv4 address{ntohl(from.sin_addr.s_addr)};
-                    auto refused = peer ? std::string("busy") : options_.peer_refusal ? options_.peer_refusal(address) : std::string();
-                    if (!refused.empty())
-                    {
-                        const auto answer = refusal(std::move(refused));
-                        send_message(incoming.value, answer);
-                        record_refusal(address, answer);
-                        close_gracefully(incoming);
-                    }
-                    else
-                    {
-                        peer = std::move(incoming);
-                        deadline = clock::now() + options_.handshake_timeout;
-                        std::lock_guard lock(mutex_);
-                        status_.phase = host_phase::handshake;
-                        status_.peer = address;
-                    }
-                }
-            }
-
-            if (!peer) continue;
-            host_phase phase;
-            ipv4 address;
-            {
-                std::lock_guard lock(mutex_);
-                phase = status_.phase;
-                address = status_.peer;
-            }
-            if (sockets[1].revents & (POLLRDNORM | POLLHUP | POLLERR))
-            {
-                if (!receive(peer.value, reader))
-                {
-                    drop_peer();
-                    continue;
-                }
-                if (reader.oversize())
-                {
-                    const auto answer = refusal("invalid");
-                    send_message(peer.value, answer);
-                    record_refusal(address, answer);
-                    drop_peer();
-                    continue;
-                }
+                if (!receive(peer.value, reader)) drop_peer();
+                if (peer && reader.oversize()) refuse(refusal("invalid"));
                 while (peer)
                 {
+                    expire();
+                    if (!peer) break;
                     const auto line = reader.next();
                     if (!line)
                     {
-                        if (reader.oversize())
-                        {
-                            const auto answer = refusal("invalid");
-                            send_message(peer.value, answer);
-                            record_refusal(address, answer);
-                            drop_peer();
-                        }
+                        if (reader.oversize()) refuse(refusal("invalid"));
                         break;
                     }
                     const auto incoming = parse(*line);
-                    if (phase == host_phase::handshake)
+                    if (phase != host_phase::handshake)
                     {
-                        const auto answer = decide(me_, incoming);
-                        if (!send_message(peer.value, answer) || answer.type != kind::accept)
-                        {
-                            if (answer.type != kind::accept) record_refusal(address, answer);
-                            drop_peer();
-                            break;
-                        }
-                        phase = host_phase::accepted;
-                        deadline = clock::time_point::max();
-                        std::lock_guard lock(mutex_);
-                        status_.phase = phase;
-                        status_.peer_player = incoming.value.who.player;
-                        status_.peer_launcher = incoming.value.who.launcher;
-                        status_.peer_home = incoming.value.who.home;
-                        status_.peer_away = incoming.value.who.away;
+                        if (incoming.ok && incoming.value.type == kind::leave) drop_peer();
+                        else refuse(refusal("invalid"));
+                        break;
                     }
-                    else
+                    const auto answer = decide(me_, incoming, invitation_, nonce);
+                    expire();
+                    if (!peer) break;
+                    if (answer.type != kind::accept)
                     {
-                        // An accepted player only leaves; anything else ends the conversation.
-                        if (!(incoming.ok && incoming.value.type == kind::leave))
-                            send_message(peer.value, refusal("invalid"));
+                        refuse(answer);
+                        break;
+                    }
+                    if (!try_send(peer.value, answer))
+                    {
                         drop_peer();
                         break;
                     }
+                    phase = host_phase::accepted;
+                    deadline = clock::now() + options_.reservation_timeout;
+                    connection = ++next_connection;
+                    std::lock_guard lock(mutex_);
+                    status_.phase = phase;
+                    status_.connection = connection;
+                    status_.peer_player = incoming.value.who.player;
+                    status_.peer_launcher = incoming.value.who.launcher;
+                    status_.peer_home = incoming.value.who.home;
+                    status_.peer_away = incoming.value.who.away;
                 }
+            }
+            expire();
+            if (phase == host_phase::closed) return;
+
+            operation pending;
+            connection_id requested;
+            std::string reason;
+            {
+                std::lock_guard lock(mutex_);
+                pending = std::exchange(pending_, operation::none);
+                requested = pending_connection_;
+                reason = std::move(pending_reason_);
+            }
+            if (pending != operation::none)
+            {
+                bool result{};
+                if (pending == operation::close)
+                {
+                    if (peer) try_send(peer.value, refusal("canceled"));
+                    phase = host_phase::closed;
+                    result = true;
+                }
+                else if (peer && connection && requested == connection)
+                {
+                    if (pending == operation::claim && phase == host_phase::accepted)
+                    {
+                        phase = host_phase::starting;
+                        deadline = clock::time_point::max();
+                        result = true;
+                    }
+                    else if (pending == operation::start && phase == host_phase::starting)
+                    {
+                        message start;
+                        start.type = kind::start;
+                        result = try_send(peer.value, start);
+                        phase = result ? host_phase::started : host_phase::closed;
+                    }
+                    else if (pending == operation::refuse)
+                    {
+                        refuse(refusal(std::move(reason)));
+                        result = true;
+                    }
+                }
+                if (phase == host_phase::closed || phase == host_phase::started)
+                {
+                    listener.reset();
+                    close_peer(peer);
+                }
+                {
+                    std::lock_guard lock(mutex_);
+                    status_.phase = phase;
+                    pending_result_ = result;
+                    pending_done_ = true;
+                    done_.notify_all();
+                }
+                if (phase == host_phase::closed || phase == host_phase::started) return;
+            }
+
+            if (!(sockets[0].revents & POLLRDNORM)) continue;
+            sockaddr_in from{};
+            int size = sizeof(from);
+            socket_handle incoming(accept(listener.value, reinterpret_cast<sockaddr*>(&from), &size));
+            if (!incoming || !nonblocking(incoming.value)) continue;
+            const ipv4 incoming_address{ntohl(from.sin_addr.s_addr)};
+            auto refused = peer ? std::string("busy") :
+                options_.peer_refusal ? options_.peer_refusal(incoming_address) : std::string();
+            if (!refused.empty())
+            {
+                const auto answer = refusal(std::move(refused));
+                try_send(incoming.value, answer);
+                close_peer(incoming);
+                record_refusal(incoming_address, answer);
                 continue;
             }
-            if (phase == host_phase::handshake && clock::now() >= deadline)
-            {
-                const auto answer = refusal("timeout");
-                send_message(peer.value, answer);
-                record_refusal(address, answer);
-                drop_peer();
-            }
+
+            deadline = clock::now() + options_.handshake_timeout;
+            nonce = random_token();
+            message challenge;
+            challenge.type = kind::challenge;
+            challenge.nonce = nonce;
+            if (nonce.empty() || !try_send(incoming.value, challenge)) continue;
+            peer = std::move(incoming);
+            address = incoming_address;
+            phase = host_phase::handshake;
+            std::lock_guard lock(mutex_);
+            status_.phase = phase;
+            status_.peer = address;
         }
     }
 
@@ -679,6 +770,8 @@ namespace pvp::lobby
             std::lock_guard lock(mutex_);
             return leave_;
         };
+        if (!all_of(options_.invitation, invitation_digits, invitation_digits, hex_char))
+            return end(join_phase::failed, "invitation");
         if (!network()) return end(join_phase::failed, "unreachable");
         socket_handle s(socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
         if (!s || !nonblocking(s.value)) return end(join_phase::failed, "unreachable");
@@ -699,6 +792,7 @@ namespace pvp::lobby
                 WSAPOLLFD ready{s.value, POLLWRNORM, 0};
                 const auto result = WSAPoll(&ready, 1, 50);
                 if (result < 0) return end(join_phase::failed, "unreachable");
+                if (clock::now() >= deadline) return end(join_phase::failed, "timeout");
                 if (result > 0)
                 {
                     int error{};
@@ -708,7 +802,6 @@ namespace pvp::lobby
                         return end(join_phase::failed, "unreachable");
                     if (ready.revents & POLLWRNORM) break;
                 }
-                if (clock::now() >= deadline) return end(join_phase::failed, "timeout");
             }
         }
         {
@@ -720,61 +813,78 @@ namespace pvp::lobby
                 status_.local = {ntohl(local.sin_addr.s_addr)};
             }
         }
-        message hello;
-        hello.type = kind::hello;
-        hello.who = me_;
-        if (!send_message(s.value, hello)) return end(join_phase::failed, "closed");
         end(join_phase::waiting);
+        auto deadline = clock::now() + options_.handshake_timeout;
+        const auto join_nonce = random_token();
+        if (join_nonce.empty()) return end(join_phase::failed, "invalid");
 
         line_reader reader;
         auto phase = join_phase::waiting;
-        auto deadline = clock::now() + options_.handshake_timeout;
+        std::string challenge;
         for (;;)
         {
             if (leaving())
             {
                 message bye;
                 bye.type = kind::leave;
-                send_message(s.value, bye);
+                try_send(s.value, bye);
                 return end(join_phase::closed);
             }
+            if (clock::now() >= deadline) return end(join_phase::failed, "timeout");
             WSAPOLLFD ready{s.value, POLLRDNORM, 0};
             if (WSAPoll(&ready, 1, 50) < 0) return end(join_phase::failed, "closed");
-            if (ready.revents & (POLLRDNORM | POLLHUP | POLLERR))
-            {
-                const auto open = receive(s.value, reader);
-                if (reader.oversize()) return end(join_phase::failed, "invalid");
-                while (const auto line = reader.next())
-                {
-                    const auto incoming = parse(*line);
-                    if (incoming.other_version)
-                    {
-                        std::lock_guard lock(mutex_);
-                        status_.host_protocol = incoming.version;
-                        status_.phase = join_phase::refused;
-                        status_.reason = "protocol";
-                        return;
-                    }
-                    if (!incoming.ok) return end(join_phase::failed, "invalid");
-                    const auto& value = incoming.value;
-                    if (value.type == kind::refuse)
-                        return end(join_phase::refused, known_reason(value.reason), value.part);
-                    if (phase == join_phase::waiting && value.type == kind::accept)
-                    {
-                        phase = join_phase::accepted;
-                        deadline = clock::time_point::max();
-                        std::lock_guard lock(mutex_);
-                        status_.phase = phase;
-                        status_.host = value.who;
-                        continue;
-                    }
-                    if (phase == join_phase::accepted && value.type == kind::start) return end(join_phase::started);
-                    return end(join_phase::failed, "invalid");
-                }
-                if (reader.oversize()) return end(join_phase::failed, "invalid");
-                if (!open) return end(join_phase::failed, "closed");
-            }
             if (clock::now() >= deadline) return end(join_phase::failed, "timeout");
+            if (!(ready.revents & (POLLRDNORM | POLLHUP | POLLERR))) continue;
+            if (!receive(s.value, reader)) return end(join_phase::failed, "closed");
+            if (reader.oversize()) return end(join_phase::failed, "invalid");
+            while (const auto line = reader.next())
+            {
+                if (clock::now() >= deadline) return end(join_phase::failed, "timeout");
+                const auto incoming = parse(*line);
+                if (incoming.other_version)
+                {
+                    std::lock_guard lock(mutex_);
+                    status_.host_protocol = incoming.version;
+                    status_.phase = join_phase::refused;
+                    status_.reason = "protocol";
+                    return;
+                }
+                if (!incoming.ok) return end(join_phase::failed, "invalid");
+                const auto& value = incoming.value;
+                if (value.type == kind::refuse)
+                    return end(join_phase::refused, known_reason(value.reason), value.part);
+                if (phase == join_phase::waiting && challenge.empty() && value.type == kind::challenge)
+                {
+                    challenge = value.nonce;
+                    message hello;
+                    hello.type = kind::hello;
+                    hello.who = me_;
+                    hello.nonce = join_nonce;
+                    hello.proof = handshake_proof(options_.invitation, challenge, hello);
+                    if (hello.proof.empty()) return end(join_phase::failed, "invitation");
+                    if (!send_all(s.value, encode(hello), deadline))
+                        return end(join_phase::failed, clock::now() >= deadline ? "timeout" : "closed");
+                    continue;
+                }
+                if (phase == join_phase::waiting && !challenge.empty() && value.type == kind::accept)
+                {
+                    if (value.nonce != join_nonce ||
+                        !matches_proof(handshake_proof(options_.invitation, challenge, value), value.proof))
+                        return end(join_phase::refused, "invitation");
+                    if (value.who.title != me_.title) return end(join_phase::refused, "title");
+                    if (value.who.fingerprint != me_.fingerprint) return end(join_phase::refused, "fingerprint", "fingerprint");
+                    if (clock::now() >= deadline) return end(join_phase::failed, "timeout");
+                    phase = join_phase::accepted;
+                    deadline = clock::time_point::max();
+                    std::lock_guard lock(mutex_);
+                    status_.phase = phase;
+                    status_.host = value.who;
+                    continue;
+                }
+                if (phase == join_phase::accepted && value.type == kind::start) return end(join_phase::started);
+                return end(join_phase::failed, "invalid");
+            }
+            if (reader.oversize()) return end(join_phase::failed, "invalid");
         }
     }
 }

@@ -7,13 +7,11 @@
 
 // Addresses and match codes of a friend match.
 //
-// A match code names the host and the start of its match data: "S23-<a.b.c.d>[:<port>]-<8 hex>".
-// The prefix belongs to the game ("S23" for MLB The Show 23); the port is written only when it is
-// not the default 3450; the 8 hex digits are the first 8 of the host's fingerprint. A joiner may
-// also type the address alone ("a.b.c.d" or "a.b.c.d:port").
+// GAME-IPv4[:port]-fingerprint-prefix-invitation. The port defaults to 3450.
 namespace pvp
 {
     inline constexpr std::uint16_t default_port = 3450;
+    inline constexpr std::size_t invitation_digits = 32;
 
     // An IPv4 address in host byte order (a.b.c.d is a << 24 | ...).
     struct ipv4
@@ -37,7 +35,8 @@ namespace pvp
     {
         ipv4 address;
         std::uint16_t port = default_port;
-        std::string prefix; // the code's 8 hex digits (lower case), empty for an address
+        std::string prefix;
+        std::string invitation;
     };
 
     enum class code_error { none, format, other_game };
@@ -48,8 +47,8 @@ namespace pvp
         target value;
     };
 
-    std::string make_code(std::string_view game_prefix, ipv4 address, std::uint16_t port, std::string_view digest);
-    // A pasted code or a typed address; surrounding spaces are ignored and the prefix and hex
-    // digits may be in either case. A code for another game's prefix is other_game.
+    std::string make_code(std::string_view game_prefix, ipv4 address, std::uint16_t port,
+                          std::string_view digest, std::string_view invitation);
+    // Surrounding spaces and letter case are ignored. A full invitation code is required.
     parsed_target parse_target(std::string_view text, std::string_view game_prefix);
 }

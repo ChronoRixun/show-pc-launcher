@@ -49,8 +49,8 @@
                 "start": "Start match",
                 "stopHosting": "Stop hosting",
                 "joinTitle": "Join a match",
-                "joinHelp": "Paste the host's match code, or type the host's address.",
-                "target": "Match code or address",
+                "joinHelp": "Paste the host's full match code.",
+                "target": "Match code",
                 "join": "Join",
                 "leave": "Leave",
                 "done": "Done",
@@ -101,6 +101,7 @@
                     "noResult": "the game ended without a result."
                 },
                 "refused": {
+                    "invitation": "the invitation did not match",
                     "line": "A player at {{address}} was turned away: {{reason}}",
                     "fingerprint": "different match data ({{part}} differs).",
                     "title": "a different game.",
@@ -111,6 +112,7 @@
                     "invalid": "a message this launcher does not understand."
                 },
                 "error": {
+                    "invitation": "The invitation did not match. Ask the host for the current match code.",
                     "oldLauncher": "The show23-pc launcher is running. Close it first.",
                     "play": "Stop Play first.",
                     "cards": "Wait for the special-card import to finish.",
@@ -125,7 +127,7 @@
                     "lobbyPort": "TCP port {{port}} is already in use on this PC. Close the other program, or both of you choose another port.",
                     "network": "The network could not be used.",
                     "port": "Choose a port from 1024 to 65535.",
-                    "code": "That is not a match code or an address. A match code looks like S23-192.168.1.20-1a2b3c4d.",
+                    "code": "Paste the full invitation code from the host, including its final 32 characters.",
                     "otherGame": "That match code is for a different game.",
                     "codeMismatch": "Your match data differs from the host's: the match code does not match. Compare Match data with your friend.",
                     "address": "That address is this PC, or not one another PC can be reached at. Use your friend's address.",
@@ -810,8 +812,8 @@
                 "start": "Lancer le match",
                 "stopHosting": "Arrêter d’héberger",
                 "joinTitle": "Rejoindre un match",
-                "joinHelp": "Collez le code de match de l’hôte, ou saisissez l’adresse de l’hôte.",
-                "target": "Code de match ou adresse",
+                "joinHelp": "Collez le code de match complet de l’hôte.",
+                "target": "Code de match",
                 "join": "Rejoindre",
                 "leave": "Quitter",
                 "done": "Terminé",
@@ -862,6 +864,7 @@
                     "noResult": "le jeu s’est terminé sans résultat."
                 },
                 "refused": {
+                    "invitation": "le code d’invitation ne correspond pas",
                     "line": "Un joueur à {{address}} a été refusé : {{reason}}",
                     "fingerprint": "données de match différentes ({{part}} diffère).",
                     "title": "un autre jeu.",
@@ -872,6 +875,7 @@
                     "invalid": "un message que ce lanceur ne comprend pas."
                 },
                 "error": {
+                    "invitation": "Le code d’invitation ne correspond pas. Demandez à l’hôte son code de match actuel.",
                     "oldLauncher": "Le lanceur show23-pc est ouvert. Fermez-le d’abord.",
                     "play": "Arrêtez d’abord la partie.",
                     "cards": "Attendez la fin de l’importation des cartes spéciales.",
@@ -886,7 +890,7 @@
                     "lobbyPort": "Le port TCP {{port}} est déjà utilisé sur ce PC. Fermez l’autre programme, ou choisissez tous les deux un autre port.",
                     "network": "Le réseau n’a pas pu être utilisé.",
                     "port": "Choisissez un port entre 1024 et 65535.",
-                    "code": "Ce n’est ni un code de match ni une adresse. Un code de match ressemble à S23-192.168.1.20-1a2b3c4d.",
+                    "code": "Collez le code d’invitation complet de l’hôte, y compris ses 32 derniers caractères.",
                     "otherGame": "Ce code de match est pour un autre jeu.",
                     "codeMismatch": "Vos données de match diffèrent de celles de l’hôte : le code de match ne correspond pas. Comparez les Données de match avec votre ami.",
                     "address": "Cette adresse est ce PC, ou pas une adresse qu’un autre PC peut joindre. Utilisez l’adresse de votre ami.",
@@ -1565,8 +1569,8 @@
                 "start": "Empezar partido",
                 "stopHosting": "Dejar de hospedar",
                 "joinTitle": "Unirse a un partido",
-                "joinHelp": "Pega el código de partido del anfitrión, o escribe su dirección.",
-                "target": "Código de partido o dirección",
+                "joinHelp": "Pega el código de partido completo del anfitrión.",
+                "target": "Código de partido",
                 "join": "Unirse",
                 "leave": "Salir",
                 "done": "Hecho",
@@ -1617,6 +1621,7 @@
                     "noResult": "el juego terminó sin resultado."
                 },
                 "refused": {
+                    "invitation": "el código de invitación no coincide",
                     "line": "Se rechazó a un jugador en {{address}}: {{reason}}",
                     "fingerprint": "datos del partido distintos ({{part}} es distinto).",
                     "title": "otro juego.",
@@ -1627,6 +1632,7 @@
                     "invalid": "un mensaje que este lanzador no entiende."
                 },
                 "error": {
+                    "invitation": "El código de invitación no coincide. Pide al anfitrión su código de partido actual.",
                     "oldLauncher": "El lanzador show23-pc está abierto. Ciérralo primero.",
                     "play": "Detén primero la partida.",
                     "cards": "Espera a que termine la importación de cartas especiales.",
@@ -1641,7 +1647,7 @@
                     "lobbyPort": "El puerto TCP {{port}} ya está en uso en este PC. Cierra el otro programa, o elegid los dos otro puerto.",
                     "network": "No se pudo usar la red.",
                     "port": "Elige un puerto entre 1024 y 65535.",
-                    "code": "No es un código de partido ni una dirección. Un código de partido es como S23-192.168.1.20-1a2b3c4d.",
+                    "code": "Pega el código de invitación completo del anfitrión, incluidos los últimos 32 caracteres.",
                     "otherGame": "Ese código de partido es de otro juego.",
                     "codeMismatch": "Tus datos del partido son distintos de los del anfitrión: el código de partido no coincide. Compara los Datos del partido con tu amigo.",
                     "address": "Esa dirección es este PC, o no es una que otro PC pueda alcanzar. Usa la dirección de tu amigo.",
@@ -2320,8 +2326,8 @@
                 "start": "Начать матч",
                 "stopHosting": "Закрыть матч",
                 "joinTitle": "Подключиться к матчу",
-                "joinHelp": "Вставьте код матча от создателя или введите его адрес.",
-                "target": "Код матча или адрес",
+                "joinHelp": "Вставьте полный код матча от создателя.",
+                "target": "Код матча",
                 "join": "Подключиться",
                 "leave": "Выйти",
                 "done": "Готово",
@@ -2372,6 +2378,7 @@
                     "noResult": "игра завершилась без результата."
                 },
                 "refused": {
+                    "invitation": "код приглашения не совпал",
                     "line": "Игроку с адреса {{address}} отказано: {{reason}}",
                     "fingerprint": "другие данные матча (отличается: {{part}}).",
                     "title": "другая игра.",
@@ -2382,6 +2389,7 @@
                     "invalid": "сообщение, которое этот лаунчер не понимает."
                 },
                 "error": {
+                    "invitation": "Код приглашения не совпал. Попросите у создателя текущий код матча.",
                     "oldLauncher": "Запущен лаунчер show23-pc. Сначала закройте его.",
                     "play": "Сначала остановите игру.",
                     "cards": "Дождитесь окончания импорта особых карт.",
@@ -2396,7 +2404,7 @@
                     "lobbyPort": "TCP-порт {{port}} уже занят на этом ПК. Закройте другую программу или выберите оба другой порт.",
                     "network": "Не удалось использовать сеть.",
                     "port": "Выберите порт от 1024 до 65535.",
-                    "code": "Это не код матча и не адрес. Код матча выглядит так: S23-192.168.1.20-1a2b3c4d.",
+                    "code": "Вставьте полный код приглашения от создателя, включая последние 32 символа.",
                     "otherGame": "Этот код матча — для другой игры.",
                     "codeMismatch": "Ваши данные матча отличаются от данных создателя: код матча не совпадает. Сравните «Данные матча» с другом.",
                     "address": "Этот адрес — этот ПК или адрес, до которого другой ПК не дотянется. Используйте адрес друга.",

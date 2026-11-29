@@ -98,20 +98,24 @@ The `get-match-data` command reads the parts on a worker inside a shared runtime
 
 ## Friend match
 
-The friend match is a developer and test tool: players are meant to start matches from the game's menus later. With **Settings > Launcher > Developer: head-to-head test page** on (property `launcher-developer-versus`, off by default, always on in a test instance), a tile whose descriptor has `versus` and whose engine answers `versus 1` shows **Head-to-head** ([friend_match.cpp](../src/launcher/pvp/friend_match.cpp), page `versus-view.js`). One player hosts, the other joins with the host's match code or address; both launchers then start Play with the engine's head-to-head option.
+The friend match is a developer and test tool: players are meant to start matches from the game's menus later. With **Settings > Launcher > Developer: head-to-head test page** on (property `launcher-developer-versus`, off by default, always on in a test instance), a tile whose descriptor has `versus` and whose engine answers `versus 1` shows **Head-to-head** ([friend_match.cpp](../src/launcher/pvp/friend_match.cpp), page `versus-view.js`). One player hosts, the other joins with the host's full match code; both launchers then start Play with the engine's head-to-head option.
 
-**Match code.** `S23-<a.b.c.d>[:<port>]-<8 hex>` ([match_code.cpp](../src/launcher/pvp/match_code.cpp)): the game's prefix, a host address (IPv4, the port only when it is not 3450) and the first 8 hex digits of the host's fingerprint. The host page lists one code per usable address of the PC (local network, VPN such as 100.64/10, other). A joiner may paste a code or type `a.b.c.d[:port]`; a code whose 8 digits differ from the joiner's own fingerprint is refused before anything is sent.
+**Match code.** `S23-<a.b.c.d>[:<port>]-<8 hex>-<32 hex>` ([match_code.cpp](../src/launcher/pvp/match_code.cpp)) carries the game prefix, IPv4 address, optional port, match-data fingerprint prefix and a random 128-bit invitation. The host page lists one code per usable address. A new hosting session rotates the invitation. Share the code privately with the player you intend to invite.
 
-**Lobby.** A TCP conversation on the same port number as the game's UDP port (3450 by default, so a player opens one number), lines of JSON ([lobby.hpp](../src/launcher/pvp/lobby.hpp)):
+**Lobby.** A TCP conversation on the same port number as the game's UDP port (3450 by default). Protocol 2 uses UTF-8 JSON lines ([lobby.hpp](../src/launcher/pvp/lobby.hpp)).
 
 | Direction | Message |
 | --- | --- |
-| joiner → host | `{"lobby":1,"type":"hello","title":…,"fingerprint":…,"parts":[{"key":…,"value":…}],"launcher":…,"player":…}` (optional `home`, `away`) |
-| host → joiner | `{"lobby":1,"type":"accept",…}` with the host's title, fingerprint, launcher and player, or `{"lobby":1,"type":"refuse","reason":…,"part":…}` |
-| host → joiner | `{"lobby":1,"type":"start"}` once the host's engine has started; the host then closes the lobby |
-| joiner → host | `{"lobby":1,"type":"leave"}` |
+| host → joiner | `challenge` contains a fresh nonce for this connection. |
+| joiner → host | `hello` contains the joiner's identity, match-data parts, nonce and invitation proof. |
+| host → joiner | `accept` contains the host's identity and invitation proof, or `refuse` gives a reason and the first differing part when applicable. |
+| host → joiner | `start` follows the host's engine launch on the approved connection. |
+| joiner → host | `leave` releases the connection. |
 
-Limits: one player at a time (a second connection is answered `busy`), 16 KiB per line, at most 64 parts of at most 200 characters without path separators, a hello within 10 seconds, no sizes read from the peer. A line with another `lobby` number is answered `protocol` and nothing else in it is read; fields a version does not know are ignored, so later versions (a pairing service, an open-games list) can add them. The host checks that the joiner's fingerprint is the SHA-256 of its parts, then compares it with its own and names the first part that differs (`fingerprint` / `engine`). Other reasons: `title`, `address` (loopback or the host's own address), `timeout`, `invalid`, `changed`, `hostFailed`, `canceled`.
+HMAC-SHA-256 proofs bind each greeting, its role and the two nonces to the invitation. Each side verifies the proof, title and full match-data digest before it accepts the other. The host also checks the joiner's digest against its canonical list of parts. The transport carries lobby labels and match data in plaintext.
+
+The lobby allows one peer at a time, 16 KiB per line, 20 KiB pending input and one 4 KiB read per poll. The handshake has a 10-second deadline. An accepted player has 60 seconds for host approval, which identifies the exact displayed connection. Losing that connection during launch stops the corresponding Play run.
+
 
 **Start.** The host presses **Start match** after a player joined. Both launchers start Play with
 

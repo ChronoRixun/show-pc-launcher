@@ -46,7 +46,8 @@ namespace pvp::friend_match
             unsigned host_protocol{};
             std::uint16_t port = default_port;
             std::vector<address_row> addresses;
-            std::string digest;
+            std::string digest, invitation;
+            lobby::connection_id connection{}, start_requested{};
             bool has_peer{};
             ipv4 peer;
             std::string peer_player;
@@ -55,7 +56,7 @@ namespace pvp::friend_match
             unsigned refusals{};
             versus_result match;
             std::string outcome, play_result;
-            bool cancel{}, start_requested{};
+            bool cancel{};
             std::jthread worker;
         };
 
@@ -236,6 +237,8 @@ namespace pvp::friend_match
         {
             std::lock_guard lock(s.mutex);
             s.now = phase::idle;
+            s.invitation.clear();
+            s.connection = 0;
             s.error = std::move(reason);
             s.error_part = std::move(part);
         }
@@ -331,27 +334,32 @@ namespace pvp::friend_match
                 s.now = phase::hosting;
                 s.addresses = own;
                 s.digest = ready->reading.digest;
+                s.invitation = lobby->invitation();
                 s.port = port;
             });
 
             for (;;)
             {
                 std::this_thread::sleep_for(100ms);
-                bool start{};
+                lobby::connection_id start{};
                 {
                     std::lock_guard lock(s.mutex);
                     if (s.cancel)
                     {
                         s.now = phase::idle;
+                        s.invitation.clear();
+                        s.connection = 0;
                         break;
                     }
-                    start = std::exchange(s.start_requested, false);
+                    start = std::exchange(s.start_requested, 0);
                 }
                 const auto view = lobby->status();
+                if (view.phase == lobby::host_phase::closed) return fail(s, "closed");
                 set(s, [&]
                 {
                     s.now = view.phase == lobby::host_phase::accepted ? phase::accepted : phase::hosting;
                     s.has_peer = view.phase == lobby::host_phase::accepted;
+                    s.connection = s.has_peer ? view.connection : 0;
                     s.peer = view.peer;
                     s.peer_player = view.peer_player;
                     s.refused_reason = view.refused_reason;
@@ -359,7 +367,12 @@ namespace pvp::friend_match
                     s.refused_peer = view.refused_peer;
                     s.refusals = view.refusals;
                 });
-                if (!start || view.phase != lobby::host_phase::accepted) continue;
+                if (!start) continue;
+                if (view.phase != lobby::host_phase::accepted || start != view.connection)
+                {
+                    set(s, [&] { s.error = "closed"; s.error_part.clear(); });
+                    continue;
+                }
 
                 // The checks again, then Play; the player hears "start" once the engine runs.
                 const char* blocked = old_launcher_running() ? "oldLauncher" : s.game.block();
@@ -371,36 +384,59 @@ namespace pvp::friend_match
                 launch.result = ready->install / "data" / "logs" / result_file_name();
                 launch.bind = test ? format(*test) : "";
                 launch.expected_digest = ready->reading.digest;
-                if (!blocked && !s.game.start_play(launch)) blocked = "play";
                 if (blocked)
                 {
                     set(s, [&] { s.error = blocked; s.error_part.clear(); });
                     continue;
                 }
+                if (!lobby->claim(start))
+                {
+                    set(s, [&] { s.error = "closed"; s.error_part.clear(); });
+                    continue;
+                }
                 set(s, [&]
                 {
                     s.now = phase::starting;
+                    s.invitation.clear();
                     s.error.clear();
                     s.error_part.clear();
                 });
+                const auto claimed = [&]
+                {
+                    const auto current = lobby->status();
+                    return current.phase == lobby::host_phase::starting && current.connection == start;
+                };
+                if (canceled(s) || !claimed()) return fail(s, "closed");
+                if (!s.game.start_play(launch))
+                {
+                    lobby->refuse_peer(start, "hostFailed");
+                    return fail(s, "play");
+                }
                 for (;;)
                 {
-                    std::this_thread::sleep_for(100ms);
+                    if (canceled(s) || !claimed())
+                    {
+                        s.game.stop_play(launch.result);
+                        return fail(s, "closed");
+                    }
                     const auto now = s.game.play_phase();
                     if (now == show23::play_phase::playing)
                     {
-                        lobby->start();
+                        if (!lobby->start(start))
+                        {
+                            s.game.stop_play(launch.result);
+                            return fail(s, "closed");
+                        }
                         lobby.reset();
                         break;
                     }
                     if (now == show23::play_phase::idle)
                     {
                         const auto played = s.game.play_result();
-                        lobby->refuse_peer(played == "versusChanged" ? "changed" : "hostFailed");
-                        lobby.reset();
+                        lobby->refuse_peer(start, played == "versusChanged" ? "changed" : "hostFailed");
                         return fail(s, played == "versusChanged" ? "changed" : "playFailed", played);
                     }
-                    if (canceled(s)) return;
+                    std::this_thread::sleep_for(50ms);
                 }
                 return follow(s, launch.result);
             }
@@ -410,7 +446,7 @@ namespace pvp::friend_match
         {
             const auto ready = prepare(s);
             if (!ready) return;
-            if (!goal.prefix.empty() && goal.prefix != ready->reading.digest.substr(0, 8)) return fail(s, "codeMismatch");
+            if (goal.prefix != ready->reading.digest.substr(0, 8)) return fail(s, "codeMismatch");
             const auto test = test_address();
             const auto own = test ? std::vector<address_row>{{*test, "test"}} : own_addresses();
             if (!is_unicast_host(goal.address) || (!test && is_loopback(goal.address)) ||
@@ -418,7 +454,7 @@ namespace pvp::friend_match
                 return fail(s, "address");
             set(s, [&] { s.port = default_port; });
             if (!udp_port_free(default_port, test)) return fail(s, "udpPort");
-            lobby::join_options options{goal.address, goal.port, test};
+            lobby::join_options options{goal.address, goal.port, test, goal.invitation};
             auto joiner = lobby::joiner::connect(identity_of(ready->reading, *s.game.game), options);
             set(s, [&]
             {
@@ -481,6 +517,8 @@ namespace pvp::friend_match
                 s.host_protocol = 0;
                 s.addresses.clear();
                 s.digest.clear();
+                s.invitation.clear();
+                s.connection = s.start_requested = 0;
                 s.has_peer = false;
                 s.peer = {};
                 s.peer_player.clear();
@@ -491,7 +529,7 @@ namespace pvp::friend_match
                 s.match = {};
                 s.outcome.clear();
                 s.play_result.clear();
-                s.cancel = s.start_requested = false;
+                s.cancel = false;
             }
             if (s.worker.joinable()) s.worker.join();
             try
@@ -550,13 +588,13 @@ namespace pvp::friend_match
             response.AddMember("port", s.port, a);
             response.AddMember("fingerprint", text(s.digest.substr(0, 8)), a);
             rapidjson::Value addresses(rapidjson::kArrayType);
-            if (s.role == "host" && !s.digest.empty())
+            if (s.role == "host" && !s.invitation.empty())
                 for (const auto& row : s.addresses)
                 {
                     rapidjson::Value item(rapidjson::kObjectType);
                     item.AddMember("address", text(format(row.address)), a);
                     item.AddMember("kind", rapidjson::StringRef(row.kind), a);
-                    item.AddMember("code", text(make_code(s.game.game->code_prefix, row.address, s.port, s.digest)), a);
+                    item.AddMember("code", text(make_code(s.game.game->code_prefix, row.address, s.port, s.digest, s.invitation)), a);
                     addresses.PushBack(item, a);
                 }
             response.AddMember("addresses", addresses, a);
@@ -565,6 +603,8 @@ namespace pvp::friend_match
                 rapidjson::Value peer(rapidjson::kObjectType);
                 peer.AddMember("address", text(format(s.peer)), a);
                 peer.AddMember("player", text(s.peer_player), a);
+                if (s.role == "host" && s.connection)
+                    peer.AddMember("connection", text(std::to_string(s.connection)), a);
                 response.AddMember("peer", peer, a);
             }
             if (s.refusals)
@@ -630,7 +670,7 @@ namespace pvp::friend_match
             if (!started) response.AddMember("error", rapidjson::StringRef(supported(s, value) ? "active" : "unsupported"), a);
         });
 
-        // { game, target: code or address } -> { started, error }
+        // { game, target: code } -> { started, error }
         ui.add_command("join-versus", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
             auto& s = state();
@@ -659,13 +699,14 @@ namespace pvp::friend_match
             if (error) response.AddMember("error", rapidjson::StringRef(error), a);
         });
 
-        // { game } -> true when the host's accepted player will be started with this side.
+        // { game, connection } approves the player displayed for that accepted connection.
         ui.add_command("start-versus", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
             auto& s = state();
             std::lock_guard lock(s.mutex);
-            const auto ok = supported(s, value) && s.role == "host" && s.now == phase::accepted;
-            if (ok) s.start_requested = true;
+            const auto ok = supported(s, value) && s.role == "host" && s.now == phase::accepted &&
+                s.connection != 0 && string(value, "connection") == std::to_string(s.connection);
+            if (ok) s.start_requested = s.connection;
             response.SetBool(ok);
         });
 

@@ -96,12 +96,14 @@ namespace pvp
     }
 
     std::string make_code(const std::string_view game_prefix, const ipv4 address, const std::uint16_t port,
-                          const std::string_view digest)
+                          const std::string_view digest, const std::string_view invitation)
     {
         auto code = std::string(game_prefix) + '-' + format(address);
         if (port != default_port) code += ':' + std::to_string(port);
         code += '-';
         for (const auto c : digest.substr(0, 8)) code.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        code += '-';
+        code += invitation;
         return code;
     }
 
@@ -109,24 +111,23 @@ namespace pvp
     {
         text = trim(text);
         parsed_target out;
-        if (text.empty() || text.size() > 64) return out;
+        if (text.empty() || text.size() > 72) return out;
         const auto first = text.find('-');
-        if (first == text.npos)
-        {
-            const auto plain = endpoint(text);
-            if (plain) out = {code_error::none, *plain};
-            return out;
-        }
+        if (first == text.npos) return out;
+        const auto second = text.find('-', first + 1);
         const auto last = text.rfind('-');
-        if (last == first) return out;
+        if (second == text.npos || last == second) return out;
         const auto prefix = text.substr(0, first);
-        const auto hex = text.substr(last + 1);
-        const auto middle = text.substr(first + 1, last - first - 1);
+        const auto hex = text.substr(second + 1, last - second - 1);
+        const auto invitation = text.substr(last + 1);
+        const auto middle = text.substr(first + 1, second - first - 1);
         // A code of the same shape for another game (another letter and number prefix).
         const auto code_like = !prefix.empty() && prefix.size() <= 8 &&
             std::ranges::all_of(prefix, [](unsigned char c) { return std::isalnum(c) != 0; });
         if (!code_like) return out;
-        if (hex.size() != 8 || !std::ranges::all_of(hex, [](unsigned char c) { return std::isxdigit(c) != 0; })) return out;
+        const auto hex_digit = [](unsigned char c) { return std::isxdigit(c) != 0; };
+        if (hex.size() != 8 || invitation.size() != invitation_digits ||
+            !std::ranges::all_of(hex, hex_digit) || !std::ranges::all_of(invitation, hex_digit)) return out;
         const auto host = endpoint(middle);
         if (!host) return out;
         if (!same_letters(prefix, game_prefix))
@@ -136,6 +137,8 @@ namespace pvp
         }
         out = {code_error::none, *host};
         for (const auto c : hex) out.value.prefix.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        for (const auto c : invitation)
+            out.value.invitation.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
         return out;
     }
 }

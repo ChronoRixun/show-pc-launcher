@@ -13,35 +13,16 @@
 #include <thread>
 #include <vector>
 
-// The friend-match lobby: a small TCP conversation between two launchers before a head-to-head
-// match, on the same port number as the game's UDP port (3450), so a player opens one number.
-//
-// Each message is one line of JSON (UTF-8, ended by '\n', at most max_line bytes) holding an
-// object with "lobby" (the protocol version, 1) and "type". Fields a version does not know are
-// ignored, so later versions can add them (a pairing service, an open-games list); a different
-// "lobby" number is refused, and nothing else in such a line is read.
-//
-//   joiner -> host  {"lobby":1,"type":"hello","title":"CUSA35521","fingerprint":"<64 hex>",
-//                    "parts":[{"key":"engine","value":"..."},...],"launcher":"1.0.0","player":"Name",
-//                    "home":"","away":""}                       (home/away: optional team wishes)
-//   host -> joiner  {"lobby":1,"type":"accept","title":...,"fingerprint":...,"launcher":...,"player":...}
-//                   {"lobby":1,"type":"refuse","reason":"fingerprint","part":"engine"}
-//                   {"lobby":1,"type":"start"}                 (the host's game has started)
-//   joiner -> host  {"lobby":1,"type":"leave"}
-//
-// Refusal reasons: protocol, title, fingerprint (part = the first part that differs), busy (the
-// host already has a player), timeout (no hello in time), address, invalid (a line that is not a
-// valid message or is too long), changed (the host's match data changed before the start),
-// hostFailed (the host's game did not start), canceled (the host stopped hosting). A reason a
-// launcher does not know is shown as "unknown".
-//
-// The host keeps one player at a time: a second connection is answered "busy" and closed. The
-// parts carry only keys and values (never file paths); the host checks that the fingerprint is the
-// SHA-256 of the parts' canonical text before comparing it with its own.
+// One UTF-8 JSON message per line. Version 2 starts with a host challenge.
+// Hello and accept prove possession of the invitation using the challenge and a fresh
+// joiner nonce. Start and leave belong to the same TCP connection as the handshake.
 namespace pvp::lobby
 {
-    inline constexpr unsigned protocol = 1;
+    inline constexpr unsigned protocol = 2;
     inline constexpr std::size_t max_line = 16 * 1024;
+    inline constexpr std::size_t read_chunk = 4096;
+    inline constexpr std::size_t max_queued = max_line + read_chunk;
+    using connection_id = std::uint64_t;
     inline constexpr std::size_t max_parts = 64;
     inline constexpr std::size_t max_value = 200;
 
@@ -61,13 +42,15 @@ namespace pvp::lobby
         std::string home, away;
     };
 
-    enum class kind { hello, accept, refuse, start, leave };
+    enum class kind { hello, accept, refuse, start, leave, challenge };
 
     struct message
     {
         kind type = kind::hello;
         identity who;             // hello and accept
         std::string reason, part; // refuse
+        std::string nonce;        // challenge or joiner's nonce
+        std::string proof;        // hello and accept
     };
 
     struct parsed
@@ -87,7 +70,8 @@ namespace pvp::lobby
     // The key of the first part that differs (the earlier list's key when one list is shorter); "" when equal.
     std::string first_difference(std::span<const part> mine, std::span<const part> theirs);
     // The host's answer to a joiner's line.
-    message decide(const identity& host, const parsed& hello);
+    std::string handshake_proof(std::string_view invitation, std::string_view challenge, const message& value);
+    message decide(const identity& host, const parsed& hello, std::string_view invitation, std::string_view challenge);
     const char* known_reason(std::string_view reason);
 
     // Splits a byte stream into lines; a line longer than max_line stops the reader.
@@ -111,13 +95,15 @@ namespace pvp::lobby
         std::uint16_t port = default_port;
         std::chrono::milliseconds handshake_timeout{10'000};
         std::function<std::string(ipv4 peer)> peer_refusal; // a reason refuses that address
+        std::chrono::milliseconds reservation_timeout{60'000};
     };
 
-    enum class host_phase { listening, handshake, accepted, started, closed };
+    enum class host_phase { listening, handshake, accepted, starting, started, closed };
 
     struct host_status
     {
         host_phase phase = host_phase::listening;
+        connection_id connection{};
         ipv4 peer;
         std::string peer_player, peer_launcher, peer_home, peer_away;
         // The latest refused attempt (a connection the host turned away).
@@ -137,26 +123,31 @@ namespace pvp::lobby
 
         host_status status() const;
         std::uint16_t port() const { return port_; }
-        // Sends "start" to the accepted player and closes the lobby; false without one.
-        bool start();
-        // Sends "refuse" with the reason to the accepted (or handshaking) player and keeps listening.
-        void refuse_peer(std::string reason);
+        const std::string& invitation() const { return invitation_; }
+        // Claim the displayed connection before launching. A lost claimed peer closes this lobby.
+        bool claim(connection_id connection);
+        bool start(connection_id connection);
+        void refuse_peer(connection_id connection, std::string reason);
         // Tells a connected player "canceled" and closes the lobby.
         void close();
 
     private:
         host() = default;
         void run();
-        bool command(int kind, std::string reason = {});
+        enum class operation { none, claim, start, refuse, close };
+        bool command(operation action, connection_id connection = {}, std::string reason = {});
 
         identity me_;
         host_options options_;
         std::uintptr_t listener_{~std::uintptr_t{}};
         std::uint16_t port_{};
+        std::string invitation_;
         mutable std::mutex mutex_;
         std::condition_variable done_;
         host_status status_;
-        int pending_{};       // 0 none, 1 start, 2 refuse, 3 close
+        std::mutex command_mutex_;
+        operation pending_{};
+        connection_id pending_connection_{};
         std::string pending_reason_;
         bool pending_result_{}, pending_done_{};
         std::jthread thread_;
@@ -167,6 +158,7 @@ namespace pvp::lobby
         ipv4 host;
         std::uint16_t port = default_port;
         std::optional<ipv4> local;                          // the address to connect from (tests)
+        std::string invitation;
         std::chrono::milliseconds connect_timeout{5'000};
         std::chrono::milliseconds handshake_timeout{10'000};
     };

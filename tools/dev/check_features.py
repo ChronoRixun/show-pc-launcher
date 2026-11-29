@@ -1019,20 +1019,18 @@ def show23_import(work, exe, env, name, packager):
 
 
 def lobby_line(source, host, port=3450, send=b""):
-    """Connect from one loopback address to a lobby, send a line, and read its answer."""
+    """Connect to the disposable lobby and read its challenge or refusal."""
     with socket.socket() as client:
         client.settimeout(5)
         client.bind((source, 0))
         client.connect((host, port))
-        if send:
+        with client.makefile("rb") as stream:
+            first = json.loads(stream.readline(16 * 1024 + 1))
+            if not send:
+                return first
+            expect(first["type"], "challenge")
             client.sendall(send)
-        answer = b""
-        while not answer.endswith(b"\n"):
-            chunk = client.recv(4096)
-            if not chunk:
-                break
-            answer += chunk
-        return json.loads(answer) if answer else None
+            return json.loads(stream.readline(16 * 1024 + 1))
 
 
 def friend_match(work, exe, env, name, packager):
@@ -1141,7 +1139,8 @@ def friend_match(work, exe, env, name, packager):
         until(join, lambda s: s["blocked"] == "play")
         shown(join, "document.getElementById('versus-join').disabled && "
                     "document.getElementById('versus-status').textContent === 'Stop Play first.'")
-        expect(join.command("join-versus", {"game": "show23", "target": host_address}), {"started": True})
+        example = f"S23-{host_address}-00000000-{'0' * 32}"
+        expect(join.command("join-versus", {"game": "show23", "target": example}), {"started": True})
         failed(join, "play")
         shown(join, "document.getElementById('versus-alert-text').textContent === 'Stop Play first.'")
         shot("busy-refusals")
@@ -1152,9 +1151,9 @@ def friend_match(work, exe, env, name, packager):
         sides["join"]["trace"].unlink()
         until(join, lambda s: s["blocked"] == "")
 
-        expect(join.command("join-versus", {"game": "show23", "target": join_address})["started"], True)
-        failed(join, "address")
-        expect(join.command("join-versus", {"game": "show23", "target": "S24-127.0.0.2-00000000"}),
+        expect(join.command("join-versus", {"game": "show23", "target": host_address}),
+               {"started": False, "error": "code"})
+        expect(join.command("join-versus", {"game": "show23", "target": example.replace("S23-", "S24-")}),
                {"started": False, "error": "otherGame"})
         expect(join.command("join-versus", {"game": "show23", "target": "not a code"}), {"started": False, "error": "code"})
 
@@ -1162,12 +1161,20 @@ def friend_match(work, exe, env, name, packager):
         click(host, "versus-host")
         hosting = until(host, lambda s: s["phase"] == "hosting")
         code = hosting["addresses"][0]["code"]
-        assert code == f"S23-{host_address}-{hosting['fingerprint']}" and len(hosting["fingerprint"]) == 8, hosting
+        prefix, address, fingerprint, invitation = code.split("-")
+        expect((prefix, address, fingerprint), ("S23", host_address, hosting["fingerprint"]))
+        assert len(invitation) == 32 and all(c in "0123456789abcdef" for c in invitation)
+        expect(join.command("join-versus", {"game": "show23", "target": code.replace(host_address, join_address)}),
+               {"started": True})
+        failed(join, "address")
         unlock(join, True)
         click(join, "versus-target", code)
         click(join, "versus-join")
         failed(join, "codeMismatch")
-        click(join, "versus-target", host_address)
+        join.command("get-match-data", {"game": "show23", "refresh": True})
+        local = join.wait_command("get-match-data", lambda state: not state["busy"] and state["ready"],
+                                  {"game": "show23"}, timeout=30)
+        click(join, "versus-target", f"S23-{host_address}-{local['digest'][:8]}-{invitation}")
         click(join, "versus-join")
         mismatch = failed(join, "fingerprint")
         expect(mismatch["errorPart"], "unlock-all-cards")
@@ -1180,10 +1187,24 @@ def friend_match(work, exe, env, name, packager):
         unlock(join, False)
 
         # The host turns away its own address and another lobby version.
-        expect(lobby_line(host_address, host_address), {"lobby": 1, "type": "refuse", "reason": "address"})
-        expect(lobby_line("127.0.0.4", host_address, send=b'{"lobby":2,"type":"hello"}\n'),
-               {"lobby": 1, "type": "refuse", "reason": "protocol"})
+        expect(lobby_line(host_address, host_address), {"lobby": 2, "type": "refuse", "reason": "address"})
+        expect(lobby_line("127.0.0.4", host_address, send=b'{"lobby":1,"type":"hello"}\n'),
+               {"lobby": 2, "type": "refuse", "reason": "protocol"})
         until(host, lambda s: s.get("refused", {}).get("reason") == "protocol" and s["refused"]["count"] == 3)
+
+        # Exercise the absolute handshake timeout while the listener is also servicing a busy reply.
+        with socket.socket() as incomplete:
+            incomplete.settimeout(12)
+            incomplete.bind(("127.0.0.4", 0))
+            incomplete.connect((host_address, 3450))
+            with incomplete.makefile("rb") as stream:
+                expect(json.loads(stream.readline(16 * 1024 + 1))["type"], "challenge")
+                incomplete.sendall(b"{")
+                expect(lobby_line("127.0.0.5", host_address), {"lobby": 2, "type": "refuse", "reason": "busy"})
+                expect(json.loads(stream.readline(16 * 1024 + 1))["reason"], "timeout")
+        until(host, lambda s: s.get("refused", {}).get("reason") == "timeout")
+        expect(lobby_line("127.0.0.4", host_address, send=b"invalid\n")["reason"], "invalid")
+        until(host, lambda s: s.get("refused", {}).get("reason") == "invalid")
 
         # A full match: join by code, the team reminder, start, the engine arguments, the end reasons.
         click(join, "versus-target", code)
@@ -1191,7 +1212,19 @@ def friend_match(work, exe, env, name, packager):
         joined = until(join, lambda s: s["phase"] == "accepted")
         expect(joined["peer"], {"address": host_address, "player": "Host_Player"})
         accepted = until(host, lambda s: s["phase"] == "accepted")
-        expect(accepted["peer"], {"address": join_address, "player": "Join_Player"})
+        expect({k: accepted["peer"][k] for k in ("address", "player")}, {"address": join_address, "player": "Join_Player"})
+        old_connection = accepted["peer"]["connection"]
+        expect(join.command("cancel-versus", {"game": "show23"}), True)
+        until(join, lambda s: s["phase"] == "idle")
+        until(host, lambda s: s["phase"] == "hosting")
+        click(join, "versus-target", code)
+        click(join, "versus-join")
+        until(join, lambda s: s["phase"] == "accepted")
+        replacement = until(host, lambda s: s["phase"] == "accepted")
+        assert replacement["peer"]["connection"] != old_connection
+        expect(host.command("start-versus", {"game": "show23", "connection": old_connection}), False)
+        expect(host.command("get-play")["phase"], "idle")
+        shown(host, "window.VersusView.state()?.peer?.connection === " + json.dumps(replacement["peer"]["connection"]))
         for ui in (host, join):
             shown(ui, "!document.getElementById('versus-teams').hidden")
         assert text(host, "versus-teams-text").startswith("Home: Host_Player (host). Away: Join_Player (joiner)."), page(host)
@@ -1239,8 +1272,14 @@ def friend_match(work, exe, env, name, packager):
             side["trace"].unlink()
             side["finish"].unlink()
         click(host, "versus-host")
-        until(host, lambda s: s["phase"] == "hosting")
+        new_code = until(host, lambda s: s["phase"] == "hosting")["addresses"][0]["code"]
+        assert new_code != code and new_code.rsplit("-", 1)[0] == code.rsplit("-", 1)[0]
         click(join, "versus-target", code)
+        click(join, "versus-join")
+        failed(join, "invitation")
+        refused = until(host, lambda s: s.get("refused", {}).get("reason") == "invitation")
+        expect(refused["phase"], "hosting")
+        click(join, "versus-target", new_code)
         click(join, "versus-join")
         until(host, lambda s: s["phase"] == "accepted")
         until(join, lambda s: s["phase"] == "accepted")
@@ -1258,7 +1297,8 @@ def friend_match(work, exe, env, name, packager):
         windows = visible_windows(host.pid) + visible_windows(join.pid)
         assert not windows, windows
 
-    return {"instances": {role: side["instance"] for role, side in sides.items()}, "code": code,
+    return {"instances": {role: side["instance"] for role, side in sides.items()},
+            "staleApprovalRefused": True, "invitationRotated": True, "handshakeTimedOut": True,
             "hostArguments": host_argv, "joinArguments": join_argv, "hostOver": host_over, "joinOver": join_over,
             "changed": changed, "pages": steps, "screenshots": shots}
 

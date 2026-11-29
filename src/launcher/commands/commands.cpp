@@ -107,6 +107,7 @@ namespace commands
             std::jthread setup_worker;
             std::atomic<show23::play_phase> play_status{show23::play_phase::idle};
             std::atomic_bool play_stop{};
+            show23::fs::path active_versus_result;
             show23::play_result last_play;
             std::jthread play_worker;
 
@@ -858,6 +859,7 @@ namespace commands
                 return true;
             }
             play_stop = false;
+            active_versus_result = versus ? versus->result : show23::fs::path{};
             last_play = {};
             const auto name = show23::normalize_player_name(requested_name).value_or(show23::load_player_name().name);
             play_status = checking;
@@ -921,6 +923,7 @@ namespace commands
                     std::lock_guard completed(verify.mutex);
                     runtime_target.reset(); // Play may have advanced the server-state floor.
                     last_play = play_stop.load() ? show23::play_result{"stopped"} : std::move(outcome);
+                    active_versus_result.clear();
                     play_status = idle;
                 });
                 return true;
@@ -928,6 +931,7 @@ namespace commands
             catch (...)
             {
                 play_status = idle;
+                active_versus_result.clear();
                 last_play = {"paths"};
                 return false;
             }
@@ -1099,6 +1103,15 @@ namespace commands
             .game = &games::show23,
             .block = [&session] { return session.versus_block(); },
             .start_play = [&session](show23::versus_launch launch) { return session.start_play({}, std::move(launch)); },
+            .stop_play = [&session](const show23::fs::path& result)
+            {
+                std::lock_guard lock(session.verify.mutex);
+                if (session.play_active() && session.active_versus_result == result)
+                {
+                    session.play_stop = true;
+                    session.play_status = show23::play_phase::stopping;
+                }
+            },
             .play_phase = [&session] { return session.play_status.load(); },
             .play_result = [&session]
             {

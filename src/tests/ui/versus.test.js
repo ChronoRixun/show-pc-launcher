@@ -15,7 +15,7 @@ const show23 = {
     }
 };
 const idle = { supported: true, capability: 1, checking: false, blocked: '', playPhase: 'idle', phase: 'idle', role: '',
-    error: '', errorPart: '', protocol: 1, port: 3450, fingerprint: '', addresses: [], outcome: '', playResult: '' };
+    error: '', errorPart: '', protocol: 2, port: 3450, fingerprint: '', addresses: [], outcome: '', playResult: '' };
 
 function open(versus, overrides = {}) {
     const requests = [];
@@ -106,22 +106,22 @@ test('versus: hosting shows the match codes, a turned-away player, the team remi
     assert.equal(id('versus-port').disabled, true);
 
     state = { ...idle, phase: 'hosting', role: 'host', port: 3451, fingerprint: '1a2b3c4d', addresses: [
-        { address: '192.168.1.20', kind: 'lan', code: 'S23-192.168.1.20:3451-1a2b3c4d' },
-        { address: '100.70.1.2', kind: 'vpn', code: 'S23-100.70.1.2:3451-1a2b3c4d' }],
+        { address: '192.168.1.20', kind: 'lan', code: 'S23-192.168.1.20:3451-1a2b3c4d-0123456789abcdef0123456789abcdef' },
+        { address: '100.70.1.2', kind: 'vpn', code: 'S23-100.70.1.2:3451-1a2b3c4d-0123456789abcdef0123456789abcdef' }],
         refused: { reason: 'fingerprint', part: 'engine', address: '192.168.1.31', count: 1 } };
     await view.clock.advance(500);
     assert.equal(text('versus-status'), 'Hosting on port 3451. Waiting for your friend to join…');
     const codes = id('versus-codes').querySelectorAll('li');
     assert.equal(codes.length, 2);
-    assert.equal(codes[0].querySelector('.versus-code').textContent, 'S23-192.168.1.20:3451-1a2b3c4d');
+    assert.equal(codes[0].querySelector('.versus-code').textContent, 'S23-192.168.1.20:3451-1a2b3c4d-0123456789abcdef0123456789abcdef');
     assert.equal(codes[0].querySelector('.faint').textContent, 'local network');
     assert.equal(codes[1].querySelector('.faint').textContent, 'VPN');
     assert.equal(text('versus-host-state'), 'A player at 192.168.1.31 was turned away: different match data (Game engine differs).');
     codes[0].querySelector('button').click();
     await view.clock.advance(0);
-    assert.equal(view.sent('copy-to-clipboard')[0].payload.text, 'S23-192.168.1.20:3451-1a2b3c4d');
+    assert.equal(view.sent('copy-to-clipboard')[0].payload.text, 'S23-192.168.1.20:3451-1a2b3c4d-0123456789abcdef0123456789abcdef');
 
-    state = { ...state, phase: 'accepted', peer: { address: '192.168.1.30', player: 'Joiner' } };
+    state = { ...state, phase: 'accepted', peer: { address: '192.168.1.30', player: 'Joiner', connection: '57' } };
     await view.clock.advance(500);
     assert.equal(text('versus-status'), 'Joiner (192.168.1.30) joined. Start the match when you are both ready.');
     assert.equal(id('versus-host-state').hidden, true, 'an earlier turned-away player is not shown once someone joined');
@@ -132,6 +132,7 @@ test('versus: hosting shows the match codes, a turned-away player, the team remi
     id('versus-start').click();
     await view.clock.advance(0);
     assert.equal(view.sent('start-versus').length, 1);
+    assert.equal(JSON.stringify(view.sent('start-versus')[0].payload), '{"game":"show23","connection":"57"}');
 
     state = { ...state, phase: 'starting', playPhase: 'preparing' };
     await view.clock.advance(500);
@@ -164,11 +165,11 @@ test('versus: joining by code, waiting for the host, and the refusals in player 
     const view = open(() => state);
     await openPage(view);
     const { id, text } = view;
-    id('versus-target').value = ' S23-192.168.1.20-1a2b3c4d ';
+    id('versus-target').value = ' S23-192.168.1.20-1a2b3c4d-0123456789abcdef0123456789abcdef ';
     state = { ...idle, phase: 'connecting', role: 'join', peer: { address: '192.168.1.20', player: '' } };
     id('versus-join').click();
     await view.clock.advance(0);
-    assert.equal(view.sent('join-versus')[0].payload.target, ' S23-192.168.1.20-1a2b3c4d ');
+    assert.equal(view.sent('join-versus')[0].payload.target, ' S23-192.168.1.20-1a2b3c4d-0123456789abcdef0123456789abcdef ');
     assert.equal(text('versus-status'), 'Connecting to 192.168.1.20…');
     assert.equal(id('versus-leave').hidden, false);
     assert.equal(id('versus-target').disabled, true);
@@ -186,9 +187,10 @@ test('versus: joining by code, waiting for the host, and the refusals in player 
         [{ error: 'fingerprint', errorPart: 'pack-2' }, 'Different match data: Mod 2 differs. Compare Match data with your friend.'],
         [{ error: 'fingerprint', errorPart: 'engine' }, 'Different match data: Game engine differs. Compare Match data with your friend.'],
         [{ error: 'codeMismatch' }, "Your match data differs from the host's: the match code does not match. Compare Match data with your friend."],
-        [{ error: 'protocol', hostProtocol: 2 }, 'The two launchers speak different lobby versions (host 2, this one 1). Both of you need a current launcher.'],
+        [{ error: 'protocol', hostProtocol: 1 }, 'The two launchers speak different lobby versions (host 1, this one 2). Both of you need a current launcher.'],
         [{ error: 'unreachable' }, "Could not reach the host. Check the address, that your friend is hosting, and the host's firewall."],
         [{ error: 'busy' }, 'The host already has a player.'],
+        [{ error: 'invitation' }, 'The invitation did not match. Ask the host for the current match code.'],
         [{ error: 'udpPort', port: 3450 }, 'UDP port 3450 is already in use on this PC. Close the other program, or both of you choose another port.'],
         [{ error: 'oldLauncher' }, 'The show23-pc launcher is running. Close it first.'],
         [{ error: 'changed' }, 'The match data changed before the start. Host or join again.'],

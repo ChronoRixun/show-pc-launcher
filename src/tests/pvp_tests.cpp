@@ -13,6 +13,19 @@ using namespace pvp;
 
 namespace
 {
+    const std::string invitation = "0123456789abcdef0123456789abcdef";
+    const std::string challenge = "fedcba9876543210fedcba9876543210";
+
+    lobby::message hello_from(lobby::identity who)
+    {
+        lobby::message hello;
+        hello.type = lobby::kind::hello;
+        hello.who = std::move(who);
+        hello.nonce = "1234567890abcdef1234567890abcdef";
+        hello.proof = lobby::handshake_proof(invitation, challenge, hello);
+        return hello;
+    }
+
     lobby::identity sample(std::string player = "Host Player", std::string engine = "0.2.8 " + std::string(64, 'a'))
     {
         lobby::identity who;
@@ -52,7 +65,20 @@ namespace
         lobby::join_options options;
         options.host = {0x7f000001};
         options.port = host.port();
+        options.invitation = host.invitation();
         return options;
+    }
+
+    std::string read_line(SOCKET socket)
+    {
+        std::string out;
+        char c;
+        while (recv(socket, &c, 1, 0) == 1)
+        {
+            if (c == '\n') return out;
+            out.push_back(c);
+        }
+        return {};
     }
 
     // A raw client: sends bytes and reads one line back (empty on timeout or close).
@@ -85,17 +111,7 @@ namespace
         {
             return send(s, text.data(), static_cast<int>(text.size()), 0) == static_cast<int>(text.size());
         }
-        std::string line() const
-        {
-            std::string out;
-            char c;
-            while (recv(s, &c, 1, 0) == 1)
-            {
-                if (c == '\n') return out;
-                out.push_back(c);
-            }
-            return {};
-        }
+        std::string line() const { return read_line(s); }
     };
 }
 
@@ -122,51 +138,50 @@ TEST(pvp_match_code_names_the_host_and_the_fingerprint_start)
 {
     const std::string digest = "1A2B3C4D" + std::string(56, 'f');
     const auto host = *parse_ipv4("192.168.1.20");
-    CHECK(make_code("S23", host, 3450, digest) == "S23-192.168.1.20-1a2b3c4d");
-    CHECK(make_code("S23", host, 3451, digest) == "S23-192.168.1.20:3451-1a2b3c4d");
+    const auto text = "S23-192.168.1.20-1a2b3c4d-" + invitation;
+    CHECK(make_code("S23", host, 3450, digest, invitation) == text);
+    CHECK(make_code("S23", host, 3451, digest, invitation) == "S23-192.168.1.20:3451-1a2b3c4d-" + invitation);
 
-    const auto code = parse_target("  s23-192.168.1.20-1A2B3C4D \r\n", "S23");
+    const auto code = parse_target("  s23-192.168.1.20-1A2B3C4D-0123456789ABCDEF0123456789ABCDEF \r\n", "S23");
     CHECK(code.error == code_error::none && code.value.address == host && code.value.port == 3450 &&
-          code.value.prefix == "1a2b3c4d");
-    const auto with_port = parse_target("S23-100.64.1.2:3460-0000abcd", "S23");
+          code.value.prefix == "1a2b3c4d" && code.value.invitation == invitation);
+    const auto with_port = parse_target("S23-100.64.1.2:3460-0000abcd-" + invitation, "S23");
     CHECK(with_port.error == code_error::none && with_port.value.port == 3460 && with_port.value.prefix == "0000abcd");
-    const auto address = parse_target("10.0.0.5", "S23");
-    CHECK(address.error == code_error::none && address.value.address == *parse_ipv4("10.0.0.5") && address.value.prefix.empty());
-    const auto address_port = parse_target("10.0.0.5:4000", "S23");
-    CHECK(address_port.error == code_error::none && address_port.value.port == 4000);
-    CHECK(parse_target("S24-192.168.1.20-1a2b3c4d", "S23").error == code_error::other_game);
-    for (const auto* bad : {"", "S23-192.168.1.20-1a2b3c4", "S23-192.168.1.20-1a2b3c4g", "S23-192.168.1-1a2b3c4d",
-                            "S23-192.168.1.20:80-1a2b3c4d", "S23--1a2b3c4d", "S23-host.example-1a2b3c4d", "192.168.1.20:22",
-                            "S 23-192.168.1.20-1a2b3c4d", "S23-192.168.1.20-1a2b3c4d-00", "example.com"})
-        CHECK(parse_target(bad, "S23").error == code_error::format);
+    CHECK(parse_target("S24-192.168.1.20-1a2b3c4d-" + invitation, "S23").error == code_error::other_game);
+    for (const std::string invalid : {"10.0.0.5", "10.0.0.5:4000", "", "S23-192.168.1.20-1a2b3c4d", "example.com"})
+        CHECK(parse_target(invalid, "S23").error == code_error::format);
+    for (const auto* bad : {"S23-192.168.1.20-1a2b3c4g-", "S23-192.168.1-1a2b3c4d-",
+                            "S23-192.168.1.20:80-1a2b3c4d-", "S23--1a2b3c4d-", "S23-host.example-1a2b3c4d-",
+                            "S 23-192.168.1.20-1a2b3c4d-", "S23-192.168.1.20-1a2b3c4d-00-"})
+        CHECK(parse_target(bad + invitation, "S23").error == code_error::format);
+    CHECK(parse_target(text + "f", "S23").error == code_error::format);
 }
 
 // ---- lobby messages ----
 
 TEST(pvp_lobby_messages_round_trip_and_ignore_unknown_fields)
 {
-    lobby::message hello;
-    hello.type = lobby::kind::hello;
-    hello.who = sample();
-    hello.who.home = "Phillies";
+    auto player = sample();
+    player.home = "Phillies";
+    const auto hello = hello_from(std::move(player));
     const auto line = lobby::encode(hello);
     CHECK(line.back() == '\n' && line.find('\n') == line.size() - 1);
-    CHECK(line.starts_with(R"({"lobby":1,"type":"hello","title":"CUSA35521","fingerprint":")"));
+    CHECK(line.starts_with(R"({"lobby":2,"type":"hello","title":"CUSA35521","fingerprint":")"));
     const auto back = lobby::parse(line);
-    CHECK(back.ok && back.version == 1 && back.value.type == lobby::kind::hello);
+    CHECK(back.ok && back.version == 2 && back.value.type == lobby::kind::hello);
     CHECK(back.value.who.parts == hello.who.parts && back.value.who.fingerprint == hello.who.fingerprint);
     CHECK(back.value.who.player == "Host Player" && back.value.who.home == "Phillies" && back.value.who.away.empty());
 
-    const auto extended = lobby::parse(R"({"lobby":1,"type":"refuse","reason":"fingerprint","part":"pack-2","later":{"x":[1,2]}})");
+    const auto extended = lobby::parse(R"({"lobby":2,"type":"refuse","reason":"fingerprint","part":"pack-2","later":{"x":[1,2]}})");
     CHECK(extended.ok && extended.value.type == lobby::kind::refuse && extended.value.reason == "fingerprint" &&
           extended.value.part == "pack-2");
-    CHECK(lobby::parse(R"({"lobby":1,"type":"start"})").ok);
-    const auto newer = lobby::parse(R"({"lobby":2,"type":"hello","anything":true})");
-    CHECK(!newer.ok && newer.other_version && newer.version == 2);
-    for (const auto* bad : {"", "{}", "[]", "not json", R"({"lobby":"1","type":"start"})", R"({"lobby":1})",
-                            R"({"lobby":1,"type":"dance"})", R"({"lobby":1,"type":"start"} {"lobby":1,"type":"start"})",
-                            R"({"lobby":1,"type":"hello","title":"CUSA35521","fingerprint":"abc","parts":[]})",
-                            R"({"lobby":1,"type":"refuse","reason":"two words"})"})
+    CHECK(lobby::parse(R"({"lobby":2,"type":"start"})").ok);
+    const auto newer = lobby::parse(R"({"lobby":3,"type":"hello","anything":true})");
+    CHECK(!newer.ok && newer.other_version && newer.version == 3);
+    for (const auto* bad : {"", "{}", "[]", "not json", R"({"lobby":"1","type":"start"})", R"({"lobby":2})",
+                            R"({"lobby":2,"type":"dance"})", R"({"lobby":2,"type":"start"} {"lobby":2,"type":"start"})",
+                            R"({"lobby":2,"type":"hello","title":"CUSA35521","fingerprint":"abc","parts":[]})",
+                            R"({"lobby":2,"type":"refuse","reason":"two words"})"})
         CHECK(!lobby::parse(bad).ok);
     // A part may carry no path separators or control characters and the list is bounded.
     for (const auto* value : {R"(C:\Games)", "data/mods", "a\x01" "b"})
@@ -179,7 +194,7 @@ TEST(pvp_lobby_messages_round_trip_and_ignore_unknown_fields)
     many.who.parts.assign(lobby::max_parts + 1, {"pack-1", "x"});
     CHECK(!lobby::parse(lobby::encode(many)).ok);
     std::string deep(5000, '[');
-    CHECK(!lobby::parse(R"({"lobby":1,"type":"start","x":)" + deep + "}").ok);
+    CHECK(!lobby::parse(R"({"lobby":2,"type":"start","x":)" + deep + "}").ok);
 }
 
 TEST(pvp_lobby_host_decides_on_title_digest_and_first_differing_part)
@@ -187,10 +202,8 @@ TEST(pvp_lobby_host_decides_on_title_digest_and_first_differing_part)
     const auto host = sample();
     const auto answer = [&](const lobby::identity& joiner)
     {
-        lobby::message hello;
-        hello.type = lobby::kind::hello;
-        hello.who = joiner;
-        return lobby::decide(host, lobby::parse(lobby::encode(hello)));
+        const auto hello = hello_from(joiner);
+        return lobby::decide(host, lobby::parse(lobby::encode(hello)), invitation, challenge);
     };
     const auto accepted = answer(sample("Joiner"));
     CHECK(accepted.type == lobby::kind::accept && accepted.who.fingerprint == host.fingerprint &&
@@ -209,8 +222,8 @@ TEST(pvp_lobby_host_decides_on_title_digest_and_first_differing_part)
     auto lying = sample();
     lying.fingerprint = std::string(64, '0');
     CHECK(answer(lying).reason == "invalid");
-    CHECK(lobby::decide(host, lobby::parse(R"({"lobby":7,"type":"hello"})")).reason == "protocol");
-    CHECK(lobby::decide(host, lobby::parse(R"({"lobby":1,"type":"start"})")).reason == "invalid");
+    CHECK(lobby::decide(host, lobby::parse(R"({"lobby":7,"type":"hello"})"), invitation, challenge).reason == "protocol");
+    CHECK(lobby::decide(host, lobby::parse(R"({"lobby":2,"type":"start"})"), invitation, challenge).reason == "invalid");
     CHECK(lobby::first_difference(host.parts, host.parts).empty());
     CHECK(std::string(lobby::known_reason("somethingNew")) == "unknown");
     CHECK(std::string(lobby::known_reason("hostFailed")) == "hostFailed");
@@ -233,6 +246,25 @@ TEST(pvp_lobby_line_reader_splits_lines_and_stops_at_the_limit)
     CHECK(after.next() == std::optional<std::string>("ok") && after.oversize() && !after.next());
 }
 
+TEST(pvp_lobby_queue_bounds_complete_frames_and_recovers_with_incremental_reads)
+{
+    lobby::line_reader queue;
+    const auto lines = std::string(lobby::max_queued, '\n');
+    queue.feed(lines);
+    CHECK(!queue.oversize());
+    queue.feed("\n");
+    CHECK(queue.oversize() && !queue.next());
+
+    lobby::line_reader incremental;
+    for (int i = 0; i < 20; ++i)
+    {
+        incremental.feed("one\ntwo\n");
+        CHECK(incremental.next() == "one");
+        CHECK(incremental.next() == "two");
+        CHECK(!incremental.next() && !incremental.oversize());
+    }
+}
+
 // ---- lobby over loopback ----
 
 TEST(pvp_lobby_good_handshake_then_start)
@@ -248,10 +280,11 @@ TEST(pvp_lobby_good_handshake_then_start)
     const auto heard = joiner->status();
     CHECK(heard.host.player == "Host Player" && heard.host.fingerprint == sample().fingerprint);
     CHECK(heard.local == ipv4{0x7f000001});
-    CHECK(host->start());
+    CHECK(seen.connection && host->claim(seen.connection));
+    CHECK(host->start(seen.connection));
     CHECK(host->status().phase == lobby::host_phase::started);
     CHECK(eventually([&] { return joiner->status().phase == lobby::join_phase::started; }));
-    CHECK(!host->start());
+    CHECK(!host->start(seen.connection));
 }
 
 TEST(pvp_lobby_fingerprint_mismatch_is_refused_on_both_sides)
@@ -279,27 +312,31 @@ TEST(pvp_lobby_refuses_an_oversize_line_a_silent_peer_and_another_version)
     if (!host) return;
     {
         raw_client big(host->port());
+        CHECK(lobby::parse(big.line()).value.type == lobby::kind::challenge);
         CHECK(big.send_text(std::string(lobby::max_line + 10, 'x')));
-        CHECK(big.line() == R"({"lobby":1,"type":"refuse","reason":"invalid"})");
+        CHECK(eventually([&] { return host->status().refused_reason == "invalid"; }));
     }
     CHECK(eventually([&] { return host->status().refusals == 1 && host->status().phase == lobby::host_phase::listening; }));
     {
         raw_client silent(host->port());
         const auto start = std::chrono::steady_clock::now();
-        CHECK(silent.line() == R"({"lobby":1,"type":"refuse","reason":"timeout"})");
-        CHECK(std::chrono::steady_clock::now() - start >= 250ms);
+        CHECK(lobby::parse(silent.line()).value.type == lobby::kind::challenge);
+        CHECK(silent.line() == R"({"lobby":2,"type":"refuse","reason":"timeout"})");
+        CHECK(std::chrono::steady_clock::now() - start >= 220ms);
     }
     CHECK(eventually([&] { return host->status().refused_reason == "timeout"; }));
     {
         raw_client newer(host->port());
-        CHECK(newer.send_text("{\"lobby\":2,\"type\":\"hello\",\"title\":\"CUSA35521\"}\n"));
-        CHECK(newer.line() == R"({"lobby":1,"type":"refuse","reason":"protocol"})");
+        CHECK(lobby::parse(newer.line()).value.type == lobby::kind::challenge);
+        CHECK(newer.send_text("{\"lobby\":3,\"type\":\"hello\",\"title\":\"CUSA35521\"}\n"));
+        CHECK(newer.line() == R"({"lobby":2,"type":"refuse","reason":"protocol"})");
     }
     CHECK(eventually([&] { return host->status().refused_reason == "protocol"; }));
     {
         raw_client garbage(host->port());
+        CHECK(lobby::parse(garbage.line()).value.type == lobby::kind::challenge);
         CHECK(garbage.send_text("hello there\n"));
-        CHECK(garbage.line() == R"({"lobby":1,"type":"refuse","reason":"invalid"})");
+        CHECK(garbage.line() == R"({"lobby":2,"type":"refuse","reason":"invalid"})");
     }
     CHECK(eventually([&] { return host->status().refusals == 4; }));
 }
@@ -315,7 +352,7 @@ TEST(pvp_lobby_keeps_one_player_and_refuses_a_second_connection)
     CHECK(second->status().reason == "busy");
     {
         raw_client third(host->port());
-        CHECK(third.line() == R"({"lobby":1,"type":"refuse","reason":"busy"})");
+        CHECK(third.line() == R"({"lobby":2,"type":"refuse","reason":"busy"})");
     }
     CHECK(host->status().phase == lobby::host_phase::accepted && host->status().peer_player == "First");
     CHECK(first->status().phase == lobby::join_phase::accepted);
@@ -324,6 +361,72 @@ TEST(pvp_lobby_keeps_one_player_and_refuses_a_second_connection)
     CHECK(eventually([&] { return first->status().phase == lobby::join_phase::closed; }));
     CHECK(eventually([&] { return host->status().phase == lobby::host_phase::listening; }));
     CHECK(host->status().peer_player.empty());
+}
+
+TEST(pvp_lobby_checks_deadline_with_fragmented_input_and_busy_cleanup)
+{
+    lobby::host_options options;
+    options.handshake_timeout = 350ms;
+    auto host = open_host(sample(), options);
+    if (!host) return;
+    raw_client incomplete(host->port());
+    CHECK(lobby::parse(incomplete.line()).value.type == lobby::kind::challenge);
+    const auto start = std::chrono::steady_clock::now();
+    {
+        raw_client busy(host->port());
+        CHECK(lobby::parse(busy.line()).value.reason == "busy");
+        for (int i = 0; i < 5; ++i)
+        {
+            CHECK(incomplete.send_text(" "));
+            std::this_thread::sleep_for(35ms);
+        }
+        CHECK(lobby::parse(incomplete.line()).value.reason == "timeout");
+    }
+    CHECK(std::chrono::steady_clock::now() - start < 650ms);
+    CHECK(eventually([&] { return host->status().phase == lobby::host_phase::listening; }));
+}
+
+TEST(pvp_lobby_requires_fresh_invitation_proof_before_reserving)
+{
+    auto host = open_host(sample());
+    if (!host) return;
+    auto options = to(*host);
+    options.invitation.front() = options.invitation.front() == '0' ? '1' : '0';
+    auto wrong = lobby::joiner::connect(sample("Wrong"), options);
+    CHECK(eventually([&] { return wrong->status().phase == lobby::join_phase::refused; }));
+    CHECK(wrong->status().reason == "invitation");
+    CHECK(eventually([&] { return host->status().phase == lobby::host_phase::listening; }));
+    CHECK(host->status().connection == 0 && host->status().refused_reason == "invitation");
+
+    const auto hello = hello_from(sample());
+    const auto signed_hello = lobby::parse(lobby::encode(hello));
+    CHECK(lobby::decide(sample(), signed_hello, invitation, std::string(32, 'c')).reason == "invitation");
+    auto other = open_host(sample());
+    CHECK(other && other->invitation() != host->invitation());
+}
+
+TEST(pvp_lobby_expires_unapproved_peers_and_never_transfers_approval)
+{
+    lobby::host_options options;
+    options.reservation_timeout = 700ms;
+    auto host = open_host(sample(), options);
+    if (!host) return;
+    auto first = lobby::joiner::connect(sample("First"), to(*host));
+    CHECK(eventually([&] { return host->status().phase == lobby::host_phase::accepted; }));
+    const auto original = host->status().connection;
+    CHECK(original != 0);
+    CHECK(eventually([&] { return first->status().phase == lobby::join_phase::refused; }));
+    CHECK(first->status().reason == "timeout");
+    auto second = lobby::joiner::connect(sample("Second"), to(*host));
+    CHECK(eventually([&] { return host->status().phase == lobby::host_phase::accepted; }));
+    const auto replacement = host->status().connection;
+    CHECK(replacement && replacement != original);
+    CHECK(!host->claim(original) && !host->start(original));
+    CHECK(host->claim(replacement));
+    CHECK(!host->start(original));
+    second->leave();
+    CHECK(eventually([&] { return host->status().phase == lobby::host_phase::closed; }));
+    CHECK(!host->start(replacement));
 }
 
 TEST(pvp_lobby_address_refusal_cancel_and_refused_start)
@@ -341,7 +444,7 @@ TEST(pvp_lobby_address_refusal_cancel_and_refused_start)
     if (!host) return;
     auto joiner = lobby::joiner::connect(sample(), to(*host));
     CHECK(eventually([&] { return host->status().phase == lobby::host_phase::accepted; }));
-    host->refuse_peer("changed");
+    host->refuse_peer(host->status().connection, "changed");
     CHECK(eventually([&] { return joiner->status().phase == lobby::join_phase::refused; }));
     CHECK(joiner->status().reason == "changed" && host->status().phase == lobby::host_phase::listening);
     auto next = lobby::joiner::connect(sample(), to(*host));
@@ -370,6 +473,7 @@ TEST(pvp_lobby_port_in_use_and_unreachable_host)
     host.reset();
     lobby::join_options options;
     options.host = {0x7f000001};
+    options.invitation = invitation;
     options.port = port;
     options.connect_timeout = 2s;
     auto joiner = lobby::joiner::connect(sample(), options);
@@ -390,6 +494,7 @@ TEST(pvp_joiner_reports_a_host_speaking_another_version)
           getsockname(listener, reinterpret_cast<sockaddr*>(&address), &size) == 0);
     lobby::join_options options;
     options.host = {0x7f000001};
+    options.invitation = invitation;
     options.port = ntohs(address.sin_port);
     auto joiner = lobby::joiner::connect(sample(), options);
     const auto peer = accept(listener, nullptr, nullptr);
@@ -399,6 +504,59 @@ TEST(pvp_joiner_reports_a_host_speaking_another_version)
     CHECK(joiner->status().reason == "protocol" && joiner->status().host_protocol == 3);
     joiner.reset();
     closesocket(peer);
+    closesocket(listener);
+    WSACleanup();
+}
+
+TEST(pvp_joiner_checks_host_proof_title_and_full_digest_before_start)
+{
+    WSADATA data{};
+    CHECK(WSAStartup(MAKEWORD(2, 2), &data) == 0);
+    const auto listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int size = sizeof(address);
+    const auto listening = bind(listener, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0 &&
+        listen(listener, 1) == 0 && getsockname(listener, reinterpret_cast<sockaddr*>(&address), &size) == 0;
+    CHECK(listening);
+    if (listening)
+    {
+        for (const std::string reason : {"invitation", "title", "fingerprint"})
+        {
+            lobby::join_options options;
+            options.host = {0x7f000001};
+            options.port = ntohs(address.sin_port);
+            options.invitation = invitation;
+            auto joiner = lobby::joiner::connect(sample(), options);
+            const auto peer = accept(listener, nullptr, nullptr);
+            const DWORD timeout = 3000;
+            setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
+            lobby::message greeting;
+            greeting.type = lobby::kind::challenge;
+            greeting.nonce = challenge;
+            const auto challenge_line = lobby::encode(greeting);
+            CHECK(send(peer, challenge_line.data(), static_cast<int>(challenge_line.size()), 0) ==
+                static_cast<int>(challenge_line.size()));
+            const auto hello = lobby::parse(read_line(peer));
+            CHECK(hello.ok && hello.value.type == lobby::kind::hello);
+
+            lobby::message reply;
+            reply.type = lobby::kind::accept;
+            reply.nonce = hello.value.nonce;
+            reply.who = sample();
+            if (reason == "title") reply.who.title = "CUSA43942";
+            if (reason == "fingerprint") reply.who.fingerprint.back() = reply.who.fingerprint.back() == '0' ? '1' : '0';
+            reply.proof = lobby::handshake_proof(reason == "invitation" ? std::string(32, '0') : invitation, challenge, reply);
+            lobby::message start;
+            start.type = lobby::kind::start;
+            const auto lines = lobby::encode(reply) + lobby::encode(start);
+            CHECK(send(peer, lines.data(), static_cast<int>(lines.size()), 0) == static_cast<int>(lines.size()));
+            CHECK(eventually([&] { return joiner->status().phase == lobby::join_phase::refused; }));
+            CHECK(joiner->status().reason == reason);
+            closesocket(peer);
+        }
+    }
     closesocket(listener);
     WSACleanup();
 }

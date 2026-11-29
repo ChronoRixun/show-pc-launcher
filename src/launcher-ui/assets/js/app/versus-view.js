@@ -1,4 +1,4 @@
-// The Head-to-head page of a game tile: host a friend match or join one by match code or address.
+// The Head-to-head page of a game tile: host a friend match or join one by match code.
 // The launcher runs the lobby and the game; this page shows get-versus and polls it while the page
 // is shown or a match is in progress.
 (function () {
@@ -8,9 +8,9 @@
     const LOBBY = new Set(['preparing', 'hosting', 'connecting', 'waiting', 'accepted']);
     const ERRORS = new Set(['oldLauncher', 'play', 'cards', 'setupBusy', 'verify', 'runtime', 'runtimeNotReady', 'setup',
         'matchData', 'capability', 'udpPort', 'lobbyPort', 'network', 'port', 'code', 'otherGame', 'codeMismatch',
-        'address', 'unreachable', 'timeout', 'closed', 'invalid', 'protocol', 'title', 'fingerprint', 'busy', 'changed',
+        'address', 'unreachable', 'timeout', 'closed', 'invalid', 'protocol', 'invitation', 'title', 'fingerprint', 'busy', 'changed',
         'hostFailed', 'canceled', 'playFailed', 'active', 'unknown']);
-    const REFUSED = new Set(['fingerprint', 'title', 'protocol', 'busy', 'timeout', 'address', 'invalid']);
+    const REFUSED = new Set(['fingerprint', 'title', 'protocol', 'invitation', 'busy', 'timeout', 'address', 'invalid']);
     const OUTCOMES = new Set(['finished', 'opponentQuit', 'youQuit', 'connectionLost', 'divergence', 'opponentForfeit',
         'closed', 'noResult']);
 
@@ -48,7 +48,7 @@
         const key = ERRORS.has(id) ? id : 'unknown';
         return t('versus.error.' + key, {
             port: state.port || 3450, part: partName(state.errorPart), detail: state.errorPart || '',
-            host: state.hostProtocol || '?', mine: state.protocol || 1
+            host: state.hostProtocol || '?', mine: state.protocol || 2
         });
     }
 
@@ -152,7 +152,7 @@
         $('versus-host').disabled = blocked;
         $('versus-port').disabled = !idle || blocked;
         $('versus-start').hidden = !(role === 'host' && phase === 'accepted');
-        $('versus-start').disabled = view.acting;
+        $('versus-start').disabled = view.acting || !state.peer?.connection;
         $('versus-stop-host').hidden = !(role === 'host' && LOBBY.has(phase));
         $('versus-join').hidden = !idle;
         $('versus-join').disabled = blocked;
@@ -204,6 +204,7 @@
         try {
             const answer = await run(command, { game: view.game, ...(data || {}) });
             if (answer && answer.started === false && answer.error) view.localError = answer.error;
+            if (command === 'start-versus' && answer === false) view.localError = 'closed';
             return answer;
         } catch (error) {
             console.error(error);
@@ -267,7 +268,7 @@
         };
         bindClick('versus-host', host);
         bindClick('versus-join', join);
-        bindClick('versus-start', () => act('start-versus'));
+        bindClick('versus-start', () => act('start-versus', { connection: view.latest?.peer?.connection }));
         bindClick('versus-stop-host', () => act('cancel-versus'));
         bindClick('versus-leave', () => act('cancel-versus'));
         bindClick('versus-done', () => act('cancel-versus'));
