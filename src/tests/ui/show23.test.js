@@ -690,6 +690,74 @@ test('Cards shows import progress, then the completed count and date', async () 
     assert.equal(view.id('play').disabled, false);
 });
 
+test('Play is enabled again once the card import ends, even after a status read during the import', async () => {
+    let running = false;
+    let done = false;
+    const view = open({
+        'get-settings': { language: 'en' },
+        // The launcher reports the runtime in use while the import holds it.
+        'get-show23': () => ({ ready: true, runtimeInUse: running && !done }),
+        'get-card-import': () => done ? { result: 'complete', cards: 4101, date: '2026-11-21' } :
+            running ? { busy: true, page: 1, total: 3 } : {},
+        'start-card-import': () => { running = true; return 'started'; }
+    });
+    await view.clock.advance(0);
+    view.id('import-cards').click();
+    await view.clock.advance(0);
+    // Something reads the tile's status mid-import (a downloaded set, a tile switch).
+    view.document.dispatchEvent(new view.window.CustomEvent('game-runtime-ready', { detail: { game: 'show23' } }));
+    await view.clock.advance(0);
+    assert.equal(view.id('play').disabled, true);
+    done = true;
+    await view.clock.advance(250);
+    await view.clock.advance(0);
+    assert.match(view.id('cards-status').textContent, /4,101/);
+    assert.equal(view.id('play').disabled, false);
+});
+
+test('Cards shows the day the import finished on this PC, not the UTC day of its folder', async () => {
+    // Finished at 18:12 on 28 Nov in Texas, which is already 29 Nov in UTC (the folder's name).
+    const zone = process.env.TZ;
+    process.env.TZ = 'America/Chicago';
+    try {
+        for (const [reply, day] of [
+            [{ cards: 4101, date: '2026-11-29', finished: '2026-11-29T00:12:38.417116+00:00' }, /4,101.*28 Nov 2026/],
+            [{ cards: 4101, date: '2026-11-29' }, /4,101.*29 Nov 2026/]
+        ]) {
+            const view = open({
+                'get-settings': { language: 'en' },
+                'get-show23': { ready: true },
+                'get-card-import': reply
+            });
+            await view.clock.advance(0);
+            assert.match(view.id('cards-status').textContent, day);
+        }
+    } finally {
+        if (zone === undefined) delete process.env.TZ;
+        else process.env.TZ = zone;
+    }
+});
+
+test('Play refused while another task runs says which one', async () => {
+    for (const [reason, text] of [
+        ['busyCards', /special-card import/i], ['busyVerify', /Verify Files/], ['busySetup', /Set up/],
+        ['busyRuntime', /engine and server/i], ['busyPlay', /still running/i],
+        ['busyOther', /another program/i], [false, /launcher is busy/i]
+    ]) {
+        const view = open({
+            'get-show23': { ready: true },
+            'play-show23': reason,
+            'get-play': { phase: 'idle' }
+        });
+        await view.clock.advance(0);
+        view.id('play').click();
+        await view.clock.advance(0);
+        assert.equal(view.id('play-result').hidden, false, String(reason));
+        assert.match(view.id('play-result-text').textContent, text);
+        assert.equal(view.id('play').disabled, false);
+    }
+});
+
 test('Cards reports a resumable network failure and supports Cancel', async () => {
     let outcome = { result: 'network' };
     const view = open({

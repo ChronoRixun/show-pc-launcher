@@ -1,7 +1,12 @@
 #include "std_include.hpp"
 #include "test.hpp"
 #include "migration/import.hpp"
+#include "input_fixtures.hpp"
 #include "show23/game_record.hpp"
+#include "show23/setup_run.hpp"
+#include "show23/unpacker.hpp"
+
+#include <utils/property_keys.hpp>
 
 #include <utils/cryptography.hpp>
 #include <utils/string.hpp>
@@ -88,29 +93,10 @@ namespace
                 "2026-11-20T12:00:00Z", false};
             put(install / "data/games/CUSA35521/game.json", show23::encode_game(record));
             put(install / "manifests/game-ready.txt", "CUSA35521\n");
-            put(install / "manifests/runtime.txt", "0.2.8\n");
             put(install / "manifests/server-state-version.txt", "0.2.8\n");
             put(install / "data/profiles/default/server/progress.json", "{\"stubs\":5000}\n");
-            const auto runtime = install / "runtime/0.2.8";
-            const std::map<std::string, std::vector<std::string>> parts{
-                {"emulator", {"bb-probe.exe", "MANIFEST.tsv", "bbport.ini", "input.ini", "prepare.py", "prep/prepare.py",
-                              "prep/link_modules.py", "prep/link_libc.py", "prep/content_profile.py"}},
-                {"server", {"olserver.py", "python/python.exe"}},
-                {"profile", {"defaults.txt"}},
-            };
-            for (const auto& [part, files] : parts)
-            {
-                std::string listed;
-                const auto folder = part == "profile" ? runtime / "tools/profile" : runtime / part;
-                for (const auto& name : files)
-                {
-                    const auto bytes = "stand-in " + part + " " + name + "\n";
-                    put(folder / name, bytes);
-                    listed += std::format(R"({}{{"path":"{}","size":{},"sha256":"{}"}})", listed.empty() ? "" : ",",
-                        name, bytes.size(), sha(bytes));
-                }
-                put(install / "manifests/0.2.8" / (part + ".json"), manifest(part, "0.2.8", listed));
-            }
+            write_runtime("0.2.8", {"bb-probe.exe", "MANIFEST.tsv", "bbport.ini", "input.ini", "prepare.py", "prep/prepare.py",
+                                    "prep/link_modules.py", "prep/link_libc.py", "prep/content_profile.py"});
 
             put(old_root / "portable.marker", "");
             put(old_root / "versions/channel.txt", "show23-pc channel 1\nbeta\n");
@@ -140,6 +126,42 @@ namespace
         {
             std::error_code ignored;
             fs::remove_all(root, ignored);
+        }
+
+        // The install's active runtime: `release` in runtime\ with its three part manifests.
+        void write_runtime(const std::string& release, const std::vector<std::string>& engine_files,
+                           const std::string& engine_version = {})
+        {
+            put(install / "manifests/runtime.txt", release + "\n");
+            const auto runtime = install / "runtime" / release;
+            const std::map<std::string, std::vector<std::string>> parts{
+                {"emulator", engine_files},
+                {"server", {"olserver.py", "python/python.exe"}},
+                {"profile", {"defaults.txt"}},
+            };
+            for (const auto& [part, files] : parts)
+            {
+                std::string listed;
+                const auto folder = part == "profile" ? runtime / "tools/profile" : runtime / part;
+                for (const auto& name : files)
+                {
+                    const auto bytes = "stand-in " + part + " " + name + "\n";
+                    put(folder / name, bytes);
+                    listed += std::format(R"({}{{"path":"{}","size":{},"sha256":"{}"}})", listed.empty() ? "" : ",",
+                        name, bytes.size(), sha(bytes));
+                }
+                const auto version = part == "emulator" && !engine_version.empty() ? engine_version : release;
+                put(install / "manifests" / release / (part + ".json"), manifest(part, version, listed));
+            }
+        }
+
+        // The install as show23-pc 0.1.0 left it: the emulator layout (shadPS4.exe), no server floor yet.
+        void old_engine()
+        {
+            fs::remove_all(install / "runtime");
+            fs::remove_all(install / "manifests/0.2.8");
+            fs::remove(install / "manifests/server-state-version.txt");
+            write_runtime("0.1.0", {"shadPS4.exe"});
         }
 
         // The 0.2.8 launcher writes properties.json with rapidjson's PrettyWriter (4 spaces, ASCII).
@@ -219,15 +241,16 @@ TEST(migration_import_copies_settings_and_adopts_the_install_in_place)
     CHECK(tree(f.install) == install_before);
     CHECK(tree(f.root / "Old Launcher") == old_before);
 
-    // Copied: every show23-* key verbatim, the language and offline mode.
-    CHECK(f.settings.size() == 9u);
+    // Copied: the ordinary settings by name, the language and offline mode.
+    CHECK(f.settings.size() == 7u);
     CHECK(f.settings["show23-install"] == utils::string::path_to_utf8(f.install));
     CHECK(f.settings["show23-player-name"] == "Old Player");
     CHECK(f.settings["show23-resolution"] == "720p");
     CHECK(f.settings["show23-fullscreen"] == "true");
     CHECK(f.settings["show23-cards-offered"] == "true");
-    CHECK(f.settings["show23-unpacker"].empty() && f.settings.contains("show23-unpacker"));
-    CHECK(f.settings["show23-unpacker-consent"].starts_with("0123:"));
+    // Never copied: the unpacker choice and its approval (they decide what runs), listed as skipped.
+    CHECK(!f.settings.contains("show23-unpacker") && !f.settings.contains("show23-unpacker-consent"));
+    CHECK(action(report, "show23-unpacker") == "skipped" && action(report, "show23-unpacker-consent") == "skipped");
     CHECK(f.settings["launcher-language"] == "fr");
     CHECK(f.settings["launcher-offline-mode"] == "false");
     // Not copied: release caches, shortcut flags, window placement, the channel key.
@@ -244,10 +267,8 @@ TEST(migration_import_copies_settings_and_adopts_the_install_in_place)
     CHECK(report.channel.name == "beta" && report.channel.action == "copied");
     CHECK(f.channel == "beta" && f.channel_writes == 1u);
 
-    CHECK(get(f.new_root / "unpacker/orbis-unpkg.exe") == "MZ stand-in unpacker\n");
-    CHECK(get(f.new_root / "unpacker/tools/readme.txt") == "stand-in notes\n");
-    CHECK(report.unpacker.size() == 2u && report.unpacker[0].name == "orbis-unpkg.exe" &&
-          report.unpacker[0].action == "copied" && report.unpacker[1].name == "tools/readme.txt");
+    // The old unpacker folder is not copied.
+    CHECK(!fs::exists(f.new_root / "unpacker"));
 
     CHECK(report.changed && report.recorded);
     const auto done = get(f.new_root / "user/migrated.txt");
@@ -259,11 +280,11 @@ TEST(migration_import_copies_settings_and_adopts_the_install_in_place)
     CHECK(done.find("\nkey launcher-language\n") != std::string::npos);
     CHECK(done.find("release-cache") == std::string::npos);
     CHECK(done.find("\nchannel beta\n") != std::string::npos);
-    CHECK(done.find("\nunpacker orbis-unpkg.exe\n") != std::string::npos);
+    CHECK(done.find("unpacker") == std::string::npos);
     CHECK(migration::imported(f.new_root));
-    // Only the unpacker copy and migrated.txt are written into this launcher's folder.
+    // Only migrated.txt is written into this launcher's folder.
     const auto written = tree(f.new_root);
-    CHECK(written.size() == 6u);
+    CHECK(written.size() == 2u);
 
     const auto json = migration::to_json(report);
     rapidjson::Document parsed;
@@ -285,10 +306,9 @@ TEST(migration_second_import_changes_nothing)
     const auto second = f.run(later);
     CHECK(second.problem.empty());
     CHECK(!second.changed && !second.recorded);
-    for (const auto& row : second.keys) CHECK(row.action == "same");
+    for (const auto& row : second.keys) CHECK(row.action == (row.name.starts_with("show23-unpacker") ? "skipped" : "same"));
     CHECK(second.keys.size() == first.keys.size());
     CHECK(second.channel.action == "same" && f.channel_writes == 1u);
-    for (const auto& row : second.unpacker) CHECK(row.action == "same");
     CHECK(f.settings == settings);
     CHECK(tree(f.new_root) == written);
     CHECK(tree(f.install) == install);
@@ -300,13 +320,11 @@ TEST(migration_second_import_changes_nothing)
     CHECK(repaired.problem.empty() && !repaired.changed && !repaired.recorded);
     CHECK(action(repaired, "show23-player-name") == "same" && f.settings["show23-player-name"] == "Old_Player");
 
-    // A file the player replaced since is kept; one more key in the old tree is copied and recorded.
-    put(f.new_root / "unpacker/orbis-unpkg.exe", "MZ newer unpacker\n");
+    // A key the player changed since is copied again and recorded.
     f.settings["show23-player-name"] = "New Player";
     const auto third = f.run(later);
     CHECK(third.problem.empty() && third.changed && third.recorded);
     CHECK(action(third, "show23-player-name") == "copied" && f.settings["show23-player-name"] == "Old Player");
-    CHECK(third.unpacker[0].action == "kept" && get(f.new_root / "unpacker/orbis-unpkg.exe") == "MZ newer unpacker\n");
     CHECK(get(f.new_root / "user/migrated.txt").starts_with("show-pc migrated 1\ntime 2026-11-29T08:00:00Z\n"));
 }
 
@@ -460,7 +478,6 @@ TEST(migration_dry_run_writes_nothing)
     const auto report = f.run(how);
     CHECK(report.problem.empty() && report.dry_run && report.changed && !report.recorded);
     CHECK(action(report, "show23-install") == "copy" && report.channel.action == "copy");
-    CHECK(report.unpacker.size() == 2u && report.unpacker[0].action == "copy");
     CHECK(f.settings.empty() && f.channel_writes == 0u && !fs::exists(f.new_root));
     CHECK(tree(f.install) == install);
 
@@ -468,7 +485,7 @@ TEST(migration_dry_run_writes_nothing)
     how.guard = {fixture::unique_mutex("app")};
     how.launcher_version = launcher_version;
     const auto bare = migration::run(f.old_root, {}, how);
-    CHECK(bare.problem.empty() && action(bare, "launcher-language") == "copy" && bare.unpacker.size() == 2u);
+    CHECK(bare.problem.empty() && action(bare, "launcher-language") == "copy");
     rapidjson::Document parsed;
     CHECK(!parsed.Parse(migration::to_json(bare)).HasParseError() && parsed["dryRun"].GetBool() &&
           !parsed["imported"].GetBool() && parsed["ready"].GetBool());
@@ -484,9 +501,15 @@ TEST(migration_skips_values_this_launcher_does_not_know)
     const auto report = f.run();
     CHECK(report.problem.empty());
     CHECK(action(report, "launcher-language") == "skipped" && action(report, "launcher-offline-mode") == "skipped");
+    // An unknown show23-* key, a resolution and a fullscreen value it does not know: not copied.
+    f.write_properties({{"show23-install", utils::string::path_to_utf8(f.install)}, {"show23-resolution", "8k"},
+                        {"show23-fullscreen", "maybe"}, {"show23-something-new", "x"}});
+    const auto unknown = f.run();
+    CHECK(unknown.problem.empty() && action(unknown, "show23-resolution") == "skipped" &&
+          action(unknown, "show23-fullscreen") == "skipped" && action(unknown, "show23-something-new") == "absent");
+    CHECK(!f.settings.contains("show23-something-new") && !f.settings.contains("show23-resolution"));
     CHECK(f.settings.size() == 1u);
     CHECK(report.channel.action == "none" && f.channel == "stable");
-    CHECK(report.unpacker.empty());
     CHECK(get(f.new_root / "user/migrated.txt").find("\nkey launcher-language\n") == std::string::npos);
 }
 
@@ -494,31 +517,226 @@ TEST(migration_finds_the_source_requested_beside_or_in_local_appdata)
 {
     fixture f("find");
     const auto sibling_root = f.top / "show-pc"; // the neutral launcher extracted beside the old tree
-    CHECK(!migration::find_source(f.new_root, f.new_root, "show23-pc", std::nullopt));
+    CHECK(!migration::find_source(f.new_root, f.new_root, "show23-pc", std::nullopt, launcher_version));
 
-    const auto beside = migration::find_source(f.new_root, sibling_root, "show23-pc", std::nullopt);
+    const auto beside = migration::find_source(f.new_root, sibling_root, "show23-pc", std::nullopt, launcher_version);
     CHECK(beside && beside->root == f.old_root && beside->origin == "portable");
     // A test instance looks for the old launcher's test instance of the same name.
-    CHECK(!migration::find_source(f.new_root, sibling_root, "show23-pc-test-unit", std::nullopt));
+    CHECK(!migration::find_source(f.new_root, sibling_root, "show23-pc-test-unit", std::nullopt, launcher_version));
 
     // Non-portable: %LOCALAPPDATA%\show23-pc, here a redirected test folder (never the real one).
     const auto local = f.root / "LocalAppData";
     f.write_properties({{"show23-install", utils::string::path_to_utf8(f.install)}, {"launcher-update-channel", "beta"},
                         {"show23-player-name", "Local Player"}}, local / "show23-pc");
-    const auto found = migration::find_source(f.new_root, f.new_root, "show23-pc", local);
+    const auto found = migration::find_source(f.new_root, f.new_root, "show23-pc", local, launcher_version);
     CHECK(found && found->root == local / "show23-pc" && found->origin == "local");
     const auto report = f.run({}, found->root);
     CHECK(report.problem.empty());
     CHECK(f.settings["show23-player-name"] == "Local Player");
     // No channel.txt in a non-portable data root: the old launcher's channel key.
     CHECK(report.channel.name == "beta" && f.channel == "beta");
-    CHECK(report.unpacker.empty());
 
-    // migrate-from.txt wins, whatever else is around; a BOM and a line end are fine.
+    // migrate-from.txt comes first when what it names can be imported; a BOM and a line end are fine.
     put(f.new_root / "user/migrate-from.txt", "\xEF\xBB\xBF" + utils::string::path_to_utf8(f.old_root) + "\r\n");
-    const auto requested = migration::find_source(f.new_root, sibling_root, "show23-pc", local);
+    const auto requested = migration::find_source(f.new_root, sibling_root, "show23-pc", local, launcher_version);
     CHECK(requested && requested->root == f.old_root && requested->origin == "request");
     CHECK(migration::read_request(f.new_root) == f.old_root);
     put(f.new_root / "user/migrate-from.txt", "relative\\show23-pc\n");
     CHECK(!migration::read_request(f.new_root));
+}
+
+TEST(migration_brings_no_unpacker_trust_into_package_setup)
+{
+    fixture f("unpacker-trust");
+    // The old tree: a program that really runs as an unpacker (this test program acts as the fixture unpacker
+    // under that name) and the old launcher's choice of it and approval for exactly that file and path.
+    wchar_t self[MAX_PATH]{};
+    CHECK(GetModuleFileNameW(nullptr, self, MAX_PATH) != 0);
+    const auto legacy = f.old_root / "unpacker/orbis-unpkg.exe";
+    fs::remove(legacy);
+    fs::copy_file(self, legacy);
+    const auto legacy_consent = show23::find_unpacker(legacy, {}).consent;
+    CHECK(legacy_consent.size() > 65);
+    const auto legacy_digest = legacy_consent.substr(0, 64);
+    f.write_properties({{"show23-install", utils::string::path_to_utf8(f.install)},
+                        {"show23-unpacker", utils::string::path_to_utf8(legacy)},
+                        {"show23-unpacker-consent", legacy_consent}});
+    const auto report = f.run();
+    CHECK(report.problem.empty());
+    CHECK(!f.settings.contains(property_keys::UNPACKER) && !f.settings.contains(property_keys::UNPACKER_CONSENT));
+    CHECK(action(report, "show23-unpacker") == "skipped" && action(report, "show23-unpacker-consent") == "skipped");
+    CHECK(!fs::exists(f.new_root / "unpacker"));
+
+    // Package setup as this launcher runs it after the import: its unpacker folder, the approval it keeps.
+    const auto work = f.root / "setup";
+    show23::setup_request request{};
+    request.kind = show23::source_kind::automatic;
+    request.install = work / "install";
+    request.base = work / "base ok.pkg";
+    put(request.base, input_fixtures::package());
+    show23::setup_options options;
+    options.inputs.base = options.inputs.update = {3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"};
+    options.inputs.free_space = [](const auto&) { return 16ull * 1024 * 1024 * 1024; };
+    options.base.directories.fill(4);
+    options.base.modules.fill({3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"});
+    options.update = options.base;
+    options.bundled_unpackers = f.new_root / "unpacker";
+    options.shipped_unpackers = show23::shipped_unpackers();
+    options.trusted_unpacker = f.settings[property_keys::UNPACKER_CONSENT];
+    std::vector<std::string> remembered;
+    options.remember_unpacker = [&](const std::string& consent)
+    {
+        remembered.push_back(consent);
+        return true;
+    };
+    const auto finding = [](const show23::setup_report& result) -> std::string
+    {
+        for (const auto& stage : result.stages)
+            for (const auto& item : stage.findings)
+                if (item.id.starts_with("unpack.")) return item.id;
+        return {};
+    };
+    CHECK(show23::shipped_unpackers().empty());
+
+    // Nothing chosen: the old folder's program was not brought over, so there is none to run.
+    request.unpacker = utils::string::utf8_to_path(f.settings[property_keys::UNPACKER]);
+    CHECK(finding(show23::run_setup(request, options)) == "unpack.noProgram");
+    // The old launcher's program chosen again by path: asked for, not run.
+    request.unpacker = legacy;
+    CHECK(finding(show23::run_setup(request, options)) == "unpack.consent");
+    CHECK(!fs::exists(request.install / "data/games"));
+    // The same bytes in this launcher's own unpacker folder (put there by hand, or by an earlier import): found,
+    // but a name in that folder is not the release's trust, and the old approval names another path.
+    put(f.new_root / "unpacker/orbis-unpkg.exe", get(legacy));
+    request.unpacker.clear();
+    options.trusted_unpacker = legacy_consent;
+    const auto folder = show23::run_setup(request, options);
+    CHECK(finding(folder) == "unpack.consent");
+    // The program it asks about is the copy in this launcher's folder, not the old tree's.
+    std::string asked;
+    for (const auto& stage : folder.stages)
+        for (const auto& item : stage.findings)
+            if (item.id == "unpack.consent") asked = std::get<std::string>(item.values.at("path"));
+    std::error_code same_error;
+    CHECK(fs::equivalent(utils::string::utf8_to_path(asked), f.new_root / "unpacker/orbis-unpkg.exe", same_error));
+    CHECK(!fs::exists(request.install / "data/games") && remembered.empty());
+
+    // A program the release ships (its digest recorded by the launcher) runs from that folder without a prompt.
+    options.shipped_unpackers = {legacy_digest};
+    options.trusted_unpacker.clear();
+    const auto shipped = show23::run_setup(request, options);
+    CHECK(shipped.finished() && remembered.empty());
+    CHECK(show23::inspect_game(request.install).state == show23::record_state::ready);
+}
+
+TEST(migration_refuses_an_install_still_on_the_0_1_engine_and_changes_nothing)
+{
+    fixture f("old-engine");
+    f.old_engine();
+    const auto install = tree(f.install);
+    const auto old = tree(f.root / "Old Launcher");
+    const auto report = f.run();
+    CHECK(report.problem == "oldRuntime" && report.detail == "0.1.0");
+    CHECK(report.install == f.install && report.source == f.old_root && report.runtime == "0.1.0");
+    // Not adopted and not repaired: nothing written anywhere.
+    CHECK(tree(f.install) == install && tree(f.root / "Old Launcher") == old);
+    CHECK(f.settings.empty() && f.channel_writes == 0u && !fs::exists(f.new_root));
+    const auto checked = migration::check_source(f.old_root, launcher_version);
+    CHECK(checked.problem == "oldRuntime" && checked.install == f.install);
+    rapidjson::Document parsed;
+    CHECK(!parsed.Parse(migration::to_json(report)).HasParseError() && parsed["problem"] == "oldRuntime" &&
+          parsed["source"] == utils::string::path_to_utf8(f.old_root) && parsed["install"] == utils::string::path_to_utf8(f.install));
+
+    // A 0.2 release folder whose engine part still lists the emulator and not the native engine is one too.
+    fixture g("old-layout");
+    fs::remove_all(g.install / "runtime");
+    fs::remove_all(g.install / "manifests/0.2.8");
+    g.write_runtime("0.2.8", {"shadPS4.exe"});
+    CHECK(g.run().problem == "oldRuntime");
+    // A 0.2 runtime that is only damaged is not called old: it is the verification that fails.
+    fixture h("not-old");
+    fs::remove(h.install / "runtime/0.2.8/emulator/bb-probe.exe");
+    CHECK(h.run().problem == "runtimeVerify");
+}
+
+TEST(migration_check_source_reads_without_hashing)
+{
+    fixture f("check");
+    CHECK(migration::check_source(f.old_root, launcher_version).problem.empty());
+    CHECK(migration::check_source(f.root / "nothing", launcher_version).problem == "source");
+
+    // The same size, other bytes: only the import's SHA-256 check finds it.
+    put(f.install / "runtime/0.2.8/server/olserver.py", std::string(get(f.install / "runtime/0.2.8/server/olserver.py").size(), 'x'));
+    CHECK(migration::check_source(f.old_root, launcher_version).problem.empty());
+    CHECK(f.run().problem == "runtimeVerify");
+
+    // A gutted install (files removed) is found before Import.
+    fs::remove(f.install / "runtime/0.2.8/emulator/bb-probe.exe");
+    const auto gutted = migration::check_source(f.old_root, launcher_version);
+    CHECK(gutted.problem == "runtimeVerify" && gutted.detail.find("bb-probe.exe") != std::string::npos);
+    CHECK(gutted.install == f.install);
+    CHECK(f.settings.empty() && !fs::exists(f.new_root));
+}
+
+TEST(migration_prefers_a_show23_pc_whose_install_can_be_imported)
+{
+    // The owner's case: a stale non-portable profile (in %LOCALAPPDATA%, here a test folder) naming an old
+    // 0.1 test install, and the portable show23-pc he plays from.
+    fixture good("good");
+    fixture stale("stale");
+    stale.old_engine();
+    const auto local = good.root / "LocalAppData";
+    good.write_properties({{"show23-install", utils::string::path_to_utf8(stale.install)}, {"show23-player-name", "Stale"}},
+                          local / "show23-pc");
+    const auto beside_launcher = good.top / "show-pc"; // the new launcher extracted beside the good tree
+
+    // Only the stale profile is found: it is shown with the folder, the install and its problem.
+    const auto alone = migration::source_candidates(good.new_root, good.new_root, "show23-pc", local, launcher_version);
+    CHECK(alone.size() == 1u);
+    CHECK(alone[0].root == local / "show23-pc" && alone[0].origin == "local" && alone[0].install == stale.install);
+    CHECK(alone[0].problem == "oldRuntime" && alone[0].detail == "0.1.0");
+    const auto shown = migration::pick_source(alone);
+    CHECK(shown && shown->root == local / "show23-pc" && shown->problem == "oldRuntime");
+
+    // The good one beside the launcher too: it is picked, and the stale one is still listed.
+    const auto both = migration::source_candidates(good.new_root, beside_launcher, "show23-pc", local, launcher_version);
+    CHECK(both.size() == 2u && both[0].origin == "portable" && both[1].origin == "local");
+    const auto picked = migration::pick_source(both);
+    CHECK(picked && picked->root == good.old_root && picked->origin == "portable" && picked->install == good.install);
+    CHECK(picked->problem.empty());
+
+    // Whatever the order: migrate-from.txt naming the stale profile does not win over a good one.
+    put(good.new_root / "user/migrate-from.txt", utils::string::path_to_utf8(local / "show23-pc") + "\n");
+    const auto requested = migration::find_source(good.new_root, beside_launcher, "show23-pc", local, launcher_version);
+    CHECK(requested && requested->root == good.old_root && requested->origin == "portable");
+    fs::remove(good.new_root / "user/migrate-from.txt");
+
+    // The stale one beside the launcher, the good one in %LOCALAPPDATA%: the good one.
+    fixture flipped("flipped");
+    flipped.old_engine();
+    const auto other_local = flipped.root / "LocalAppData";
+    flipped.write_properties({{"show23-install", utils::string::path_to_utf8(good.install)}}, other_local / "show23-pc");
+    const auto local_pick = migration::find_source(flipped.new_root, flipped.top / "show-pc", "show23-pc", other_local,
+                                                   launcher_version);
+    CHECK(local_pick && local_pick->origin == "local" && local_pick->install == good.install && local_pick->problem.empty());
+
+    // None can be imported: the one that came closest is shown, not the first.
+    flipped.write_properties({{"show23-player-name", "No Install"}});
+    fixture stale2("stale2");
+    stale2.old_engine();
+    flipped.write_properties({{"show23-install", utils::string::path_to_utf8(stale2.install)}}, other_local / "show23-pc");
+    const auto none = migration::source_candidates(flipped.new_root, flipped.top / "show-pc", "show23-pc", other_local,
+                                                   launcher_version);
+    CHECK(none.size() == 2u && none[0].problem == "noInstall" && none[1].problem == "oldRuntime");
+    const auto closest = migration::pick_source(none);
+    CHECK(closest && closest->origin == "local" && closest->problem == "oldRuntime");
+
+    // The good tree, chosen by folder (Choose folder), imports; its install and the stale ones are unchanged.
+    const auto good_install = tree(good.install);
+    const auto stale_install = tree(stale.install);
+    const auto report = good.run({}, *migration::data_root(good.top));
+    CHECK(report.problem.empty() && report.source == good.old_root && report.install == good.install);
+    CHECK(good.settings["show23-install"] == utils::string::path_to_utf8(good.install));
+    CHECK(tree(good.install) == good_install && tree(stale.install) == stale_install);
+    CHECK(migration::pick_source({}) == std::nullopt);
 }

@@ -39,6 +39,7 @@ namespace games
         .display_name = "MLB The Show 23",
         .card_art = "show23-card.png",
         .banner_art = "show23-banner.png",
+        .thumb_art = "show23-thumb.png",
         .content_id = "UP9000-CUSA35521_00-MLBTHESHOW23SHIP",
         .base = {"1.00", "01.00",
             {38'785'273, "78858c91ee74e69056c8000cb54d3451b2d738b9b9d3d89c006b704be3ec3aa1"}, base},

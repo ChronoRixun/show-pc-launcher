@@ -181,6 +181,7 @@ namespace show23
         options.inputs = default_input_check_options();
         options.remember = remember_install;
         options.bundled_unpackers = utils::properties::get_appdata_path() / "unpacker";
+        options.shipped_unpackers = shipped_unpackers();
         options.trusted_unpacker = utils::properties::load(property_keys::UNPACKER_CONSENT).value_or("");
         options.remember_unpacker = [](const auto& consent)
         {
@@ -278,7 +279,7 @@ namespace show23
                     }
                 }
 
-                auto program = find_unpacker(request.unpacker, options.bundled_unpackers);
+                auto program = find_unpacker(request.unpacker, options.bundled_unpackers, options.shipped_unpackers);
                 if (program.error)
                     return program.error == std::string_view("unpack.noProgram") ? stop(program.error) : fail(program.error);
                 const auto program_path = utils::string::path_to_utf8(program.file.path);
