@@ -76,9 +76,7 @@ Back up `data\profiles` together with the install's `manifests` folder to keep y
 
 - Frame rate: menus run smoothly, but games have small stutters and do not hold a steady 60 frames a second.
 - A full CPU game has not yet been played from start to finish in the release build.
-- The Captain card feature is unverified.
 - About 211 special cards are left out of the import because they could not be matched to a roster player.
-- Choice packs are not supported.
 - The game engine targets 64-bit Windows. Trophy tracking is off in this release.
 - You need your own legally obtained copy of the game. Nothing here contains game files or card art.
 

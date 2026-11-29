@@ -36,9 +36,7 @@ Startup and version-selection log: show-pc/versions/bootstrap.log
 Known limits
 - Small stutters, and games do not hold a steady 60 frames a second.
 - A full CPU game has not yet been played start to finish in this release.
-- The Captain card feature is unverified.
 - About 211 special cards are left out because they could not be matched to a roster player.
-- Choice packs are not supported.
 - Trophy tracking is off.
 
 Problems
