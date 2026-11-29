@@ -4,7 +4,7 @@ const { page, test } = require('./harness');
 // get-games as the native launcher returns it in a test instance: Show 23 and the synthetic fixture.
 const show23 = {
     key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521', state: 'setUp',
-    art: { card: 'show23-card.png', banner: 'show23-banner.png' },
+    art: { card: 'show23-card.png', banner: 'show23-banner.png', thumb: 'show23-thumb.png' },
     features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true, matchData: true },
     commands: {
         status: 'get-show23', setup: 'setup-show23', setupStatus: 'get-setup-inputs', cancelSetup: 'cancel-setup',
@@ -66,7 +66,8 @@ test('games: the list comes from the descriptors with Show 23 first and its art'
     const buttons = view.id('game-list').querySelectorAll('[data-game]');
     assert.deepEqual(buttons.map(button => button.dataset.game), ['show23', 'fixture']);
     assert.equal(buttons[0].textContent, 'MLB The Show 23');
-    assert.equal(buttons[0].querySelector('img').getAttribute('src'), './assets/img/show23-card.png');
+    assert.equal(buttons[0].querySelector('img').getAttribute('src'), './assets/img/show23-thumb.png');
+    assert.equal(buttons[0].querySelector('img').getAttribute('srcset'), './assets/img/show23-thumb-2x.png 2x');
     assert.equal(buttons[1].querySelector('img'), null, 'no art: a neutral thumb');
     assert.equal(buttons[1].querySelector('.nav-thumb-blank').textContent, 'F');
     assert.equal(view.id('games-caption').textContent, 'Games');
@@ -76,6 +77,18 @@ test('games: the list comes from the descriptors with Show 23 first and its art'
     assert.equal(view.id('hero-card-blank').hidden, true);
     assert.match(view.id('home-hero').style.backgroundImage, /show23-banner\.png.*show23-banner-2x\.png/);
     assert.equal(view.sent('get-show23').length >= 1 && view.sent('get-fixture').length >= 1, true, 'each tile reads its own state');
+});
+
+test('games: a tile with a card but no thumb shows the card in the sidebar', async () => {
+    const view = open({ 'get-games': [show23, { ...fixture, art: { card: 'fixture-card.png', banner: '' } }] });
+    await view.clock.advance(0);
+    const thumb = view.id('game-list').querySelector('[data-game="fixture"] img');
+    assert.equal(thumb.getAttribute('src'), './assets/img/fixture-card.png');
+    assert.equal(thumb.getAttribute('srcset'), './assets/img/fixture-card-2x.png 2x');
+    view.id('fixture').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('hero-card').getAttribute('src'), './assets/img/fixture-card.png');
+    assert.equal(view.id('home-hero').classList.contains('no-banner'), true);
 });
 
 test('games: the generic page shows a game without art or Show 23 features', async () => {

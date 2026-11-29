@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { page, test } = require('./harness');
 
 // The MLB The Show 24 tile as get-games returns it in a test instance (between Show 23 and the fixture):
-// no art yet, no Show 23 features, folders only in Set up.
+// its own card and sidebar thumb but no banner, no Show 23 features, folders only in Set up.
 const show23 = {
     key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521', state: 'setUp',
     art: { card: 'show23-card.png', banner: 'show23-banner.png' },
@@ -15,7 +15,7 @@ const show23 = {
 };
 const show24 = {
     key: 'show24', displayName: 'MLB The Show 24', titleId: 'CUSA43942', playableVersion: '1.00', state: 'notSetUp',
-    art: { card: '', banner: '' },
+    art: { card: 'show24-card.png', banner: '', thumb: 'show24-thumb.png' },
     features: { cardImport: false, mods: false, unlockAllCards: false, removeCopy: false, versions: false, matchData: false,
         versus: false, setupPackages: false, runtimeChannel: true },
     commands: {
@@ -67,18 +67,22 @@ function open(overrides = {}) {
     return { ...view, requests, id, sent };
 }
 
-test('show24: the tile sits between Show 23 and the fixture with an initials card', async () => {
+test('show24: the tile sits between Show 23 and the fixture with its own card and thumb', async () => {
     const view = open();
     await view.clock.advance(0);
     const buttons = view.id('game-list').querySelectorAll('[data-game]');
     assert.deepEqual(buttons.map(button => button.dataset.game), ['show23', 'show24', 'fixture']);
-    assert.equal(buttons[1].querySelector('img'), null);
-    assert.equal(buttons[1].querySelector('.nav-thumb-blank').textContent, 'M24');
+    assert.equal(buttons[1].querySelector('img').getAttribute('src'), './assets/img/show24-thumb.png');
+    assert.equal(buttons[1].querySelector('img').getAttribute('srcset'), './assets/img/show24-thumb-2x.png 2x');
+    assert.equal(buttons[1].querySelector('.nav-thumb-blank'), null);
     view.id('show24').click();
     await view.clock.advance(0);
     assert.equal(view.id('hero-title').textContent, 'MLB The Show 24');
-    assert.equal(view.id('hero-card').hidden, true);
-    assert.equal(view.id('hero-card-blank').textContent, 'M24');
+    assert.equal(view.id('hero-card').hidden, false);
+    assert.equal(view.id('hero-card').getAttribute('src'), './assets/img/show24-card.png');
+    assert.equal(view.id('hero-card').getAttribute('srcset'), './assets/img/show24-card-2x.png 2x');
+    assert.equal(view.id('hero-card-blank').hidden, true);
+    assert.equal(view.id('home-hero').classList.contains('no-banner'), true);
     assert.equal(view.id('cards-panel').hidden, true);
     assert.equal(view.id('mods').hidden, true);
     assert.equal(view.id('match-data-open')?.hidden ?? true, true);

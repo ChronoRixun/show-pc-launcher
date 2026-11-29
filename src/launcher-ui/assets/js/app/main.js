@@ -11,7 +11,7 @@
     // The Show 23 tile as a launcher without get-games describes it; get-show23 and its companions stay as its names.
     const show23Game = {
         key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521',
-        art: { card: 'show23-card.png', banner: 'show23-banner.png' },
+        art: { card: 'show23-card.png', banner: 'show23-banner.png', thumb: 'show23-thumb.png' },
         features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true, matchData: true, versus: false, setupPackages: true },
         commands: {
             status: 'get-show23', setup: 'setup-show23', setupStatus: 'get-setup-inputs', cancelSetup: 'cancel-setup',
@@ -151,9 +151,12 @@
             button.id = desc.key;
             button.dataset.page = 'game';
             button.dataset.game = desc.key;
-            if (desc.art.card) {
+            // The sidebar uses the small thumb drawn for it, else the card scaled down.
+            const thumbArt = desc.art.thumb || desc.art.card;
+            if (thumbArt) {
                 const thumb = make('img', 'nav-thumb');
-                thumb.setAttribute('src', artPath(desc.art.card));
+                thumb.setAttribute('src', artPath(thumbArt));
+                thumb.setAttribute('srcset', artPath(retina(thumbArt)) + ' 2x');
                 thumb.setAttribute('alt', '');
                 thumb.setAttribute('draggable', 'false');
                 button.appendChild(thumb);

@@ -103,6 +103,10 @@ The build produces the real launcher at `build\bin\x64\Release\show-pc.exe` and 
 
 For source setup, `generate.bat` fetches the five repositories listed in `.gitmodules` from GitHub when initialized as submodules. In a plain source directory it fetches the pinned source archives from `https://codeload.github.com/<owner>/<repo>/zip/<commit>`. CEF is fetched from `https://cef-builds.spotifycdn.com/<cef-build>.tar.bz2`. These are developer build-time contacts.
 
+### Tile art
+
+The game cards and sidebar thumbs in `src/launcher-ui/assets/img` are original artwork drawn by `art/tiles/build.py` from shapes, gradients and noise filters, with the numbers set in Oswald. Each game keeps the same layout in the colours of its year. To change them, edit the script and run `python art/tiles/build.py`; it writes the SVG sources next to itself and the PNG files the launcher loads, and needs Chrome or Edge and Pillow.
+
 ### Package the playable release
 
 Set `LAUNCHER_PACKAGE_VERSION` from `tools/release-version.txt` before building Release x64. After the build, supply the engine package and staged Windows server. If the matching manual script or server licence is outside the server folder, pass its path explicitly.
@@ -145,7 +149,7 @@ The embedded interface uses `http://show-pc.invalid/` internally. CEF serves tha
 
 ## Legal
 
-This is an unofficial fan project. It is not affiliated with or endorsed by Sony Interactive Entertainment, San Diego Studio, Major League Baseball or the MLB Players Association. *MLB The Show* and related names are trademarks of their owners and are used only to identify what the software works with. You need your own legally obtained copy of the game; this project redistributes no game files and no card art.
+This is an unofficial fan project. It is not affiliated with or endorsed by Sony Interactive Entertainment, San Diego Studio, Major League Baseball or the MLB Players Association. *MLB The Show* and related names are trademarks of their owners and are used only to identify what the software works with. You need your own legally obtained copy of the game; this project redistributes no game files and no card art. The launcher's tile art is original and uses no official artwork or logos.
 
 ## Credits
 

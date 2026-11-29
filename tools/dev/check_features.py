@@ -537,24 +537,39 @@ def show24_tile(work, exe, env, name, packager):
                     "document.getElementById('game-state').textContent === 'Ready' && "
                     "!document.getElementById('play').hidden && !document.getElementById('play').disabled")
     show24_shown = "document.getElementById('hero-title').textContent === 'MLB The Show 24'"
+
+    def loaded(selector):
+        # An image that is shown and whose file was found and decoded.
+        return (f"(e => !!e && !e.hidden && e.complete && e.naturalWidth > 0)"
+                f"(document.querySelector(\"{selector}\"))")
     windows = []
     with session(instance, port, exe, env) as launcher:
         games = launcher.command("get-games")
         expect([game["key"] for game in games], ["show23", "show24", "fixture"])
         tile = games[1]
         expect((tile["displayName"], tile["titleId"], tile["state"]), ("MLB The Show 24", "CUSA43942", "notSetUp"))
-        expect(tile["art"], {"card": "", "banner": ""})
+        expect(tile["art"], {"card": "show24-card.png", "banner": "", "thumb": "show24-thumb.png"})
+        expect(games[0]["art"], {"card": "show23-card.png", "banner": "show23-banner.png", "thumb": "show23-thumb.png"})
         expect({key: tile["features"][key] for key in ("cardImport", "mods", "matchData", "versus", "setupPackages")},
                {"cardImport": False, "mods": False, "matchData": False, "versus": False, "setupPackages": False})
         expect(tile["commands"]["play"], "play-show24")
         launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
         page(show23_ready)
+        # The tile art files exist and decode: both sidebar thumbs and the Show 23 card.
+        page(f"{loaded('#show23 img.nav-thumb')} && {loaded('#show24 img.nav-thumb')} && {loaded('#hero-card')}")
+        art_shot = work / "show24-tile-0-show23-art.png"
+        launcher.screenshot(art_shot)
+        if SCREENSHOTS:
+            SCREENSHOTS.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(art_shot, SCREENSHOTS / art_shot.name)
 
         before = launcher.command("get-show24")
         assert not before["setUp"] and before["folder"] == "", before
         launcher.evaluate("document.getElementById('show24').click()")
         page(show24_shown + " && document.getElementById('game-state').textContent === 'Not set up'")
-        expect(launcher.evaluate("document.querySelector('#show24 .nav-thumb-blank')?.textContent"), "M24")
+        page(f"{loaded('#hero-card')} && document.getElementById('hero-card').getAttribute('src').endsWith('show24-card.png') "
+             "&& document.getElementById('home-hero').classList.contains('no-banner')")
+        expect(launcher.evaluate("document.querySelector('#show24 .nav-thumb-blank')"), None)
         shot("not-set-up")
         launcher.evaluate("document.getElementById('setup-open').click()")
         page("!document.getElementById('setup').hidden && document.getElementById('base-kind').hidden && "
@@ -681,6 +696,7 @@ def show24_tile(work, exe, env, name, packager):
     return {"instance": instance, "install": str(install), "tile": tile, "setup": setup_state["stages"]["finish"],
             "record": record, "waiting": waiting, "channel": channel, "verify": verified, "plan": plan,
             "trace": trace, "server": server, "show23": show23_state, "stopped": stopped, "screenshots": shots,
+            "artScreenshot": str(art_shot),
             "visibleOrForegroundWindows": windows}
 
 

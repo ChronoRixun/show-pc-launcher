@@ -964,6 +964,7 @@ namespace commands
             rapidjson::Value art(rapidjson::kObjectType);
             art.AddMember("card", text(descriptor.card_art), a);
             art.AddMember("banner", text(descriptor.banner_art), a);
+            art.AddMember("thumb", text(descriptor.thumb_art), a);
             tile.AddMember("art", art, a);
             const auto show23 = &descriptor == &games::show23;
             rapidjson::Value features(rapidjson::kObjectType);

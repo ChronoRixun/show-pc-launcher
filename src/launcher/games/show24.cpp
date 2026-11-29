@@ -45,8 +45,9 @@ namespace games
         .key = "show24",
         .title_id = "CUSA43942",
         .display_name = "MLB The Show 24",
-        .card_art = "",
+        .card_art = "show24-card.png",
         .banner_art = "",
+        .thumb_art = "show24-thumb.png",
         .content_id = "UP9000-CUSA43942_00-MLBTHESHOW24SHIP",
         // The two builds the engine's local service supports (size and SHA-256 of eboot.bin).
         .base = {"1.00", "01.00",

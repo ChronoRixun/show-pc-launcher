@@ -87,7 +87,7 @@ namespace games
         game.key = "fixture";
         game.title_id = "TEST00000";
         game.display_name = "Fixture";
-        game.card_art = game.banner_art = game.content_id = "";
+        game.card_art = game.banner_art = game.thumb_art = game.content_id = "";
         game.game_directory = R"(data\games\TEST00000)";
         game.ready_text = "TEST00000\n";
         game.engine_cache = "data/engine-cache/TEST00000";
