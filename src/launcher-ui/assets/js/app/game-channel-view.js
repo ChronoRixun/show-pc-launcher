@@ -9,7 +9,7 @@
     const t = (key, values) => window.LauncherI18n ? window.LauncherI18n.t(key, values) : key;
     const run = (command, data) => window.executeCommand(command, data);
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-    const state = { games: [], channels: {}, following: false };
+    const state = { games: [], channels: {}, following: false, launcher: '' };
 
     function make(tag, classes, text) {
         const element = document.createElement(tag);
@@ -101,7 +101,9 @@
             select.id = 'game-channel-' + game.key;
             // Read as "MLB The Show 23 Engine and server".
             select.setAttribute('aria-labelledby', 'game-group-' + game.key + ' ' + name.id);
-            const follow = info.setting ? '' : info.channel;
+            // "Same as the launcher" names the launcher's channel: what the backend resolves for a game that
+            // follows it, else (a game with its own choice, or before the backend answers) Settings' channel.
+            const follow = (!info.setting && info.channel) || state.launcher;
             for (const [value, key] of [['', 'gameChannel.follow'], ['stable', 'updateChannel.stable'], ['beta', 'updateChannel.beta']]) {
                 const option = make('option', '', value ? t(key) : t(key, { channel: t('updateChannel.' + (follow || 'stable')) }));
                 option.value = value;
@@ -134,6 +136,22 @@
     async function refresh(key) {
         state.channels[key] = await run('get-game-channel', { game: key }) || {};
         return !!state.channels[key].busy;
+    }
+
+    // Reads every row again: after the launcher's channel changed (a game that follows it now follows the
+    // other one) and once a first start is confirmed (until then the backend may answer nothing).
+    async function reread() {
+        for (const game of state.games) await refresh(game.key);
+        render();
+    }
+
+    // main.js passes the launcher's channel whenever it paints Settings.
+    function launcherChannel(channel) {
+        const value = channel === 'beta' ? 'beta' : 'stable';
+        const changed = state.launcher && state.launcher !== value;
+        state.launcher = value;
+        render();
+        return changed ? ready.then(reread) : ready;
     }
 
     async function follow() {
@@ -183,5 +201,6 @@
         $('check-parts')?.addEventListener('click', () => { if (!window.IS_OFFLINE) check(); });
     }
 
-    window.GameChannelView = { render, check, refresh: follow, ready: init() };
+    const ready = init();
+    window.GameChannelView = { render, check, refresh: follow, reread, launcherChannel, ready };
 })();

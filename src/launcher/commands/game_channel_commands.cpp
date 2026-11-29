@@ -26,6 +26,8 @@ namespace commands::game_channel_commands
             std::uint64_t missing{}, done{}, total{};
             std::int64_t checked_at{};
             std::optional<game_channel::offer> offer;
+            // The channel the last check asked; a check result is only for that channel.
+            std::optional<release_channel::channel> checked_channel;
             bool working{};
             std::atomic_bool cancel{};
             std::jthread worker;
@@ -71,6 +73,21 @@ namespace commands::game_channel_commands
             return "up-to-date";
         }
 
+        // A game that follows the launcher follows its current channel: when the launcher's channel (or the
+        // game's own choice) changed since the last check, that check's result is for the other channel.
+        // Called with the state locked.
+        void forget_other_channel(channel_state& state)
+        {
+            if (state.working || !state.checked_channel ||
+                *state.checked_channel == game_channel::channel_for(*state.hooks.game)) return;
+            state.checked_channel.reset();
+            state.phase = state.phase == "offline" ? "offline" : "idle";
+            state.offer.reset();
+            state.latest.clear();
+            state.error.clear();
+            state.missing = state.done = state.total = 0;
+        }
+
         template <typename Body>
         bool start(channel_state& state, Body body)
         {
@@ -101,8 +118,10 @@ namespace commands::game_channel_commands
         {
             const auto& game = *state.hooks.game;
             const auto version = launcher_update::running_version();
-            auto result = game_channel::check(game, game_channel::channel_for(game), version);
+            const auto selected = game_channel::channel_for(game);
+            auto result = game_channel::check(game, selected, version);
             std::lock_guard lock(state.mutex);
+            state.checked_channel = selected;
             state.checked_at = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::system_clock::now().time_since_epoch()).count();
             state.error = result.error;
@@ -166,6 +185,7 @@ namespace commands::game_channel_commands
                 return rapidjson::Value(text.data(), static_cast<rapidjson::SizeType>(text.size()), a);
             };
             std::lock_guard lock(state->mutex);
+            forget_other_channel(*state);
             response.AddMember("game", rapidjson::StringRef(game.key), a);
             response.AddMember("setting", json(game_channel::channel_setting(game)), a);
             response.AddMember("channel", rapidjson::StringRef(release_channel::channel_name(game_channel::channel_for(game))), a);
@@ -214,6 +234,7 @@ namespace commands::game_channel_commands
                 return;
             }
             std::lock_guard lock(state->mutex);
+            forget_other_channel(*state);
             if (state->working || state->phase != "available" || !state->offer ||
                 state->offer->set.version != string(value, "version"))
             {

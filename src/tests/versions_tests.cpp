@@ -499,6 +499,17 @@ TEST(versioned_layout_resolves_stable_roots_from_a_version_slot)
     CHECK(!versioned_start::locate(versions_root / "0.1.3.partial" / launcher_exe));
 }
 
+TEST(trial_start_answers_the_read_only_settings_rows)
+{
+    // A first start of a new version runs as a trial until it is confirmed. The page reads Settings >
+    // Updates then too: each game's Engine and server row, whose "Same as the launcher" names the
+    // launcher's channel, must get its answer, not an empty one.
+    for (const auto* command : {"get-settings", "get-parts", "get-launcher-update", "get-games", "get-game-channel"})
+        CHECK(versioned_start::trial_allows(command));
+    for (const auto* command : {"set-game-channel", "check-game-channel", "download-game-channel", "save-setting"})
+        CHECK(!versioned_start::trial_allows(command));
+}
+
 TEST(version_record_readers_allow_an_atomic_replacement_handle)
 {
     fixture f;

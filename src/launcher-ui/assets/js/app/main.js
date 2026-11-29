@@ -890,6 +890,8 @@
         window.LauncherI18n.applyStaticTranslations();
         $('language').value = window.LauncherI18n.getLanguage();
         setRadio('channel', saved.channel || 'stable');
+        // Each game's "Same as the launcher" row names this channel, and is read again when it changes.
+        window.GameChannelView?.launcherChannel(saved.channel);
         setRadio('location', state.location);
         $('switch-mode').disabled = (state.location === 'portable') === !!saved.portable;
         $('offline').checked = !!saved.offlineSaved;
@@ -1548,6 +1550,8 @@
             if (state.startup.waiting) state.startup = { deferred: true };
             paintStartup();
             await Promise.all(tiles().map(tile => gameState(tile)));
+            // Settings > Updates read each game's channel before the start was confirmed: read it again.
+            await window.GameChannelView?.reread();
         }
         // Import from show23-pc that a show23-pc update asked for: only once the start is settled.
         window.MigrationView?.begin(!state.startup.waiting && !state.startup.deferred);

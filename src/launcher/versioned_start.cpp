@@ -130,19 +130,23 @@ namespace versioned_start
 
     bool unlocked() { return status() == gate::open; }
 
-    bool command_allowed(std::string_view command)
+    bool trial_allows(std::string_view command)
     {
-        if (unlocked()) return true;
         // Keep the window and read-only Home information usable during the trial.
         constexpr std::string_view allowed[] = {
             "show", "close", "minimize", "is-maximized", "toggle-maximize",
             "confirm-launcher-started", "get-startup", "get-settings", "get-show23",
             "get-parts", "get-launcher-update", "get-play", "get-card-import", "get-verify",
             "get-setup-inputs", "get-mod-import", "get-support-diagnostics", "suggest-player-name", "get-games",
-            "get-import-show23-pc",
+            "get-import-show23-pc", "get-game-channel",
             "get-fixture", "get-fixture-play", "get-fixture-setup", "get-fixture-verify", "get-fixture-runtime-repair"
         };
         return std::ranges::find(allowed, command) != std::end(allowed);
+    }
+
+    bool command_allowed(std::string_view command)
+    {
+        return unlocked() || trial_allows(command);
     }
 
     std::string take_notices()
