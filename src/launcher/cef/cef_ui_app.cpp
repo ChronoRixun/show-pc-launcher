@@ -57,7 +57,16 @@ namespace cef
             char value[4]{};
             separate = GetEnvironmentVariableA("LAUNCHER_FIXTURE_MULTI_PROCESS", value, sizeof(value)) == 1 && value[0] == '1';
 #endif
-            if (!separate) command_line->AppendSwitch("single-process");
+            if (!separate)
+            {
+                command_line->AppendSwitch("single-process");
+                // The launcher is built with /CETCOMPAT, so Windows checks its return addresses against a
+                // shadow stack. V8's compiled code replaces return addresses (on-stack replacement of a busy
+                // loop, deoptimization), which ends the process with a fail-fast. Chromium starts renderers
+                // without the shadow stack, but in a single process the page runs in the launcher: keep V8
+                // to its interpreter there.
+                command_line->AppendSwitchWithValue("js-flags", "--jitless");
+            }
             command_line->AppendSwitch("disable-gpu");
         }
         command_line->AppendSwitch("disable-background-networking");
