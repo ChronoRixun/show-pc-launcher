@@ -40,8 +40,9 @@ def write(path, data):
 # The server files each game's descriptor asks for (games::game_descriptor::server_files), as placeholders.
 SERVER_FILES = {
     "show23": ("roster_decode.py", "manual_mode.py", "card_import.py", "tables/ol-messages.csv", "replies/fixture.txt"),
-    "show24": ("roster_decode.py", "tables/ol-messages-CUSA43942-0100.csv", "replies/fixture.txt",
-               "content/CUSA43942/r16/manifest.json", "content/CUSA43942/r7/manifest.json"),
+    "show24": ("roster_decode.py", "showdown_covers.py", "tables/ol-messages-CUSA43942-0100.csv", "replies/fixture.txt",
+               "content/CUSA43942/r21/manifest.json", "content/CUSA43942/r19/manifest.json",
+               "content/CUSA43942/r7/manifest.json"),
 }
 
 
@@ -647,7 +648,7 @@ def show24_tile(work, exe, env, name, packager):
         assert waiting["setUp"] and not waiting["ready"] and not waiting["runtimeFresh"], waiting
         expect(waiting.get("runtimeUnavailable"), True)
         launcher.evaluate("document.getElementById('setup-done').click()")
-        notice = "No engine and local server for MLB The Show 24 have been published yet."
+        notice = "The engine and local server for MLB The Show 24 are not downloaded yet."
         page(show24_shown + f" && document.getElementById('game-source-notice').textContent.startsWith('{notice}') && "
              "document.getElementById('play').disabled")
         expect(launcher.evaluate("document.getElementById('game-meta').textContent").split("\n")[0][:40],
@@ -739,10 +740,12 @@ def show24_tile(work, exe, env, name, packager):
         assert after["ready"], after
     show23_after = tree_digest(show23_install, skip)
     assert show23_before == show23_after, sorted(set(show23_before.items()) ^ set(show23_after.items()))
-    # Outside a test instance this build does not list the tile.
-    hidden = subprocess.run([exe, "-dry-run-play", "show24", install], capture_output=True, env=env, timeout=15,
+    # Outside a test instance the build lists the tile too (only a build made with --hide-show24-tile
+    # keeps it to test instances): the dry run answers with the same command line.
+    listed = subprocess.run([exe, "-dry-run-play", "show24", install], capture_output=True, env=env, timeout=15,
                             creationflags=subprocess.CREATE_NO_WINDOW)
-    expect(hidden.returncode, 2)
+    assert listed.returncode == 0, (listed.returncode, listed.stderr)
+    expect(json.loads(listed.stdout)["arguments"][-2:], plan["arguments"][-2:])
     return {"instance": instance, "install": str(install), "tile": tile, "setup": setup_state["stages"]["finish"],
             "record": record, "waiting": waiting, "channel": channel, "verify": verified, "plan": plan,
             "trace": trace, "server": server, "show23": show23_state, "stopped": stopped, "screenshots": shots,

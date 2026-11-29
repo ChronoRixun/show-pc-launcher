@@ -109,8 +109,8 @@ namespace games
     };
 
     extern const game_descriptor show23;
-    // MLB The Show 24 on the ChronoRixun/show24-pc engine. Listed in a test instance, and in other
-    // builds only when they are made with the show24-tile option (docs/design.md, Show 24 tile).
+    // MLB The Show 24 on the ChronoRixun/show24-pc engine. Listed in every build; a build made with the
+    // hide-show24-tile option lists it only in a test instance (docs/design.md, Show 24 tile).
     extern const game_descriptor show24;
     bool show24_listed();
 #ifdef LAUNCHER_UPDATE_FIXTURE

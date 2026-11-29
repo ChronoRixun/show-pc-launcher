@@ -25,19 +25,22 @@ namespace games
         constexpr ::show23::folder_reference patch{{42'711'257'050, 572'596'842, 39'143'931, 92'119'773}, {}, false};
         // The local server reads the message table of the build the game runs (tables/ol-messages-CUSA43942-0100.csv).
         constexpr std::array server_environment{server_variable{L"SHOW24_BUILD", L"0100"}};
-        // What olserver.py reads at Play: the disc roster reader, the 01.00 message table, the replies and
-        // the two content revisions. card_import.py is loaded only with an import cache (no card import
-        // here) and manual_mode.py only for manual commands (none here), so a set need not carry them.
-        constexpr std::array server_files{"roster_decode.py", "tables/ol-messages-CUSA43942-0100.csv", "replies/",
-            "content/CUSA43942/r16/", "content/CUSA43942/r7/"};
+        // What olserver.py reads at Play: the disc roster reader, the Showdown caption maker, the 01.00
+        // message table, the replies and three content revisions (r21 is the active one; r19 and r7 hold
+        // the earlier Conquest boards that saved runs continue on). card_import.py is loaded only with an
+        // import cache (no card import here) and manual_mode.py only for manual commands (none here), so a
+        // set need not carry them.
+        constexpr std::array server_files{"roster_decode.py", "showdown_covers.py",
+            "tables/ol-messages-CUSA43942-0100.csv", "replies/", "content/CUSA43942/r21/", "content/CUSA43942/r19/",
+            "content/CUSA43942/r7/"};
     }
 
     bool show24_listed()
     {
-#ifdef LAUNCHER_SHOW24_TILE
-        return true;
-#else
+#ifdef LAUNCHER_HIDE_SHOW24_TILE
         return utils::test_instance::active();
+#else
+        return true;
 #endif
     }
 

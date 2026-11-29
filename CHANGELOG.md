@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- The MLB The Show 24 tile (PS4, CUSA43942). Set it up from your own unpacked copy of the game (version 1.00; the 1.21 update folder is optional and not played yet). Its engine and local server are not in the launcher download: after Set up, Settings > Updates > Check for updates offers them, and Download fetches them (about 41 MB) from the show24-pc releases. Then Play starts MLB The Show 24 with Diamond Dynasty against its own local server on this PC. The tile has no special-card import, mods or head-to-head yet.
+- A launcher with both games keeps one install folder, Set up, Play, Verify Files and engine and server row per game; starting one game leaves the other tile as it was.
+- Developers: test instances (`-test-instance`) run the page's scripts in V8's interpreter (`--js-flags=--jitless`). In the single-process test mode the optimising JIT could end the launcher with a shadow-stack fault (0xC0000409); normal starts were not affected.
+- Builders: every build lists the MLB The Show 24 tile; the Premake option `--show24-tile` is replaced by `--hide-show24-tile`, which keeps it to test instances.
+
 ## 1.0.0
 
 - First release of show-pc launcher, a launcher with one tile per game. It starts with the MLB The Show 23 tile, which has the same Setup, Play, Diamond Dynasty, special-card import, mods and update features as show23-pc 0.2.8. It keeps its own settings.

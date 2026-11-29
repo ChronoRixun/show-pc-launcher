@@ -620,9 +620,10 @@ namespace
     {
         fs::remove_all(f.bundle / "runtime" / f.version / "server");
         std::vector<const char*> files;
-        for (const auto* file : {"python/python.exe", "olserver.py", "roster_decode.py", "card_import.py",
-                                 "tables/ol-messages-CUSA43942-0100.csv", "tables/ol-messages-CUSA43942-0121.csv",
-                                 "replies/policy.view.xml", "content/CUSA43942/r16/manifest.json",
+        for (const auto* file : {"python/python.exe", "olserver.py", "roster_decode.py", "showdown_covers.py",
+                                 "card_import.py", "tables/ol-messages-CUSA43942-0100.csv",
+                                 "tables/ol-messages-CUSA43942-0121.csv", "replies/policy.view.xml",
+                                 "content/CUSA43942/r21/manifest.json", "content/CUSA43942/r19/manifest.json",
                                  "content/CUSA43942/r7/manifest.json", "LICENSE.txt"})
             if (std::ranges::find_if(drop, [&](const char* name) { return std::string_view(name) == file; }) == drop.end())
                 files.push_back(file);
@@ -640,8 +641,9 @@ TEST(game_descriptors_name_the_server_files_their_servers_read)
     CHECK(names(games::fixture.server_files) == names(games::show23.server_files));
 #endif
     const auto show24 = names(games::show24.server_files);
-    CHECK(show24 == std::vector<std::string>({"roster_decode.py", "tables/ol-messages-CUSA43942-0100.csv", "replies/",
-        "content/CUSA43942/r16/", "content/CUSA43942/r7/"}));
+    CHECK(show24 == std::vector<std::string>({"roster_decode.py", "showdown_covers.py",
+        "tables/ol-messages-CUSA43942-0100.csv", "replies/", "content/CUSA43942/r21/", "content/CUSA43942/r19/",
+        "content/CUSA43942/r7/"}));
     CHECK(std::ranges::find(show24, "manual_mode.py") == show24.end());
     CHECK(std::ranges::find(show24, "tables/ol-messages.csv") == show24.end());
 }
@@ -702,8 +704,9 @@ TEST(show24_runtime_installs_without_show23_server_files)
 TEST(show24_runtime_needs_each_file_its_server_reads)
 {
     const parts::server_files show24 = games::show24.server_files;
-    for (const auto* missing : {"roster_decode.py", "tables/ol-messages-CUSA43942-0100.csv", "replies/policy.view.xml",
-                                "content/CUSA43942/r16/manifest.json", "content/CUSA43942/r7/manifest.json"})
+    for (const auto* missing : {"roster_decode.py", "showdown_covers.py", "tables/ol-messages-CUSA43942-0100.csv",
+                                "replies/policy.view.xml", "content/CUSA43942/r21/manifest.json",
+                                "content/CUSA43942/r19/manifest.json", "content/CUSA43942/r7/manifest.json"})
     {
         fixture f;
         show24_server(f, {missing});

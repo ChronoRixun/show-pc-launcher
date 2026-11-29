@@ -125,7 +125,7 @@ test('show24: set up without an engine and server, the page says none is publish
     assert.equal(view.id('game-state').textContent, 'Game set up');
     assert.equal(view.id('game-source-notice').hidden, false);
     assert.equal(view.id('game-source-notice').textContent,
-        'No engine and local server for MLB The Show 24 have been published yet. When they are, Settings > Updates offers them.');
+        'The engine and local server for MLB The Show 24 are not downloaded yet. In Settings > Updates, choose Check for updates, then Download.');
     assert.equal(view.id('play').disabled, true);
     assert.equal(view.id('repair-runtime').hidden, true);
     // The recorded 1.21 update is not what Play runs: the page names the 1.00 base.

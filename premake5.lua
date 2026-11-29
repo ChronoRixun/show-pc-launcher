@@ -41,8 +41,8 @@ newoption {
 }
 
 newoption {
-    trigger = "show24-tile",
-    description = "List the MLB The Show 24 tile in every instance (by default only test instances list it)."
+    trigger = "hide-show24-tile",
+    description = "List the MLB The Show 24 tile only in test instances (by default every build lists it)."
 }
 
 if _OPTIONS["update-fixture"] then
@@ -178,7 +178,7 @@ dependencies.imports()
 
 project "show-pc"
 if _OPTIONS["update-fixture"] then defines {"LAUNCHER_UPDATE_FIXTURE"} end
-if _OPTIONS["show24-tile"] then defines {"LAUNCHER_SHOW24_TILE"} end
+if _OPTIONS["hide-show24-tile"] then defines {"LAUNCHER_HIDE_SHOW24_TILE"} end
 kind "WindowedApp"
 language "C++"
 

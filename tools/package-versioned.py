@@ -102,9 +102,10 @@ GAMES = {
                "server_folders": ("replies/",),
                "server_extra": {"manual_mode.py", "LICENSE", "LICENSE.txt"}, "manual": True, "notices": True},
     "show24": {"floor": (0, 1, 0), "engine_kept": frozenset({"SOURCE.txt"}),
-               "server": {"olserver.py", "roster_decode.py", "card_import.py", "python/python.exe",
-                          "tables/ol-messages-CUSA43942-0100.csv", "LICENSE.txt"},
-               "server_folders": ("replies/", "content/CUSA43942/r16/", "content/CUSA43942/r7/"),
+               "server": {"olserver.py", "roster_decode.py", "showdown_covers.py", "card_import.py",
+                          "python/python.exe", "tables/ol-messages-CUSA43942-0100.csv", "LICENSE.txt"},
+               "server_folders": ("replies/", "content/CUSA43942/r21/", "content/CUSA43942/r19/",
+                                  "content/CUSA43942/r7/"),
                "server_extra": set(), "manual": False, "notices": False},
 }
 
