@@ -16,6 +16,7 @@ import sys
 import time
 import traceback
 import uuid
+from datetime import datetime
 
 from launcher_cdp import LOOPBACK, session
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -1004,6 +1005,169 @@ def show23_import(work, exe, env, name, packager):
             "visibleOrForegroundWindows": windows}
 
 
+def owned_mutex(name):
+    """Hold a named mutex as another program would (owned by this thread until the block ends)."""
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel.CreateMutexW.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel.ReleaseMutex.argtypes = (wintypes.HANDLE,)
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel.CreateMutexW(None, False, name)
+    assert handle and kernel.WaitForSingleObject(handle, 0) in (0, 0x80), name
+
+    class Held:
+        def close(self):
+            if self.handle:
+                kernel.ReleaseMutex(self.handle)
+                kernel.CloseHandle(self.handle)
+                self.handle = None
+    held = Held()
+    held.handle = handle
+    return contextlib.closing(held)
+
+
+# games::show23.activity_mutex (src/launcher/games/show23.cpp)
+SHOW23_ACTIVITY_MUTEX = "show23-pc-local-server-activity"
+
+
+def show23_play_after_cards(work, exe, env, name, packager):
+    """The steps of a player report: special cards imported (stand-in importer), Verify Files, then Play
+    pressed the moment the page shows each one finished; also Play right after an import and right after
+    Verify alone. Each Play starts. The import is dated by this PC's day. Play pressed while another program
+    holds the game's activity lock waits, then says so, and starts when that program lets go within the wait."""
+    instance = f"{name}-pc"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    install = playable_show23_install(show23_028_install.write_install(work / "play-after-cards", packager, "0.2.8"))
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", (json.dumps(
+        {"show23-install": str(install), "show23-player-name": "Cards_Player", "show23-cards-offered": "true"},
+        indent=2) + "\n").encode())
+    cdp, feed, _ = available_ports()
+    server = available_ports()
+    trace = work / "play-after-cards-engine.json"
+    # A loopback release feed that nothing answers keeps the instance online (card import needs it)
+    # while every release request stays on this PC.
+    run_env = dict(env, LAUNCHER_FIXTURE_PORT=str(feed), LAUNCHER_FIXTURE_SERVER_PORTS=f"{server[0]},{server[1]}",
+                   LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(trace), LAUNCHER_FIXTURE_IMPORT_LINGER="0.4")
+    rounds = []
+    with session(instance, cdp, exe, run_env) as launcher:
+        def idle_tile():
+            return launcher.wait_command("get-show23", lambda s: s["ready"] and not s["checkingRuntime"], timeout=30)
+
+        def page_state():
+            return launcher.evaluate("""(() => { const $ = id => document.getElementById(id);
+                return {importDisabled: $('import-cards').disabled, blocked: $('cards-blocked').textContent,
+                        progressHidden: $('cards-progress-row').hidden, cards: $('cards-status').textContent,
+                        result: $('cards-result').textContent, verifyDisabled: $('verify').disabled,
+                        playDisabled: $('play').disabled, gameState: $('game-state').textContent,
+                        notice: $('game-source-notice').textContent}; })()""")
+
+        def shown(expression, timeout=30):
+            try:
+                return launcher.wait_command("get-games", lambda _: launcher.evaluate(
+                    "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"),
+                    timeout=timeout)
+            except TimeoutError as error:
+                raise AssertionError({"waitingFor": expression, "page": page_state(),
+                                      "cards": launcher.command("get-card-import"),
+                                      "startup": launcher.command("get-startup"),
+                                      "play": launcher.command("get-play"),
+                                      "game": launcher.command("get-show23")}) from error
+
+        def play_text():
+            return launcher.evaluate("document.getElementById('play-result-text').textContent")
+
+        def press_play_when(button, done):
+            # The page has painted the last Play's end (its buttons follow the session every 250 ms).
+            shown(f"!$('{button}').disabled && !$('play').disabled")
+            start = f"$('{button}').click()"
+            # In the page: start the task, and press Play in the same tick the page shows it finished.
+            launcher.evaluate("""(() => {
+                const $ = id => document.getElementById(id);
+                window.__pressed = null;
+                let seen = false;
+                %s;
+                const timer = setInterval(() => {
+                    if (!seen) { seen = !(%s); return; }
+                    if ((%s) && !$('play').disabled) {
+                        clearInterval(timer);
+                        window.__pressed = Date.now();
+                        $('play').click();
+                    }
+                }, 5);
+            })()""" % (start, done, done))
+            shown("window.__pressed !== null", timeout=60)
+            play = launcher.wait_command("get-play", lambda s: s["phase"] == "playing" or
+                                         (s["phase"] == "idle" and "result" in s), timeout=60)
+            assert play["phase"] == "playing", (play, play_text())
+            expect(launcher.command("stop-play"), True)
+            stopped = launcher.wait_command("get-play", lambda s: s["phase"] == "idle", timeout=30)
+            expect(stopped["result"], "stopped")
+            idle_tile()
+            return play
+
+        cards_done = "$('cards-progress-row').hidden && /4,101/.test($('cards-status').textContent)"
+        verify_done = "!$('verify').disabled"
+        idle_tile()
+        expect(launcher.command("get-settings")["offline"], False)
+        launcher.evaluate("document.getElementById('show23').click()")
+        shown("!$('import-cards').disabled && !$('play').disabled")
+
+        # The report: import, then Verify Files, then Play.
+        launcher.evaluate("document.getElementById('import-cards').click()")
+        shown(cards_done, timeout=60)
+        expect(launcher.command("get-card-import")["result"], "complete")
+        rounds.append({"steps": "cards, verify, play", "play": press_play_when("verify", verify_done)})
+        rounds.append({"steps": "cards, play", "play": press_play_when("import-cards", cards_done)})
+        rounds.append({"steps": "verify, play", "play": press_play_when("verify", verify_done)})
+
+        # The day the import finished here, as the page shows it (en-GB "28 Nov 2026").
+        cards = launcher.command("get-card-import")
+        manifest = json.loads((install / "data/import-cache" / cards["date"] / "manifest.json").read_bytes())
+        expect(cards["finished"], manifest["finished_utc"])
+        local = datetime.fromisoformat(manifest["finished_utc"]).astimezone()
+        day = f"{local.day} {local.strftime('%b')} {local.year}"
+        status = launcher.evaluate("document.getElementById('cards-status').textContent")
+        assert day in status, (status, day)
+
+        # Another program holds the game's activity lock: Play waits, then says so.
+        lock = f"{SHOW23_ACTIVITY_MUTEX}-test-{instance.lower()}"
+        shown("!$('play').disabled")
+        with owned_mutex(lock):
+            started = time.monotonic()
+            launcher.evaluate("document.getElementById('play').click()")
+            launcher.wait_command("get-play", lambda s: s["phase"] != "idle", timeout=10)
+            refused = launcher.wait_command("get-play", lambda s: s["phase"] == "idle", timeout=30)
+            waited = time.monotonic() - started
+            expect(refused["result"], "busyOther")
+            assert waited >= 4, waited
+            shown("/another program/i.test($('play-result-text').textContent)")
+            refusal = play_text()
+        idle_tile()
+        shown("!$('play').disabled")
+        # ...and starts when it lets go within the wait.
+        with owned_mutex(lock) as held:
+            launcher.evaluate("document.getElementById('play').click()")
+            launcher.wait_command("get-play", lambda s: s["phase"] != "idle", timeout=10)
+            time.sleep(1)
+            held.close()
+            play = launcher.wait_command("get-play", lambda s: s["phase"] == "playing" or
+                                         (s["phase"] == "idle" and "result" in s), timeout=60)
+            assert play["phase"] == "playing", (play, play_text())
+        expect(launcher.command("stop-play"), True)
+        launcher.wait_command("get-play", lambda s: s["phase"] == "idle", timeout=30)
+        shown("!$('play').hidden && !$('play').disabled")
+        shot = work / "show23-play-after-cards.png"
+        launcher.screenshot(shot)
+        windows = visible_windows(launcher.pid)
+        assert not windows, windows
+    return {"instance": instance, "rounds": rounds, "cardsStatus": status, "localDay": day,
+            "refusal": {"result": refused["result"], "waitedSeconds": round(waited, 2), "text": refusal},
+            "screenshot": str(shot)}
+
+
 def lobby_line(source, host, port=3450, send=b""):
     """Connect from one loopback address to a lobby, send a line, and read its answer."""
     with socket.socket() as client:
@@ -1457,7 +1621,7 @@ def run(out, packager):
             def busy():
                 setup_state = launcher.command("setup-fixture", {"kind": "folder"})
                 assert setup_state["stages"]["check"]["findings"][0]["id"] == "check.busy", setup_state
-                return {"setup": setup_state, "play": expect(launcher.command("play-fixture"), False),
+                return {"setup": setup_state, "play": expect(launcher.command("play-fixture"), "busyPlay"),
                         "verify": expect(launcher.command("verify-fixture"), False),
                         "repair": expect(launcher.command("repair-fixture-runtime"), False)}
 
@@ -1537,6 +1701,7 @@ def run(out, packager):
     report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
     report.check("show23-import", lambda: show23_import(work, exe, env, name, packager))
     report.check("friend-match", lambda: friend_match(work, exe, env, name, packager))
+    report.check("show23-play-after-cards", lambda: show23_play_after_cards(work, exe, env, name, packager))
     return report.finish()
 
 

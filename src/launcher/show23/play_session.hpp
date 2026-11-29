@@ -50,6 +50,8 @@ namespace show23
     {
         std::array<std::uint16_t, 2> ports = games::show23.ports;
         std::chrono::milliseconds ready_timeout{std::chrono::seconds(60)};
+        // How long Play waits for the game's activity lock (an import or runtime change that is finishing).
+        std::chrono::milliseconds activity_wait{std::chrono::seconds(5)};
         std::function<bool()> stop;
         std::function<void(play_phase)> phase;
     };

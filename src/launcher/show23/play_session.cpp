@@ -203,11 +203,25 @@ namespace show23
         return {paths.executable, paths.executable.parent_path(), std::move(arguments), std::move(environment), L"BB_"};
     }
 
+#ifdef LAUNCHER_UPDATE_FIXTURE
+    static bool fixture_ports(play_options& configured);
+#endif
+
     bool local_server_ports_available()
     {
         const winsock network;
         const auto host = server_address(games::show23);
-        return network.ready && std::ranges::all_of(games::show23.ports, [host](auto port) { return available(host, port); });
+        auto ports = games::show23.ports;
+#ifdef LAUNCHER_UPDATE_FIXTURE
+        // A test instance's server uses the ports it was given, so the card import checks those.
+        if (utils::test_instance::active())
+        {
+            play_options configured;
+            if (!fixture_ports(configured)) return false;
+            ports = configured.ports;
+        }
+#endif
+        return network.ready && std::ranges::all_of(ports, [host](auto port) { return available(host, port); });
     }
 
     const char* phase_name(play_phase phase)
@@ -405,10 +419,23 @@ namespace show23
     }
 #endif
 
+    // Why Play could not take the activity lock: what of this launcher holds it, else another program.
+    static play_result activity_refusal(const activity holder)
+    {
+        switch (holder)
+        {
+        case activity::cards: return {"busyCards"};
+        case activity::play: return {"busyPlay"};
+        case activity::runtime: return {"busyRuntime"};
+        default: return {"busyOther"};
+        }
+    }
+
     play_result run_play(const play_request& request, const play_options& options)
     {
-        const activity_lock activity;
-        if (!activity) return {"importOccupied"};
+        // An activity that is finishing (an import writing its last page, a runtime change) lets go.
+        const activity_lock held(activity::play, options.activity_wait);
+        if (!held) return activity_refusal(activity_lock::holder());
 #ifdef LAUNCHER_UPDATE_FIXTURE
         if (utils::test_instance::active())
         {
@@ -437,8 +464,8 @@ namespace show23
     play_result run_fixture_play(const play_request& request, const play_options& options)
     {
         utils::named_mutex activity(games::fixture.activity_mutex);
-        std::unique_lock lock(activity, std::try_to_lock);
-        if (!lock) return {"importOccupied"};
+        if (!activity.try_lock(options.activity_wait)) return {"busyOther"};
+        std::unique_lock lock(activity, std::adopt_lock);
         auto configured = options;
         if (!fixture_ports(configured)) return {"port"};
         configured.ready_timeout = std::chrono::seconds(10);

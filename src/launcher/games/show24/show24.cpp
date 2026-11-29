@@ -195,9 +195,10 @@ namespace show24
 
     play_result play(const play_request& request, const play_options& options)
     {
+        // This launcher runs one Show 24 session at a time, so a held lock is another program's.
         utils::named_mutex activity(games::show24.activity_mutex);
-        std::unique_lock lock(activity, std::try_to_lock);
-        if (!lock) return {"importOccupied"};
+        if (!activity.try_lock(options.activity_wait)) return {"busyOther"};
+        std::unique_lock lock(activity, std::adopt_lock);
         return run_game_play(games::show24, request, options);
     }
 
