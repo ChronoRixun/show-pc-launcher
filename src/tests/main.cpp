@@ -12,6 +12,7 @@
 #include <utils/properties.hpp>
 #include <utils/property_keys.hpp>
 #include <utils/string.hpp>
+#include <utils/test_instance.hpp>
 #include "version.hpp"
 
 #include <atomic>
@@ -124,6 +125,10 @@ int wmain(const int argc, wchar_t** argv)
     if (const auto fake = fake_unpacker(args)) return *fake;
     if (argc > 1 && std::wstring_view(argv[1]) == L"--import-cards") return card_import_cli(args.subspan(1));
     if (argc > 1) return run_check_inputs_cli(args.subspan(1));
+    // The tests take the games' activity, setup and settings locks; under their real names they would
+    // refuse Play, Setup or card import in a launcher running on the same PC. The modes above work on
+    // real installs and keep the real names.
+    utils::test_instance::process_object_suffix() = "-native-tests-" + std::to_string(GetCurrentProcessId());
     auto failed_tests = 0;
     for (const auto& test : tests::registry())
     {

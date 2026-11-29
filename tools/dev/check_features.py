@@ -16,6 +16,7 @@ import sys
 import time
 import traceback
 import uuid
+from datetime import datetime
 
 from launcher_cdp import LOOPBACK, session
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -551,24 +552,39 @@ def show24_tile(work, exe, env, name, packager):
                     "document.getElementById('game-state').textContent === 'Ready' && "
                     "!document.getElementById('play').hidden && !document.getElementById('play').disabled")
     show24_shown = "document.getElementById('hero-title').textContent === 'MLB The Show 24'"
+
+    def loaded(selector):
+        # An image that is shown and whose file was found and decoded.
+        return (f"(e => !!e && !e.hidden && e.complete && e.naturalWidth > 0)"
+                f"(document.querySelector(\"{selector}\"))")
     windows = []
     with session(instance, port, exe, env) as launcher:
         games = launcher.command("get-games")
         expect([game["key"] for game in games], ["show23", "show24", "fixture"])
         tile = games[1]
         expect((tile["displayName"], tile["titleId"], tile["state"]), ("MLB The Show 24", "CUSA43942", "notSetUp"))
-        expect(tile["art"], {"card": "", "banner": ""})
+        expect(tile["art"], {"card": "show24-card.png", "banner": "", "thumb": "show24-thumb.png"})
+        expect(games[0]["art"], {"card": "show23-card.png", "banner": "show23-banner.png", "thumb": "show23-thumb.png"})
         expect({key: tile["features"][key] for key in ("cardImport", "mods", "matchData", "versus", "setupPackages")},
                {"cardImport": False, "mods": False, "matchData": False, "versus": False, "setupPackages": False})
         expect(tile["commands"]["play"], "play-show24")
         launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
         page(show23_ready)
+        # The tile art files exist and decode: both sidebar thumbs and the Show 23 card.
+        page(f"{loaded('#show23 img.nav-thumb')} && {loaded('#show24 img.nav-thumb')} && {loaded('#hero-card')}")
+        art_shot = work / "show24-tile-0-show23-art.png"
+        launcher.screenshot(art_shot)
+        if SCREENSHOTS:
+            SCREENSHOTS.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(art_shot, SCREENSHOTS / art_shot.name)
 
         before = launcher.command("get-show24")
         assert not before["setUp"] and before["folder"] == "", before
         launcher.evaluate("document.getElementById('show24').click()")
         page(show24_shown + " && document.getElementById('game-state').textContent === 'Not set up'")
-        expect(launcher.evaluate("document.querySelector('#show24 .nav-thumb-blank')?.textContent"), "M24")
+        page(f"{loaded('#hero-card')} && document.getElementById('hero-card').getAttribute('src').endsWith('show24-card.png') "
+             "&& document.getElementById('home-hero').classList.contains('no-banner')")
+        expect(launcher.evaluate("document.querySelector('#show24 .nav-thumb-blank')"), None)
         shot("not-set-up")
         launcher.evaluate("document.getElementById('setup-open').click()")
         page("!document.getElementById('setup').hidden && document.getElementById('base-kind').hidden && "
@@ -695,6 +711,7 @@ def show24_tile(work, exe, env, name, packager):
     return {"instance": instance, "install": str(install), "tile": tile, "setup": setup_state["stages"]["finish"],
             "record": record, "waiting": waiting, "channel": channel, "verify": verified, "plan": plan,
             "trace": trace, "server": server, "show23": show23_state, "stopped": stopped, "screenshots": shots,
+            "artScreenshot": str(art_shot),
             "visibleOrForegroundWindows": windows}
 
 
@@ -890,9 +907,12 @@ def show23_import(work, exe, env, name, packager):
     expect(plan["runtime"], "0.2.8")
     expect(sorted(row["name"] for row in plan["keys"] if row["action"] == "copy"),
            ["launcher-language", "launcher-offline-mode", "show23-cards-offered", "show23-fullscreen", "show23-install",
-            "show23-player-name", "show23-resolution", "show23-unpacker", "show23-unpacker-consent"])
+            "show23-player-name", "show23-resolution"])
+    # The unpacker choice and its approval decide what runs: never imported.
+    expect(sorted(row["name"] for row in plan["keys"] if row["action"] == "skipped"),
+           ["show23-unpacker", "show23-unpacker-consent"])
     expect(plan["channel"], {"name": "beta", "action": "copy"})
-    expect(plan["unpacker"], [{"name": "orbis-unpkg.exe", "action": "copy"}])
+    assert "unpacker" not in plan, plan
     assert not (data / "user/migrated.txt").exists() and not (data / "user/properties.json").exists()
     missing = subprocess.run([exe, "-selftest", "migration", root / "nothing here"], capture_output=True, env=env,
                              timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -930,7 +950,7 @@ def show23_import(work, exe, env, name, packager):
 
         saved = json.loads((data / "user/properties.json").read_bytes())
         for key in ("show23-install", "show23-player-name", "show23-resolution", "show23-fullscreen",
-                    "show23-cards-offered", "show23-unpacker", "show23-unpacker-consent", "launcher-language",
+                    "show23-cards-offered", "launcher-language",
                     "launcher-offline-mode"):
             expected = json.loads((old / "user/properties.json").read_bytes())[key]
             # The old launcher allowed spaces; the name is repaired when the settings are first read.
@@ -939,7 +959,8 @@ def show23_import(work, exe, env, name, packager):
         for key in saved:
             assert not key.startswith(("release-cache-", "launcher-shortcut", "launcher-start-menu", "launcher-auto",
                                        "launcher-window")), key
-        expect((data / "unpacker/orbis-unpkg.exe").read_bytes(), b"MZ stand-in unpacker\n")
+        assert "show23-unpacker" not in saved and "show23-unpacker-consent" not in saved, saved
+        assert not (data / "unpacker").exists()
         done = (data / "user/migrated.txt").read_text(encoding="utf-8")
         assert done.startswith("show-pc migrated 1\ntime ") and f"\nsource {old}\n" in done, done
         assert f"\ninstall {install}\n" in done and "\nchannel beta\n" in done and "release-cache" not in done, done
@@ -970,8 +991,8 @@ def show23_import(work, exe, env, name, packager):
         expect(launcher.command("import-show23-pc"), {"started": True})
         again = launcher.wait_command("get-import-show23-pc", lambda state: not state["busy"])["result"]
         assert again["problem"] == "" and not again["changed"] and not again["recorded"], again
-        assert all(row["action"] == "same" for row in again["keys"]) and again["channel"]["action"] == "same", again
-        expect(again["unpacker"], [{"name": "orbis-unpkg.exe", "action": "same"}])
+        assert all(row["action"] == ("skipped" if row["name"].startswith("show23-unpacker") else "same")
+                   for row in again["keys"]) and again["channel"]["action"] == "same", again
         expect((data / "user/properties.json").read_bytes(), properties_bytes)
         expect((data / "user/migrated.txt").read_bytes(), done_bytes)
         windows = visible_windows(launcher.pid)
@@ -1016,6 +1037,308 @@ def show23_import(work, exe, env, name, packager):
             "plan": plan, "import": result, "second": again, "refusal": refused["result"], "play": play,
             "blockedTile": blocked, "local": local, "installFiles": len(install_before), "screenshots": shots,
             "visibleOrForegroundWindows": windows}
+
+
+def owned_mutex(name):
+    """Hold a named mutex as another program would (owned by this thread until the block ends)."""
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel.CreateMutexW.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel.ReleaseMutex.argtypes = (wintypes.HANDLE,)
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel.CreateMutexW(None, False, name)
+    assert handle and kernel.WaitForSingleObject(handle, 0) in (0, 0x80), name
+
+    class Held:
+        def close(self):
+            if self.handle:
+                kernel.ReleaseMutex(self.handle)
+                kernel.CloseHandle(self.handle)
+                self.handle = None
+    held = Held()
+    held.handle = handle
+    return contextlib.closing(held)
+
+
+# games::show23.activity_mutex (src/launcher/games/show23.cpp)
+SHOW23_ACTIVITY_MUTEX = "show23-pc-local-server-activity"
+
+
+def show23_play_after_cards(work, exe, env, name, packager):
+    """The steps of a player report: special cards imported (stand-in importer), Verify Files, then Play
+    pressed the moment the page shows each one finished; also Play right after an import and right after
+    Verify alone. Each Play starts. The import is dated by this PC's day. Play pressed while another program
+    holds the game's activity lock waits, then says so, and starts when that program lets go within the wait."""
+    instance = f"{name}-pc"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    install = playable_show23_install(show23_028_install.write_install(work / "play-after-cards", packager, "0.2.8"))
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", (json.dumps(
+        {"show23-install": str(install), "show23-player-name": "Cards_Player", "show23-cards-offered": "true"},
+        indent=2) + "\n").encode())
+    cdp, feed, _ = available_ports()
+    server = available_ports()
+    trace = work / "play-after-cards-engine.json"
+    # A loopback release feed that nothing answers keeps the instance online (card import needs it)
+    # while every release request stays on this PC.
+    run_env = dict(env, LAUNCHER_FIXTURE_PORT=str(feed), LAUNCHER_FIXTURE_SERVER_PORTS=f"{server[0]},{server[1]}",
+                   LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(trace), LAUNCHER_FIXTURE_IMPORT_LINGER="0.4")
+    rounds = []
+    with session(instance, cdp, exe, run_env) as launcher:
+        def idle_tile():
+            return launcher.wait_command("get-show23", lambda s: s["ready"] and not s["checkingRuntime"], timeout=30)
+
+        def page_state():
+            return launcher.evaluate("""(() => { const $ = id => document.getElementById(id);
+                return {importDisabled: $('import-cards').disabled, blocked: $('cards-blocked').textContent,
+                        progressHidden: $('cards-progress-row').hidden, cards: $('cards-status').textContent,
+                        result: $('cards-result').textContent, verifyDisabled: $('verify').disabled,
+                        playDisabled: $('play').disabled, gameState: $('game-state').textContent,
+                        notice: $('game-source-notice').textContent}; })()""")
+
+        def shown(expression, timeout=30):
+            try:
+                return launcher.wait_command("get-games", lambda _: launcher.evaluate(
+                    "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"),
+                    timeout=timeout)
+            except TimeoutError as error:
+                raise AssertionError({"waitingFor": expression, "page": page_state(),
+                                      "cards": launcher.command("get-card-import"),
+                                      "startup": launcher.command("get-startup"),
+                                      "play": launcher.command("get-play"),
+                                      "game": launcher.command("get-show23")}) from error
+
+        def play_text():
+            return launcher.evaluate("document.getElementById('play-result-text').textContent")
+
+        def press_play_when(button, done):
+            # The page has painted the last Play's end (its buttons follow the session every 250 ms).
+            shown(f"!$('{button}').disabled && !$('play').disabled")
+            start = f"$('{button}').click()"
+            # In the page: start the task, and press Play in the same tick the page shows it finished.
+            launcher.evaluate("""(() => {
+                const $ = id => document.getElementById(id);
+                window.__pressed = null;
+                let seen = false;
+                %s;
+                const timer = setInterval(() => {
+                    if (!seen) { seen = !(%s); return; }
+                    if ((%s) && !$('play').disabled) {
+                        clearInterval(timer);
+                        window.__pressed = Date.now();
+                        $('play').click();
+                    }
+                }, 5);
+            })()""" % (start, done, done))
+            shown("window.__pressed !== null", timeout=60)
+            play = launcher.wait_command("get-play", lambda s: s["phase"] == "playing" or
+                                         (s["phase"] == "idle" and "result" in s), timeout=60)
+            assert play["phase"] == "playing", (play, play_text())
+            expect(launcher.command("stop-play"), True)
+            stopped = launcher.wait_command("get-play", lambda s: s["phase"] == "idle", timeout=30)
+            expect(stopped["result"], "stopped")
+            idle_tile()
+            return play
+
+        cards_done = "$('cards-progress-row').hidden && /4,101/.test($('cards-status').textContent)"
+        verify_done = "!$('verify').disabled"
+        idle_tile()
+        expect(launcher.command("get-settings")["offline"], False)
+        launcher.evaluate("document.getElementById('show23').click()")
+        shown("!$('import-cards').disabled && !$('play').disabled")
+
+        # The report: import, then Verify Files, then Play.
+        launcher.evaluate("document.getElementById('import-cards').click()")
+        shown(cards_done, timeout=60)
+        expect(launcher.command("get-card-import")["result"], "complete")
+        rounds.append({"steps": "cards, verify, play", "play": press_play_when("verify", verify_done)})
+        rounds.append({"steps": "cards, play", "play": press_play_when("import-cards", cards_done)})
+        rounds.append({"steps": "verify, play", "play": press_play_when("verify", verify_done)})
+
+        # The day the import finished here, as the page shows it (en-GB "28 Nov 2026").
+        cards = launcher.command("get-card-import")
+        manifest = json.loads((install / "data/import-cache" / cards["date"] / "manifest.json").read_bytes())
+        expect(cards["finished"], manifest["finished_utc"])
+        local = datetime.fromisoformat(manifest["finished_utc"]).astimezone()
+        day = f"{local.day} {local.strftime('%b')} {local.year}"
+        status = launcher.evaluate("document.getElementById('cards-status').textContent")
+        assert day in status, (status, day)
+
+        # Another program holds the game's activity lock: Play waits, then says so.
+        lock = f"{SHOW23_ACTIVITY_MUTEX}-test-{instance.lower()}"
+        shown("!$('play').disabled")
+        with owned_mutex(lock):
+            started = time.monotonic()
+            launcher.evaluate("document.getElementById('play').click()")
+            launcher.wait_command("get-play", lambda s: s["phase"] != "idle", timeout=10)
+            refused = launcher.wait_command("get-play", lambda s: s["phase"] == "idle", timeout=30)
+            waited = time.monotonic() - started
+            expect(refused["result"], "busyOther")
+            assert waited >= 4, waited
+            shown("/another program/i.test($('play-result-text').textContent)")
+            refusal = play_text()
+        idle_tile()
+        shown("!$('play').disabled")
+        # ...and starts when it lets go within the wait.
+        with owned_mutex(lock) as held:
+            launcher.evaluate("document.getElementById('play').click()")
+            launcher.wait_command("get-play", lambda s: s["phase"] != "idle", timeout=10)
+            time.sleep(1)
+            held.close()
+            play = launcher.wait_command("get-play", lambda s: s["phase"] == "playing" or
+                                         (s["phase"] == "idle" and "result" in s), timeout=60)
+            assert play["phase"] == "playing", (play, play_text())
+        expect(launcher.command("stop-play"), True)
+        launcher.wait_command("get-play", lambda s: s["phase"] == "idle", timeout=30)
+        shown("!$('play').hidden && !$('play').disabled")
+        shot = work / "show23-play-after-cards.png"
+        launcher.screenshot(shot)
+        windows = visible_windows(launcher.pid)
+        assert not windows, windows
+    return {"instance": instance, "rounds": rounds, "cardsStatus": status, "localDay": day,
+            "refusal": {"result": refused["result"], "waitedSeconds": round(waited, 2), "text": refusal},
+            "screenshot": str(shot)}
+
+
+def show23_010_install(out, packager):
+    """An install as show23-pc 0.1.0 left it: the emulator layout (one engine file, shadPS4.exe, in 0.1.0
+    manifests) and no server floor yet. Made from the 0.2.8 fixture install; the game record is the same."""
+    install = show23_028_install.write_install(out, packager, "0.2.8")
+    (install / "manifests/0.2.8").rename(install / "manifests/0.1.0")
+    (install / "runtime/0.2.8").rename(install / "runtime/0.1.0")
+    shutil.rmtree(install / "runtime/0.1.0/emulator")
+    engine = b"MZ stand-in emulator\n"
+    write(install / "runtime/0.1.0/emulator/shadPS4.exe", engine)
+    for part in ("emulator", "server", "profile"):
+        path = install / "manifests/0.1.0" / f"{part}.json"
+        manifest = json.loads(path.read_bytes())
+        manifest["version"] = "0.1.0"
+        if part == "emulator":
+            manifest["files"] = [{"path": "shadPS4.exe", "size": len(engine), "sha256": hashlib.sha256(engine).hexdigest()}]
+        path.write_bytes(json.dumps(manifest).encode("ascii"))
+    (install / "manifests/server-state-version.txt").unlink()
+    write(install / "manifests/runtime.txt", b"0.1.0\n")
+    return install
+
+
+def show23_import_source(work, exe, env, name, packager):
+    """Import from show23-pc picks the right source and says which: a stale non-portable profile (in
+    %LOCALAPPDATA%, redirected to a test folder) names an install still on the 0.1 engine, and a good portable
+    show23-pc. With the good one beside the launcher it is found and imported on its own; with only the stale
+    one, the panel names its folder and install and says the old engine, Import stays off, and the good one,
+    chosen by folder, imports. Neither install nor either old tree is changed."""
+    root = work / "import-source"
+    good_install = show23_028_install.write_install(root / "good", packager, "0.2.8")
+    old_install = show23_010_install(root / "old 0.1", packager)
+    local_base = root / "LocalAppData"
+    stale = local_base / "show23-pc"
+    write(stale / "user/properties.json", json.dumps({
+        "launcher-update-channel": "stable", "show23-install": str(old_install),
+        "show23-player-name": "Stale_Profile"}, indent=4).encode("ascii"))
+    good_top = root / "Real show23-pc"
+    good = show23_028_portable_tree(good_top, good_install)
+    skip = {"manifests/runtime.lock"}
+    before = {"good": tree_digest(good_install, skip), "old": tree_digest(old_install, skip),
+              "stale": tree_digest(stale), "tree": tree_digest(good_top)}
+    local_env = dict(env, LAUNCHER_FIXTURE_LOCALAPPDATA=str(local_base))
+    shots = {}
+
+    def prepare(instance):
+        data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+        shutil.copytree(CEF, data / "data/cef/release")
+        shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+        return data
+
+    def panel(launcher, label, ready):
+        launcher.evaluate("document.getElementById('settings').click()")
+        launcher.wait_command("get-import-show23-pc", lambda _: launcher.evaluate(
+            "!document.getElementById('settings-page').hidden && " + ready))
+        launcher.evaluate("document.getElementById('settings-import').scrollIntoView()")
+        path = work / f"import-source-{label}.png"
+        launcher.screenshot(path)
+        shots[label] = str(path)
+        if SCREENSHOTS:
+            shutil.copyfile(path, SCREENSHOTS / path.name)
+        return launcher.evaluate("({source: document.getElementById('import-source').textContent, "
+                                 "install: document.getElementById('import-install').textContent, "
+                                 "result: document.getElementById('import-result').hidden ? '' : "
+                                 "document.getElementById('import-result').textContent, "
+                                 "importDisabled: document.getElementById('import-show23-pc').disabled, "
+                                 "pickOffered: !document.getElementById('import-pick-row').hidden})")
+
+    # The good show23-pc beside the launcher (its portable folder, test-instance name), the stale one in
+    # %LOCALAPPDATA%: the good one is found, the stale one is listed with its problem.
+    instance = f"{name}-src-auto"
+    prepare(instance)
+    beside = exe.parent / f"show23-pc-test-{instance.lower()}"
+    shutil.copytree(good, beside)
+    with session(instance, available_ports()[0], exe, local_env) as launcher:
+        auto_found = launcher.command("get-import-show23-pc")
+        expect((Path(auto_found["source"]), auto_found["origin"], Path(auto_found["install"]), auto_found["problem"]),
+               (beside, "portable", good_install, ""))
+        expect([(Path(row["source"]), row["origin"], row["problem"], row["detail"]) for row in auto_found["candidates"]],
+               [(beside, "portable", "", ""), (stale, "local", "oldRuntime", "0.1.0")])
+        auto_panel = panel(launcher, "auto", "!document.getElementById('import-install').hidden")
+        expect(auto_panel["source"], f"Found: {beside}")
+        expect(auto_panel["install"], f"Install: {good_install}")
+        assert not auto_panel["importDisabled"] and not auto_panel["pickOffered"] and not auto_panel["result"], auto_panel
+        expect(launcher.command("import-show23-pc"), {"started": True})
+        auto = launcher.wait_command("get-import-show23-pc", lambda state: not state["busy"] and state["result"])["result"]
+        assert auto["problem"] == "" and auto["recorded"], auto
+        expect((Path(auto["source"]), Path(auto["install"])), (beside, good_install))
+        launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
+        expect(launcher.command("get-settings")["playerName"], "Old_Player")
+        windows = visible_windows(launcher.pid)
+        assert not windows, windows
+
+    # Only the stale profile is found: the panel names it and its install and says the old engine; Import
+    # without a folder is refused the same way and names them; the good tree chosen by folder imports.
+    instance = f"{name}-src-choose"
+    data = prepare(instance)
+    with session(instance, available_ports()[0], exe, local_env) as launcher:
+        found = launcher.command("get-import-show23-pc")
+        expect((Path(found["source"]), found["origin"], Path(found["install"]), found["problem"], found["detail"]),
+               (stale, "local", old_install, "oldRuntime", "0.1.0"))
+        stale_panel = panel(launcher, "old-engine", "document.getElementById('import-show23-pc').disabled && "
+                            "!document.getElementById('import-pick-row').hidden")
+        expect(stale_panel["source"], f"Found: {stale}")
+        expect(stale_panel["install"], f"Install: {old_install}")
+        expect(stale_panel["result"],
+               "This install still has the old 0.1 engine. Open it in show23-pc and update it first, then import.")
+        expect(launcher.command("import-show23-pc"), {"started": True})
+        refused = launcher.wait_command("get-import-show23-pc", lambda state: not state["busy"] and state["result"])["result"]
+        expect((refused["problem"], refused["detail"], Path(refused["source"]), Path(refused["install"])),
+               ("oldRuntime", "0.1.0", stale, old_install))
+        saved = data / "user/properties.json"
+        assert not (data / "user/migrated.txt").exists()
+        assert not saved.exists() or "show23-install" not in json.loads(saved.read_bytes())
+        launcher.evaluate("window.MigrationView.refresh(); true")
+        launcher.wait_command("get-import-show23-pc", lambda _: launcher.evaluate(
+            "document.getElementById('import-result').textContent.includes('show23-pc folder:')"))
+        named = launcher.evaluate("document.getElementById('import-result').textContent")
+        expect(named, "This install still has the old 0.1 engine. Open it in show23-pc and update it first, then import. "
+                      f"show23-pc folder: {stale}. Install: {old_install}.")
+        # Choose folder: the page sends the folder the dialog returned (a test instance has no dialog).
+        expect(launcher.command("import-show23-pc", {"folder": str(good_top)}), {"started": True})
+        chosen = launcher.wait_command("get-import-show23-pc", lambda state: not state["busy"])["result"]
+        assert chosen["problem"] == "" and chosen["recorded"], chosen
+        expect((Path(chosen["source"]), Path(chosen["install"])), (good, good_install))
+        game = launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
+        expect(Path(game["folder"]), good_install)
+        done = (data / "user/migrated.txt").read_text(encoding="utf-8")
+        assert f"\nsource {good}\n" in done and f"\ninstall {good_install}\n" in done, done
+        windows += visible_windows(launcher.pid)
+        assert not windows, windows
+
+    after = {"good": tree_digest(good_install, skip), "old": tree_digest(old_install, skip),
+             "stale": tree_digest(stale), "tree": tree_digest(good_top)}
+    expect(after, before)
+    return {"goodInstall": str(good_install), "oldInstall": str(old_install), "staleProfile": str(stale),
+            "goodTree": str(good), "auto": {"found": auto_found, "import": auto, "panel": auto_panel},
+            "choose": {"found": found, "panel": stale_panel, "refusal": refused, "named": named, "import": chosen},
+            "screenshots": shots, "visibleOrForegroundWindows": windows}
 
 
 def lobby_line(source, host, port=3450, send=b""):
@@ -1511,7 +1834,7 @@ def run(out, packager):
             def busy():
                 setup_state = launcher.command("setup-fixture", {"kind": "folder"})
                 assert setup_state["stages"]["check"]["findings"][0]["id"] == "check.busy", setup_state
-                return {"setup": setup_state, "play": expect(launcher.command("play-fixture"), False),
+                return {"setup": setup_state, "play": expect(launcher.command("play-fixture"), "busyPlay"),
                         "verify": expect(launcher.command("verify-fixture"), False),
                         "repair": expect(launcher.command("repair-fixture-runtime"), False)}
 
@@ -1590,7 +1913,9 @@ def run(out, packager):
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
     report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
     report.check("show23-import", lambda: show23_import(work, exe, env, name, packager))
+    report.check("show23-import-source", lambda: show23_import_source(work, exe, env, name, packager))
     report.check("friend-match", lambda: friend_match(work, exe, env, name, packager))
+    report.check("show23-play-after-cards", lambda: show23_play_after_cards(work, exe, env, name, packager))
     return report.finish()
 
 

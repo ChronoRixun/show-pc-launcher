@@ -4,7 +4,7 @@ A Windows launcher for PC ports of MLB The Show games. Each game has its own til
 
 This is a beta. The MLB The Show 23 tile includes Setup, Play, Diamond Dynasty against the local server and optional special-card import. Read [Known limits](#known-limits) before you start.
 
-**Already using show23-pc?** Close it, then use **Settings > Import from show23-pc**. The launcher copies your show23-pc settings and its unpacker folder and uses your existing MLB The Show 23 install where it is: nothing in the install moves, so saves and Diamond Dynasty progress stay as they are. To go back, close this launcher and start `show23-pc.exe`; that works until this launcher installs a newer engine and server and you play with them. Do not run both launchers at the same time: while show23-pc is open, Play, Set up and engine and server changes wait.
+**Already using show23-pc?** Close it, then use **Settings > Import from show23-pc**. The launcher copies your show23-pc settings (not the unpacker program or your approval of it: choose it again in Setup, and the launcher asks before running it) and uses your existing MLB The Show 23 install where it is: nothing in the install moves, so saves and Diamond Dynasty progress stay as they are. To go back, close this launcher and start `show23-pc.exe`; that works until this launcher installs a newer engine and server and you play with them. Do not run both launchers at the same time: while show23-pc is open, Play, Set up and engine and server changes wait.
 
 ## For players
 
@@ -105,6 +105,10 @@ The build produces the real launcher at `build\bin\x64\Release\show-pc.exe` and 
 
 For source setup, `generate.bat` fetches the five repositories listed in `.gitmodules` from GitHub when initialized as submodules. In a plain source directory it fetches the pinned source archives from `https://codeload.github.com/<owner>/<repo>/zip/<commit>`. CEF is fetched from `https://cef-builds.spotifycdn.com/<cef-build>.tar.bz2`. These are developer build-time contacts.
 
+### Tile art
+
+The game cards and sidebar thumbs in `src/launcher-ui/assets/img` are original artwork drawn by `art/tiles/build.py` from shapes, gradients and noise filters, with the numbers set in Oswald. Each game keeps the same layout in the colours of its year. To change them, edit the script and run `python art/tiles/build.py`; it writes the SVG sources next to itself and the PNG files the launcher loads, and needs Chrome or Edge and Pillow.
+
 ### Package the playable release
 
 Set `LAUNCHER_PACKAGE_VERSION` from `tools/release-version.txt` before building Release x64. After the build, supply the engine package and staged Windows server. If the matching manual script or server licence is outside the server folder, pass its path explicitly.
@@ -147,11 +151,11 @@ The embedded interface uses `http://show-pc.invalid/` internally. CEF serves tha
 
 ## Legal
 
-This is an unofficial fan project. It is not affiliated with or endorsed by Sony Interactive Entertainment, San Diego Studio, Major League Baseball or the MLB Players Association. *MLB The Show* and related names are trademarks of their owners and are used only to identify what the software works with. You need your own legally obtained copy of the game; this project redistributes no game files and no card art.
+This is an unofficial fan project. It is not affiliated with or endorsed by Sony Interactive Entertainment, San Diego Studio, Major League Baseball or the MLB Players Association. *MLB The Show* and related names are trademarks of their owners and are used only to identify what the software works with. You need your own legally obtained copy of the game; this project redistributes no game files and no card art. The launcher's tile art is original and uses no official artwork or logos.
 
 ## Credits
 
-- [mlb_pc](https://github.com/victorgbd/mlb_pc) by victorgbd and its contributors is the basis of the native game engine. The bundled engine is built from a fork with the changes for this game, [ChronoRixun/show24-pc](https://github.com/ChronoRixun/show24-pc) (branch `show23`); see `LICENSES/engine/SOURCE.txt` in the portable version folder for the exact commit.
+- [mlb_pc](https://github.com/victorgbd/mlb_pc) by victorgbd and its contributors is the basis of the native game engine. The bundled engine is built from its source with the changes for this game, in the [`engine/` folder of ChronoRixun/show23-pc](https://github.com/ChronoRixun/show23-pc/tree/main/engine); see `LICENSES/engine/SOURCE.txt` in the portable version folder for the exact commit.
 - This launcher is adapted from [Ultimate Legends](https://github.com/ChronoRixun/ultimate-legends), which descends from the [CB Servers Launcher](https://github.com/CBServers/cb-launcher) and the [XLabs Launcher](https://github.com/XLabsProject/launcher).
 - [showdd.io](https://www.showdd.io/), a community card database, was a reference during research for which cards past Chase Packs and Diamond Duos featured. The software does not use it.
 

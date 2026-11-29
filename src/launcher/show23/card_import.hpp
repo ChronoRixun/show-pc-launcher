@@ -2,6 +2,7 @@
 
 #include "setup.hpp"
 
+#include <chrono>
 #include <functional>
 #include <string_view>
 
@@ -10,7 +11,8 @@ namespace show23
     struct card_status
     {
         unsigned cards{};
-        std::string date;
+        std::string date;     // the server's UTC day, which names the folder
+        std::string finished; // when the import finished, UTC (ISO 8601), when the manifest says
         fs::path folder; // data/import-cache/<date>
     };
 
@@ -31,14 +33,23 @@ namespace show23
         fs::path log;
     };
 
+    // What holds Show 23's local-server activity lock in this launcher.
+    enum class activity { none, cards, play, runtime, manual };
+
+    // Show 23's local-server activity: one card import, game session or runtime change at a time, across
+    // every launcher and manual command on the PC. A wait lets an activity that is just finishing let go.
     class activity_lock
     {
     public:
-        activity_lock();
+        explicit activity_lock(activity what = activity::manual, std::chrono::milliseconds wait = {});
         ~activity_lock();
         activity_lock(const activity_lock&) = delete;
         activity_lock& operator=(const activity_lock&) = delete;
         explicit operator bool() const { return held_; }
+
+        // The activity of this launcher that holds the lock; none when it is free here or held by another
+        // program (another launcher, a manual command).
+        static activity holder();
 
     private:
         bool held_{};

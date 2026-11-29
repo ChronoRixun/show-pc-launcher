@@ -46,4 +46,4 @@ If show-pc.exe is missing, re-extract the ZIP or copy show-pc/versions/@VERSION@
 Open an issue at https://github.com/ChronoRixun/show-pc-launcher/issues with the text from Support > Copy diagnostics and the newest logs. Never post game files, keys or accounts.
 
 Credits
-The native game engine is based on mlb_pc by victorgbd and its contributors (https://github.com/victorgbd/mlb_pc), with the changes for this game in the fork https://github.com/ChronoRixun/show24-pc (branch show23). It is distributed under GPL-2.0. The FFmpeg build uses LGPL-2.1-or-later. See show-pc/versions/@VERSION@/LICENSES for the engine source, dependency list and licences.
+The native game engine is based on mlb_pc by victorgbd and its contributors (https://github.com/victorgbd/mlb_pc), with the changes for this game in https://github.com/ChronoRixun/show23-pc (folder engine/). It is distributed under GPL-2.0. The FFmpeg build uses LGPL-2.1-or-later. See show-pc/versions/@VERSION@/LICENSES for the engine source, dependency list and licences.

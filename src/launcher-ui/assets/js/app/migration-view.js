@@ -17,14 +17,25 @@
         element.hidden = !text;
     }
 
-    // What a finished or refused import says, in the player's words.
-    function resultText(result) {
+    // Refusals about the show23-pc folder or the install it names: they say which ones, and offer to choose another.
+    const SOURCE_PROBLEMS = new Set(['source', 'sameRoot', 'properties', 'noInstall', 'installNotReady', 'runtime',
+        'oldRuntime', 'runtimeVerify']);
+    const aboutSource = result => !!result?.problem && SOURCE_PROBLEMS.has(result.problem);
+
+    // What a finished or refused import says, in the player's words. `where` adds which show23-pc folder and
+    // install it was (the panel already shows them for the folder found before Import).
+    function resultText(result, where = true) {
         if (!result) return '';
         if (result.problem) {
             const values = { path: result.install || result.source || '', detail: result.detail || '' };
             const key = 'migration.problem.' + result.problem;
-            const text = t(key, values);
-            return text === key ? t('migration.problem.write', values) : text;
+            let text = t(key, values);
+            if (text === key) text = t('migration.problem.write', values);
+            if (where && aboutSource(result) && result.source) {
+                text += ' ' + (result.install ? t('migration.where', { source: result.source, install: result.install })
+                    : t('migration.whereFolder', { source: result.source }));
+            }
+            return text;
         }
         if (!result.changed) return t('migration.unchanged', { path: result.install || '' });
         const keys = (result.keys || []).filter(row => row.action === 'copied' || row.action === 'same').length;
@@ -42,14 +53,22 @@
         if (source) {
             source.textContent = info.source ? t('migration.found', { path: info.source }) : t('migration.notFound');
         }
+        // Before Import: the install the folder found names, and what an import of it would refuse.
+        show('import-install', info.source && info.install ? t('migration.install', { path: info.install }) : '');
+        const checked = info.source && info.problem ?
+            { problem: info.problem, detail: info.detail, source: info.source, install: info.install } : null;
         const button = $('import-show23-pc');
-        if (button) button.disabled = busy || !info.source;
+        if (button) button.disabled = busy || !info.source || !!checked;
         const pick = $('import-show23-pc-pick');
         if (pick) pick.disabled = busy;
         const result = state.result;
-        show('import-result', busy ? progressText() : resultText(result));
+        show('import-result', busy ? progressText() : result ? resultText(result) : resultText(checked, false));
         const replace = $('import-replace-row');
         if (replace) replace.hidden = busy || result?.problem !== 'otherInstall';
+        const again = $('import-pick-row');
+        if (again) again.hidden = busy || !aboutSource(result || checked);
+        const pickAgain = $('import-show23-pc-pick-again');
+        if (pickAgain) pickAgain.disabled = busy;
 
         const card = $('migration-card');
         if (card) {
@@ -57,6 +76,7 @@
             show('migration-card-text', busy ? progressText() : resultText(result));
             const failed = !busy && !!result?.problem;
             $('migration-card-retry').hidden = !failed || !info.pending;
+            $('migration-card-pick').hidden = !failed || !aboutSource(result);
             $('migration-card-replace').hidden = busy || result?.problem !== 'otherInstall';
             $('migration-card-dismiss').hidden = busy;
             $('migration-card-dismiss').textContent = t(failed ? 'migration.dismiss' : 'migration.ok');
@@ -93,12 +113,16 @@
         }
     }
 
+    async function choose() {
+        const folder = await run('browse-folder');
+        if (folder) await start({ folder });
+    }
+
     function wire() {
         $('import-show23-pc')?.addEventListener('click', () => start({}).catch(console.error));
-        $('import-show23-pc-pick')?.addEventListener('click', async () => {
-            const folder = await run('browse-folder');
-            if (folder) await start({ folder });
-        });
+        for (const id of ['import-show23-pc-pick', 'import-show23-pc-pick-again', 'migration-card-pick']) {
+            $(id)?.addEventListener('click', () => choose().catch(console.error));
+        }
         $('import-show23-pc-replace')?.addEventListener('click', () => start({ replace: true }).catch(console.error));
         $('migration-card-retry')?.addEventListener('click', () => start({ automatic: true }).catch(console.error));
         $('migration-card-replace')?.addEventListener('click', () => start({ automatic: state.info.pending, replace: true }).catch(console.error));

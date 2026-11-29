@@ -55,6 +55,7 @@ namespace games
         const char* display_name;
         const char* card_art;
         const char* banner_art;
+        const char* thumb_art;
         const char* content_id;
         input_version base, update;
         const char* playable_version;

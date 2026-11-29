@@ -132,7 +132,9 @@ namespace commands
             void verify_runtime_for(const show23::fs::path& install);
             bool start_runtime_change(std::optional<parts::runtime_change> action, std::string target);
             bool play_active() const;
-            bool start_play(const std::string& requested_name, std::optional<show23::versus_launch> versus);
+            // Starts Play, or names why not (a play.busy... key of the page) in refused.
+            bool start_play(const std::string& requested_name, std::optional<show23::versus_launch> versus,
+                            const char** refused = nullptr);
             const char* versus_block();
             // Show 23 only: the show23-pc launcher shares the install and is running, or an import is.
             const char* shared_install_block() const;
@@ -191,6 +193,7 @@ namespace commands
                 {
                     response.AddMember("cards", latest->cards, a);
                     response.AddMember("date", json(latest->date, a), a);
+                    if (!latest->finished.empty()) response.AddMember("finished", json(latest->finished, a), a);
                 }
                 if (card_target != install) return;
                 response.AddMember("page", card_progress.page, a);
@@ -765,7 +768,9 @@ namespace commands
 
             ui.add_command(command.play, [this](const auto& value, rapidjson::Document& response)
             {
-                response.SetBool(start_play(string(value, "playerName"), std::nullopt));
+                const char* refused{};
+                if (start_play(string(value, "playerName"), std::nullopt, &refused)) response.SetBool(true);
+                else response.SetString(rapidjson::StringRef(refused ? refused : "busy"));
             });
 
             ui.add_command(command.play_status, [this](const auto&, rapidjson::Document& response)
@@ -845,16 +850,26 @@ namespace commands
             });
         }
 
-        bool game_session::start_play(const std::string& requested_name, std::optional<show23::versus_launch> versus)
+        bool game_session::start_play(const std::string& requested_name, std::optional<show23::versus_launch> versus,
+                                      const char** refused)
         {
             using enum show23::play_phase;
             std::lock_guard lock(verify.mutex);
-            if (setup_busy || verify.busy || runtime_worker_busy || play_active() || importing_cards ||
-                game_channel_commands::busy(descriptor.key)) return false;
+            const auto refuse = [&](const char* reason)
+            {
+                if (refused) *refused = reason;
+                return false;
+            };
+            if (play_active()) return refuse("busyPlay");
+            if (importing_cards) return refuse("busyCards");
+            if (setup_busy) return refuse("busySetup");
+            if (verify.busy) return refuse("busyVerify");
+            if (runtime_worker_busy) return refuse("busyRuntime");
+            if (game_channel_commands::busy(descriptor.key)) return refuse("busyChannel");
             if (const auto blocked = shared_install_block())
             {
                 // Refused with a reason the page shows, as when Play ends.
-                if (std::string_view(blocked) == "importing") return false;
+                if (std::string_view(blocked) == "importing") return refuse("busyImport");
                 last_play = {"oldLauncher"};
                 return true;
             }
@@ -968,6 +983,7 @@ namespace commands
             rapidjson::Value art(rapidjson::kObjectType);
             art.AddMember("card", text(descriptor.card_art), a);
             art.AddMember("banner", text(descriptor.banner_art), a);
+            art.AddMember("thumb", text(descriptor.thumb_art), a);
             tile.AddMember("art", art, a);
             const auto show23 = &descriptor == &games::show23;
             rapidjson::Value features(rapidjson::kObjectType);
