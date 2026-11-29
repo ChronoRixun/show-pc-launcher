@@ -254,3 +254,95 @@ test('game channel: the Download button is read with the game name and sits in t
     assert.equal(download.getAttribute('aria-labelledby'), 'game-group-show23 game-channel-download-show23');
     assert.equal(view.document.querySelector('[data-game-group="show23"]').contains(download), true);
 });
+
+// The MLB The Show 24 tile as get-games lists it: no versions panel, its own runtime channel.
+const show24 = {
+    key: 'show24', displayName: 'MLB The Show 24', titleId: 'CUSA43942', state: 'notSetUp', art: { card: '', banner: '' },
+    features: { versions: false, runtimeChannel: true },
+    commands: {
+        status: 'get-show24', setup: 'setup-show24', setupStatus: 'get-show24-setup', cancelSetup: 'cancel-show24-setup',
+        play: 'play-show24', playStatus: 'get-show24-play', stopPlay: 'stop-show24-play', verify: 'verify-show24',
+        verifyStatus: 'get-show24-verify', repair: 'repair-show24-runtime', changeRuntime: 'change-show24-runtime',
+        runtimeStatus: 'get-show24-runtime-repair'
+    }
+};
+const notInstalled = game => channel({ game, installed: '', bundled: game === 'show23' ? '0.2.9' : '' });
+const follows = (view, game) => view.id('game-channel-' + game).querySelectorAll('option')[0].textContent;
+
+test('game channel: a first start on Beta reads the rows again once the start is confirmed, and they say Beta', async () => {
+    // A fresh package starts as a trial: until the page confirms the start, the backend answers commands
+    // that change nothing except a short list, and get-game-channel used to get an empty answer.
+    let confirmed = false;
+    const reread = [];
+    const view = open({
+        'get-settings': { playerName: 'Player', language: 'en', offline: false, channel: 'beta' },
+        'get-games': [show23, show24],
+        'get-show23': { ready: false, setUp: false, folder: '' },
+        'get-show24': { ready: false, setUp: false, folder: '' },
+        'get-startup': () => confirmed ? {} : { waiting: true },
+        'confirm-launcher-started': () => { confirmed = true; return true; },
+        'get-game-channel': payload => {
+            if (!confirmed) return {};
+            reread.push(payload.game);
+            return { ...notInstalled(payload.game), channel: 'beta' };
+        }
+    });
+    await view.clock.advance(0);
+    // Before the answer arrives the row already names the launcher's channel.
+    for (const game of ['show23', 'show24']) assert.equal(follows(view, game), 'Same as the launcher (Beta)', game);
+    await view.clock.advance(1000);
+    assert.ok(view.sent('get-game-channel').some(row => row.payload.game === 'show24'));
+    view.id('settings').click();
+    await view.clock.advance(0);
+    for (const game of ['show23', 'show24']) {
+        assert.equal(view.id('game-channel-' + game).value, '', game);
+        assert.equal(follows(view, game), 'Same as the launcher (Beta)', game);
+        assert.match(view.id('game-channel-status-' + game).textContent, /Not set up|Not installed/, game);
+    }
+    assert.deepEqual(reread.slice(0, 2), ['show23', 'show24'], 'read again after the confirmation');
+});
+
+test('game channel: switching the launcher channel renames "Same as the launcher" at once, for every game', async () => {
+    let launcher = 'stable';
+    const view = open({
+        'get-settings': () => ({ playerName: 'Player', language: 'en', offline: false, channel: launcher }),
+        'get-games': [show23, show24],
+        'get-show24': { ready: false, setUp: false, folder: '' },
+        'save-setting': payload => { if (payload.key === 'channel') launcher = payload.value; return true; },
+        'get-game-channel': payload => ({ ...notInstalled(payload.game), channel: launcher })
+    });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    for (const game of ['show23', 'show24']) assert.equal(follows(view, game), 'Same as the launcher (Stable)', game);
+
+    view.id('channel-beta').click();
+    await view.clock.advance(0);
+    assert.equal(JSON.stringify(view.sent('save-setting').at(-1).payload), JSON.stringify({ key: 'channel', value: 'beta' }));
+    for (const game of ['show23', 'show24']) assert.equal(follows(view, game), 'Same as the launcher (Beta)', game);
+    await view.clock.advance(1000);
+    for (const game of ['show23', 'show24']) assert.equal(follows(view, game), 'Same as the launcher (Beta)', game);
+
+    view.id('channel-stable').click();
+    await view.clock.advance(1000);
+    for (const game of ['show23', 'show24']) assert.equal(follows(view, game), 'Same as the launcher (Stable)', game);
+    // A game with its own channel keeps it whichever the launcher uses.
+    assert.equal(view.id('game-channel-show23').querySelectorAll('option')[2].textContent, 'Beta');
+});
+
+test('game channel: a game with its own channel still names the launcher channel in "Same as the launcher"', async () => {
+    const view = open({
+        'get-settings': { playerName: 'Player', language: 'en', offline: false, channel: 'beta' },
+        'get-games': [show23, show24],
+        'get-show24': { ready: false, setUp: false, folder: '' },
+        'get-game-channel': payload => ({ ...notInstalled(payload.game), setting: payload.game === 'show23' ? 'stable' : '',
+            channel: payload.game === 'show23' ? 'stable' : 'beta' })
+    });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('game-channel-show23').value, 'stable');
+    assert.equal(follows(view, 'show23'), 'Same as the launcher (Beta)');
+    assert.equal(view.id('game-channel-show24').value, '');
+    assert.equal(follows(view, 'show24'), 'Same as the launcher (Beta)');
+});

@@ -542,6 +542,42 @@ def repair_matching(ctx):
     return {"damaged": status["message"], "repaired": repaired["message"]}
 
 
+def follows_launcher(ctx):
+    """A game set to "Same as the launcher" asks its feed on the launcher's current channel: Beta (the
+    launcher's own pre-release version, or its Beta record) takes the pre-release set, Stable the final one;
+    a game's own channel choice wins over the launcher's."""
+    releases = Releases(ctx.root / "game channel" / "G11-sets")
+    top = Top(ctx, "G11")
+    top.fresh_install()
+    releases.add("0.2.9")
+    releases.add("0.2.10-beta.1", engine="2", server="2", previous="0.2.9")
+    record = top.data / "versions/channel.txt"
+    properties = top.data / "user/properties.json"
+    rows = []
+
+    def ask(launcher, game_choice):
+        if launcher:
+            write(record, f"{brand.RECORD} channel 1\n{launcher}\n".encode())
+        else:
+            record.unlink(missing_ok=True)
+        write(properties, json.dumps({"show23-runtime-channel": game_choice} if game_choice else {}).encode())
+        with feed(releases) as (port, _):
+            fetched = top.action("game-fetch", port)
+        used = (top.data / "fixture-channel.txt").read_text(encoding="ascii")
+        rows.append({"record": launcher, "game": game_choice, "launcher": used, "version": fetched["version"]})
+        assert fetched["ok"], fetched
+        return used, fetched["version"]
+
+    # The pre-release launcher with no channel record is on Beta.
+    assert ask(None, "") == ("beta", "0.2.10-beta.1"), rows
+    assert ask("stable", "") == ("stable", "0.2.9"), rows
+    assert ask("beta", "") == ("beta", "0.2.10-beta.1"), rows
+    assert ask("stable", "beta") == ("stable", "0.2.10-beta.1"), rows
+    assert ask("beta", "stable") == ("beta", "0.2.9"), rows
+    top.protected()
+    return {"rows": rows}
+
+
 def run(ctx):
     if not getattr(ctx, "game_launcher", None):
         return
@@ -563,5 +599,7 @@ def run(ctx):
                lambda: prune(ctx))
     ctx.record("G10", "Repair uses the set of the active release when a newer set is also assembled.",
                lambda: repair_matching(ctx))
+    ctx.record("G11", "A game that follows the launcher asks its feed on the launcher's current channel; its own choice wins.",
+               lambda: follows_launcher(ctx))
     ctx.record("V1", "The launcher package's Show 23 runtime keeps a 0.2.8 install's server floor on the Show 23 line.",
                lambda: version_line(ctx))

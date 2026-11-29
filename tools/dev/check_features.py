@@ -282,6 +282,61 @@ def settings_per_game(work, exe, env, name, packager):
             "visibleOrForegroundWindows": windows}
 
 
+def settings_channel_follow(work, exe, env, name, packager):
+    """Settings > Updates on a launcher set to Beta with nothing set up: each game's Engine and server row
+    reads "Same as the launcher (Beta)" and the backend resolves Beta for it; switching the launcher to
+    Stable renames both rows at once and the backend resolves Stable; a game's own choice stays its own."""
+    instance = f"{name}-chan"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", (json.dumps({"launcher-update-channel": "beta"}, indent=2) + "\n").encode())
+    games = ("show23", "show24")
+    rows = "JSON.stringify(Object.fromEntries(%s.map(game => [game, {value: document.getElementById('game-channel-' + game)?.value, " \
+           "follow: document.getElementById('game-channel-' + game)?.querySelectorAll('option')[0]?.textContent}])))" % json.dumps(list(games))
+
+    def labels(launcher, channel):
+        wanted = f"Same as the launcher ({channel.title()})"
+        launcher.wait_command("get-settings", lambda _: all(row["follow"] == wanted for row in json.loads(launcher.evaluate(rows)).values()))
+        return json.loads(launcher.evaluate(rows))
+
+    def resolved(launcher):
+        return {game: launcher.command("get-game-channel", {"game": game})["channel"] for game in games}
+
+    shots = {}
+    with session(instance, available_ports()[0], exe, env) as launcher:
+        launcher.wait_command("get-games", lambda _: launcher.evaluate(
+            "document.querySelectorAll('#game-channels .game-channel').length === 2"))
+        launcher.evaluate("document.getElementById('settings').click()")
+        expect(launcher.command("get-settings")["channel"], "beta")
+        beta = labels(launcher, "beta")
+        expect(beta, {game: {"value": "", "follow": "Same as the launcher (Beta)"} for game in games})
+        beta_resolved = expect(resolved(launcher), dict.fromkeys(games, "beta"))
+        launcher.evaluate("document.getElementById('settings-updates').scrollIntoView({block: 'start'})")
+        shots["beta"] = str(work / "settings-channel-beta.png")
+        launcher.screenshot(Path(shots["beta"]))
+
+        launcher.evaluate("document.getElementById('channel-stable').click()")
+        stable = labels(launcher, "stable")
+        expect(launcher.command("get-settings")["channel"], "stable")
+        stable_resolved = expect(resolved(launcher), dict.fromkeys(games, "stable"))
+        shots["stable"] = str(work / "settings-channel-stable.png")
+        launcher.screenshot(Path(shots["stable"]))
+
+        # Show 23 on its own Beta channel: its row keeps Beta, Show 24 keeps following the launcher.
+        expect(launcher.command("set-game-channel", {"game": "show23", "channel": "beta"}), True)
+        own = expect(resolved(launcher), {"show23": "beta", "show24": "stable"})
+        expect(launcher.command("set-game-channel", {"game": "show23", "channel": ""}), True)
+        launcher.evaluate("document.getElementById('channel-beta').click()")
+        back = labels(launcher, "beta")
+        expect(resolved(launcher), dict.fromkeys(games, "beta"))
+        windows = visible_windows(launcher.pid)
+        assert not windows, windows
+    return {"instance": instance, "beta": beta, "betaResolved": beta_resolved, "stable": stable,
+            "stableResolved": stable_resolved, "ownChoice": own, "backToBeta": back, "screenshots": shots,
+            "visibleOrForegroundWindows": windows}
+
+
 def tiles_independent(work, exe, env, name, packager):
     """Two tiles on one instance: Play started from the fixture tile leaves the Show 23 tile Ready."""
     instance = f"{name}-tiles"
@@ -1477,6 +1532,7 @@ def run(out, packager):
     report.check("show23-versions-source", lambda: show23_versions_source(work, exe, env, name, packager))
     report.check("tiles-independent", lambda: tiles_independent(work, exe, env, name, packager))
     report.check("settings-per-game", lambda: settings_per_game(work, exe, env, name, packager))
+    report.check("settings-channel-follow", lambda: settings_channel_follow(work, exe, env, name, packager))
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
     report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
     report.check("show23-import", lambda: show23_import(work, exe, env, name, packager))
