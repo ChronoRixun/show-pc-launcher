@@ -7,8 +7,9 @@
 #include <string_view>
 #include <vector>
 
-// Import from the show23-pc launcher (docs/design.md, Import from show23-pc). Its launcher settings and its unpacker folder
-// are copied into this launcher's data; the Show 23 install it used is adopted in place, by path.
+// Import from the show23-pc launcher (docs/design.md, Import from show23-pc). Its ordinary settings (a list by name)
+// are copied into this launcher's data; the Show 23 install it used is adopted in place, by path. Nothing that
+// chooses or approves a program to run (the unpacker, its consent, the unpacker folder) is brought over.
 // Nothing in the old launcher's folder or in the install is written, and nothing is repaired.
 namespace migration
 {
@@ -68,7 +69,7 @@ namespace migration
     // Where the import writes. Without `load` (a dry run's report) every key counts as one to copy.
     struct target
     {
-        fs::path root; // this launcher's data root: unpacker\ and user\migrated.txt
+        fs::path root; // this launcher's data root: user\migrated.txt
         std::function<std::optional<std::string>(const std::string&)> load;
         std::function<bool(const std::string&, const std::string&)> store;
         std::function<std::string()> channel;                   // "stable" or "beta"
@@ -102,7 +103,6 @@ namespace migration
         std::string runtime; // the install's active runtime version
         std::vector<item> keys;
         item channel;        // name: the channel; action as for keys, or "none" when the old tree has none
-        std::vector<item> unpacker;
         bool dry_run{}, changed{}, recorded{};
         std::string time;
         explicit operator bool() const { return problem.empty(); }

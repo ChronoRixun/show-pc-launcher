@@ -1,7 +1,12 @@
 #include "std_include.hpp"
 #include "test.hpp"
 #include "migration/import.hpp"
+#include "input_fixtures.hpp"
 #include "show23/game_record.hpp"
+#include "show23/setup_run.hpp"
+#include "show23/unpacker.hpp"
+
+#include <utils/property_keys.hpp>
 
 #include <utils/cryptography.hpp>
 #include <utils/string.hpp>
@@ -236,15 +241,16 @@ TEST(migration_import_copies_settings_and_adopts_the_install_in_place)
     CHECK(tree(f.install) == install_before);
     CHECK(tree(f.root / "Old Launcher") == old_before);
 
-    // Copied: every show23-* key verbatim, the language and offline mode.
-    CHECK(f.settings.size() == 9u);
+    // Copied: the ordinary settings by name, the language and offline mode.
+    CHECK(f.settings.size() == 7u);
     CHECK(f.settings["show23-install"] == utils::string::path_to_utf8(f.install));
     CHECK(f.settings["show23-player-name"] == "Old Player");
     CHECK(f.settings["show23-resolution"] == "720p");
     CHECK(f.settings["show23-fullscreen"] == "true");
     CHECK(f.settings["show23-cards-offered"] == "true");
-    CHECK(f.settings["show23-unpacker"].empty() && f.settings.contains("show23-unpacker"));
-    CHECK(f.settings["show23-unpacker-consent"].starts_with("0123:"));
+    // Never copied: the unpacker choice and its approval (they decide what runs), listed as skipped.
+    CHECK(!f.settings.contains("show23-unpacker") && !f.settings.contains("show23-unpacker-consent"));
+    CHECK(action(report, "show23-unpacker") == "skipped" && action(report, "show23-unpacker-consent") == "skipped");
     CHECK(f.settings["launcher-language"] == "fr");
     CHECK(f.settings["launcher-offline-mode"] == "false");
     // Not copied: release caches, shortcut flags, window placement, the channel key.
@@ -261,10 +267,8 @@ TEST(migration_import_copies_settings_and_adopts_the_install_in_place)
     CHECK(report.channel.name == "beta" && report.channel.action == "copied");
     CHECK(f.channel == "beta" && f.channel_writes == 1u);
 
-    CHECK(get(f.new_root / "unpacker/orbis-unpkg.exe") == "MZ stand-in unpacker\n");
-    CHECK(get(f.new_root / "unpacker/tools/readme.txt") == "stand-in notes\n");
-    CHECK(report.unpacker.size() == 2u && report.unpacker[0].name == "orbis-unpkg.exe" &&
-          report.unpacker[0].action == "copied" && report.unpacker[1].name == "tools/readme.txt");
+    // The old unpacker folder is not copied.
+    CHECK(!fs::exists(f.new_root / "unpacker"));
 
     CHECK(report.changed && report.recorded);
     const auto done = get(f.new_root / "user/migrated.txt");
@@ -276,11 +280,11 @@ TEST(migration_import_copies_settings_and_adopts_the_install_in_place)
     CHECK(done.find("\nkey launcher-language\n") != std::string::npos);
     CHECK(done.find("release-cache") == std::string::npos);
     CHECK(done.find("\nchannel beta\n") != std::string::npos);
-    CHECK(done.find("\nunpacker orbis-unpkg.exe\n") != std::string::npos);
+    CHECK(done.find("unpacker") == std::string::npos);
     CHECK(migration::imported(f.new_root));
-    // Only the unpacker copy and migrated.txt are written into this launcher's folder.
+    // Only migrated.txt is written into this launcher's folder.
     const auto written = tree(f.new_root);
-    CHECK(written.size() == 6u);
+    CHECK(written.size() == 2u);
 
     const auto json = migration::to_json(report);
     rapidjson::Document parsed;
@@ -302,10 +306,9 @@ TEST(migration_second_import_changes_nothing)
     const auto second = f.run(later);
     CHECK(second.problem.empty());
     CHECK(!second.changed && !second.recorded);
-    for (const auto& row : second.keys) CHECK(row.action == "same");
+    for (const auto& row : second.keys) CHECK(row.action == (row.name.starts_with("show23-unpacker") ? "skipped" : "same"));
     CHECK(second.keys.size() == first.keys.size());
     CHECK(second.channel.action == "same" && f.channel_writes == 1u);
-    for (const auto& row : second.unpacker) CHECK(row.action == "same");
     CHECK(f.settings == settings);
     CHECK(tree(f.new_root) == written);
     CHECK(tree(f.install) == install);
@@ -317,13 +320,11 @@ TEST(migration_second_import_changes_nothing)
     CHECK(repaired.problem.empty() && !repaired.changed && !repaired.recorded);
     CHECK(action(repaired, "show23-player-name") == "same" && f.settings["show23-player-name"] == "Old_Player");
 
-    // A file the player replaced since is kept; one more key in the old tree is copied and recorded.
-    put(f.new_root / "unpacker/orbis-unpkg.exe", "MZ newer unpacker\n");
+    // A key the player changed since is copied again and recorded.
     f.settings["show23-player-name"] = "New Player";
     const auto third = f.run(later);
     CHECK(third.problem.empty() && third.changed && third.recorded);
     CHECK(action(third, "show23-player-name") == "copied" && f.settings["show23-player-name"] == "Old Player");
-    CHECK(third.unpacker[0].action == "kept" && get(f.new_root / "unpacker/orbis-unpkg.exe") == "MZ newer unpacker\n");
     CHECK(get(f.new_root / "user/migrated.txt").starts_with("show-pc migrated 1\ntime 2026-11-29T08:00:00Z\n"));
 }
 
@@ -477,7 +478,6 @@ TEST(migration_dry_run_writes_nothing)
     const auto report = f.run(how);
     CHECK(report.problem.empty() && report.dry_run && report.changed && !report.recorded);
     CHECK(action(report, "show23-install") == "copy" && report.channel.action == "copy");
-    CHECK(report.unpacker.size() == 2u && report.unpacker[0].action == "copy");
     CHECK(f.settings.empty() && f.channel_writes == 0u && !fs::exists(f.new_root));
     CHECK(tree(f.install) == install);
 
@@ -485,7 +485,7 @@ TEST(migration_dry_run_writes_nothing)
     how.guard = {fixture::unique_mutex("app")};
     how.launcher_version = launcher_version;
     const auto bare = migration::run(f.old_root, {}, how);
-    CHECK(bare.problem.empty() && action(bare, "launcher-language") == "copy" && bare.unpacker.size() == 2u);
+    CHECK(bare.problem.empty() && action(bare, "launcher-language") == "copy");
     rapidjson::Document parsed;
     CHECK(!parsed.Parse(migration::to_json(bare)).HasParseError() && parsed["dryRun"].GetBool() &&
           !parsed["imported"].GetBool() && parsed["ready"].GetBool());
@@ -501,9 +501,15 @@ TEST(migration_skips_values_this_launcher_does_not_know)
     const auto report = f.run();
     CHECK(report.problem.empty());
     CHECK(action(report, "launcher-language") == "skipped" && action(report, "launcher-offline-mode") == "skipped");
+    // An unknown show23-* key, a resolution and a fullscreen value it does not know: not copied.
+    f.write_properties({{"show23-install", utils::string::path_to_utf8(f.install)}, {"show23-resolution", "8k"},
+                        {"show23-fullscreen", "maybe"}, {"show23-something-new", "x"}});
+    const auto unknown = f.run();
+    CHECK(unknown.problem.empty() && action(unknown, "show23-resolution") == "skipped" &&
+          action(unknown, "show23-fullscreen") == "skipped" && action(unknown, "show23-something-new") == "absent");
+    CHECK(!f.settings.contains("show23-something-new") && !f.settings.contains("show23-resolution"));
     CHECK(f.settings.size() == 1u);
     CHECK(report.channel.action == "none" && f.channel == "stable");
-    CHECK(report.unpacker.empty());
     CHECK(get(f.new_root / "user/migrated.txt").find("\nkey launcher-language\n") == std::string::npos);
 }
 
@@ -529,7 +535,6 @@ TEST(migration_finds_the_source_requested_beside_or_in_local_appdata)
     CHECK(f.settings["show23-player-name"] == "Local Player");
     // No channel.txt in a non-portable data root: the old launcher's channel key.
     CHECK(report.channel.name == "beta" && f.channel == "beta");
-    CHECK(report.unpacker.empty());
 
     // migrate-from.txt comes first when what it names can be imported; a BOM and a line end are fine.
     put(f.new_root / "user/migrate-from.txt", "\xEF\xBB\xBF" + utils::string::path_to_utf8(f.old_root) + "\r\n");
@@ -538,6 +543,90 @@ TEST(migration_finds_the_source_requested_beside_or_in_local_appdata)
     CHECK(migration::read_request(f.new_root) == f.old_root);
     put(f.new_root / "user/migrate-from.txt", "relative\\show23-pc\n");
     CHECK(!migration::read_request(f.new_root));
+}
+
+TEST(migration_brings_no_unpacker_trust_into_package_setup)
+{
+    fixture f("unpacker-trust");
+    // The old tree: a program that really runs as an unpacker (this test program acts as the fixture unpacker
+    // under that name) and the old launcher's choice of it and approval for exactly that file and path.
+    wchar_t self[MAX_PATH]{};
+    CHECK(GetModuleFileNameW(nullptr, self, MAX_PATH) != 0);
+    const auto legacy = f.old_root / "unpacker/orbis-unpkg.exe";
+    fs::remove(legacy);
+    fs::copy_file(self, legacy);
+    const auto legacy_consent = show23::find_unpacker(legacy, {}).consent;
+    CHECK(legacy_consent.size() > 65);
+    const auto legacy_digest = legacy_consent.substr(0, 64);
+    f.write_properties({{"show23-install", utils::string::path_to_utf8(f.install)},
+                        {"show23-unpacker", utils::string::path_to_utf8(legacy)},
+                        {"show23-unpacker-consent", legacy_consent}});
+    const auto report = f.run();
+    CHECK(report.problem.empty());
+    CHECK(!f.settings.contains(property_keys::UNPACKER) && !f.settings.contains(property_keys::UNPACKER_CONSENT));
+    CHECK(action(report, "show23-unpacker") == "skipped" && action(report, "show23-unpacker-consent") == "skipped");
+    CHECK(!fs::exists(f.new_root / "unpacker"));
+
+    // Package setup as this launcher runs it after the import: its unpacker folder, the approval it keeps.
+    const auto work = f.root / "setup";
+    show23::setup_request request{};
+    request.kind = show23::source_kind::automatic;
+    request.install = work / "install";
+    request.base = work / "base ok.pkg";
+    put(request.base, input_fixtures::package());
+    show23::setup_options options;
+    options.inputs.base = options.inputs.update = {3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"};
+    options.inputs.free_space = [](const auto&) { return 16ull * 1024 * 1024 * 1024; };
+    options.base.directories.fill(4);
+    options.base.modules.fill({3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"});
+    options.update = options.base;
+    options.bundled_unpackers = f.new_root / "unpacker";
+    options.shipped_unpackers = show23::shipped_unpackers();
+    options.trusted_unpacker = f.settings[property_keys::UNPACKER_CONSENT];
+    std::vector<std::string> remembered;
+    options.remember_unpacker = [&](const std::string& consent)
+    {
+        remembered.push_back(consent);
+        return true;
+    };
+    const auto finding = [](const show23::setup_report& result) -> std::string
+    {
+        for (const auto& stage : result.stages)
+            for (const auto& item : stage.findings)
+                if (item.id.starts_with("unpack.")) return item.id;
+        return {};
+    };
+    CHECK(show23::shipped_unpackers().empty());
+
+    // Nothing chosen: the old folder's program was not brought over, so there is none to run.
+    request.unpacker = utils::string::utf8_to_path(f.settings[property_keys::UNPACKER]);
+    CHECK(finding(show23::run_setup(request, options)) == "unpack.noProgram");
+    // The old launcher's program chosen again by path: asked for, not run.
+    request.unpacker = legacy;
+    CHECK(finding(show23::run_setup(request, options)) == "unpack.consent");
+    CHECK(!fs::exists(request.install / "data/games"));
+    // The same bytes in this launcher's own unpacker folder (put there by hand, or by an earlier import): found,
+    // but a name in that folder is not the release's trust, and the old approval names another path.
+    put(f.new_root / "unpacker/orbis-unpkg.exe", get(legacy));
+    request.unpacker.clear();
+    options.trusted_unpacker = legacy_consent;
+    const auto folder = show23::run_setup(request, options);
+    CHECK(finding(folder) == "unpack.consent");
+    // The program it asks about is the copy in this launcher's folder, not the old tree's.
+    std::string asked;
+    for (const auto& stage : folder.stages)
+        for (const auto& item : stage.findings)
+            if (item.id == "unpack.consent") asked = std::get<std::string>(item.values.at("path"));
+    std::error_code same_error;
+    CHECK(fs::equivalent(utils::string::utf8_to_path(asked), f.new_root / "unpacker/orbis-unpkg.exe", same_error));
+    CHECK(!fs::exists(request.install / "data/games") && remembered.empty());
+
+    // A program the release ships (its digest recorded by the launcher) runs from that folder without a prompt.
+    options.shipped_unpackers = {legacy_digest};
+    options.trusted_unpacker.clear();
+    const auto shipped = show23::run_setup(request, options);
+    CHECK(shipped.finished() && remembered.empty());
+    CHECK(show23::inspect_game(request.install).state == show23::record_state::ready);
 }
 
 TEST(migration_refuses_an_install_still_on_the_0_1_engine_and_changes_nothing)

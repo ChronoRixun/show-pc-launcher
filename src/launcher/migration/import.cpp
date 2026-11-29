@@ -6,6 +6,7 @@
 #include "show23/game_record.hpp"
 #include "show23/input_paths.hpp"
 #include "show23/player_name.hpp"
+#include "show23/resolution.hpp"
 #include "show23/setup.hpp"
 #include "updater/part_store.hpp"
 
@@ -24,10 +25,6 @@ namespace migration
     namespace
     {
         constexpr std::size_t properties_limit = 4 * 1024 * 1024;
-        // The unpacker folder holds a program or two the player supplied; anything far larger is not one.
-        constexpr std::size_t unpacker_file_limit = 256 * 1024 * 1024;
-        constexpr std::uint64_t unpacker_total_limit = 512ull * 1024 * 1024;
-        constexpr std::size_t unpacker_files_limit = 64;
 
         std::string utf8(const fs::path& path) { return utils::string::path_to_utf8(path); }
 
@@ -42,12 +39,6 @@ namespace migration
         {
             std::error_code error;
             return fs::is_regular_file(fs::symlink_status(path, error)) && !error;
-        }
-
-        bool is_folder(const fs::path& path)
-        {
-            std::error_code error;
-            return fs::is_directory(fs::symlink_status(path, error)) && !error;
         }
 
         bool has_properties(const fs::path& root)
@@ -78,24 +69,33 @@ namespace migration
             return values;
         }
 
-        // Copied: the show23-* keys verbatim, the language and offline mode when this launcher knows the
-        // value. Not copied: the release caches, the shortcut flags, the window placement, the channel key
-        // (the channel is handled on its own).
+        // Copied: ordinary settings only, each by name, when this launcher knows the value. The show23-pc
+        // launcher (0.1 to 0.2.8) keeps show23-install, show23-player-name, show23-resolution,
+        // show23-fullscreen, show23-cards-offered, show23-unpacker and show23-unpacker-consent; the last two
+        // choose and approve a program to run and are never copied: an old tree is not trusted to say what
+        // runs here (Setup asks again for its path and SHA-256). Not copied either: any other key (release
+        // caches, shortcut flags, window placement, the channel key; the channel is handled on its own).
+        // Returns whether the key is one to copy; `valid` says whether its value is one this launcher takes.
         bool copied_key(const std::string& name, const std::string& value, bool& valid)
         {
+            const auto one_of = [&](std::initializer_list<std::string_view> values)
+            {
+                return std::ranges::find(values, std::string_view(value)) != values.end();
+            };
             valid = true;
-            if (name.starts_with("show23-")) return true;
-            if (name == property_keys::LANGUAGE)
-            {
-                valid = value == "en" || value == "fr" || value == "es" || value == "ru";
-                return true;
-            }
-            if (name == property_keys::OFFLINE_MODE)
-            {
-                valid = value == "true" || value == "false";
-                return true;
-            }
-            return false;
+            if (name == property_keys::INSTALL || name == property_keys::PLAYER_NAME) return true;
+            if (name == property_keys::RESOLUTION) valid = show23::find_resolution(value) != nullptr;
+            else if (name == property_keys::FULLSCREEN || name == property_keys::OFFLINE_MODE) valid = one_of({"true", "false"});
+            else if (name == property_keys::CARDS_OFFERED) valid = one_of({"true", "false"});
+            else if (name == property_keys::LANGUAGE) valid = one_of({"en", "fr", "es", "ru"});
+            else return false;
+            return true;
+        }
+
+        // Keys the old launcher keeps that are left out on purpose: listed as skipped in the report.
+        bool refused_key(const std::string& name)
+        {
+            return name == property_keys::UNPACKER || name == property_keys::UNPACKER_CONSENT;
         }
 
         std::string old_channel(const fs::path& root, const std::map<std::string, std::string>& properties)
@@ -108,55 +108,6 @@ namespace migration
             const auto saved = properties.find(old_channel_key);
             if (saved != properties.end() && (saved->second == "stable" || saved->second == "beta")) return saved->second;
             return {};
-        }
-
-        struct unpacker_file
-        {
-            fs::path from, to;
-            std::string name;
-        };
-
-        // The regular files under <old root>\unpacker, or nullopt when the folder is unsafe or too large.
-        std::optional<std::vector<unpacker_file>> unpacker_files(const fs::path& source, const fs::path& target,
-                                                                 std::vector<item>& skipped)
-        {
-            std::vector<unpacker_file> files;
-            const auto folder = source / "unpacker";
-            if (!is_folder(folder)) return files;
-            if (!versions::plain_path(folder)) return std::nullopt;
-            std::uint64_t total{};
-            std::error_code error;
-            for (fs::recursive_directory_iterator it(folder, fs::directory_options::none, error), end;
-                 !error && it != end; it.increment(error))
-            {
-                const auto status = it->symlink_status(error);
-                if (error) break;
-                const auto relative = it->path().lexically_relative(folder);
-                auto name = utf8(relative);
-                std::ranges::replace(name, '\\', '/');
-                if (fs::is_directory(status))
-                {
-                    if (!versions::plain_path(it->path()))
-                    {
-                        it.disable_recursion_pending();
-                        skipped.push_back({name + "/", "skipped"});
-                    }
-                    continue;
-                }
-                const auto size = fs::is_regular_file(status) ? it->file_size(error) : 0;
-                if (error) break;
-                if (!fs::is_regular_file(status) || !size || size > unpacker_file_limit)
-                {
-                    skipped.push_back({name, "skipped"});
-                    continue;
-                }
-                total += size;
-                if (files.size() >= unpacker_files_limit || total > unpacker_total_limit) return std::nullopt;
-                files.push_back({it->path(), target / "unpacker" / relative, std::move(name)});
-            }
-            if (error) return std::nullopt;
-            std::ranges::sort(files, {}, &unpacker_file::name);
-            return files;
         }
 
         const char* game_state(const show23::record_state state)
@@ -407,7 +358,11 @@ namespace migration
         for (const auto& [name, value] : properties)
         {
             bool valid{};
-            if (!copied_key(name, value, valid)) continue;
+            if (!copied_key(name, value, valid))
+            {
+                if (refused_key(name)) result.keys.push_back({name, "skipped"});
+                continue;
+            }
             if (!valid)
             {
                 result.keys.push_back({name, "skipped"});
@@ -432,36 +387,12 @@ namespace migration
         const auto channel_same = !channel.empty() && into.channel && into.channel() == channel;
         result.channel.action = channel.empty() ? "none" : channel_same ? "same" : how.dry_run ? "copy" : "copied";
 
-        std::vector<item> skipped;
-        const auto files = unpacker_files(source, into.root, skipped);
-        if (!files) return refuse("source", "unpacker");
-        std::vector<const unpacker_file*> copies;
-        for (const auto& file : *files)
-        {
-            std::string action = how.dry_run ? "copy" : "copied";
-            if (!into.root.empty() && fs::exists(fs::symlink_status(file.to)))
-            {
-                const auto there = is_file(file.to) ? versions::read_record(file.to, unpacker_file_limit) : std::string{};
-                const auto here = versions::read_record(file.from, unpacker_file_limit);
-                if (here.empty()) return refuse("source", "unpacker");
-                action = !there.empty() && there == here ? "same" : "kept";
-            }
-            if (action == "copied" || action == "copy") copies.push_back(&file);
-            result.unpacker.push_back({file.name, std::move(action)});
-        }
-        result.unpacker.insert(result.unpacker.end(), skipped.begin(), skipped.end());
-        result.changed = !writes.empty() || !copies.empty() || result.channel.action == "copied" ||
-                         result.channel.action == "copy";
+        // The old unpacker\ folder is not copied: programs to run come from the player, with consent, not
+        // from an old tree.
+        result.changed = !writes.empty() || result.channel.action == "copied" || result.channel.action == "copy";
         result.time = how.time.empty() ? now_utc() : how.time;
         if (how.dry_run) return result;
 
-        for (const auto* file : copies)
-        {
-            const auto bytes = versions::read_record(file->from, unpacker_file_limit);
-            std::error_code error;
-            fs::create_directories(file->to.parent_path(), error);
-            if (bytes.empty() || error || !versions::write_record(file->to, bytes)) return refuse("write", file->name);
-        }
         for (const auto& [name, value] : writes)
             if (!into.store || !into.store(name, value)) return refuse("write", name);
         if (result.channel.action == "copied" && (!into.set_channel || !into.set_channel(channel)))
@@ -488,8 +419,6 @@ namespace migration
         for (const auto& key : value.keys)
             if (key.action != "skipped") text += "key " + key.name + "\n";
         if (!value.channel.name.empty()) text += "channel " + value.channel.name + "\n";
-        for (const auto& file : value.unpacker)
-            if (file.action != "skipped") text += "unpacker " + file.name + "\n";
         return text;
     }
 
@@ -541,7 +470,6 @@ namespace migration
         json.Key("action");
         text(value.channel.action);
         json.EndObject();
-        items("unpacker", value.unpacker);
         json.Key("changed");
         json.Bool(value.changed);
         json.Key("recorded");

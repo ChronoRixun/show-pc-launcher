@@ -876,9 +876,12 @@ def show23_import(work, exe, env, name, packager):
     expect(plan["runtime"], "0.2.8")
     expect(sorted(row["name"] for row in plan["keys"] if row["action"] == "copy"),
            ["launcher-language", "launcher-offline-mode", "show23-cards-offered", "show23-fullscreen", "show23-install",
-            "show23-player-name", "show23-resolution", "show23-unpacker", "show23-unpacker-consent"])
+            "show23-player-name", "show23-resolution"])
+    # The unpacker choice and its approval decide what runs: never imported.
+    expect(sorted(row["name"] for row in plan["keys"] if row["action"] == "skipped"),
+           ["show23-unpacker", "show23-unpacker-consent"])
     expect(plan["channel"], {"name": "beta", "action": "copy"})
-    expect(plan["unpacker"], [{"name": "orbis-unpkg.exe", "action": "copy"}])
+    assert "unpacker" not in plan, plan
     assert not (data / "user/migrated.txt").exists() and not (data / "user/properties.json").exists()
     missing = subprocess.run([exe, "-selftest", "migration", root / "nothing here"], capture_output=True, env=env,
                              timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -916,7 +919,7 @@ def show23_import(work, exe, env, name, packager):
 
         saved = json.loads((data / "user/properties.json").read_bytes())
         for key in ("show23-install", "show23-player-name", "show23-resolution", "show23-fullscreen",
-                    "show23-cards-offered", "show23-unpacker", "show23-unpacker-consent", "launcher-language",
+                    "show23-cards-offered", "launcher-language",
                     "launcher-offline-mode"):
             expected = json.loads((old / "user/properties.json").read_bytes())[key]
             # The old launcher allowed spaces; the name is repaired when the settings are first read.
@@ -925,7 +928,8 @@ def show23_import(work, exe, env, name, packager):
         for key in saved:
             assert not key.startswith(("release-cache-", "launcher-shortcut", "launcher-start-menu", "launcher-auto",
                                        "launcher-window")), key
-        expect((data / "unpacker/orbis-unpkg.exe").read_bytes(), b"MZ stand-in unpacker\n")
+        assert "show23-unpacker" not in saved and "show23-unpacker-consent" not in saved, saved
+        assert not (data / "unpacker").exists()
         done = (data / "user/migrated.txt").read_text(encoding="utf-8")
         assert done.startswith("show-pc migrated 1\ntime ") and f"\nsource {old}\n" in done, done
         assert f"\ninstall {install}\n" in done and "\nchannel beta\n" in done and "release-cache" not in done, done
@@ -956,8 +960,8 @@ def show23_import(work, exe, env, name, packager):
         expect(launcher.command("import-show23-pc"), {"started": True})
         again = launcher.wait_command("get-import-show23-pc", lambda state: not state["busy"])["result"]
         assert again["problem"] == "" and not again["changed"] and not again["recorded"], again
-        assert all(row["action"] == "same" for row in again["keys"]) and again["channel"]["action"] == "same", again
-        expect(again["unpacker"], [{"name": "orbis-unpkg.exe", "action": "same"}])
+        assert all(row["action"] == ("skipped" if row["name"].startswith("show23-unpacker") else "same")
+                   for row in again["keys"]) and again["channel"]["action"] == "same", again
         expect((data / "user/properties.json").read_bytes(), properties_bytes)
         expect((data / "user/migrated.txt").read_bytes(), done_bytes)
         windows = visible_windows(launcher.pid)

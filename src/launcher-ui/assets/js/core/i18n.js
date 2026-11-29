@@ -3,7 +3,7 @@
         "en": {
             "migration": {
                 "title": "Import from show23-pc",
-                "help": "Copies your show23-pc settings into this launcher: player name, resolution, fullscreen, the unpacker program you chose and your approval of it, the special-card offer, language, offline mode and update channel, and its unpacker folder. Your MLB The Show 23 install is used where it is: saves, Diamond Dynasty progress and imported cards stay in it, and nothing in it is moved or changed. Close show23-pc first.",
+                "help": "Copies your show23-pc settings into this launcher: player name, resolution, fullscreen, the special-card offer, language, offline mode and update channel. The unpacker program and your approval of it are not copied: choose your unpacker again in Setup, and the launcher asks before it runs it. Your MLB The Show 23 install is used where it is: saves, Diamond Dynasty progress and imported cards stay in it, and nothing in it is moved or changed. Close show23-pc first.",
                 "rollback": "To go back, close this launcher and start show23-pc.exe: both use the same install. That works until this launcher installs a newer engine and server and you play with them; after that, the older server in show23-pc cannot open your progress. Until you play, Restore previous engine and server in Settings brings the older ones back.",
                 "sourceLabel": "show23-pc folder",
                 "found": "Found: {{path}}",
@@ -769,7 +769,7 @@
         "fr": {
             "migration": {
                 "title": "Importer depuis show23-pc",
-                "help": "Copie vos réglages de show23-pc dans ce lanceur : nom du joueur, résolution, plein écran, le programme d’extraction choisi et votre accord, l’offre de cartes spéciales, la langue, le mode hors ligne et le canal de mise à jour, ainsi que son dossier unpacker. Votre installation de MLB The Show 23 est utilisée là où elle se trouve : les sauvegardes, la progression Diamond Dynasty et les cartes importées y restent, et rien n’y est déplacé ni modifié. Fermez d’abord show23-pc.",
+                "help": "Copie vos réglages de show23-pc dans ce lanceur : nom du joueur, résolution, plein écran, l’offre de cartes spéciales, la langue, le mode hors ligne et le canal de mise à jour. Le programme d’extraction et votre accord ne sont pas repris : choisissez de nouveau votre programme d’extraction dans la configuration, et le lanceur vous demandera avant de l’exécuter. Votre installation de MLB The Show 23 est utilisée là où elle se trouve : les sauvegardes, la progression Diamond Dynasty et les cartes importées y restent, et rien n’y est déplacé ni modifié. Fermez d’abord show23-pc.",
                 "rollback": "Pour revenir en arrière, fermez ce lanceur et lancez show23-pc.exe : les deux utilisent la même installation. Cela fonctionne jusqu’à ce que ce lanceur installe un moteur et un serveur plus récents et que vous jouiez avec ; ensuite, l’ancien serveur de show23-pc ne peut plus ouvrir votre progression. Tant que vous n’avez pas joué, « Restaurer les fichiers précédents » dans les Paramètres remet les anciens.",
                 "sourceLabel": "Dossier show23-pc",
                 "found": "Trouvé : {{path}}",
@@ -1529,7 +1529,7 @@
         "es": {
             "migration": {
                 "title": "Importar desde show23-pc",
-                "help": "Copia tus ajustes de show23-pc en este lanzador: nombre del jugador, resolución, pantalla completa, el programa de extracción que elegiste y tu aprobación, la oferta de cartas especiales, el idioma, el modo sin conexión y el canal de actualización, además de su carpeta unpacker. Tu instalación de MLB The Show 23 se usa donde está: las partidas, el progreso de Diamond Dynasty y las cartas importadas siguen en ella, y nada se mueve ni se modifica. Cierra primero show23-pc.",
+                "help": "Copia tus ajustes de show23-pc en este lanzador: nombre del jugador, resolución, pantalla completa, la oferta de cartas especiales, el idioma, el modo sin conexión y el canal de actualización. El programa de extracción y tu aprobación no se copian: vuelve a elegir tu programa de extracción en la configuración y el lanzador te preguntará antes de ejecutarlo. Tu instalación de MLB The Show 23 se usa donde está: las partidas, el progreso de Diamond Dynasty y las cartas importadas siguen en ella, y nada se mueve ni se modifica. Cierra primero show23-pc.",
                 "rollback": "Para volver atrás, cierra este lanzador e inicia show23-pc.exe: los dos usan la misma instalación. Funciona hasta que este lanzador instale un motor y un servidor más recientes y juegues con ellos; después, el servidor anterior de show23-pc ya no puede abrir tu progreso. Mientras no juegues, «Restaurar archivos anteriores» en Ajustes recupera los anteriores.",
                 "sourceLabel": "Carpeta de show23-pc",
                 "found": "Encontrada: {{path}}",
@@ -2289,7 +2289,7 @@
         "ru": {
             "migration": {
                 "title": "Импорт из show23-pc",
-                "help": "Переносит в этот лаунчер настройки show23-pc: имя игрока, разрешение, полноэкранный режим, выбранную программу распаковки и ваше разрешение на её запуск, предложение особых карточек, язык, автономный режим и канал обновлений, а также папку unpacker. Установка MLB The Show 23 используется там, где она есть: сохранения, прогресс Diamond Dynasty и импортированные карточки остаются в ней, ничего не перемещается и не меняется. Сначала закройте show23-pc.",
+                "help": "Переносит в этот лаунчер настройки show23-pc: имя игрока, разрешение, полноэкранный режим, предложение особых карточек, язык, автономный режим и канал обновлений. Программа распаковки и ваше разрешение на её запуск не переносятся: выберите программу распаковки заново при настройке, и лаунчер спросит, прежде чем её запустить. Установка MLB The Show 23 используется там, где она есть: сохранения, прогресс Diamond Dynasty и импортированные карточки остаются в ней, ничего не перемещается и не меняется. Сначала закройте show23-pc.",
                 "rollback": "Чтобы вернуться, закройте этот лаунчер и запустите show23-pc.exe: оба используют одну и ту же установку. Это работает, пока этот лаунчер не установит более новые движок и сервер и вы не сыграете с ними; после этого старый сервер show23-pc уже не сможет открыть ваш прогресс. Пока вы не сыграли, «Восстановить предыдущие файлы» в настройках возвращает старые.",
                 "sourceLabel": "Папка show23-pc",
                 "found": "Найдено: {{path}}",
