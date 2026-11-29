@@ -1,10 +1,10 @@
 #include "versioned_update_files.hpp"
+#include "tools/archive.hpp"
 #include <brand.hpp>
 #include <versions/update_fixture.hpp>
 
 #include <versions/records.hpp>
 #include <Windows.h>
-#include <miniz.h>
 
 #include <algorithm>
 #include <charconv>
@@ -82,7 +82,7 @@ namespace versioned_update_files
         // A corrupt entry cannot exceed its recorded expansion even if the decompressor emits it.
         struct entry_sink
         {
-            std::ofstream stream;
+            const archive::output_file& output;
             std::uint64_t remaining;
             const std::function<bool()>& cancelled;
         };
@@ -90,29 +90,16 @@ namespace versioned_update_files
         size_t write_entry(void* opaque, mz_uint64, const void* data, size_t size)
         {
             auto& sink = *static_cast<entry_sink*>(opaque);
-            if (size > sink.remaining || sink.cancelled()) return 0;
-            sink.stream.write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
+            if (size > sink.remaining || sink.cancelled() || !sink.output.write(data, size)) return 0;
             sink.remaining -= size;
-            return sink.stream ? size : 0;
+            return size;
         }
-
-        struct zip_archive
-        {
-            FILE* file{};
-            mz_zip_archive zip{};
-            bool opened{};
-
-            ~zip_archive()
-            {
-                if (opened) mz_zip_reader_end(&zip);
-                if (file) fclose(file);
-            }
-        };
 
         struct zip_entry
         {
             mz_uint index;
             std::string name;
+            fs::path relative;
             std::uint64_t size;
         };
 
@@ -125,34 +112,28 @@ namespace versioned_update_files
 
         // The portable archive also contains top-level launchers, scripts and documentation.
         // Leave those entries untouched. Only the exact selected version subtree can be written.
-        std::string collect_entries(mz_zip_archive& zip, const std::string& prefix,
+        std::string collect_entries(archive::zip_reader& zip, const std::string& prefix,
                                     std::vector<zip_entry>& files, std::uint64_t& expanded)
         {
             std::set<std::string> names;
-            const auto count = mz_zip_reader_get_num_files(&zip);
+            const auto count = zip.count();
+            const auto subtree = fs::path(prefix).parent_path();
             for (mz_uint index = 0; index < count; ++index)
             {
-                mz_zip_archive_file_stat info{};
-                if (!mz_zip_reader_file_stat(&zip, index, &info))
-                    return "The launcher ZIP has a damaged entry.";
-                std::string_view path(info.m_filename);
+                const auto entry = zip.entry(index);
+                if (!entry) return "The launcher ZIP contains an invalid or unsafe entry.";
+                std::string_view path(entry->name);
                 if (!path.starts_with(prefix) || path.size() == prefix.size()) continue;
-                if (mz_zip_reader_get_filename(&zip, index, nullptr, 0) != path.size() + 1)
-                    return "The launcher ZIP has an invalid entry name in the version folder.";
                 path.remove_prefix(prefix.size());
-                if (info.m_is_directory && path.ends_with('/')) path.remove_suffix(1);
+                if (entry->directory && path.ends_with('/')) path.remove_suffix(1);
                 const auto folded = ascii_lower(std::string(path));
-                const auto unix_type = (info.m_external_attr >> 16) & 0170000u;
-                if (!versions::safe_relative(path) || folded == ".writing" ||
-                    ((info.m_version_made_by >> 8) == 3 && unix_type != 0 &&
-                        unix_type != (info.m_is_directory ? 0040000u : 0100000u)) ||
-                    !names.insert(folded).second)
+                if (!versions::safe_relative(path) || folded == ".writing" || !names.insert(folded).second)
                     return "The launcher ZIP contains an unsafe or duplicate entry in the version folder.";
-                if (info.m_is_directory) continue;
-                if ((folded == "version.txt" && (path != folded || info.m_uncomp_size > max_inventory)) ||
-                    files.size() >= 8193 || !add_size(expanded, info.m_uncomp_size))
+                if (entry->directory) continue;
+                if ((folded == "version.txt" && (path != folded || entry->size > max_inventory)) ||
+                    files.size() >= 8193 || !add_size(expanded, entry->size))
                     return "The launcher ZIP has an invalid file inventory or expanded size.";
-                files.push_back({index, std::string(path), info.m_uncomp_size});
+                files.push_back({index, std::string(path), entry->relative.lexically_relative(subtree), entry->size});
             }
             if (!names.contains("version.txt") || files.empty())
                 return "The launcher ZIP does not contain the selected version's files.";
@@ -257,16 +238,13 @@ namespace versioned_update_files
             return "The launcher update location is invalid.";
         std::error_code error;
         const auto archive_size = fs::file_size(path, error);
-        zip_archive archive;
-        if (error || _wfopen_s(&archive.file, path.c_str(), L"rb") != 0 || !archive.file)
-            return "Could not open the launcher ZIP.";
-        archive.opened = mz_zip_reader_init_cfile(&archive.zip, archive.file, archive_size, 0);
-        if (!archive.opened) return "The launcher download is not a valid ZIP.";
+        archive::zip_reader zip;
+        if (error || !zip.open(path)) return "The launcher download is not a readable ZIP.";
 
         const auto prefix = brand::archive_slot_prefix(version_);
         std::vector<zip_entry> files;
         std::uint64_t expanded{};
-        if (const auto failure = collect_entries(archive.zip, prefix, files, expanded); !failure.empty()) return failure;
+        if (const auto failure = collect_entries(zip, prefix, files, expanded); !failure.empty()) return failure;
         const auto available = fs::space(root_, error).available;
         // Include the downloaded ZIP which already occupies space in .download-*.
         auto original_space = available;
@@ -274,8 +252,14 @@ namespace versioned_update_files
             return "There is not enough disk space for the launcher ZIP, its extracted files and 10% extra space.";
 
         if (cancelled()) return "The launcher update was cancelled.";
-        owns_folder_ = versions::plain_path(folder_, true) && fs::create_directory(folder_, error);
+        const auto root = show23::input_paths::inspect(root_);
+        if (!root.directory || root.error != show23::input_paths::path_error::none)
+            return "The launcher update location is invalid.";
+        owns_folder_ = fs::create_directory(folder_, error);
         if (!owns_folder_ || error) return "Could not create the launcher's partial version folder.";
+        const auto staging = show23::input_paths::inspect(folder_);
+        if (!staging.directory || staging.error != show23::input_paths::path_error::none)
+            return "The launcher update staging folder is unsafe.";
         const auto marker = CreateFileW((folder_ / ".writing").c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
             CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (marker == INVALID_HANDLE_VALUE) return "Could not lock the launcher's partial version folder.";
@@ -285,13 +269,12 @@ namespace versioned_update_files
         for (const auto& file : files)
         {
             if (cancelled()) return "The launcher update was cancelled.";
-            const auto target = folder_ / file.name;
-            fs::create_directories(target.parent_path(), error);
-            if (error || !versions::plain_path(target, true) || path_present(target))
+            const auto output = archive::create_output(staging.path, file.relative);
+            if (!output.file)
                 return "Could not create " + file.name + " in the launcher update.";
-            entry_sink output{std::ofstream(target, std::ios::binary), file.size, cancelled};
-            if (!output.stream || !mz_zip_reader_extract_to_callback(&archive.zip, file.index, write_entry, &output, 0) ||
-                output.remaining || !output.stream.flush()) return "Could not extract " + file.name + " from the launcher ZIP.";
+            entry_sink sink{output, file.size, cancelled};
+            if (!zip.extract(file.index, write_entry, &sink) || sink.remaining)
+                return "Could not extract " + file.name + " from the launcher ZIP.";
             if (first) versions::fixture::kill_at(root_.parent_path(), "U3-extract");
             first = false;
         }

@@ -250,6 +250,8 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/updater/versioned_update_files.cpp", "./src/launcher/updater/release_channel.cpp",
        "./src/launcher/updater/release_resolver.cpp", "./src/launcher/updater/part_manifest.cpp",
        "./src/launcher/updater/set_manifest.cpp",
+       "./src/launcher/updater/runtime_archive.cpp", "./src/launcher/tools/archive.cpp",
+       "./src/launcher/commands/portable_data.cpp", "./src/launcher/commands/folder_actions.cpp",
        "./src/launcher/support/redact.cpp", "./src/launcher/support/report_rules.cpp",
        "./src/launcher/show23/sfo.cpp", "./src/launcher/show23/package_header.cpp",
        "./src/launcher/show23/input_paths.cpp", "./src/launcher/show23/input_checks.cpp",
@@ -259,7 +261,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/show23/play_session.cpp", "./src/launcher/show23/resolution.cpp", "./src/launcher/show23/player_name.cpp", "./src/launcher/show23/shortcuts.cpp", "./src/launcher/show23/card_import.cpp", "./src/launcher/updater/part_store.cpp",
        "./src/launcher/show23/profile_settings.cpp",
        "./src/launcher/updater/bundled_runtime.cpp", "./src/launcher/updater/bundle_choice.cpp",
-       "./src/launcher/games/show23/fingerprint.cpp", "./src/launcher/mods/pack_order.cpp",
+       "./src/launcher/games/show23/fingerprint.cpp", "./src/launcher/mods/pack_order.cpp", "./src/launcher/mods/game_mods.cpp",
        "./src/launcher/pvp/lobby.cpp", "./src/launcher/pvp/match_code.cpp", "./src/launcher/pvp/versus_result.cpp",
        "./src/launcher/migration/import.cpp"}
 includedirs {"./src/common", "./src/tests", "./src/launcher", "%{prj.location}/src", path.join(dependencies.basePath, "rapidjson/include")}

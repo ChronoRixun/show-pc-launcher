@@ -94,3 +94,20 @@ TEST(set_manifest_writes_part_manifests_in_the_packager_format)
     const auto parsed = parts::parse(json, error);
     CHECK(parsed && parsed->version == "0.2.10-beta.1" && parsed->files.size() == 2 && parsed->min_launcher == "0.2.9");
 }
+
+TEST(set_manifest_preserves_strings_exactly_when_serializing_json)
+{
+    std::string error;
+    const auto set = set_manifest::parse(set_json(), error);
+    CHECK(set);
+    if (!set) return;
+    const std::string name = "quotes\" backslash\\ tab\t";
+    const auto bytes = set_manifest::part_manifest_json(*set, parts::id::server, {{name, 1, std::string(64, 'a')}});
+    rapidjson::Document doc;
+    doc.Parse(bytes.data(), bytes.size());
+    CHECK(!doc.HasParseError());
+    if (doc.HasParseError()) return;
+    const auto& path = doc["files"][0]["path"];
+    CHECK(std::string_view(path.GetString(), path.GetStringLength()) == name);
+    CHECK(!parts::parse(bytes, error));
+}

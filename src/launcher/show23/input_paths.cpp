@@ -24,12 +24,12 @@ namespace show23
             return relative;
         }
 
-        bool safe_component(const std::wstring& name)
+        bool safe_component(const std::wstring_view name)
         {
             if (name.empty() || name.size() > 255 || name.back() == L'.' || name.back() == L' ' ||
                 name.find_first_of(L"<>:\"/\\|?*") != name.npos ||
-                std::ranges::any_of(name, [](wchar_t c) { return c < 32; })) return false;
-            auto prefix = name.substr(0, name.find(L'.'));
+                std::ranges::any_of(name, [](wchar_t c) { return c < 32 || (c >= 127 && c <= 159); })) return false;
+            std::wstring prefix(name.substr(0, name.find(L'.')));
             while (!prefix.empty() && prefix.back() == L' ') prefix.pop_back();
             for (auto& ch : prefix)
                 if (ch >= L'a' && ch <= L'z') ch = static_cast<wchar_t>(ch - L'a' + L'A');
@@ -53,6 +53,28 @@ namespace show23
 
 namespace show23::input_paths
 {
+    std::optional<fs::path> component_from_utf8(const std::string_view name)
+    {
+        // UTF-8 can use up to three bytes per UTF-16 code unit.
+        if (name.empty() || name.size() > 3 * 255) return std::nullopt;
+        wchar_t decoded[255];
+        const auto length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, name.data(),
+            static_cast<int>(name.size()), decoded, static_cast<int>(std::size(decoded)));
+        const std::wstring_view component(decoded, static_cast<std::size_t>(length));
+        if (!safe_component(component)) return std::nullopt;
+        return fs::path(component);
+    }
+
+    std::optional<fs::path> relative_child(const fs::path& root, const fs::path& relative)
+    {
+        if (relative.empty() || relative.has_root_path() || !is_local_path(root) ||
+            !std::ranges::all_of(relative, [](const fs::path& component) { return safe_component(component.native()); }))
+            return std::nullopt;
+        const auto target = root / relative;
+        if (!contains(root, target)) return std::nullopt;
+        return target;
+    }
+
     std::wstring extended(const fs::path& path)
     {
         auto preferred = path;

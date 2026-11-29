@@ -2,6 +2,7 @@
 #include "set_manifest.hpp"
 
 #include <initializer_list>
+#include <rapidjson/prettywriter.h>
 
 namespace set_manifest
 {
@@ -116,22 +117,51 @@ namespace set_manifest
 
     std::string part_manifest_json(const manifest& set, const parts::id part, const std::vector<parts::file>& files)
     {
-        // json.dumps(value, indent=2) + "\n" of the same object. Every string here is plain ASCII
-        // without quotes or backslashes (versions, rules and manifest paths), so none needs escaping.
-        std::string out = "{\n  \"schema\": 1,\n";
-        out += std::format("  \"part\": \"{}\",\n  \"version\": \"{}\",\n  \"channel\": \"{}\",\n  \"min_launcher\": \"{}\",\n",
-                           parts::name(part), set.version, release_channel::channel_name(set.channel), set.min_launcher);
-        out += "  \"files\": [";
-        for (std::size_t i = 0; i < files.size(); ++i)
+        rapidjson::StringBuffer buffer;
+        rapidjson::PrettyWriter<rapidjson::StringBuffer> writer(buffer);
+        writer.SetIndent(' ', 2);
+        const auto string = [&](const std::string_view value)
         {
-            out += std::format("{}\n    {{\n      \"path\": \"{}\",\n      \"size\": {},\n      \"sha256\": \"{}\"\n    }}",
-                               i ? "," : "", files[i].path, files[i].size, files[i].sha256);
+            writer.String(value.data(), static_cast<rapidjson::SizeType>(value.size()));
+        };
+
+        writer.StartObject();
+        writer.Key("schema");
+        writer.Uint(1);
+        writer.Key("part");
+        string(parts::name(part));
+        writer.Key("version");
+        string(set.version);
+        writer.Key("channel");
+        string(release_channel::channel_name(set.channel));
+        writer.Key("min_launcher");
+        string(set.min_launcher);
+        writer.Key("files");
+        writer.StartArray();
+        for (const auto& file : files)
+        {
+            writer.StartObject();
+            writer.Key("path");
+            string(file.path);
+            writer.Key("size");
+            writer.Uint64(file.size);
+            writer.Key("sha256");
+            string(file.sha256);
+            writer.EndObject();
         }
-        out += files.empty() ? "],\n" : "\n  ],\n";
-        out += std::format("  \"compatibility\": {{\n    \"launcher\": \">={}\"", set.min_launcher);
+        writer.EndArray();
+        writer.Key("compatibility");
+        writer.StartObject();
+        writer.Key("launcher");
+        string(">=" + set.min_launcher);
         for (const auto other : runtime_parts)
-            if (other != part) out += std::format(",\n    \"{}\": \"={}\"", parts::name(other), set.version);
-        out += "\n  }\n}\n";
-        return out;
+        {
+            if (other == part) continue;
+            writer.Key(parts::name(other));
+            string("=" + set.version);
+        }
+        writer.EndObject();
+        writer.EndObject();
+        return std::string(buffer.GetString(), buffer.GetSize()) + '\n';
     }
 }

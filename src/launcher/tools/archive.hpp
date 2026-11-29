@@ -1,12 +1,59 @@
 #pragma once
 
-#include <filesystem>
-#include <string>
+#include "show23/input_paths.hpp"
+#include <miniz.h>
+
+#include <cstdio>
 
 namespace archive
 {
-    // Unpacks a .zip into `into` (created when missing) with the bundled miniz, so it works where
-    // Windows' tar.exe is missing (Wine/Proton, e.g. the Steam Deck). Refuses absolute paths, drive
-    // letters and ".." entries. Returns an empty string on success, else a message for the user.
-    std::string extract_zip(const std::filesystem::path& archive, const std::filesystem::path& into);
+    struct zip_entry
+    {
+        std::string name;
+        std::filesystem::path relative;
+        std::uint64_t size;
+        bool directory;
+    };
+
+    class zip_reader
+    {
+    public:
+        zip_reader() = default;
+        zip_reader(const zip_reader&) = delete;
+        zip_reader& operator=(const zip_reader&) = delete;
+        ~zip_reader();
+
+        bool open(const std::filesystem::path& source);
+        mz_uint count();
+        std::optional<zip_entry> entry(mz_uint index);
+        bool extract(mz_uint index, mz_file_write_func callback, void* state);
+
+    private:
+        FILE* file_{};
+        mz_zip_archive zip_{};
+        bool opened_{};
+    };
+
+    struct output_file
+    {
+        show23::input_paths::location parent;
+        show23::input_paths::handle file;
+
+        bool write(const void* bytes, std::size_t size) const;
+    };
+
+    // Creates a new file below root and keeps the checked ancestors pinned while it is open.
+    output_file create_output(const std::filesystem::path& root, const std::filesystem::path& relative);
+
+    struct zip_limits
+    {
+        mz_uint entries = 32768;
+        std::uint64_t file_bytes = 4ull * 1024 * 1024 * 1024;
+        std::uint64_t total_bytes = 16ull * 1024 * 1024 * 1024;
+        std::uint64_t reserve_bytes = 1024ull * 1024 * 1024;
+    };
+
+    // Creates a fresh staging directory for an archive and removes it on failure.
+    std::string extract_zip(const std::filesystem::path& source, const std::filesystem::path& into,
+                            const zip_limits& limits = {});
 }

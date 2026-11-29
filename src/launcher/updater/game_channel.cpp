@@ -2,6 +2,7 @@
 #include "game_channel.hpp"
 #include "part_store.hpp"
 #include "release_source.hpp"
+#include "runtime_archive.hpp"
 #include "games/game.hpp"
 #include "versioned_update_files.hpp"
 #include "tools/checked_download.hpp"
@@ -15,7 +16,7 @@
 #include <utils/properties.hpp>
 #include <utils/string.hpp>
 
-#include <miniz.h>
+#include <limits>
 
 namespace game_channel
 {
@@ -106,106 +107,6 @@ namespace game_channel
             std::error_code error;
             const auto available = fs::space(root, error).available;
             return !error && versioned_update_files::has_space(available, archive, expanded);
-        }
-
-        struct zip_reader
-        {
-            FILE* file{};
-            mz_zip_archive zip{};
-            bool opened{};
-
-            ~zip_reader()
-            {
-                if (opened) mz_zip_reader_end(&zip);
-                if (file) fclose(file);
-            }
-        };
-
-        struct sink
-        {
-            std::ofstream stream;
-            std::uint64_t remaining;
-            utils::cryptography::sha256::stream hash;
-        };
-
-        size_t write_entry(void* opaque, mz_uint64, const void* data, size_t size)
-        {
-            auto& output = *static_cast<sink*>(opaque);
-            if (size > output.remaining) return 0;
-            output.stream.write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
-            output.hash.update(data, size);
-            output.remaining -= size;
-            return output.stream ? size : 0;
-        }
-
-        // The bytes a part ZIP expands to, from its central directory (nullopt: not a readable ZIP).
-        std::optional<std::uint64_t> expanded_size(const fs::path& zip_path)
-        {
-            std::error_code error;
-            const auto size = fs::file_size(zip_path, error);
-            zip_reader reader;
-            if (error || _wfopen_s(&reader.file, zip_path.c_str(), L"rb") != 0 || !reader.file) return std::nullopt;
-            reader.opened = mz_zip_reader_init_cfile(&reader.zip, reader.file, size, 0);
-            if (!reader.opened) return std::nullopt;
-            std::uint64_t total = 0;
-            for (mz_uint index = 0, count = mz_zip_reader_get_num_files(&reader.zip); index < count; ++index)
-            {
-                mz_zip_archive_file_stat info{};
-                if (!mz_zip_reader_file_stat(&reader.zip, index, &info) ||
-                    info.m_uncomp_size > (std::numeric_limits<std::uint64_t>::max)() - total) return std::nullopt;
-                total += info.m_uncomp_size;
-            }
-            return total;
-        }
-
-        // Extracts one part ZIP into `folder` and lists its files in ZIP order. The names are checked
-        // with the part manifest rules before anything is written.
-        std::string extract_part(const fs::path& zip_path, const fs::path& folder, const set_manifest::manifest& set,
-                                 parts::id part, std::vector<parts::file>& files)
-        {
-            std::error_code error;
-            const auto size = fs::file_size(zip_path, error);
-            zip_reader reader;
-            if (error || _wfopen_s(&reader.file, zip_path.c_str(), L"rb") != 0 || !reader.file)
-                return "Could not open a runtime package.";
-            reader.opened = mz_zip_reader_init_cfile(&reader.zip, reader.file, size, 0);
-            if (!reader.opened) return "A runtime package is not a valid ZIP.";
-
-            struct entry { mz_uint index; std::string name; std::uint64_t size; };
-            std::vector<entry> entries;
-            const auto count = mz_zip_reader_get_num_files(&reader.zip);
-            for (mz_uint index = 0; index < count; ++index)
-            {
-                mz_zip_archive_file_stat info{};
-                if (!mz_zip_reader_file_stat(&reader.zip, index, &info)) return "A runtime package has a damaged entry.";
-                const std::string_view name(info.m_filename);
-                if (mz_zip_reader_get_filename(&reader.zip, index, nullptr, 0) != name.size() + 1)
-                    return "A runtime package has an invalid entry name.";
-                const auto unix_type = (info.m_external_attr >> 16) & 0170000u;
-                if ((info.m_version_made_by >> 8) == 3 && unix_type != 0 && unix_type != (info.m_is_directory ? 0040000u : 0100000u))
-                    return "A runtime package contains a link or special file.";
-                if (info.m_is_directory) continue;
-                entries.push_back({index, std::string(name), info.m_uncomp_size});
-            }
-            files.clear();
-            for (const auto& item : entries) files.push_back({item.name, item.size, std::string(64, '0')});
-            std::string parse_error;
-            if (!parts::parse(set_manifest::part_manifest_json(set, part, files), parse_error))
-                return "A runtime package holds an unsafe file list: " + parse_error;
-
-            for (std::size_t i = 0; i < entries.size(); ++i)
-            {
-                const auto target = folder / fs::path(entries[i].name).make_preferred();
-                fs::create_directories(target.parent_path(), error);
-                std::error_code ignored;
-                if (error || fs::exists(fs::symlink_status(target, ignored))) return "Could not create " + entries[i].name + ".";
-                sink output{std::ofstream(target, std::ios::binary), entries[i].size, {}};
-                if (!output.stream || !mz_zip_reader_extract_to_callback(&reader.zip, entries[i].index, write_entry, &output, 0) ||
-                    output.remaining || !output.stream.flush())
-                    return "Could not extract " + entries[i].name + " from a runtime package.";
-                files[i].sha256 = output.hash.finish_hex();
-            }
-            return {};
         }
 
         std::optional<std::string> fetch_small(const std::string& url, std::uint64_t limit)
@@ -398,56 +299,87 @@ namespace game_channel
     std::string assemble(const fs::path& root, const set_manifest::manifest& set, std::string_view set_json,
                          const std::array<fs::path, set_manifest::runtime_parts.size()>& zips, std::string_view launcher_version)
     {
-        const auto target = set_folder(root, set.game, set.version);
-        std::error_code error;
-        if (plain_directory(target))
+        namespace paths = show23::input_paths;
+        const auto install = paths::inspect(root);
+        if (!install.directory || install.error != paths::path_error::none)
+            return "The runtime set location is unsafe.";
+        const auto target = set_folder(install.path, set.game, set.version);
         {
-            const auto existing = read_limited(target / release_source::set_file, set_limit);
-            std::string verification;
-            if (existing == set_json && parts::verify_runtime(parts::read_runtime(target), launcher_version, verification)) return {};
-            utils::logger::write("runtime set: replacing the assembled {} ({})", set.version, verification);
-            fs::remove_all(target, error);
-            if (error) return "Could not replace an earlier copy of runtime set " + set.version + ".";
+            const auto previous = paths::inspect(target, true);
+            if (previous.error != paths::path_error::none || (previous.present && !previous.directory))
+                return "The runtime set location is unsafe.";
+            if (previous.present)
+            {
+                const auto existing = read_limited(target / release_source::set_file, set_limit);
+                std::string verification;
+                if (existing == set_json && parts::verify_runtime(parts::read_runtime(target), launcher_version, verification))
+                    return {};
+            }
         }
 
-        std::uint64_t expanded = 0;
-        for (const auto& zip : zips)
+        std::array<runtime_archive, set_manifest::runtime_parts.size()> archives;
+        std::uint64_t expanded{};
+        for (std::size_t i = 0; i < archives.size(); ++i)
         {
-            const auto size = expanded_size(zip);
-            if (!size || *size > (std::numeric_limits<std::uint64_t>::max)() - expanded) return "A runtime package is not a valid ZIP.";
-            expanded += *size;
+            auto& package = archives[i];
+            if (auto failure = package.load(zips[i], set, set_manifest::runtime_parts[i]); !failure.empty()) return failure;
+            if (package.expanded_size() > (std::numeric_limits<std::uint64_t>::max)() - expanded)
+                return "A runtime package has an invalid expanded size.";
+            expanded += package.expanded_size();
         }
-        if (!space_for(root, 0, expanded)) return "There is not enough disk space to unpack the runtime and 10% extra space.";
+        if (!space_for(install.path, 0, expanded))
+            return "There is not enough disk space to unpack the runtime and 10% extra space.";
 
-        const auto stage = root / (L"." + utils::string::convert(std::string(set.game)) + L"-" + utils::string::convert(unique_suffix()));
-        if (!fs::create_directories(stage, error) || error) return "Could not create a runtime set staging folder.";
+        const auto stage = install.path / (L"." + utils::string::convert(set.game) + L"-" + utils::string::convert(unique_suffix()));
+        if (!CreateDirectoryW(paths::extended(stage).c_str(), nullptr)) return "Could not create a runtime set staging folder.";
         auto clean = utils::finally([&]
         {
             std::error_code ignored;
             fs::remove_all(stage, ignored);
         });
-        const parts::installed_runtime layout{stage / "runtime" / set.version, {}, {}};
-        for (std::size_t i = 0; i < set.packages.size(); ++i)
         {
-            const auto part = set_manifest::runtime_parts[i];
-            std::vector<parts::file> files;
-            if (auto failure = extract_part(zips[i], parts::component_folder(layout, part), set, part, files); !failure.empty())
-                return failure;
-            const auto json = set_manifest::part_manifest_json(set, part, files);
-            std::string parse_error;
-            if (!parts::parse(json, parse_error)) return "An assembled part manifest is invalid: " + parse_error;
-            const auto manifests = stage / "manifests" / set.version;
-            fs::create_directories(manifests, error);
-            if (error || !utils::io::write_file(manifests / (std::string(parts::name(part)) + ".json"), json))
-                return "Could not write an assembled part manifest.";
-        }
-        if (!utils::io::write_file(stage / "manifests" / "runtime.txt", set.version + "\n") ||
-            !utils::io::write_file(stage / release_source::set_file, std::string(set_json)))
-            return "Could not write the assembled runtime set records.";
+            const auto staging = paths::inspect(stage);
+            if (!staging.directory || staging.error != paths::path_error::none)
+                return "The runtime set staging folder is unsafe.";
+            const auto write_record = [&](const fs::path& relative, const std::string_view bytes)
+            {
+                const auto output = archive::create_output(staging.path, relative);
+                return output.file && output.write(bytes.data(), bytes.size());
+            };
+            const parts::installed_runtime layout{staging.path / "runtime" / set.version, {}, {}};
+            for (std::size_t i = 0; i < archives.size(); ++i)
+            {
+                const auto part = set_manifest::runtime_parts[i];
+                auto& package = archives[i];
+                if (auto failure = package.extract(parts::component_folder(layout, part)); !failure.empty())
+                    return failure;
+                const auto json = set_manifest::part_manifest_json(set, part, package.files());
+                std::string parse_error;
+                if (!parts::parse(json, parse_error)) return "An assembled part manifest is invalid: " + parse_error;
+                const auto manifest = fs::path("manifests") / set.version / (std::string(parts::name(part)) + ".json");
+                if (!write_record(manifest, json)) return "Could not write an assembled part manifest.";
+            }
+            if (!write_record(fs::path("manifests") / "runtime.txt", set.version + "\n") ||
+                !write_record(release_source::set_file, set_json))
+                return "Could not write the assembled runtime set records.";
 
-        std::string verification;
-        if (!parts::verify_runtime(parts::read_runtime(stage), launcher_version, verification))
-            return "The assembled runtime set failed verification: " + verification;
+            std::string verification;
+            if (!parts::verify_runtime(parts::read_runtime(staging.path), launcher_version, verification))
+                return "The assembled runtime set failed verification: " + verification;
+        }
+        bool replace{};
+        {
+            const auto previous = paths::inspect(target, true);
+            if (previous.error != paths::path_error::none || (previous.present && !previous.directory))
+                return "The runtime set location is unsafe.";
+            replace = previous.present;
+        }
+        if (replace)
+        {
+            std::error_code error;
+            fs::remove_all(target, error);
+            if (error) return "Could not replace an earlier copy of runtime set " + set.version + ".";
+        }
         cut("game-before-publish");
         if (!MoveFileExW(stage.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH))
             return "Could not publish the assembled runtime set.";

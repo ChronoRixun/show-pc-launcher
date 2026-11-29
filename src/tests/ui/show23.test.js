@@ -1240,6 +1240,27 @@ test('Home keeps a fresh runtime read-only until Play', async () => {
     assert.ok(view.requests.some(item => item.command === 'play-show23'));
 });
 
+test('mod folder buttons send game and pack identifiers to the native command', async () => {
+    const view = open({
+        'get-mods': { installed: true, folder: 'Q:\\Fixture\\mods', mods: [{ name: 'Team Jerseys', enabled: true }] },
+        'prepare-mods-folder': { success: true }
+    });
+    await view.clock.advance(0);
+    view.id('mods').click();
+    await view.clock.advance(0);
+    const panel = view.id('show23-mods-panel');
+    panel.querySelector('.content-packs-open').click();
+    await view.clock.advance(0);
+    panel.querySelector('.content-pack-open').click();
+    await view.clock.advance(0);
+    const calls = view.requests.filter(item => item.command === 'open-folder');
+    assert.equal(calls.length, 2);
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.map(item => item.payload))), [
+        { game: 'show23' },
+        { game: 'show23', name: 'Team Jerseys' }
+    ]);
+});
+
 test('Home explains a confirmed fallback when a version record could not be written', async () => {
     const view = open({ 'get-startup': { notices: 'fallback-write\n' } });
     await view.clock.advance(0);

@@ -178,6 +178,11 @@ def show23_existing_install(work, exe, env, name, packager):
     shutil.copytree(CEF, data / "data/cef/release")
     shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
     write(data / "user/properties.json", (json.dumps({"show23-install": str(install)}, indent=2) + "\n").encode())
+    mods = install / "data/mods"
+    pack = mods / "Fixture Pack"
+    write(pack / "pack.json", b"{}\n")
+    write(mods / "readme.txt", b"fixture\n")
+    write(mods / "load-order.txt", f"+{pack.name}\n".encode())
     # The shared runtime lease may create manifests/runtime.lock; nothing else may change.
     skip = {"manifests/runtime.lock"}
     before = tree_digest(install, skip)
@@ -187,6 +192,14 @@ def show23_existing_install(work, exe, env, name, packager):
         state = launcher.wait_command("get-show23", lambda state: not state["checkingRuntime"])
         assert state["ready"] and state["setUp"] and not state["gameMissing"], state
         assert Path(state["folder"]) == install and state["version"] == "1.00", state
+        folder_requests = [
+            ({"game": "show23"}, True),
+            ({"game": "show23", "name": pack.name}, True),
+            ({"game": "show23", "name": "readme.txt"}, False),
+            ({"game": "show23", "path": str(install)}, False),
+        ]
+        for request, allowed in folder_requests:
+            expect(launcher.command("open-folder", request), allowed)
         launcher.evaluate("document.getElementById('show23').click()")
         page = launcher.wait_command("get-show23", lambda _: launcher.evaluate(
             "!document.getElementById('play').hidden && !document.getElementById('play').disabled"))
@@ -199,7 +212,8 @@ def show23_existing_install(work, exe, env, name, packager):
     assert before == after, sorted(set(before.items()) ^ set(after.items()))
     return {"instance": instance, "install": str(install), "packager": str(packager), "state": page,
             "page": {"play": play_label, "gameState": game_state}, "screenshot": str(shot),
-            "installFiles": len(before), "visibleOrForegroundWindows": windows}
+            "installFiles": len(before), "visibleOrForegroundWindows": windows,
+            "openFolder": [allowed for _, allowed in folder_requests]}
 
 
 def settings_per_game(work, exe, env, name, packager):

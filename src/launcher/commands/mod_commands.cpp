@@ -2,6 +2,7 @@
 #include "mod_commands.hpp"
 #include "cef/cef_ui.hpp"
 #include "mods/game_mods.hpp"
+#include "show23/input_paths.hpp"
 #include "updater/part_store.hpp"
 #include "show23/setup.hpp"
 
@@ -130,9 +131,9 @@ namespace commands::mod_commands
         {
             const auto path = game_dir_or_fail(ctx, value, response);
             if (!path) return;
-            std::error_code error;
-            std::filesystem::create_directories(game_mods::mods_folder(*path), error);
-            set_result(response, !error, error ? "Could not open the mods folder." : "");
+            const auto directory = show23::input_paths::ensure_directory(game_mods::mods_folder(*path));
+            const bool ready = directory.directory && directory.error == show23::input_paths::path_error::none;
+            set_result(response, ready, ready ? "" : "Could not open the mods folder.");
         });
 
         // { game, names: [...] }: the complete order, lowest priority first.

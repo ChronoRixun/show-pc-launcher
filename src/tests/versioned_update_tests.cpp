@@ -1,4 +1,7 @@
 #include "test.hpp"
+#include "mods/game_mods.hpp"
+#include "tools/archive.hpp"
+#include "updater/runtime_archive.hpp"
 #include "updater/versioned_update_files.hpp"
 
 #include <versions/records.hpp>
@@ -171,6 +174,76 @@ TEST(versioned_updates_reject_an_unsafe_file_in_the_selected_subtree)
     CHECK(!partial.extract(zip, [] { return false; }).empty());
     CHECK(!fs::exists(fixture.root / "user.txt"));
     CHECK(!fs::exists(fixture.root / "0.1.4.partial"));
+}
+
+TEST(versioned_updates_validate_names_in_skipped_entries_before_creating_the_slot)
+{
+    update_fixture fixture;
+    const std::string slot = "show-pc-0.1.4-win64-native-portable/show-pc/versions/0.1.4/";
+    const auto zip = fixture.zip({{slot + versions::launcher_exe, "exe"}, {slot + "version.txt", fixture.inventory_for("exe")},
+        {"manual/reserved/NUL.txt", ""}});
+    update::partial_slot partial(fixture.root, "0.1.4");
+    CHECK(!partial.extract(zip, [] { return false; }).empty());
+    CHECK(!fs::exists(fixture.root / "0.1.4.partial"));
+}
+
+TEST(runtime_zip_checks_all_names_before_any_output)
+{
+    update_fixture fixture;
+    const set_manifest::manifest set{"show23", "1.0.0", release_channel::channel::stable, "0.2.9", {}};
+    const auto output = fixture.root / "stage" / "server";
+    for (const auto* name : {"team\\jerseys.bin", "team:stream", "D:/folder", "team/../jerseys.bin", "team/./jerseys.bin",
+                            "team//jerseys.bin", "team/PRN .txt", "team/COM\xc2\xb9.txt", "team/CONOUT$", "team/trailing./",
+                            "team/trailing /", "team/line\nbreak", "team/del\x7f", "team/invalid\xff"})
+    {
+        const auto zip = fixture.zip({{"olserver.py", "fixture"}, {name, ""}});
+        {
+            game_channel::runtime_archive runtime;
+            CHECK(runtime.load(zip, set, parts::id::server) == "A runtime package contains an invalid or unsafe entry.");
+            CHECK(!runtime.extract(output).empty());
+        }
+        CHECK(!fs::exists(output.parent_path()));
+        CHECK(archive::extract_zip(zip, output) == "The mod ZIP contains an invalid or unsafe entry.");
+        CHECK(!fs::exists(output.parent_path()));
+    }
+    const auto zip = fixture.zip({{"replies/", ""}, {"replies/content.bin", "fixture"}});
+    game_channel::runtime_archive runtime;
+    CHECK(runtime.load(zip, set, parts::id::server).empty());
+    CHECK(runtime.extract(output).empty());
+    CHECK(versions::read_record(output / "replies/content.bin") == "fixture");
+}
+
+TEST(mod_zip_preflights_each_budget_and_preserves_destination_space)
+{
+    update_fixture fixture;
+    const auto zip = fixture.zip({{"pack.json", "{}"}, {"uniforms/home.bin", "abc"}, {"uniforms/away.bin", "def"}});
+    const auto staging = fixture.root / "mods" / ".import-fixture";
+    for (const auto limits : {archive::zip_limits{2, 3, 8, 0}, archive::zip_limits{3, 2, 8, 0},
+                             archive::zip_limits{3, 3, 7, 0}, archive::zip_limits{3, 3, 8, UINT64_MAX}})
+    {
+        CHECK(!archive::extract_zip(zip, staging, limits).empty());
+        CHECK(!fs::exists(staging.parent_path()));
+    }
+    CHECK(archive::extract_zip(zip, staging, {3, 3, 8, 0}).empty());
+    CHECK(versions::read_record(staging / "uniforms/home.bin") == "abc");
+}
+
+TEST(mod_import_removes_owned_staging_after_refusal_and_accepts_a_pack)
+{
+    update_fixture fixture;
+    const auto install = fixture.root / "install";
+    const auto mods = game_mods::mods_folder(install);
+    fixture.write("install/data/mods/Installed/pack.json", "{}");
+    std::string error;
+    const auto invalid = fixture.zip({{"New/pack.json", "{}"}, {"New/content.bin", "abc"},
+        {"New/content.bin", "duplicate"}});
+    CHECK(!game_mods::import(install, invalid, true, error));
+    CHECK(!error.empty());
+    CHECK(std::distance(fs::directory_iterator(mods), fs::directory_iterator()) == 1);
+    CHECK(versions::read_record(mods / "Installed" / "pack.json") == "{}");
+    const auto valid = fixture.zip({{"New/pack.json", "{}"}, {"New/content.bin", "abc"}});
+    CHECK(game_mods::import(install, valid, true, error) == "New");
+    CHECK(versions::read_record(mods / "New" / "content.bin") == "abc");
 }
 
 TEST(versioned_updates_preserve_different_valid_same_tag_bytes_and_their_receipt)

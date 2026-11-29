@@ -4,26 +4,33 @@
 #include "ui_commands.hpp"
 #include "cef/cef_ui.hpp"
 
-#include "updater/part_store.hpp"
+#include "folder_actions.hpp"
+#include "portable_data.hpp"
+
 #include <utils/com.hpp>
 #include <utils/flags.hpp>
-#include <utils/logger.hpp>
 #include <utils/nt.hpp>
 #include <utils/properties.hpp>
 #include <utils/property_keys.hpp>
-#include <utils/string.hpp>
 #include <utils/test_instance.hpp>
-
-
-
-#include <utils/io.hpp>
-
-#include <cctype>
-#include <cwchar>
 
 namespace commands::ui_commands
 {
-    void register_commands(cef::cef_ui& cef_ui, command_context&)
+    namespace
+    {
+        void open_directory(const show23::input_paths::location& directory)
+        {
+            if (!directory.directory || directory.error != show23::input_paths::path_error::none) return;
+            // A trailing separator keeps Wine from probing for a same-named executable.
+            auto path = directory.path.wstring();
+            if (!path.ends_with(L'\\')) path += L'\\';
+            const auto result = ShellExecuteW(nullptr, L"explore", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            if (reinterpret_cast<INT_PTR>(result) <= 32 && utils::nt::is_wine_environment())
+                ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+    }
+
+    void register_commands(cef::cef_ui& cef_ui, command_context& ctx)
     {
         cef_ui.add_command("browse-folder", [&cef_ui](const auto&, rapidjson::Document& response)
         {
@@ -48,36 +55,29 @@ namespace commands::ui_commands
             }
         });
 
-        cef_ui.add_command("open-folder", [](const rapidjson::Value& value, auto&)
+        cef_ui.add_command("open-folder", [&ctx](const rapidjson::Value& value, rapidjson::Document& response)
         {
-            if (utils::test_instance::active()) return;
-            if (value.IsObject() && value.HasMember("path") && value["path"].IsString())
+            response.SetBool(false);
+            if (!value.IsObject() || value.HasMember("path")) return;
+            std::optional<std::string_view> name;
+            if (const auto member = value.FindMember("name"); member != value.MemberEnd())
             {
-                const auto wide_path = utils::string::convert(value["path"].GetString());
-                if (!parts::ordinary_path(wide_path)) return;
-                const auto result = ShellExecuteW(nullptr, L"explore", wide_path.data(), nullptr, nullptr, SW_SHOWNORMAL);
-
-                // Under Wine, "explore" may fail — fall back to "open" which Wine can route to xdg-open
-                if (reinterpret_cast<INT_PTR>(result) <= 32 && utils::nt::is_wine_environment())
-                {
-                    ShellExecuteW(nullptr, L"open", wide_path.data(), nullptr, nullptr, SW_SHOWNORMAL);
-                }
+                if (!member->value.IsString()) return;
+                name.emplace(member->value.GetString(), member->value.GetStringLength());
             }
+            const auto game = ctx.get_game_config_from_request(value);
+            const auto install = game ? game->get_install_path() : std::nullopt;
+            if (!install) return;
+            const auto directory = folder_actions::mod_folder(*install, name);
+            if (!directory.directory) return;
+            if (!utils::test_instance::active()) open_directory(directory);
+            response.SetBool(true);
         });
 
         cef_ui.add_command("open-logs", [](const auto&, auto&)
         {
             if (utils::test_instance::active()) return;
-            auto wide_path = (utils::properties::get_appdata_path() / "data" / "logs").wstring();
-            // With a trailing separator: Wine's ShellExecute tries "<name>.exe" first, and the portable data
-            // folder "show-pc" sits beside show-pc.exe (it started a second launcher).
-            if (!wide_path.empty() && wide_path.back() != L'\\') wide_path.push_back(L'\\');
-            const auto result = ShellExecuteW(nullptr, L"explore", wide_path.data(), nullptr, nullptr, SW_SHOWNORMAL);
-
-            if (reinterpret_cast<INT_PTR>(result) <= 32 && utils::nt::is_wine_environment())
-            {
-                ShellExecuteW(nullptr, L"open", wide_path.data(), nullptr, nullptr, SW_SHOWNORMAL);
-            }
+            open_directory(show23::input_paths::inspect(utils::properties::get_appdata_path() / "data" / "logs"));
         });
 
         cef_ui.add_command("close", [&cef_ui](const auto& request, auto&)
@@ -161,65 +161,16 @@ namespace commands::ui_commands
                 return;
             }
 
-            const auto src = utils::properties::get_appdata_path();
-            const auto dst = to_portable ? utils::properties::get_portable_root() : utils::properties::get_local_root();
-            const auto portable_marker = utils::properties::get_portable_marker();
-            const auto move_marker = utils::properties::get_move_marker(dst);
-
-            static const std::vector<std::filesystem::path> skipped = {
-                std::filesystem::path("user") / "cef-data",
-                std::filesystem::path("updates"), // the self-update's downloads (portable installs only)
-            };
-
             try
             {
-                std::error_code ec;
-                std::filesystem::create_directories(dst, ec);
-                if (ec)
+                const auto src = utils::properties::get_appdata_path();
+                const auto dst = to_portable ? utils::properties::get_portable_root() : utils::properties::get_local_root();
+                const auto versioned = static_cast<bool>(versioned_start::layout());
+                if (const auto error = commands::switch_data_root(src, dst, to_portable, versioned))
                 {
-                    set_error("not-writable");
+                    set_error(error);
                     return;
                 }
-
-                const auto versioned = static_cast<bool>(versioned_start::layout());
-                const auto source = versioned ? src / "user" : src;
-                for (auto it = std::filesystem::exists(source) ? std::filesystem::recursive_directory_iterator(source) :
-                        std::filesystem::recursive_directory_iterator(); it != std::filesystem::recursive_directory_iterator(); ++it)
-                {
-                    const auto rel = std::filesystem::relative(it->path(), src);
-                    const bool skip = rel.filename() == portable_marker.filename() || rel.filename() == move_marker.filename() ||
-                                      rel.extension() == ".log" ||
-                                      std::find(skipped.begin(), skipped.end(), rel) != skipped.end();
-                    if (skip)
-                    {
-                        if (it->is_directory()) it.disable_recursion_pending();
-                        continue;
-                    }
-
-                    const auto target = dst / rel;
-                    if (it->is_directory())
-                    {
-                        std::filesystem::create_directories(target);
-                    }
-                    else
-                    {
-                        std::filesystem::create_directories(target.parent_path());
-                        std::filesystem::copy_file(it->path(), target, std::filesystem::copy_options::overwrite_existing);
-                    }
-                }
-
-                if (to_portable)
-                {
-                    if (!utils::io::write_file(portable_marker, "")) throw std::runtime_error("marker");
-                }
-                else
-                {
-                    utils::io::remove_file(portable_marker);
-                    if (std::filesystem::exists(portable_marker, ec)) throw std::runtime_error("marker");
-                }
-
-                // Only once the switch is certain, so a failed switch never schedules deleting live data.
-                if (!versioned) utils::io::write_file(move_marker, "");
             }
             catch (const std::exception& e)
             {

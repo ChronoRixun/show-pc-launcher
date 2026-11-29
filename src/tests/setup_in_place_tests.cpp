@@ -1,8 +1,11 @@
 #include "std_include.hpp"
 #include "test.hpp"
 #include "input_fixtures.hpp"
+#include "commands/folder_actions.hpp"
+#include "commands/portable_data.hpp"
 #include "show23/setup_run.hpp"
 #include "show23/input_paths.hpp"
+#include "tools/archive.hpp"
 
 #include <atomic>
 #include <fstream>
@@ -141,6 +144,80 @@ namespace
         return dest && DeviceIoControl(dest.get(), FSCTL_SET_REPARSE_POINT, buffer.data(),
             static_cast<DWORD>(buffer.size()), nullptr, 0, &used, nullptr);
     }
+}
+
+TEST(portable_switch_refuses_source_and_destination_junctions_before_copy)
+{
+    fixture f;
+    const auto source = f.root / "source";
+    const auto destination = f.root / "destination";
+    const auto outside = f.root / "outside";
+    write(source / "user" / "settings.json", "new settings");
+    write(outside / "settings.json", "outside settings");
+    const auto before = snapshot(outside);
+
+    CHECK(junction(source / "user" / "linked", outside));
+    CHECK(commands::switch_data_root(source, destination, true, true) != nullptr);
+    CHECK(!fs::exists(destination));
+    CHECK(snapshot(outside) == before);
+    CHECK(fs::remove(source / "user" / "linked"));
+
+    fs::create_directory(destination);
+    CHECK(junction(destination / "user", outside));
+    CHECK(commands::switch_data_root(source, destination, true, true) != nullptr);
+    CHECK(!fs::exists(destination / "portable.marker"));
+    CHECK(snapshot(outside) == before);
+}
+
+TEST(portable_switch_copies_ordinary_user_data_and_updates_marker)
+{
+    fixture f;
+    const auto local = f.root / "local";
+    const auto portable = f.root / "portable";
+    write(local / "user" / "settings.json", "new settings");
+    write(local / "user" / "trace.log", "skip");
+    write(local / "user" / "cef-data" / "cache", "skip");
+    write(portable / "user" / "settings.json", "old settings");
+    CHECK(commands::switch_data_root(local, portable, true, true) == nullptr);
+    CHECK(read(portable / "user" / "settings.json") == "new settings");
+    CHECK(!fs::exists(portable / "user" / "trace.log"));
+    CHECK(!fs::exists(portable / "user" / "cef-data"));
+    CHECK(fs::exists(portable / "portable.marker"));
+    CHECK(commands::switch_data_root(portable, local, false, true) == nullptr);
+    CHECK(!fs::exists(portable / "portable.marker"));
+}
+
+TEST(mod_folder_resolution_checks_identity_directory_type_and_links)
+{
+    fixture f;
+    const auto install = f.request.install;
+    const auto mods = install / "data" / "mods";
+    const auto outside = f.root / "outside";
+    write(mods / "Team Jerseys" / "pack.json", "{}");
+    write(mods / "readme.txt", "fixture");
+    write(mods / "Unlisted" / "readme.txt", "fixture");
+    write(outside / "pack.json", "{}");
+    CHECK(junction(mods / "Linked", outside));
+
+    CHECK(commands::folder_actions::mod_folder(install, {}).directory);
+    CHECK(commands::folder_actions::mod_folder(install, "Team Jerseys").directory);
+    for (const auto* name : {"readme.txt", "Unlisted", "Linked", "../outside", "Team Jerseys/pack.json",
+                            "Team Jerseys\\pack.json"})
+        CHECK(!commands::folder_actions::mod_folder(install, name).directory);
+    CHECK(!commands::folder_actions::mod_folder(f.root, {}).directory);
+}
+
+TEST(zip_output_refuses_a_linked_parent_before_making_descendants)
+{
+    fixture f;
+    const auto staging = f.root / "staging";
+    const auto outside = f.root / "outside";
+    fs::create_directory(staging);
+    write(outside / "keep.txt", "fixture");
+    CHECK(junction(staging / "linked", outside));
+    CHECK(!archive::create_output(staging, "linked/new/file.bin").file);
+    CHECK(!fs::exists(outside / "new"));
+    CHECK(read(outside / "keep.txt") == "fixture");
 }
 
 TEST(setup_in_place_publishes_record_before_marker_and_can_be_repeated_without_touching_sources)

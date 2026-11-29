@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace show23::input_paths
@@ -42,6 +43,8 @@ namespace show23::input_paths
     };
 
     std::wstring extended(const fs::path& path);
+    std::optional<fs::path> component_from_utf8(std::string_view name);
+    std::optional<fs::path> relative_child(const fs::path& root, const fs::path& relative);
     std::optional<std::string> sha256(const location& file);
     location ensure_directory(const fs::path& path);
     bool atomically_write(const location& parent, const fs::path& name, const std::string& text);

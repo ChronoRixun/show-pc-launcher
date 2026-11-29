@@ -12,6 +12,7 @@
 #include <rapidjson/document.h>
 
 #include <format>
+#include <mutex>
 #include <unordered_set>
 #include <random>
 
@@ -268,30 +269,32 @@ namespace game_mods
 
     std::optional<std::string> import(const std::filesystem::path& game_dir, const std::filesystem::path& source, const bool is_zip, std::string& error)
     {
+        namespace paths = show23::input_paths;
         const auto folder = mods_folder(game_dir);
-        std::error_code created;
-        std::filesystem::create_directories(folder, created);
-        if (created)
+        const auto destination = paths::inspect(folder, true);
+        if (destination.error != paths::path_error::none || (destination.present && !destination.directory))
         {
-            error = "Could not create the mods folder.";
+            error = "The mods folder is unsafe.";
             return std::nullopt;
         }
 
-        // Unpack or copy into a staging folder beside the mods, so the final step is a rename.
+        // Stage on the destination volume, so publishing a validated pack is a rename.
         const auto staging = make_staging(folder);
-        const auto cleanup = utils::finally([&staging]
+        bool owns_staging = false;
+        const auto cleanup = utils::finally([&]
         {
-            std::error_code ignored;
-            std::filesystem::remove_all(staging, ignored);
+            if (owns_staging)
+            {
+                std::error_code ignored;
+                std::filesystem::remove_all(staging, ignored);
+            }
         });
 
         if (is_zip)
         {
             error = archive::extract_zip(source, staging);
-            if (!error.empty())
-            {
-                return std::nullopt;
-            }
+            if (!error.empty()) return std::nullopt;
+            owns_staging = true;
         }
         else
         {
@@ -308,7 +311,14 @@ namespace game_mods
             try
             {
                 // Keep the folder's own name as the wrapper, as a zip of it would have.
-                std::filesystem::create_directories(staging);
+                const auto parent = paths::ensure_directory(folder);
+                if (!parent.directory || parent.error != paths::path_error::none ||
+                    !std::filesystem::create_directory(staging))
+                {
+                    error = "Could not create the mod staging folder.";
+                    return std::nullopt;
+                }
+                owns_staging = true;
                 const auto wrapper = staging / source.filename();
                 std::filesystem::create_directories(wrapper);
                 for (const auto& entry : std::filesystem::recursive_directory_iterator(source))

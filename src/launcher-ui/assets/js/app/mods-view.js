@@ -200,8 +200,7 @@
         if (event.target.closest('.content-pack-up')) return move(gameId, name, -1);
         if (event.target.closest('.content-pack-down')) return move(gameId, name, 1);
         if (event.target.closest('.content-pack-open')) {
-            const data = getState(gameId).data;
-            return run('open-folder', { path: `${data.folder}\\${name}` }).catch(reportError);
+            return run('open-folder', { game: backendId(gameId), name }).catch(reportError);
         }
         if (event.target.closest('.content-pack-remove')) return remove(gameId, name);
     }
@@ -241,7 +240,7 @@
         try {
             const prepared = await run('prepare-mods-folder', { game: backendId(gameId) });
             if (!prepared?.success) throw new Error(prepared?.error || t('mods.saveFailed'));
-            await run('open-folder', { path: data.folder });
+            await run('open-folder', { game: backendId(gameId) });
         } catch (error) {
             reportError(error);
         }
