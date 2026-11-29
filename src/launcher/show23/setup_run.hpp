@@ -36,6 +36,9 @@ namespace show23
         folder_reference update{reference_folder(true)};
         std::function<bool(const fs::path&)> remember;
         fs::path bundled_unpackers;
+        // The digests that make a program in bundled_unpackers the release's own (show23::shipped_unpackers);
+        // every other program needs the player's consent, which trusted_unpacker remembers by path and SHA-256.
+        std::vector<std::string> shipped_unpackers;
         std::string trusted_unpacker;
         std::function<bool(const std::string&)> remember_unpacker;
         std::function<bool()> cancel;
