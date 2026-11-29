@@ -2,7 +2,7 @@
 
 A Windows launcher for PC ports of MLB The Show games. Each game has its own tile. This release has one: **MLB The Show 23** (PS4, `CUSA35521`). The launcher sets the game up from your own game files, starts the bundled native game engine and a small local server that stands in for the retired Diamond Dynasty online service, and can import the special cards from the publisher's public website on request. The launcher never downloads or distributes game files.
 
-This is a beta. The MLB The Show 23 tile includes Setup, Play, Diamond Dynasty against the local server and optional special-card import. Read [Known limits](#known-limits) before you start.
+The MLB The Show 23 tile includes Setup, Play, Diamond Dynasty against the local server and optional special-card import. Read [Known limits](#known-limits) before you start.
 
 **Already using show23-pc?** Close it, then use **Settings > Import from show23-pc**. The launcher copies your show23-pc settings (not the unpacker program or your approval of it: choose it again in Setup, and the launcher asks before running it) and uses your existing MLB The Show 23 install where it is: nothing in the install moves, so saves and Diamond Dynasty progress stay as they are. To go back, close this launcher and start `show23-pc.exe`; that works until this launcher installs a newer engine and server and you play with them. Do not run both launchers at the same time: while show23-pc is open, Play, Set up and engine and server changes wait.
 
@@ -38,7 +38,7 @@ Diamond Dynasty uses the local server account. You start with a 26-player squad 
 
 Without an import you have the Live roster cards from your game files, with player photos where the game has them. **Import special cards** on the Home page (also offered after setup) adds the special cards:
 
-- Your own PC downloads the card list, and only the pictures your game files lack, from the publisher's public website (`mlb23.theshow.com`). That is about 35 MB and takes about 5 minutes.
+- Your own PC downloads the card list, and only the pictures your game files lack, from the publisher's public website (`mlb23.theshow.com`). With the 1.21 update that usually takes a few minutes. Without it most pictures must be downloaded, so the first import can take about an hour; the Cards panel shows how many pictures are left and about how long. Later imports fetch only what is new.
 - It adds about 1,775 special cards with their designed art, mostly taken from your own 1.21 update files, and 40 event packs (Chase Packs, Diamond Duos and the Lou Gehrig Day pack).
 - About 211 special cards are left out because they could not be matched to a player in the game's roster.
 - Stop the game first, and turn off Offline mode. You can cancel; finished pages are kept and the next run continues. **Update special cards** runs it again later.
