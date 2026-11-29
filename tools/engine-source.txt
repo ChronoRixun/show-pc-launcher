@@ -1,7 +1,7 @@
 The native game engine and its preparation scripts are distributed under the GNU General Public License, version 2 or (at your option) any later version. See GPL-2.0.txt.
 
-Corresponding source, patches, and build instructions: https://github.com/ChronoRixun/show24-pc (branch show23, commit 92aabc085fb19b5efffe1ab4817bce09c8dbe815). That repository was named ChronoRixun/mlb_pc before; the old address redirects to it.
+Corresponding source, patches, and build instructions: https://github.com/ChronoRixun/show23-pc, folder engine/, commit b29447d2af2efd75fb55249fabc75a01b35c33ee (build instructions in engine/README.md).
 
-The engine is based on mlb_pc by victorgbd and its contributors (https://github.com/victorgbd/mlb_pc), release 0.4.5, with the changes for MLB The Show 23 on that branch.
+The engine is based on mlb_pc by victorgbd and its contributors (https://github.com/victorgbd/mlb_pc), release 0.4.5, with the changes for MLB The Show 23 listed in engine/README.md.
 
 See DEPENDENCIES.tsv for each bundled library's licence and package provenance. The FFmpeg libraries in this release use the LGPL-2.1-or-later build.

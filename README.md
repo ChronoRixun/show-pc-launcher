@@ -149,7 +149,7 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Sony
 
 ## Credits
 
-- [mlb_pc](https://github.com/victorgbd/mlb_pc) by victorgbd and its contributors is the basis of the native game engine. The bundled engine is built from a fork with the changes for this game, [ChronoRixun/show24-pc](https://github.com/ChronoRixun/show24-pc) (branch `show23`); see `LICENSES/engine/SOURCE.txt` in the portable version folder for the exact commit.
+- [mlb_pc](https://github.com/victorgbd/mlb_pc) by victorgbd and its contributors is the basis of the native game engine. The bundled engine is built from its source with the changes for this game, in the [`engine/` folder of ChronoRixun/show23-pc](https://github.com/ChronoRixun/show23-pc/tree/main/engine); see `LICENSES/engine/SOURCE.txt` in the portable version folder for the exact commit.
 - This launcher is adapted from [Ultimate Legends](https://github.com/ChronoRixun/ultimate-legends), which descends from the [CB Servers Launcher](https://github.com/CBServers/cb-launcher) and the [XLabs Launcher](https://github.com/XLabsProject/launcher).
 - [showdd.io](https://www.showdd.io/), a community card database, was a reference during research for which cards past Chase Packs and Diamond Duos featured. The software does not use it.
 
