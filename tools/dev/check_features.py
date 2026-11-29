@@ -117,6 +117,19 @@ def visible_windows(pid):
     return found
 
 
+def running(pid):
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return False
+    try:
+        code = wintypes.DWORD()
+        return bool(kernel32.GetExitCodeProcess(wintypes.HANDLE(handle), ctypes.byref(code))) and code.value == 259
+    finally:
+        kernel32.CloseHandle(wintypes.HANDLE(handle))
+
+
 def test_mutex(name):
     kernel = ctypes.WinDLL("kernel32")
     kernel.OpenMutexW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
@@ -169,6 +182,28 @@ def tree_digest(root, skip=()):
         if path.is_file() and rel not in skip:
             files[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
     return files
+
+
+def test_instance_hot_script(work, exe, env, name):
+    """A test instance in one browser process (the default; the other checks use separate ones) runs the page
+    inside the launcher. The launcher is built with /CETCOMPAT, so V8's on-stack replacement of a busy loop
+    would end it with a shadow stack fail-fast. The launcher stays up through a busy page script."""
+    instance = f"{name}-one"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    single = {key: value for key, value in env.items() if key.upper() != "LAUNCHER_FIXTURE_MULTI_PROCESS"}
+    port = available_ports()[0]
+    with session(instance, port, exe, single) as launcher:
+        loop = "(() => { let s = 0; for (let i = 0; i < 30000000; i++) s = (s + i * 7) % 1000003; return s; })()"
+        try:
+            value = expect(launcher.evaluate(loop), 28665)
+        except OSError as error:
+            raise AssertionError(f"The launcher ended during a busy page script: {error}") from error
+        time.sleep(1)
+        assert running(launcher.pid), "The launcher ended after a busy page script."
+        expect(launcher.command("get-test-instance"), instance.lower())
+    return {"instance": instance, "loop": value, "running": True}
 
 
 def show23_existing_install(work, exe, env, name, packager):
@@ -1994,6 +2029,7 @@ def run(out, packager):
             log = data / "test-error.txt"
             raise RuntimeError(f"{error} {log.read_text(errors='replace') if log.is_file() else ''}") from error
         report.check("launcher-session", startup_failure)
+    report.check("test-instance-hot-script", lambda: test_instance_hot_script(work, exe, env, name))
     report.check("show23-existing-install", lambda: show23_existing_install(work, exe, env, name, packager))
     report.check("show23-versions-source", lambda: show23_versions_source(work, exe, env, name, packager))
     report.check("tiles-independent", lambda: tiles_independent(work, exe, env, name, packager))
