@@ -30,10 +30,10 @@ namespace games
 
     bool show20_listed()
     {
-#ifdef LAUNCHER_SHOW20_TILE
-        return true;
-#else
+#ifdef LAUNCHER_HIDE_SHOW20_TILE
         return utils::test_instance::active();
+#else
+        return true;
 #endif
     }
 

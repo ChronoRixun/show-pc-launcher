@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+
+- Added the MLB The Show 20 tile (PS4, CUSA17357). Set up uses your unpacked game folder and plays version 1.00. Set up can record the optional 1.08 folder for verification. The tile uses the shared Play, Verify Files and version layout and has its own row in Settings > Updates. The launcher can use a Show 20 engine and server set already in its package cache.
+- Builders: every build lists the MLB The Show 20 tile. Use `--hide-show20-tile` to list it only in test instances.
+
 ## 1.2.2
 
 - The launcher opens its file-check window immediately on first start and shows a percentage and file count. Larger reads and reuse of verified file information speed up startup.
