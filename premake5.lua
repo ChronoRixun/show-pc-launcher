@@ -245,7 +245,7 @@ kind "ConsoleApp"
 language "C++"
 files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp", "./src/launcher/versioned_start.cpp",
        "./src/launcher/games/show23.cpp", "./src/launcher/games/dry_run.cpp", "./src/launcher/games/fixture.cpp",
-       "./src/launcher/games/show24.cpp", "./src/launcher/games/show24/show24.cpp",
+       "./src/launcher/games/show24.cpp", "./src/launcher/games/show24/show24.cpp", "./src/launcher/games/show26.cpp",
        "./src/launcher/commands/game_status.cpp",
        "./src/launcher/updater/versioned_update_files.cpp", "./src/launcher/updater/release_channel.cpp",
        "./src/launcher/updater/release_resolver.cpp", "./src/launcher/updater/part_manifest.cpp",

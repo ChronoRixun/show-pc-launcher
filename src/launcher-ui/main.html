@@ -94,7 +94,8 @@
                             <div class="hero-meta" id="game-meta"></div>
                             <div class="actions">
                                 <button type="button" class="btn btn-primary btn-lg" id="setup-open" data-autofocus data-view-target="setup"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-box"></use></svg><span id="setup-open-label" data-i18n="game.setup">Set up</span></button>
-                                <button type="button" class="btn btn-secondary btn-lg" id="play" disabled><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-play"></use></svg><span data-i18n="game.play">Play</span></button>
+                                <button type="button" class="btn btn-secondary btn-lg" id="play" disabled><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-play"></use></svg><span id="play-label" data-i18n="game.play">Play</span></button>
+                                <button type="button" class="btn btn-secondary btn-lg" id="show26-play-online" data-i18n="show26.online" hidden disabled>Online (local server)</button>
                                 <button type="button" class="btn btn-primary" id="stop-play" hidden data-i18n="play.stop">Stop</button>
                                 <button type="button" class="btn btn-secondary" id="verify"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-shield"></use></svg><span data-i18n="game.verify">Verify Files</span></button>
                                 <button type="button" class="btn btn-ghost" id="remove-game-copy" hidden data-i18n="package.remove">Remove game copy</button>
@@ -158,6 +159,12 @@
                                 <button type="button" id="cancel-card-import" class="btn btn-secondary" data-i18n="common.cancel" hidden>Cancel</button>
                             </div>
                         </section>
+                        <section class="panel cards-panel" id="show26-cards-panel" aria-labelledby="show26-cards-title" hidden>
+                            <h2 class="section-h" id="show26-cards-title" data-i18n="cards.title">Cards</h2>
+                            <p class="hint" data-i18n="show26.cardsNote">Optionally download card data and pictures from the publisher’s public website.</p>
+                            <p id="show26-cards-result" class="status-line" role="status" hidden></p>
+                            <div class="actions"><button type="button" class="btn btn-secondary" id="show26-fetch-cards" data-i18n="show26.cardsFetch">Download cards and pictures</button></div>
+                        </section>
                         <div id="home-ready" hidden>
                             <div class="scorebug" id="scorebug" hidden>
                                 <div class="sb-lead"><div class="sb-label" data-i18n="nav.caption">Game</div><div class="sb-val" id="scorebug-game"></div><div class="sb-sub" id="scorebug-source"></div></div>
@@ -182,6 +189,27 @@
                             <p class="page-lede" id="setup-lede">Choose your unpacked game folder and where to save launcher files.</p>
                         </div>
                     </header>
+                    <div id="show26-setup-picker" hidden>
+                        <div class="panel">
+                            <div class="field">
+                                <label class="field-label" for="show26-dump-path" data-i18n="show26.dump">PS5 app0 folder</label>
+                                <div class="row"><input class="path" id="show26-dump-path" type="text" readonly><button type="button" class="btn btn-secondary" id="show26-dump-pick" data-i18n="setup.folder">Choose folder</button></div>
+                            </div>
+                            <div class="field">
+                                <label class="field-label" for="show26-runtime-path" data-i18n="show26.runtimeFolder">Extracted preview package</label>
+                                <div class="row"><input class="path" id="show26-runtime-path" type="text" readonly><button type="button" class="btn btn-secondary" id="show26-runtime-pick" data-i18n="setup.folder">Choose folder</button></div>
+                                <p class="hint" data-i18n="show26.runtimeTrust">Setup runs files from this folder. Choose a preview package you trust.</p>
+                            </div>
+                            <label class="hint" id="show26-fresh-run-row" hidden>
+                                <input id="show26-fresh-run" type="checkbox">
+                                <span data-i18n="show26.freshRun">Start a fresh run and keep the previous run in its folder.</span>
+                            </label>
+                            <p id="show26-setup-result" class="status-line" role="status" hidden></p>
+                        </div>
+                        <footer class="setup-footer spread">
+                            <div class="actions"><button type="button" class="btn btn-ghost" id="show26-setup-back" data-i18n="show26.back">Back</button><button type="button" class="btn btn-primary" id="show26-setup-start" data-i18n="show26.prepare" disabled>Prepare game</button></div>
+                        </footer>
+                    </div>
                     <div id="setup-picker">
                         <div class="panel">
                             <div class="field">

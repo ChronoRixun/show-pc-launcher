@@ -1,0 +1,26 @@
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <initializer_list>
+
+namespace show26
+{
+    namespace fs = std::filesystem;
+
+    inline constexpr auto key = "show26";
+    inline constexpr auto title = "MLB The Show 26";
+    inline constexpr auto title_id = "PPSA30630";
+    inline constexpr auto game_version = "01.018.000";
+
+    struct package
+    {
+        fs::path root, python, prepare, play, sums;
+        std::string version, fingerprint, checksums, error;
+    };
+
+    package read_package(const fs::path& root);
+    std::string verify_package(const package& runtime,
+        std::initializer_list<fs::path> additional_files = {});
+    bool listed();
+}

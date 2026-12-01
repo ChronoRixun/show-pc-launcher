@@ -3,6 +3,7 @@
 #include "commands.hpp"
 #include "game_channel_commands.hpp"
 #include "game_status.hpp"
+#include "show26_preview.hpp"
 #include "match_commands.hpp"
 #include "migration_commands.hpp"
 #include "migration/import.hpp"
@@ -1066,7 +1067,7 @@ namespace commands
 
     bool play_active()
     {
-        return std::ranges::any_of(sessions(), [](const auto& entry) { return entry.second.play_active(); });
+        return show26_preview::playing() || std::ranges::any_of(sessions(), [](const auto& entry) { return entry.second.play_active(); });
     }
     bool card_import_active() { return sessions().at(games::show23.key).importing_cards.load(); }
 
@@ -1097,6 +1098,11 @@ namespace commands
 
     bool restart_launcher(std::string& error)
     {
+        if (show26_preview::busy())
+        {
+            error = "busy";
+            return false;
+        }
         // Another tile's Play keeps the launcher running; Show 23's own checks follow.
         for (auto& [key, session] : sessions())
         {
@@ -1109,6 +1115,7 @@ namespace commands
 
     void stop_workers()
     {
+        show26_preview::stop();
         pvp::friend_match::stop_workers();
         migration_commands::stop_workers();
         for (auto& [key, session] : sessions()) session.stop_workers();
@@ -1128,6 +1135,7 @@ namespace commands
         auto& session = sessions().at(games::show23.key);
         session.register_game(ui);
         session.register_cards(ui);
+        show26_preview::register_commands(ui);
         pvp::friend_match::register_commands(ui, {
             .game = &games::show23,
             .block = [&session] { return session.versus_block(); },
@@ -1195,12 +1203,17 @@ namespace commands
             std::vector<game_session*> ordered{&sessions().at(games::show23.key)};
             for (auto& [key, session] : sessions())
                 if (&session.descriptor != &games::show23 && key != "fixture") ordered.push_back(&session);
-            if (const auto fixture = sessions().find("fixture"); fixture != sessions().end())
-                ordered.push_back(&fixture->second);
             for (auto* session : ordered)
             {
                 rapidjson::Value tile;
                 session->write_tile(tile, a);
+                response.PushBack(tile, a);
+            }
+            show26_preview::append_tile(response);
+            if (const auto fixture = sessions().find("fixture"); fixture != sessions().end())
+            {
+                rapidjson::Value tile;
+                fixture->second.write_tile(tile, a);
                 response.PushBack(tile, a);
             }
         });

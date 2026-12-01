@@ -1,0 +1,15 @@
+#pragma once
+
+#include <utils/rapidjson_config.hpp>
+#include <rapidjson/document.h>
+
+namespace cef { class cef_ui; }
+
+namespace commands::show26_preview
+{
+    void register_commands(cef::cef_ui& ui);
+    void append_tile(rapidjson::Document& games);
+    bool busy();
+    bool playing();
+    void stop();
+}
