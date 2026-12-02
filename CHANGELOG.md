@@ -1,11 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
-- Game tiles share one layout, MLB The Show 26 gets its own card and sidebar art, and Settings groups related controls into four sections.
-
-- The MLB The Show 26 tile (PS5, PPSA30630). Set it up from your own unpacked PS5 copy (version 01.018.000) and the Show 26 package ZIP from the show26-pc releases, extracted into a new folder.
-- Open The Show PC Community on Discord from the sidebar or the Support page.
+- The MLB The Show 26 tile (PS5, PPSA30630). Set it up from your own unpacked PS5 copy (version 01.018.000) and the Show 26 package ZIP from the show26-pc releases, extracted into a new folder. PLAY starts it with its local server for Diamond Dynasty; Play offline starts it without one.
+- All game tiles share one layout: PLAY, Verify Files and the game's extras, with Set up again under the ⋯ menu, and the same version strip at the bottom. MLB The Show 26 has its own card and sidebar art, and every tile has the stadium banner.
+- Settings has four sections: Game, Updates (one line per game), Launcher and Advanced (collapsed). Unlock all cards moved to the MLB The Show 23 Cards panel.
+- Open The Show PC Community on Discord from the sidebar (Community) or the Support page.
 
 ## 1.1.0
 
