@@ -106,7 +106,7 @@ test('games: the generic page shows a game without art or Show 23 features', asy
     assert.equal(view.id('home-hero').style.backgroundImage, '');
     assert.equal(view.id('cards-panel').hidden, true);
     assert.equal(view.id('mods').hidden, true);
-    assert.equal(view.id('scorebug').hidden, true, 'the versions panel belongs to the bundled runtime');
+    assert.equal(view.id('scorebug').hidden, false);
     assert.equal(view.id('game-state').textContent, 'Ready');
     assert.match(view.id('game-meta').textContent, /fixture-install/);
     view.id('show23').click();
@@ -117,8 +117,11 @@ test('games: the generic page shows a game without art or Show 23 features', asy
     assert.equal(view.id('home-hero').classList.contains('no-banner'), false);
 });
 
-test('games: Match data is offered only on a tile that has it, and reads the game of that tile', async () => {
-    const view = open({ 'get-match-data': { supported: true, busy: false, ready: false, problem: 'setup' } },
+test('games: the developer setting gates Match data on supporting tiles', async () => {
+    const defaultView = open();
+    await defaultView.clock.advance(0);
+    assert.equal(defaultView.id('match-data-open').hidden, true);
+    const view = open({ 'get-settings': { language: 'en', developerVersus: true }, 'get-match-data': { supported: true, busy: false, ready: false, problem: 'setup' } },
         ['app/match-data-view.js']);
     await view.clock.advance(0);
     const button = view.id('match-data-open');

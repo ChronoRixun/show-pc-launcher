@@ -45,10 +45,10 @@ function open(replies = {}) {
 test('game channel: Settings > Updates has one row per game with a versions panel, showing the installed runtime', async () => {
     const view = open();
     await view.clock.advance(0);
-    const rows = view.id('game-channels').querySelectorAll('[data-game]');
-    assert.deepEqual(rows.map(row => row.dataset.game), ['show23'], 'only games whose runtime is versioned');
-    assert.equal(view.id('game-channel-label-show23').textContent, 'Engine and server');
-    assert.match(view.id('game-channel-status-show23').textContent, /Installed 0\.2\.9/);
+    const rows = view.id('game-channels').querySelectorAll('[data-game-group]');
+    assert.deepEqual(rows.map(row => row.dataset.gameGroup), ['show23'], 'only games whose runtime is versioned');
+    assert.equal(view.id('game-channel-version-show23').textContent, 'Engine and server · 0.2.9');
+    assert.equal(view.id('game-channel-status-show23').textContent, 'Not checked yet');
     assert.equal(view.id('game-channel-show23').value, '');
     assert.match(view.id('game-channel-show23').querySelectorAll('option')[0].textContent, /Same as the launcher \(Stable\)/);
     assert.equal(view.id('game-channel-download-show23').hidden, true);
@@ -116,7 +116,7 @@ test('game channel: offline mode and errors are reported, and every string exist
     }
 });
 
-test('game channel: activating a downloaded set updates the installed release and the versions rows', async () => {
+test('game channel: activating a downloaded set updates the installed release and the combined version row', async () => {
     let active = '0.2.9';
     const parts = () => ({ parts: ['emulator', 'server', 'profile'].map(part => ({ part, version: active, bundled: true,
         source: active === '0.2.10' ? 'channel' : 'launcher' })) });
@@ -132,67 +132,48 @@ test('game channel: activating a downloaded set updates the installed release an
     await view.clock.advance(0);
     view.id('settings').click();
     await view.clock.advance(0);
-    assert.equal(view.id('part-status-emulator').textContent, 'Included with the launcher');
+    assert.equal(view.id('game-channel-version-show23').textContent, 'Engine and server · 0.2.9');
     assert.match(view.id('game-channel-status-show23').textContent, /0\.2\.10 is downloaded/);
     view.id('settings-update-runtime').click();
     await view.clock.advance(0);
     assert.equal(view.sent('change-runtime').at(-1).payload.version, '0.2.10');
-    for (const part of ['emulator', 'server', 'profile'])
-        assert.equal(view.id('part-status-' + part).textContent, 'Downloaded update');
-    assert.match(view.id('game-channel-status-show23').textContent, /Installed 0\.2\.10/);
+    assert.equal(view.id('game-channel-status-show23').textContent, 'Downloaded update');
+    assert.equal(view.id('game-channel-version-show23').textContent, 'Engine and server · 0.2.10');
 });
 
 const fourParts = { busy: false, parts: [
     { part: 'launcher', version: '1.0.0' },
     ...['emulator', 'server', 'profile'].map(part => ({ part, version: '0.2.9', bundled: true, source: 'launcher' }))
 ] };
-const layout = group => group.children.map(child => child.className);
 
-test('game channel: with Show 23 alone, Settings > Updates puts its runtime rows and channel row under its name', async () => {
+test('game channel: Settings keeps one combined Show 23 row ahead of Launcher', async () => {
     const view = open({ 'get-games': [show23], 'get-parts': fourParts, 'check-game-channel': () => true });
     await view.clock.advance(0);
     view.id('settings').click();
     await view.clock.advance(0);
     const box = view.id('game-channels');
-    const groups = box.querySelectorAll('.game-group');
-    assert.deepEqual(groups.map(group => group.dataset.gameGroup), ['show23']);
-    assert.equal(box.hidden, false);
-    const [group] = groups;
-    assert.equal(group.querySelector('.game-group-h').textContent, 'MLB The Show 23');
-    assert.equal(group.getAttribute('role'), 'group');
+    const [group] = box.children;
+    assert.equal(box.children.length, 1);
     assert.equal(group.getAttribute('aria-labelledby'), 'game-group-show23');
-    assert.deepEqual(layout(group), ['game-group-h', 'parts runtime-parts', 'game-channel-slot', 'runtime-actions']);
-    assert.deepEqual(view.id('parts').children.map(row => row.dataset.part), ['launcher'], 'the launcher row stays on top');
-    assert.equal(box.contains(view.id('parts')), false);
-    assert.equal(group.contains(view.id('runtime-parts')), true);
-    assert.deepEqual(view.id('runtime-parts').children.map(row => row.dataset.part), ['emulator', 'server', 'profile']);
-    assert.equal(view.id('runtime-parts-table').getAttribute('aria-labelledby'), 'game-group-show23');
-    assert.equal(view.id('game-channel-label-show23').textContent, 'Engine and server');
-    assert.equal(view.id('game-channel-show23').getAttribute('aria-labelledby'), 'game-group-show23 game-channel-label-show23');
+    assert.equal(group.querySelector('h3').textContent, 'MLB The Show 23');
+    assert.equal(view.id('game-channel-show23').getAttribute('aria-label'), 'MLB The Show 23 · Update channel');
+    assert.equal(view.id('settings-updates').querySelector('table'), null);
+    assert.equal(view.id('legacy-runtime-row').hidden, true);
+    assert.equal(box.parentNode.children.indexOf(box) < box.parentNode.children.indexOf(view.id('launcher-update-row')), true);
 
-    // Check for updates repaints the rows in place: one channel row, the runtime rows still under the name.
     view.id('check-parts').click();
     await view.clock.advance(1000);
     assert.equal(view.sent('check-game-channel').length, 1);
-    assert.equal(group.querySelectorAll('.game-channel').length, 1);
-    assert.deepEqual(layout(group), ['game-group-h', 'parts runtime-parts', 'game-channel-slot', 'runtime-actions']);
-    assert.equal(view.id('runtime-parts').children.length, 3);
+    assert.deepEqual(box.children, [group]);
 });
 
-test('game channel: without a game list the runtime rows stay under the launcher row, with no game name', async () => {
+test('game channel: the older bridge still shows a combined Show 23 row', async () => {
     const view = open({ 'get-games': [], 'get-parts': fourParts });
     await view.clock.advance(0);
-    view.id('settings').click();
-    await view.clock.advance(0);
     assert.equal(view.id('game-channels').hidden, true);
-    assert.equal(view.id('game-channels').querySelectorAll('.game-group-h').length, 0);
-    assert.equal(view.id('runtime-parts-table').parentNode, view.id('parts').parentNode.parentNode);
-    assert.equal(view.id('runtime-parts').children.length, 3);
-    const section = view.id('runtime-parts-table').parentNode.children.map(child => child.id || child.className);
-    assert.deepEqual(section.slice(section.indexOf('runtime-parts-table'), section.indexOf('game-channels') + 2),
-        ['runtime-parts-table', 'runtime-actions', 'game-channels', 'actions settings-actions'],
-        'the update and restore buttons stay under the runtime rows, apart from Check for updates');
-    assert.equal(view.id('settings-update-runtime').hasAttribute('aria-labelledby'), false);
+    assert.equal(view.id('legacy-runtime-row').hidden, false);
+    assert.equal(view.id('legacy-runtime-version').textContent, 'Engine and server · 0.2.9');
+    assert.equal(view.id('legacy-runtime-row').contains(view.id('settings-update-runtime')), true);
 });
 
 test('game channel: Update and Restore sit in the Show 23 group, Check for updates stays alone below the groups', async () => {
@@ -210,7 +191,7 @@ test('game channel: Update and Restore sit in the Show 23 group, Check for updat
     view.id('settings').click();
     await view.clock.advance(0);
     const [group] = view.id('game-channels').querySelectorAll('.game-group');
-    assert.deepEqual(layout(group), ['game-group-h', 'parts runtime-parts', 'game-channel-slot', 'runtime-actions']);
+    assert.equal(group.querySelector('table'), null);
     const update = view.id('settings-update-runtime');
     const restore = view.id('settings-rollback-runtime');
     assert.equal(group.contains(update) && group.contains(restore) && group.contains(view.id('settings-runtime-result')), true);
@@ -222,7 +203,9 @@ test('game channel: Update and Restore sit in the Show 23 group, Check for updat
     const shared = view.id('check-parts').parentNode;
     assert.equal(view.id('game-channels').contains(shared), false);
     assert.deepEqual(shared.querySelectorAll('button').map(button => button.id),
-        ['check-parts', 'switch-stable', 'retry-launcher-version'], 'only the launcher-wide buttons below the groups');
+        ['check-parts'], 'the shared check follows the Launcher row');
+    assert.equal(view.id('launcher-update-row').contains(view.id('switch-stable')), true);
+    assert.equal(view.id('launcher-update-row').contains(view.id('retry-launcher-version')), true);
 
     update.click();
     await view.clock.advance(0);

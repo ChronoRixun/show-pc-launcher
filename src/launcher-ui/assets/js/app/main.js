@@ -5,12 +5,11 @@
     const run = (command, data) => window.executeCommand(command, data);
     const t = (key, values) => window.LauncherI18n.t(key, values);
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-    const partNames = ['launcher', 'emulator', 'server', 'profile'];
     const pages = { game: 'game-page', setup: 'setup', mods: 'mods-panel', versus: 'versus-panel', settings: 'settings-page', support: 'support-page' };
     const gamePages = new Set(['game', 'setup', 'mods', 'versus']);
     // The Show 23 tile as a launcher without get-games describes it; get-show23 and its companions stay as its names.
     const show23Game = {
-        key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521',
+        key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521', playableVersion: '1.00',
         art: { card: 'show23-card.png', banner: 'show23-banner.png', thumb: 'show23-thumb.png' },
         features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true, matchData: true, versus: false, setupPackages: true },
         commands: {
@@ -53,8 +52,7 @@
     const isCurrent = tile => tile === cur();
     const tiles = () => state.games.map(game => state.tiles[game.key]);
     const phaseActive = tile => !!(tile.play.phase && tile.play.phase !== 'idle');
-    // The versions panel and Settings > Updates show the runtime bundled with the launcher.
-    const versionsTile = () => tiles().find(tile => tile.desc.features.versions);
+    const runtimeActionId = (desc, id) => desc.features.versions ? id : id + '-' + desc.key;
 
     function make(tag, classes, text) {
         const el = document.createElement(tag);
@@ -80,6 +78,7 @@
     }
 
     function showPage(page, focusId) {
+        if (page !== 'game') setGameMore(false);
         state.page = page;
         const gamePage = gamePages.has(page);
         if (gamePage && cur()) cur().page = page;
@@ -211,6 +210,7 @@
         for (const desc of state.games) {
             const tile = kept[desc.key] || newTile(desc);
             tile.desc = desc;
+            if (tile.page === 'versus' && !desc.features.versus) tile.page = 'game';
             state.tiles[desc.key] = tile;
         }
         if (!state.tiles[state.current]) state.current = state.games[0].key;
@@ -225,6 +225,7 @@
             await returnHome();
             return;
         }
+        setGameMore(false);
         state.current = key;
         paintTile();
         const page = tile.page || 'game';
@@ -259,13 +260,8 @@
         $('setup-back').textContent = desc.displayName;
         $('mods-back').textContent = desc.displayName;
         $('versus-back').textContent = desc.displayName;
-        $('cards-panel').hidden = !desc.features.cardImport;
         $('mods').hidden = !desc.features.mods;
-        const matchData = $('match-data-open');
-        if (matchData) {
-            matchData.hidden = !desc.features.matchData;
-            matchData.dataset.game = desc.key;
-        }
+        $('match-data-open').dataset.game = desc.key;
         window.VersusView?.tile(desc, state.settings.playerName).catch(console.error);
         status('game-status', tile.gameStatus);
         showChecklist(tile.verifyFindings, 'game-verify-findings', 'game-verification');
@@ -275,6 +271,16 @@
     }
 
     // ---- home ----
+
+    function setGameMore(open, restoreFocus = false) {
+        const toggle = $('game-more');
+        const menu = $('game-more-menu');
+        const wasOpen = !menu.hidden;
+        menu.hidden = !open;
+        toggle.setAttribute('aria-expanded', String(open));
+        if (open) Array.from(menu.querySelectorAll('button')).find(button => !button.hidden && !button.disabled)?.focus();
+        else if (wasOpen && restoreFocus) toggle.focus();
+    }
 
     function paintHome() {
         const tile = cur();
@@ -289,11 +295,15 @@
         const missing = !!game.gameMissing;
         const phase = tile.play.phase || 'idle';
         const active = phase !== 'idle';
+        $('match-data-open').hidden = !features.matchData || !state.settings.developerVersus;
         $('game-state').textContent = t(active ? 'play.' + phase : ready ? 'game.ready' : setUp ? 'inPlace.gameSetUp' : missing ? 'inPlace.gameMissing' : 'game.notReady');
         $('game-pill').className = setUp ? 'pill ok' : 'pill warn';
         $('game-state-dot').className = setUp ? 'dot ok' : 'dot warn';
         $('home-hero').classList.toggle('is-unset', !setUp);
         const shared = game.sharedInstallBlock;
+        const played = tile.desc.playableVersion;
+        const versionNote = game.updated && !features.versions && features.runtimeChannel && played && game.version && game.version !== played
+            ? t('game.versionLineNotPlayed', { version: played, update: game.version }) : '';
         const sourceMessage = shared ? t('migration.block.' + shared) :
             missing ? t(game.sourcePath ? 'inPlace.missingPath' : 'inPlace.invalidRecord', { path: game.sourcePath }) :
             game.checkingRuntime ? t('play.runtimeChecking') :
@@ -301,8 +311,8 @@
             game.runtimeFresh ? t(game.runtimeFreshSource === 'channel' ? 'runtimeRepair.freshDownloaded' : 'runtimeRepair.fresh') :
             game.runtimeError ? t('runtimeRepair.problem', { detail: game.runtimeError }) :
             setUp && !ready ? t('inPlace.runtimeMissing') :
-            [game.firstStart && t('play.firstStart'), game.updated && t('play.baseOnly')].filter(Boolean).join(' ');
-        status('game-source-notice', sourceMessage);
+            [game.firstStart && t('play.firstStart'), game.updated && !versionNote && t('play.baseOnly')].filter(Boolean).join(' ');
+        status('game-source-notice', [sourceMessage, versionNote].filter(Boolean).join(' '));
         const locked = state.startup.waiting || state.startup.deferred;
         const runtimeLocked = owner => phaseActive(owner) || owner.game.runtimeInUse || owner.repairing ||
             owner.cards.busy || owner.setupBusy || locked || !!owner.game.sharedInstallBlock;
@@ -311,74 +321,57 @@
         repair.disabled = runtimeLocked(tile);
         $('update-runtime').hidden = !game.runtimeUpdateVersion || locked;
         $('update-runtime').disabled = repair.disabled || tile.startingPlay;
-        const bundled = versionsTile();
-        for (const id of ['settings-update-runtime', 'settings-rollback-runtime']) {
-            const version = !bundled ? '' : id === 'settings-rollback-runtime' ? bundled.game.runtimeRollbackVersion :
-                bundled.game.runtimeUpdateVersion;
-            $(id).hidden = !version || locked;
-            $(id).disabled = !bundled || runtimeLocked(bundled) || bundled.startingPlay;
-        }
-        // The two buttons sit in their own row under the game's rows (game-channel-view.js moves it).
-        $('runtime-action-buttons').hidden = $('settings-update-runtime').hidden && $('settings-rollback-runtime').hidden;
-        status('settings-runtime-note', bundled?.game.runtimeRollbackBlocked ? t('runtimeChange.blocked') : '');
+        for (const owner of tiles()) paintRuntimeActions(owner, locked, runtimeLocked(owner));
         status('runtime-repair-result', tile.results.repair);
         status('runtime-update-result', tile.results.update);
-        status('settings-runtime-result', bundled?.results.update || '');
         const updateAction = $('launcher-update-action');
         if (window.LauncherUpdate.status?.state === 'ready') updateAction.disabled = restartBlocked();
-        const playLabel = preview ? 'show26.offline' : 'game.play';
-        $('play-label').setAttribute('data-i18n', playLabel);
-        $('play-label').textContent = t(playLabel);
         $('play').disabled = previewBusy || !canPlay || locked || active || tile.startingPlay || tile.cards.busy ||
             tile.startingCards || game.runtimeInUse || tile.repairing || !!shared;
         $('play').hidden = active;
-        $('show26-play-online').hidden = !preview || active;
-        $('show26-play-online').disabled = $('play').disabled;
-        $('show26-cards-panel').hidden = !preview || !setUp;
+        $('show26-play-offline').hidden = !preview || !setUp || active;
+        $('show26-play-offline').disabled = $('play').disabled;
+        const previewCards = preview && setUp;
+        $('cards-panel').hidden = !features.cardImport && !features.unlockAllCards && !previewCards;
+        $('cards-download-show23').hidden = !features.cardImport;
+        $('unlock-all-cards-row').hidden = !features.unlockAllCards;
+        $('unlock-all-cards').checked = state.settings.unlockAllCards === true;
+        $('unlock-all-cards').disabled = state.savingUnlockAllCards || state.settings.unlockAllCardsAvailable !== true;
+        $('show26-cards-panel').hidden = !previewCards;
         $('show26-fetch-cards').disabled = !ready || active || !!previewBusy || locked
             || !!state.settings.offline || !!state.settings.offlineSaved;
+        if (tile.mods) $('mods').setAttribute('title', t('game.modsOn', tile.mods));
+        else $('mods').removeAttribute('title');
         status('show26-cards-result', preview ? [tile.cards.message, tile.cards.log].filter(Boolean).join(' ') : '');
         $('stop-play').hidden = !active;
         $('stop-play').disabled = phase === 'stopping';
-        $('verify').disabled = (preview && (!setUp || previewBusy || locked)) || active || !!game.checkingRuntime || !!tile.cards.busy || tile.verifying;
+        $('verify').disabled = !!locked || !!previewBusy || active || !!game.checkingRuntime || !!tile.cards.busy || tile.verifying;
         $('remove-game-copy').hidden = !features.removeCopy || !game.installedCopy || active || !!tile.cards.busy;
         $('play').classList.toggle('btn-primary', canPlay);
         $('play').classList.toggle('btn-secondary', !canPlay);
         if (canPlay && !active) $('play').setAttribute('data-autofocus', '');
         else $('play').removeAttribute('data-autofocus');
-        $('setup-open').hidden = active || !!tile.cards.busy || !!game.checkingRuntime || (!preview && ready && !game.installedCopy);
-        $('setup-open').disabled = !!previewBusy || (preview && locked);
-        const setupLabel = setUp || missing ? 'inPlace.setUpAgain' : 'game.setup';
-        $('setup-open-label').setAttribute('data-i18n', setupLabel);
-        $('setup-open-label').textContent = t(setupLabel);
-        $('setup-open').classList.toggle('btn-primary', !setUp);
-        $('setup-open').classList.toggle('btn-secondary', setUp);
-        $('setup-open').classList.toggle('btn-lg', !setUp);
+        const setupUnavailable = active || !!tile.cards.busy || !!game.checkingRuntime;
+        $('setup-open').hidden = setupUnavailable || setUp;
+        $('setup-open').disabled = $('setup-again').disabled = !!previewBusy || !!locked;
+        $('setup-again').hidden = setupUnavailable || !setUp;
+        const more = $('game-more');
+        more.parentElement.hidden = $('setup-again').hidden && $('remove-game-copy').hidden;
+        if (more.parentElement.hidden) setGameMore(false);
         $('home-before').hidden = preview || setUp || missing;
-        $('home-ready').hidden = !ready || !features.versions;
-        $('scorebug').hidden = !ready || !features.versions;
 
-        paintCards();
+        if (features.cardImport) paintCards();
         paintGameList();
+        paintHomeVersions();
         const meta = $('game-meta');
         meta.textContent = '';
-        if (!setUp) {
+        const path = game.folder || game.runtimePath;
+        if (!setUp && !(preview && path)) {
             if (!missing) meta.textContent = t(preview ? 'show26.intro' : 'game.intro');
             return;
         }
-        // A tile without the versions panel names the version Play runs when an update is recorded but
-        // not played (Show 24: "Game 1.00 (1.21 update found; Play runs 1.00)"). Show 23 says so in its
-        // versions panel and Play note.
-        const played = tile.desc.playableVersion;
-        const line = game.updated && played && game.version && played !== game.version && !features.versions ?
-            t('game.versionLineNotPlayed', { version: played, update: game.version }) :
-            t('game.versionLine', { version: game.version || t('game.unknown') });
-        const fields = [make('span', '', line)];
-        if (game.runtimeVersion) fields.push(make('span', '', t('show26.runtimeVersion', { version: game.runtimeVersion })));
-        if (game.folder) fields.push(make('span', 'mono', game.folder));
-        if (tile.mods) {
-            fields.push(make('span', '', t('game.modsOn', { enabled: tile.mods.enabled, total: tile.mods.total })));
-        }
+        const fields = [make('span', '', t('game.versionLine', { version: gameVersion(tile) || t('game.unknown') }))];
+        if (path) fields.push(make('span', 'mono', path));
         fields.forEach((field, index) => {
             if (index) {
                 const separator = make('i', 'sep');
@@ -387,8 +380,19 @@
             }
             meta.appendChild(field);
         });
-        $('scorebug-game').textContent = game.version || t('game.unknown');
-        $('scorebug-source').textContent = game.updated ? t('game.baseAndUpdate') : t('game.baseOnly');
+    }
+
+    function paintRuntimeActions(owner, locked, busy) {
+        const id = name => runtimeActionId(owner.desc, name);
+        const update = $(id('settings-update-runtime'));
+        const rollback = $(id('settings-rollback-runtime'));
+        if (!update || !rollback) return;
+        update.hidden = !owner.game.runtimeUpdateVersion || locked;
+        rollback.hidden = !owner.game.runtimeRollbackVersion || locked;
+        update.disabled = rollback.disabled = !!busy || owner.startingPlay;
+        $(id('runtime-action-buttons')).hidden = update.hidden && rollback.hidden;
+        status(id('settings-runtime-note'), owner.game.runtimeRollbackBlocked ? t('runtimeChange.blocked') : '');
+        status(id('settings-runtime-result'), owner.results.update);
     }
 
     function restartBlocked() {
@@ -476,6 +480,14 @@
             }
         }
         watchRepairAvailability(tile);
+        if (tile.desc.features.unlockAllCards && !state.savingUnlockAllCards) {
+            const settings = await run('get-settings');
+            if (settings && !state.savingUnlockAllCards) {
+                state.settings.unlockAllCards = settings.unlockAllCards;
+                state.settings.unlockAllCardsAvailable = settings.unlockAllCardsAvailable;
+                paintHome();
+            }
+        }
         await refreshCards(tile);
         if (tile.game.ready && tile.desc.features.mods) {
             const folder = tile.game.folder;
@@ -508,9 +520,6 @@
                 { day: 'numeric', month: 'short', year: 'numeric', ...(local ? {} : { timeZone: 'UTC' }) }).format(date)
         }) : t('cards.none'));
         const button = $('import-cards');
-        const action = 'cards.' + (imported ? 'update' : 'start');
-        button.setAttribute('data-i18n', action);
-        button.textContent = t(action);
         button.disabled = !!(blocked || card.busy || tile.startingCards);
         status('cards-blocked', blocked && !card.busy ? t('cards.' + blocked) : '');
         $('cancel-card-import').hidden = !card.busy;
@@ -1064,8 +1073,6 @@
         resolution.value = Array.from(resolution.options).some(option => option.value === saved.resolution)
             ? saved.resolution : '1080p';
         $('fullscreen').checked = !!saved.fullscreen;
-        $('unlock-all-cards').checked = saved.unlockAllCards === true;
-        $('unlock-all-cards').disabled = saved.unlockAllCardsAvailable !== true;
         $('player-name').value = saved.playerName || '';
         status('player-name-status', replacedNameNotice());
         $('offline-status').hidden = !saved.offline;
@@ -1081,9 +1088,9 @@
         window.MigrationView?.render();
     }
 
-    async function save(key, value) {
+    async function save(key, value, resultId = 'settings-status') {
         const ok = await run('save-setting', { key, value });
-        status('settings-status', ok ? '' : t('settings.saveError'));
+        status(resultId, ok ? '' : t('settings.saveError'));
         state.settings = await run('get-settings') || {};
         paintSettings();
         return ok;
@@ -1135,37 +1142,58 @@
         return (state.parts.parts || []).find(part => part.part === name) || { part: name };
     }
 
-    function paintVersions() {
-        // The launcher row stays at the top; the runtime rows go to their own table, which
-        // game-channel-view.js places under the heading of the game they belong to.
-        $('parts').textContent = '';
-        $('runtime-parts').textContent = '';
-        for (const name of partNames) {
-            const item = currentPart(name);
-            const title = t('settings.' + name);
-            const version = item.version || t('settings.noVersion');
-            const row = make('tr');
-            row.dataset.part = name;
-            row.appendChild(make('td', 'strong', title));
-            const versionCell = make('td', 'v', version);
-            if (item.prerelease) versionCell.appendChild(make('span', 'tag', t('updateChannel.badge')));
-            row.appendChild(versionCell);
-            const statusCell = make('td');
-            const line = make('span', 'part-status');
-            line.id = 'part-status-' + name;
-            statusCell.appendChild(line);
-            row.appendChild(statusCell);
-            $(name === 'launcher' ? 'parts' : 'runtime-parts').appendChild(row);
+    function gameVersion(tile) {
+        return tile.desc.features.runtimeChannel && !tile.desc.features.versions ? tile.desc.playableVersion || tile.game.version :
+            tile.game.version || tile.desc.playableVersion;
+    }
 
-            const scoreCell = $('scorebug').querySelector('[data-part="' + name + '"]');
-            scoreCell.textContent = '';
-            scoreCell.appendChild(make('div', 'sb-label', title));
-            const value = make('div', 'sb-val' + (item.version ? '' : ' muted'));
-            value.appendChild(make('span', 'part-version', version));
-            if (item.prerelease) value.appendChild(make('span', 'tag', t('updateChannel.badge')));
-            scoreCell.appendChild(value);
-            scoreCell.appendChild(make('div', 'sb-sub part-status'));
-        }
+    function runtimeVersion(desc, info = {}) {
+        if (desc.features.preview) return state.tiles[desc.key]?.game.runtimeVersion || '';
+        if (!desc.features.versions) return info.installed || '';
+        const versions = [currentPart('emulator').version, currentPart('server').version].filter(Boolean);
+        return [...new Set(versions)].join(' / ') || info.installed || '';
+    }
+
+    function runtimeSource(desc) {
+        if (!desc.features.versions) return { text: '', hint: '' };
+        const sources = [currentPart('emulator'), currentPart('server')]
+            .filter(part => part.version && part.bundled).map(getPartStatus);
+        return {
+            text: [...new Set(sources.map(source => source.text))].join(' · '),
+            hint: [...new Set(sources.map(source => source.hint))].join(' ')
+        };
+    }
+
+    function paintHomeVersions() {
+        const tile = cur();
+        if (!tile) return;
+        const { desc, game } = tile;
+        const info = window.GameChannelView?.info(desc.key);
+        const version = runtimeVersion(desc, info);
+        const summary = tileSummary(tile);
+        $('scorebug-game').textContent = gameVersion(tile) || t('game.unknown');
+        $('scorebug-runtime-label').textContent = t(desc.features.preview ? 'show26.packageVersion' : 'gameChannel.name');
+        $('scorebug-runtime').textContent = version || '—';
+        const line = $('scorebug-status');
+        line.textContent = '';
+        const dot = make('i', 'dot ' + summary.tone);
+        dot.setAttribute('aria-hidden', 'true');
+        const label = game.runtimeFresh ? t('game.runtimeReady') :
+            game.runtimeUnavailable ? t('settings.noVersion') : t(summary.key);
+        line.appendChild(dot);
+        const source = game.ready ? runtimeSource(desc) : {};
+        const text = make('span', '', source.text ? label + ' · ' + source.text : label);
+        if (source.hint) text.setAttribute('title', source.hint);
+        line.appendChild(text);
+    }
+
+    function paintVersions() {
+        const legacy = state.tiles.show23?.desc || show23Game;
+        $('legacy-runtime-version').textContent = t('gameChannel.name') + ' · ' +
+            (runtimeVersion(legacy) || t('settings.noVersion'));
+        const source = runtimeSource(legacy);
+        $('legacy-runtime-status').textContent = source.text || t('settings.notChecked');
+        $('legacy-runtime-status').title = source.hint;
         paintUpdateSummary();
         window.GameChannelView?.render();
     }
@@ -1175,19 +1203,15 @@
         $('footer-channel').textContent = channel;
         $('footer-channel-dot').className = state.settings.channel === 'beta' ? 'dot warn' : 'dot ok';
         $('footer-version').textContent = t('nav.launcherVersion', { version: currentPart('launcher').version || t('game.unknown') });
-        for (const name of partNames) {
-            const item = currentPart(name);
-            const line = $('part-status-' + name);
-            const cell = $('scorebug').querySelector('[data-part="' + name + '"]').querySelector('.part-status');
-            if (line) paintPartStatus(line, item);
-            if (cell) paintPartStatus(cell, item);
-        }
+        const launcher = currentPart('launcher');
+        $('launcher-installed-version').textContent = launcher.version || t('settings.noVersion');
+        paintPartStatus($('part-status-launcher'), launcher);
         const stamp = Math.max(state.parts.checkedAt || 0, window.LauncherUpdate.status?.checkedAt || 0);
         const checked = stamp ? t('settings.checked', {
             time: new Intl.DateTimeFormat(window.LauncherI18n.getLanguage(), { hour: '2-digit', minute: '2-digit' }).format(stamp)
         }) : '';
         status('parts-checked', checked);
-        $('scorebug-checked').textContent = checked ? channel + ' · ' + checked : channel;
+        paintHomeVersions();
     }
 
     async function refreshParts() {
@@ -1265,6 +1289,7 @@
     }
 
     async function returnHome(button) {
+        if (button === 'setup-open' && $(button).hidden) button = 'game-more';
         showPage('game', button);
         await gameState(cur());
     }
@@ -1296,6 +1321,7 @@
         bind('remove-game-copy', 'click', async () => {
             const tile = cur();
             if (!tile.desc.features.removeCopy || !tile.game.installedCopy) return;
+            setGameMore(false, true);
             const choice = await window.showMessageBox(t('package.remove'), t('package.removeBody'),
                 [{ label: t('common.cancel'), cancel: true }, { label: t('package.remove'), danger: true }]);
             if (choice !== 1) return;
@@ -1305,6 +1331,7 @@
             if (isCurrent(tile)) status('game-status', tile.gameStatus);
         });
         bind('setup-open', 'click', openSetup);
+        bind('setup-again', 'click', openSetup);
         bind('show26-setup-back', 'click', () => returnHome('setup-open'));
         bind('show26-setup-start', 'click', preparePreview);
         bind('show26-fresh-run', 'change', () => { cur().inputs.freshRun = $('show26-fresh-run').checked; });
@@ -1498,9 +1525,13 @@
         bind('fullscreen', 'change', () => save('fullscreen', String($('fullscreen').checked)));
         bind('unlock-all-cards', 'change', async () => {
             const toggle = $('unlock-all-cards');
+            state.savingUnlockAllCards = true;
             toggle.disabled = true;
-            try { await save('unlockAllCards', String(toggle.checked)); }
-            finally { toggle.disabled = state.settings.unlockAllCardsAvailable !== true; }
+            try { await save('unlockAllCards', String(toggle.checked), 'unlock-all-cards-status'); }
+            finally {
+                state.savingUnlockAllCards = false;
+                paintHome();
+            }
         });
         bind('offline', 'change', async () => {
             const enable = $('offline').checked;
@@ -1558,6 +1589,7 @@
                 await sleep(250);
             } while (true);
             await gameState(tile);
+            await Promise.all([refreshParts(), window.GameChannelView?.reread()]);
         } finally { tile.followingPlay = false; }
     }
 
@@ -1620,7 +1652,8 @@
         bind('settings', 'click', openSettings);
         bind('manage-updates', 'click', async () => {
             await openSettings();
-            $('channel-' + (state.settings.channel || 'stable')).focus();
+            $('settings-updates').scrollIntoView({ block: 'start' });
+            $('channel-' + (state.settings.channel || 'stable')).focus({ preventScroll: true });
         });
         bind('support', 'click', async () => {
             showPage('support');
@@ -1647,13 +1680,22 @@
                 state.finishNamePrompt?.(false);
             }
         });
-        bind('play', 'click', () => startPlay('offline'));
-        bind('show26-play-online', 'click', () => startPlay('online'));
+        bind('play', 'click', () => startPlay('online'));
+        bind('show26-play-offline', 'click', () => startPlay('offline'));
         bind('show26-fetch-cards', 'click', fetchPreviewCards);
+        bind('game-more', 'click', () => setGameMore($('game-more-menu').hidden, true));
+        document.addEventListener('click', event => {
+            if (!$('game-more').parentElement.contains(event.target)) setGameMore(false);
+        });
         bind('repair-runtime', 'click', () => changeRuntime(cur(), 'repair-runtime'));
         bind('update-runtime', 'click', () => changeRuntime(cur(), 'update-runtime', 'update'));
-        bind('settings-update-runtime', 'click', () => changeRuntime(versionsTile(), 'settings-update-runtime', 'update'));
-        bind('settings-rollback-runtime', 'click', () => changeRuntime(versionsTile(), 'settings-rollback-runtime', 'rollback'));
+        bind('settings-update-runtime', 'click', () => changeRuntime(state.tiles.show23, 'settings-update-runtime', 'update'));
+        bind('settings-rollback-runtime', 'click', () => changeRuntime(state.tiles.show23, 'settings-rollback-runtime', 'rollback'));
+        document.addEventListener('game-runtime-action', ({ detail }) => {
+            const tile = state.tiles[detail.game];
+            if (tile) changeRuntime(tile, detail.button, detail.operation).catch(console.error);
+        });
+        document.addEventListener('game-channel-rendered', paintHomeVersions);
         bind('retry-launcher-version', 'click', () => window.LauncherUpdate.retry());
         bind('stop-play', 'click', async () => {
             const tile = cur();
@@ -1715,6 +1757,8 @@
         }
         wireControls();
         window.paintLauncherSummary = paintUpdateSummary;
+        window.launcherRuntimeVersion = runtimeVersion;
+        window.launcherRuntimeSource = runtimeSource;
         window.isLauncherRestartBlocked = restartBlocked;
         try {
             state.settings = await run('get-settings') || {};

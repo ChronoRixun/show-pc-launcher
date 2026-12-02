@@ -492,6 +492,11 @@
         if (action === 'back') {
             if (event.key === 'Backspace' && isTextField(element)) return false;
             if (layer) return closeLayer(layer);
+            const overflow = activePage()?.querySelector('#game-more[aria-expanded="true"]');
+            if (overflow) {
+                overflow.click();
+                return true;
+            }
             const returnControl = activePage()?.querySelector('[data-page-back]');
             if (returnControl) {
                 returnControl.click();

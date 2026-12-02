@@ -315,12 +315,13 @@ test('versus: every head-to-head string exists in every language', () => {
         assert.equal(keys.includes('versus.error.' + id), true, id);
 });
 
-test('versus: the page is a developer setting; turning it on reloads the tiles and shows the button', async () => {
+test('versus: the developer setting exposes the page and hides it again when turned off', async () => {
     let enabled = false;
     const view = open(idle, {
         'get-settings': () => ({ playerName: 'Host Player', language: 'en', offline: true, channel: 'stable',
             developerVersus: enabled, testInstance: false }),
-        'get-games': () => [{ ...show23, features: { ...show23.features, versus: enabled } }],
+        'get-games': () => [{ ...show23, features: { ...show23.features, versus: enabled } },
+            { key: 'show24', displayName: 'MLB The Show 24', commands: { status: 'get-show24' } }],
         'save-setting': payload => {
             if (payload.key === 'developerVersus') enabled = payload.value === 'true';
             return true;
@@ -340,4 +341,17 @@ test('versus: the page is a developer setting; turning it on reloads the tiles a
     assert.equal(view.sent('get-games').length >= 2, true, 'the tiles are read again');
     assert.equal(id('developer-versus').checked, true);
     assert.equal(id('versus-open').hidden, false, 'Head-to-head appears');
+    id('versus-open').click();
+    await view.clock.advance(0);
+    assert.equal(id('versus-panel').hidden, false);
+    id('show24').click();
+    await view.clock.advance(0);
+    id('settings').click();
+    id('developer-versus').checked = false;
+    id('developer-versus').dispatchEvent(new view.window.Event('change'));
+    await view.clock.advance(0);
+    id('show23').click();
+    await view.clock.advance(0);
+    assert.equal(id('versus-panel').hidden, true);
+    assert.equal(id('match-data-open').hidden, true);
 });

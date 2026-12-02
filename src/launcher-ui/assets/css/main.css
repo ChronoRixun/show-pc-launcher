@@ -169,6 +169,15 @@ svg { flex: none; }
 .hero-meta .sep { width: 4px; height: 4px; background: var(--text-3); transform: rotate(45deg); }
 .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .hero .actions { margin-top: 20px; }
+.game-overflow { position: relative; z-index: 2; }
+#game-more { width: 40px; padding: 0; font-size: 22px; line-height: 1; }
+.game-overflow-menu {
+  position: absolute; top: calc(100% + 6px); right: 0; padding: 5px;
+  min-width: max-content; display: grid; gap: 2px;
+  background: var(--surface-2); border: 1px solid var(--line-strong);
+  border-radius: 8px; box-shadow: 0 10px 24px rgba(0,0,0,.45);
+}
+.game-overflow-menu .btn { justify-content: flex-start; }
 
 /* ---------- buttons ---------- */
 .btn {
@@ -218,8 +227,8 @@ svg { flex: none; }
   color: var(--warning-text); border: 1px solid rgba(242,181,68,0.55);
 }
 
-/* ---------- scorebug (four parts at a glance) ---------- */
-.scorebug { display: grid; grid-template-columns: 148px repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); overflow: hidden; }
+/* ---------- game versions ---------- */
+.scorebug { display: grid; grid-template-columns: minmax(6rem, 0.7fr) minmax(8rem, 1fr) minmax(9rem, 1.4fr) auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); overflow: hidden; }
 .sb-lead { background: var(--surface-2); padding: 14px 18px; border-right: 1px solid var(--line); position: relative; }
 .sb-lead::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--accent); }
 .sb-cell { padding: 14px 18px; }
@@ -229,6 +238,7 @@ svg { flex: none; }
 .sb-lead .sb-val { font: 600 26px/1 var(--font-display); letter-spacing: 0.02em; margin-top: 8px; }
 .sb-val.muted { color: var(--text-3); font-family: var(--font-ui); font-size: 14px; font-weight: 600; }
 .sb-sub { font-size: 12px; color: var(--text-3); margin-top: 6px; display: flex; align-items: center; gap: 6px; }
+.sb-actions { display: flex; align-items: center; }
 
 /* ---------- panels ---------- */
 .panel { background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; }
@@ -297,18 +307,11 @@ svg { flex: none; }
 .parts td { padding: 11px 0; border-top: 1px solid var(--line); vertical-align: middle; }
 .parts td.v { font: 13.5px/1 var(--font-mono); color: var(--text-1); }
 .parts .state { font-size: 12.5px; color: var(--text-2); display: inline-flex; align-items: center; gap: 7px; }
-.game-channels { margin: 0 0 16px; }
-.game-channels .set-row:last-child { border-bottom: 1px solid var(--line); }
-/* Settings > Updates: each game's rows under its name, below the launcher row. */
-.game-group-h { margin: 6px 0 10px; font: 600 12.5px/1 var(--font-display); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-1); }
-.game-group + .game-group .game-group-h { margin-top: 22px; }
-.game-group .runtime-parts { margin: 0; }
-.game-group .game-channel { border-top: 1px solid var(--line); padding-top: 13px; }
-.parts + .runtime-parts { margin-top: -16px; }
-/* Show 23's Update engine and server and Restore previous buttons, under its rows (or under the table without a game list). */
-.runtime-actions > .actions:not([hidden]) { padding-top: 13px; }
-.runtime-parts + .runtime-actions > .actions:not([hidden]) { margin-bottom: 16px; }
-.game-channel .set-help { overflow-wrap: anywhere; }
+.game-group-h { margin: 0 0 5px; font: 600 15px/1.2 var(--font-ui); color: var(--text-1); }
+.set-row.update-row { border-top: 1px solid var(--line); padding: 12px 0; }
+.update-controls .actions { justify-content: flex-end; }
+.update-controls .runtime-actions > .actions:not([hidden]) { margin-top: 8px; }
+.runtime-actions .status-line:not([hidden]) { margin: 6px 0 0; text-align: right; }
 
 /* ---------- update bar ---------- */
 .update-bar {
@@ -416,7 +419,7 @@ svg.icon { width: 16px; height: 16px; }
 .hero-meta .mono { overflow-wrap: anywhere; }
 .hero-meta .sep { flex: none; }
 .home-details { padding: 10px 36px 32px; }
-.home-check { margin-top: 12px; }
+.home-details > .scorebug { margin-top: 16px; }
 .before-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin: 0; padding: 0; list-style: none; }
 .before-list li { display: flex; align-items: flex-start; gap: 12px; }
 .before-list p { color: var(--text-3); margin: 4px 0 0; font-size: 12.5px; }
@@ -433,13 +436,21 @@ svg.icon { width: 16px; height: 16px; }
 .settings-grid .select-wrap, .settings-grid .seg, .settings-grid .btn { flex: none; }
 .settings-inputs { flex: 0 1 25rem; min-width: min(17rem, 100%); max-width: 100%; }
 .settings-controls { max-width: 100%; justify-content: flex-end; }
-.settings-grid .parts { table-layout: fixed; overflow-wrap: anywhere; }
-.settings-grid .parts th:nth-child(1), .settings-grid .runtime-parts td:nth-child(1) { width: 31%; }
-.settings-grid .parts th:nth-child(2), .settings-grid .runtime-parts td:nth-child(2) { width: 24%; }
-.settings-grid .parts td.v { line-height: 1.4; }
-.channel-settings { margin-bottom: 18px; }
+.channel-settings { margin-bottom: 14px; }
 .channel-settings p, .set-help { margin: 3px 0 0; }
+.settings-actions { padding-top: 12px; border-top: 1px solid var(--line); }
 .settings-actions .checked { margin-left: auto; }
+#settings-advanced > summary { cursor: pointer; margin-bottom: 0; }
+#settings-advanced > summary::before {
+  content: ""; width: 7px; height: 7px; border: solid var(--accent); border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+#settings-advanced[open] > summary { margin-bottom: 16px; }
+#settings-advanced[open] > summary::before { transform: rotate(45deg); }
+.advanced-import { padding: 12px 0; border-top: 1px solid var(--line); }
+.migration-details { margin: 0 0 12px; }
+.migration-details summary { cursor: pointer; color: var(--accent); font-size: 12.5px; }
+.migration-details p { margin: 8px 0 0; }
 .parts th, .parts td { padding-right: 10px; }
 .parts th:last-child, .parts td:last-child { padding-right: 0; }
 .part-version { overflow-wrap: anywhere; }
@@ -552,8 +563,9 @@ svg.icon { width: 16px; height: 16px; }
 .player-name-dialog-header { justify-content: space-between; }
 #first-player-name { width: 100%; margin-top: 12px; }
 
-.cards-panel > p, #cards-progress-row, #cards-pictures-row { margin: 0 0 12px; }
+.cards-download > p, #cards-progress-row, #cards-pictures-row { margin: 0 0 12px; }
 .cards-panel .actions { margin-top: 14px; }
+.cards-panel .set-row { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); padding-bottom: 0; }
 .migration-card { margin-bottom: 16px; overflow-wrap: anywhere; }
 .migration-card > p { margin: 0 0 10px; }
 .migration-card .actions { margin-top: 12px; }

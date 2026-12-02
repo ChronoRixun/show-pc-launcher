@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { page, test } = require('./harness');
 
 // The MLB The Show 24 tile as get-games returns it in a test instance (between Show 23 and the fixture):
-// its own card and sidebar thumb but no banner, no Show 23 features, folders only in Set up.
+// its own card and sidebar thumb, folders only in Set up.
 const show23 = {
     key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521', state: 'setUp',
     art: { card: 'show23-card.png', banner: 'show23-banner.png' },
@@ -15,7 +15,7 @@ const show23 = {
 };
 const show24 = {
     key: 'show24', displayName: 'MLB The Show 24', titleId: 'CUSA43942', playableVersion: '1.00', state: 'notSetUp',
-    art: { card: 'show24-card.png', banner: '', thumb: 'show24-thumb.png' },
+    art: { card: 'show24-card.png', banner: 'show23-banner.png', thumb: 'show24-thumb.png' },
     features: { cardImport: false, mods: false, unlockAllCards: false, removeCopy: false, versions: false, matchData: false,
         versus: false, setupPackages: false, runtimeChannel: true },
     commands: {
@@ -39,6 +39,85 @@ const setUpWithoutRuntime = {
     ready: false, setUp: true, runtimeFresh: false, checkingRuntime: false, runtimeUnavailable: true,
     runtimeError: 'No runtime is installed.', version: '1.21', updated: true, folder: 'Q:\\Show24'
 };
+
+const show26 = {
+    key: 'show26', displayName: 'MLB The Show 26', playableVersion: '01.018.000',
+    features: { preview: true }, commands: { status: 'get-show26' }
+};
+
+test('Home puts setup and Play before Verify Files and each game’s extras', async () => {
+    const view = open({
+        'get-games': [show23, show24, show26],
+        'get-show23': { ready: true, setUp: true, installedCopy: true },
+        'get-show24': setUpWithoutRuntime,
+        'get-show26': { ready: true, setUp: true }
+    });
+    await view.clock.advance(0);
+    for (const [game, order] of [
+        ['show23', ['play', 'verify', 'mods', 'game-more']],
+        ['show24', ['play', 'verify', 'game-more']],
+        ['show26', ['play', 'verify', 'show26-play-offline', 'game-more']]
+    ]) {
+        view.id(game).click();
+        await view.clock.advance(0);
+        assert.deepEqual(view.id('home-actions').children.filter(el => !el.hidden)
+            .map(el => el.id || el.querySelector('button').id), order);
+    }
+    assert.equal(view.id('show26-play-offline').classList.contains('btn-secondary'), true);
+    assert.equal(view.id('play').classList.contains('btn-primary'), true);
+    const fresh = open({ 'get-games': [show23, show24, show26], 'get-show23': {} });
+    await fresh.clock.advance(0);
+    for (const game of ['show23', 'show24', 'show26']) {
+        fresh.id(game).click();
+        await fresh.clock.advance(0);
+        assert.deepEqual(fresh.id('home-actions').children.filter(el => !el.hidden).slice(0, 3).map(el => el.id),
+            ['setup-open', 'play', 'verify']);
+        assert.equal(fresh.id('play').disabled, true);
+    }
+});
+
+test('every tile has the same version strip and Manage updates link', async () => {
+    const view = open({
+        'get-games': [show23, show24, show26],
+        'get-show24': setUpWithoutRuntime,
+        'get-show26': { version: '01.018.000', runtimeVersion: '0.1.4', runtimePath: 'Q:\\Package', ready: true }
+    });
+    await view.clock.advance(0);
+    for (const game of ['show23', 'show24', 'show26']) {
+        view.id(game).click();
+        await view.clock.advance(0);
+        assert.equal(view.id('scorebug').hidden, false);
+        assert.equal(view.id('scorebug').querySelector('[data-part="launcher"]'), null);
+        assert.equal(view.id('scorebug-status').textContent.length > 0, true);
+        assert.equal(view.id('manage-updates').hidden, false);
+    }
+    assert.equal(view.id('scorebug-game').textContent, '01.018.000');
+    assert.equal(view.id('scorebug-runtime').textContent, '0.1.4');
+    assert.match(view.id('game-meta').textContent, /Package/);
+    assert.doesNotMatch(view.id('game-meta').textContent, /0\.1\.4/);
+    view.id('manage-updates').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('settings-page').hidden, false);
+    assert.equal(view.document.activeElement, view.id('channel-stable'));
+});
+
+test('Home overflow exposes setup and removal, and closes on Escape and tile changes', async () => {
+    const view = open({ 'get-show23': { ready: true, installedCopy: true }, 'get-show24': setUpWithoutRuntime });
+    await view.clock.advance(0);
+    const toggle = view.id('game-more');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    toggle.click();
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(view.id('game-more-menu').contains(view.id('remove-game-copy')), true);
+    assert.equal(view.id('setup-again').textContent, 'Set up again');
+    toggle.dispatchEvent(new view.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    toggle.click();
+    view.id('show24').click();
+    await view.clock.advance(0);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(view.id('remove-game-copy').hidden, true);
+});
 
 function open(overrides = {}) {
     const requests = [];
@@ -82,7 +161,7 @@ test('show24: the tile sits between Show 23 and the fixture with its own card an
     assert.equal(view.id('hero-card').getAttribute('src'), './assets/img/show24-card.png');
     assert.equal(view.id('hero-card').getAttribute('srcset'), './assets/img/show24-card-2x.png 2x');
     assert.equal(view.id('hero-card-blank').hidden, true);
-    assert.equal(view.id('home-hero').classList.contains('no-banner'), true);
+    assert.equal(view.id('home-hero').classList.contains('no-banner'), false);
     assert.equal(view.id('cards-panel').hidden, true);
     assert.equal(view.id('mods').hidden, true);
     assert.equal(view.id('match-data-open')?.hidden ?? true, true);
@@ -111,7 +190,8 @@ test('show24: Set up offers unpacked folders only, and Show 23 keeps its package
 
     view.id('show23').click();
     await view.clock.advance(0);
-    view.id('setup-open').click();
+    view.id('game-more').click();
+    view.id('setup-again').click();
     await view.clock.advance(0);
     assert.equal(view.id('base-kind').hidden, false, 'Show 23 still offers packages');
     assert.equal(view.id('update-package').hidden, false);
@@ -124,12 +204,13 @@ test('show24: set up without an engine and server, the page says none is publish
     await view.clock.advance(0);
     assert.equal(view.id('game-state').textContent, 'Game set up');
     assert.equal(view.id('game-source-notice').hidden, false);
-    assert.equal(view.id('game-source-notice').textContent,
-        'The engine and local server for MLB The Show 24 are not downloaded yet. In Settings > Updates, choose Check for updates, then Download.');
+    assert.match(view.id('game-source-notice').textContent,
+        /The engine and local server for MLB The Show 24 are not downloaded yet[.] In Settings > Updates, choose Check for updates, then Download[.]/);
     assert.equal(view.id('play').disabled, true);
     assert.equal(view.id('repair-runtime').hidden, true);
     // The recorded 1.21 update is not what Play runs: the page names the 1.00 base.
-    assert.match(view.id('game-meta').textContent, /^Game 1\.00 \(1\.21 update found; Play runs 1\.00\)/);
+    assert.match(view.id('game-meta').textContent, /^Game 1\.00Q:/);
+    assert.match(view.id('game-source-notice').textContent, /1\.21 update found; Play runs 1\.00/);
     view.id('play').click();
     await view.clock.advance(0);
     assert.equal(view.sent('play-show24').length, 0);
@@ -139,7 +220,7 @@ test('show24: Show 23 keeps its version line; Show 24 without an update shows 1.
     const view = open({ 'get-show23': { ready: true, setUp: true, version: '1.21', updated: true, folder: 'Q:\\Show23' },
         'get-show24': { ...setUpWithoutRuntime, version: '1.00', updated: false } });
     await view.clock.advance(0);
-    assert.match(view.id('game-meta').textContent, /^Game 1\.21/, 'Show 23 explains the base in its versions panel');
+    assert.match(view.id('game-meta').textContent, /^Game 1\.21/, 'Show 23 keeps the recorded game version');
     view.id('show24').click();
     await view.clock.advance(0);
     assert.match(view.id('game-meta').textContent, /^Game 1\.00(?! \()/);
@@ -158,9 +239,9 @@ test('show24: Settings > Updates has a Show 24 engine and server row that never 
     await view.clock.advance(0);
     view.id('settings').click();
     await view.clock.advance(0);
-    const rows = view.id('game-channels').querySelectorAll('.game-channel');
-    assert.deepEqual(rows.map(row => row.dataset.game), ['show23', 'show24'], 'no row for the fixture');
-    assert.equal(view.id('game-channel-label-show24').textContent, 'Engine and server');
+    const rows = view.id('game-channels').querySelectorAll('.game-group');
+    assert.deepEqual(rows.map(row => row.dataset.gameGroup), ['show23', 'show24'], 'no row for the fixture');
+    assert.equal(view.id('game-channel-version-show24').textContent, 'Engine and server · —');
     assert.equal(view.id('game-channel-status-show24').textContent,
         'No engine and server update has been published on this channel yet.');
     assert.doesNotMatch(view.id('game-channel-status-show24').textContent, /Included with the launcher/);
@@ -183,8 +264,9 @@ test('show24: every language carries the no-engine notice', async () => {
     i18n.setLanguage('en');
 });
 
-test('show24: Settings > Updates groups the rows per game: Show 23 runtime and channel, then Show 24 channel', async () => {
+test('Settings has one row each for Show 23 and Show 24 and omits Show 26', async () => {
     const view = open({
+        'get-games': [show23, show24, show26, fixture],
         'get-show24': setUpWithoutRuntime,
         'get-game-channel': (requests, payload) => ({ game: payload.game, setting: '', channel: 'stable',
             installed: payload.game === 'show23' ? '0.2.9' : '', phase: payload.game === 'show23' ? 'up-to-date' : 'unpublished',
@@ -199,26 +281,56 @@ test('show24: Settings > Updates groups the rows per game: Show 23 runtime and c
     const groups = box.querySelectorAll('.game-group');
     assert.deepEqual(groups.map(group => group.dataset.gameGroup), ['show23', 'show24'], 'no group for the fixture');
     assert.deepEqual(groups.map(group => group.querySelector('.game-group-h').textContent), ['MLB The Show 23', 'MLB The Show 24']);
-    const layout = group => group.children.map(child => child.className);
-    assert.deepEqual(layout(groups[0]), ['game-group-h', 'parts runtime-parts', 'game-channel-slot', 'runtime-actions']);
-    assert.deepEqual(layout(groups[1]), ['game-group-h', 'game-channel-slot'], 'Show 24 has no runtime rows or buttons');
-    assert.equal(groups[0].contains(view.id('settings-update-runtime')) && groups[0].contains(view.id('settings-rollback-runtime')), true);
-    assert.equal(groups[1].querySelectorAll('button').length, 1, 'only its hidden Download button');
-    assert.equal(groups[1].querySelector('button').hidden, true);
-    assert.deepEqual(view.id('parts').children.map(row => row.dataset.part), ['launcher']);
-    assert.equal(box.contains(view.id('parts')), false);
-    assert.deepEqual(groups[0].querySelectorAll('[data-part]').map(row => row.dataset.part), ['emulator', 'server', 'profile']);
-    assert.equal(groups[0].querySelector('#part-status-emulator').textContent, 'From the install folder');
-    assert.deepEqual(groups.map(group => group.querySelector('.game-channel').dataset.game), ['show23', 'show24']);
-    assert.equal(view.id('game-channel-show24').getAttribute('aria-labelledby'), 'game-group-show24 game-channel-label-show24');
+    assert.equal(view.id('settings-updates').querySelector('table'), null);
+    assert.equal(view.id('launcher-installed-version').textContent, '1.0.0');
+    assert.equal(groups[0].contains(view.id('settings-update-runtime')), true);
+    assert.equal(groups[1].contains(view.id('settings-update-runtime-show24')), true);
+    assert.equal(view.id('settings-update-runtime-show24').hidden, true);
+    assert.equal(view.id('settings-rollback-runtime-show24').hidden, true);
+    assert.equal(view.id('game-channel-show24').getAttribute('aria-label'), 'MLB The Show 24 · Update channel');
     for (const language of ['fr', 'es', 'ru']) {
         view.window.LauncherI18n.setLanguage(language);
         view.window.GameChannelView.render();
-        const label = view.id('game-channel-label-show24').textContent;
+        const label = view.id('game-channel-version-show24').textContent.split(' · ')[0];
         assert.ok(label && !label.includes('{{') && label !== 'gameChannel.name' && label !== 'Engine and server', language);
         assert.equal(view.id('game-group-show24').textContent, 'MLB The Show 24', 'game names are not translated');
     }
     view.window.LauncherI18n.setLanguage('en');
+});
+
+test('Show 24 update and restore actions send the selected version to its own runtime command', async () => {
+    let installed = '0.1.2';
+    const view = open({
+        'get-show24': () => ({
+            ready: true, setUp: true, version: '1.00',
+            ...(installed === '0.1.2' ? { runtimeUpdateVersion: '0.1.3' } : { runtimeRollbackVersion: '0.1.2' })
+        }),
+        'get-game-channel': (_requests, { game }) => ({ installed: game === 'show24' ? installed : '0.2.9' }),
+        'change-show24-runtime': (_requests, { version }) => {
+            installed = version;
+            return true;
+        },
+        'get-show24-runtime-repair': { success: true, busy: false }
+    });
+    view.window.showMessageBox = async () => 1;
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    const update = view.id('settings-update-runtime-show24');
+    const restore = view.id('settings-rollback-runtime-show24');
+    assert.equal(update.hidden, false);
+    assert.equal(restore.hidden, true);
+    update.click();
+    await view.clock.advance(0);
+    assert.match(view.id('game-channel-version-show24').textContent, /0\.1\.3/);
+    assert.equal(update.hidden, true);
+    assert.equal(restore.hidden, false);
+    restore.click();
+    await view.clock.advance(0);
+    assert.match(view.id('game-channel-version-show24').textContent, /0\.1\.2/);
+    assert.deepEqual(view.sent('change-show24-runtime').map(({ payload }) => [payload.operation, payload.version]),
+        [['update', '0.1.3'], ['rollback', '0.1.2']]);
+    assert.equal(view.sent('change-runtime').length, 0);
 });
 
 test('show24: a set downloaded from its channel is named as downloaded, not bundled, until Play installs it', async () => {
@@ -244,8 +356,8 @@ test('show24: a set downloaded from its channel is named as downloaded, not bund
         view.id('show24').click();
         await view.clock.advance(0);
         const notice = view.id('game-source-notice').textContent;
-        assert.equal(notice, expected[language], language);
-        assert.notEqual(notice, bundled[language], language);
+        assert.ok(notice.startsWith(expected[language]), language);
+        assert.ok(!notice.startsWith(bundled[language]), language);
         assert.equal(view.id('play').disabled, false, language);
     }
 });

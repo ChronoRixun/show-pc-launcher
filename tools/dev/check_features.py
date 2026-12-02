@@ -254,10 +254,7 @@ def show23_existing_install(work, exe, env, name, packager):
 
 
 def settings_per_game(work, exe, env, name, packager):
-    """Settings > Updates groups the rows per game under the game's name, the launcher row on top: as a test
-    instance lists the games (Show 23, Show 24, fixture), then as the release build lists them (Show 23 alone;
-    the page sees get-games answer with the Show 23 tile only). Show 23's Update and Restore buttons belong to
-    its group; only the launcher-wide buttons (Check for updates first) stay below the groups."""
+    """Settings > Updates has one row per game with a runtime channel, then Launcher and Check for updates."""
     instance = f"{name}-rows"
     data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
     install = show23_028_install.write_install(work / "rows-show23", packager, "0.2.8")
@@ -275,12 +272,12 @@ def settings_per_game(work, exe, env, name, packager):
         };
     })();"""
     layout = """JSON.stringify({
-        launcher: [...document.querySelectorAll('#parts [data-part]')].map(row => row.dataset.part),
+        launcher: [...document.querySelectorAll('#launcher-update-row button')].map(button => button.id),
+        tables: document.querySelectorAll('#settings-updates table').length,
         groups: [...document.querySelectorAll('#game-channels .game-group')].map(group => ({
             game: group.dataset.gameGroup, heading: group.querySelector('.game-group-h').textContent,
-            parts: [...group.querySelectorAll('[data-part]')].map(row => row.dataset.part),
-            channel: [...group.querySelectorAll('.game-channel')].map(row => row.dataset.game),
-            label: group.querySelector('.game-channel .set-name')?.textContent || '',
+            channel: group.querySelector('select')?.id,
+            version: group.querySelector('[id^="game-channel-version-"]')?.textContent,
             buttons: [...group.querySelectorAll('button')].map(button => button.id)})),
         shared: [...document.getElementById('check-parts').parentNode.querySelectorAll('button')].map(button => button.id),
         tiles: [...document.querySelectorAll('#game-list [data-game]')].map(tile => tile.dataset.game)})"""
@@ -292,9 +289,9 @@ def settings_per_game(work, exe, env, name, packager):
         launcher.evaluate("document.getElementById('settings').click()")
         channels = len(set(games) & {"show23", "show24"})
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
-            f"document.querySelectorAll('#game-channels .game-channel').length === {channels} && "
-            "document.getElementById('part-status-emulator').textContent === 'From the install folder' && "
-            "[...document.querySelectorAll('#game-channels .game-channel .set-help')].every(line => line.textContent)"))
+            f"document.querySelectorAll('#game-channels .game-group').length === {channels} && "
+            "document.getElementById('game-channel-status-show23').textContent === 'From the install folder' && "
+            "[...document.querySelectorAll('#game-channels .game-group .set-help')].every(line => line.textContent)"))
         launcher.evaluate("document.getElementById('settings-updates').scrollIntoView({block: 'start'})")
         path = work / f"settings-per-game-{label}.png"
         launcher.screenshot(path)
@@ -305,16 +302,18 @@ def settings_per_game(work, exe, env, name, packager):
         layouts[label] = json.loads(launcher.evaluate(layout))
         return layouts[label]
 
-    runtime = {"game": "show23", "heading": "MLB The Show 23", "parts": ["emulator", "server", "profile"],
-               "channel": ["show23"], "label": "Engine and server",
+    runtime = {"game": "show23", "heading": "MLB The Show 23", "channel": "game-channel-show23",
+               "version": "Engine and server · 0.2.8",
                "buttons": ["game-channel-download-show23", "settings-update-runtime", "settings-rollback-runtime"]}
-    shared = ["check-parts", "switch-stable", "retry-launcher-version"]
+    shared = {"launcher": ["switch-stable", "retry-launcher-version"], "shared": ["check-parts"], "tables": 0}
     with session(instance, available_ports()[0], exe, env) as launcher:
         games = ["show23", "show24", "show26", "fixture"]
         all_games = settings(launcher, "three-games", games)
-        expect(all_games, {"launcher": ["launcher"], "tiles": games, "shared": shared, "groups": [
-            runtime, {"game": "show24", "heading": "MLB The Show 24", "parts": [], "channel": ["show24"],
-                      "label": "Engine and server", "buttons": ["game-channel-download-show24"]}]})
+        expect(all_games, {**shared, "tiles": games, "groups": [
+            runtime, {"game": "show24", "heading": "MLB The Show 24", "channel": "game-channel-show24",
+                      "version": "Engine and server · —", "buttons": [
+                          "game-channel-download-show24", "settings-update-runtime-show24",
+                          "settings-rollback-runtime-show24"]}]})
         launcher.call("Page.enable")  # without it the script is not added to the reloaded page
         launcher.call("Page.addScriptToEvaluateOnNewDocument", source=only_show23)
         launcher.call("Page.reload")
@@ -328,7 +327,7 @@ def settings_per_game(work, exe, env, name, packager):
             assert time.monotonic() < deadline, "the page did not load again"
             time.sleep(0.1)
         one = settings(launcher, "one-game", ["show23"])
-        expect(one, {"launcher": ["launcher"], "tiles": ["show23"], "shared": shared, "groups": [runtime]})
+        expect(one, {**shared, "tiles": ["show23"], "groups": [runtime]})
         windows = visible_windows(launcher.pid)
         assert not windows, windows
     return {"instance": instance, "install": str(install), "layouts": layouts, "screenshots": shots,
@@ -359,7 +358,7 @@ def settings_channel_follow(work, exe, env, name, packager):
     shots = {}
     with session(instance, available_ports()[0], exe, env) as launcher:
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
-            "document.querySelectorAll('#game-channels .game-channel').length === 2"))
+            "document.querySelectorAll('#game-channels .game-group').length === 2"))
         launcher.evaluate("document.getElementById('settings').click()")
         expect(launcher.command("get-settings")["channel"], "beta")
         beta = labels(launcher, "beta")
@@ -617,7 +616,8 @@ else:
         shown = launcher.command("get-games")
         expect([tile["key"] for tile in shown], ["show23", "show24", "show26", "fixture"])
         expect((shown[2]["titleId"], shown[2]["features"]["versus"]), ("PPSA30630", False))
-        page(launcher, "!!document.getElementById('show26')")
+        expect(shown[2]["art"], {"card": "show26-card.png", "banner": "show23-banner.png", "thumb": "show26-thumb.png"})
+        page(launcher, "!!document.querySelector('#show26 img')")
         launcher.evaluate("document.getElementById('show26').click()")
         page(launcher, "document.getElementById('hero-title').textContent === 'MLB The Show 26'")
         expect(launcher.command("get-show26")["setUp"], False)
@@ -664,18 +664,23 @@ else:
         expect((preview["ready"], preview["runtimeVersion"]), (True, "0.1.0-preview.1"))
         launcher.evaluate("document.getElementById('show26-setup-back').click()")
         page(launcher, "document.getElementById('game-state').textContent === 'Ready' && "
-             "!document.getElementById('show26-play-online').disabled && document.getElementById('versus-open').hidden")
+             "!document.getElementById('show26-play-offline').disabled && "
+             "document.getElementById('play').textContent === 'Play' && "
+             "document.getElementById('scorebug-runtime').textContent === '0.1.0-preview.1' && "
+             "document.getElementById('versus-open').hidden && document.getElementById('match-data-open').hidden")
         shot(launcher, "ready")
         run, = (package / "out").iterdir()
         expect(launcher.command("verify-show26")["busy"], True)
         verified = launcher.wait_command("get-show26-verify", lambda state: not state["busy"])
         assert "verified" in verified["message"], verified
         expect(launcher.command("play-show26", {"mode": "h2h-host"}), False)
-        for mode in ("offline", "online"):
-            expect(launcher.command("play-show26", {"mode": mode}), True)
-            result = launcher.wait_command("get-show26-play", lambda state: state["phase"] == "idle")
+        for mode, button in (("online", "play"), ("offline", "show26-play-offline")):
+            page(launcher, f"!document.getElementById('{button}').disabled")
+            launcher.evaluate(f"document.getElementById('{button}').click()")
+            played = run / f"{mode}.json"
+            result = launcher.wait_command("get-show26-play", lambda state: state["phase"] == "idle" and played.is_file())
             expect(result["message"], "")
-            expect(json.loads((run / f"{mode}.json").read_bytes()), ["--run", str(run), mode])
+            expect(json.loads(played.read_bytes()), ["--run", str(run), mode])
         blocked = launcher.command("fetch-show26-cards")
         assert not blocked["busy"] and "offline mode" in blocked["message"], blocked
 
@@ -761,7 +766,7 @@ def show24_tile(work, exe, env, name, packager):
         expect([game["key"] for game in games], ["show23", "show24", "show26", "fixture"])
         tile = games[1]
         expect((tile["displayName"], tile["titleId"], tile["state"]), ("MLB The Show 24", "CUSA43942", "notSetUp"))
-        expect(tile["art"], {"card": "show24-card.png", "banner": "", "thumb": "show24-thumb.png"})
+        expect(tile["art"], {"card": "show24-card.png", "banner": "show23-banner.png", "thumb": "show24-thumb.png"})
         expect(games[0]["art"], {"card": "show23-card.png", "banner": "show23-banner.png", "thumb": "show23-thumb.png"})
         expect({key: tile["features"][key] for key in ("cardImport", "mods", "matchData", "versus", "setupPackages")},
                {"cardImport": False, "mods": False, "matchData": False, "versus": False, "setupPackages": False})
@@ -781,7 +786,7 @@ def show24_tile(work, exe, env, name, packager):
         launcher.evaluate("document.getElementById('show24').click()")
         page(show24_shown + " && document.getElementById('game-state').textContent === 'Not set up'")
         page(f"{loaded('#hero-card')} && document.getElementById('hero-card').getAttribute('src').endsWith('show24-card.png') "
-             "&& document.getElementById('home-hero').classList.contains('no-banner')")
+             "&& document.getElementById('home-hero').style.backgroundImage.includes('show23-banner.png')")
         expect(launcher.evaluate("document.querySelector('#show24 .nav-thumb-blank')"), None)
         shot("not-set-up")
         launcher.evaluate("document.getElementById('setup-open').click()")
@@ -813,8 +818,9 @@ def show24_tile(work, exe, env, name, packager):
         notice = "The engine and local server for MLB The Show 24 are not downloaded yet."
         page(show24_shown + f" && document.getElementById('game-source-notice').textContent.startsWith('{notice}') && "
              "document.getElementById('play').disabled")
-        expect(launcher.evaluate("document.getElementById('game-meta').textContent").split("\n")[0][:40],
-               "Game 1.00 (1.21 update found; Play runs 1.00)"[:40])
+        assert launcher.evaluate("document.getElementById('game-meta').textContent").startswith("Game 1.00")
+        assert "1.21 update found; Play runs 1.00" in launcher.evaluate(
+            "document.getElementById('game-source-notice').textContent")
         shot("no-runtime-yet")
         # Its channel row in Settings > Updates: a test instance is offline, so nothing is asked.
         launcher.command("check-game-channel", {"game": "show24"})
@@ -1932,14 +1938,17 @@ def show23_versions_source(work, exe, env, name, packager):
     shots = {}
 
     def rows(launcher):
-        return {part: {
-            "settings": launcher.evaluate(f"document.getElementById('part-status-{part}').textContent"),
-            "hint": launcher.evaluate(f"document.querySelector('#part-status-{part} .status-text')?.title"),
-            "panel": launcher.evaluate(f"document.querySelector('#scorebug [data-part=\"{part}\"] .part-status').textContent"),
-        } for part in names}
+        return {
+            "settings": launcher.evaluate("document.getElementById('game-channel-status-show23').textContent"),
+            "hint": launcher.evaluate("document.getElementById('game-channel-status-show23').title"),
+            "panel": launcher.evaluate("document.getElementById('scorebug-status').textContent"),
+        }
 
     def showing(launcher, text):
-        return lambda _: all(row["settings"] == text and row["panel"] == text for row in rows(launcher).values())
+        def matches(_):
+            row = rows(launcher)
+            return row["settings"] == text and row["panel"] == f"Ready · {text}"
+        return matches
 
     def sources(launcher):
         return {row["part"]: row.get("source") for row in launcher.command("get-parts")["parts"] if row["part"] in names}
@@ -1955,7 +1964,7 @@ def show23_versions_source(work, exe, env, name, packager):
         result = launcher.wait_command("get-runtime-repair", lambda state: not state["busy"], timeout=60)
         assert result["success"], result
 
-    def shot(launcher, label, target="runtime-parts", block="center"):
+    def shot(launcher, label, target="game-channels", block="center"):
         path = work / f"versions-{label}.png"
         launcher.evaluate(f"document.getElementById('{target}').scrollIntoView({{block: '{block}'}})")
         launcher.screenshot(path)
@@ -1987,8 +1996,7 @@ def show23_versions_source(work, exe, env, name, packager):
         change(launcher, "settings-update-runtime", "0.2.10")
         launcher.wait_command("get-parts", showing(launcher, "Downloaded update"))
         after = {"sources": expect(sources(launcher), dict.fromkeys(names, "channel")), "rows": rows(launcher)}
-        for row in after["rows"].values():
-            expect(row["hint"], "Downloaded by this launcher as an engine and server update.")
+        expect(after["rows"]["hint"], "Downloaded by this launcher as an engine and server update.")
         versions = {row["part"]: row["version"] for row in launcher.command("get-parts")["parts"] if row["part"] in names}
         expect(versions, dict.fromkeys(names, "0.2.10"))
         launcher.wait_command("get-show23", lambda _: launcher.evaluate(

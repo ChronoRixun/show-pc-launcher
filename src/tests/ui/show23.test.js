@@ -73,17 +73,18 @@ test('show23: Ready comes from the native install state', async () => {
     assert.equal(view.id('play').disabled, false);
 });
 
-test('show23: a fresh profile explains the first launch and labels the game engine', async () => {
+test('show23: a fresh profile explains the first launch and labels the engine and server', async () => {
     const view = open({
         'get-show23': { ready: true, firstStart: true },
         'get-parts': { parts: [{ part: 'emulator', version: '2.0.0' }] }
     });
     await view.clock.advance(0);
     assert.match(view.id('game-source-notice').textContent, /first launch can take a few minutes/i);
-    assert.match(view.id('scorebug').querySelector('[data-part="emulator"]').textContent, /game engine/i);
+    assert.equal(view.id('scorebug-runtime-label').textContent, 'Engine and server');
+    assert.equal(view.id('scorebug-runtime').textContent, '2.0.0');
 });
 
-test('show23: Settings shows four installed versions and the unpublished-release result', async () => {
+test('show23: Settings shows the combined runtime version and the unpublished launcher release', async () => {
     const view = open({
         'get-settings': { language: 'en', theme: 'default', offline: false, channel: 'stable' },
         'get-launcher-update': { enabled: false, state: 'check-failed', error: 'No release has been published yet.' },
@@ -97,11 +98,10 @@ test('show23: Settings shows four installed versions and the unpublished-release
     await view.clock.advance(0);
     view.id('settings').click();
     await view.clock.advance(0);
-    assert.equal(view.id('parts').children.length, 1, String(view.logs.at(-1)?.[1] || ''));
-    assert.equal(view.id('runtime-parts').children.length, 3);
+    assert.equal(view.id('settings-updates').querySelector('table'), null);
+    assert.equal(view.id('launcher-installed-version').textContent, '0.1.0');
     assert.equal(view.id('part-status-launcher').textContent, 'No release published yet');
-    assert.match(view.id('runtime-parts').textContent, /1\.2\.3-beta\.1Beta/);
-    assert.match(view.id('runtime-parts').textContent, /Not installed/);
+    assert.equal(view.id('legacy-runtime-version').textContent, 'Engine and server · 1.2.3-beta.1 / 2.0.0');
 });
 
 test('night game: Home highlights Set up and disables the large Play button', async () => {
@@ -113,10 +113,10 @@ test('night game: Home highlights Set up and disables the large Play button', as
     assert.equal(id('play').disabled, true);
     assert.equal(id('play').classList.contains('btn-lg'), true);
     assert.equal(id('home-before').hidden, false);
-    assert.equal(id('scorebug').hidden, true);
+    assert.equal(id('scorebug').hidden, false);
 });
 
-test('night game: Ready shows the game and four part versions from the native bridge', async () => {
+test('night game: Ready shows the game, engine and server versions from the native bridge', async () => {
     const parts = [
         { part: 'launcher', version: '2.5.6' },
         { part: 'emulator', version: '3.4.9-beta.2', prerelease: true },
@@ -131,10 +131,8 @@ test('night game: Ready shows the game and four part versions from the native br
     await view.clock.advance(0);
     assert.equal(view.id('scorebug').hidden, false);
     assert.equal(view.id('scorebug-game').textContent, '1.18');
-    for (const part of parts) {
-        const cell = view.id('scorebug').querySelector('[data-part="' + part.part + '"]');
-        assert.equal(cell.querySelector('.part-version').textContent, part.version);
-    }
+    assert.equal(view.id('scorebug-runtime').textContent, '3.4.9-beta.2 / 4.2.8');
+    assert.equal(view.id('scorebug-status').textContent, 'Ready');
     assert.match(view.id('footer-version').textContent, /2\.5\.6/);
     assert.match(view.id('footer-channel').textContent, /Beta/);
 });
@@ -293,24 +291,25 @@ test('setup: polling switches the running stage from Check inputs to Verify', as
     assert.equal(view.id('setup-pending').hidden, true);
 });
 
-test('show23: Game set up with no runtime shows the saved version and secondary Set up again', async () => {
+test('show23: Game set up with no runtime shows the saved version and Set up again in the overflow', async () => {
     const view = open({ 'get-show23': { ready: false, setUp: true, version: '1.21', updated: true } });
     await view.clock.advance(0);
     assert.equal(view.id('game-state').textContent, 'Game set up');
     assert.match(view.id('game-meta').textContent, /1\.21/);
     assert.match(view.id('game-source-notice').textContent, /game engine and local server are unavailable/i);
-    assert.equal(view.id('setup-open-label').textContent, 'Set up again');
-    assert.equal(view.id('setup-open').classList.contains('btn-secondary'), true);
+    assert.equal(view.id('setup-open').hidden, true);
+    assert.equal(view.id('setup-again').textContent, 'Set up again');
+    assert.equal(view.id('game-more-menu').contains(view.id('setup-again')), true);
     assert.equal(view.id('play').disabled, true);
 });
 
-test('show23: missing recorded game folder shows its path and primary Set up again', async () => {
+test('show23: missing recorded game folder shows its path and primary Set up', async () => {
     const sourcePath = 'Q:\\Fixture\\Missing';
     const view = open({ 'get-show23': { ready: false, gameMissing: true, sourcePath } });
     await view.clock.advance(0);
     assert.equal(view.id('game-state').textContent, 'Game folder not found');
     assert.ok(view.id('game-source-notice').textContent.includes(sourcePath));
-    assert.equal(view.id('setup-open-label').textContent, 'Set up again');
+    assert.equal(view.id('setup-open').textContent, 'Set up');
     assert.equal(view.id('setup-open').classList.contains('btn-primary'), true);
     assert.equal(view.id('play').disabled, true);
 });
@@ -686,7 +685,7 @@ test('Cards shows import progress, then the completed count and date', async () 
     done = true;
     await view.clock.advance(250);
     assert.match(view.id('cards-status').textContent, /4,101.*2026/);
-    assert.equal(view.id('import-cards').textContent, 'Update special cards');
+    assert.equal(view.id('import-cards').textContent, 'Download special cards');
     assert.equal(view.id('play').disabled, false);
 });
 
@@ -988,17 +987,17 @@ if (process.env.LAUNCHER_CARD_UI_EVIDENCE === '1') {
 
 test('Settings groups controls by the player tasks in every language', async () => {
     const expected = [
-        ['settings-game', ['player-name', 'resolution', 'fullscreen', 'unlock-all-cards']],
-        ['settings-updates', ['channel', 'parts', 'check-parts']],
-        ['settings-setup', ['settings-unpacker-path', 'location', 'switch-mode']],
-        ['settings-import', ['import-source', 'import-show23-pc', 'import-show23-pc-pick']],
-        ['settings-launcher', ['offline', 'language', 'use-this-copy']]
+        ['settings-game', ['player-name', 'resolution', 'fullscreen']],
+        ['settings-updates', ['channel', 'game-channels', 'check-parts']],
+        ['settings-launcher', ['offline', 'language', 'location', 'switch-mode']],
+        ['settings-advanced', ['settings-unpacker-path', 'import-source', 'import-show23-pc',
+            'import-show23-pc-pick', 'use-this-copy', 'developer-versus']]
     ];
     const headings = {
-        en: ['Game', 'Updates', 'Setup and files', 'Import from show23-pc', 'Launcher'],
-        fr: ['Jeu', 'Mises à jour', 'Installation et fichiers', 'Importer depuis show23-pc', 'Lanceur'],
-        es: ['Juego', 'Actualizaciones', 'Instalación y archivos', 'Importar desde show23-pc', 'Iniciador'],
-        ru: ['Игра', 'Обновления', 'Установка и файлы', 'Импорт из show23-pc', 'Лаунчер']
+        en: ['Game', 'Updates', 'Launcher', 'Advanced'],
+        fr: ['Jeu', 'Mises à jour', 'Lanceur', 'Avancé'],
+        es: ['Juego', 'Actualizaciones', 'Iniciador', 'Avanzado'],
+        ru: ['Игра', 'Обновления', 'Лаунчер', 'Дополнительно']
     };
     for (const [language, labels] of Object.entries(headings)) {
         const view = open({ 'get-settings': { language } });
@@ -1013,6 +1012,20 @@ test('Settings groups controls by the player tasks in every language', async () 
                 .map(control => control.id).filter(control => controls.includes(control)));
         });
     }
+});
+
+test('Advanced starts collapsed and stays open while navigating within this session', async () => {
+    const view = open();
+    await view.clock.advance(0);
+    const advanced = view.id('settings-advanced');
+    assert.equal(advanced.tagName, 'DETAILS');
+    assert.equal(advanced.open, false);
+    assert.equal(advanced.querySelector('details').open, false);
+    advanced.open = true;
+    view.id('support').click();
+    view.id('settings').click();
+    await view.clock.advance(0);
+    assert.equal(advanced.open, true);
 });
 
 test('Resolution defaults to 1080p and saves either choice', async () => {
@@ -1046,7 +1059,7 @@ test('Resolution defaults to 1080p and saves either choice', async () => {
     assert.equal(choice.value, '1080p');
 });
 
-test('Unlock all cards defaults off and writes the selected profile setting', async () => {
+test('the Show 23 Cards panel exposes Unlock all cards when its profile is available', async () => {
     let unlockAllCards = false;
     const view = open({
         'get-settings': () => ({ language: 'en', unlockAllCardsAvailable: true, unlockAllCards }),
@@ -1058,9 +1071,10 @@ test('Unlock all cards defaults off and writes the selected profile setting', as
         }
     });
     await view.clock.advance(0);
-    view.id('settings').click();
-    await view.clock.advance(0);
     const toggle = view.id('unlock-all-cards');
+    assert.equal(view.id('cards-panel').contains(toggle), true);
+    assert.equal(view.id('cards-panel').hidden, false);
+    assert.equal(view.id('settings-page').contains(toggle), false);
     assert.equal(toggle.checked, false);
     assert.equal(toggle.disabled, false);
     toggle.checked = true;
@@ -1190,12 +1204,8 @@ test('Bundled parts identify the launcher download in every language', async () 
         await view.clock.advance(0);
         view.id('settings').click();
         await view.clock.advance(0);
-        const cell = view.id('part-status-emulator');
-        assert.equal(cell.textContent, label);
-        assert.ok(cell.querySelector('.dot.ok'));
-        assert.equal(cell.querySelector('.status-text').getAttribute('title'), hint);
-        assert.equal(view.id('part-status-server').textContent, label);
-        assert.equal(view.id('part-status-profile').textContent, label);
+        assert.equal(view.id('legacy-runtime-status').textContent, label);
+        assert.equal(view.id('legacy-runtime-status').title, hint);
     }
 });
 
@@ -1228,16 +1238,8 @@ test('Versions rows name the source of the active runtime in every language', as
             await view.clock.advance(0);
             view.id('settings').click();
             await view.clock.advance(0);
-            for (const part of ['emulator', 'server', 'profile']) {
-                const cell = view.id('part-status-' + part);
-                assert.equal(cell.textContent, label, `${language} ${source} ${part}`);
-                assert.ok(cell.querySelector('.dot.ok'));
-                assert.equal(cell.querySelector('.status-text').getAttribute('title'), hint);
-                // The game page's versions panel says the same.
-                const panel = view.id('scorebug').querySelector(`[data-part="${part}"] .part-status`);
-                assert.equal(panel.textContent, label, `${language} ${source} ${part} panel`);
-                assert.equal(panel.querySelector('.status-text').getAttribute('title'), hint);
-            }
+            assert.equal(view.id('legacy-runtime-status').textContent, label, language);
+            assert.equal(view.id('legacy-runtime-status').title, hint);
         }
     }
 });
@@ -1248,19 +1250,17 @@ test('Versions rows without a source keep the launcher wording', async () => {
         'get-parts': { parts: [{ part: 'emulator', version: '0.2.9', bundled: true }, { part: 'server', source: 'channel' }] }
     });
     await view.clock.advance(0);
-    assert.equal(view.id('part-status-emulator').textContent, 'Included with the launcher');
-    assert.notEqual(view.id('part-status-server').textContent, 'Downloaded update', 'a part not on disk has no source');
+    assert.equal(view.id('legacy-runtime-status').textContent, 'Included with the launcher');
 });
 
-test('Unbundled or offline parts keep their existing status', async () => {
-    for (const [offline, expected] of [[false, 'No release published yet'], [true, 'Included with the launcher']]) {
-        const view = open({
-            'get-settings': { language: 'en', offline },
-            'get-parts': { parts: [{ part: 'emulator', state: 'unpublished', bundled: offline }] }
-        });
-        await view.clock.advance(0);
-        assert.equal(view.id('part-status-emulator').textContent, expected);
-    }
+test('an offline launcher with a bundled runtime still shows its installed version', async () => {
+    const view = open({
+        'get-settings': { language: 'en', offline: true },
+        'get-parts': { parts: [{ part: 'emulator', version: '0.2.9', bundled: true }] }
+    });
+    await view.clock.advance(0);
+    assert.match(view.id('legacy-runtime-version').textContent, /0\.2\.9/);
+    assert.equal(view.id('legacy-runtime-status').textContent, 'Included with the launcher');
 });
 
 test('versioned launch keeps Play and update checks closed until the trial is committed', async () => {

@@ -2,11 +2,10 @@
     const translations = {
         "en": {
             "show26": {
+                "packageVersion": "Package version",
                 "freshRun": "Start a fresh run and keep the previous run in its folder.",
-                "offline": "Offline",
-                "online": "Online (local server)",
+                "offline": "Play offline",
                 "intro": "Set up MLB The Show 26 with your own PS5 dump.",
-                "runtimeVersion": "Runtime {{version}}",
                 "dump": "PS5 app0 folder",
                 "runtimeFolder": "Extracted Show 26 package",
                 "runtimeTrust": "Setup runs files from this folder. Choose a package you trust.",
@@ -14,11 +13,11 @@
                 "prepare": "Prepare game",
                 "preparing": "Preparing Show 26…",
                 "cardsNote": "Optionally download card data and pictures from the publisher’s public website.",
-                "cardsFetch": "Download cards and pictures",
                 "cardsWorking": "Downloading card data and pictures…",
                 "back": "Back"
             },
             "migration": {
+                "summary": "Bring over your settings and keep using your existing game install.",
                 "title": "Import from show23-pc",
                 "help": "Copies your show23-pc settings into this launcher: player name, resolution, fullscreen, the special-card offer, language, offline mode and update channel. The unpacker program and your approval of it are not copied: choose your unpacker again in Setup, and the launcher asks before it runs it. Your MLB The Show 23 install is used where it is: saves, Diamond Dynasty progress and imported cards stay in it, and nothing in it is moved or changed. Close show23-pc first.",
                 "rollback": "To go back, close this launcher and start show23-pc.exe: both use the same install. That works until this launcher installs a newer engine and server and you play with them; after that, the older server in show23-pc cannot open your progress. Until you play, Restore previous engine and server in Settings brings the older ones back.",
@@ -274,8 +273,7 @@
                 "noteUnknown": "Downloads the card list and missing pictures from the publisher’s public website to this PC. A few minutes to about an hour on a first import.",
                 "none": "Special cards: not imported",
                 "imported": "Imported {{count}} cards on {{date}}",
-                "start": "Import special cards",
-                "update": "Update special cards",
+                "start": "Download special cards",
                 "preparing": "Preparing import…",
                 "progress": "Page {{page}} of {{total}}",
                 "picturesWaiting": "Downloading card pictures…",
@@ -587,6 +585,9 @@
                 "orderHelp": "Use the arrows to move a pack earlier or later in the saved order."
             },
             "game": {
+                "versionLineNotPlayed": "Game {{version}} ({{update}} update found; Play runs {{version}})",
+                "runtimeReady": "Ready to install",
+                "moreActions": "More game actions",
                 "ready": "Ready",
                 "notReady": "Not set up",
                 "setup": "Set up",
@@ -603,10 +604,7 @@
                 "beforeInstallHelp": "On a local drive with at least 2 GiB free.",
                 "intro": "Choose your unpacked game folder and where to save launcher files.",
                 "versionLine": "Game {{version}}",
-                "versionLineNotPlayed": "Game {{version}} ({{update}} update found; Play runs {{version}})",
                 "unknown": "Unknown",
-                "baseAndUpdate": "Base game + update",
-                "baseOnly": "Base game",
                 "modsOn": "{{enabled}} of {{total}} mods on"
             },
             "setup": {
@@ -673,13 +671,14 @@
                 "kb": "{{size}} KB"
             },
             "settings": {
+                "learnMore": "Learn more",
+                "advanced": "Advanced",
                 "developerVersus": "Developer: head-to-head test page",
                 "developerVersusHelp": "Shows Head-to-head on the game page, for two-PC tests and LAN play when you know how to open the ports. Players will start matches from the game's own menus later.",
                 "title": "Settings",
                 "game": "Game",
                 "unlockAllCards": "Unlock all cards",
                 "unlockAllCardsHelp": "Play with every card in the local catalogue. Earned cards and progress stay yours. Turning this off restores your regular lineup. Applies the next time you Play.",
-                "setupFiles": "Setup and files",
                 "launcherGroup": "Launcher",
                 "language": "Language",
                 "offline": "Offline mode",
@@ -807,11 +806,10 @@
         },
         "fr": {
             "show26": {
+                "packageVersion": "Version du paquet",
                 "freshRun": "Démarrer une nouvelle partie et conserver l’ancienne dans son dossier.",
-                "offline": "Hors ligne",
-                "online": "En ligne (serveur local)",
+                "offline": "Jouer hors ligne",
                 "intro": "Configurez MLB The Show 26 avec votre propre copie PS5.",
-                "runtimeVersion": "Environnement {{version}}",
                 "dump": "Dossier app0 PS5",
                 "runtimeFolder": "Paquet Show 26 extrait",
                 "runtimeTrust": "La configuration exécute des fichiers de ce dossier. Choisissez un paquet de confiance.",
@@ -819,11 +817,11 @@
                 "prepare": "Préparer le jeu",
                 "preparing": "Préparation de Show 26…",
                 "cardsNote": "Vous pouvez télécharger les données et images des cartes depuis le site public de l’éditeur.",
-                "cardsFetch": "Télécharger les cartes et images",
                 "cardsWorking": "Téléchargement des données et images des cartes…",
                 "back": "Retour"
             },
             "migration": {
+                "summary": "Récupérez vos paramètres et continuez à utiliser votre installation actuelle.",
                 "title": "Importer depuis show23-pc",
                 "help": "Copie vos réglages de show23-pc dans ce lanceur : nom du joueur, résolution, plein écran, l’offre de cartes spéciales, la langue, le mode hors ligne et le canal de mise à jour. Le programme d’extraction et votre accord ne sont pas repris : choisissez de nouveau votre programme d’extraction dans la configuration, et le lanceur vous demandera avant de l’exécuter. Votre installation de MLB The Show 23 est utilisée là où elle se trouve : les sauvegardes, la progression Diamond Dynasty et les cartes importées y restent, et rien n’y est déplacé ni modifié. Fermez d’abord show23-pc.",
                 "rollback": "Pour revenir en arrière, fermez ce lanceur et lancez show23-pc.exe : les deux utilisent la même installation. Cela fonctionne jusqu’à ce que ce lanceur installe un moteur et un serveur plus récents et que vous jouiez avec ; ensuite, l’ancien serveur de show23-pc ne peut plus ouvrir votre progression. Tant que vous n’avez pas joué, « Restaurer les fichiers précédents » dans les Paramètres remet les anciens.",
@@ -1079,8 +1077,7 @@
                 "noteUnknown": "Télécharge la liste des cartes et les images manquantes depuis le site public de l’éditeur vers ce PC. De quelques minutes à environ une heure pour une première importation.",
                 "none": "Cartes spéciales : non importées",
                 "imported": "{{count}} cartes importées le {{date}}",
-                "start": "Importer les cartes spéciales",
-                "update": "Mettre à jour les cartes spéciales",
+                "start": "Télécharger les cartes spéciales",
                 "preparing": "Préparation de l’importation…",
                 "progress": "Page {{page}} sur {{total}}",
                 "picturesWaiting": "Téléchargement des images de cartes…",
@@ -1349,6 +1346,9 @@
                 "clear": "Effacer"
             },
             "game": {
+                "versionLineNotPlayed": "Jeu {{version}} (mise à jour {{update}} trouvée ; Jouer lance la {{version}})",
+                "runtimeReady": "Prêt à installer",
+                "moreActions": "Autres actions du jeu",
                 "ready": "Prêt",
                 "notReady": "Non configuré",
                 "setup": "Configurer",
@@ -1364,10 +1364,7 @@
                 "beforeInstallHelp": "Sur un disque local avec au moins 2 Gio libres.",
                 "intro": "Choisissez le dossier du jeu décompressé et où enregistrer les fichiers du lanceur.",
                 "versionLine": "Jeu {{version}}",
-                "versionLineNotPlayed": "Jeu {{version}} (mise à jour {{update}} trouvée ; Jouer lance la {{version}})",
                 "unknown": "Inconnu",
-                "baseAndUpdate": "Jeu de base + mise à jour",
-                "baseOnly": "Jeu de base",
                 "modsOn": "Mods actifs : {{enabled}} sur {{total}}",
                 "verifying": "Vérification des fichiers des composants…"
             },
@@ -1390,13 +1387,14 @@
                 "kb": "{{size}} Ko"
             },
             "settings": {
+                "learnMore": "En savoir plus",
+                "advanced": "Avancé",
                 "developerVersus": "Développeur : page de test du face-à-face",
                 "developerVersusHelp": "Affiche Face-à-face sur la page du jeu, pour des tests sur deux PC et le jeu en réseau local si vous savez ouvrir les ports. Les joueurs lanceront plus tard les matchs depuis les menus du jeu.",
                 "title": "Paramètres",
                 "game": "Jeu",
                 "unlockAllCards": "Débloquer toutes les cartes",
                 "unlockAllCardsHelp": "Jouez avec toutes les cartes du catalogue local. Vos cartes gagnées et votre progression sont conservées. Désactiver cette option rétablit votre alignement habituel. S’applique au prochain lancement du jeu.",
-                "setupFiles": "Installation et fichiers",
                 "launcherGroup": "Lanceur",
                 "language": "Langue",
                 "offline": "Mode hors ligne",
@@ -1606,11 +1604,10 @@
         },
         "es": {
             "show26": {
+                "packageVersion": "Versión del paquete",
                 "freshRun": "Iniciar una partida nueva y conservar la anterior en su carpeta.",
-                "offline": "Sin conexión",
-                "online": "En línea (servidor local)",
+                "offline": "Jugar sin conexión",
                 "intro": "Configura MLB The Show 26 con tu propia copia de PS5.",
-                "runtimeVersion": "Entorno de ejecución {{version}}",
                 "dump": "Carpeta app0 de PS5",
                 "runtimeFolder": "Paquete de Show 26 extraído",
                 "runtimeTrust": "La configuración ejecuta archivos de esta carpeta. Elige un paquete de confianza.",
@@ -1618,11 +1615,11 @@
                 "prepare": "Preparar juego",
                 "preparing": "Preparando Show 26…",
                 "cardsNote": "Puedes descargar los datos y las imágenes de las cartas del sitio web público del editor.",
-                "cardsFetch": "Descargar cartas e imágenes",
                 "cardsWorking": "Descargando datos e imágenes de las cartas…",
                 "back": "Atrás"
             },
             "migration": {
+                "summary": "Importa tus ajustes y sigue usando la instalación actual del juego.",
                 "title": "Importar desde show23-pc",
                 "help": "Copia tus ajustes de show23-pc en este lanzador: nombre del jugador, resolución, pantalla completa, la oferta de cartas especiales, el idioma, el modo sin conexión y el canal de actualización. El programa de extracción y tu aprobación no se copian: vuelve a elegir tu programa de extracción en la configuración y el lanzador te preguntará antes de ejecutarlo. Tu instalación de MLB The Show 23 se usa donde está: las partidas, el progreso de Diamond Dynasty y las cartas importadas siguen en ella, y nada se mueve ni se modifica. Cierra primero show23-pc.",
                 "rollback": "Para volver atrás, cierra este lanzador e inicia show23-pc.exe: los dos usan la misma instalación. Funciona hasta que este lanzador instale un motor y un servidor más recientes y juegues con ellos; después, el servidor anterior de show23-pc ya no puede abrir tu progreso. Mientras no juegues, «Restaurar archivos anteriores» en Ajustes recupera los anteriores.",
@@ -1878,8 +1875,7 @@
                 "noteUnknown": "Descarga la lista de cartas y las imágenes que faltan del sitio web público del editor a este PC. De unos minutos a alrededor de una hora en la primera importación.",
                 "none": "Cartas especiales: sin importar",
                 "imported": "Se importaron {{count}} cartas el {{date}}",
-                "start": "Importar cartas especiales",
-                "update": "Actualizar cartas especiales",
+                "start": "Descargar cartas especiales",
                 "preparing": "Preparando la importación…",
                 "progress": "Página {{page}} de {{total}}",
                 "picturesWaiting": "Descargando las imágenes de las cartas…",
@@ -2148,6 +2144,9 @@
                 "clear": "Borrar"
             },
             "game": {
+                "versionLineNotPlayed": "Juego {{version}} (actualización {{update}} encontrada; Jugar inicia la {{version}})",
+                "runtimeReady": "Listo para instalar",
+                "moreActions": "Más acciones del juego",
                 "ready": "Listo",
                 "notReady": "Sin configurar",
                 "setup": "Configurar",
@@ -2163,10 +2162,7 @@
                 "beforeInstallHelp": "En una unidad local con al menos 2 GiB libres.",
                 "intro": "Elige la carpeta extraída del juego y dónde guardar los archivos del iniciador.",
                 "versionLine": "Juego {{version}}",
-                "versionLineNotPlayed": "Juego {{version}} (actualización {{update}} encontrada; Jugar inicia la {{version}})",
                 "unknown": "Desconocido",
-                "baseAndUpdate": "Juego base + actualización",
-                "baseOnly": "Juego base",
                 "modsOn": "Mods activos: {{enabled}} de {{total}}",
                 "verifying": "Verificando los archivos de los componentes…"
             },
@@ -2189,13 +2185,14 @@
                 "kb": "{{size}} KB"
             },
             "settings": {
+                "learnMore": "Más información",
+                "advanced": "Avanzado",
                 "developerVersus": "Desarrollo: página de prueba del cara a cara",
                 "developerVersusHelp": "Muestra Cara a cara en la página del juego, para pruebas con dos PC y partidas en red local si sabes abrir los puertos. Más adelante los jugadores empezarán los partidos desde los menús del juego.",
                 "title": "Ajustes",
                 "game": "Juego",
                 "unlockAllCards": "Desbloquear todas las cartas",
                 "unlockAllCardsHelp": "Juega con todas las cartas del catálogo local. Conservas las cartas ganadas y tu progreso. Al desactivar esta opción, se restaura tu alineación habitual. Se aplica la próxima vez que inicies el juego.",
-                "setupFiles": "Instalación y archivos",
                 "launcherGroup": "Iniciador",
                 "language": "Idioma",
                 "offline": "Modo sin conexión",
@@ -2405,11 +2402,10 @@
         },
         "ru": {
             "show26": {
+                "packageVersion": "Версия пакета",
                 "freshRun": "Начать новую игру и сохранить предыдущую в её папке.",
-                "offline": "Без сети",
-                "online": "По сети (локальный сервер)",
+                "offline": "Играть без сети",
                 "intro": "Настройте MLB The Show 26 со своей копией игры для PS5.",
-                "runtimeVersion": "Среда выполнения {{version}}",
                 "dump": "Папка app0 для PS5",
                 "runtimeFolder": "Распакованный пакет Show 26",
                 "runtimeTrust": "Настройка запускает файлы из этой папки. Выбирайте пакет, которому доверяете.",
@@ -2417,11 +2413,11 @@
                 "prepare": "Подготовить игру",
                 "preparing": "Подготовка Show 26…",
                 "cardsNote": "Данные и изображения карточек можно загрузить с общедоступного сайта издателя.",
-                "cardsFetch": "Скачать карточки и изображения",
                 "cardsWorking": "Загрузка данных и изображений карточек…",
                 "back": "Назад"
             },
             "migration": {
+                "summary": "Перенесите настройки и продолжайте использовать установленную игру.",
                 "title": "Импорт из show23-pc",
                 "help": "Переносит в этот лаунчер настройки show23-pc: имя игрока, разрешение, полноэкранный режим, предложение особых карточек, язык, автономный режим и канал обновлений. Программа распаковки и ваше разрешение на её запуск не переносятся: выберите программу распаковки заново при настройке, и лаунчер спросит, прежде чем её запустить. Установка MLB The Show 23 используется там, где она есть: сохранения, прогресс Diamond Dynasty и импортированные карточки остаются в ней, ничего не перемещается и не меняется. Сначала закройте show23-pc.",
                 "rollback": "Чтобы вернуться, закройте этот лаунчер и запустите show23-pc.exe: оба используют одну и ту же установку. Это работает, пока этот лаунчер не установит более новые движок и сервер и вы не сыграете с ними; после этого старый сервер show23-pc уже не сможет открыть ваш прогресс. Пока вы не сыграли, «Восстановить предыдущие файлы» в настройках возвращает старые.",
@@ -2677,8 +2673,7 @@
                 "noteUnknown": "Загружает список карточек и недостающие изображения с открытого сайта издателя на этот ПК. Первый импорт занимает от нескольких минут до часа.",
                 "none": "Особые карточки не импортированы",
                 "imported": "Импортировано карточек: {{count}} ({{date}})",
-                "start": "Импортировать особые карточки",
-                "update": "Обновить особые карточки",
+                "start": "Скачать особые карточки",
                 "preparing": "Подготовка импорта…",
                 "progress": "Страница {{page}} из {{total}}",
                 "picturesWaiting": "Загрузка изображений карточек…",
@@ -2880,6 +2875,9 @@
                 "clear": "Очистить"
             },
             "game": {
+                "versionLineNotPlayed": "Игра {{version}} (найдено обновление {{update}}; запускается версия {{version}})",
+                "runtimeReady": "Готово к установке",
+                "moreActions": "Другие действия с игрой",
                 "ready": "Готово",
                 "notReady": "Не настроено",
                 "setup": "Настроить",
@@ -2895,10 +2893,7 @@
                 "beforeInstallHelp": "На локальном диске, где свободно не менее 2 ГиБ.",
                 "intro": "Выберите распакованную папку игры и место хранения файлов лаунчера.",
                 "versionLine": "Игра {{version}}",
-                "versionLineNotPlayed": "Игра {{version}} (найдено обновление {{update}}; запускается версия {{version}})",
                 "unknown": "Неизвестно",
-                "baseAndUpdate": "Основная игра + обновление",
-                "baseOnly": "Основная игра",
                 "modsOn": "Включено модов: {{enabled}} из {{total}}",
                 "verifying": "Проверка файлов компонентов…"
             },
@@ -2921,13 +2916,14 @@
                 "kb": "{{size}} КБ"
             },
             "settings": {
+                "learnMore": "Подробнее",
+                "advanced": "Дополнительно",
                 "developerVersus": "Для разработчиков: тестовая страница «Один на один»",
                 "developerVersusHelp": "Показывает «Один на один» на странице игры — для тестов на двух ПК и игры по локальной сети, если вы умеете открывать порты. Позже игроки будут начинать матчи из меню самой игры.",
                 "title": "Настройки",
                 "game": "Игра",
                 "unlockAllCards": "Разблокировать все карты",
                 "unlockAllCardsHelp": "Играйте со всеми картами локального каталога. Заработанные карты и прогресс сохраняются. При отключении вернётся ваш обычный состав. Изменение вступит в силу при следующем запуске игры.",
-                "setupFiles": "Установка и файлы",
                 "launcherGroup": "Лаунчер",
                 "language": "Язык",
                 "offline": "Автономный режим",

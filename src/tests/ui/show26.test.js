@@ -55,7 +55,7 @@ test('show26 setup picks app0 and the preview folder and surfaces the preparatio
     assert.equal(view.requests.some(({ command }) => command === 'fetch-show26-cards'), false);
 });
 
-test('show26 exposes only offline and local online play, verification, and explicit card fetch', async () => {
+test('show26 Play launches the local server and Play offline requests offline mode', async () => {
     const view = open({ ready: true, setUp: true, version: '01.018.000', runtimeVersion: '0.1.0-preview.1' }, {
         'play-show26': true,
         'verify-show26': { busy: true },
@@ -63,18 +63,21 @@ test('show26 exposes only offline and local online play, verification, and expli
         'fetch-show26-cards': { busy: false, message: 'Cards updated.' }
     });
     await view.clock.advance(0);
-    assert.equal(view.id('play').textContent, 'Offline');
-    assert.equal(view.id('show26-play-online').textContent, 'Online (local server)');
-    assert.equal(view.id('show26-play-online').disabled, false);
-    assert.match(view.id('game-meta').textContent, /0\.1\.0-preview\.1/);
-    assert.equal(view.id('cards-panel').hidden, true);
+    assert.equal(view.id('play').textContent, 'Play');
+    assert.equal(view.id('show26-play-offline').textContent, 'Play offline');
+    assert.equal(view.id('show26-play-offline').disabled, false);
+    assert.equal(view.id('show26-fetch-cards').textContent, 'Download special cards');
+    assert.equal(view.id('cards-panel').hidden, false);
+    assert.equal(view.id('cards-panel').contains(view.id('show26-fetch-cards')), true);
+    assert.equal(view.id('cards-download-show23').hidden, true);
+    assert.equal(view.id('unlock-all-cards-row').hidden, true);
     assert.equal(view.id('versus-open').hidden, true);
-    for (const id of ['play', 'show26-play-online', 'verify', 'show26-fetch-cards']) {
+    for (const id of ['play', 'show26-play-offline', 'verify', 'show26-fetch-cards']) {
         view.id(id).click();
         await view.clock.advance(0);
     }
     assert.deepEqual(view.requests.filter(({ command }) => command === 'play-show26').map(({ payload }) => payload.mode),
-        ['offline', 'online']);
+        ['online', 'offline']);
     assert.equal(view.requests.filter(({ command }) => command === 'verify-show26').length, 1);
     assert.equal(view.requests.filter(({ command }) => command === 'fetch-show26-cards').length, 1);
     assert.equal(view.id('show26-cards-result').textContent, 'Cards updated.');
@@ -88,7 +91,8 @@ test('show26 setup reuses the current run unless the player asks for a fresh one
         'setup-show26': { busy: false, message: 'Prepared.' }
     });
     await view.clock.advance(0);
-    view.id('setup-open').click();
+    view.id('game-more').click();
+    view.id('setup-again').click();
     const fresh = view.id('show26-fresh-run');
     assert.equal(fresh.checked, false);
     view.id('show26-setup-start').click();

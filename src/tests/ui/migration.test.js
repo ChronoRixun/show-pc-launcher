@@ -73,7 +73,7 @@ test('migration: Settings shows the show23-pc folder found and imports it; the t
     await view.clock.advance(0);
     view.id('settings').click();
     await view.clock.advance(0);
-    assert.equal(view.id('settings-import').querySelector('.section-h').textContent, 'Import from show23-pc');
+    assert.equal(view.id('settings-import-title').textContent, 'Import from show23-pc');
     assert.match(view.id('settings-import').textContent, /nothing in it is moved or changed/);
     assert.match(view.id('settings-import').textContent, /start show23-pc\.exe: both use the same install/);
     assert.match(view.id('settings-import').textContent, /after that, the older server in show23-pc cannot open your progress/);

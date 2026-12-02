@@ -94,15 +94,22 @@
                             <span class="pill warn" id="game-pill" role="status"><i class="dot warn" id="game-state-dot" aria-hidden="true"></i><span id="game-state">Not set up</span></span>
                             <h1 class="hero-title" id="hero-title">MLB The Show 23</h1>
                             <div class="hero-meta" id="game-meta"></div>
-                            <div class="actions">
-                                <button type="button" class="btn btn-primary btn-lg" id="setup-open" data-autofocus data-view-target="setup"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-box"></use></svg><span id="setup-open-label" data-i18n="game.setup">Set up</span></button>
+                            <div class="actions" id="home-actions">
+                                <button type="button" class="btn btn-primary btn-lg" id="setup-open" data-autofocus data-view-target="setup"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-box"></use></svg><span data-i18n="game.setup">Set up</span></button>
                                 <button type="button" class="btn btn-secondary btn-lg" id="play" disabled><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-play"></use></svg><span id="play-label" data-i18n="game.play">Play</span></button>
-                                <button type="button" class="btn btn-secondary btn-lg" id="show26-play-online" data-i18n="show26.online" hidden disabled>Online (local server)</button>
                                 <button type="button" class="btn btn-primary" id="stop-play" hidden data-i18n="play.stop">Stop</button>
                                 <button type="button" class="btn btn-secondary" id="verify"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-shield"></use></svg><span data-i18n="game.verify">Verify Files</span></button>
-                                <button type="button" class="btn btn-ghost" id="remove-game-copy" hidden data-i18n="package.remove">Remove game copy</button>
                                 <button type="button" class="btn btn-secondary" id="mods" data-view-target="mods-panel"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-layers"></use></svg><span data-i18n="game.mods">Mods</span></button>
+                                <button type="button" class="btn btn-secondary" id="show26-play-offline" data-i18n="show26.offline" hidden disabled>Play offline</button>
                                 <button type="button" class="btn btn-secondary" id="versus-open" data-view-target="versus-panel" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-versus"></use></svg><span data-i18n="versus.button">Head-to-head</span></button>
+                                <button type="button" class="btn btn-ghost" id="match-data-open" data-i18n="matchData.button" hidden>Match data</button>
+                                <div class="game-overflow" hidden>
+                                    <button type="button" class="btn btn-secondary" id="game-more" aria-expanded="false" aria-controls="game-more-menu" data-i18n-aria="game.moreActions" aria-label="More game actions">⋯</button>
+                                    <div id="game-more-menu" class="game-overflow-menu" hidden>
+                                        <button type="button" class="btn btn-ghost" id="setup-again" data-view-target="setup" data-i18n="inPlace.setUpAgain">Set up again</button>
+                                        <button type="button" class="btn btn-ghost" id="remove-game-copy" data-i18n="package.remove" hidden>Remove game copy</button>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </header>
@@ -144,39 +151,43 @@
                         </section>
                         <section class="panel cards-panel" id="cards-panel" aria-labelledby="cards-title">
                             <h2 class="section-h" id="cards-title" data-i18n="cards.title">Cards</h2>
-                            <p id="cards-status" role="status"></p>
-                            <p class="hint" id="cards-note" data-i18n="cards.note">Downloads the card list and missing pictures from the publisher's public website to this PC. A few minutes to about an hour on a first import.</p>
-                            <p id="cards-blocked" class="hint" hidden></p>
-                            <div id="cards-progress-row" hidden>
-                                <label id="cards-progress-text" for="cards-progress"></label>
-                                <progress id="cards-progress" max="1"></progress>
+                            <div class="cards-download" id="cards-download-show23">
+                                <p id="cards-status" role="status"></p>
+                                <p class="hint" id="cards-note" data-i18n="cards.note">Downloads the card list and missing pictures from the publisher's public website to this PC. A few minutes to about an hour on a first import.</p>
+                                <p id="cards-blocked" class="hint" hidden></p>
+                                <div id="cards-progress-row" hidden>
+                                    <label id="cards-progress-text" for="cards-progress"></label>
+                                    <progress id="cards-progress" max="1"></progress>
+                                </div>
+                                <div id="cards-pictures-row" hidden>
+                                    <label id="cards-pictures-text" for="cards-pictures"></label>
+                                    <progress id="cards-pictures" max="1"></progress>
+                                </div>
+                                <p id="cards-result" class="status-line" role="status" hidden></p>
+                                <div class="actions">
+                                    <button type="button" id="import-cards" class="btn btn-secondary" data-i18n="cards.start">Download special cards</button>
+                                    <button type="button" id="cancel-card-import" class="btn btn-secondary" data-i18n="common.cancel" hidden>Cancel</button>
+                                </div>
                             </div>
-                            <div id="cards-pictures-row" hidden>
-                                <label id="cards-pictures-text" for="cards-pictures"></label>
-                                <progress id="cards-pictures" max="1"></progress>
+                            <div class="cards-download" id="show26-cards-panel" hidden>
+                                <p class="hint" data-i18n="show26.cardsNote">Optionally download card data and pictures from the publisher’s public website.</p>
+                                <p id="show26-cards-result" class="status-line" role="status" hidden></p>
+                                <div class="actions"><button type="button" class="btn btn-secondary" id="show26-fetch-cards" data-i18n="cards.start">Download special cards</button></div>
                             </div>
-                            <p id="cards-result" class="status-line" role="status" hidden></p>
-                            <div class="actions">
-                                <button type="button" id="import-cards" class="btn btn-secondary" data-i18n="cards.start">Import special cards</button>
-                                <button type="button" id="cancel-card-import" class="btn btn-secondary" data-i18n="common.cancel" hidden>Cancel</button>
+                            <div class="set-row" id="unlock-all-cards-row">
+                                <div>
+                                    <label for="unlock-all-cards" data-i18n="settings.unlockAllCards">Unlock all cards</label>
+                                    <span class="set-help" id="unlock-all-cards-help" data-i18n="settings.unlockAllCardsHelp">Play with every card in the local catalogue. Earned cards and progress stay yours. Turning this off restores your regular lineup. Applies the next time you Play.</span>
+                                </div>
+                                <input class="switch" type="checkbox" id="unlock-all-cards" role="switch" aria-describedby="unlock-all-cards-help" disabled>
                             </div>
+                            <p class="status-line" id="unlock-all-cards-status" role="status" hidden></p>
                         </section>
-                        <section class="panel cards-panel" id="show26-cards-panel" aria-labelledby="show26-cards-title" hidden>
-                            <h2 class="section-h" id="show26-cards-title" data-i18n="cards.title">Cards</h2>
-                            <p class="hint" data-i18n="show26.cardsNote">Optionally download card data and pictures from the publisher’s public website.</p>
-                            <p id="show26-cards-result" class="status-line" role="status" hidden></p>
-                            <div class="actions"><button type="button" class="btn btn-secondary" id="show26-fetch-cards" data-i18n="show26.cardsFetch">Download cards and pictures</button></div>
-                        </section>
-                        <div id="home-ready" hidden>
-                            <div class="scorebug" id="scorebug" hidden>
-                                <div class="sb-lead"><div class="sb-label" data-i18n="nav.caption">Game</div><div class="sb-val" id="scorebug-game"></div><div class="sb-sub" id="scorebug-source"></div></div>
-                                <div class="sb-cell" data-part="launcher"></div>
-                                <div class="sb-cell" data-part="emulator"></div>
-                                <div class="sb-cell" data-part="server"></div>
-                                <div class="sb-cell" data-part="profile"></div>
-                            </div>
-                            <div class="home-check spread">
-                                <span class="small faint" id="scorebug-checked"></span>
+                        <div class="scorebug" id="scorebug">
+                            <div class="sb-lead"><div class="sb-label" data-i18n="nav.caption">Game</div><div class="sb-val" id="scorebug-game"></div></div>
+                            <div class="sb-cell"><div class="sb-label" id="scorebug-runtime-label"></div><div class="sb-val" id="scorebug-runtime"></div></div>
+                            <div class="sb-cell"><div class="sb-label" data-i18n="settings.status">Status</div><div class="sb-sub part-status" id="scorebug-status"></div></div>
+                            <div class="sb-cell sb-actions">
                                 <button type="button" class="btn btn-ghost btn-sm" id="manage-updates"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-right"></use></svg><span data-i18n="settings.manage">Manage updates</span></button>
                             </div>
                         </div>
@@ -406,13 +417,6 @@
                                 <label for="fullscreen" data-i18n="play.fullscreen">Fullscreen</label>
                                 <input class="switch" type="checkbox" id="fullscreen" role="switch">
                             </div>
-                            <div class="set-row">
-                                <div>
-                                    <label for="unlock-all-cards" data-i18n="settings.unlockAllCards">Unlock all cards</label>
-                                    <span class="set-help" id="unlock-all-cards-help" data-i18n="settings.unlockAllCardsHelp">Play with every card in the local catalogue. Earned cards and progress stay yours. Turning this off restores your regular lineup. Applies the next time you Play.</span>
-                                </div>
-                                <input class="switch" type="checkbox" id="unlock-all-cards" role="switch" aria-describedby="unlock-all-cards-help" disabled>
-                            </div>
                         </section>
                         <section class="panel" id="settings-updates">
                             <h2 class="section-h" data-i18n="settings.updates">Updates</h2>
@@ -423,70 +427,38 @@
                                     <button type="button" class="toggle-btn" id="channel-beta" role="radio" aria-checked="false" tabindex="-1" data-choice="beta"><i class="dot warn" aria-hidden="true"></i><span data-i18n="updateChannel.beta">Beta</span></button>
                                 </div>
                             </div>
-                            <table class="parts">
-                                <thead><tr><th scope="col" data-i18n="settings.part">Part</th><th scope="col" data-i18n="settings.installed">Installed</th><th scope="col" data-i18n="settings.status">Status</th></tr></thead>
-                                <tbody id="parts"></tbody>
-                            </table>
-                            <table class="parts runtime-parts" id="runtime-parts-table">
-                                <tbody id="runtime-parts"></tbody>
-                            </table>
-                            <div class="runtime-actions" id="runtime-actions">
-                                <div class="actions" id="runtime-action-buttons" hidden>
-                                    <button type="button" class="btn btn-secondary" id="settings-update-runtime" data-i18n="runtimeChange.update" hidden>Update engine and server</button>
-                                    <button type="button" class="btn btn-ghost" id="settings-rollback-runtime" data-i18n="runtimeChange.rollback" hidden>Restore previous engine and server</button>
-                                </div>
-                                <p class="status-line" id="settings-runtime-result" role="status" hidden></p>
-                                <p class="status-line" id="settings-runtime-note" hidden></p>
-                            </div>
                             <div class="game-channels" id="game-channels" hidden></div>
+                            <div class="set-row update-row" id="legacy-runtime-row">
+                                <div>
+                                    <h3 class="game-group-h">MLB The Show 23</h3>
+                                    <span class="set-help" id="legacy-runtime-version"></span>
+                                    <span class="set-help" id="legacy-runtime-status"></span>
+                                </div>
+                                <div class="runtime-actions" id="runtime-actions">
+                                    <div class="actions" id="runtime-action-buttons" hidden>
+                                        <button type="button" class="btn btn-secondary" id="settings-update-runtime" data-i18n="runtimeChange.update" hidden>Update engine and server</button>
+                                        <button type="button" class="btn btn-ghost" id="settings-rollback-runtime" data-i18n="runtimeChange.rollback" hidden>Restore previous engine and server</button>
+                                    </div>
+                                    <p class="status-line" id="settings-runtime-result" role="status" hidden></p>
+                                    <p class="status-line" id="settings-runtime-note" hidden></p>
+                                </div>
+                            </div>
+                            <div class="set-row update-row" id="launcher-update-row">
+                                <div>
+                                    <h3 class="game-group-h" data-i18n="settings.launcher">Launcher</h3>
+                                    <span class="set-help" id="launcher-installed-version"></span>
+                                    <span class="set-help part-status" id="part-status-launcher" role="status"></span>
+                                </div>
+                                <div class="actions settings-controls">
+                                    <button type="button" class="btn btn-ghost" id="switch-stable" hidden><span data-i18n="settings.goStable">Switch back to Stable</span></button>
+                                    <button type="button" class="btn btn-ghost" id="retry-launcher-version" hidden></button>
+                                </div>
+                            </div>
                             <div class="actions settings-actions">
                                 <button type="button" class="btn btn-secondary" id="check-parts"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-refresh"></use></svg><span data-i18n="settings.check">Check for updates</span></button>
-                                <button type="button" class="btn btn-ghost" id="switch-stable" hidden><span data-i18n="settings.goStable">Switch back to Stable</span></button>
-                                <button type="button" class="btn btn-ghost" id="retry-launcher-version" hidden></button>
                                 <time class="small faint checked" id="parts-checked" hidden></time>
                             </div>
                             <p class="status-line" id="update-status" role="status" hidden></p>
-                        </section>
-                        <section class="panel" id="settings-setup">
-                            <h2 class="section-h" data-i18n="settings.setupFiles">Setup and files</h2>
-                            <div class="set-row">
-                                <label for="settings-unpacker-path" data-i18n="package.program">Unpacker program</label>
-                                <div class="row settings-inputs">
-                                    <input id="settings-unpacker-path" class="path" type="text" readonly>
-                                    <button type="button" class="btn btn-secondary" id="settings-unpacker-pick" data-i18n="setup.browse">Browse</button>
-                                    <button type="button" class="btn btn-ghost" id="settings-unpacker-clear" data-i18n="common.clear">Clear</button>
-                                </div>
-                            </div>
-                            <div class="set-row">
-                                <div><span class="set-name" id="location-label" data-i18n="settings.mode">Data location</span><span class="set-help" data-i18n="settings.locationHelp">Installed keeps data in AppData. Portable keeps it next to the launcher.</span></div>
-                                <div class="actions settings-controls">
-                                    <div class="seg toggle-group" id="location" role="radiogroup" aria-labelledby="location-label">
-                                        <button type="button" class="toggle-btn on" id="location-installed" role="radio" aria-checked="true" tabindex="0" data-choice="installed"><span data-i18n="settings.installed">Installed</span></button>
-                                        <button type="button" class="toggle-btn" id="location-portable" role="radio" aria-checked="false" tabindex="-1" data-choice="portable"><span data-i18n="settings.portable">Portable</span></button>
-                                    </div>
-                                    <button type="button" class="btn btn-ghost" id="switch-mode" disabled><span data-i18n="settings.applyMode">Change location and restart</span></button>
-                                </div>
-                            </div>
-                        </section>
-                        <section class="panel" id="settings-import">
-                            <h2 class="section-h" data-i18n="migration.title">Import from show23-pc</h2>
-                            <p class="small faint migration-help" data-i18n="migration.help">Brings over your show23-pc settings.</p>
-                            <p class="small faint migration-help" data-i18n="migration.rollback">To go back, close this launcher and start show23-pc.exe: both use the same install.</p>
-                            <div class="set-row">
-                                <div><span class="set-name" data-i18n="migration.sourceLabel">show23-pc folder</span><span class="set-help" id="import-source"></span><span class="set-help" id="import-install" hidden></span></div>
-                                <div class="actions settings-controls">
-                                    <button type="button" class="btn btn-secondary" id="import-show23-pc" data-i18n="migration.import">Import</button>
-                                    <button type="button" class="btn btn-ghost" id="import-show23-pc-pick" data-i18n="migration.choose">Choose folder</button>
-                                </div>
-                            </div>
-                            <p class="status-line" id="import-result" role="status" hidden></p>
-                            <div class="actions import-pick-row" id="import-pick-row" hidden>
-                                <span class="small faint" data-i18n="migration.pickOffer">Not the show23-pc you play from? Choose its folder.</span>
-                                <button type="button" class="btn btn-secondary" id="import-show23-pc-pick-again" data-i18n="migration.choose">Choose folder</button>
-                            </div>
-                            <div class="actions" id="import-replace-row" hidden>
-                                <button type="button" class="btn btn-secondary" id="import-show23-pc-replace" data-i18n="migration.replace">Use the show23-pc install</button>
-                            </div>
                         </section>
                         <section class="panel" id="settings-launcher">
                             <h2 class="section-h" data-i18n="settings.launcherGroup">Launcher</h2>
@@ -500,13 +472,58 @@
                                 <div class="select-wrap"><select id="language"><option value="en">English</option><option value="fr">Français</option><option value="es">Español</option><option value="ru">Русский</option></select><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg></div>
                             </div>
                             <div class="set-row">
-                                <div><label for="developer-versus" data-i18n="settings.developerVersus">Developer: head-to-head test page</label><span class="set-help" data-i18n="settings.developerVersusHelp">Shows Head-to-head on the game page, for two-PC tests and LAN play when you know how to open the ports. Players will start matches from the game's own menus later.</span></div>
-                                <input class="switch" type="checkbox" id="developer-versus" role="switch">
+                                <div><span class="set-name" id="location-label" data-i18n="settings.mode">Data location</span><span class="set-help" data-i18n="settings.locationHelp">Installed keeps data in AppData. Portable keeps it next to the launcher.</span></div>
+                                <div class="actions settings-controls">
+                                    <div class="seg toggle-group" id="location" role="radiogroup" aria-labelledby="location-label">
+                                        <button type="button" class="toggle-btn on" id="location-installed" role="radio" aria-checked="true" tabindex="0" data-choice="installed"><span data-i18n="settings.installed">Installed</span></button>
+                                        <button type="button" class="toggle-btn" id="location-portable" role="radio" aria-checked="false" tabindex="-1" data-choice="portable"><span data-i18n="settings.portable">Portable</span></button>
+                                    </div>
+                                    <button type="button" class="btn btn-ghost" id="switch-mode" disabled><span data-i18n="settings.applyMode">Change location and restart</span></button>
+                                </div>
                             </div>
+                        </section>
+                        <details class="panel" id="settings-advanced">
+                            <summary class="section-h" data-i18n="settings.advanced">Advanced</summary>
+                            <div class="set-row">
+                                <label for="settings-unpacker-path" data-i18n="package.program">Unpacker program</label>
+                                <div class="row settings-inputs">
+                                    <input id="settings-unpacker-path" class="path" type="text" readonly>
+                                    <button type="button" class="btn btn-secondary" id="settings-unpacker-pick" data-i18n="setup.browse">Browse</button>
+                                    <button type="button" class="btn btn-ghost" id="settings-unpacker-clear" data-i18n="common.clear">Clear</button>
+                                </div>
+                            </div>
+                            <section class="advanced-import" id="settings-import" aria-labelledby="settings-import-title">
+                                <h3 class="game-group-h" id="settings-import-title" data-i18n="migration.title">Import from show23-pc</h3>
+                                <p class="small faint migration-help" data-i18n="migration.summary">Bring over your settings and keep using your existing game install.</p>
+                                <details class="migration-details">
+                                    <summary data-i18n="settings.learnMore">Learn more</summary>
+                                    <p class="small faint migration-help" data-i18n="migration.help"></p>
+                                    <p class="small faint migration-help" data-i18n="migration.rollback"></p>
+                                </details>
+                                <div class="set-row">
+                                    <div><span class="set-name" data-i18n="migration.sourceLabel">show23-pc folder</span><span class="set-help" id="import-source"></span><span class="set-help" id="import-install" hidden></span></div>
+                                    <div class="actions settings-controls">
+                                        <button type="button" class="btn btn-secondary" id="import-show23-pc" data-i18n="migration.import">Import</button>
+                                        <button type="button" class="btn btn-ghost" id="import-show23-pc-pick" data-i18n="migration.choose">Choose folder</button>
+                                    </div>
+                                </div>
+                                <p class="status-line" id="import-result" role="status" hidden></p>
+                                <div class="actions import-pick-row" id="import-pick-row" hidden>
+                                    <span class="small faint" data-i18n="migration.pickOffer">Not the show23-pc you play from? Choose its folder.</span>
+                                    <button type="button" class="btn btn-secondary" id="import-show23-pc-pick-again" data-i18n="migration.choose">Choose folder</button>
+                                </div>
+                                <div class="actions" id="import-replace-row" hidden>
+                                    <button type="button" class="btn btn-secondary" id="import-show23-pc-replace" data-i18n="migration.replace">Use the show23-pc install</button>
+                                </div>
+                            </section>
                             <div class="set-row">
                                 <button type="button" class="btn btn-secondary" id="use-this-copy" data-i18n="shortcuts.useThisCopy">Use this copy for shortcuts</button>
                             </div>
-                        </section>
+                            <div class="set-row">
+                                <div><label for="developer-versus" data-i18n="settings.developerVersus">Developer: head-to-head test page</label><span class="set-help" data-i18n="settings.developerVersusHelp">Shows Head-to-head on the game page, for two-PC tests and LAN play when you know how to open the ports. Players will start matches from the game's own menus later.</span></div>
+                                <input class="switch" type="checkbox" id="developer-versus" role="switch">
+                            </div>
+                        </details>
                     </div>
                 </section>
 

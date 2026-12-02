@@ -90,16 +90,6 @@
     }
 
     function init() {
-        const mods = $('mods');
-        if (mods && mods.parentElement && !$('match-data-open')) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.id = 'match-data-open';
-            button.className = 'btn btn-ghost';
-            button.setAttribute('data-i18n', 'matchData.button');
-            button.textContent = t('matchData.button');
-            mods.parentElement.appendChild(button);
-        }
         $('match-data-open')?.addEventListener('click', () => { open(); });
         $('match-data-close')?.addEventListener('click', close);
         $('match-data-refresh')?.addEventListener('click', () => { if (isOpen()) load(true); });
