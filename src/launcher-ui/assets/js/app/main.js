@@ -9,7 +9,7 @@
     const gamePages = new Set(['game', 'setup', 'mods', 'versus']);
     // The Show 23 tile as a launcher without get-games describes it; get-show23 and its companions stay as its names.
     const show23Game = {
-        key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521', playableVersion: '1.00',
+        key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521', playableVersion: '1.00', updateVersion: '1.21',
         art: { card: 'show23-card.png', banner: 'show23-banner.png', thumb: 'show23-thumb.png' },
         features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true, matchData: true, versus: false, setupPackages: true },
         commands: {
@@ -44,7 +44,8 @@
             art: { ...(legacy.art || {}), ...(game.art || {}) },
             features: { ...(legacy.features || {}), ...(game.features || {}) },
             commands: { ...(legacy.commands || {}), ...(game.commands || {}) },
-            displayName: game.displayName || legacy.displayName || game.key
+            displayName: game.displayName || legacy.displayName || game.key,
+            updateVersion: game.updateVersion || show23Game.updateVersion
         };
     }
 
@@ -359,6 +360,7 @@
         more.parentElement.hidden = $('setup-again').hidden && $('remove-game-copy').hidden;
         if (more.parentElement.hidden) setGameMore(false);
         $('home-before').hidden = preview || setUp || missing;
+        $('home-update-label').textContent = t('game.beforeUpdate', { version: tile.desc.updateVersion });
 
         if (features.cardImport) paintCards();
         paintGameList();
@@ -700,6 +702,7 @@
         $('setup-progress').hidden = true;
         $('setup-title').textContent = t('setup.title', { game: tile.desc.displayName });
         $('setup-lede').textContent = t('setup.intro');
+        $('setup-update-label').textContent = t('setup.update', { version: tile.desc.updateVersion });
         setupInputsChanged();
         if (focusId) $(focusId).focus();
     }

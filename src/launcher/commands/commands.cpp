@@ -1000,6 +1000,7 @@ namespace commands
             tile.AddMember("titleId", text(descriptor.title_id), a);
             // The version Play starts (Show 23 and Show 24 play the 1.00 base even with the 1.21 update).
             tile.AddMember("playableVersion", text(descriptor.playable_version), a);
+            tile.AddMember("updateVersion", text(descriptor.update.version), a);
             rapidjson::Value art(rapidjson::kObjectType);
             art.AddMember("card", text(descriptor.card_art), a);
             art.AddMember("banner", text(descriptor.banner_art), a);

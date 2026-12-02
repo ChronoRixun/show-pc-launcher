@@ -76,6 +76,24 @@ test('Home puts Play first and keeps Show 26 Play offline beside it', async () =
     }
 });
 
+test('Home and Setup use the selected game’s optional update version', async () => {
+    const show20 = {
+        ...show24, key: 'show20', displayName: 'MLB The Show 20', updateVersion: '1.08',
+        commands: { status: 'get-show20' }
+    };
+    const view = open({ 'get-games': [show23, show20, show24], 'get-show20': {} });
+    await view.clock.advance(0);
+    for (const [game, version] of [['show20', '1.08'], ['show24', '1.21']]) {
+        view.id(game).click();
+        await view.clock.advance(0);
+        assert.equal(view.id('home-before').querySelectorAll('strong')[1].textContent, 'The ' + version + ' update');
+        view.id('setup-open').click();
+        await view.clock.advance(0);
+        assert.match(view.document.querySelector('label[for="update-path"]').textContent,
+            new RegExp(version.replace('.', '\\.') + ' update'));
+    }
+});
+
 test('every tile has a version strip and shows its own update guidance', async () => {
     const view = open({
         'get-games': [show23, show24, show26],

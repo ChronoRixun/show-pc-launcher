@@ -312,6 +312,8 @@ def settings_per_game(work, exe, env, name, packager):
     shared = {"launcher": ["switch-stable", "retry-launcher-version"], "shared": ["check-parts"], "tables": 0}
     with session(instance, available_ports()[0], exe, env) as launcher:
         games = ["show23", "show20", "show24", "show26", "fixture"]
+        tile = next(tile for tile in launcher.command("get-games") if tile["key"] == "show20")
+        expect(tile["updateVersion"], "1.08")
         all_games = settings(launcher, "four-games", games)
         expect(all_games, {**shared, "tiles": games, "groups": [
             runtime, {"game": "show20", "heading": "MLB The Show 20", "channel": "game-channel-show20",
