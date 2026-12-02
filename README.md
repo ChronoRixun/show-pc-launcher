@@ -5,7 +5,7 @@ A Windows launcher for PC ports of MLB The Show games. Each game has its own til
 - The **MLB The Show 23** tile includes Setup, Play, Diamond Dynasty against the local server and optional special-card import. Its engine and server come with the launcher.
 - The **MLB The Show 24** tile includes Setup and Play with Diamond Dynasty against the local server. Its engine and server are not in the launcher download: the launcher downloads them from the [show24-pc releases](https://github.com/ChronoRixun/show24-pc/releases) when you ask it to ([MLB The Show 24](#mlb-the-show-24)).
 
-Read [Known limits](#known-limits) before you start.
+Read [Known limits](#known-limits) before you start. For help and news, join [The Show PC Community on Discord](https://discord.gg/uJ729Q9TYJ).
 
 **Already using show23-pc?** Close it, then use **Settings > Import from show23-pc**. The launcher copies your show23-pc settings (not the unpacker program or your approval of it: choose it again in Setup, and the launcher asks before running it) and uses your existing MLB The Show 23 install where it is: nothing in the install moves, so saves and Diamond Dynasty progress stay as they are. To go back, close this launcher and start `show23-pc.exe`; that works until this launcher installs a newer engine and server and you play with them. Do not run both launchers at the same time: while show23-pc is open, Play, Set up and engine and server changes wait.
 
@@ -97,7 +97,7 @@ Back up `data\profiles` together with the install's `manifests` folder to keep y
 
 ### Reporting problems
 
-Open an issue on [GitHub](https://github.com/ChronoRixun/show-pc-launcher/issues). Say what you did and what happened, paste the text from **Support → Copy diagnostics** (read it first) and attach the newest logs from `data\logs\` in your install. For version selection and startup issues, also attach `show-pc\versions\bootstrap.log` from the portable launcher folder. Please never post game files, keys, accounts or links to them.
+Open an issue on [GitHub](https://github.com/ChronoRixun/show-pc-launcher/issues), or ask on [Discord](https://discord.gg/uJ729Q9TYJ) for quick help. In an issue, say what you did and what happened, paste the text from **Support → Copy diagnostics** (read it first) and attach the newest logs from `data\logs\` in your install. For version selection and startup issues, also attach `show-pc\versions\bootstrap.log` from the portable launcher folder. Please never post game files, keys, accounts or links to them.
 
 ## For builders
 
