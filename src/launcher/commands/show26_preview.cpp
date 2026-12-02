@@ -287,15 +287,15 @@ namespace commands::show26_preview
             if (!version.empty())
             {
                 const auto cached = packages::cached(root, version);
-                if (!cached || (channel == release_channel::channel::stable && cached->channel != channel) ||
-                    release_channel::compare(launcher, cached->min_launcher) < 0)
+                if (!cached || (channel == release_channel::channel::stable && cached->set.channel != channel) ||
+                    release_channel::compare(launcher, cached->set.min_launcher) < 0)
                     return {{}, "The selected Show 26 package is no longer available on this channel."};
                 return {packages::folder(root, version), {}};
             }
             if (!current.runtime.empty() && show26::read_package(current.runtime).error.empty())
                 return {current.runtime, {}};
             if (const auto cached = packages::newest(root, channel, launcher))
-                return {packages::folder(root, cached->version), {}};
+                return {packages::folder(root, cached->set.version), {}};
             if (offline())
                 return {{}, "No Show 26 package is available offline. Choose an extracted package folder."};
             advance(step::download);
@@ -686,15 +686,18 @@ namespace commands::show26_preview
         };
         const auto cached = packages::newest(root, selected, launcher);
         const auto available = offered_package && newer(offered_package->set.version) &&
-            (!cached || release_channel::compare(offered_package->set.version, cached->version) > 0);
+            (!cached || release_channel::compare(offered_package->set.version, cached->set.version) > 0);
         if (action == "download")
         {
             response.SetBool(!is_offline && available && field(request, "version") == offered_package->set.version &&
                 begin(task::download));
             return;
         }
-        const auto downloaded = cached && (newer(cached->version) || (installed.version != cached->version &&
-            !read_previous(cached->version).run_id.empty()));
+        const auto previous = cached && installed.version != cached->set.version
+            ? read_previous(cached->set.version) : selection{};
+        const auto reopen = cached && !previous.run_id.empty() && previous.fingerprint == cached->fingerprint &&
+            same_path(previous.runtime, packages::folder(root, cached->set.version));
+        const auto downloaded = cached && (newer(cached->set.version) || reopen);
         const bool transferring = active == task::download || (active == task::setup && offered_package &&
             setup_step >= step::download && setup_step < step::prepare);
         const bool checking = active == task::check;
@@ -703,7 +706,7 @@ namespace commands::show26_preview
             downloaded ? "ready" : is_offline ? "offline" : unpublished ? "unpublished" :
             offered_package ? "up-to-date" : "idle";
         const auto latest = (available || transferring) && offered_package ? offered_package->set.version :
-            cached ? cached->version : installed.version;
+            cached ? cached->set.version : installed.version;
         if (!kept_bytes) kept_bytes = packages::kept_bytes(root);
         response.SetObject();
         auto& a = response.GetAllocator();
@@ -711,7 +714,7 @@ namespace commands::show26_preview
         add_text(response, "setting", channel_setting(), a);
         add_text(response, "channel", release_channel::channel_name(selected), a);
         add_text(response, "installed", installed.version, a);
-        add_text(response, "bundled", cached ? cached->version : "", a);
+        add_text(response, "bundled", cached ? cached->set.version : "", a);
         add_text(response, "latest", latest, a);
         add_text(response, "phase", channel_phase, a);
         add_text(response, "error", channel_error, a);
@@ -719,7 +722,8 @@ namespace commands::show26_preview
         response.AddMember("blocked", active != task::none, a);
         response.AddMember("downloadCancelable", active == task::download, a);
         response.AddMember("hasRun", !installed.run_id.empty(), a);
-        response.AddMember("reopen", downloaded && !newer(cached->version), a);
+        response.AddMember("reopen", reopen, a);
+        response.AddMember("carryOver", downloaded && cached->carry_over && !reopen, a);
         response.AddMember("missing", available ? packages::missing_bytes(root, offered_package->set) : 0, a);
         response.AddMember("done", transferring ? bytes_done : 0, a);
         response.AddMember("total", transferring ? bytes_total : 0, a);

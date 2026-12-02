@@ -103,7 +103,7 @@ test('show26 exposes Manage updates and translates setup and package update stri
         assert.equal(view.id('manage-updates').hidden, false, language);
         const i18n = view.window.LauncherI18n;
         for (const key of ['setupIntro', 'dumpHelp', 'checkGame', 'download', 'verifyPackage', 'prepare',
-            'manual', 'choosePackage', 'progress', 'updateIntro', 'updateNote', 'keptSpace', 'downloaded']) {
+            'manual', 'choosePackage', 'progress', 'updateIntro', 'updateNote', 'carryUpdateNote', 'keptSpace', 'downloaded']) {
             const value = i18n.t('show26.' + key);
             assert.notEqual(value, 'show26.' + key, language);
             if (language !== 'en') {
@@ -141,7 +141,7 @@ test('show26 setup reuses the current run unless the player asks for a fresh one
 test('show26 shows byte progress and Cancel returns to the chosen app0 folder', async () => {
     let canceled = false;
     const view = open({ sourcePath: 'Q:\\app0' }, {
-        'setup-show26': { busy: true, step: 1, done: 2048, total: 4096, canCancel: true },
+        'setup-show26': { busy: true, step: 1, done: 631105, total: 2890000, canCancel: true },
         'cancel-show26-setup': () => { canceled = true; return true; },
         'get-show26-setup': () => ({ busy: false, canceled })
     });
@@ -150,8 +150,8 @@ test('show26 shows byte progress and Cancel returns to the chosen app0 folder', 
     view.id('show26-setup-start').click();
     await view.clock.advance(0);
     assert.equal(view.id('setup-progress').hidden, false);
-    assert.equal(view.id('setup-pending').getAttribute('aria-valuenow'), '50');
-    assert.match(view.id('unpack-progress').textContent, /2,048 B of 4,096 B \(50%\)/);
+    assert.equal(view.id('setup-pending').getAttribute('aria-valuenow'), '21');
+    assert.equal(view.id('unpack-progress').textContent, '0.6 of 2.9 MB (21%)');
     assert.deepEqual(view.id('setup-stages').querySelectorAll('.stage-name').filter(node => !node.parentElement.hidden)
         .map(node => node.textContent),
         ['Check game folder', 'Download package', 'Verify package', 'Prepare game', 'Finish']);
@@ -159,6 +159,25 @@ test('show26 shows byte progress and Cancel returns to the chosen app0 folder', 
     await view.clock.advance(200);
     assert.equal(view.id('show26-setup-picker').hidden, false);
     assert.equal(view.id('show26-dump-path').value, 'Q:\\app0');
+});
+
+test('show26 formats both progress numbers in one unit in all four languages', async () => {
+    for (const [language, expected] of Object.entries({
+        en: /^0\.6 of 2\.9\sMB \(21%\)$/,
+        fr: /^0,6 sur 2,9\sMo \(21\s%\)$/,
+        es: /^0,6 de 2,9\sMB \(21\s%\)$/,
+        ru: /^0,6 из 2,9\sМБ \(21\s%\)$/
+    })) {
+        const view = open({ sourcePath: 'Q:\\app0' }, {
+            'get-settings': { language },
+            'setup-show26': { busy: true, step: 1, done: 631105, total: 2890000 }
+        });
+        await view.clock.advance(0);
+        view.id('setup-open').click();
+        view.id('show26-setup-start').click();
+        await view.clock.advance(0);
+        assert.match(view.id('unpack-progress').textContent, expected, language);
+    }
 });
 
 test('show26 Settings offers the downloaded package and explains what happens to the old run', async () => {
@@ -197,6 +216,20 @@ test('show26 Settings offers the downloaded package and explains what happens to
     view.id('show26-setup-start').click();
     await view.clock.advance(0);
     assert.equal(view.requests.find(({ command }) => command === 'setup-show26').payload.packageVersion, '0.1.5');
+});
+
+test('show26 Settings names both versions when saves carry over and explains reopening a previous run', async () => {
+    let reopen = false;
+    const view = open({ runtimeVersion: '0.1.4', ready: true }, {
+        'get-game-channel': () => ({ game: 'show26', phase: 'ready', latest: '0.1.5',
+            installed: '0.1.4', hasRun: true, carryOver: !reopen, reopen })
+    });
+    await view.clock.advance(0);
+    assert.equal(view.id('show26-update-note').textContent,
+        'Set up again to switch to 0.1.5. Your saves and progress are copied over; 0.1.4 stays as it was.');
+    reopen = true;
+    await view.window.GameChannelView.reread();
+    assert.match(view.id('show26-update-note').textContent, /reopen this version’s previous run/);
 });
 
 test('show26 asks before starting a package that cannot copy the selected version’s progress', async () => {

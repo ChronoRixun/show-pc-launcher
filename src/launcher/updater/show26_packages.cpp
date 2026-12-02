@@ -102,7 +102,7 @@ namespace show26_packages
                 {
                     const auto record = cached(root, version);
                     if (!record) return;
-                    hashes.insert(record->sha256);
+                    hashes.insert(record->set.sha256);
                     continue;
                 }
                 remove_pristine(package);
@@ -183,28 +183,31 @@ namespace show26_packages
         return root / (std::string(package_prefix) + std::string(version));
     }
 
-    std::optional<manifest> cached(const fs::path& root, const std::string_view version)
+    std::optional<cached_package> cached(const fs::path& root, const std::string_view version)
     {
         if (!versions::valid_version(version)) return {};
         const auto target = paths::inspect(folder(root, version));
         if (target.error != paths::path_error::none || !target.directory) return {};
         auto set = parse(versions::read_record(target.path / set_file, manifest_limit));
-        if (!set || set->version != version || show26::read_package(target.path).version != version) return {};
-        return set;
+        if (!set || set->version != version) return {};
+        auto runtime = show26::read_package(target.path);
+        if (!runtime.error.empty() || runtime.version != version) return {};
+        return cached_package{std::move(*set), std::move(runtime.fingerprint), runtime.carry_over};
     }
 
-    std::optional<manifest> newest(const fs::path& root, const channel selected, const std::string_view launcher)
+    std::optional<cached_package> newest(const fs::path& root, const channel selected, const std::string_view launcher)
     {
         const auto directory = paths::inspect(root);
         if (directory.error != paths::path_error::none || !directory.directory) return {};
-        std::optional<manifest> newest;
+        std::optional<cached_package> newest;
         std::error_code error;
         for (fs::directory_iterator it(directory.path, error), end; !error && it != end; it.increment(error))
         {
-            auto set = cached(root, version_of(it->path()));
-            if (!set || (selected == channel::stable && set->channel == channel::beta) ||
-                release_channel::compare(launcher, set->min_launcher) < 0) continue;
-            if (!newest || release_channel::compare(set->version, newest->version) > 0) newest = std::move(set);
+            auto package = cached(root, version_of(it->path()));
+            if (!package || (selected == channel::stable && package->set.channel == channel::beta) ||
+                release_channel::compare(launcher, package->set.min_launcher) < 0) continue;
+            if (!newest || release_channel::compare(package->set.version, newest->set.version) > 0)
+                newest = std::move(package);
         }
         return newest;
     }
@@ -254,7 +257,7 @@ namespace show26_packages
         const auto verify = [&] { if (report.verifying) report.verifying(); };
         if (stopped()) return {{}, "cancelled"};
         const auto target = folder(root, set.version);
-        if (const auto previous = cached(root, set.version); previous && previous->sha256 == set.sha256)
+        if (const auto previous = cached(root, set.version); previous && previous->set.sha256 == set.sha256)
         {
             verify();
             const auto runtime = show26::read_package(target);

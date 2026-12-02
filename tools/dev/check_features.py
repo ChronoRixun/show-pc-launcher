@@ -689,7 +689,6 @@ else:
             available = settings(launcher, "available")
             expect(available["latest"], stable)
             expect(available["missing"], len(source.sets[stable][stable_zip]))
-            shot(launcher, "settings-available")
 
             click(launcher, "show26")
             page(launcher, "document.getElementById('hero-title').textContent === 'MLB The Show 26'")
@@ -793,11 +792,16 @@ else:
             shot(launcher, "settings-up-to-date")
             expect(launcher.command("set-game-channel", {**game, "channel": "beta"}), True)
             expect(launcher.command("check-game-channel", game), True)
-            expect(settings(launcher, "available")["latest"], beta)
+            update = settings(launcher, "available")
+            expect((update["latest"], update["installed"]), (beta, stable))
+            shot(launcher, "settings-available")
             click(launcher, "game-channel-download-show26")
             settings(launcher, "downloading")
             shot(launcher, "settings-downloading")
-            expect(settings(launcher, "ready")["latest"], beta)
+            ready = settings(launcher, "ready")
+            expect((ready["latest"], ready["carryOver"]), (beta, True))
+            expect(launcher.evaluate("document.getElementById('show26-update-note').textContent"),
+                   f"Set up again to switch to {beta}. Your saves and progress are copied over; {stable} stays as it was.")
             shot(launcher, "settings-downloaded")
             expect(launcher.command("get-show26")["runtimeVersion"], stable)
             assert (run / "save.txt").is_file()
@@ -851,11 +855,14 @@ else:
         expect(requests, before)
         unsupported = "0.1.6"
         source.sets[unsupported] = release(unsupported)
-        with session(instance, port, exe, run_env) as launcher:
+        with session(instance, port, exe, run_env, flags=flags) as launcher:
             expect(launcher.command("check-game-channel", game), True)
             expect(settings(launcher, "available")["latest"], unsupported)
             expect(launcher.command("download-game-channel", {**game, "version": unsupported}), True)
-            settings(launcher, "ready")
+            expect(settings(launcher, "ready")["carryOver"], False)
+            expect(launcher.evaluate("document.getElementById('show26-update-note').textContent"),
+                   "Set up again to use the new package. Your previous run and its saves stay in the old package folder.")
+            shot(launcher, "settings-downloaded-no-carry")
             switch = {"dump": str(dump), "packageVersion": unsupported}
             expect(launcher.command("setup-show26", switch)["busy"], True)
             pending = launcher.wait_command("get-show26-setup", lambda state: not state["busy"])
@@ -894,36 +901,55 @@ def show26_update_layout(launcher, capture):
     launcher.evaluate("document.getElementById('settings').click()")
     launcher.evaluate("window.GameChannelView.reread()")
     geometry = """(() => {
+        const measure = document.createElement('canvas').getContext('2d');
         const rect = element => {
             const {x, y, right, bottom, width, height} = element.getBoundingClientRect();
             return {x, y, right, bottom, width, height};
         };
-        return [...document.querySelectorAll('#settings-updates .update-row:not([hidden])')].map(row => ({
-            row: rect(row), label: rect(row.firstElementChild),
-            controls: [...row.querySelectorAll('.update-controls button:not([hidden]), .update-controls select:not([aria-hidden])')]
-                .filter(element => element.getBoundingClientRect().width).map(rect),
-            notes: [...row.querySelectorAll('.update-note:not([hidden])')].map(rect),
-        }));
+        return [...document.querySelectorAll('#settings-updates .update-row:not([hidden])')].map(row => {
+            const group = row.querySelector('.update-controls');
+            const sizes = element => {
+                const style = getComputedStyle(element);
+                measure.font = style.font;
+                const options = [...(element.options || [])];
+                const needed = options.length ? Math.max(...options.map(option => measure.measureText(option.text).width))
+                    + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) : element.scrollWidth;
+                return {...rect(element), nowrap: style.whiteSpace === 'nowrap', fits: element.clientWidth + 3 >= needed};
+            };
+            return {
+                row: rect(row), label: rect(row.firstElementChild), group: rect(group),
+                names: [...row.querySelectorAll('.game-group-h, .update-version')].map(sizes),
+                controls: [...group.querySelectorAll('button, select')]
+                    .filter(element => element.getBoundingClientRect().width).map(sizes),
+                notes: [...row.querySelectorAll('.update-note:not([hidden])')].map(rect),
+            };
+        });
     })()"""
     widths = {}
-    for width, height, label in ((960, 600, "minimum"), (1480, 930, "1480x930")):
+    for width, height, label in ((960, 600, "minimum"), (1480, 930, "1480x930"), (1920, 1080, "maximized")):
         if capture:
-            capture(launcher, f"settings-restore-{label}", size=(width, height))
+            capture(launcher, f"settings-restore-{label}", size="maximized" if label == "maximized" else (width, height))
         else:
             launcher.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
         launcher.evaluate("document.getElementById('settings-updates').scrollIntoView()")
         measured = launcher.evaluate(geometry)
         assert measured[0]["notes"] and len(measured[0]["controls"]) >= 3, measured[0]
         for row in measured:
+            assert all(name["nowrap"] and name["fits"] for name in row["names"]), row
+            stacked = row["group"]["y"] >= row["label"]["bottom"]
+            if row["controls"]:
+                if stacked:
+                    assert abs(row["group"]["x"] - row["label"]["x"]) <= 1, row
+                else:
+                    assert row["group"]["x"] >= row["label"]["right"] and abs(row["group"]["right"] - row["row"]["right"]) <= 1, row
             for action in row["controls"]:
-                assert action["y"] <= row["label"]["y"] + 3 and action["x"] >= row["label"]["right"], row
-                assert action["height"] <= 85, row
+                assert action["nowrap"] and action["fits"], row
                 assert action["right"] <= row["row"]["right"] + 1, row
             for note in row["notes"]:
-                assert abs(note["x"] - row["label"]["x"]) <= 1 and note["y"] >= row["label"]["bottom"], row
+                assert abs(note["x"] - row["label"]["x"]) <= 1 and note["y"] >= max(row["label"]["bottom"], row["group"]["bottom"]), row
+        if label == "minimum":
+            assert measured[0]["group"]["y"] >= measured[0]["label"]["bottom"], measured[0]
         widths[width] = measured
-    if capture:
-        capture(launcher, "settings-restore-maximized", size="maximized")
     return widths
 
 

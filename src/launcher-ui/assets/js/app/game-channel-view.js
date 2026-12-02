@@ -84,7 +84,7 @@
             group.setAttribute('aria-labelledby', heading.id);
             const text = make('div');
             text.appendChild(heading);
-            const version = make('span', 'set-help');
+            const version = make('span', 'set-help update-version');
             version.id = 'game-channel-version-' + game.key;
             text.appendChild(version);
             const status = make('span', 'set-help');
@@ -141,12 +141,10 @@
             // "Same as the launcher" names the launcher's channel: what the backend resolves for a game that
             // follows it, else (a game with its own choice, or before the backend answers) Settings' channel.
             const follow = (!info.setting && info.channel) || state.launcher;
-            let selectedLabel;
             for (const [value, key] of [['', 'gameChannel.follow'], ['stable', 'updateChannel.stable'], ['beta', 'updateChannel.beta']]) {
                 const option = make('option', '', value ? t(key) : t(key, { channel: t('updateChannel.' + (follow || 'stable')) }));
                 option.value = value;
                 select.appendChild(option);
-                if (value === (info.setting || '')) selectedLabel = option.textContent;
             }
             select.value = info.setting || '';
             select.disabled = !!info.busy || !!info.blocked;
@@ -155,9 +153,6 @@
             const wrap = make('div', 'select-wrap');
             wrap.innerHTML = '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg>';
             wrap.appendChild(select);
-            const label = make('span', 'update-channel-selection', selectedLabel);
-            label.setAttribute('aria-hidden', 'true');
-            wrap.appendChild(label);
 
             const download = make('button', 'btn btn-secondary', t('gameChannel.download', { version: info.latest || '' }));
             download.type = 'button';
@@ -191,7 +186,10 @@
                     addAction('settings-cancel-show26', t('common.cancel'), () => run('cancel-game-channel', { game: game.key }));
                 const note = $('show26-update-note');
                 note.hidden = info.phase !== 'ready' || !info.hasRun;
-                note.textContent = t(info.reopen ? 'show26.reopenNote' : 'show26.updateNote');
+                note.textContent = t(info.reopen ? 'show26.reopenNote' :
+                    info.carryOver ? 'show26.carryUpdateNote' : 'show26.updateNote', {
+                    version: info.latest, previous: installed
+                });
                 const space = $('show26-kept-space');
                 space.hidden = !info.keptBytes;
                 space.textContent = t('show26.keptSpace', { size: size(info.keptBytes) });

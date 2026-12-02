@@ -827,6 +827,18 @@
         return gib >= 1 ? format.format(gib) + ' GiB' : format.format(gib * 1024) + ' MiB';
     }
 
+    function show26Progress(done, total, percent) {
+        const [divisor, unit] = total >= 1e6 ? [1e6, 'megabyte'] :
+            total >= 1e3 ? [1e3, 'kilobyte'] : [1, 'byte'];
+        const language = window.LauncherI18n.getLanguage();
+        const digits = { maximumFractionDigits: divisor !== 1 && total / divisor < 10 ? 1 : 0 };
+        return t('show26.progress', {
+            done: new Intl.NumberFormat(language, digits).format(done / divisor),
+            total: new Intl.NumberFormat(language, { ...digits, style: 'unit', unit }).format(total / divisor),
+            percent: new Intl.NumberFormat(language, { style: 'percent' }).format(percent / 100)
+        });
+    }
+
     function findingText(row) {
         const [scope, field] = row.id.split('.');
         const values = row.values || {};
@@ -985,9 +997,8 @@
         const program = stages.unpack?.findings?.find(row => row.id === 'unpack.program');
         status('running-unpacker', busy && program ? findingText(program) : '');
         const extraction = reply?.unpackProgress;
-        status('unpack-progress', transferring ? t('show26.progress', {
-            done: spaceText(reply.done), total: spaceText(reply.total), percent
-        }) : busy && extraction ? t('package.progress', {
+        status('unpack-progress', transferring ? show26Progress(reply.done, reply.total, percent) :
+            busy && extraction ? t('package.progress', {
             elapsed: extraction.elapsed, written: spaceText(extraction.written), expected: spaceText(extraction.expected)
         }) : '');
         $('setup-stop-note').hidden = preview ? !reply?.message : tile.sourceKind === 'package';

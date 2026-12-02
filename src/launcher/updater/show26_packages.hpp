@@ -26,9 +26,16 @@ namespace show26_packages
         std::string json, url;
     };
 
+    struct cached_package
+    {
+        manifest set;
+        std::string fingerprint;
+        bool carry_over{};
+    };
+
     fs::path folder(const fs::path& root, std::string_view version);
-    std::optional<manifest> cached(const fs::path& root, std::string_view version);
-    std::optional<manifest> newest(const fs::path& root, release_channel::channel channel, std::string_view launcher);
+    std::optional<cached_package> cached(const fs::path& root, std::string_view version);
+    std::optional<cached_package> newest(const fs::path& root, release_channel::channel channel, std::string_view launcher);
     std::uint64_t missing_bytes(const fs::path& root, const manifest& set);
     std::uint64_t kept_bytes(const fs::path& root);
 
