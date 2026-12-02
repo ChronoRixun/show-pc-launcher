@@ -290,8 +290,9 @@ def settings_per_game(work, exe, env, name, packager):
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
             f"document.querySelectorAll('#game-list [data-game]').length === {len(games)}"))
         launcher.evaluate("document.getElementById('settings').click()")
+        channels = len(set(games) & {"show23", "show24"})
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
-            f"document.querySelectorAll('#game-channels .game-channel').length === {len(games) - games.count('fixture')} && "
+            f"document.querySelectorAll('#game-channels .game-channel').length === {channels} && "
             "document.getElementById('part-status-emulator').textContent === 'From the install folder' && "
             "[...document.querySelectorAll('#game-channels .game-channel .set-help')].every(line => line.textContent)"))
         launcher.evaluate("document.getElementById('settings-updates').scrollIntoView({block: 'start'})")
@@ -309,8 +310,9 @@ def settings_per_game(work, exe, env, name, packager):
                "buttons": ["game-channel-download-show23", "settings-update-runtime", "settings-rollback-runtime"]}
     shared = ["check-parts", "switch-stable", "retry-launcher-version"]
     with session(instance, available_ports()[0], exe, env) as launcher:
-        two = settings(launcher, "two-games", ["show23", "show24", "fixture"])
-        expect(two, {"launcher": ["launcher"], "tiles": ["show23", "show24", "fixture"], "shared": shared, "groups": [
+        games = ["show23", "show24", "show26", "fixture"]
+        all_games = settings(launcher, "three-games", games)
+        expect(all_games, {"launcher": ["launcher"], "tiles": games, "shared": shared, "groups": [
             runtime, {"game": "show24", "heading": "MLB The Show 24", "parts": [], "channel": ["show24"],
                       "label": "Engine and server", "buttons": ["game-channel-download-show24"]}]})
         launcher.call("Page.enable")  # without it the script is not added to the reloaded page
@@ -420,9 +422,9 @@ def tiles_independent(work, exe, env, name, packager):
                     "!document.getElementById('play').hidden && !document.getElementById('play').disabled")
     with session(instance, port, exe, env) as launcher:
         games = launcher.command("get-games")
-        expect([game["key"] for game in games], ["show23", "show24", "fixture"])
+        expect([game["key"] for game in games], ["show23", "show24", "show26", "fixture"])
         launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
-        page("document.querySelectorAll('#game-list [data-game]').length === 3 && " + show23_ready)
+        page("document.querySelectorAll('#game-list [data-game]').length === 4 && " + show23_ready)
         expect(text("games-caption").lower(), "games")
         shot("show23-ready")
 
@@ -612,10 +614,6 @@ else:
             launcher.screenshot(SCREENSHOTS / f"show26-{label}.png")
 
     with session(instance, port, exe, env) as launcher:
-        expect([tile["key"] for tile in launcher.command("get-games")], ["show23", "show24", "fixture"])
-        page(launcher, "!!document.getElementById('fixture') && !document.getElementById('show26')")
-        shot(launcher, "hidden")
-    with session(instance, port, exe, env, flags=("--show26-tile",)) as launcher:
         shown = launcher.command("get-games")
         expect([tile["key"] for tile in shown], ["show23", "show24", "show26", "fixture"])
         expect((shown[2]["titleId"], shown[2]["features"]["versus"]), ("PPSA30630", False))
@@ -698,7 +696,7 @@ else:
         corrupt = launcher.wait_command("get-show26-verify", lambda state: not state["busy"])
         assert "tools/play26.py" in corrupt["message"], corrupt
         assert not visible_windows(launcher.pid)
-    return {"flag": "show26-tile", "title": shown[2]["titleId"], "refusals": refusals,
+    return {"visibleAtStartup": True, "title": shown[2]["titleId"], "refusals": refusals,
             "runtimeVersion": preview["runtimeVersion"], "modes": ["offline", "online"],
             "verified": verified["message"], "packageDamage": corrupt["message"],
             "preparedImageDamage": refused["message"], "freshRunKeepsPreviousSave": True,
@@ -760,7 +758,7 @@ def show24_tile(work, exe, env, name, packager):
     windows = []
     with session(instance, port, exe, env) as launcher:
         games = launcher.command("get-games")
-        expect([game["key"] for game in games], ["show23", "show24", "fixture"])
+        expect([game["key"] for game in games], ["show23", "show24", "show26", "fixture"])
         tile = games[1]
         expect((tile["displayName"], tile["titleId"], tile["state"]), ("MLB The Show 24", "CUSA43942", "notSetUp"))
         expect(tile["art"], {"card": "show24-card.png", "banner": "", "thumb": "show24-thumb.png"})

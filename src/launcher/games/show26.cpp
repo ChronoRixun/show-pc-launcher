@@ -5,7 +5,6 @@
 #include <set>
 #include <sstream>
 
-#include <utils/flags.hpp>
 #include <utils/string.hpp>
 #include <versions/records.hpp>
 
@@ -27,11 +26,6 @@ namespace show26
             if (!versions::safe_relative(relative)) return {};
             return paths::relative_child(root, utils::string::utf8_to_path(std::string(relative)));
         }
-    }
-
-    bool listed()
-    {
-        return utils::flags::has_flag("-show26-tile");
     }
 
     package read_package(const fs::path& root)

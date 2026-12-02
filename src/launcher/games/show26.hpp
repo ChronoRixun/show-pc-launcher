@@ -22,5 +22,4 @@ namespace show26
     package read_package(const fs::path& root);
     std::string verify_package(const package& runtime,
         std::initializer_list<fs::path> additional_files = {});
-    bool listed();
 }

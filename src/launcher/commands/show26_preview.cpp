@@ -329,7 +329,6 @@ namespace commands::show26_preview
 
     void append_tile(rapidjson::Document& games)
     {
-        if (!show26::listed()) return;
         std::lock_guard lock(mutex);
         auto& a = games.GetAllocator();
         rapidjson::Value tile(rapidjson::kObjectType);
@@ -359,7 +358,6 @@ namespace commands::show26_preview
 
     void register_commands(cef::cef_ui& ui)
     {
-        if (!show26::listed()) return;
         constexpr auto blocked = "Show 26 is busy or the launcher is still starting.";
         ui.add_command("get-show26", [](const auto&, auto& response)
         {

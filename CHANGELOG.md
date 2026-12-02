@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The MLB The Show 26 private preview tile appears when the launcher opens. Set up uses your own unpacked PS5 copy (PPSA30630, version 01.018.000) and the extracted private preview package.
+
 ## 1.1.0
 
 - The MLB The Show 24 tile (PS4, CUSA43942). Set it up from your own unpacked copy of the game (version 1.00; the 1.21 update folder is optional and not played yet). Its engine and local server are not in the launcher download: after Set up, Settings > Updates > Check for updates offers them, and Download fetches them (about 41 MB) from the show24-pc releases. Then Play starts MLB The Show 24 with Diamond Dynasty against its own local server on this PC. The tile has no special-card import, mods or head-to-head yet.
