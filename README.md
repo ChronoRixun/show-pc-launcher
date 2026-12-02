@@ -97,6 +97,8 @@ Back up `data\profiles` together with the install's `manifests` folder to keep y
 
 ### Reporting problems
 
+In the launcher, choose **Community** in the sidebar or **Open Discord** on the **Support** page to visit The Show PC Community.
+
 Open an issue on [GitHub](https://github.com/ChronoRixun/show-pc-launcher/issues), or ask on [Discord](https://discord.gg/uJ729Q9TYJ) for quick help. In an issue, say what you did and what happened, paste the text from **Support → Copy diagnostics** (read it first) and attach the newest logs from `data\logs\` in your install. For version selection and startup issues, also attach `show-pc\versions\bootstrap.log` from the portable launcher folder. Please never post game files, keys, accounts or links to them.
 
 ## For builders

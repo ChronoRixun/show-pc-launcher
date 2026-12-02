@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The MLB The Show 26 private preview tile appears when the launcher opens. Set up uses your own unpacked PS5 copy (PPSA30630, version 01.018.000) and the extracted private preview package.
+- Open The Show PC Community on Discord from the sidebar or the Support page.
 
 ## 1.1.0
 

@@ -3,6 +3,9 @@
 #include "cef/cef_ui.hpp"
 
 #include "support/diagnostics.hpp"
+#include <brand.hpp>
+#include <shellapi.h>
+#include <utils/flags.hpp>
 #include <utils/test_instance.hpp>
 
 namespace commands::support_commands
@@ -19,6 +22,17 @@ namespace commands::support_commands
     void register_commands(cef::cef_ui& cef_ui, command_context&)
     {
         support::remember_display();
+
+        cef_ui.add_command("open-community", [](const auto&, rapidjson::Document& response)
+        {
+            if (utils::flags::has_flag("offline"))
+            {
+                response.SetBool(false);
+                return;
+            }
+            const auto opened = ShellExecuteW(nullptr, L"open", brand::community_url, nullptr, nullptr, SW_SHOWNORMAL);
+            response.SetBool(reinterpret_cast<INT_PTR>(opened) > 32);
+        });
 
         // Support > Copy diagnostics: local facts only, redacted (support/diagnostics.hpp).
         cef_ui.add_command("get-support-diagnostics", [](const rapidjson::Value&, rapidjson::Document& response)

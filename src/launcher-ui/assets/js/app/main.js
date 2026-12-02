@@ -1608,7 +1608,15 @@
         }
     }
 
+    async function openCommunity() {
+        if (await run('open-community') === true) return;
+        const message = window.IS_OFFLINE ? 'support.communityOffline' : 'support.communityOpenFailed';
+        window.showToast(t(message), 'error');
+    }
+
     function wireControls() {
+        bind('community', 'click', openCommunity);
+        bind('open-community', 'click', openCommunity);
         bind('settings', 'click', openSettings);
         bind('manage-updates', 'click', async () => {
             await openSettings();
