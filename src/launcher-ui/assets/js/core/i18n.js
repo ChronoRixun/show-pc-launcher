@@ -3,6 +3,7 @@
         "en": {
             "show26": {
                 "packageVersion": "Package version",
+                "releaseNote": "Updates come from show26-pc releases on GitHub.",
                 "freshRun": "Start a fresh run and keep the previous run in its folder.",
                 "offline": "Play offline",
                 "intro": "Set up MLB The Show 26 with your own PS5 dump.",
@@ -807,6 +808,7 @@
         "fr": {
             "show26": {
                 "packageVersion": "Version du paquet",
+                "releaseNote": "Les mises à jour sont disponibles dans les versions de show26-pc sur GitHub.",
                 "freshRun": "Démarrer une nouvelle partie et conserver l’ancienne dans son dossier.",
                 "offline": "Jouer hors ligne",
                 "intro": "Configurez MLB The Show 26 avec votre propre copie PS5.",
@@ -1605,6 +1607,7 @@
         "es": {
             "show26": {
                 "packageVersion": "Versión del paquete",
+                "releaseNote": "Las actualizaciones se publican en las versiones de show26-pc en GitHub.",
                 "freshRun": "Iniciar una partida nueva y conservar la anterior en su carpeta.",
                 "offline": "Jugar sin conexión",
                 "intro": "Configura MLB The Show 26 con tu propia copia de PS5.",
@@ -2403,6 +2406,7 @@
         "ru": {
             "show26": {
                 "packageVersion": "Версия пакета",
+                "releaseNote": "Обновления выходят в релизах show26-pc на GitHub.",
                 "freshRun": "Начать новую игру и сохранить предыдущую в её папке.",
                 "offline": "Играть без сети",
                 "intro": "Настройте MLB The Show 26 со своей копией игры для PS5.",

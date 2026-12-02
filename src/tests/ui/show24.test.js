@@ -45,7 +45,7 @@ const show26 = {
     features: { preview: true }, commands: { status: 'get-show26' }
 };
 
-test('Home puts setup and Play before Verify Files and each game’s extras', async () => {
+test('Home puts Play first and keeps Show 26 Play offline beside it', async () => {
     const view = open({
         'get-games': [show23, show24, show26],
         'get-show23': { ready: true, setUp: true, installedCopy: true },
@@ -56,7 +56,7 @@ test('Home puts setup and Play before Verify Files and each game’s extras', as
     for (const [game, order] of [
         ['show23', ['play', 'verify', 'mods', 'game-more']],
         ['show24', ['play', 'verify', 'game-more']],
-        ['show26', ['play', 'verify', 'show26-play-offline', 'game-more']]
+        ['show26', ['play', 'show26-play-offline', 'verify', 'game-more']]
     ]) {
         view.id(game).click();
         await view.clock.advance(0);
@@ -76,7 +76,7 @@ test('Home puts setup and Play before Verify Files and each game’s extras', as
     }
 });
 
-test('every tile has the same version strip and Manage updates link', async () => {
+test('every tile has a version strip and shows its own update guidance', async () => {
     const view = open({
         'get-games': [show23, show24, show26],
         'get-show24': setUpWithoutRuntime,
@@ -89,12 +89,17 @@ test('every tile has the same version strip and Manage updates link', async () =
         assert.equal(view.id('scorebug').hidden, false);
         assert.equal(view.id('scorebug').querySelector('[data-part="launcher"]'), null);
         assert.equal(view.id('scorebug-status').textContent.length > 0, true);
-        assert.equal(view.id('manage-updates').hidden, false);
+        assert.equal(view.id('manage-updates').hidden, game === 'show26');
+        assert.equal(view.id('show26-release-note').hidden, game !== 'show26');
     }
     assert.equal(view.id('scorebug-game').textContent, '01.018.000');
     assert.equal(view.id('scorebug-runtime').textContent, '0.1.4');
     assert.match(view.id('game-meta').textContent, /Package/);
     assert.doesNotMatch(view.id('game-meta').textContent, /0\.1\.4/);
+    view.id('show24').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('show26-release-note').hidden, true);
+    assert.equal(view.id('manage-updates').hidden, false);
     view.id('manage-updates').click();
     await view.clock.advance(0);
     assert.equal(view.id('settings-page').hidden, false);

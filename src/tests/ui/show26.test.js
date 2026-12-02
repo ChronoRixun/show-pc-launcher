@@ -86,6 +86,24 @@ test('show26 Play launches the local server and Play offline requests offline mo
     assert.equal(view.id('show26-cards-result').textContent, 'Cards updated.');
 });
 
+test('show26 lists its release source as plain text in every launcher language', async () => {
+    for (const [language, expected] of Object.entries({
+        en: 'Updates come from show26-pc releases on GitHub.',
+        fr: 'Les mises à jour sont disponibles dans les versions de show26-pc sur GitHub.',
+        es: 'Las actualizaciones se publican en las versiones de show26-pc en GitHub.',
+        ru: 'Обновления выходят в релизах show26-pc на GitHub.'
+    })) {
+        const view = open({ ready: true }, { 'get-settings': { language } });
+        await view.clock.advance(0);
+        const note = view.id('show26-release-note');
+        assert.ok(note, language);
+        assert.equal(note.hidden, false, language);
+        assert.equal(note.textContent, expected, language);
+        assert.equal(note.parentElement.querySelector('a'), null, language);
+        assert.equal(view.id('manage-updates').hidden, true, language);
+    }
+});
+
 test('show26 setup reuses the current run unless the player asks for a fresh one', async () => {
     const view = open({ ready: true, setUp: true, sourcePath: 'Q:\Dump', runtimePath: 'R:\Preview' }, {
         'setup-show26': { busy: false, message: 'Prepared.' }

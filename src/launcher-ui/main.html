@@ -97,10 +97,10 @@
                             <div class="actions" id="home-actions">
                                 <button type="button" class="btn btn-primary btn-lg" id="setup-open" data-autofocus data-view-target="setup"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-box"></use></svg><span data-i18n="game.setup">Set up</span></button>
                                 <button type="button" class="btn btn-secondary btn-lg" id="play" disabled><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-play"></use></svg><span id="play-label" data-i18n="game.play">Play</span></button>
+                                <button type="button" class="btn btn-secondary" id="show26-play-offline" data-i18n="show26.offline" hidden disabled>Play offline</button>
                                 <button type="button" class="btn btn-primary" id="stop-play" hidden data-i18n="play.stop">Stop</button>
                                 <button type="button" class="btn btn-secondary" id="verify"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-shield"></use></svg><span data-i18n="game.verify">Verify Files</span></button>
                                 <button type="button" class="btn btn-secondary" id="mods" data-view-target="mods-panel"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-layers"></use></svg><span data-i18n="game.mods">Mods</span></button>
-                                <button type="button" class="btn btn-secondary" id="show26-play-offline" data-i18n="show26.offline" hidden disabled>Play offline</button>
                                 <button type="button" class="btn btn-secondary" id="versus-open" data-view-target="versus-panel" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-versus"></use></svg><span data-i18n="versus.button">Head-to-head</span></button>
                                 <button type="button" class="btn btn-ghost" id="match-data-open" data-i18n="matchData.button" hidden>Match data</button>
                                 <div class="game-overflow" hidden>
@@ -189,6 +189,7 @@
                             <div class="sb-cell"><div class="sb-label" data-i18n="settings.status">Status</div><div class="sb-sub part-status" id="scorebug-status"></div></div>
                             <div class="sb-cell sb-actions">
                                 <button type="button" class="btn btn-ghost btn-sm" id="manage-updates"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-right"></use></svg><span data-i18n="settings.manage">Manage updates</span></button>
+                                <span class="small faint" id="show26-release-note" data-i18n="show26.releaseNote" hidden>Updates come from show26-pc releases on GitHub.</span>
                             </div>
                         </div>
                     </div>

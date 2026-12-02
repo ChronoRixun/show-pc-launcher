@@ -1168,12 +1168,15 @@
         const tile = cur();
         if (!tile) return;
         const { desc, game } = tile;
+        const preview = !!desc.features.preview;
         const info = window.GameChannelView?.info(desc.key);
         const version = runtimeVersion(desc, info);
         const summary = tileSummary(tile);
         $('scorebug-game').textContent = gameVersion(tile) || t('game.unknown');
-        $('scorebug-runtime-label').textContent = t(desc.features.preview ? 'show26.packageVersion' : 'gameChannel.name');
+        $('scorebug-runtime-label').textContent = t(preview ? 'show26.packageVersion' : 'gameChannel.name');
         $('scorebug-runtime').textContent = version || '—';
+        $('manage-updates').hidden = preview;
+        $('show26-release-note').hidden = !preview;
         const line = $('scorebug-status');
         line.textContent = '';
         const dot = make('i', 'dot ' + summary.tone);
