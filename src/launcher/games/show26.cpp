@@ -54,6 +54,8 @@ namespace show26
             return result;
         }
         result.error = "The Show 26 package manifest is incomplete or invalid.";
+        const auto carry = doc.FindMember("carry_over");
+        if (carry != doc.MemberEnd() && (!carry->value.IsUint() || carry->value.GetUint() != 1)) return result;
         if (python->filename() != L"python.exe" || !prepare || prepare->filename() != L"prepare26.py" ||
             !play || play->filename() != L"play26.py" || !sums || sums->filename() != L"SHA256SUMS.txt") return result;
 
@@ -63,7 +65,8 @@ namespace show26
             result.error = "The Show 26 package checksum list is missing or unreadable.";
             return result;
         }
-        return {result.root, *python, *prepare, *play, *sums, version, versions::sha256(text + checksums), checksums, {}};
+        return {result.root, *python, *prepare, *play, *sums, version, versions::sha256(text + checksums), checksums, {},
+                carry != doc.MemberEnd()};
     }
 
     std::string verify_package(const package& runtime,

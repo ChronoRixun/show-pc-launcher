@@ -17,6 +17,7 @@ namespace show26
     {
         fs::path root, python, prepare, play, sums;
         std::string version, fingerprint, checksums, error;
+        bool carry_over{};
     };
 
     package read_package(const fs::path& root);

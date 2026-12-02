@@ -28,13 +28,15 @@
             case 'checking': return t('gameChannel.checking');
             case 'up-to-date': return info.installed || info.bundled ? t('settings.upToDate') :
                 t('gameChannel.ready', { version: info.latest });
-            case 'available': return t('gameChannel.available', { version: info.latest, size: size(info.missing) });
+        case 'available': return info.game === 'show26' && !info.missing ? t('show26.cachedZip', { version: info.latest }) :
+                t('gameChannel.available', { version: info.latest, size: size(info.missing) });
             case 'downloading': {
                 const percent = info.total ? Math.floor(100 * info.done / info.total) : 0;
                 return t('gameChannel.downloading', { version: info.latest, percent });
             }
-            case 'ready': return t('gameChannel.ready', { version: info.latest || info.bundled });
-            case 'unpublished': return t('gameChannel.unpublished');
+            case 'ready': return t(info.game === 'show26' ? 'show26.downloaded' : 'gameChannel.ready',
+                { version: info.latest || info.bundled });
+            case 'unpublished': return t(info.game === 'show26' ? 'show26.unpublished' : 'gameChannel.unpublished');
             case 'offline': return t('gameChannel.offline');
             case 'error': return t('gameChannel.error', { error: info.error || '' });
             default: return source || t(window.IS_OFFLINE ? 'gameChannel.offline' :
@@ -42,9 +44,7 @@
         }
     }
 
-    function runtimeActions(game, heading) {
-        const actions = make('div', 'runtime-actions');
-        actions.id = 'runtime-actions-' + game.key;
+    function runtimeActions(game, heading, group, controls) {
         const buttons = make('div', 'actions');
         buttons.id = 'runtime-action-buttons-' + game.key;
         buttons.hidden = true;
@@ -61,15 +61,14 @@
             })));
             buttons.appendChild(button);
         }
-        actions.appendChild(buttons);
+        controls.appendChild(buttons);
         for (const id of ['settings-runtime-result', 'settings-runtime-note']) {
-            const note = make('p', 'status-line');
+            const note = make('p', 'status-line update-note');
             note.id = id + '-' + game.key;
             note.hidden = true;
             if (id === 'settings-runtime-result') note.setAttribute('role', 'status');
-            actions.appendChild(note);
+            group.appendChild(note);
         }
-        return actions;
     }
 
     function build() {
@@ -94,19 +93,28 @@
             text.appendChild(status);
             group.appendChild(text);
 
-            const controls = make('div', 'update-controls');
+            const controls = game.features.versions ? $('runtime-actions') : make('div', 'update-controls');
             const slot = make('div', 'actions settings-controls');
             slot.id = 'game-channel-slot-' + game.key;
             controls.appendChild(slot);
+            group.appendChild(controls);
             if (game.features.versions) {
-                const actions = $('runtime-actions');
-                for (const button of actions.querySelectorAll('button[id]')) {
+                const buttons = controls.querySelector('#runtime-action-buttons');
+                controls.appendChild(buttons);
+                for (const button of buttons.querySelectorAll('button[id]')) {
                     button.setAttribute('aria-labelledby', heading.id + ' ' + button.id);
                 }
-                controls.appendChild(actions);
+                for (const id of ['settings-runtime-result', 'settings-runtime-note']) group.appendChild($(id));
                 legacy.hidden = true;
-            } else if (game.commands?.changeRuntime) controls.appendChild(runtimeActions(game, heading.id));
-            group.appendChild(controls);
+            } else if (game.commands?.changeRuntime) runtimeActions(game, heading.id, group, controls);
+            if (game.features.preview) {
+                for (const name of ['show26-update-note', 'show26-kept-space']) {
+                    const note = make('p', 'status-line update-note');
+                    note.id = name;
+                    note.hidden = true;
+                    group.appendChild(note);
+                }
+            }
             box.appendChild(group);
         }
     }
@@ -120,7 +128,8 @@
             const installed = window.launcherRuntimeVersion?.(game, info) || info.installed;
             const source = window.launcherRuntimeSource?.(game) || {};
             const version = $('game-channel-version-' + game.key);
-            version.textContent = t('gameChannel.name') + ' · ' + (installed || '—');
+            const preview = game.features.preview;
+            version.textContent = t(preview ? 'show26.packageVersion' : 'gameChannel.name') + ' · ' + (installed || '—');
             const status = $('game-channel-status-' + game.key);
             const text = line(info, installed, source.text);
             if (status.textContent !== text) status.textContent = text;
@@ -132,30 +141,61 @@
             // "Same as the launcher" names the launcher's channel: what the backend resolves for a game that
             // follows it, else (a game with its own choice, or before the backend answers) Settings' channel.
             const follow = (!info.setting && info.channel) || state.launcher;
+            let selectedLabel;
             for (const [value, key] of [['', 'gameChannel.follow'], ['stable', 'updateChannel.stable'], ['beta', 'updateChannel.beta']]) {
                 const option = make('option', '', value ? t(key) : t(key, { channel: t('updateChannel.' + (follow || 'stable')) }));
                 option.value = value;
                 select.appendChild(option);
+                if (value === (info.setting || '')) selectedLabel = option.textContent;
             }
             select.value = info.setting || '';
-            select.disabled = !!info.busy;
+            select.disabled = !!info.busy || !!info.blocked;
             select.addEventListener('change', () => choose(game.key, select.value));
             // The same control as Settings > Game > Resolution.
             const wrap = make('div', 'select-wrap');
             wrap.innerHTML = '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg>';
             wrap.appendChild(select);
+            const label = make('span', 'update-channel-selection', selectedLabel);
+            label.setAttribute('aria-hidden', 'true');
+            wrap.appendChild(label);
 
             const download = make('button', 'btn btn-secondary', t('gameChannel.download', { version: info.latest || '' }));
             download.type = 'button';
             download.id = 'game-channel-download-' + game.key;
             download.setAttribute('aria-labelledby', 'game-group-' + game.key + ' ' + download.id);
             download.hidden = info.phase !== 'available';
-            download.disabled = !!info.busy || !!window.IS_OFFLINE;
+            download.disabled = !!info.busy || !!info.blocked || !!window.IS_OFFLINE;
             download.addEventListener('click', () => fetchSet(game.key));
             const slot = $('game-channel-slot-' + game.key);
             slot.textContent = '';
             slot.appendChild(wrap);
             slot.appendChild(download);
+            if (preview) {
+                const addAction = (id, label, handler) => {
+                    const button = make('button', 'btn btn-secondary', label);
+                    button.id = id;
+                    button.type = 'button';
+                    button.setAttribute('aria-labelledby', 'game-group-' + game.key + ' ' + id);
+                    button.addEventListener('click', handler);
+                    slot.appendChild(button);
+                    return button;
+                };
+                if (info.phase === 'ready') {
+                    const setup = addAction('settings-setup-show26', t(info.reopen ? 'show26.reopen' : info.hasRun ? 'show26.setupAgain' : 'game.setup'),
+                        () => document.dispatchEvent(new CustomEvent('show26-package-setup', {
+                            detail: { version: info.latest }
+                        })));
+                    setup.disabled = !!info.blocked;
+                }
+                if (info.downloadCancelable)
+                    addAction('settings-cancel-show26', t('common.cancel'), () => run('cancel-game-channel', { game: game.key }));
+                const note = $('show26-update-note');
+                note.hidden = info.phase !== 'ready' || !info.hasRun;
+                note.textContent = t(info.reopen ? 'show26.reopenNote' : 'show26.updateNote');
+                const space = $('show26-kept-space');
+                space.hidden = !info.keptBytes;
+                space.textContent = t('show26.keptSpace', { size: size(info.keptBytes) });
+            }
         }
         document.dispatchEvent(new CustomEvent('game-channel-rendered'));
     }

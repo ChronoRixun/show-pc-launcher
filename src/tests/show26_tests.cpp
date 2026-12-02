@@ -4,6 +4,8 @@
 #include <fstream>
 
 #include "games/show26.hpp"
+#include "updater/show26_packages.hpp"
+#include "tools/archive.hpp"
 #include <versions/records.hpp>
 
 namespace
@@ -74,4 +76,164 @@ TEST(show26_explains_when_the_bundle_has_no_python)
     preview_fixture fixture;
     std::filesystem::remove(fixture.root / "python/python.exe");
     CHECK(show26::read_package(fixture.root).error.find("Python 3.12") != std::string::npos);
+}
+
+namespace
+{
+    namespace packages = show26_packages;
+    constexpr std::string_view set_json = R"({"schema":1,"game":"show26","version":"0.1.0-preview.1","channel":"beta","min_launcher":"1.2.1","package":{"name":"show26.zip","size":10,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}})";
+
+    std::string edit_set(std::string_view from, std::string_view to)
+    {
+        auto json = std::string(set_json);
+        return json.replace(json.find(from), from.size(), to);
+    }
+}
+
+TEST(show26_set_requires_unique_known_fields_and_plain_zip_name)
+{
+    const auto set = packages::parse(set_json);
+    CHECK(set && set->version == "0.1.0-preview.1" && set->size == 10);
+    CHECK(!packages::parse(edit_set(R"("schema":1)", R"("schema":1,"unknown":1)")));
+    CHECK(!packages::parse(edit_set(R"("game":"show26")", R"("schema":1)")));
+    CHECK(!packages::parse(edit_set(R"("size":10)", R"("size":10,"size":10)")));
+    CHECK(!packages::parse(edit_set("show26.zip", "../bad.zip")));
+    CHECK(!packages::parse(edit_set("show26.zip", "NUL.zip")));
+}
+
+TEST(show26_set_checks_release_flag_tag_size_and_launcher)
+{
+    const auto set = packages::parse(set_json);
+    CHECK(set);
+    auto release = release_channel::release{"v0.1.0-preview.1", "0.1.0-preview.1", true};
+    release.assets.push_back({"show26.zip", {}, 10});
+    using release_channel::channel;
+    CHECK(packages::offer_error(*set, release, channel::beta, "1.2.1").empty());
+    CHECK(!packages::offer_error(*set, release, channel::stable, "1.2.1").empty());
+    CHECK(!packages::offer_error(*set, release, channel::beta, "1.2.0").empty());
+    release.prerelease = false;
+    CHECK(!packages::offer_error(*set, release, channel::beta, "1.2.1").empty());
+    release.prerelease = true;
+    release.version = "0.1.1";
+    CHECK(!packages::offer_error(*set, release, channel::beta, "1.2.1").empty());
+    release.version = set->version;
+    release.assets.front().size = 11;
+    CHECK(!packages::offer_error(*set, release, channel::beta, "1.2.1").empty());
+}
+
+namespace
+{
+    struct cached_package_fixture : preview_fixture
+    {
+        const packages::fs::path zip = root / "source.zip";
+        const packages::fs::path cache = root / "packages";
+        packages::offer offer;
+
+        explicit cached_package_fixture(const std::string& version = "0.1.0-preview.1")
+        {
+            auto package = versions::read_record(root / "show26-package.json");
+            package.replace(package.find("0.1.0-preview.1"), 15, version);
+            put("show26-package.json", package);
+            sums += versions::sha256(package) + "  show26-package.json\n";
+            seal();
+            mz_zip_archive writer{};
+            CHECK(mz_zip_writer_init_file(&writer, zip.string().c_str(), 0));
+            for (const auto file : {"show26-package.json", "SHA256SUMS.txt", "python/python.exe", "tools/prepare26.py", "tools/play26.py"})
+            {
+                const auto bytes = versions::read_record(root / file);
+                CHECK(mz_zip_writer_add_mem(&writer, file, bytes.data(), bytes.size(), 0));
+            }
+            CHECK(mz_zip_writer_finalize_archive(&writer));
+            CHECK(mz_zip_writer_end(&writer));
+            const auto bytes = versions::read_record(zip);
+            auto json = edit_set(std::string(64, 'a'), versions::sha256(bytes));
+            json.replace(json.find("0.1.0-preview.1"), 15, version);
+            json.replace(json.find("size\":10"), 8, "size\":" + std::to_string(bytes.size()));
+            const auto set = packages::parse(json);
+            CHECK(set);
+            offer = {*set, std::move(json), zip.string()};
+        }
+    };
+
+    std::string fixture_download(const std::string& source, const packages::fs::path& destination, std::uint64_t size,
+                                 const checked_download::progress_callback& progress, const checked_download::cancel_check& cancel,
+                                 std::string& digest)
+    {
+        if (cancel && cancel()) return "cancelled";
+        const auto bytes = versions::read_record(source);
+        if (bytes.size() != size) return "Wrong ZIP size";
+        std::ofstream output(destination, std::ios::binary);
+        output << bytes;
+        digest = versions::sha256(bytes);
+        if (progress) progress(size, size);
+        return {};
+    }
+}
+
+TEST(show26_cache_verifies_and_extracts_before_publishing)
+{
+    cached_package_fixture fixture;
+    std::uint64_t downloaded{};
+    const packages::progress report{[&](auto done, auto) { downloaded = done; }};
+    auto result = packages::fetch(fixture.cache, fixture.offer, false, {}, report, fixture_download);
+    CHECK(result.error.empty());
+    CHECK(downloaded == fixture.offer.set.size);
+    CHECK(packages::cached(fixture.cache, fixture.offer.set.version));
+    CHECK(show26::verify_package(show26::read_package(result.package)).empty());
+    CHECK(packages::missing_bytes(fixture.cache, fixture.offer.set) == 0);
+    CHECK(packages::kept_bytes(fixture.cache) > downloaded);
+}
+
+TEST(show26_cache_refuses_bad_zip_and_rehashes_a_cached_zip)
+{
+    cached_package_fixture fixture;
+    auto bad = fixture.offer;
+    bad.set.sha256 = std::string(64, 'b');
+    const auto bad_zip = fixture.cache / "show26-downloads" / (bad.set.sha256 + ".zip");
+    packages::fs::create_directories(bad_zip.parent_path());
+    packages::fs::copy_file(fixture.zip, bad_zip);
+    const auto result = packages::fetch(fixture.cache, bad, false, {}, {}, fixture_download);
+    CHECK(result.error.find("SHA-256") != std::string::npos);
+    CHECK(!packages::fs::exists(bad_zip));
+    CHECK(!packages::fs::exists(packages::folder(fixture.cache, bad.set.version)));
+    CHECK(packages::fs::is_empty(bad_zip.parent_path()));
+}
+
+TEST(show26_offline_requires_an_extracted_verified_package)
+{
+    cached_package_fixture fixture;
+    CHECK(!packages::fetch(fixture.cache, fixture.offer, true, {}, {}, nullptr).error.empty());
+    CHECK(packages::fetch(fixture.cache, fixture.offer, false, {}, {}, fixture_download).error.empty());
+    using release_channel::channel;
+    CHECK(!packages::newest(fixture.cache, channel::stable, "1.2.1"));
+    CHECK(!packages::newest(fixture.cache, channel::beta, "1.2.0"));
+    CHECK(packages::newest(fixture.cache, channel::beta, "1.2.1"));
+    const auto result = packages::fetch(fixture.cache, fixture.offer, true, {}, {}, nullptr);
+    CHECK(result.error.empty());
+    packages::fs::remove(result.package / "tools/play26.py");
+    CHECK(!packages::fetch(fixture.cache, fixture.offer, true, {}, {}, nullptr).error.empty());
+}
+
+TEST(show26_pruning_keeps_active_and_custom_runs_and_removes_pristine_packages)
+{
+    cached_package_fixture active("0.1.4"), with_run("0.1.5"), pristine("0.1.6"), latest("0.1.7");
+    const auto install = [&](const cached_package_fixture& fixture, const packages::fs::path& selected = {})
+    {
+        const auto result = packages::fetch(active.cache, fixture.offer, false, selected, {}, fixture_download);
+        CHECK(result.error.empty());
+        return result.package;
+    };
+    const auto active_path = install(active);
+    const auto with_run_path = install(with_run, active_path);
+    const auto custom = with_run_path / "custom run";
+    packages::fs::create_directory(custom);
+    std::ofstream(custom / "player-save.txt") << "Keep my save";
+    const auto pristine_path = install(pristine, active_path);
+    const auto latest_path = install(latest, active_path);
+    CHECK(packages::fs::exists(active_path));
+    CHECK(packages::fs::exists(custom / "player-save.txt"));
+    CHECK(!packages::fs::exists(pristine_path));
+    CHECK(packages::fs::exists(latest_path));
+    CHECK(packages::missing_bytes(active.cache, active.offer.set) == 0);
+    CHECK(packages::missing_bytes(active.cache, pristine.offer.set) == pristine.offer.set.size);
 }

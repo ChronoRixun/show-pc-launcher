@@ -1,0 +1,47 @@
+#pragma once
+
+#include "release_channel.hpp"
+#include "tools/checked_download.hpp"
+
+namespace show26_packages
+{
+    namespace fs = std::filesystem;
+    inline constexpr auto set_file = "show26-set.json";
+    inline constexpr auto manifest_limit = 64 * 1024;
+
+    struct manifest
+    {
+        std::string version, min_launcher, name, sha256;
+        release_channel::channel channel{};
+        std::uint64_t size{};
+    };
+
+    std::optional<manifest> parse(std::string_view json);
+    std::string offer_error(const manifest& set, const release_channel::release& release,
+                            release_channel::channel channel, std::string_view launcher);
+
+    struct offer
+    {
+        manifest set;
+        std::string json, url;
+    };
+
+    fs::path folder(const fs::path& root, std::string_view version);
+    std::optional<manifest> cached(const fs::path& root, std::string_view version);
+    std::optional<manifest> newest(const fs::path& root, release_channel::channel channel, std::string_view launcher);
+    std::uint64_t missing_bytes(const fs::path& root, const manifest& set);
+    std::uint64_t kept_bytes(const fs::path& root);
+
+    using download = decltype(checked_download::download_file)*;
+    struct progress
+    {
+        checked_download::progress_callback bytes;
+        checked_download::cancel_check cancelled;
+        std::function<void()> verifying;
+    };
+    struct result { fs::path package; std::string error; };
+
+    // Fetches a specific offer, or uses its extracted cache. Offline never calls the transport.
+    result fetch(const fs::path& root, const offer& offered, bool offline, const fs::path& active,
+                 const progress& report, download transport);
+}

@@ -7,6 +7,7 @@
 #include "cef/cef_ui_scheme_handler.hpp"
 
 #include <utils/nt.hpp>
+#include <utils/flags.hpp>
 #include <utils/string.hpp>
 #include <utils/properties.hpp>
 #include <utils/test_instance.hpp>
@@ -164,10 +165,14 @@ namespace cef
         CefSettings settings;
         settings.no_sandbox = TRUE;
         const auto test = utils::test_instance::active();
+        bool capture_window = false;
+#ifdef LAUNCHER_UPDATE_FIXTURE
+        capture_window = test && utils::flags::has_flag("fixture-capture-window");
+#endif
         if (test)
         {
             settings.command_line_args_disabled = TRUE;
-            settings.windowless_rendering_enabled = TRUE;
+            settings.windowless_rendering_enabled = !capture_window;
             settings.remote_debugging_port = utils::test_instance::current().debug_port;
         }
         //settings.single_process = TRUE;
@@ -197,7 +202,7 @@ namespace cef
 
         const auto bounds = test ? startup_bounds{} : compute_startup_bounds();
         CefWindowInfo window_info;
-        if (test) window_info.SetAsWindowless(nullptr);
+        if (test && !capture_window) window_info.SetAsWindowless(nullptr);
         else
         {
             window_info.SetAsPopup(nullptr, std::string(brand::name));
@@ -206,6 +211,14 @@ namespace cef
             window_info.bounds.x = bounds.x;
             window_info.bounds.y = bounds.y;
             window_info.style = WS_POPUP | WS_THICKFRAME | WS_CAPTION | WS_MAXIMIZEBOX | WS_MINIMIZEBOX;
+            if (capture_window)
+            {
+                window_info.ex_style = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+                window_info.bounds.x = GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 64;
+                window_info.bounds.y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+                window_info.bounds.width = 1480;
+                window_info.bounds.height = 930;
+            }
         }
 
         if (!this->ui_handler_)
@@ -218,7 +231,12 @@ namespace cef
                                                            nullptr, nullptr);
         if (!this->browser_) throw std::runtime_error("Could not create the launcher window.");
 
-        if (bounds.maximized)
+        if (capture_window)
+        {
+            SetWindowPos(this->get_window(), HWND_BOTTOM, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+        else if (bounds.maximized)
         {
             ShowWindow(this->get_window(), SW_MAXIMIZE);
         }

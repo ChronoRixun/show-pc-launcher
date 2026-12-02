@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from zipfile import ZipFile
 
 from update_e2e_boot import fixture_flags
@@ -101,7 +102,7 @@ class Releases:
 
 
 @contextmanager
-def feed(*feeds):
+def feed(*feeds, tag_prefix="set-", zip_chunk_delay=0):
     """The release lists and downloads of one or more game repositories."""
     requests = []
     by_repo = {releases.repo: releases for releases in feeds}
@@ -123,7 +124,7 @@ def feed(*feeds):
             if self.path == listing:
                 body = [{"tag_name": "v0.2.8", "prerelease": False, "draft": False, "assets": []}]
                 for version, assets in releases.sets.items():
-                    tag = "set-v" + version
+                    tag = tag_prefix + "v" + version
                     body.append({"tag_name": tag, "prerelease": "-" in version, "draft": False,
                                  "assets": [{"name": name, "size": len(data),
                                              "browser_download_url": f"{origin}{downloads}{tag}/{name}"}
@@ -131,8 +132,9 @@ def feed(*feeds):
                 contents = (json.dumps(body[::-1]) + "\n").encode()
             elif self.path.startswith(downloads):
                 tag, _, name = self.path[len(downloads):].partition("/")
-                assets = releases.sets.get(tag.removeprefix("set-v"), {})
-                if not tag.startswith("set-v") or name not in assets:
+                prefix = tag_prefix + "v"
+                assets = releases.sets.get(tag.removeprefix(prefix), {})
+                if not tag.startswith(prefix) or name not in assets:
                     self.send_error(404)
                     return
                 contents = releases.tampered.get(name, assets[name])
@@ -143,7 +145,12 @@ def feed(*feeds):
             self.send_header("Content-Length", str(len(contents)))
             self.end_headers()
             try:
-                self.wfile.write(contents)
+                if zip_chunk_delay and self.path.endswith(".zip"):
+                    for offset in range(0, len(contents), max(1, len(contents) // 24)):
+                        self.wfile.write(contents[offset:offset + max(1, len(contents) // 24)])
+                        time.sleep(zip_chunk_delay)
+                else:
+                    self.wfile.write(contents)
             except (ConnectionAbortedError, BrokenPipeError, ConnectionResetError):
                 pass
 

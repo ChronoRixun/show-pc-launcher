@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "game_channel_commands.hpp"
+#include "show26_preview.hpp"
 #include "cef/cef_ui.hpp"
 #include "games/game.hpp"
 #include "updater/game_channel.hpp"
@@ -172,6 +173,7 @@ namespace commands::game_channel_commands
 
         ui.add_command("get-game-channel", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
+            if (string(value, "game") == "show26") return show26_preview::channel_command("get", value, response);
             auto* state = find(value);
             response.SetObject();
             if (!state) return;
@@ -204,6 +206,7 @@ namespace commands::game_channel_commands
 
         ui.add_command("check-game-channel", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
+            if (string(value, "game") == "show26") return show26_preview::channel_command("check", value, response);
             auto* state = find(value);
             if (!state || utils::flags::has_flag("offline"))
             {
@@ -227,6 +230,7 @@ namespace commands::game_channel_commands
 
         ui.add_command("download-game-channel", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
+            if (string(value, "game") == "show26") return show26_preview::channel_command("download", value, response);
             auto* state = find(value);
             if (!state || utils::flags::has_flag("offline") || !state->hooks.idle())
             {
@@ -247,6 +251,7 @@ namespace commands::game_channel_commands
 
         ui.add_command("cancel-game-channel", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
+            if (string(value, "game") == "show26") return show26_preview::channel_command("cancel", value, response);
             auto* state = find(value);
             if (state) state->cancel = true;
             response.SetBool(state != nullptr);
@@ -254,6 +259,7 @@ namespace commands::game_channel_commands
 
         ui.add_command("set-game-channel", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
+            if (string(value, "game") == "show26") return show26_preview::channel_command("set", value, response);
             auto* state = find(value);
             const auto channel = string(value, "channel");
             if (!state)

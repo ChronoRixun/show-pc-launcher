@@ -133,6 +133,31 @@ namespace release_source
         return outcome;
     }
 
+    release_channel::outcome resolve_asset(const std::string& repo, const channel selected, const std::string& asset)
+    {
+        release_channel::outcome outcome;
+        if (utils::flags::has_flag("offline"))
+        {
+            outcome.error = "Offline mode.";
+            return outcome;
+        }
+        const auto reply = get(api_base() + "/repos/" + repo + "/releases?per_page=30");
+        outcome.error = release_resolver::describe_failure(reply);
+        outcome.unpublished = reply.reached && reply.status == 404;
+        if (!outcome.error.empty()) return outcome;
+        const auto releases = release_channel::parse_releases_json(reply.body, outcome.error);
+        if (!outcome.error.empty()) return outcome;
+        for (const auto& candidate : releases)
+        {
+            if (candidate.draft || (selected == channel::stable && candidate.prerelease) || !candidate.find(asset))
+                continue;
+            if (!outcome.chosen || release_channel::compare(candidate.version, outcome.chosen->version) > 0)
+                outcome.chosen = candidate;
+        }
+        outcome.unpublished = !outcome.chosen;
+        return outcome;
+    }
+
     bool allowed_download_url(const std::string_view url)
     {
         return allowed_download_url(url, launcher_repo);

@@ -37,13 +37,14 @@ namespace archive
             std::uint64_t remaining;
             std::uint64_t& total_remaining;
             std::uint64_t reserve;
+            const std::function<bool()>& cancelled;
             bool disk_full{};
         };
 
         size_t write_to_file(void* opaque, mz_uint64, const void* bytes, const size_t size)
         {
             auto& sink = *static_cast<zip_sink*>(opaque);
-            if (size > sink.remaining || size > sink.total_remaining) return 0;
+            if ((sink.cancelled && sink.cancelled()) || size > sink.remaining || size > sink.total_remaining) return 0;
             if (!space_for(sink.output.parent.path, size, sink.reserve))
             {
                 sink.disk_full = true;
@@ -115,12 +116,14 @@ namespace archive
         return {std::move(parent), std::move(file)};
     }
 
-    std::string extract_zip(const fs::path& source, const fs::path& into, const zip_limits& limits)
+    std::string extract_zip(const fs::path& source, const fs::path& into, const zip_limits& limits,
+                            const std::string_view label, const std::function<bool()>& cancelled)
     {
+        const auto explain = [label](std::string_view reason) { return std::format("The {} {}.", label, reason); };
         zip_reader zip;
-        if (!zip.open(source)) return "Could not open the mod ZIP.";
+        if (!zip.open(source)) return std::format("Could not open the {}.", label);
         const auto count = zip.count();
-        if (count > limits.entries) return "The mod ZIP contains too many entries.";
+        if (count > limits.entries) return explain("contains too many entries");
 
         std::vector<zip_entry> entries;
         entries.reserve(count);
@@ -128,55 +131,59 @@ namespace archive
         for (mz_uint index = 0; index < count; ++index)
         {
             auto entry = zip.entry(index);
-            if (!entry) return "The mod ZIP contains an invalid or unsafe entry.";
-            if (entry->size > limits.file_bytes) return "A file in the mod ZIP is too large.";
-            if (entry->size > limits.total_bytes - expanded) return "The mod ZIP would expand to too much data.";
+            if (!entry) return explain("contains an invalid or unsafe entry");
+            if (entry->size > limits.file_bytes) return std::format("A file in the {} is too large.", label);
+            if (entry->size > limits.total_bytes - expanded) return explain("would expand to too much data");
             expanded += entry->size;
             entries.push_back(std::move(*entry));
         }
 
         const auto destination = paths::inspect(into, true);
         if (destination.error != paths::path_error::none || destination.present)
-            return "The mod staging folder is unsafe or already exists.";
-        if (!space_for(destination.existing, expanded, limits.reserve_bytes))
-            return "There is not enough free disk space to unpack the mod ZIP and keep the disk reserve.";
+            return std::format("The {} staging folder is unsafe or already exists.", label);
+        const auto reserve = (std::max)(limits.reserve_bytes,
+            expanded / 100 * limits.reserve_percent + (expanded % 100 * limits.reserve_percent + 99) / 100);
+        if (!space_for(destination.existing, expanded, reserve))
+            return std::format("There is not enough free disk space to unpack the {} and keep the disk reserve.", label);
         const auto parent = paths::ensure_directory(destination.path.parent_path());
         if (!parent.directory || parent.error != paths::path_error::none)
-            return "Could not create the mods folder.";
+            return std::format("Could not create the {} parent folder.", label);
         const auto staging = parent.path / destination.path.filename();
         if (!CreateDirectoryW(paths::extended(staging).c_str(), nullptr))
-            return "Could not create the mod staging folder.";
+            return std::format("Could not create the {} staging folder.", label);
         auto cleanup = utils::finally([&]
         {
             std::error_code ignored;
             fs::remove_all(staging, ignored);
         });
         const auto root = paths::inspect(staging);
-        if (!root.directory || root.error != paths::path_error::none) return "The mod staging folder is unsafe.";
+        if (!root.directory || root.error != paths::path_error::none) return std::format("The {} staging folder is unsafe.", label);
 
         auto remaining = expanded;
         for (mz_uint index = 0; index < count; ++index)
         {
             const auto& entry = entries[index];
-            if (!space_for(root.path, entry.size, limits.reserve_bytes))
-                return "The mod ZIP reached the disk free space reserve.";
+            if (cancelled && cancelled()) return "cancelled";
+            if (!space_for(root.path, entry.size, reserve))
+                return explain("reached the disk free space reserve");
             if (entry.directory)
             {
                 const auto target = paths::relative_child(root.path, entry.relative);
-                if (!target || !paths::ensure_directory(*target).directory) return "Could not create a mod ZIP directory.";
+                if (!target || !paths::ensure_directory(*target).directory)
+                    return std::format("Could not create a {} directory.", label);
                 continue;
             }
             const auto output = create_output(root.path, entry.relative);
-            if (!output.file) return std::format("Could not create {} while unpacking the mod ZIP.", entry.name);
-            zip_sink sink{output, entry.size, remaining, limits.reserve_bytes};
+            if (!output.file) return std::format("Could not create {} while unpacking the {}.", entry.name, label);
+            zip_sink sink{output, entry.size, remaining, reserve, cancelled};
             if (!zip.extract(index, write_to_file, &sink) || sink.remaining != 0)
             {
-                if (sink.disk_full) return "The mod ZIP reached the disk free space reserve.";
-                return std::format("Could not unpack {} from the mod ZIP.", entry.name);
+                if (cancelled && cancelled()) return "cancelled";
+                if (sink.disk_full) return explain("reached the disk free space reserve");
+                return std::format("Could not unpack {} from the {}.", entry.name, label);
             }
         }
-        if (!space_for(root.path, 0, limits.reserve_bytes))
-            return "The mod ZIP reached the disk free space reserve.";
+        if (!space_for(root.path, 0, reserve)) return explain("reached the disk free space reserve");
         cleanup.cancel();
         return {};
     }

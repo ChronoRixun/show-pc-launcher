@@ -676,9 +676,10 @@
     // Shows the shown tile's Set up view: its choices, or the progress of its running or last setup.
     function paintSetup() {
         const tile = cur();
-        $('show26-setup-picker').hidden = !tile.desc.features.preview;
+        $('show26-setup-picker').hidden = true;
         if (tile.desc.features.preview) {
-            paintPreviewSetup(tile);
+            if (tile.setupView === 'progress') renderStage(tile.setupReply);
+            else paintPreviewSetup(tile);
             return;
         }
         for (const field of ['base', 'update', 'install']) $(field + '-path').value = tile.inputs[field];
@@ -703,12 +704,14 @@
         if (focusId) $(focusId).focus();
     }
 
-    function openSetup() {
+    function openSetup(packageVersion = '') {
         const tile = cur();
         if (tile.setupBusy) return;
         if (tile.desc.features.preview) {
-            tile.inputs = { dump: tile.game.sourcePath || '', runtime: tile.game.runtimePath || '', freshRun: false };
+            tile.inputs = { dump: tile.game.sourcePath || '', runtime: '', freshRun: false, packageVersion };
+            tile.setupView = 'picker';
             tile.setupReply = null;
+            $('show26-advanced').open = false;
             showPage('setup');
             paintPreviewSetup(tile);
             $('show26-dump-pick').focus();
@@ -722,23 +725,30 @@
         showPicker('base-folder');
     }
 
-    function paintPreviewSetup(tile) {
+    function paintPreviewSetup(tile, focus = false) {
+        tile.setupView = 'picker';
         $('setup-picker').hidden = true;
         $('setup-progress').hidden = true;
         $('show26-setup-picker').hidden = false;
         $('setup-title').textContent = t('setup.title', { game: tile.desc.displayName });
-        $('setup-lede').textContent = t('show26.setupIntro');
+        const { packageVersion, runtime } = tile.inputs;
+        $('setup-lede').textContent = t(packageVersion ?
+            (tile.game.runtimePath ? 'show26.updateIntro' : 'show26.cachedIntro') : 'show26.setupIntro', {
+            version: packageVersion
+        });
+        $('show26-advanced').hidden = !!packageVersion;
         for (const field of ['dump', 'runtime']) {
             $('show26-' + field + '-path').value = tile.inputs[field] || '';
             $('show26-' + field + '-pick').disabled = tile.setupBusy;
         }
-        $('show26-setup-start').disabled = tile.setupBusy || !tile.inputs.dump || !tile.inputs.runtime;
-        $('show26-fresh-run-row').hidden = !tile.game.runtimePath;
+        $('show26-setup-start').disabled = tile.setupBusy || !tile.inputs.dump;
+        $('show26-runtime-clear').disabled = tile.setupBusy || !runtime;
+        $('show26-setup-destination').textContent = t(runtime || (!packageVersion && tile.game.manualPackage) ?
+            'show26.manualDestination' : 'show26.destination');
+        $('show26-fresh-run-row').hidden = !tile.game.runtimePath || !!packageVersion;
         $('show26-fresh-run').checked = !!tile.inputs.freshRun;
         $('show26-fresh-run').disabled = tile.setupBusy;
-        const reply = tile.setupReply;
-        status('show26-setup-result', tile.setupBusy ? t('show26.preparing') :
-            [reply?.message, reply?.log].filter(Boolean).join(' '));
+        if (focus) $('show26-dump-pick').focus();
     }
 
     async function previewTask(tile, action, payload) {
@@ -752,20 +762,43 @@
 
     async function preparePreview() {
         const tile = cur();
-        if (!tile.desc.features.preview || tile.setupBusy || !tile.inputs.dump || !tile.inputs.runtime) return;
+        if (!tile.desc.features.preview || tile.setupBusy || !tile.inputs.dump) return;
         tile.setupBusy = true;
-        paintPreviewSetup(tile);
+        tile.cancelRequested = false;
+        showStage(tile, null);
         paintHome();
         try {
-            tile.setupReply = await previewTask(tile, 'setup', {
-                dump: tile.inputs.dump, runtime: tile.inputs.runtime, freshRun: !!tile.inputs.freshRun
-            });
-            tile.inputs.freshRun = false;
+            const payload = { ...tile.inputs };
+            let reply;
+            for (;;) {
+                reply = await run(tile.desc.commands.setup, payload);
+                while (reply?.busy) {
+                    showStage(tile, reply);
+                    await sleep(160);
+                    reply = await run(tile.desc.commands.setupStatus);
+                }
+                if (!reply?.confirmFresh) break;
+                const choice = await window.showMessageBox(t('show26.freshTitle'),
+                    t('show26.freshWarning', { version: reply.previousVersion }),
+                    [{ label: t('common.cancel'), cancel: true }, t('setup.continue')]);
+                if (choice !== 1) {
+                    reply = { canceled: true };
+                    break;
+                }
+                payload.confirmFresh = reply.confirmFresh;
+            }
+            if (reply?.canceled) {
+                tile.setupView = 'picker';
+                return;
+            }
+            showStage(tile, reply || {});
+            if (reply?.succeeded) tile.inputs.freshRun = false;
             await gameState(tile);
         } finally {
             tile.setupBusy = false;
-            if (isCurrent(tile)) paintPreviewSetup(tile);
+            if (isCurrent(tile) && tile.setupView === 'picker') paintPreviewSetup(tile, state.page === 'setup');
             paintHome();
+            void window.GameChannelView?.reread();
         }
     }
 
@@ -899,40 +932,66 @@
 
     function renderStage(reply, latest = false) {
         const tile = cur();
+        const preview = tile.desc.features.preview;
         const busy = reply?.busy ?? !reply;
-        const stages = reply?.stages || { check: { state: busy ? 'running' : 'failed', findings: busy ? [] : [{ id: 'check.internal', state: 'failed' }] } };
+        const stageNames = ['check', 'unpack', 'verify', 'settings', 'carry', 'finish'];
+        const previewLabels = ['show26.checkGame', 'show26.download', 'show26.verifyPackage', 'show26.prepare', 'show26.carry', 'setup.stageFinish'];
+        const sharedLabels = ['setup.stageCheck', 'setup.stageUnpack', 'setup.stageVerify', 'setup.stageSettings', '', 'setup.stageFinish'];
+        const step = reply?.step ?? 0;
+        const stages = preview ? Object.fromEntries(stageNames.map((name, index) => [name, { state:
+            index === 1 && step > 1 && !reply?.total ? 'not_needed' :
+                index < step || reply?.succeeded ? 'done' : index === step ? (busy ? 'running' : 'failed') : 'waiting'
+        }])) : reply?.stages || { check: { state: busy ? 'running' : 'failed', findings: busy ? [] : [{ id: 'check.internal', state: 'failed' }] } };
         const finished = stages.finish?.state === 'done';
         const unpackStop = stages.unpack?.state === 'stopped';
         const states = { waiting: 'todo', running: 'current', done: 'done', not_needed: 'not-needed', stopped: 'stopped', failed: 'failed' };
         $('setup-picker').hidden = true;
+        $('show26-setup-picker').hidden = true;
         $('setup-progress').hidden = false;
+        $('setup-stages').classList.toggle('has-carry', !!(preview && reply?.carrying));
         $('setup-title').textContent = t(busy ? 'setup.settingUp' : finished ? 'inPlace.setupComplete' : 'setup.stopped',
             { game: tile.desc.displayName });
         $('setup-lede').textContent = '';
         for (const node of $('setup-stages').querySelectorAll('[data-stage]')) {
             const stage = node.dataset.stage;
+            node.hidden = stage === 'carry' && !(preview && reply?.carrying);
+            if (node.hidden) {
+                node.className = 'stage';
+                continue;
+            }
+            const index = stageNames.indexOf(stage);
+            node.querySelector('.stage-name').textContent = t((preview ? previewLabels : sharedLabels)[index]);
             const outcome = stages[stage];
             const kind = states[outcome?.state || 'waiting'];
             node.className = 'stage ' + kind;
             node.querySelector('.glyph').setAttribute('d', kind === 'done' ? 'm10 16 4 4 8-8' : kind === 'not-needed' ? 'M10 16h12' : 'M16 10v7m0 4v.1');
             const detail = outcome?.findings?.find(row => row.state === 'passed');
             const label = t({
-                done: 'setup.done', failed: 'setup.failed', current: stage === 'check' ? 'setup.checkingInputs' : 'inPlace.working',
+                done: 'setup.done', failed: 'setup.failed', current: !preview && stage === 'check' ? 'setup.checkingInputs' : 'inPlace.working',
                 stopped: 'setup.stopped', 'not-needed': 'inPlace.notNeeded', todo: busy ? 'setup.waiting' : 'setup.notStarted'
             }[kind]);
             node.querySelector('.stage-sub').textContent = detail && (stage === 'unpack' || stage === 'settings')
                 ? label + ' · ' + findingText(detail) : label;
         }
         $('setup-pending').hidden = !busy;
+        const transferring = preview && busy && step === 1 && reply?.total > 0;
+        const percent = transferring ? Math.min(100, Math.floor(100 * reply.done / reply.total)) : 0;
+        $('setup-pending').setAttribute('aria-busy', String(busy && !transferring));
+        if (transferring) $('setup-pending').setAttribute('aria-valuenow', String(percent));
+        else $('setup-pending').removeAttribute('aria-valuenow');
+        $('setup-progress-bar').style.width = transferring ? percent + '%' : '';
         $('cancel-unpack').hidden = !reply?.canCancel;
         $('cancel-unpack').disabled = tile.cancelRequested;
         const program = stages.unpack?.findings?.find(row => row.id === 'unpack.program');
         status('running-unpacker', busy && program ? findingText(program) : '');
         const extraction = reply?.unpackProgress;
-        status('unpack-progress', busy && extraction ? t('package.progress', {
+        status('unpack-progress', transferring ? t('show26.progress', {
+            done: spaceText(reply.done), total: spaceText(reply.total), percent
+        }) : busy && extraction ? t('package.progress', {
             elapsed: extraction.elapsed, written: spaceText(extraction.written), expected: spaceText(extraction.expected)
         }) : '');
-        $('setup-stop-note').hidden = tile.sourceKind === 'package';
+        $('setup-stop-note').hidden = preview ? !reply?.message : tile.sourceKind === 'package';
+        $('setup-stop-note').textContent = preview ? reply?.message || '' : t('setup.stopNote');
         $('setup-alert').hidden = busy || finished;
         $('setup-alert').classList.toggle('is-stopped', unpackStop);
         $('setup-stop-icon').setAttribute('href', unpackStop ? '#icon-info' : '#icon-alert');
@@ -943,12 +1002,14 @@
 
         const firstFailure = Object.values(stages).flatMap(stage => stage.findings || []).find(row => row.state === 'failed');
         const stop = stages.unpack?.findings?.find(row => row.state === 'later');
-        const message = (unpackStop && stop) ? findingText(stop) : firstFailure ? findingText(firstFailure) : '';
+        const message = preview ? (busy || finished ? '' :
+            t('show26.' + ['gameError', 'downloadError', 'verifyError', 'prepareError', 'carryError', 'finishError'][step])) :
+            (unpackStop && stop) ? findingText(stop) : firstFailure ? findingText(firstFailure) : '';
         $('setup-status').textContent = message;
         const input = showChecklist(stages.check?.findings || [], 'setup-findings', 'setup-checklist');
         const verification = showChecklist(stages.verify?.findings || [], 'setup-verify-findings', 'setup-verification');
         const other = ['unpack', 'settings', 'finish'].flatMap(stage => (stages[stage]?.findings || []).map(findingText));
-        tile.setupDetails = [...new Set([message, ...input, ...verification, ...other].filter(Boolean))].join('\n');
+        tile.setupDetails = [...new Set([message, reply?.message, reply?.log, ...input, ...verification, ...other].filter(Boolean))].join('\n');
         if (latest && !busy && state.page === 'setup') $(finished ? 'setup-done' : unpackStop ? 'setup-edit' : 'setup-retry').focus();
     }
 
@@ -1175,8 +1236,6 @@
         $('scorebug-game').textContent = gameVersion(tile) || t('game.unknown');
         $('scorebug-runtime-label').textContent = t(preview ? 'show26.packageVersion' : 'gameChannel.name');
         $('scorebug-runtime').textContent = version || '—';
-        $('manage-updates').hidden = preview;
-        $('show26-release-note').hidden = !preview;
         const line = $('scorebug-status');
         line.textContent = '';
         const dot = make('i', 'dot ' + summary.tone);
@@ -1333,11 +1392,16 @@
             tile.gameStatus = t(removed ? 'package.removed' : 'package.removeFailed');
             if (isCurrent(tile)) status('game-status', tile.gameStatus);
         });
-        bind('setup-open', 'click', openSetup);
-        bind('setup-again', 'click', openSetup);
+        bind('setup-open', 'click', () => openSetup());
+        bind('setup-again', 'click', () => openSetup());
         bind('show26-setup-back', 'click', () => returnHome('setup-open'));
         bind('show26-setup-start', 'click', preparePreview);
         bind('show26-fresh-run', 'change', () => { cur().inputs.freshRun = $('show26-fresh-run').checked; });
+        bind('show26-runtime-clear', 'click', () => {
+            cur().inputs.runtime = '';
+            paintPreviewSetup(cur());
+            $('show26-runtime-pick').focus();
+        });
         for (const field of ['dump', 'runtime']) {
             bind('show26-' + field + '-pick', 'click', async () => {
                 const tile = cur();
@@ -1350,9 +1414,9 @@
         }
         bind('setup-back', 'click', () => returnHome('setup-open'));
         bind('setup-cancel', 'click', () => returnHome('setup-open'));
-        bind('setup-edit', 'click', () => showPicker('base-choose'));
+        bind('setup-edit', 'click', () => cur().desc.features.preview ? paintPreviewSetup(cur(), true) : showPicker('base-choose'));
         bind('setup-done', 'click', () => returnHome('setup-open'));
-        bind('setup-retry', 'click', submitSetup);
+        bind('setup-retry', 'click', () => cur().desc.features.preview ? preparePreview() : submitSetup());
         bind('setup-continue', 'click', submitSetup);
         bind('copy-setup', 'click', () => copy(cur().setupDetails, 'setup.detailsCopied'));
 
@@ -1508,6 +1572,11 @@
         document.addEventListener('game-runtime-ready', event => {
             const tile = state.tiles[event.detail?.game];
             if (tile) gameState(tile);
+        });
+        document.addEventListener('show26-package-setup', async ({ detail }) => {
+            if (!state.tiles.show26) return;
+            await selectGame('show26');
+            if (state.current === 'show26') openSetup(detail.version);
         });
         bind('save-player-name', 'click', async () => {
             const name = validatedName($('player-name'), 'player-name-status');

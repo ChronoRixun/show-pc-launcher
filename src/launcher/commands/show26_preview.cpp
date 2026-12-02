@@ -5,9 +5,15 @@
 #include "games/game.hpp"
 #include "games/show26.hpp"
 #include "show23/child_process.hpp"
+#include "tools/checked_download.hpp"
+#include "updater/game_channel.hpp"
+#include "updater/launcher_update.hpp"
+#include "updater/release_source.hpp"
+#include "updater/show26_packages.hpp"
 #include "versioned_start.hpp"
 
 #include <utils/flags.hpp>
+#include <utils/http.hpp>
 #include <utils/named_mutex.hpp>
 #include <utils/properties.hpp>
 #include <utils/property_keys.hpp>
@@ -22,6 +28,8 @@ namespace commands::show26_preview
     {
         namespace fs = std::filesystem;
         namespace paths = show23::input_paths;
+        namespace packages = show26_packages;
+        using release_channel::channel;
         using utils::string::path_to_utf8;
         using utils::string::utf8_to_path;
         using namespace std::chrono_literals;
@@ -34,10 +42,11 @@ namespace commands::show26_preview
             games::server_variable{L"PYTHONDONTWRITEBYTECODE", L"1"}};
         constexpr auto server_ignored_prefix = L"PYTHON";
 
-        enum class task { none, setup, verify, cards, play };
+        enum class task { none, setup, verify, cards, play, check, download };
+        enum class step { check, download, verify, prepare, carry, finish };
         struct outcome
         {
-            std::string message{}, log{};
+            std::string message{}, log{}, confirm_fresh{}, previous_version{};
         };
         struct selection
         {
@@ -49,8 +58,16 @@ namespace commands::show26_preview
 
         std::mutex mutex;
         task active{};
-        std::array<outcome, 5> results;
+        std::array<outcome, 7> results;
         const char* phase = "idle";
+        step setup_step{};
+        bool setup_done{}, setup_cancelled{}, setup_carry{};
+        std::uint64_t bytes_done{}, bytes_total{};
+        std::optional<std::uint64_t> kept_bytes;
+        std::optional<channel> checked_channel;
+        std::optional<packages::offer> offered_package;
+        std::string channel_error;
+        bool unpublished{};
         std::jthread worker;
 
         std::string field(const rapidjson::Value& object, const char* key)
@@ -70,16 +87,129 @@ namespace commands::show26_preview
         }
 
         fs::path data_root() { return utils::properties::get_appdata_path(); }
+        fs::path cache_root() { return game_channel::packages_root(); }
+        std::string launcher_version() { return launcher_update::running_version(); }
 
-        selection read_selection()
+        bool offline()
         {
-            const auto bytes = versions::read_record(data_root() / "user" / "show26.json");
+            return utils::flags::has_flag("offline") || utils::properties::load(property_keys::OFFLINE_MODE) == "true";
+        }
+
+        constexpr auto channel_property = "show26-runtime-channel";
+
+        std::string channel_setting()
+        {
+            const auto value = utils::properties::load(channel_property).value_or("");
+            return value == "stable" || value == "beta" ? value : std::string{};
+        }
+
+        channel selected_channel()
+        {
+            const auto setting = channel_setting();
+            return setting.empty() ? release_source::current_channel() : release_channel::parse_channel(setting);
+        }
+
+        struct feed_result
+        {
+            std::optional<packages::offer> offer;
+            std::string error;
+            bool unpublished{};
+        };
+
+        feed_result check_feed(const channel selected, const std::stop_token stop)
+        {
+            if (offline() || stop.stop_requested()) return {};
+            const std::string repo = "ChronoRixun/show26-pc";
+            const auto release = release_source::resolve_asset(repo, selected, packages::set_file);
+            if (!release.chosen) return {{}, release.error, release.unpublished};
+            const auto& chosen = *release.chosen;
+            const auto url_for = [&](const std::string& name, const std::uint64_t limit)
+            {
+                const auto* asset = chosen.find(name);
+                if (!asset || !asset->size || asset->size > limit || !release_source::allowed_download_url(asset->url, repo))
+                    return std::string{};
+                return release_source::file_url(repo, chosen, name);
+            };
+            const auto index_url = url_for(packages::set_file, packages::manifest_limit);
+            if (index_url.empty()) return {{}, "The release has no usable show26-set.json."};
+            std::string json;
+            const auto response = utils::http::get_data_stream(index_url, {}, {}, {},
+                [&](const char* bytes, std::size_t count)
+                {
+                    if (count > packages::manifest_limit - json.size()) return false;
+                    json.append(bytes, count);
+                    return true;
+                }, [&] { return stop.stop_requested(); }, 20, 0);
+            if (!response || response->code != CURLE_OK || response->response_code != 200 ||
+                json.size() != chosen.find(packages::set_file)->size)
+                return {{}, "Could not download show26-set.json."};
+            auto set = packages::parse(json);
+            if (!set) return {{}, "Expected a schema 1 show26-set.json with unique, known fields."};
+            if (auto error = packages::offer_error(*set, chosen, selected, launcher_version()); !error.empty())
+                return {{}, std::move(error)};
+            auto zip = url_for(set->name, set->size);
+            if (zip.empty()) return {{}, "The Show 26 ZIP URL does not match the release repository."};
+            return {packages::offer{std::move(*set), std::move(json), std::move(zip)}};
+        }
+
+        void store_check(channel selected, feed_result result)
+        {
+            std::lock_guard lock(mutex);
+            checked_channel = selected;
+            offered_package = std::move(result.offer);
+            channel_error = std::move(result.error);
+            unpublished = result.unpublished;
+        }
+
+        void advance(step next)
+        {
+            std::lock_guard lock(mutex);
+            setup_step = next;
+        }
+
+        packages::result fetch_package(const packages::offer& offer, const fs::path& current, const std::stop_token stop,
+                                       const bool setup)
+        {
+            if (setup) advance(step::download);
+            const auto result = packages::fetch(cache_root(), offer, offline(), current, {
+                [](const auto done, const auto total)
+                {
+                    std::lock_guard lock(mutex);
+                    bytes_done = done;
+                    bytes_total = total;
+                }, [&] { return stop.stop_requested() || offline(); },
+                [setup] { if (setup) advance(step::verify); }
+            }, checked_download::download_file);
+            const auto used = packages::kept_bytes(cache_root());
+            std::lock_guard lock(mutex);
+            kept_bytes = used;
+            return result;
+        }
+
+        rapidjson::Document selection_record()
+        {
+            const auto bytes = versions::read_record(data_root() / "user" / "show26.json", 1024 * 1024);
             rapidjson::Document doc;
-            doc.Parse<rapidjson::kParseValidateEncodingFlag>(bytes.data(), bytes.size());
-            const auto id = field(doc, "run");
+            doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(bytes.data(), bytes.size());
+            return doc;
+        }
+
+        selection selection_from(const rapidjson::Value& value)
+        {
+            const auto id = field(value, "run");
             if (id.size() != 16 || id.find_first_not_of("0123456789abcdef") != id.npos) return {};
-            return {utf8_to_path(field(doc, "dump")), utf8_to_path(field(doc, "runtime")), id,
-                field(doc, "version"), field(doc, "fingerprint")};
+            return {utf8_to_path(field(value, "dump")), utf8_to_path(field(value, "runtime")), id,
+                field(value, "version"), field(value, "fingerprint")};
+        }
+
+        selection read_selection() { return selection_from(selection_record()); }
+
+        selection read_previous(const std::string& version)
+        {
+            const auto doc = selection_record();
+            if (!doc.IsObject() || !doc.HasMember("history") || !doc["history"].IsObject()) return {};
+            const auto entry = doc["history"].FindMember(version.c_str());
+            return entry == doc["history"].MemberEnd() ? selection{} : selection_from(entry->value);
         }
 
         bool save_selection(const selection& value)
@@ -87,14 +217,33 @@ namespace commands::show26_preview
             const auto parent = paths::ensure_directory(data_root() / "user");
             rapidjson::Document doc(rapidjson::kObjectType);
             auto& a = doc.GetAllocator();
-            add_text(doc, "dump", path_to_utf8(value.dump), a);
-            add_text(doc, "runtime", path_to_utf8(value.runtime), a);
-            add_text(doc, "run", value.run_id, a);
-            add_text(doc, "version", value.version, a);
-            add_text(doc, "fingerprint", value.fingerprint, a);
+            const auto write = [&](rapidjson::Value& object, const selection& selected)
+            {
+                add_text(object, "dump", path_to_utf8(selected.dump), a);
+                add_text(object, "runtime", path_to_utf8(selected.runtime), a);
+                add_text(object, "run", selected.run_id, a);
+                add_text(object, "version", selected.version, a);
+                add_text(object, "fingerprint", selected.fingerprint, a);
+            };
+            auto previous = selection_record();
+            rapidjson::Value history(rapidjson::kObjectType);
+            if (previous.IsObject() && previous.HasMember("history") && previous["history"].IsObject())
+                history.CopyFrom(previous["history"], a);
+            const auto prior = selection_from(previous);
+            if (!prior.run_id.empty() && versions::valid_version(prior.version) && prior.version != value.version)
+            {
+                history.RemoveMember(prior.version.c_str());
+                rapidjson::Value item(rapidjson::kObjectType);
+                write(item, prior);
+                rapidjson::Value key(prior.version.c_str(), a);
+                history.AddMember(key, item, a);
+            }
+            history.RemoveMember(value.version.c_str());
+            doc.AddMember("history", history, a);
+            write(doc, value);
             rapidjson::StringBuffer output;
-            rapidjson::Writer<rapidjson::StringBuffer> write(output);
-            doc.Accept(write);
+            rapidjson::Writer<rapidjson::StringBuffer> writer(output);
+            doc.Accept(writer);
             return paths::atomically_write(parent, "show26.json", {output.GetString(), output.GetSize()});
         }
 
@@ -106,6 +255,58 @@ namespace commands::show26_preview
         bool same_path(const fs::path& a, const fs::path& b)
         {
             return paths::contains(a, b) && paths::contains(b, a);
+        }
+
+        bool managed_package(const fs::path& root, std::string_view version)
+        {
+            return !root.empty() && packages::cached(cache_root(), version).has_value() &&
+                same_path(root, packages::folder(cache_root(), version));
+        }
+
+        std::string check_dump(const fs::path& dump)
+        {
+            auto metadata = versions::read_record(dump / "sce_sys" / "param.json", 1024 * 1024);
+            if (metadata.starts_with("\xef\xbb\xbf")) metadata.erase(0, 3);
+            rapidjson::Document doc;
+            doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(metadata.data(), metadata.size());
+            if (field(doc, "titleId") != show26::title_id || field(doc, "contentVersion") != show26::game_version)
+                return "Choose the PS5 app0 folder for PPSA30630, version 01.018.000 (see sce_sys/param.json).";
+            const auto executable = paths::inspect(dump / "eboot.bin");
+            if (executable.error != paths::path_error::none || !executable.present || executable.directory)
+                return "The PS5 app0 folder is missing eboot.bin.";
+            return {};
+        }
+
+        packages::result setup_package(const selection& current, const fs::path& requested,
+                                       const std::string& version, const std::stop_token stop)
+        {
+            if (!requested.empty()) return {requested, {}};
+            const auto root = cache_root();
+            const auto channel = selected_channel();
+            const auto launcher = launcher_version();
+            if (!version.empty())
+            {
+                const auto cached = packages::cached(root, version);
+                if (!cached || (channel == release_channel::channel::stable && cached->channel != channel) ||
+                    release_channel::compare(launcher, cached->min_launcher) < 0)
+                    return {{}, "The selected Show 26 package is no longer available on this channel."};
+                return {packages::folder(root, version), {}};
+            }
+            if (!current.runtime.empty() && show26::read_package(current.runtime).error.empty())
+                return {current.runtime, {}};
+            if (const auto cached = packages::newest(root, channel, launcher))
+                return {packages::folder(root, cached->version), {}};
+            if (offline())
+                return {{}, "No Show 26 package is available offline. Choose an extracted package folder."};
+            advance(step::download);
+            auto checked = check_feed(channel, stop);
+            auto offer = checked.offer;
+            auto error = checked.error;
+            store_check(channel, std::move(checked));
+            if (stop.stop_requested()) return {{}, "cancelled"};
+            if (!offer)
+                return {{}, error.empty() ? "No Show 26 package is published for this channel." : std::move(error)};
+            return fetch_package(*offer, current.runtime, stop, true);
         }
 
         bool prepared(const selection& selected)
@@ -133,6 +334,18 @@ namespace commands::show26_preview
             return regular(selected.run() / "app.exe") && regular(selected.run() / "app-online.exe");
         }
 
+        bool carried(const fs::path& run)
+        {
+            const auto bytes = versions::read_record(run / "carry-over.json", 1024 * 1024);
+            rapidjson::Document receipt;
+            receipt.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(bytes.data(), bytes.size());
+            return receipt.IsObject() && field(receipt, "result") == "ok" &&
+                std::count_if(receipt.MemberBegin(), receipt.MemberEnd(), [](const auto& member)
+                {
+                    return std::string_view(member.name.GetString(), member.name.GetStringLength()) == "result";
+                }) == 1;
+        }
+
         std::string diagnostic(const fs::path& log, std::string_view prefix)
         {
             std::ifstream file(log, std::ios::binary | std::ios::ate);
@@ -150,7 +363,7 @@ namespace commands::show26_preview
         }
 
         outcome invoke(const show26::package& runtime, const fs::path& script,
-            std::span<const std::wstring> args, std::stop_token stop_token, bool play = false)
+            std::span<const std::wstring> args, std::stop_token stop_token, bool play = false, bool keep_log = false)
         {
             if (stop_token.stop_requested()) return {};
             const auto logs = paths::ensure_directory(data_root() / "logs" / "show26");
@@ -184,30 +397,57 @@ namespace commands::show26_preview
                 child.stop();
                 return {};
             }
-            if (child.exit_code() == 0) return {};
+            if (child.exit_code() == 0) return {{}, keep_log ? log_path : ""};
             const auto detail = diagnostic(log, script == runtime.prepare ? "Prepare failed:" : "Play failed:");
             return {detail.empty() ? "The Show 26 preview command failed. See its log." : detail, log_path};
         }
 
         outcome perform(task operation, const fs::path& requested_dump, const fs::path& requested_runtime,
-            const std::wstring& mode, bool fresh_run, std::stop_token stop_token)
+            const std::wstring& mode, bool fresh_run, const std::string& version, const std::string& consent,
+            std::stop_token stop_token)
         {
+            if (operation == task::check)
+            {
+                const auto selected = selected_channel();
+                store_check(selected, check_feed(selected, stop_token));
+                return {};
+            }
             // A preview package can be shared by launcher installs. Serialize operations that use
-            // its card cache or the preview server's fixed loopback ports.
+            // its cache, prepared runs or the preview server's fixed loopback ports.
             static utils::named_mutex lease("show26-preview-activity");
             std::unique_lock activity(lease, std::try_to_lock);
             if (!activity) return {"Show 26 is already in use."};
 
             auto selected = read_selection();
+            if (operation == task::download)
+            {
+                std::optional<packages::offer> offer;
+                {
+                    std::lock_guard lock(mutex);
+                    offer = offered_package;
+                }
+                return {fetch_package(*offer, selected.runtime, stop_token, false).error};
+            }
             const auto dump = paths::inspect(operation == task::setup ? requested_dump : selected.dump);
-            if (!dump.directory || dump.error != paths::path_error::none) return {"Choose the unpacked PS5 app0 folder."};
-            const auto runtime = show26::read_package(operation == task::setup ? requested_runtime : selected.runtime);
+            if (!dump.directory || dump.error != paths::path_error::none) return {"Choose the PS5 app0 folder."};
+            const auto data = paths::inspect(data_root());
+            if (data.error != paths::path_error::none || overlaps(dump.path, data.path))
+                return {"Choose a PS5 app0 folder outside the launcher data folder."};
+            auto runtime_path = selected.runtime;
+            if (operation == task::setup)
+            {
+                if (auto error = check_dump(dump.path); !error.empty()) return {std::move(error)};
+                const auto source = setup_package(selected, requested_runtime, version, stop_token);
+                if (!source.error.empty()) return {source.error};
+                runtime_path = source.package;
+                advance(step::verify);
+            }
+            const auto runtime = show26::read_package(runtime_path);
             if (!runtime.error.empty()) return {runtime.error};
             const auto root = paths::inspect(runtime.root);
-            const auto data = paths::inspect(data_root());
-            if (root.error != paths::path_error::none || data.error != paths::path_error::none ||
-                overlaps(dump.path, root.path) || overlaps(dump.path, data.path) || overlaps(data.path, root.path))
-                return {"Choose an app0 folder and a Show 26 package outside each other and outside the launcher data folder."};
+            if (root.error != paths::path_error::none || overlaps(dump.path, root.path) ||
+                (overlaps(data.path, root.path) && !managed_package(root.path, runtime.version)))
+                return {"Choose a Show 26 package folder outside the PS5 app0 and launcher data folders."};
             if (operation != task::setup && runtime.fingerprint != selected.fingerprint)
                 return {"The Show 26 package changed. Run Set up again to use it."};
 
@@ -219,10 +459,52 @@ namespace commands::show26_preview
                 : show26::verify_package(runtime);
             if (!error.empty()) return {error};
             if (stop_token.stop_requested()) return {};
-
-            if (operation == task::setup && (fresh_run || !same_path(selected.dump, dump.path) ||
-                !same_path(selected.runtime, runtime.root) || selected.fingerprint != runtime.fingerprint))
-                selected = {dump.path, runtime.root, versions::request_id(), runtime.version, runtime.fingerprint};
+            fs::path carry_from;
+            if (operation == task::setup)
+            {
+                advance(step::prepare);
+                const auto matches = [&](const selection& previous)
+                {
+                    return !previous.run_id.empty() && same_path(previous.runtime, runtime.root) &&
+                        previous.fingerprint == runtime.fingerprint;
+                };
+                if (fresh_run || !matches(selected) || !same_path(selected.dump, dump.path))
+                {
+                    const auto previous = read_previous(runtime.version);
+                    const bool changing_version = !selected.run_id.empty() && runtime.version != selected.version;
+                    if (!fresh_run && changing_version && matches(previous))
+                    {
+                        if (!same_path(previous.dump, dump.path))
+                            return {"Choose the PS5 app0 folder previously used with this package: " + path_to_utf8(previous.dump)};
+                        if (!prepared(previous) || !prepared_images(previous))
+                            return {"This version's previous run is unavailable. Use Start a fresh run to prepare a new one."};
+                        selected = previous;
+                    }
+                    else
+                    {
+                        if (!fresh_run && changing_version)
+                        {
+                            const bool forward = release_channel::compare(runtime.version, selected.version) > 0;
+                            if (forward && runtime.carry_over)
+                            {
+                                if (!prepared(selected) || !prepared_images(selected))
+                                    return {"The previous run could not be validated for save carry-over."};
+                                carry_from = selected.run();
+                                std::lock_guard lock(mutex);
+                                setup_carry = true;
+                            }
+                            else
+                            {
+                                const auto token = versions::sha256(selected.run_id + "\n" + selected.fingerprint + "\n" +
+                                    runtime.fingerprint + "\n" + path_to_utf8(runtime.root) + "\n" + path_to_utf8(dump.path));
+                                if (consent != token)
+                                    return {{}, {}, token, selected.version};
+                            }
+                        }
+                        selected = {dump.path, runtime.root, versions::request_id(), runtime.version, runtime.fingerprint};
+                    }
+                }
+            }
 
             if (selected.run_id.empty()) return {"Could not allocate a new Show 26 run folder."};
             const auto run = selected.run();
@@ -239,15 +521,27 @@ namespace commands::show26_preview
             {
                 std::vector<std::wstring> args{dump.path.native(), run.native()};
                 if (operation == task::cards) args.emplace_back(L"--fetch-card-art");
-                const auto result = invoke(runtime, runtime.prepare, args, stop_token);
+                if (!carry_from.empty())
+                {
+                    args.emplace_back(L"--carry-from");
+                    args.push_back(carry_from.native());
+                    advance(step::carry);
+                }
+                const auto result = invoke(runtime, runtime.prepare, args, stop_token, false, !carry_from.empty());
                 if (!result.message.empty() || stop_token.stop_requested()) return result;
                 if (!prepared(selected) || !prepared_images(selected))
-                    return {"Preparation did not produce a valid Show 26 run."};
+                    return {"Preparation did not produce a valid Show 26 run.", result.log};
+                if (!carry_from.empty() && !carried(run))
+                    return {"The prepared Show 26 run has no successful carry-over.json receipt.", result.log};
                 if (operation == task::cards) return {"Card data and pictures are ready."};
                 if (operation == task::setup)
                 {
+                    advance(step::finish);
                     if (!save_selection(selected)) return {"The preview was prepared, but its location could not be saved."};
-                    return {"The Show 26 preview is ready."};
+                    const auto used = packages::kept_bytes(cache_root());
+                    std::lock_guard lock(mutex);
+                    kept_bytes = used;
+                    return {};
                 }
                 return {"The Show 26 package and prepared files verified."};
             }
@@ -260,25 +554,45 @@ namespace commands::show26_preview
         }
 
         bool begin(task operation, fs::path dump = {}, fs::path runtime = {}, std::wstring mode = {},
-            bool fresh_run = false)
+            bool fresh_run = false, std::string version = {}, std::string consent = {})
         {
             if (active != task::none || !versioned_start::unlocked()) return false;
             if (worker.joinable()) worker.join();
             worker = std::jthread([operation, dump = std::move(dump), runtime = std::move(runtime),
-                mode = std::move(mode), fresh_run]
+                mode = std::move(mode), fresh_run, version = std::move(version), consent = std::move(consent)]
                 (const std::stop_token stop_token)
             {
                 outcome completed;
-                try { completed = perform(operation, dump, runtime, mode, fresh_run, stop_token); }
+                try { completed = perform(operation, dump, runtime, mode, fresh_run, version, consent, stop_token); }
                 catch (const std::exception&) { completed.message = "Could not complete the Show 26 preview operation."; }
 
                 std::lock_guard lock(mutex);
+                if (operation == task::setup)
+                {
+                    setup_done = setup_step == step::finish && completed.message.empty();
+                    setup_cancelled = !setup_done && (stop_token.stop_requested() || completed.message == "cancelled");
+                }
+                if (operation == task::download)
+                {
+                    channel_error = completed.message == "cancelled" ? "" : completed.message;
+                }
+                if (operation == task::check && !completed.message.empty()) channel_error = completed.message;
                 results[static_cast<std::size_t>(operation)] = std::move(completed);
                 active = task::none;
                 phase = "idle";
             });
             active = operation;
             results[static_cast<std::size_t>(operation)] = {};
+            if (operation == task::setup)
+            {
+                setup_step = step::check;
+                setup_done = setup_cancelled = setup_carry = false;
+            }
+            if (operation == task::setup || operation == task::download)
+            {
+                bytes_done = 0;
+                bytes_total = operation == task::download ? offered_package->set.size : 0;
+            }
             if (operation == task::play) phase = "preparing";
             return true;
         }
@@ -291,6 +605,18 @@ namespace commands::show26_preview
             response.AddMember("busy", refusal.empty() && active == operation, a);
             add_text(response, "message", refusal.empty() ? report.message : refusal, a);
             add_text(response, "log", refusal.empty() ? report.log : "", a);
+            if (operation == task::setup)
+            {
+                response.AddMember("step", refusal.empty() ? static_cast<unsigned>(setup_step) : 0, a);
+                response.AddMember("succeeded", refusal.empty() && setup_done, a);
+                response.AddMember("canceled", refusal.empty() && setup_cancelled, a);
+                response.AddMember("carrying", refusal.empty() && setup_carry, a);
+                add_text(response, "confirmFresh", refusal.empty() ? report.confirm_fresh : "", a);
+                add_text(response, "previousVersion", refusal.empty() ? report.previous_version : "", a);
+                response.AddMember("canCancel", refusal.empty() && active == task::setup && setup_step < step::finish, a);
+                response.AddMember("done", bytes_done, a);
+                response.AddMember("total", bytes_total, a);
+            }
         }
 
         void status(rapidjson::Document& response)
@@ -305,6 +631,7 @@ namespace commands::show26_preview
             response.AddMember("ready", ready, a);
             response.AddMember("setUp", ready_marker, a);
             response.AddMember("gameMissing", !selected.run_id.empty() && !ready_marker, a);
+            response.AddMember("manualPackage", !selected.runtime.empty() && !paths::contains(cache_root(), selected.runtime), a);
             response.AddMember("busy", active != task::none, a);
             add_text(response, "version", show26::game_version, a);
             add_text(response, "runtimeVersion", selected.version, a);
@@ -317,6 +644,87 @@ namespace commands::show26_preview
 
     bool busy() { std::lock_guard lock(mutex); return active != task::none; }
     bool playing() { std::lock_guard lock(mutex); return active == task::play; }
+
+    void channel_command(const char* command, const rapidjson::Value& request, rapidjson::Document& response)
+    {
+        const std::string_view action(command);
+        std::lock_guard lock(mutex);
+        const auto selected = selected_channel();
+        if (active == task::none && checked_channel && *checked_channel != selected)
+        {
+            checked_channel.reset();
+            offered_package.reset();
+            channel_error.clear();
+            unpublished = false;
+        }
+        const auto is_offline = offline();
+        if (action == "set")
+        {
+            const auto value = field(request, "channel");
+            const bool valid = value.empty() || value == "stable" || value == "beta";
+            if (valid && active == task::none) utils::properties::store(channel_property, value);
+            response.SetBool(valid && active == task::none && channel_setting() == value);
+            return;
+        }
+        if (action == "check")
+        {
+            response.SetBool(!is_offline && (active == task::check || begin(task::check)));
+            return;
+        }
+        if (action == "cancel")
+        {
+            response.SetBool(active == task::download);
+            if (active == task::download) worker.request_stop();
+            return;
+        }
+        const auto launcher = launcher_version();
+        const auto root = cache_root();
+        const auto installed = read_selection();
+        const auto newer = [&](std::string_view version)
+        {
+            return installed.version.empty() || release_channel::compare(version, installed.version) > 0;
+        };
+        const auto cached = packages::newest(root, selected, launcher);
+        const auto available = offered_package && newer(offered_package->set.version) &&
+            (!cached || release_channel::compare(offered_package->set.version, cached->version) > 0);
+        if (action == "download")
+        {
+            response.SetBool(!is_offline && available && field(request, "version") == offered_package->set.version &&
+                begin(task::download));
+            return;
+        }
+        const auto downloaded = cached && (newer(cached->version) || (installed.version != cached->version &&
+            !read_previous(cached->version).run_id.empty()));
+        const bool transferring = active == task::download || (active == task::setup && offered_package &&
+            setup_step >= step::download && setup_step < step::prepare);
+        const bool checking = active == task::check;
+        const auto channel_phase = transferring ? "downloading" : checking ? "checking" :
+            !is_offline && !channel_error.empty() ? "error" : !is_offline && available ? "available" :
+            downloaded ? "ready" : is_offline ? "offline" : unpublished ? "unpublished" :
+            offered_package ? "up-to-date" : "idle";
+        const auto latest = (available || transferring) && offered_package ? offered_package->set.version :
+            cached ? cached->version : installed.version;
+        if (!kept_bytes) kept_bytes = packages::kept_bytes(root);
+        response.SetObject();
+        auto& a = response.GetAllocator();
+        add_text(response, "game", show26::key, a);
+        add_text(response, "setting", channel_setting(), a);
+        add_text(response, "channel", release_channel::channel_name(selected), a);
+        add_text(response, "installed", installed.version, a);
+        add_text(response, "bundled", cached ? cached->version : "", a);
+        add_text(response, "latest", latest, a);
+        add_text(response, "phase", channel_phase, a);
+        add_text(response, "error", channel_error, a);
+        response.AddMember("busy", checking || transferring, a);
+        response.AddMember("blocked", active != task::none, a);
+        response.AddMember("downloadCancelable", active == task::download, a);
+        response.AddMember("hasRun", !installed.run_id.empty(), a);
+        response.AddMember("reopen", downloaded && !newer(cached->version), a);
+        response.AddMember("missing", available ? packages::missing_bytes(root, offered_package->set) : 0, a);
+        response.AddMember("done", transferring ? bytes_done : 0, a);
+        response.AddMember("total", transferring ? bytes_total : 0, a);
+        response.AddMember("keptBytes", *kept_bytes, a);
+    }
 
     void stop()
     {
@@ -346,12 +754,14 @@ namespace commands::show26_preview
         tile.AddMember("art", art, a);
         rapidjson::Value features(rapidjson::kObjectType);
         features.AddMember("preview", true, a);
+        features.AddMember("runtimeChannel", true, a);
         features.AddMember("versus", false, a);
         tile.AddMember("features", features, a);
 
         rapidjson::Value commands(rapidjson::kObjectType);
         for (const auto& [name, value] : std::initializer_list<std::pair<const char*, const char*>>{
             {"status", "get-show26"}, {"setup", "setup-show26"}, {"setupStatus", "get-show26-setup"},
+            {"cancelSetup", "cancel-show26-setup"},
             {"verify", "verify-show26"}, {"verifyStatus", "get-show26-verify"},
             {"cards", "fetch-show26-cards"}, {"cardsStatus", "get-show26-cards"},
             {"play", "play-show26"}, {"playStatus", "get-show26-play"}, {"stopPlay", "stop-show26-play"}})
@@ -373,8 +783,16 @@ namespace commands::show26_preview
             std::lock_guard lock(mutex);
             const bool fresh = request.IsObject() && request.HasMember("freshRun") && request["freshRun"].IsTrue();
             const auto started = begin(task::setup, utf8_to_path(field(request, "dump")),
-                utf8_to_path(field(request, "runtime")), {}, fresh);
+                utf8_to_path(field(request, "runtime")), {}, fresh, field(request, "packageVersion"),
+                field(request, "confirmFresh"));
             reply(task::setup, response, started ? "" : blocked);
+        });
+        ui.add_command("cancel-show26-setup", [](const auto&, auto& response)
+        {
+            std::lock_guard lock(mutex);
+            const bool can_cancel = active == task::setup && setup_step < step::finish;
+            if (can_cancel) worker.request_stop();
+            response.SetBool(can_cancel);
         });
         ui.add_command("verify-show26", [](const auto&, auto& response)
         {
@@ -384,7 +802,7 @@ namespace commands::show26_preview
         ui.add_command("fetch-show26-cards", [](const auto&, auto& response)
         {
             std::lock_guard lock(mutex);
-            if (utils::flags::has_flag("offline") || utils::properties::load(property_keys::OFFLINE_MODE) == "true")
+            if (offline())
                 reply(task::cards, response, "Card downloads are disabled in launcher offline mode.");
             else reply(task::cards, response, begin(task::cards) ? "" : blocked);
         });

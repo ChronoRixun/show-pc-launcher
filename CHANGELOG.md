@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Show 26 setup downloads and verifies its package after you choose your PS5 game folder. The setup page shows download progress and has an option for an extracted package you already have.
+- Settings > Updates has a Show 26 package row with its own Stable or Beta channel, an option to follow the launcher, and disk space used by retained packages and runs. Update row controls stay on the right, with notes below.
+- Set up a newer Show 26 package to switch to it. Compatible packages copy saves and progress during setup. Older runs and their saves stay in their package folders.
+
 ## 1.2.0
 
 - The MLB The Show 26 tile (PS5, PPSA30630). Set it up from your own unpacked PS5 copy (version 01.018.000) and the Show 26 package ZIP from the show26-pc releases, extracted into a new folder. PLAY starts it with its local server for Diamond Dynasty; Play offline starts it without one.

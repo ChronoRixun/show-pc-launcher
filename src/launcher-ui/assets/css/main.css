@@ -308,10 +308,13 @@ svg { flex: none; }
 .parts td.v { font: 13.5px/1 var(--font-mono); color: var(--text-1); }
 .parts .state { font-size: 12.5px; color: var(--text-2); display: inline-flex; align-items: center; gap: 7px; }
 .game-group-h { margin: 0 0 5px; font: 600 15px/1.2 var(--font-ui); color: var(--text-1); }
-.set-row.update-row { border-top: 1px solid var(--line); padding: 12px 0; }
-.update-controls .actions { justify-content: flex-end; }
-.update-controls .runtime-actions > .actions:not([hidden]) { margin-top: 8px; }
-.runtime-actions .status-line:not([hidden]) { margin: 6px 0 0; text-align: right; }
+.set-row.update-row { display: grid; grid-template-columns: minmax(7.5rem, 1fr) minmax(0, max-content); align-items: start; gap: 4px 12px; border-top: 1px solid var(--line); padding: 12px 0; }
+.update-controls { display: flex; justify-content: flex-end; align-items: flex-start; gap: 8px; min-width: 0; }
+.update-controls > .actions { display: contents; }
+.update-row .update-note:not([hidden]) { grid-column: 1 / -1; margin: 2px 0 0; text-align: left; }
+.setup-advanced > summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+.setup-advanced[open] > summary { margin-bottom: 12px; }
+.show26-fresh { display: block; margin-top: 12px; }
 
 /* ---------- update bar ---------- */
 .update-bar {
@@ -325,6 +328,7 @@ svg { flex: none; }
 
 /* ---------- stages ---------- */
 .stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 6px 0 26px; }
+.stages.has-carry { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .stage { position: relative; text-align: center; }
 .stage::before { content: ""; position: absolute; z-index: 0; top: 15px; left: -50%; width: 100%; height: 2px; background: var(--line-strong); }
 .stage:first-child::before { display: none; }
@@ -434,6 +438,30 @@ svg.icon { width: 16px; height: 16px; }
   flex: 1 1 15rem; min-width: 0; overflow-wrap: anywhere;
 }
 .settings-grid .select-wrap, .settings-grid .seg, .settings-grid .btn { flex: none; }
+.settings-grid .update-controls { max-width: clamp(19rem, calc(100vw - 430px), 43rem); }
+.settings-grid .update-controls .btn {
+  flex: 0 1 auto; min-width: 4rem; min-height: 36px; height: auto; padding: 6px 8px;
+  line-height: 1.2; white-space: normal; overflow-wrap: anywhere; text-align: center;
+}
+.settings-grid .update-controls .select-wrap { display: grid; flex: 0 1 auto; min-width: 5rem; }
+.update-controls .select-wrap select {
+  position: absolute; inset: 0; min-width: 0; width: 100%; height: 100%; padding: 0; color: transparent;
+}
+.update-controls .select-wrap option { color: var(--text-1); }
+.update-controls .select-wrap svg { top: 50%; transform: translateY(-50%); z-index: 1; }
+.update-channel-selection {
+  position: relative; display: flex; align-items: center; min-height: 36px;
+  padding: 5px 28px 5px 10px; line-height: 1.2; font-size: 13px; overflow-wrap: anywhere; pointer-events: none;
+}
+.update-controls select:disabled + .update-channel-selection { color: var(--text-3); }
+@media (max-width: 850px) {
+  .set-row.update-row { grid-template-columns: minmax(6rem, 1fr) minmax(0, max-content); gap: 4px 8px; }
+  .settings-grid .update-controls { gap: 4px; }
+  .settings-grid .update-controls .select-wrap { min-width: 6.5rem; }
+  .settings-grid .update-controls .btn { padding: 5px 6px; font-size: 12px; }
+  .update-channel-selection { padding: 4px 22px 4px 7px; font-size: 12px; }
+  .update-controls .select-wrap svg { right: 6px; }
+}
 .settings-inputs { flex: 0 1 25rem; min-width: min(17rem, 100%); max-width: 100%; }
 .settings-controls { max-width: 100%; justify-content: flex-end; }
 .channel-settings { margin-bottom: 14px; }

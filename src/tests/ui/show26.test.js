@@ -3,9 +3,10 @@ const { page, test } = require('./harness');
 
 const preview = {
     key: 'show26', displayName: 'MLB The Show 26', titleId: 'PPSA30630', playableVersion: '01.018.000',
-    state: 'notSetUp', features: { preview: true, versus: false },
+    state: 'notSetUp', features: { preview: true, versus: false, runtimeChannel: true },
     commands: {
         status: 'get-show26', setup: 'setup-show26', setupStatus: 'get-show26-setup',
+        cancelSetup: 'cancel-show26-setup',
         play: 'play-show26', playStatus: 'get-show26-play', stopPlay: 'stop-show26-play',
         verify: 'verify-show26', verifyStatus: 'get-show26-verify',
         cards: 'fetch-show26-cards', cardsStatus: 'get-show26-cards'
@@ -15,7 +16,7 @@ const preview = {
 function open(status = {}, replies = {}, games = [preview]) {
     const requests = [];
     const view = page({
-        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/launcher-update.js', 'app/main.js'],
+        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/launcher-update.js', 'app/game-channel-view.js', 'app/main.js'],
         backend: { handle(command, payload) {
             requests.push({ command, payload });
             if (command in replies) return typeof replies[command] === 'function' ? replies[command](payload) : replies[command];
@@ -31,19 +32,23 @@ function open(status = {}, replies = {}, games = [preview]) {
     return { ...view, id: name => view.document.getElementById(name), requests };
 }
 
-test('show26 setup picks app0 and the preview folder and surfaces the preparation refusal', async () => {
+test('show26 can Continue with app0 alone and can choose a trusted package under Advanced', async () => {
     const picks = ['Q:\\Dump app0', 'R:\\Preview'];
     const view = open({}, {
         'browse-folder': () => picks.shift(),
-        'setup-show26': { busy: false, message: 'Prepare failed: eboot.bin SHA-256 does not match the supported dump' }
+        'setup-show26': { busy: false, step: 3, message: 'Prepare failed: eboot.bin SHA-256 does not match the supported dump' }
     });
     await view.clock.advance(0);
     view.id('setup-open').click();
     assert.equal(view.id('show26-setup-picker').hidden, false);
     assert.equal(view.id('setup-picker').hidden, true);
+    assert.equal(view.id('show26-advanced').open || false, false);
+    assert.match(view.id('show26-dump-help').textContent, /PPSA30630.*01\.018\.000/);
     view.id('show26-dump-pick').click();
     await view.clock.advance(0);
-    assert.equal(view.id('show26-setup-start').disabled, true);
+    assert.equal(view.id('show26-setup-start').disabled, false);
+    view.id('show26-advanced').open = true;
+    assert.equal(view.id('show26-runtime-pick').textContent, 'Choose package folder');
     view.id('show26-runtime-pick').click();
     await view.clock.advance(0);
     view.id('show26-setup-start').click();
@@ -51,7 +56,12 @@ test('show26 setup picks app0 and the preview folder and surfaces the preparatio
     const setup = view.requests.find(({ command }) => command === 'setup-show26');
     assert.equal(setup.payload.dump, 'Q:\\Dump app0');
     assert.equal(setup.payload.runtime, 'R:\\Preview');
-    assert.match(view.id('show26-setup-result').textContent, /eboot\.bin SHA-256/);
+    assert.equal(view.id('setup-title').textContent, 'Set up stopped');
+    assert.equal(view.id('setup-status').textContent, 'The game could not be prepared');
+    assert.match(view.id('setup-stop-note').textContent, /eboot\.bin SHA-256/);
+    assert.equal(view.id('copy-setup').hidden, false);
+    assert.equal(view.id('setup-edit').hidden, false);
+    assert.equal(view.id('setup-retry').hidden, false);
     assert.equal(view.requests.some(({ command }) => command === 'fetch-show26-cards'), false);
 });
 
@@ -86,27 +96,28 @@ test('show26 Play launches the local server and Play offline requests offline mo
     assert.equal(view.id('show26-cards-result').textContent, 'Cards updated.');
 });
 
-test('show26 lists its release source as plain text in every launcher language', async () => {
-    for (const [language, expected] of Object.entries({
-        en: 'Updates come from show26-pc releases on GitHub.',
-        fr: 'Les mises à jour sont disponibles dans les versions de show26-pc sur GitHub.',
-        es: 'Las actualizaciones se publican en las versiones de show26-pc en GitHub.',
-        ru: 'Обновления выходят в релизах show26-pc на GitHub.'
-    })) {
+test('show26 exposes Manage updates and translates setup and package update strings', async () => {
+    for (const language of ['en', 'fr', 'es', 'ru']) {
         const view = open({ ready: true }, { 'get-settings': { language } });
         await view.clock.advance(0);
-        const note = view.id('show26-release-note');
-        assert.ok(note, language);
-        assert.equal(note.hidden, false, language);
-        assert.equal(note.textContent, expected, language);
-        assert.equal(note.parentElement.querySelector('a'), null, language);
-        assert.equal(view.id('manage-updates').hidden, true, language);
+        assert.equal(view.id('manage-updates').hidden, false, language);
+        const i18n = view.window.LauncherI18n;
+        for (const key of ['setupIntro', 'dumpHelp', 'checkGame', 'download', 'verifyPackage', 'prepare',
+            'manual', 'choosePackage', 'progress', 'updateIntro', 'updateNote', 'keptSpace', 'downloaded']) {
+            const value = i18n.t('show26.' + key);
+            assert.notEqual(value, 'show26.' + key, language);
+            if (language !== 'en') {
+                i18n.setLanguage('en');
+                assert.notEqual(value, i18n.t('show26.' + key), language + ' ' + key);
+                i18n.setLanguage(language);
+            }
+        }
     }
 });
 
 test('show26 setup reuses the current run unless the player asks for a fresh one', async () => {
-    const view = open({ ready: true, setUp: true, sourcePath: 'Q:\Dump', runtimePath: 'R:\Preview' }, {
-        'setup-show26': { busy: false, message: 'Prepared.' }
+    const view = open({ ready: true, setUp: true, sourcePath: 'Q:\\Dump', runtimePath: 'R:\\Preview' }, {
+        'setup-show26': { busy: false, succeeded: true, step: 5 }
     });
     await view.clock.advance(0);
     view.id('game-more').click();
@@ -115,10 +126,119 @@ test('show26 setup reuses the current run unless the player asks for a fresh one
     assert.equal(fresh.checked, false);
     view.id('show26-setup-start').click();
     await view.clock.advance(0);
+    assert.equal(view.id('setup-done').hidden, false);
+    view.id('setup-done').click();
+    view.id('game-more').click();
+    view.id('setup-again').click();
     fresh.checked = true;
     fresh.dispatchEvent({ type: "change" });
     view.id('show26-setup-start').click();
     await view.clock.advance(0);
     assert.deepEqual(view.requests.filter(({ command }) => command === 'setup-show26').map(({ payload }) => payload.freshRun),
         [false, true]);
+});
+
+test('show26 shows byte progress and Cancel returns to the chosen app0 folder', async () => {
+    let canceled = false;
+    const view = open({ sourcePath: 'Q:\\app0' }, {
+        'setup-show26': { busy: true, step: 1, done: 2048, total: 4096, canCancel: true },
+        'cancel-show26-setup': () => { canceled = true; return true; },
+        'get-show26-setup': () => ({ busy: false, canceled })
+    });
+    await view.clock.advance(0);
+    view.id('setup-open').click();
+    view.id('show26-setup-start').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('setup-progress').hidden, false);
+    assert.equal(view.id('setup-pending').getAttribute('aria-valuenow'), '50');
+    assert.match(view.id('unpack-progress').textContent, /2,048 B of 4,096 B \(50%\)/);
+    assert.deepEqual(view.id('setup-stages').querySelectorAll('.stage-name').filter(node => !node.parentElement.hidden)
+        .map(node => node.textContent),
+        ['Check game folder', 'Download package', 'Verify package', 'Prepare game', 'Finish']);
+    view.id('cancel-unpack').click();
+    await view.clock.advance(200);
+    assert.equal(view.id('show26-setup-picker').hidden, false);
+    assert.equal(view.id('show26-dump-path').value, 'Q:\\app0');
+});
+
+test('show26 Settings offers the downloaded package and explains what happens to the old run', async () => {
+    let channel = '';
+    let phase = 'idle';
+    const view = open({ ready: true, setUp: true, sourcePath: 'Q:\\app0', runtimePath: 'R:\\Preview' }, {
+        'set-game-channel': payload => { channel = payload.channel; return true; },
+        'check-game-channel': () => { phase = 'available'; return true; },
+        'download-game-channel': () => { phase = 'ready'; return true; },
+        'get-game-channel': () => ({ game: 'show26', setting: channel, channel: channel || 'stable',
+            installed: '0.1.4', phase, latest: '0.1.5', missing: 2 * 1024 * 1024, hasRun: true, keptBytes: 6 * 1024 * 1024 }),
+        'setup-show26': { busy: false, step: 5, succeeded: true }
+    });
+    await view.clock.advance(0);
+    assert.equal(view.id('game-channel-version-show26').textContent, 'Package version · 0.1.4');
+    const select = view.id('game-channel-show26');
+    assert.deepEqual(select.querySelectorAll('option').map(item => item.textContent),
+        ['Same as the launcher (Stable)', 'Stable', 'Beta']);
+    select.value = 'beta';
+    select.dispatchEvent(new view.window.Event('change'));
+    await view.clock.advance(0);
+    assert.equal(view.id('game-channel-show26').value, 'beta');
+    view.id('check-parts').click();
+    await view.clock.advance(0);
+    assert.equal(view.requests.some(({ command, payload }) => command === 'check-game-channel' && payload.game === 'show26'), true);
+    assert.match(view.id('game-channel-status-show26').textContent, /2\.0 MB/);
+    view.id('game-channel-download-show26').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('game-channel-status-show26').textContent, '0.1.5 is downloaded.');
+    assert.match(view.id('show26-update-note').textContent, /previous run and its saves stay/);
+    assert.match(view.id('show26-kept-space').textContent, /6\.0 MB/);
+    view.id('settings-setup-show26').click();
+    await view.clock.advance(0);
+    assert.match(view.id('setup-lede').textContent, /0\.1\.5/);
+    assert.equal(view.id('show26-fresh-run-row').hidden, true);
+    view.id('show26-setup-start').click();
+    await view.clock.advance(0);
+    assert.equal(view.requests.find(({ command }) => command === 'setup-show26').payload.packageVersion, '0.1.5');
+});
+
+test('show26 asks before starting a package that cannot copy the selected version’s progress', async () => {
+    const view = open({ ready: true, setUp: true, sourcePath: 'Q:\\app0', runtimePath: 'R:\\Preview' }, {
+        'get-game-channel': { game: 'show26', phase: 'ready', latest: '0.1.5', hasRun: true },
+        'setup-show26': ({ confirmFresh }) => confirmFresh ?
+            { succeeded: true, step: 5 } : { confirmFresh: 'verified-package', previousVersion: '0.1.4' }
+    });
+    const decisions = [0, 1];
+    const prompts = [];
+    view.window.showMessageBox = async (title, message) => {
+        prompts.push({ title, message });
+        return decisions.shift();
+    };
+    await view.clock.advance(0);
+    view.id('settings-setup-show26').click();
+    await view.clock.advance(0);
+    view.id('show26-setup-start').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('show26-setup-picker').hidden, false);
+    assert.match(prompts[0].message, /saves and progress stay in version 0\.1\.4/);
+    assert.equal(view.requests.filter(entry => entry.command === 'setup-show26').length, 1);
+    view.id('show26-setup-start').click();
+    await view.clock.advance(0);
+    assert.equal(view.requests.filter(entry => entry.command === 'setup-show26').at(-1).payload.confirmFresh, 'verified-package');
+    assert.equal(view.id('setup-done').hidden, false);
+});
+
+test('show26 marks the save copy stage as failed when the target package refuses it', async () => {
+    const view = open({ sourcePath: 'Q:\\app0' }, {
+        'setup-show26': { busy: true, carrying: true, step: 4 },
+        'get-show26-setup': { busy: false, carrying: true, step: 4, message: 'Prepare failed: saved progress is incompatible' }
+    });
+    await view.clock.advance(0);
+    view.id('setup-open').click();
+    view.id('show26-setup-start').click();
+    await view.clock.advance(0);
+    const stage = view.id('setup-stages').querySelector('[data-stage="carry"]');
+    assert.equal(stage.hidden, false);
+    assert.equal(stage.querySelector('.stage-name').textContent, 'Copy your saves and progress');
+    assert.equal(stage.classList.contains('current'), true);
+    await view.clock.advance(200);
+    assert.equal(stage.classList.contains('failed'), true);
+    assert.equal(view.id('setup-retry').hidden, false);
 });

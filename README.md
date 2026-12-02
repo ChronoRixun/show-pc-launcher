@@ -4,7 +4,7 @@ A Windows launcher for PC ports of MLB The Show games. Each game has its own til
 
 - The **MLB The Show 23** tile includes Setup, Play, Diamond Dynasty against the local server and optional special-card import. Its engine and server come with the launcher.
 - The **MLB The Show 24** tile includes Setup and Play with Diamond Dynasty against the local server. Its engine and server are not in the launcher download: the launcher downloads them from the [show24-pc releases](https://github.com/ChronoRixun/show24-pc/releases) when you ask it to ([MLB The Show 24](#mlb-the-show-24)).
-- The **MLB The Show 26** tile uses a separately downloaded package and your own PS5 game files. See [MLB The Show 26](#mlb-the-show-26).
+- The **MLB The Show 26** tile downloads its package during setup and uses your own PS5 game files. See [MLB The Show 26](#mlb-the-show-26).
 
 Read [Known limits](#known-limits) before you start. For help and news, join [The Show PC Community on Discord](https://discord.gg/uJ729Q9TYJ).
 
@@ -18,7 +18,7 @@ Read [Known limits](#known-limits) before you start. For help and news, join [Th
 - A graphics card with Vulkan support and current drivers.
 - For MLB The Show 23: your own, legally obtained copy for PS4 (`CUSA35521`), version 1.00, either as an unpacked folder or as a package file. The 1.21 update is optional; if you have it, most special-card pictures come from it.
 - For MLB The Show 24: your own, legally obtained copy for PS4 (`CUSA43942`), version 1.00, as an unpacked folder ([MLB The Show 24](#mlb-the-show-24)).
-- For MLB The Show 26: your own PS5 copy (`PPSA30630`, version `01.018.000`) and the extracted Show 26 package.
+- For MLB The Show 26: your own PS5 app0 folder (`PPSA30630`, version `01.018.000`).
 - If you set up from a Show 23 package file: an unpacker program of your own (`orbis-unpkg.exe` or `ps4-pkg-tool.exe`) and about 60 GB of free disk space for the unpacked copy. An unpacked folder is used where it is and is not copied.
 
 ### Download and set up
@@ -52,7 +52,9 @@ The MLB The Show 24 tile works like the MLB The Show 23 one, with these differen
 
 ### MLB The Show 26
 
-Choose **Set up** and select your unpacked app0 folder and the extracted Show 26 package. Get the package ZIP from the [show26-pc releases](https://github.com/ChronoRixun/show26-pc/releases) and extract it to its own folder. The tile's version strip shows the selected package version. To use a new package or start a fresh run, open **⋯ > Set up again**.
+Choose **Set up**, select your PS5 app0 folder, and choose **Continue**. The launcher downloads, verifies and prepares the package in its data folder. In offline mode, setup can use a package already prepared for setup by the launcher. You can also open **Use a package folder you already have** and choose an extracted package you trust.
+
+Under **Settings > Updates**, the Show 26 row shows the installed package and lets you choose Stable, Beta, or follow the launcher. Download a new package there, then choose **Set up again** to switch to it. If the new package supports copying saves and progress, setup copies them and keeps the old run. Otherwise, setup asks before starting the new version with fresh progress. Open **⋯ > Set up again** to start a fresh run deliberately. [Show 26 setup and package details](docs/show26.md)
 
 **Play** starts the local server for Diamond Dynasty. **Play offline** starts without the local server. The **Cards** panel offers **Download special cards** for the prepared run. Turn off launcher **Offline mode** in **Settings > Launcher** to use the download.
 

@@ -116,6 +116,7 @@ namespace commands::ui_commands
 
         cef_ui.add_command("show", [&cef_ui](const auto&, auto&)
         {
+            if (utils::test_instance::active()) return;
             auto* const window = cef_ui.get_window();
             if (!window) return;
 

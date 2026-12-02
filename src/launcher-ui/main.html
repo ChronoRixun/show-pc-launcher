@@ -189,7 +189,6 @@
                             <div class="sb-cell"><div class="sb-label" data-i18n="settings.status">Status</div><div class="sb-sub part-status" id="scorebug-status"></div></div>
                             <div class="sb-cell sb-actions">
                                 <button type="button" class="btn btn-ghost btn-sm" id="manage-updates"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-right"></use></svg><span data-i18n="settings.manage">Manage updates</span></button>
-                                <span class="small faint" id="show26-release-note" data-i18n="show26.releaseNote" hidden>Updates come from show26-pc releases on GitHub.</span>
                             </div>
                         </div>
                     </div>
@@ -206,22 +205,24 @@
                     <div id="show26-setup-picker" hidden>
                         <div class="panel">
                             <div class="field">
-                                <label class="field-label" for="show26-dump-path" data-i18n="show26.dump">PS5 app0 folder</label>
-                                <div class="row"><input class="path" id="show26-dump-path" type="text" readonly><button type="button" class="btn btn-secondary" id="show26-dump-pick" data-i18n="setup.folder">Choose folder</button></div>
+                                <label class="field-label" for="show26-dump-path"><span class="step-num" aria-hidden="true">1</span><span data-i18n="nav.caption">Game</span></label>
+                                <div class="row"><input class="path" id="show26-dump-path" type="text" data-i18n-placeholder="show26.dump" placeholder="PS5 app0 folder" aria-describedby="show26-dump-help" readonly><button type="button" class="btn btn-secondary" id="show26-dump-pick" data-i18n="setup.pickUpdateFolder">Choose folder</button></div>
+                                <p class="hint" id="show26-dump-help" data-i18n="show26.dumpHelp">Choose the PS5 app0 folder for PPSA30630, version 01.018.000.</p>
                             </div>
-                            <div class="field">
+                            <details class="setup-advanced" id="show26-advanced">
+                                <summary data-i18n="show26.manual">Use a package folder you already have</summary>
                                 <label class="field-label" for="show26-runtime-path" data-i18n="show26.runtimeFolder">Extracted Show 26 package</label>
-                                <div class="row"><input class="path" id="show26-runtime-path" type="text" readonly><button type="button" class="btn btn-secondary" id="show26-runtime-pick" data-i18n="setup.folder">Choose folder</button></div>
+                                <div class="row"><input class="path" id="show26-runtime-path" type="text" readonly><button type="button" class="btn btn-secondary" id="show26-runtime-pick" data-i18n="show26.choosePackage">Choose package folder</button><button type="button" class="btn btn-ghost" id="show26-runtime-clear" data-i18n="common.clear" disabled>Clear</button></div>
                                 <p class="hint" data-i18n="show26.runtimeTrust">Setup runs files from this folder. Choose a package you trust.</p>
-                            </div>
-                            <label class="hint" id="show26-fresh-run-row" hidden>
+                            </details>
+                            <label class="hint show26-fresh" id="show26-fresh-run-row" hidden>
                                 <input id="show26-fresh-run" type="checkbox">
                                 <span data-i18n="show26.freshRun">Start a fresh run and keep the previous run in its folder.</span>
                             </label>
-                            <p id="show26-setup-result" class="status-line" role="status" hidden></p>
                         </div>
                         <footer class="setup-footer spread">
-                            <div class="actions"><button type="button" class="btn btn-ghost" id="show26-setup-back" data-i18n="show26.back">Back</button><button type="button" class="btn btn-primary" id="show26-setup-start" data-i18n="show26.prepare" disabled>Prepare game</button></div>
+                            <span class="small faint" id="show26-setup-destination" data-i18n="show26.destination">The package and prepared files go in the launcher’s data folder.</span>
+                            <div class="actions"><button type="button" class="btn btn-ghost" id="show26-setup-back" data-i18n="common.cancel">Cancel</button><button type="button" class="btn btn-primary" id="show26-setup-start" data-i18n="setup.continue" disabled>Continue</button></div>
                         </footer>
                     </div>
                     <div id="setup-picker">
@@ -284,13 +285,18 @@
                                 <div class="stage-name" data-i18n="setup.stageSettings">Write settings</div>
                                 <div class="stage-sub"></div>
                             </li>
+                            <li class="stage todo" data-stage="carry" hidden>
+                                <div class="node"><svg viewBox="0 0 32 32" aria-hidden="true"><rect class="halo" x="3" y="3" width="26" height="26" rx="4" transform="rotate(45 16 16)"/><rect class="shape" x="7" y="7" width="18" height="18" rx="3" transform="rotate(45 16 16)"/><circle class="pip" cx="16" cy="16" r="4"/><path class="glyph" d="M16 10v7m0 4v.1"/></svg></div>
+                                <div class="stage-name" data-i18n="show26.carry">Copy your saves and progress</div>
+                                <div class="stage-sub"></div>
+                            </li>
                             <li class="stage todo" data-stage="finish">
                                 <div class="node"><svg viewBox="0 0 32 32" aria-hidden="true"><rect class="halo" x="3" y="3" width="26" height="26" rx="4" transform="rotate(45 16 16)"/><rect class="shape" x="7" y="7" width="18" height="18" rx="3" transform="rotate(45 16 16)"/><circle class="pip" cx="16" cy="16" r="4"/><path class="glyph" d="M16 10v7m0 4v.1"/></svg></div>
                                 <div class="stage-name" data-i18n="setup.stageFinish">Finish</div>
                                 <div class="stage-sub"></div>
                             </li>
                             </ol>
-                            <div class="progress stage-progress" id="setup-pending" role="progressbar" aria-busy="true" aria-labelledby="setup-title"><i></i></div>
+                            <div class="progress stage-progress" id="setup-pending" role="progressbar" aria-busy="true" aria-labelledby="setup-title"><i id="setup-progress-bar"></i></div>
                             <p id="running-unpacker" class="hint game-source-notice" hidden></p>
                             <p id="unpack-progress" class="hint" hidden></p>
                             <button type="button" class="btn btn-secondary" id="cancel-unpack" hidden data-i18n="common.cancel">Cancel</button>
@@ -435,14 +441,14 @@
                                     <span class="set-help" id="legacy-runtime-version"></span>
                                     <span class="set-help" id="legacy-runtime-status"></span>
                                 </div>
-                                <div class="runtime-actions" id="runtime-actions">
+                                <div class="update-controls" id="runtime-actions">
                                     <div class="actions" id="runtime-action-buttons" hidden>
                                         <button type="button" class="btn btn-secondary" id="settings-update-runtime" data-i18n="runtimeChange.update" hidden>Update engine and server</button>
                                         <button type="button" class="btn btn-ghost" id="settings-rollback-runtime" data-i18n="runtimeChange.rollback" hidden>Restore previous engine and server</button>
                                     </div>
-                                    <p class="status-line" id="settings-runtime-result" role="status" hidden></p>
-                                    <p class="status-line" id="settings-runtime-note" hidden></p>
                                 </div>
+                                <p class="status-line update-note" id="settings-runtime-result" role="status" hidden></p>
+                                <p class="status-line update-note" id="settings-runtime-note" hidden></p>
                             </div>
                             <div class="set-row update-row" id="launcher-update-row">
                                 <div>
@@ -450,7 +456,7 @@
                                     <span class="set-help" id="launcher-installed-version"></span>
                                     <span class="set-help part-status" id="part-status-launcher" role="status"></span>
                                 </div>
-                                <div class="actions settings-controls">
+                                <div class="actions settings-controls update-controls">
                                     <button type="button" class="btn btn-ghost" id="switch-stable" hidden><span data-i18n="settings.goStable">Switch back to Stable</span></button>
                                     <button type="button" class="btn btn-ghost" id="retry-launcher-version" hidden></button>
                                 </div>

@@ -89,8 +89,7 @@ test('every tile has a version strip and shows its own update guidance', async (
         assert.equal(view.id('scorebug').hidden, false);
         assert.equal(view.id('scorebug').querySelector('[data-part="launcher"]'), null);
         assert.equal(view.id('scorebug-status').textContent.length > 0, true);
-        assert.equal(view.id('manage-updates').hidden, game === 'show26');
-        assert.equal(view.id('show26-release-note').hidden, game !== 'show26');
+        assert.equal(view.id('manage-updates').hidden, false);
     }
     assert.equal(view.id('scorebug-game').textContent, '01.018.000');
     assert.equal(view.id('scorebug-runtime').textContent, '0.1.4');
@@ -98,7 +97,6 @@ test('every tile has a version strip and shows its own update guidance', async (
     assert.doesNotMatch(view.id('game-meta').textContent, /0\.1\.4/);
     view.id('show24').click();
     await view.clock.advance(0);
-    assert.equal(view.id('show26-release-note').hidden, true);
     assert.equal(view.id('manage-updates').hidden, false);
     view.id('manage-updates').click();
     await view.clock.advance(0);

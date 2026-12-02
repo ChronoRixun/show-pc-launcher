@@ -72,6 +72,10 @@ Show 24 sets name a `min_launcher` of `1.0.0` or earlier (set-v0.1.0 names `1.0.
 
 `prepare.py` checks the recorded 01.00 base (`game.json`, `param.sfo` `APP_VER` 01.00, the `eboot.bin` size and SHA-256) and builds `boot-linked.bin` and `content.bin` into `data\engine-cache\CUSA43942\v1-<eboot sha256>-<16 hex>` as the port's `run.py` does; the key covers the eboot, `param.sfo`, `libc.prx`, `libSceFios2.prx`, `PS4\ffmpeg.prx` and the scripts. It prepares no trophies: the engine's trophy reader carries a decryption key, so it is not packaged (as for Show 23), and the launch plan leaves `--trophies` out.
 
+## Show 26
+
+Show 26 uses a single complete package and its own release index. The update channel and controls use the same Settings section as the other games. [Show 26 setup and package contract](show26.md)
+
 ## Launcher package
 
 The portable package still carries one Show 23 runtime so that Setup works offline, labelled with the Show 23 runtime version given explicitly (`--runtime-version`, required), never with the launcher version.

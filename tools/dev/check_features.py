@@ -5,6 +5,7 @@ import contextlib
 import ctypes
 from ctypes import wintypes
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -17,10 +18,13 @@ import time
 import traceback
 import uuid
 from datetime import datetime
+from types import SimpleNamespace
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from launcher_cdp import LOOPBACK, session
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import launcher_brand as brand  # noqa: E402
+from update_e2e_game import feed as game_feed  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/tests/fixtures"))
 import show23_028_install  # noqa: E402
 
@@ -287,7 +291,7 @@ def settings_per_game(work, exe, env, name, packager):
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
             f"document.querySelectorAll('#game-list [data-game]').length === {len(games)}"))
         launcher.evaluate("document.getElementById('settings').click()")
-        channels = len(set(games) & {"show23", "show24"})
+        channels = len(set(games) & {"show23", "show24", "show26"})
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
             f"document.querySelectorAll('#game-channels .game-group').length === {channels} && "
             "document.getElementById('game-channel-status-show23').textContent === 'From the install folder' && "
@@ -313,7 +317,9 @@ def settings_per_game(work, exe, env, name, packager):
             runtime, {"game": "show24", "heading": "MLB The Show 24", "channel": "game-channel-show24",
                       "version": "Engine and server · —", "buttons": [
                           "game-channel-download-show24", "settings-update-runtime-show24",
-                          "settings-rollback-runtime-show24"]}]})
+                          "settings-rollback-runtime-show24"]},
+            {"game": "show26", "heading": "MLB The Show 26", "channel": "game-channel-show26",
+             "version": "Package version · —", "buttons": ["game-channel-download-show26"]}]})
         launcher.call("Page.enable")  # without it the script is not added to the reloaded page
         launcher.call("Page.addScriptToEvaluateOnNewDocument", source=only_show23)
         launcher.call("Page.reload")
@@ -343,7 +349,7 @@ def settings_channel_follow(work, exe, env, name, packager):
     shutil.copytree(CEF, data / "data/cef/release")
     shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
     write(data / "user/properties.json", (json.dumps({"launcher-update-channel": "beta"}, indent=2) + "\n").encode())
-    games = ("show23", "show24")
+    games = ("show23", "show24", "show26")
     rows = "JSON.stringify(Object.fromEntries(%s.map(game => [game, {value: document.getElementById('game-channel-' + game)?.value, " \
            "follow: document.getElementById('game-channel-' + game)?.querySelectorAll('option')[0]?.textContent}])))" % json.dumps(list(games))
 
@@ -358,7 +364,7 @@ def settings_channel_follow(work, exe, env, name, packager):
     shots = {}
     with session(instance, available_ports()[0], exe, env) as launcher:
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
-            "document.querySelectorAll('#game-channels .game-group').length === 2"))
+            "document.querySelectorAll('#game-channels .game-group').length === 3"))
         launcher.evaluate("document.getElementById('settings').click()")
         expect(launcher.command("get-settings")["channel"], "beta")
         beta = labels(launcher, "beta")
@@ -377,7 +383,7 @@ def settings_channel_follow(work, exe, env, name, packager):
 
         # Show 23 on its own Beta channel: its row keeps Beta, Show 24 keeps following the launcher.
         expect(launcher.command("set-game-channel", {"game": "show23", "channel": "beta"}), True)
-        own = expect(resolved(launcher), {"show23": "beta", "show24": "stable"})
+        own = expect(resolved(launcher), {"show23": "beta", "show24": "stable", "show26": "stable"})
         expect(launcher.command("set-game-channel", {"game": "show23", "channel": ""}), True)
         launcher.evaluate("document.getElementById('channel-beta').click()")
         back = labels(launcher, "beta")
@@ -542,8 +548,8 @@ def listening(host, port):
         return sock.connect_ex((host, port)) == 0
 
 
-def show26_tile(work, exe, env, name):
-    """Exercise a local preview package through the native bridge without starting a game."""
+def show26_tile(work, exe, env, name, *, capture=None):
+    """Exercise automatic Show 26 Setup against a loopback feed with stand-in packages."""
     instance = f"{name}-26"
     data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
     shutil.copytree(CEF, data / "data/cef/release")
@@ -557,7 +563,8 @@ def show26_tile(work, exe, env, name):
 from pathlib import Path
 import sys
 
-app0, output = (Path(arg) for arg in sys.argv[1:])
+app0, output = (Path(arg) for arg in sys.argv[1:3])
+carry = sys.argv[3:]
 mode = (app0 / 'eboot.bin').read_text().strip()
 errors = {
     'wrong title': 'expected title PPSA30630 version 01.018.000 in app0/sce_sys/param.json',
@@ -566,11 +573,21 @@ errors = {
 }
 if mode in errors:
     sys.exit('Prepare failed: ' + errors[mode])
+if carry:
+    option, previous = carry
+    assert option == '--carry-from'
+    control = app0.parent / 'show26-carry-mode.txt'
+    mode = control.read_text() if control.exists() else 'ok'
+    if mode == 'exit':
+        sys.exit('Prepare failed: stand-in save copy failed')
 output.mkdir(parents=True, exist_ok=True)
 (output / 'preview26.json').write_text(json.dumps({'inputs': {
     'dump': str(app0), 'title': 'PPSA30630', 'version': '01.018.000', 'h2h': False}}))
 for image in ('app.exe', 'app-online.exe'):
     (output / image).write_text('Stand-in. Never executed.')
+if carry:
+    (output / 'save.txt').write_bytes((Path(previous) / 'save.txt').read_bytes())
+    (output / 'carry-over.json').write_text(json.dumps({'result': mode}))
 """,
         "tools/play26.py": b"""import json
 from pathlib import Path
@@ -595,117 +612,319 @@ else:
             files[f"python/{path.name}"] = path.read_bytes()
     abi = f"{sys.version_info.major}{sys.version_info.minor}"
     files[f"python/python{abi}._pth"] = f"{base / 'Lib'}\n{base / 'DLLs'}\n".encode()
-    for path, content in files.items():
+
+    def package_members(version, carry=False):
+        manifest = {"format": 1, "version": version, "python": "python/python.exe",
+                    "prepare": "tools/prepare26.py", "play": "tools/play26.py", "sums": "SHA256SUMS.txt"}
+        if carry:
+            manifest["carry_over"] = 1
+        members = dict(files, **{"show26-package.json": json.dumps(manifest).encode()})
+        checksum = "".join(f"{hashlib.sha256(content).hexdigest()}  {path}\n"
+                           for path, content in sorted(members.items()))
+        return dict(members, **{"SHA256SUMS.txt": checksum.encode()})
+
+    def release(version, carry=False):
+        with BytesIO() as stream:
+            with ZipFile(stream, "w", ZIP_DEFLATED) as archive:
+                for path, content in package_members(version, carry).items():
+                    archive.writestr(path, content)
+            payload = stream.getvalue()
+        zip_name = f"show26-pc-{version}.zip"
+        manifest = {"schema": 1, "game": "show26", "version": version,
+                    "channel": "beta" if "-" in version else "stable", "min_launcher": "1.2.1",
+                    "package": {"name": zip_name, "size": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}}
+        return {"show26-set.json": json.dumps(manifest).encode(), zip_name: payload}
+
+    stable, beta = "0.1.4", "0.1.5-beta.1"
+    for path, content in package_members("0.1.3").items():
         write(package / path, content)
-    checksum = "".join(f"{hashlib.sha256(content).hexdigest()}  {path}\n" for path, content in sorted(files.items()))
-    write(package / "SHA256SUMS.txt", checksum.encode())
-    write(package / "show26-package.json", json.dumps({"format": 1, "version": "0.1.0-preview.1",
-          "python": "python/python.exe", "prepare": "tools/prepare26.py", "play": "tools/play26.py",
-          "sums": "SHA256SUMS.txt"}).encode())
+    source = SimpleNamespace(repo="ChronoRixun/show26-pc", sets={stable: release(stable), beta: release(beta, carry=True), "9.9.9": {}},
+                             tampered={})
     port = available_ports()[0]
+    cache = data / "packages"
+    stable_dir = cache / f"show26-{stable}"
+    stable_zip = f"show26-pc-{stable}.zip"
+    metadata = dump / "sce_sys/param.json"
+    write(metadata, json.dumps({"titleId": "PPSA30630", "contentVersion": "01.018.000"}).encode())
+    original_dump = tree_digest(dump)
+    game = {"game": "show26"}
 
     def page(launcher, expression):
         launcher.wait_command("get-games", lambda _: launcher.evaluate(expression))
 
+    def click(launcher, element):
+        launcher.evaluate(f"document.getElementById({json.dumps(element)}).click()")
+
+    def wait_setup(launcher, success):
+        state = launcher.wait_command("get-show26-setup", lambda state: not state["busy"])
+        expect(state["succeeded"], success)
+        page(launcher, "!document.getElementById('setup-progress').hidden && "
+             "!document.getElementById('setup-failure-actions').hidden && "
+             f"!document.getElementById('{('setup-done' if success else 'setup-retry')}').hidden")
+        return state
+
+    def settings(launcher, phase):
+        click(launcher, "settings")
+        state = launcher.wait_command("get-game-channel", lambda state: state["phase"] == phase, game)
+        launcher.evaluate("window.GameChannelView.reread()")
+        launcher.evaluate("document.getElementById('settings-updates').scrollIntoView()")
+        return state
+
     def shot(launcher, label):
-        if SCREENSHOTS:
-            SCREENSHOTS.mkdir(parents=True, exist_ok=True)
-            launcher.screenshot(SCREENSHOTS / f"show26-{label}.png")
+        if capture:
+            capture(launcher, label)
 
-    with session(instance, port, exe, env) as launcher:
-        shown = launcher.command("get-games")
-        expect([tile["key"] for tile in shown], ["show23", "show24", "show26", "fixture"])
-        expect((shown[2]["titleId"], shown[2]["features"]["versus"]), ("PPSA30630", False))
-        expect(shown[2]["art"], {"card": "show26-card.png", "banner": "show23-banner.png", "thumb": "show26-thumb.png"})
-        page(launcher, "!!document.querySelector('#show26 img')")
-        launcher.evaluate("document.getElementById('show26').click()")
-        page(launcher, "document.getElementById('hero-title').textContent === 'MLB The Show 26'")
-        expect(launcher.command("get-show26")["setUp"], False)
-        shot(launcher, "visible")
-        launcher.evaluate("document.getElementById('setup-open').click()")
-        page(launcher, "!document.getElementById('show26-setup-picker').hidden")
-        shot(launcher, "setup")
+    with game_feed(source, tag_prefix="", zip_chunk_delay=0.15 if capture else 0.05) as (feed, requests):
+        run_env = dict(env, LAUNCHER_FIXTURE_PORT=str(feed))
+        flags = ("-fixture-capture-window",) if capture else ()
+        with session(instance, port, exe, run_env, flags=flags) as launcher:
+            shown = launcher.command("get-games")
+            expect([tile["key"] for tile in shown], ["show23", "show24", "show26", "fixture"])
+            expect((shown[2]["titleId"], shown[2]["features"]["versus"]), ("PPSA30630", False))
+            expect(shown[2]["art"], {"card": "show26-card.png", "banner": "show23-banner.png", "thumb": "show26-thumb.png"})
+            page(launcher, "!!document.querySelector('#show26 img')")
+            expect(launcher.command("get-show26")["setUp"], False)
+            click(launcher, "settings")
+            click(launcher, "check-parts")
+            available = settings(launcher, "available")
+            expect(available["latest"], stable)
+            expect(available["missing"], len(source.sets[stable][stable_zip]))
+            shot(launcher, "settings-available")
 
-        # The off-screen instance has no native folder dialog. Stand in for that dialog only.
-        # All setup, status, verify and play commands still go through the real native bridge.
-        launcher.evaluate(f"""(() => {{
-            const selected = {json.dumps([str(dump), str(package)])};
-            const native = window.executeCommand;
-            window.executeCommand = (name, payload) =>
-                name === 'browse-folder' ? Promise.resolve(selected.shift()) : native(name, payload);
-        }})()""")
-        for folder, path in (("dump", dump), ("runtime", package)):
-            launcher.evaluate(f"document.getElementById('show26-{folder}-pick').click()")
-            page(launcher, f"document.getElementById('show26-{folder}-path').value === {json.dumps(str(path))}")
+            click(launcher, "show26")
+            page(launcher, "document.getElementById('hero-title').textContent === 'MLB The Show 26'")
+            click(launcher, "setup-open")
+            page(launcher, "!document.getElementById('show26-setup-picker').hidden")
+            shot(launcher, "setup")
+            launcher.evaluate(f"""(() => {{
+                const selected = {json.dumps([str(dump), str(package)])};
+                const native = window.executeCommand;
+                window.executeCommand = (name, payload) =>
+                    name === 'browse-folder' ? Promise.resolve(selected.shift()) : native(name, payload);
+            }})()""")
+            click(launcher, "show26-dump-pick")
+            page(launcher, "!document.getElementById('show26-setup-start').disabled")
+            launcher.evaluate("document.getElementById('show26-advanced').open = true")
+            click(launcher, "show26-runtime-pick")
+            page(launcher, f"document.getElementById('show26-runtime-path').value === {json.dumps(str(package))}")
+            shot(launcher, "advanced")
+            click(launcher, "show26-runtime-clear")
+            launcher.evaluate("document.getElementById('show26-advanced').open = false")
 
-        request = {"dump": str(dump), "runtime": str(package)}
-        refusals = []
-        for problem, message in (("wrong title", "expected title PPSA30630"),
-                                 ("wrong version", "version 01.018.000"),
-                                 ("wrong executable", "eboot.bin SHA-256")):
-            executable.write_text(problem)
-            launcher.evaluate("document.getElementById('show26-setup-start').click()")
-            page(launcher, "!document.getElementById('show26-setup-start').disabled && "
-                 f"document.getElementById('show26-setup-result').textContent.includes({json.dumps(message)})")
-            status = launcher.command("get-show26-setup")
-            assert status["message"].startswith("Prepare failed:") and message in status["message"], status
-            assert not (package / "out").exists()
-            refusals.append(problem)
+            refusals = []
+            for title, version in (("OTHER", "01.018.000"), ("PPSA30630", "01.001.000")):
+                metadata.write_text(json.dumps({"titleId": title, "contentVersion": version}))
+                click(launcher, "show26-setup-start")
+                stopped = wait_setup(launcher, False)
+                expect(stopped["step"], 0)
+                assert "PPSA30630" in stopped["message"], stopped
+                click(launcher, "setup-edit")
+                refusals.append(stopped["message"])
+            metadata.write_text(json.dumps({"titleId": "PPSA30630", "contentVersion": "01.018.000"}))
 
-        executable.write_text(" fixture app0 ")
-        launcher.evaluate("document.getElementById('show26-setup-start').click()")
-        page(launcher, "!document.getElementById('show26-setup-start').disabled && "
-             "document.getElementById('show26-setup-result').textContent.includes('is ready')")
-        setup = launcher.command("get-show26-setup")
-        assert "is ready" in setup["message"], setup
-        expect(list(dump.iterdir()), [executable])
-        expect(executable.read_text(), " fixture app0 ")
-        preview = launcher.command("get-show26")
-        expect((preview["ready"], preview["runtimeVersion"]), (True, "0.1.0-preview.1"))
-        launcher.evaluate("document.getElementById('show26-setup-back').click()")
-        page(launcher, "document.getElementById('game-state').textContent === 'Ready' && "
-             "!document.getElementById('show26-play-offline').disabled && "
-             "document.getElementById('play').textContent === 'Play' && "
-             "document.getElementById('scorebug-runtime').textContent === '0.1.0-preview.1' && "
-             "document.getElementById('versus-open').hidden && document.getElementById('match-data-open').hidden")
-        shot(launcher, "ready")
-        run, = (package / "out").iterdir()
-        expect(launcher.command("verify-show26")["busy"], True)
-        verified = launcher.wait_command("get-show26-verify", lambda state: not state["busy"])
-        assert "verified" in verified["message"], verified
-        expect(launcher.command("play-show26", {"mode": "h2h-host"}), False)
-        for mode, button in (("online", "play"), ("offline", "show26-play-offline")):
-            page(launcher, f"!document.getElementById('{button}').disabled")
-            launcher.evaluate(f"document.getElementById('{button}').click()")
-            played = run / f"{mode}.json"
-            result = launcher.wait_command("get-show26-play", lambda state: state["phase"] == "idle" and played.is_file())
-            expect(result["message"], "")
-            expect(json.loads(played.read_bytes()), ["--run", str(run), mode])
-        blocked = launcher.command("fetch-show26-cards")
-        assert not blocked["busy"] and "offline mode" in blocked["message"], blocked
+            payload = source.sets[stable][stable_zip]
+            source.tampered[stable_zip] = payload[:-1] + bytes([payload[-1] ^ 1])
+            click(launcher, "show26-setup-start")
+            launcher.wait_command("get-show26-setup", lambda state: state["done"] > 0 and state["busy"], timeout=12)
+            page(launcher, "Number(document.getElementById('setup-pending').getAttribute('aria-valuenow')) > 0")
+            shot(launcher, "download-progress")
+            click(launcher, "cancel-unpack")
+            canceled = launcher.wait_command("get-show26-setup", lambda state: not state["busy"])
+            expect(canceled["canceled"], True)
+            page(launcher, "!document.getElementById('show26-setup-picker').hidden")
+            assert not stable_dir.exists()
+            assert not list((cache / "show26-downloads").iterdir())
 
-        (run / "app-online.exe").write_text("tampered")
-        (run / "online.json").unlink()
-        expect(launcher.command("play-show26", {"mode": "online"}), True)
-        refused = launcher.wait_command("get-show26-play", lambda state: state["phase"] == "idle")
-        expect(refused["message"], "Play failed: prepared image changed")
-        assert not (run / "online.json").exists()
-        (run / "save.txt").write_text("previous save")
-        expect(launcher.command("setup-show26", {**request, "freshRun": True})["busy"], True)
-        repl = launcher.wait_command("get-show26-setup", lambda state: not state["busy"])
-        assert "is ready" in repl["message"], repl
-        expect((run / "save.txt").read_text(), "previous save")
-        assert len(list((package / "out").iterdir())) == 2
-        (package / "tools/play26.py").write_text("damaged")
-        expect(launcher.command("verify-show26")["busy"], True)
-        corrupt = launcher.wait_command("get-show26-verify", lambda state: not state["busy"])
-        assert "tools/play26.py" in corrupt["message"], corrupt
-        assert not visible_windows(launcher.pid)
+            click(launcher, "show26-setup-start")
+            stopped = wait_setup(launcher, False)
+            expect(stopped["step"], 2)
+            assert "SHA-256" in stopped["message"], stopped
+            expect(launcher.command("get-show26")["setUp"], False)
+            assert not stable_dir.exists()
+            assert not list((cache / "show26-downloads").iterdir())
+            shot(launcher, "bad-hash")
+            del source.tampered[stable_zip]
+
+            executable.write_text("wrong executable")
+            click(launcher, "setup-retry")
+            refused_dump = wait_setup(launcher, False)
+            expect(refused_dump["step"], 3)
+            assert "eboot.bin SHA-256" in refused_dump["message"], refused_dump
+            executable.write_bytes(b"fixture app0\n")
+            click(launcher, "setup-retry")
+            wait_setup(launcher, True)
+            shot(launcher, "success")
+            expect(tree_digest(dump), original_dump)
+            preview = launcher.command("get-show26")
+            expect((preview["ready"], preview["runtimeVersion"], preview["runtimePath"]), (True, stable, str(stable_dir)))
+            click(launcher, "setup-done")
+            page(launcher, "document.getElementById('game-state').textContent === 'Ready' && "
+                 "!document.getElementById('show26-play-offline').disabled && "
+                 "document.getElementById('versus-open').hidden && document.getElementById('match-data-open').hidden")
+            run, = (stable_dir / "out").iterdir()
+            expect(launcher.command("verify-show26")["busy"], True)
+            verified = launcher.wait_command("get-show26-verify", lambda state: not state["busy"])
+            assert "verified" in verified["message"], verified
+            expect(launcher.command("play-show26", {"mode": "h2h-host"}), False)
+            for mode, button in (("online", "play"), ("offline", "show26-play-offline")):
+                page(launcher, f"!document.getElementById('{button}').disabled")
+                click(launcher, button)
+                played = run / f"{mode}.json"
+                result = launcher.wait_command("get-show26-play", lambda state: state["phase"] == "idle" and played.is_file())
+                expect(result["message"], "")
+                expect(json.loads(played.read_bytes()), ["--run", str(run), mode])
+
+            (run / "app-online.exe").write_text("tampered")
+            (run / "online.json").unlink()
+            expect(launcher.command("play-show26", {"mode": "online"}), True)
+            refused = launcher.wait_command("get-show26-play", lambda state: state["phase"] == "idle")
+            expect(refused["message"], "Play failed: prepared image changed")
+            assert not (run / "online.json").exists()
+            (run / "save.txt").write_text("previous save")
+            expect(launcher.command("setup-show26", {"dump": str(dump), "freshRun": True})["busy"], True)
+            repl = launcher.wait_command("get-show26-setup", lambda state: not state["busy"])
+            expect(repl["succeeded"], True)
+            expect((run / "save.txt").read_text(), "previous save")
+            assert len(list((stable_dir / "out").iterdir())) == 2
+            current_run = next(path for path in (stable_dir / "out").iterdir() if path != run)
+            (current_run / "save.txt").write_text("active save")
+
+            settings(launcher, "up-to-date")
+            shot(launcher, "settings-up-to-date")
+            expect(launcher.command("set-game-channel", {**game, "channel": "beta"}), True)
+            expect(launcher.command("check-game-channel", game), True)
+            expect(settings(launcher, "available")["latest"], beta)
+            click(launcher, "game-channel-download-show26")
+            settings(launcher, "downloading")
+            shot(launcher, "settings-downloading")
+            expect(settings(launcher, "ready")["latest"], beta)
+            shot(launcher, "settings-downloaded")
+            expect(launcher.command("get-show26")["runtimeVersion"], stable)
+            assert (run / "save.txt").is_file()
+            layout = show26_update_layout(launcher, capture)
+            if not capture:
+                assert not visible_windows(launcher.pid)
+
+        # The same isolated data is reopened with networking disabled by the test instance.
+        before = list(requests)
+        with session(instance, port, exe, env) as launcher:
+            expect(launcher.command("get-game-channel", game)["setting"], "beta")
+            expect(launcher.command("check-game-channel", game), False)
+            blocked = launcher.command("fetch-show26-cards")
+            assert not blocked["busy"] and "offline mode" in blocked["message"], blocked
+            switch = {"dump": str(dump), "packageVersion": beta}
+            control = dump.parent / "show26-carry-mode.txt"
+            carry_failures = []
+            for mode, message in (("exit", "stand-in save copy failed"), ("refused", "carry-over.json receipt")):
+                control.write_text(mode)
+                expect(launcher.command("setup-show26", switch)["busy"], True)
+                failed = launcher.wait_command("get-show26-setup", lambda state: not state["busy"])
+                assert failed["carrying"] and not failed["succeeded"] and message in failed["message"], failed
+                expect(launcher.command("get-show26")["runtimeVersion"], stable)
+                expect((current_run / "save.txt").read_text(), "active save")
+                carry_failures.append(failed["message"])
+            control.unlink()
+            expect(launcher.command("setup-show26", switch)["busy"], True)
+            updated = launcher.wait_command("get-show26-setup", lambda state: not state["busy"])
+            expect(updated["succeeded"], True)
+            expect(updated["carrying"], True)
+            expect(launcher.command("get-show26")["runtimeVersion"], beta)
+            expect((run / "save.txt").read_text(), "previous save")
+            beta_dir = cache / f"show26-{beta}"
+            selected = json.loads((data / "user/show26.json").read_bytes())
+            beta_run = beta_dir / "out" / f"launcher-{selected['run']}"
+            expect((beta_run / "save.txt").read_text(), "active save")
+            (beta_run / "save.txt").write_text("new progress")
+            expect(launcher.command("set-game-channel", {**game, "channel": "stable"}), True)
+            expect(launcher.command("get-game-channel", game)["reopen"], True)
+            expect(launcher.command("setup-show26", {**switch, "packageVersion": stable})["busy"], True)
+            reopened = launcher.wait_command("get-show26-setup", lambda state: not state["busy"])
+            assert reopened["succeeded"] and not reopened["carrying"], reopened
+            expect(launcher.command("get-show26")["runtimeVersion"], stable)
+            expect((current_run / "save.txt").read_text(), "active save")
+            expect((beta_run / "save.txt").read_text(), "new progress")
+            (stable_dir / "tools/play26.py").write_text("damaged")
+            expect(launcher.command("verify-show26")["busy"], True)
+            corrupt = launcher.wait_command("get-show26-verify", lambda state: not state["busy"])
+            assert "tools/play26.py" in corrupt["message"], corrupt
+            write(stable_dir / "tools/play26.py", files["tools/play26.py"])
+        expect(requests, before)
+        unsupported = "0.1.6"
+        source.sets[unsupported] = release(unsupported)
+        with session(instance, port, exe, run_env) as launcher:
+            expect(launcher.command("check-game-channel", game), True)
+            expect(settings(launcher, "available")["latest"], unsupported)
+            expect(launcher.command("download-game-channel", {**game, "version": unsupported}), True)
+            settings(launcher, "ready")
+            switch = {"dump": str(dump), "packageVersion": unsupported}
+            expect(launcher.command("setup-show26", switch)["busy"], True)
+            pending = launcher.wait_command("get-show26-setup", lambda state: not state["busy"])
+            assert pending["confirmFresh"] and pending["previousVersion"] == stable and not pending["succeeded"], pending
+            expect(launcher.command("get-show26")["runtimeVersion"], stable)
+            expect(launcher.command("setup-show26", {**switch, "confirmFresh": pending["confirmFresh"]})["busy"], True)
+            fresh = launcher.wait_command("get-show26-setup", lambda state: not state["busy"])
+            assert fresh["succeeded"] and not fresh["carrying"], fresh
+            expect(launcher.command("get-show26")["runtimeVersion"], unsupported)
+            expect((current_run / "save.txt").read_text(), "active save")
+
     return {"visibleAtStartup": True, "title": shown[2]["titleId"], "refusals": refusals,
-            "runtimeVersion": preview["runtimeVersion"], "modes": ["offline", "online"],
-            "verified": verified["message"], "packageDamage": corrupt["message"],
-            "preparedImageDamage": refused["message"], "freshRunKeepsPreviousSave": True,
-            "dumpUnchanged": True, "headToHead": False}
+            "stable": stable, "beta": beta, "badHash": stopped["message"], "canceledDownload": True,
+            "preparedImageDamage": refused["message"], "packageDamage": corrupt["message"],
+            "modes": ["offline", "online"], "dumpUnchanged": True, "offlineSetup": True,
+            "channelSurvivedRestart": True, "freshRunKeepsPreviousSave": True, "feedRequests": requests,
+            "carryOverFailures": carry_failures, "carryOverSucceeded": True,
+            "downgradeReopenedRun": True, "noCarryRequiredConsent": True, "updateLayout": layout}
+
+
+def show26_update_layout(launcher, capture):
+    # Use a synthetic Show 23 status to exercise the warning and both runtime buttons
+    # alongside Show 26. The feed and Show 26 row still come from the native bridge.
+    launcher.evaluate("""(() => {
+        const native = window.executeCommand;
+        window.executeCommand = async (command, data) => {
+            const reply = await native(command, data);
+            if (command === 'get-game-channel' && data?.game === 'show23')
+                return { ...reply, installed: '0.2.9', phase: 'up-to-date' };
+            return command !== 'get-show23' ? reply : { ...reply, runtimeUpdateVersion: '0.2.10',
+                runtimeRollbackVersion: '0.2.8', runtimeRollbackBlocked: true };
+        };
+        document.getElementById('show23').click();
+    })()""")
+    launcher.wait_command("get-games", lambda _: launcher.evaluate("!document.getElementById('settings-runtime-note').hidden"))
+    launcher.evaluate("document.getElementById('settings').click()")
+    launcher.evaluate("window.GameChannelView.reread()")
+    geometry = """(() => {
+        const rect = element => {
+            const {x, y, right, bottom, width, height} = element.getBoundingClientRect();
+            return {x, y, right, bottom, width, height};
+        };
+        return [...document.querySelectorAll('#settings-updates .update-row:not([hidden])')].map(row => ({
+            row: rect(row), label: rect(row.firstElementChild),
+            controls: [...row.querySelectorAll('.update-controls button:not([hidden]), .update-controls select:not([aria-hidden])')]
+                .filter(element => element.getBoundingClientRect().width).map(rect),
+            notes: [...row.querySelectorAll('.update-note:not([hidden])')].map(rect),
+        }));
+    })()"""
+    widths = {}
+    for width, height, label in ((960, 600, "minimum"), (1480, 930, "1480x930")):
+        if capture:
+            capture(launcher, f"settings-restore-{label}", size=(width, height))
+        else:
+            launcher.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
+        launcher.evaluate("document.getElementById('settings-updates').scrollIntoView()")
+        measured = launcher.evaluate(geometry)
+        assert measured[0]["notes"] and len(measured[0]["controls"]) >= 3, measured[0]
+        for row in measured:
+            for action in row["controls"]:
+                assert action["y"] <= row["label"]["y"] + 3 and action["x"] >= row["label"]["right"], row
+                assert action["height"] <= 85, row
+                assert action["right"] <= row["row"]["right"] + 1, row
+            for note in row["notes"]:
+                assert abs(note["x"] - row["label"]["x"]) <= 1 and note["y"] >= row["label"]["bottom"], row
+        widths[width] = measured
+    if capture:
+        capture(launcher, "settings-restore-maximized", size="maximized")
+    return widths
 
 
 def show24_tile(work, exe, env, name, packager):
@@ -2012,6 +2231,75 @@ def show23_versions_source(work, exe, env, name, packager):
             "afterRestore": restored, "placement": placement, "screenshots": shots, "visibleOrForegroundWindows": windows}
 
 
+def capture_show26(out, screenshots, capture_script):
+    work = out / f"capture-{uuid.uuid4().hex[:12]}"
+    work.mkdir()
+    exe = work / brand.ENTRY
+    shutil.copyfile(RELEASE / exe.name, exe)
+    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("LAUNCHER_FIXTURE_")}
+    env["LAUNCHER_FIXTURE_MULTI_PROCESS"] = "1"
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.SetWindowPos.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                    ctypes.c_int, ctypes.c_int, wintypes.UINT)
+    user32.MonitorFromWindow.argtypes = (wintypes.HWND, wintypes.DWORD)
+    user32.MonitorFromWindow.restype = wintypes.HANDLE
+    user32.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
+    user32.SetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int, wintypes.LONG)
+    user32.GetDpiForWindow.argtypes = (wintypes.HWND,)
+    user32.GetDpiForWindow.restype = wintypes.UINT
+    user32.SetThreadDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
+    user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+
+    class MonitorInfo(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("display", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+
+    user32.GetMonitorInfoW.argtypes = (wintypes.HANDLE, ctypes.POINTER(MonitorInfo))
+    failures = []
+
+    def capture(launcher, label, size=None):
+        windows = visible_windows(launcher.pid)
+        assert len(windows) == 1, windows
+        window, = windows
+        assert user32.GetForegroundWindow() != window, "The capture window must stay in the background."
+        if size:
+            dpi_context = user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+            try:
+                if size == "maximized":
+                    info = MonitorInfo(size=ctypes.sizeof(MonitorInfo))
+                    assert user32.GetMonitorInfoW(user32.MonitorFromWindow(window, 2), ctypes.byref(info))
+                    size = (info.work.right - info.work.left, info.work.bottom - info.work.top)
+                    style = user32.GetWindowLongW(window, -16)
+                    user32.SetWindowLongW(window, -16, style | 0x01000000)
+                width, height = size
+                if size == (960, 600):
+                    scale = user32.GetDpiForWindow(window) / 96
+                    width, height = round(width * scale), round(height * scale)
+                # Resize only this fixture window; it stays off the virtual desktop and never activates.
+                assert user32.SetWindowPos(window, 1, 0, 0, width, height, 0x0002 | 0x0010)
+            finally:
+                if dpi_context:
+                    user32.SetThreadDpiAwarenessContext(dpi_context)
+            section = '[data-game-group="show23"]' if label.endswith("-minimum") else '#settings-updates'
+            launcher.evaluate(f"document.querySelector({json.dumps(section)}).scrollIntoView()")
+        launcher.evaluate("new Promise(resolve => setTimeout(resolve, 120))")
+        result = subprocess.run([sys.executable, capture_script, "capture", screenshots / f"{label}.png",
+                                 "--process", exe.name, "--pid", str(launcher.pid), "--method", "window"],
+                                check=False, capture_output=True, text=True, timeout=25,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+        print(result.stdout, end="")
+        if result.returncode or "WARNING:" in result.stdout:
+            failures.append(label)
+        assert user32.GetForegroundWindow() != window, "The capture window became foreground."
+
+    report = Report(work)
+    report.check("show26-capture", lambda: show26_tile(work, exe, env, work.name, capture=capture))
+    status = report.finish()
+    if failures:
+        print("Could not capture:", ", ".join(failures))
+    return int(status or bool(failures))
+
+
 def run(out, packager):
     work = out / f"run-{uuid.uuid4().hex[:12]}"
     work.mkdir()
@@ -2225,11 +2513,17 @@ def main():
     parser.add_argument("--show23-packager", type=Path, default=ROOT / "tools/package-versioned.py",
                         help="Packager that stages the runtime of the existing Show 23 install (for example 0.2.8's)")
     parser.add_argument("--screenshots", type=Path, help="Also copy the friend-match and import screenshots to this folder")
+    parser.add_argument("--show26-capture", type=Path, help="Capture the Show 26 setup and update states in a background window")
+    parser.add_argument("--capture-script", type=Path, help="Path to the window capture command for --show26-capture")
     args = parser.parse_args()
     global SCREENSHOTS
     SCREENSHOTS = args.screenshots.resolve() if args.screenshots else None
     out = args.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
+    if args.show26_capture:
+        if not args.capture_script or not args.capture_script.is_file():
+            parser.error("--show26-capture requires the window capture script")
+        return capture_show26(out, args.show26_capture.resolve(), args.capture_script.resolve())
     return run(out, args.show23_packager.resolve())
 
 
