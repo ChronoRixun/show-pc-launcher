@@ -41,8 +41,9 @@ namespace games
         .key = "show20",
         .title_id = "CUSA17357",
         .display_name = "MLB The Show 20",
-        .card_art = "",
-        .banner_art = "",
+        .card_art = "show20-card.png",
+        .banner_art = "show23-banner.png",
+        .thumb_art = "show20-thumb.png",
         .content_id = "UP9000-CUSA17357_00-MLBTHESHOW20SHIP",
         // The two builds the engine's local service supports (size and SHA-256 of eboot.bin).
         .base = {"1.00", "01.00",

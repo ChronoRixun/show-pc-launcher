@@ -24,6 +24,8 @@
     }
 
     function line(info, installed, source) {
+        if (!installed && info.cached && ['idle', 'offline', 'unpublished', 'up-to-date'].includes(info.phase))
+            return t('gameChannel.cachedForSetup', { version: info.cached });
         switch (info.phase) {
             case 'checking': return t('gameChannel.checking');
             case 'up-to-date': return info.installed || info.bundled ? t('settings.upToDate') :

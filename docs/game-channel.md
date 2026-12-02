@@ -56,6 +56,12 @@ A game follows the launcher's update channel unless `<game>-runtime-channel` (`s
 
 The Game engine, Local server and Game profile rows (Settings > Updates and the game page's versions panel) name where the active runtime came from (`get-parts` `source`): `launcher` when its release is the launcher's own bundle ("Included with the launcher"), `channel` when it is an assembled set ("Downloaded update"), and `install` for any other release, which was already in the install folder, for example set up by show23-pc ("From the install folder"). Before Setup they describe the bundle Setup would use. The Versions rows describe Show 23's runtime; Show 24 has no Versions rows, and its Settings > Updates row never says "Included with the launcher": the launcher package carries no Show 24 runtime.
 
+## Show 20
+
+MLB The Show 20 (CUSA17357) uses its own engine and local server set. Set up accepts an unpacked version 1.00 folder and an optional 1.08 update folder. Play uses the 1.00 base. The launcher has a separate Settings > Updates row and install folder for this game.
+
+To provide a local set offline, put its assembled slot and `set.json` under `packages\show20-<version>\` in the launcher data folder. Keep the three part ZIPs by SHA-256 under `packages\show20-downloads\`. Settings > Updates names the cached version before Set up. The normal runtime checks verify the set when preparing the install.
+
 ## Show 24
 
 Show 24's channel is `ChronoRixun/show24-pc` with the same `set-v<version>` releases and strict schema-1 `set.json` (`"game": "show24"`). The launcher package carries no Show 24 runtime, so a set-up tile plays only once a set is downloaded from that channel. While the channel has no set, Settings > Updates says so (`unpublished`, or `offline` in offline mode) and the tile cannot play. Schema 1 lists part ZIPs of the one release, so the engine ZIP built from the show24-pc engine and the server ZIP from the Show 24 server must both be uploaded to that release. Taking the engine from a release of another repository needs a schema 2 (a `repo` and `tag` per part, each checked against its own download allow-list); it is not defined yet.

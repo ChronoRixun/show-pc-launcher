@@ -181,7 +181,10 @@ namespace commands::game_channel_commands
             const auto& game = *state->hooks.game;
             const auto install = install_of(*state);
             const auto active = install.empty() ? std::string{} : game_channel::release_of(install);
-            const auto bundled = game_channel::release_of(state->hooks.launcher_bundle());
+            const auto launcher_bundle = state->hooks.launcher_bundle();
+            const auto bundled = game_channel::release_of(launcher_bundle);
+            const auto selected = install.empty() ? game_channel::select_bundle(game, launcher_bundle) : launcher_bundle;
+            const auto cached = selected != launcher_bundle ? game_channel::release_of(selected) : std::string{};
             const auto json = [&a](const std::string& text)
             {
                 return rapidjson::Value(text.data(), static_cast<rapidjson::SizeType>(text.size()), a);
@@ -193,6 +196,7 @@ namespace commands::game_channel_commands
             response.AddMember("channel", rapidjson::StringRef(release_channel::channel_name(game_channel::channel_for(game))), a);
             response.AddMember("installed", json(active), a);
             response.AddMember("bundled", json(bundled), a);
+            response.AddMember("cached", json(cached), a);
             response.AddMember("phase", json(state->working && state->phase != "downloading" ? "checking" : state->phase), a);
             response.AddMember("busy", state->working, a);
             response.AddMember("latest", json(state->latest), a);

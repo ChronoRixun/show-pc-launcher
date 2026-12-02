@@ -291,7 +291,7 @@ def settings_per_game(work, exe, env, name, packager):
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
             f"document.querySelectorAll('#game-list [data-game]').length === {len(games)}"))
         launcher.evaluate("document.getElementById('settings').click()")
-        channels = len(set(games) & {"show23", "show24", "show26"})
+        channels = len(set(games) & {"show23", "show20", "show24", "show26"})
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
             f"document.querySelectorAll('#game-channels .game-group').length === {channels} && "
             "document.getElementById('game-channel-status-show23').textContent === 'From the install folder' && "
@@ -311,10 +311,14 @@ def settings_per_game(work, exe, env, name, packager):
                "buttons": ["game-channel-download-show23", "settings-update-runtime", "settings-rollback-runtime"]}
     shared = {"launcher": ["switch-stable", "retry-launcher-version"], "shared": ["check-parts"], "tables": 0}
     with session(instance, available_ports()[0], exe, env) as launcher:
-        games = ["show23", "show24", "show26", "fixture"]
-        all_games = settings(launcher, "three-games", games)
+        games = ["show23", "show20", "show24", "show26", "fixture"]
+        all_games = settings(launcher, "four-games", games)
         expect(all_games, {**shared, "tiles": games, "groups": [
-            runtime, {"game": "show24", "heading": "MLB The Show 24", "channel": "game-channel-show24",
+            runtime, {"game": "show20", "heading": "MLB The Show 20", "channel": "game-channel-show20",
+                      "version": "Engine and server · —", "buttons": [
+                          "game-channel-download-show20", "settings-update-runtime-show20",
+                          "settings-rollback-runtime-show20"]},
+            {"game": "show24", "heading": "MLB The Show 24", "channel": "game-channel-show24",
                       "version": "Engine and server · —", "buttons": [
                           "game-channel-download-show24", "settings-update-runtime-show24",
                           "settings-rollback-runtime-show24"]},
@@ -349,7 +353,7 @@ def settings_channel_follow(work, exe, env, name, packager):
     shutil.copytree(CEF, data / "data/cef/release")
     shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
     write(data / "user/properties.json", (json.dumps({"launcher-update-channel": "beta"}, indent=2) + "\n").encode())
-    games = ("show23", "show24", "show26")
+    games = ("show23", "show20", "show24", "show26")
     rows = "JSON.stringify(Object.fromEntries(%s.map(game => [game, {value: document.getElementById('game-channel-' + game)?.value, " \
            "follow: document.getElementById('game-channel-' + game)?.querySelectorAll('option')[0]?.textContent}])))" % json.dumps(list(games))
 
@@ -364,7 +368,7 @@ def settings_channel_follow(work, exe, env, name, packager):
     shots = {}
     with session(instance, available_ports()[0], exe, env) as launcher:
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
-            "document.querySelectorAll('#game-channels .game-group').length === 3"))
+            f"document.querySelectorAll('#game-channels .game-group').length === {len(games)}"))
         launcher.evaluate("document.getElementById('settings').click()")
         expect(launcher.command("get-settings")["channel"], "beta")
         beta = labels(launcher, "beta")
@@ -383,7 +387,7 @@ def settings_channel_follow(work, exe, env, name, packager):
 
         # Show 23 on its own Beta channel: its row keeps Beta, Show 24 keeps following the launcher.
         expect(launcher.command("set-game-channel", {"game": "show23", "channel": "beta"}), True)
-        own = expect(resolved(launcher), {"show23": "beta", "show24": "stable", "show26": "stable"})
+        own = expect(resolved(launcher), {**dict.fromkeys(games, "stable"), "show23": "beta"})
         expect(launcher.command("set-game-channel", {"game": "show23", "channel": ""}), True)
         launcher.evaluate("document.getElementById('channel-beta').click()")
         back = labels(launcher, "beta")
@@ -427,9 +431,9 @@ def tiles_independent(work, exe, env, name, packager):
                     "!document.getElementById('play').hidden && !document.getElementById('play').disabled")
     with session(instance, port, exe, env) as launcher:
         games = launcher.command("get-games")
-        expect([game["key"] for game in games], ["show23", "show24", "show26", "fixture"])
+        expect([game["key"] for game in games], ["show23", "show20", "show24", "show26", "fixture"])
         launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
-        page("document.querySelectorAll('#game-list [data-game]').length === 4 && " + show23_ready)
+        page(f"document.querySelectorAll('#game-list [data-game]').length === {len(games)} && " + show23_ready)
         expect(text("games-caption").lower(), "games")
         shot("show23-ready")
 
@@ -679,9 +683,10 @@ else:
         flags = ("-fixture-capture-window",) if capture else ()
         with session(instance, port, exe, run_env, flags=flags) as launcher:
             shown = launcher.command("get-games")
-            expect([tile["key"] for tile in shown], ["show23", "show24", "show26", "fixture"])
-            expect((shown[2]["titleId"], shown[2]["features"]["versus"]), ("PPSA30630", False))
-            expect(shown[2]["art"], {"card": "show26-card.png", "banner": "show23-banner.png", "thumb": "show26-thumb.png"})
+            expect([tile["key"] for tile in shown], ["show23", "show20", "show24", "show26", "fixture"])
+            show26 = next(tile for tile in shown if tile["key"] == "show26")
+            expect((show26["titleId"], show26["features"]["versus"]), ("PPSA30630", False))
+            expect(show26["art"], {"card": "show26-card.png", "banner": "show23-banner.png", "thumb": "show26-thumb.png"})
             page(launcher, "!!document.querySelector('#show26 img')")
             expect(launcher.command("get-show26")["setUp"], False)
             click(launcher, "settings")
@@ -874,7 +879,7 @@ else:
             expect(launcher.command("get-show26")["runtimeVersion"], unsupported)
             expect((current_run / "save.txt").read_text(), "active save")
 
-    return {"visibleAtStartup": True, "title": shown[2]["titleId"], "refusals": refusals,
+    return {"visibleAtStartup": True, "title": show26["titleId"], "refusals": refusals,
             "stable": stable, "beta": beta, "badHash": stopped["message"], "canceledDownload": True,
             "preparedImageDamage": refused["message"], "packageDamage": corrupt["message"],
             "modes": ["offline", "online"], "dumpUnchanged": True, "offlineSetup": True,
@@ -1008,8 +1013,8 @@ def show24_tile(work, exe, env, name, packager):
     windows = []
     with session(instance, port, exe, env) as launcher:
         games = launcher.command("get-games")
-        expect([game["key"] for game in games], ["show23", "show24", "show26", "fixture"])
-        tile = games[1]
+        expect([game["key"] for game in games], ["show23", "show20", "show24", "show26", "fixture"])
+        tile = next(game for game in games if game["key"] == "show24")
         expect((tile["displayName"], tile["titleId"], tile["state"]), ("MLB The Show 24", "CUSA43942", "notSetUp"))
         expect(tile["art"], {"card": "show24-card.png", "banner": "show23-banner.png", "thumb": "show24-thumb.png"})
         expect(games[0]["art"], {"card": "show23-card.png", "banner": "show23-banner.png", "thumb": "show23-thumb.png"})

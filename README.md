@@ -128,6 +128,8 @@ node src\tests\ui\run.js
 
 Every build lists the MLB The Show 24 tile. `generate.bat --hide-show24-tile` (Premake option `--hide-show24-tile`, define `LAUNCHER_HIDE_SHOW24_TILE`) makes a build that lists it only in test instances; releases are built without it ([design.md](docs/design.md#show-24-tile)). The Show 24 engine and server are not packaged with the launcher; they are published as `set-v<version>` releases of ChronoRixun/show24-pc ([game-channel.md](docs/game-channel.md#show-24)).
 
+Every build also lists the MLB The Show 20 tile. Use `generate.bat --hide-show20-tile` to list it only in test instances. Set up uses an unpacked PS4 game folder, with version 1.00 used for Play. A local Show 20 runtime set can be staged in the [package cache](docs/game-channel.md#show-20).
+
 The build produces the real launcher at `build\bin\x64\Release\show-pc.exe` and the bootstrap at `build\bin\x64\Release\show-pc-bootstrap.exe`. For an offline runtime staging check, use `tools\stage-runtime.ps1` with the same local inputs as the packager. For a launcher test, extract the portable ZIP and use Setup. In a release ZIP, browser files are kept with their version and the Settings data location control moves user settings only.
 
 For source setup, `generate.bat` fetches the five repositories listed in `.gitmodules` from GitHub when initialized as submodules. In a plain source directory it fetches the pinned source archives from `https://codeload.github.com/<owner>/<repo>/zip/<commit>`. CEF is fetched from `https://cef-builds.spotifycdn.com/<cef-build>.tar.bz2`. These are developer build-time contacts.

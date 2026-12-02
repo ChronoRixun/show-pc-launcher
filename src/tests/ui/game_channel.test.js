@@ -55,6 +55,25 @@ test('game channel: Settings > Updates has one row per game with a versions pane
     assert.equal(view.sent('get-game-channel').at(-1).payload.game, 'show23');
 });
 
+test('game channel: Show 20 has its own row and offers the cached set for offline setup', async () => {
+    const show20 = {
+        key: 'show20', displayName: 'MLB The Show 20',
+        features: { runtimeChannel: true }, commands: { status: 'get-show20' }
+    };
+    const view = open({
+        'get-settings': { offline: true, channel: 'stable' },
+        'get-games': [show23, show20],
+        'get-game-channel': ({ game }) => game === 'show20'
+            ? channel({ game, installed: '', bundled: '', cached: '0.1.0', phase: 'offline' })
+            : channel()
+    });
+    await view.clock.advance(0);
+    assert.deepEqual(view.id('game-channels').querySelectorAll('[data-game-group]').map(row => row.dataset.gameGroup),
+        ['show23', 'show20']);
+    assert.equal(view.id('game-channel-status-show20').textContent, '0.1.0 is available offline. Set up the game to use it.');
+    assert.equal(view.id('game-channel-download-show20').hidden, true);
+});
+
 test('game channel: Check for updates asks the game channel, offers the download and refreshes the tile after it', async () => {
     let phase = 'idle';
     const view = open({
