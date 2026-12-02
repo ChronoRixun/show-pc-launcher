@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.2.1
 
-- Show 26 setup downloads and verifies its package after you choose your PS5 game folder. The setup page shows download progress and has an option for an extracted package you already have.
-- Settings > Updates has a Show 26 package row with its own Stable or Beta channel, an option to follow the launcher, and disk space used by retained packages and runs. Update row controls stay on the right, with notes below.
-- Set up a newer Show 26 package to switch to it. Compatible packages copy saves and progress during setup. Older runs and their saves stay in their package folders.
+- MLB The Show 26 setup asks only for your PS5 game folder. The launcher downloads the Show 26 package from the show26-pc releases, verifies it and prepares the game, with progress you can cancel. You can still use a package folder you already extracted.
+- Settings > Updates has an MLB The Show 26 row with its own Stable or Beta choice, the package version and the disk space kept versions use. New Show 26 versions are offered there.
+- Moving to a newer Show 26 version copies your saves and progress when the version supports it; otherwise the launcher says the new version starts fresh and asks first. Older versions and their saves are never moved or deleted.
+- Settings > Updates rows keep names and buttons on one line at every window size; controls move below the text when a row runs out of room.
 
 ## 1.2.0
 
