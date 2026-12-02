@@ -171,7 +171,7 @@ namespace commands::show26_preview
             show23::child_process child;
             const auto log_path = path_to_utf8(log);
             if (!input || !output || !child.start(runtime.python, runtime.root, command, input.get(), output.get(),
-                true, environment, server_ignored_prefix)) return {"Could not start the preview package's bundled Python.", log_path};
+                true, environment, server_ignored_prefix)) return {"Could not start the Show 26 package's bundled Python.", log_path};
 
             if (play)
             {
@@ -207,9 +207,9 @@ namespace commands::show26_preview
             const auto data = paths::inspect(data_root());
             if (root.error != paths::path_error::none || data.error != paths::path_error::none ||
                 overlaps(dump.path, root.path) || overlaps(dump.path, data.path) || overlaps(data.path, root.path))
-                return {"Choose an app0 folder and a preview package outside each other and outside the launcher data folder."};
+                return {"Choose an app0 folder and a Show 26 package outside each other and outside the launcher data folder."};
             if (operation != task::setup && runtime.fingerprint != selected.fingerprint)
-                return {"The preview package changed. Run Set up again to use it."};
+                return {"The Show 26 package changed. Run Set up again to use it."};
 
             const auto card_list = runtime.root / "server" / "card_import26.py";
             const auto card_art = runtime.root / "server" / "card_art26.py";

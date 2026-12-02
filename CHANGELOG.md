@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The MLB The Show 26 preview tile (PS5, PPSA30630). Set it up from your own unpacked PS5 copy (version 01.018.000) and the preview package ZIP from the show26-pc releases, extracted.
+- The MLB The Show 26 tile (PS5, PPSA30630). Set it up from your own unpacked PS5 copy (version 01.018.000) and the Show 26 package ZIP from the show26-pc releases, extracted into a new folder.
 - Open The Show PC Community on Discord from the sidebar or the Support page.
 
 ## 1.1.0

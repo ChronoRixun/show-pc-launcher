@@ -32,7 +32,7 @@ namespace show26
     {
         package result;
         const auto folder = paths::inspect(root);
-        result.error = "Choose the extracted Show 26 preview package folder.";
+        result.error = "Choose the extracted Show 26 package folder.";
         if (!folder.directory || folder.error != paths::path_error::none) return result;
         result.root = folder.path;
         const auto text = versions::read_record(result.root / "show26-package.json");
@@ -50,17 +50,17 @@ namespace show26
         const auto sums = child(result.root, field(doc, "sums"));
         if (!python || !paths::inspect(*python).present)
         {
-            result.error = "Python 3.12 or later is required. Choose a preview package with its bundled Python.";
+            result.error = "Python 3.12 or later is required. Choose a Show 26 package with its bundled Python.";
             return result;
         }
-        result.error = "The preview package manifest is incomplete or invalid.";
+        result.error = "The Show 26 package manifest is incomplete or invalid.";
         if (python->filename() != L"python.exe" || !prepare || prepare->filename() != L"prepare26.py" ||
             !play || play->filename() != L"play26.py" || !sums || sums->filename() != L"SHA256SUMS.txt") return result;
 
         const auto checksums = versions::read_record(*sums, 2 * 1024 * 1024);
         if (checksums.empty())
         {
-            result.error = "The preview package checksum list is missing or unreadable.";
+            result.error = "The Show 26 package checksum list is missing or unreadable.";
             return result;
         }
         return {result.root, *python, *prepare, *play, *sums, version, versions::sha256(text + checksums), checksums, {}};
@@ -70,7 +70,7 @@ namespace show26
         const std::initializer_list<fs::path> additional_files)
     {
         if (!runtime.error.empty()) return runtime.error;
-        constexpr auto malformed = "The preview package checksum list is invalid.";
+        constexpr auto malformed = "The Show 26 package checksum list is invalid.";
         std::set<std::string> checked;
         std::istringstream lines(runtime.checksums);
         for (std::string line; std::getline(lines, line);)
@@ -84,7 +84,7 @@ namespace show26
             if (!target || !checked.insert(utils::string::to_lower(relative)).second) return malformed;
             const auto file = paths::inspect(*target, false, true);
             if (file.links != 1 || paths::sha256(file) != digest)
-                return "Preview package file is missing or changed: " + relative;
+                return "Show 26 package file is missing or changed: " + relative;
         }
         const auto listed = [&](const fs::path& file)
         {
@@ -92,7 +92,7 @@ namespace show26
         };
         if (!listed(runtime.python) || !listed(runtime.prepare) || !listed(runtime.play) ||
             !std::ranges::all_of(additional_files, listed))
-            return "The preview package checksum list omits a required file.";
+            return "The Show 26 package checksum list omits a required file.";
         return {};
     }
 }
