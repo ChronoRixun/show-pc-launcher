@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Open The Show PC Community on Discord from the sidebar or the Support page.
+
 ## 1.1.0
 
 - The MLB The Show 24 tile (PS4, CUSA43942). Set it up from your own unpacked copy of the game (version 1.00; the 1.21 update folder is optional and not played yet). Its engine and local server are not in the launcher download: after Set up, Settings > Updates > Check for updates offers them, and Download fetches them (about 41 MB) from the show24-pc releases. Then Play starts MLB The Show 24 with Diamond Dynasty against its own local server on this PC. The tile has no special-card import, mods or head-to-head yet.

@@ -510,6 +510,11 @@ TEST(trial_start_answers_the_read_only_settings_rows)
         CHECK(!versioned_start::trial_allows(command));
 }
 
+TEST(trial_start_allows_opening_the_community_invite)
+{
+    CHECK(versioned_start::trial_allows("open-community"));
+}
+
 TEST(version_record_readers_allow_an_atomic_replacement_handle)
 {
     fixture f;

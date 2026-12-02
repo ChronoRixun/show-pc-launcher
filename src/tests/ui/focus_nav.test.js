@@ -22,10 +22,10 @@ function rectFromData(element) {
 function open(body = '', { own = true } = {}) {
     const shell = own ? '<div class="window"></div>' : [
         '<div class="window"><div class="sidebar">',
-        '<div id="home" class="nav-item active" role="button" tabindex="0">Home</div>',
-        '<div id="library" class="nav-item" role="button" tabindex="0">Library</div>',
-        '<div id="downloads" class="nav-item" role="button" tabindex="0">Downloads</div>',
-        '<div id="settings" class="nav-item" role="button" tabindex="0">Settings</div>',
+        '<div id="home" class="nav-item active" data-page="home" role="button" tabindex="0">Home</div>',
+        '<div id="library" class="nav-item" data-page="library" role="button" tabindex="0">Library</div>',
+        '<div id="downloads" class="nav-item" data-page="downloads" role="button" tabindex="0">Downloads</div>',
+        '<div id="settings" class="nav-item" data-page="settings" role="button" tabindex="0">Settings</div>',
         '<div class="game-item" data-game="sample-one" tabindex="0">One</div>',
         '<div class="game-item" data-game="sample-two" tabindex="0">Two</div></div>',
         '<div class="content-area"><div class="page-section" id="home-page" style="display: block"></div>',

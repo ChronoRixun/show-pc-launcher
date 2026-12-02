@@ -28,6 +28,7 @@
         <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h5m4 0h9M7 4h4v4H7zm6 6h4v4h-4zM8 16h4v4H8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="icon-support" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM6 6l3 3m6 6 3 3M18 6l-3 3m-6 6-3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="icon-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5zm4 4h8m-8 3h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="icon-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="icon-box" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3zm0 9v9M4 7.5l8 4.5 8-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 22s7-3 7-10V6l-7-3-7 3v6c0 7 7 10 7 10zm-3-10 2 2 4-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -68,6 +69,7 @@
                     </button>
                 </div>
                 <div class="side-spacer"></div>
+                <button type="button" id="community" class="nav nav-item" data-i18n-aria="nav.community" aria-label="Community"><svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chat"></use></svg><span data-i18n="nav.community">Community</span></button>
                 <button type="button" id="settings" class="nav nav-item" data-page="settings"><svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-settings"></use></svg><span data-i18n="settings.title">Settings</span></button>
                 <button type="button" id="support" class="nav nav-item" data-page="support"><svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-support"></use></svg><span data-i18n="support.title">Support</span></button>
                 <footer class="side-foot">
@@ -489,6 +491,11 @@
                             <div class="actions"><button type="button" class="btn btn-ghost" id="open-logs"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-folder"></use></svg><span data-i18n="support.logs">Open logs folder</span></button><button type="button" class="btn btn-secondary" id="refresh-diagnostics"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-refresh"></use></svg><span data-i18n="support.refresh">Refresh</span></button><button type="button" class="btn btn-primary" id="copy-diagnostics" data-autofocus><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-copy"></use></svg><span data-i18n="support.copy">Copy diagnostics</span></button></div>
                         </div>
                         <div id="diagnostics" class="log" tabindex="0" data-i18n-aria="support.diagnostics" aria-label="Diagnostics"></div>
+                    </section>
+                    <section class="panel" aria-labelledby="support-community-heading">
+                        <h2 id="support-community-heading" class="section-h" data-i18n="support.community">Community</h2>
+                        <p class="muted" data-i18n="support.communityText">Ask questions and find head-to-head opponents in The Show PC Community on Discord.</p>
+                        <div class="actions"><button type="button" class="btn btn-secondary" id="open-community" data-i18n-aria="support.openCommunity" aria-label="Open Discord"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chat"></use></svg><span data-i18n="support.openCommunity">Open Discord</span></button></div>
                     </section>
                 </section>
             </main>

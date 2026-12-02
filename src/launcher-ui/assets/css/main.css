@@ -481,6 +481,7 @@ svg.icon { width: 16px; height: 16px; }
 .empty-art { width: 88px; height: 88px; color: var(--line-strong); }
 .mods-note { margin: 14px 0 0; }
 .support-panel { flex: 1; display: flex; flex-direction: column; }
+#support-page > .panel + .panel { margin-top: 16px; }
 .support-toolbar { margin-bottom: 14px; }
 .support-toolbar p { margin: 0; }
 .support-toolbar .actions { flex: none; flex-wrap: nowrap; }

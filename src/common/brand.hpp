@@ -11,6 +11,7 @@
 #define LAUNCHER_BRAND_SLOT_EXE "show-pc-launcher.exe"
 #define LAUNCHER_BRAND_REPOSITORY "ChronoRixun/show-pc-launcher"
 #define LAUNCHER_BRAND_PROJECT_URL "https://github.com/ChronoRixun/show-pc-launcher"
+#define LAUNCHER_BRAND_COMMUNITY_URL "https://discord.gg/uJ729Q9TYJ"
 #define LAUNCHER_BRAND_RECORD_PREFIX "show-pc"
 #define LAUNCHER_BRAND_VERSIONS "versions"
 #define LAUNCHER_BRAND_ARCHIVE_SUFFIX "-win64-native-portable"
@@ -50,6 +51,7 @@ namespace brand
     inline constexpr auto user_agent = LAUNCHER_BRAND_ROOT "-launcher";
     inline constexpr auto launcher_repository = LAUNCHER_BRAND_REPOSITORY;
     inline constexpr auto releases_url = LAUNCHER_BRAND_PROJECT_URL "/releases";
+    inline constexpr auto community_url = L"" LAUNCHER_BRAND_COMMUNITY_URL;
 
     // Window properties the launcher sets on its own windows; a second start finds the
     // running window through them, so they must differ between products.
