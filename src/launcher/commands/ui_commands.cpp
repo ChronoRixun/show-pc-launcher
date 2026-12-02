@@ -2,6 +2,7 @@
 #include <brand.hpp>
 #include "versioned_start.hpp"
 #include "ui_commands.hpp"
+#include "show26_preview.hpp"
 #include "cef/cef_ui.hpp"
 
 #include "folder_actions.hpp"
@@ -151,7 +152,7 @@ namespace commands::ui_commands
                 response.AddMember("error", rapidjson::StringRef(code), allocator);
             };
 
-            if (commands::play_active() || commands::card_import_active()) { set_error("busy"); return; }
+            if (commands::play_active() || commands::card_import_active() || show26_preview::busy()) { set_error("busy"); return; }
             if (utils::test_instance::active()) { set_error("test-instance"); return; }
             const bool to_portable = request.IsObject() && request.HasMember("portable") &&
                                      request["portable"].IsBool() && request["portable"].GetBool();
@@ -193,7 +194,7 @@ namespace commands::ui_commands
         cef_ui.add_command("relaunch", [&cef_ui](const auto&, rapidjson::Document& response)
         {
             if (utils::test_instance::active()) { response.SetBool(false); return; }
-            if (commands::play_active() || commands::card_import_active()) { response.SetBool(false); return; }
+            if (commands::play_active() || commands::card_import_active() || show26_preview::busy()) { response.SetBool(false); return; }
             response.SetBool(true);
             if (versioned_start::request_restart()) cef_ui.close_browser();
             else
@@ -206,7 +207,7 @@ namespace commands::ui_commands
         cef_ui.add_command("relaunch-online", [&cef_ui](const auto&, rapidjson::Document& response)
         {
             if (utils::test_instance::active()) { response.SetBool(false); return; }
-            if (commands::play_active() || commands::card_import_active()) { response.SetBool(false); return; }
+            if (commands::play_active() || commands::card_import_active() || show26_preview::busy()) { response.SetBool(false); return; }
             response.SetBool(true);
             utils::properties::store(property_keys::OFFLINE_MODE, "false");
             if (versioned_start::layout())

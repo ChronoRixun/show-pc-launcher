@@ -1,6 +1,23 @@
 (function () {
     const translations = {
         "en": {
+            "show26": {
+                "freshRun": "Start a fresh run and keep the previous run in its folder.",
+                "offline": "Offline",
+                "online": "Online (local server)",
+                "intro": "Set up the private preview with your own PS5 dump.",
+                "runtimeVersion": "Runtime {{version}}",
+                "dump": "PS5 app0 folder",
+                "runtimeFolder": "Extracted preview package",
+                "runtimeTrust": "Setup runs files from this folder. Choose a preview package you trust.",
+                "setupIntro": "Choose your PPSA30630 app0 folder for version 01.018.000 and the extracted preview package.",
+                "prepare": "Prepare game",
+                "preparing": "Preparing the preview…",
+                "cardsNote": "Optionally download card data and pictures from the publisher’s public website.",
+                "cardsFetch": "Download cards and pictures",
+                "cardsWorking": "Downloading card data and pictures…",
+                "back": "Back"
+            },
             "migration": {
                 "title": "Import from show23-pc",
                 "help": "Copies your show23-pc settings into this launcher: player name, resolution, fullscreen, the special-card offer, language, offline mode and update channel. The unpacker program and your approval of it are not copied: choose your unpacker again in Setup, and the launcher asks before it runs it. Your MLB The Show 23 install is used where it is: saves, Diamond Dynasty progress and imported cards stay in it, and nothing in it is moved or changed. Close show23-pc first.",
@@ -783,6 +800,23 @@
             }
         },
         "fr": {
+            "show26": {
+                "freshRun": "Démarrer une nouvelle partie et conserver l’ancienne dans son dossier.",
+                "offline": "Hors ligne",
+                "online": "En ligne (serveur local)",
+                "intro": "Configurez l’aperçu privé avec votre propre copie PS5.",
+                "runtimeVersion": "Environnement {{version}}",
+                "dump": "Dossier app0 PS5",
+                "runtimeFolder": "Paquet d’aperçu extrait",
+                "runtimeTrust": "La configuration exécute des fichiers de ce dossier. Choisissez un paquet d’aperçu de confiance.",
+                "setupIntro": "Choisissez votre dossier app0 PPSA30630 de la version 01.018.000 et le paquet d’aperçu extrait.",
+                "prepare": "Préparer le jeu",
+                "preparing": "Préparation de l’aperçu…",
+                "cardsNote": "Vous pouvez télécharger les données et images des cartes depuis le site public de l’éditeur.",
+                "cardsFetch": "Télécharger les cartes et images",
+                "cardsWorking": "Téléchargement des données et images des cartes…",
+                "back": "Retour"
+            },
             "migration": {
                 "title": "Importer depuis show23-pc",
                 "help": "Copie vos réglages de show23-pc dans ce lanceur : nom du joueur, résolution, plein écran, l’offre de cartes spéciales, la langue, le mode hors ligne et le canal de mise à jour. Le programme d’extraction et votre accord ne sont pas repris : choisissez de nouveau votre programme d’extraction dans la configuration, et le lanceur vous demandera avant de l’exécuter. Votre installation de MLB The Show 23 est utilisée là où elle se trouve : les sauvegardes, la progression Diamond Dynasty et les cartes importées y restent, et rien n’y est déplacé ni modifié. Fermez d’abord show23-pc.",
@@ -1559,6 +1593,23 @@
             }
         },
         "es": {
+            "show26": {
+                "freshRun": "Iniciar una partida nueva y conservar la anterior en su carpeta.",
+                "offline": "Sin conexión",
+                "online": "En línea (servidor local)",
+                "intro": "Configura la vista previa privada con tu propia copia de PS5.",
+                "runtimeVersion": "Entorno de ejecución {{version}}",
+                "dump": "Carpeta app0 de PS5",
+                "runtimeFolder": "Paquete de vista previa extraído",
+                "runtimeTrust": "La configuración ejecuta archivos de esta carpeta. Elige un paquete de vista previa de confianza.",
+                "setupIntro": "Elige tu carpeta app0 de PPSA30630 de la versión 01.018.000 y el paquete de vista previa extraído.",
+                "prepare": "Preparar juego",
+                "preparing": "Preparando la vista previa…",
+                "cardsNote": "Puedes descargar los datos y las imágenes de las cartas del sitio web público del editor.",
+                "cardsFetch": "Descargar cartas e imágenes",
+                "cardsWorking": "Descargando datos e imágenes de las cartas…",
+                "back": "Atrás"
+            },
             "migration": {
                 "title": "Importar desde show23-pc",
                 "help": "Copia tus ajustes de show23-pc en este lanzador: nombre del jugador, resolución, pantalla completa, la oferta de cartas especiales, el idioma, el modo sin conexión y el canal de actualización. El programa de extracción y tu aprobación no se copian: vuelve a elegir tu programa de extracción en la configuración y el lanzador te preguntará antes de ejecutarlo. Tu instalación de MLB The Show 23 se usa donde está: las partidas, el progreso de Diamond Dynasty y las cartas importadas siguen en ella, y nada se mueve ni se modifica. Cierra primero show23-pc.",
@@ -2335,6 +2386,23 @@
             }
         },
         "ru": {
+            "show26": {
+                "freshRun": "Начать новую игру и сохранить предыдущую в её папке.",
+                "offline": "Без сети",
+                "online": "По сети (локальный сервер)",
+                "intro": "Настройте закрытую предварительную версию со своей копией игры для PS5.",
+                "runtimeVersion": "Среда выполнения {{version}}",
+                "dump": "Папка app0 для PS5",
+                "runtimeFolder": "Распакованный пакет предварительной версии",
+                "runtimeTrust": "При настройке запускаются файлы из этой папки. Выберите пакет из доверенного источника.",
+                "setupIntro": "Выберите папку app0 PPSA30630 версии 01.018.000 и распакованный пакет предварительной версии.",
+                "prepare": "Подготовить игру",
+                "preparing": "Подготовка предварительной версии…",
+                "cardsNote": "Данные и изображения карточек можно загрузить с общедоступного сайта издателя.",
+                "cardsFetch": "Скачать карточки и изображения",
+                "cardsWorking": "Загрузка данных и изображений карточек…",
+                "back": "Назад"
+            },
             "migration": {
                 "title": "Импорт из show23-pc",
                 "help": "Переносит в этот лаунчер настройки show23-pc: имя игрока, разрешение, полноэкранный режим, предложение особых карточек, язык, автономный режим и канал обновлений. Программа распаковки и ваше разрешение на её запуск не переносятся: выберите программу распаковки заново при настройке, и лаунчер спросит, прежде чем её запустить. Установка MLB The Show 23 используется там, где она есть: сохранения, прогресс Diamond Dynasty и импортированные карточки остаются в ней, ничего не перемещается и не меняется. Сначала закройте show23-pc.",

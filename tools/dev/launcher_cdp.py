@@ -181,7 +181,7 @@ def attach(name, port, process=None, timeout=25):
 
 
 @contextlib.contextmanager
-def session(name, port, exe=None, env=None):
+def session(name, port, exe=None, env=None, *, flags=()):
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,47}", name) or not 1024 <= port <= 65535:
         raise ValueError("Choose a valid test instance name and debugging port.")
     process = None
@@ -193,7 +193,7 @@ def session(name, port, exe=None, env=None):
                 probe.bind((LOOPBACK, port))
             log = exe.parent / f"launcher-test-{name.lower()}.log"
             with log.open("wb") as stream:
-                process = subprocess.Popen([exe, "-portable", "-test-instance", name, "--remote-debugging-port", str(port)],
+                process = subprocess.Popen([exe, "-portable", "-test-instance", name, "--remote-debugging-port", str(port), *flags],
                                            cwd=exe.parent, env=env, stdin=subprocess.DEVNULL, stdout=stream,
                                            stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
         launcher = attach(name, port, process)

@@ -290,8 +290,9 @@ def settings_per_game(work, exe, env, name, packager):
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
             f"document.querySelectorAll('#game-list [data-game]').length === {len(games)}"))
         launcher.evaluate("document.getElementById('settings').click()")
+        channels = len(set(games) & {"show23", "show24"})
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
-            f"document.querySelectorAll('#game-channels .game-channel').length === {len(games) - games.count('fixture')} && "
+            f"document.querySelectorAll('#game-channels .game-channel').length === {channels} && "
             "document.getElementById('part-status-emulator').textContent === 'From the install folder' && "
             "[...document.querySelectorAll('#game-channels .game-channel .set-help')].every(line => line.textContent)"))
         launcher.evaluate("document.getElementById('settings-updates').scrollIntoView({block: 'start'})")
@@ -309,8 +310,9 @@ def settings_per_game(work, exe, env, name, packager):
                "buttons": ["game-channel-download-show23", "settings-update-runtime", "settings-rollback-runtime"]}
     shared = ["check-parts", "switch-stable", "retry-launcher-version"]
     with session(instance, available_ports()[0], exe, env) as launcher:
-        two = settings(launcher, "two-games", ["show23", "show24", "fixture"])
-        expect(two, {"launcher": ["launcher"], "tiles": ["show23", "show24", "fixture"], "shared": shared, "groups": [
+        games = ["show23", "show24", "show26", "fixture"]
+        all_games = settings(launcher, "three-games", games)
+        expect(all_games, {"launcher": ["launcher"], "tiles": games, "shared": shared, "groups": [
             runtime, {"game": "show24", "heading": "MLB The Show 24", "parts": [], "channel": ["show24"],
                       "label": "Engine and server", "buttons": ["game-channel-download-show24"]}]})
         launcher.call("Page.enable")  # without it the script is not added to the reloaded page
@@ -420,9 +422,9 @@ def tiles_independent(work, exe, env, name, packager):
                     "!document.getElementById('play').hidden && !document.getElementById('play').disabled")
     with session(instance, port, exe, env) as launcher:
         games = launcher.command("get-games")
-        expect([game["key"] for game in games], ["show23", "show24", "fixture"])
+        expect([game["key"] for game in games], ["show23", "show24", "show26", "fixture"])
         launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
-        page("document.querySelectorAll('#game-list [data-game]').length === 3 && " + show23_ready)
+        page("document.querySelectorAll('#game-list [data-game]').length === 4 && " + show23_ready)
         expect(text("games-caption").lower(), "games")
         shot("show23-ready")
 
@@ -541,6 +543,166 @@ def listening(host, port):
         return sock.connect_ex((host, port)) == 0
 
 
+def show26_tile(work, exe, env, name):
+    """Exercise a local preview package through the native bridge without starting a game."""
+    instance = f"{name}-26"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    package = work / "Show 26 preview package"
+    dump = work / "PS5 app0 fixture"
+    write(dump / "eboot.bin", b"fixture app0\n")
+    executable = dump / "eboot.bin"
+    files = {
+        "tools/prepare26.py": b"""import json
+from pathlib import Path
+import sys
+
+app0, output = (Path(arg) for arg in sys.argv[1:])
+mode = (app0 / 'eboot.bin').read_text().strip()
+errors = {
+    'wrong title': 'expected title PPSA30630 version 01.018.000 in app0/sce_sys/param.json',
+    'wrong version': 'expected title PPSA30630 version 01.018.000 in app0/sce_sys/param.json',
+    'wrong executable': 'eboot.bin SHA-256 does not match the supported dump',
+}
+if mode in errors:
+    sys.exit('Prepare failed: ' + errors[mode])
+output.mkdir(parents=True, exist_ok=True)
+(output / 'preview26.json').write_text(json.dumps({'inputs': {
+    'dump': str(app0), 'title': 'PPSA30630', 'version': '01.018.000', 'h2h': False}}))
+for image in ('app.exe', 'app-online.exe'):
+    (output / image).write_text('Stand-in. Never executed.')
+""",
+        "tools/play26.py": b"""import json
+from pathlib import Path
+import sys
+
+args = sys.argv[1:]
+check = args[0] == '--dry-run'
+switch, run, mode = args[1:] if check else args
+assert switch == '--run' and mode in ('offline', 'online')
+if check:
+    image = Path(run) / ('app-online.exe' if mode == 'online' else 'app.exe')
+    if image.read_text() != 'Stand-in. Never executed.':
+        sys.exit('Play failed: prepared image changed')
+else:
+    (Path(run) / (mode + '.json')).write_text(json.dumps(args))
+""",
+        "python/python.exe": (Path(sys.base_prefix) / "python.exe").read_bytes(),
+    }
+    base = Path(sys.base_prefix)
+    for pattern in ("python3*.dll", "vcruntime140*.dll"):
+        for path in base.glob(pattern):
+            files[f"python/{path.name}"] = path.read_bytes()
+    abi = f"{sys.version_info.major}{sys.version_info.minor}"
+    files[f"python/python{abi}._pth"] = f"{base / 'Lib'}\n{base / 'DLLs'}\n".encode()
+    for path, content in files.items():
+        write(package / path, content)
+    checksum = "".join(f"{hashlib.sha256(content).hexdigest()}  {path}\n" for path, content in sorted(files.items()))
+    write(package / "SHA256SUMS.txt", checksum.encode())
+    write(package / "show26-package.json", json.dumps({"format": 1, "version": "0.1.0-preview.1",
+          "python": "python/python.exe", "prepare": "tools/prepare26.py", "play": "tools/play26.py",
+          "sums": "SHA256SUMS.txt"}).encode())
+    port = available_ports()[0]
+
+    def page(launcher, expression):
+        launcher.wait_command("get-games", lambda _: launcher.evaluate(expression))
+
+    def shot(launcher, label):
+        if SCREENSHOTS:
+            SCREENSHOTS.mkdir(parents=True, exist_ok=True)
+            launcher.screenshot(SCREENSHOTS / f"show26-{label}.png")
+
+    with session(instance, port, exe, env) as launcher:
+        shown = launcher.command("get-games")
+        expect([tile["key"] for tile in shown], ["show23", "show24", "show26", "fixture"])
+        expect((shown[2]["titleId"], shown[2]["features"]["versus"]), ("PPSA30630", False))
+        page(launcher, "!!document.getElementById('show26')")
+        launcher.evaluate("document.getElementById('show26').click()")
+        page(launcher, "document.getElementById('hero-title').textContent === 'MLB The Show 26'")
+        expect(launcher.command("get-show26")["setUp"], False)
+        shot(launcher, "visible")
+        launcher.evaluate("document.getElementById('setup-open').click()")
+        page(launcher, "!document.getElementById('show26-setup-picker').hidden")
+        shot(launcher, "setup")
+
+        # The off-screen instance has no native folder dialog. Stand in for that dialog only.
+        # All setup, status, verify and play commands still go through the real native bridge.
+        launcher.evaluate(f"""(() => {{
+            const selected = {json.dumps([str(dump), str(package)])};
+            const native = window.executeCommand;
+            window.executeCommand = (name, payload) =>
+                name === 'browse-folder' ? Promise.resolve(selected.shift()) : native(name, payload);
+        }})()""")
+        for folder, path in (("dump", dump), ("runtime", package)):
+            launcher.evaluate(f"document.getElementById('show26-{folder}-pick').click()")
+            page(launcher, f"document.getElementById('show26-{folder}-path').value === {json.dumps(str(path))}")
+
+        request = {"dump": str(dump), "runtime": str(package)}
+        refusals = []
+        for problem, message in (("wrong title", "expected title PPSA30630"),
+                                 ("wrong version", "version 01.018.000"),
+                                 ("wrong executable", "eboot.bin SHA-256")):
+            executable.write_text(problem)
+            launcher.evaluate("document.getElementById('show26-setup-start').click()")
+            page(launcher, "!document.getElementById('show26-setup-start').disabled && "
+                 f"document.getElementById('show26-setup-result').textContent.includes({json.dumps(message)})")
+            status = launcher.command("get-show26-setup")
+            assert status["message"].startswith("Prepare failed:") and message in status["message"], status
+            assert not (package / "out").exists()
+            refusals.append(problem)
+
+        executable.write_text(" fixture app0 ")
+        launcher.evaluate("document.getElementById('show26-setup-start').click()")
+        page(launcher, "!document.getElementById('show26-setup-start').disabled && "
+             "document.getElementById('show26-setup-result').textContent.includes('is ready')")
+        setup = launcher.command("get-show26-setup")
+        assert "is ready" in setup["message"], setup
+        expect(list(dump.iterdir()), [executable])
+        expect(executable.read_text(), " fixture app0 ")
+        preview = launcher.command("get-show26")
+        expect((preview["ready"], preview["runtimeVersion"]), (True, "0.1.0-preview.1"))
+        launcher.evaluate("document.getElementById('show26-setup-back').click()")
+        page(launcher, "document.getElementById('game-state').textContent === 'Ready' && "
+             "!document.getElementById('show26-play-online').disabled && document.getElementById('versus-open').hidden")
+        shot(launcher, "ready")
+        run, = (package / "out").iterdir()
+        expect(launcher.command("verify-show26")["busy"], True)
+        verified = launcher.wait_command("get-show26-verify", lambda state: not state["busy"])
+        assert "verified" in verified["message"], verified
+        expect(launcher.command("play-show26", {"mode": "h2h-host"}), False)
+        for mode in ("offline", "online"):
+            expect(launcher.command("play-show26", {"mode": mode}), True)
+            result = launcher.wait_command("get-show26-play", lambda state: state["phase"] == "idle")
+            expect(result["message"], "")
+            expect(json.loads((run / f"{mode}.json").read_bytes()), ["--run", str(run), mode])
+        blocked = launcher.command("fetch-show26-cards")
+        assert not blocked["busy"] and "offline mode" in blocked["message"], blocked
+
+        (run / "app-online.exe").write_text("tampered")
+        (run / "online.json").unlink()
+        expect(launcher.command("play-show26", {"mode": "online"}), True)
+        refused = launcher.wait_command("get-show26-play", lambda state: state["phase"] == "idle")
+        expect(refused["message"], "Play failed: prepared image changed")
+        assert not (run / "online.json").exists()
+        (run / "save.txt").write_text("previous save")
+        expect(launcher.command("setup-show26", {**request, "freshRun": True})["busy"], True)
+        repl = launcher.wait_command("get-show26-setup", lambda state: not state["busy"])
+        assert "is ready" in repl["message"], repl
+        expect((run / "save.txt").read_text(), "previous save")
+        assert len(list((package / "out").iterdir())) == 2
+        (package / "tools/play26.py").write_text("damaged")
+        expect(launcher.command("verify-show26")["busy"], True)
+        corrupt = launcher.wait_command("get-show26-verify", lambda state: not state["busy"])
+        assert "tools/play26.py" in corrupt["message"], corrupt
+        assert not visible_windows(launcher.pid)
+    return {"visibleAtStartup": True, "title": shown[2]["titleId"], "refusals": refusals,
+            "runtimeVersion": preview["runtimeVersion"], "modes": ["offline", "online"],
+            "verified": verified["message"], "packageDamage": corrupt["message"],
+            "preparedImageDamage": refused["message"], "freshRunKeepsPreviousSave": True,
+            "dumpUnchanged": True, "headToHead": False}
+
+
 def show24_tile(work, exe, env, name, packager):
     """The Show 24 tile beside a ready Show 23 tile: set up from a tiny synthetic game folder, a plain
     "no engine and server yet" until a runtime exists, then Play with the stand-ins: the engine gets the
@@ -596,7 +758,7 @@ def show24_tile(work, exe, env, name, packager):
     windows = []
     with session(instance, port, exe, env) as launcher:
         games = launcher.command("get-games")
-        expect([game["key"] for game in games], ["show23", "show24", "fixture"])
+        expect([game["key"] for game in games], ["show23", "show24", "show26", "fixture"])
         tile = games[1]
         expect((tile["displayName"], tile["titleId"], tile["state"]), ("MLB The Show 24", "CUSA43942", "notSetUp"))
         expect(tile["art"], {"card": "show24-card.png", "banner": "", "thumb": "show24-thumb.png"})
@@ -2039,6 +2201,7 @@ def run(out, packager):
     report.check("settings-per-game", lambda: settings_per_game(work, exe, env, name, packager))
     report.check("settings-channel-follow", lambda: settings_channel_follow(work, exe, env, name, packager))
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
+    report.check("show26-tile", lambda: show26_tile(work, exe, env, name))
     report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
     report.check("show23-import", lambda: show23_import(work, exe, env, name, packager))
     report.check("show23-import-source", lambda: show23_import_source(work, exe, env, name, packager))
