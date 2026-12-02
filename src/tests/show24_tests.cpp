@@ -109,9 +109,9 @@ TEST(show24_descriptor_names_its_title_server_and_channel)
     CHECK(std::string_view(game.key) == "show24" && std::string_view(game.title_id) == "CUSA43942");
     CHECK(std::string_view(game.display_name) == "MLB The Show 24");
     CHECK(std::string_view(game.content_id) == content24);
-    // Its own card and sidebar thumb; no banner yet, so Home shows the plain field glow.
+    // Its own card and sidebar thumb with the shared stadium banner.
     CHECK(std::string_view(game.card_art) == "show24-card.png" && std::string_view(game.thumb_art) == "show24-thumb.png");
-    CHECK(!*game.banner_art);
+    CHECK(std::string_view(game.banner_art) == games::show23.banner_art);
     CHECK(std::string_view(game.base.version) == "1.00" && std::string_view(game.update.version) == "1.21");
     CHECK(std::string_view(game.base.metadata_version) == "01.00" && std::string_view(game.update.metadata_version) == "01.21");
     // The builds the engine's local service accepts.

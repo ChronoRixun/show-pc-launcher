@@ -1,7 +1,7 @@
 """Rebuild the game tile art: one card and one sidebar thumb per game.
 
-    python art/tiles/build.py              # every game the launcher lists (show23, show24)
-    python art/tiles/build.py 20 26        # only the years named (art for games not listed yet)
+    python art/tiles/build.py              # every game the launcher lists (show23, show24, show26)
+    python art/tiles/build.py 20 26        # only the years named
 
 The art is original: shapes, gradients and SVG noise filters, one shared layout (floodlight
 bank, the year number, a small plain-text title, the infield). Each year borrows only the
@@ -32,7 +32,7 @@ BROWSERS = [os.environ.get("LAUNCHER_ART_BROWSER", ""),
             os.path.join(os.environ.get("ProgramFiles", ""), "Google", "Chrome", "Application", "chrome.exe"),
             os.path.join(os.environ.get("ProgramFiles(x86)", ""), "Microsoft", "Edge", "Application", "msedge.exe")]
 # The games the launcher lists, by the year their art is drawn for.
-LISTED = {"23": "show23", "24": "show24"}
+LISTED = {"23": "show23", "24": "show24", "26": "show26"}
 
 FONT_B64 = base64.b64encode(open(FONT, "rb").read()).decode()
 FONT_CSS = ("@font-face{font-family:'OswaldTile';font-weight:200 700;"

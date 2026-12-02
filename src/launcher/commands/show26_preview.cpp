@@ -339,7 +339,11 @@ namespace commands::show26_preview
         const auto selected = read_selection();
         add_text(tile, "state", active == task::play ? "playing" : active == task::setup ? "settingUp" :
             prepared(selected) ? "setUp" : selected.run_id.empty() ? "notSetUp" : "missing", a);
-        tile.AddMember("art", rapidjson::Value(rapidjson::kObjectType), a);
+        rapidjson::Value art(rapidjson::kObjectType);
+        add_text(art, "card", "show26-card.png", a);
+        add_text(art, "banner", "show23-banner.png", a);
+        add_text(art, "thumb", "show26-thumb.png", a);
+        tile.AddMember("art", art, a);
         rapidjson::Value features(rapidjson::kObjectType);
         features.AddMember("preview", true, a);
         features.AddMember("versus", false, a);
