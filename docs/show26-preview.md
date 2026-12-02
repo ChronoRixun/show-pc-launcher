@@ -2,11 +2,11 @@
 
 The **MLB The Show 26** tile appears when you open the launcher. Select it and choose **Set up**. Pick your extracted PS5 `PPSA30630` app0 folder for `01.018.000` and the folder containing the extracted private preview package.
 
-Setup runs the package's `prepare26.py` with the app0 and an output folder under the package's `out` directory. The script validates the title, version and executable. The launcher displays its refusal and records the folder selection after preparation succeeds. The prepared run uses the dump in place. Choose **Start a fresh run** to prepare in a new folder while keeping a previous run and its saves.
+Setup runs the package's `prepare26.py` with the app0 and an output folder under the package's `out` directory. The script validates the title, version and executable. The launcher displays its refusal and records the folder selection after preparation succeeds. The prepared run uses the dump in place. Open **⋯ > Set up again** and choose **Start a fresh run** to prepare in a new folder while keeping a previous run and its saves.
 
-**Verify Files** checks the package inventory and asks preparation to check the existing run's files and junctions. **Offline** and **Online (local server)** use the corresponding `play26.py` modes. Play first checks the prepared files using the script's dry-run mode. Online uses the script's loopback server, which stops on game exit. Stop and launcher shutdown close the Windows job that owns the script and its children. The tile exposes both modes with ordinary player input.
+**Verify Files** checks the package inventory and asks preparation to check the existing run's files and junctions. **Play** starts `play26.py` in local-server mode for Diamond Dynasty. **Play offline** starts the offline mode. Play first checks the prepared files using the script's dry-run mode. Online uses the script's loopback server, which stops on game exit. Stop and launcher shutdown close the Windows job that owns the script and its children.
 
-**Download cards and pictures** is optional. It runs the package's `prepare26.py --fetch-card-art` workflow on the selected run only after the player clicks it. The preview package includes the image conversion dependency for this action. Launcher offline mode disables the button.
+**Download special cards** in the **Cards** panel is optional. It runs the package's `prepare26.py --fetch-card-art` workflow on the selected run only after the player clicks it. The preview package includes the image conversion dependency for this action. Launcher offline mode disables the button.
 
 ## Package contract
 

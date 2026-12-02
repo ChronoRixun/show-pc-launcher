@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Game tiles share one layout, MLB The Show 26 gets its own card and sidebar art, and Settings groups related controls into four sections.
+
 - The MLB The Show 26 tile (PS5, PPSA30630). Set it up from your own unpacked PS5 copy (version 01.018.000) and the Show 26 package ZIP from the show26-pc releases, extracted into a new folder.
 - Open The Show PC Community on Discord from the sidebar or the Support page.
 

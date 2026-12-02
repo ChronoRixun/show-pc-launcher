@@ -1,13 +1,14 @@
 # show-pc launcher
 
-A Windows launcher for PC ports of MLB The Show games. Each game has its own tile. This release has two: **MLB The Show 23** (PS4, `CUSA35521`) and **MLB The Show 24** (PS4, `CUSA43942`). The launcher sets each game up from your own game files, starts a native game engine and a small local server that stands in for the retired Diamond Dynasty online service, and for MLB The Show 23 can import the special cards from the publisher's public website on request. The launcher never downloads or distributes game files.
+A Windows launcher for PC ports of MLB The Show games. Each game has its own tile. This release has **MLB The Show 23** (PS4, `CUSA35521`), **MLB The Show 24** (PS4, `CUSA43942`) and **MLB The Show 26** (PS5, `PPSA30630`). The launcher sets each game up from your own game files, starts a native game engine and a small local server that stands in for the retired Diamond Dynasty online service, and for MLB The Show 23 can import the special cards from the publisher's public website on request. The launcher never downloads or distributes game files.
 
 - The **MLB The Show 23** tile includes Setup, Play, Diamond Dynasty against the local server and optional special-card import. Its engine and server come with the launcher.
 - The **MLB The Show 24** tile includes Setup and Play with Diamond Dynasty against the local server. Its engine and server are not in the launcher download: the launcher downloads them from the [show24-pc releases](https://github.com/ChronoRixun/show24-pc/releases) when you ask it to ([MLB The Show 24](#mlb-the-show-24)).
+- The **MLB The Show 26** tile uses a separately downloaded package and your own PS5 game files. See [MLB The Show 26](#mlb-the-show-26).
 
 Read [Known limits](#known-limits) before you start. For help and news, join [The Show PC Community on Discord](https://discord.gg/uJ729Q9TYJ).
 
-**Already using show23-pc?** Close it, then use **Settings > Import from show23-pc**. The launcher copies your show23-pc settings (not the unpacker program or your approval of it: choose it again in Setup, and the launcher asks before running it) and uses your existing MLB The Show 23 install where it is: nothing in the install moves, so saves and Diamond Dynasty progress stay as they are. To go back, close this launcher and start `show23-pc.exe`; that works until this launcher installs a newer engine and server and you play with them. Do not run both launchers at the same time: while show23-pc is open, Play, Set up and engine and server changes wait.
+**Already using show23-pc?** Close it, then use **Settings > Advanced > Import from show23-pc**. The launcher copies your show23-pc settings (not the unpacker program or your approval of it: choose it again in Setup, and the launcher asks before running it) and uses your existing MLB The Show 23 install where it is: nothing in the install moves, so saves and Diamond Dynasty progress stay as they are. To go back, close this launcher and start `show23-pc.exe`; that works until this launcher installs a newer engine and server and you play with them. Do not run both launchers at the same time: while show23-pc is open, Play, Set up and engine and server changes wait.
 
 ## For players
 
@@ -17,7 +18,8 @@ Read [Known limits](#known-limits) before you start. For help and news, join [Th
 - A graphics card with Vulkan support and current drivers.
 - For MLB The Show 23: your own, legally obtained copy for PS4 (`CUSA35521`), version 1.00, either as an unpacked folder or as a package file. The 1.21 update is optional; if you have it, most special-card pictures come from it.
 - For MLB The Show 24: your own, legally obtained copy for PS4 (`CUSA43942`), version 1.00, as an unpacked folder ([MLB The Show 24](#mlb-the-show-24)).
-- If you set up from a package file: an unpacker program of your own (`orbis-unpkg.exe` or `ps4-pkg-tool.exe`) and about 60 GB of free disk space for the unpacked copy. An unpacked folder is used where it is and is not copied.
+- For MLB The Show 26: your own PS5 copy (`PPSA30630`, version `01.018.000`) and the extracted Show 26 package.
+- If you set up from a Show 23 package file: an unpacker program of your own (`orbis-unpkg.exe` or `ps4-pkg-tool.exe`) and about 60 GB of free disk space for the unpacked copy. An unpacked folder is used where it is and is not copied.
 
 ### Download and set up
 
@@ -26,13 +28,13 @@ Read [Known limits](#known-limits) before you start. For help and news, join [Th
 3. Choose your base game: an unpacked 1.00 folder, or a package file together with your unpacker. You can add the 1.21 update the same way (folder with folder, package with package). The first time you use an unpacker, the launcher shows its full path and asks before running it.
 4. Pick a fresh install folder. The launcher checks the game files, records where they are and copies the bundled game engine and server into the install. It never writes inside an unpacked game folder.
 
-**Verify Files** checks the game folders and the installed runtime when Play is stopped.
+**Verify Files** checks the game folders and the installed runtime when Play is stopped. On a configured tile, open **⋯ > Set up again** to change the setup. **Remove game copy** appears in that menu for copies the launcher created. **Manage updates** in the tile's version strip opens **Settings > Updates**.
 
 ### Play
 
 Press **Play**. The first launch prepares game files and can take a few minutes. The game creates fresh saves and shows its first-launch tutorial. **Stop** cancels preparation or Play. When you close the game, the local server stops too.
 
-Set the local player name, **Fullscreen**, and **Resolution** in Settings. A player name has 3 to 16 letters (A-Z), digits, hyphens or underscores, like a PSN online ID: the game shows any other character, a space included, as X. A name saved by an earlier version with a space gets an underscore in its place, and Home says so once until you save a name. Resolution defaults to **1080p (1920x1080)**. Choose **720p (1280x720)** for a smaller window. Fullscreen uses the desktop dimensions.
+Set the local player name, **Fullscreen**, and **Resolution** in **Settings > Game**. A player name has 3 to 16 letters (A-Z), digits, hyphens or underscores, like a PSN online ID: the game shows any other character, a space included, as X. A name saved by an earlier version with a space gets an underscore in its place, and Home says so once until you save a name. Resolution defaults to **1080p (1920x1080)**. Choose **720p (1280x720)** for a smaller window. Fullscreen uses the desktop dimensions.
 
 Play always starts version 1.00 of the game, also when the 1.21 update is set up. The update is used for card pictures; this release has no way to play 1.21 itself.
 
@@ -43,25 +45,33 @@ Diamond Dynasty uses the local server account. You start with a 26-player squad 
 The MLB The Show 24 tile works like the MLB The Show 23 one, with these differences:
 
 - **Set up** takes your unpacked 1.00 base folder, and optionally the unpacked 1.21 update folder. Package files are not offered for this game yet. The folders are used where they are and are not copied.
-- **Engine and server:** the launcher download does not carry them. After Set up, open **Settings > Updates**, press **Check for updates** and then **Download** in the MLB The Show 24 group (about 41 MB). The launcher fetches them from the [show24-pc releases](https://github.com/ChronoRixun/show24-pc/releases) (`set-v<version>`) and checks every file; the next Play installs them in the game's install folder. Until the download, Home says that the engine and server are not downloaded yet and Play stays off. Later versions arrive the same way.
+- **Engine and server:** the launcher download does not carry them. After Set up, open **Settings > Updates**, press **Check for updates** and then **Download** in the MLB The Show 24 row (about 41 MB). The launcher fetches them from the [show24-pc releases](https://github.com/ChronoRixun/show24-pc/releases) (`set-v<version>`) and checks every file; the next Play installs them in the game's install folder. Until the download, Home says that the engine and server are not downloaded yet and Play stays off. Later versions arrive the same way.
 - **Play** starts version 1.00, also when the 1.21 update is set up. The first start prepares the game and compiles shaders, so it takes a couple of minutes to reach the title screen and the first menus stutter for a while. A new profile first goes through the game's own first-start questions.
 - **Diamond Dynasty** runs against its own local server (on `127.0.0.24`, so it never meets the MLB The Show 23 server): a team from your game's rosters, packs, Conquest, Mini Seasons, Programs, Team Affinity, Showdown and Moments. There is no special-card import, no mods and no head-to-head for this game yet.
 - Each tile has its own install folder, progress and **Verify Files**. Starting one game leaves the other tile as it was.
 
-### Import special cards (optional)
+### MLB The Show 26
 
-Without an import you have the Live roster cards from your game files, with player photos where the game has them. **Import special cards** on the Home page (also offered after setup) adds the special cards:
+Choose **Set up** and select your unpacked app0 folder and the extracted Show 26 package. Get the package ZIP from the [show26-pc releases](https://github.com/ChronoRixun/show26-pc/releases) and extract it to its own folder. The tile's version strip shows the selected package version. To use a new package or start a fresh run, open **⋯ > Set up again**.
+
+**Play** starts the local server for Diamond Dynasty. **Play offline** starts without the local server. The **Cards** panel offers **Download special cards** for the prepared run. Turn off launcher **Offline mode** in **Settings > Launcher** to use the download.
+
+### Download special cards (optional, MLB The Show 23)
+
+Without an import you have the Live roster cards from your game files, with player photos where the game has them. **Download special cards** in the Cards panel on the MLB The Show 23 tile (also offered after setup) adds the special cards:
 
 - Your own PC downloads the card list, and only the pictures your game files lack, from the publisher's public website (`mlb23.theshow.com`). With the 1.21 update that usually takes a few minutes. Without it most pictures must be downloaded, so the first import can take about an hour; the Cards panel shows how many pictures are left and about how long. Later imports fetch only what is new.
 - It adds about 1,775 special cards with their designed art, mostly taken from your own 1.21 update files, and 40 event packs (Chase Packs, Diamond Duos and the Lou Gehrig Day pack).
 - About 211 special cards are left out because they could not be matched to a player in the game's roster.
-- Stop the game first, and turn off Offline mode. You can cancel; finished pages are kept and the next run continues. **Update special cards** runs it again later.
+- Stop the game first, and turn off Offline mode. You can cancel; finished pages are kept and the next run continues. Use **Download special cards** again to refresh the import.
 
 The import is optional and runs only when you press the button. It uses a website run by the publisher, so please be aware of that site's terms before you use it. Nothing is sent to this project.
 
+The Show 23 **Cards** panel also has **Unlock all cards**. With a Show 23 profile, the switch makes the full local catalogue available on the next Play. Turning it off restores your regular lineup. Earned cards and progress stay yours.
+
 ### Head-to-head test page (developers)
 
-A head-to-head exhibition of MLB The Show 23 between two PCs can be started from the launcher for testing and LAN play by people who know how to open ports; players will start matches from the game's own menus later. Turn on **Settings > Launcher > Developer: head-to-head test page**. When the bundled game engine can play head-to-head, the MLB The Show 23 tile then shows **Head-to-head**. One player chooses **Host** and shares one of the match codes the page lists with their friend. The friend pastes the full code under **Join**. Each new hosting session has a new code. The launchers compare their **Match data**: the game version, engine, server, enabled mods, imported special cards and gameplay settings must be the same. When the friend has joined, the host presses **Start match** and both games start.
+A head-to-head exhibition of MLB The Show 23 between two PCs can be started from the launcher for testing and LAN play by people who know how to open ports; players will start matches from the game's own menus later. Turn on **Settings > Advanced > Developer: head-to-head test page**. When the bundled game engine can play head-to-head, the MLB The Show 23 tile then shows **Head-to-head**. One player chooses **Host** and shares one of the match codes the page lists with their friend. The friend pastes the full code under **Join**. Each new hosting session has a new code. The launchers compare their **Match data**: the game version, engine, server, enabled mods, imported special cards and gameplay settings must be the same. When the friend has joined, the host presses **Start match** and both games start.
 
 Mod ZIP imports allow up to 32,768 entries, 4 GiB expanded per file and 16 GiB expanded per archive. Import also requires 1 GiB of free space on the mods volume beyond the expanded data. The launcher checks these limits before unpacking and cleans up the staged pack if extraction fails.
 
@@ -144,7 +154,7 @@ Before publishing, fill in the corresponding-source link in `tools/engine-source
 
 Stable selects final native releases and Beta includes native pre-releases. The launcher download carries a game engine, local server and profile for MLB The Show 23; MLB The Show 24's come only from its own releases. Newer ones have their own releases: **Check for updates** in **Settings > Updates** also looks for them, and **Download** fetches them (by default on the launcher's channel; each game can choose Stable or Beta). Then stop Play and choose **Update engine and server** on Home or in **Settings > Updates**. Activation keeps your game install, saves, settings, and Diamond Dynasty progress. **Verify Files** checks the selected slot.
 
-**Restore previous engine and server** in Settings is available while the retained version is compatible with your progress. Starting a newer local server can close that rollback window. **Repair runtime** restores damaged files from a matching bundle. See [Release manifests](docs/release-manifest.md).
+**Restore previous engine and server** on the game's row in **Settings > Updates** is available while the retained version is compatible with your progress. Starting a newer local server can close that rollback window. **Repair runtime** restores damaged files from a matching bundle. See [Release manifests](docs/release-manifest.md).
 
 ## Privacy
 
@@ -160,7 +170,7 @@ The launcher does not send game paths, game files, saves, content packs or diagn
 | `https://github.com/ChronoRixun/show24-pc/releases/download/set-v<version>/<asset>` | `set.json` after that check; the engine, server and profile ZIPs only after the player chooses Download |
 | `https://release-assets.githubusercontent.com/…` and `https://objects.githubusercontent.com/…` | When GitHub redirects a release asset download |
 | `https://github.com/ChronoRixun/show-pc-launcher/releases/tag/v<version>` | Opens the offered version's release page in the default browser when requested from the updater |
-| `https://mlb23.theshow.com/apis/items.json?type=mlb_card&page=<n>` and the picture addresses that list names | Only when the player chooses Import special cards. The bundled server makes these requests, at least 750 ms apart, with a generic user agent and nothing about the player |
+| `https://mlb23.theshow.com/apis/items.json?type=mlb_card&page=<n>` and the picture addresses that list names | Only when the player chooses Download special cards. The bundled server makes these requests, at least 750 ms apart, with a generic user agent and nothing about the player |
 
 Head-to-head contacts only the other player's PC, at the address the joiner typed or pasted, on the chosen port (3450 by default): the launchers exchange the match data parts (versions, hashes and counts, no paths), the player name and the launcher version, and the game engines then talk to each other directly. Nothing else is sent and no other server is involved.
 
