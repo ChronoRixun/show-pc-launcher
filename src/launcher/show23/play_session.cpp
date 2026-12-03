@@ -207,11 +207,11 @@ namespace show23
     static bool fixture_ports(play_options& configured);
 #endif
 
-    bool local_server_ports_available()
+    bool local_server_ports_available(const games::game_descriptor& game)
     {
         const winsock network;
-        const auto host = server_address(games::show23);
-        auto ports = games::show23.ports;
+        const auto host = server_address(game);
+        auto ports = game.ports;
 #ifdef LAUNCHER_UPDATE_FIXTURE
         // A test instance's server uses the ports it was given, so the card import checks those.
         if (utils::test_instance::active())

@@ -1,6 +1,9 @@
 #pragma once
 
 #include "setup.hpp"
+#include "games/game.hpp"
+
+#include <utils/named_mutex.hpp>
 
 #include <chrono>
 #include <functional>
@@ -30,7 +33,7 @@ namespace show23
     };
 
     bool parse_card_progress(std::string_view line, card_progress& progress);
-    std::optional<card_status> read_card_status(const fs::path& install);
+    std::optional<card_status> read_card_status(const fs::path& install, const games::game_descriptor& game = games::show23);
 
     struct card_import_result
     {
@@ -41,12 +44,13 @@ namespace show23
     // What holds Show 23's local-server activity lock in this launcher.
     enum class activity { none, cards, play, runtime, manual };
 
-    // Show 23's local-server activity: one card import, game session or runtime change at a time, across
+    // A game's local-server activity: one card import, game session or runtime change at a time, across
     // every launcher and manual command on the PC. A wait lets an activity that is just finishing let go.
     class activity_lock
     {
     public:
-        explicit activity_lock(activity what = activity::manual, std::chrono::milliseconds wait = {});
+        explicit activity_lock(activity what = activity::manual, std::chrono::milliseconds wait = {},
+                               const games::game_descriptor& game = games::show23);
         ~activity_lock();
         activity_lock(const activity_lock&) = delete;
         activity_lock& operator=(const activity_lock&) = delete;
@@ -57,9 +61,12 @@ namespace show23
         static activity holder();
 
     private:
+        utils::named_mutex mutex_;
+        bool track_show23_{};
         bool held_{};
     };
 
     card_import_result import_cards(const fs::path& install, const fs::path& server_folder,
-        const std::function<bool()>& cancel, const std::function<void(const card_progress&)>& report);
+        const std::function<bool()>& cancel, const std::function<void(const card_progress&)>& report,
+        const games::game_descriptor& game = games::show23);
 }

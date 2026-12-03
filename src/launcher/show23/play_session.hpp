@@ -72,7 +72,7 @@ namespace show23
     };
 
     launch_plan build_launch_plan(const play_request& request, const launch_paths& paths);
-    bool local_server_ports_available();
+    bool local_server_ports_available(const games::game_descriptor& game = games::show23);
     const char* phase_name(play_phase phase);
     play_result run_play(const play_request& request, const play_options& options);
     // Play for another game's descriptor: its own activity lock is the caller's. A test instance of a

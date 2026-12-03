@@ -151,7 +151,8 @@
                         </section>
                         <section class="panel cards-panel" id="cards-panel" aria-labelledby="cards-title">
                             <h2 class="section-h" id="cards-title" data-i18n="cards.title">Cards</h2>
-                            <div class="cards-download" id="cards-download-show23">
+                            <p class="hint" id="cards-unavailable" data-i18n="cards.unsupported" hidden></p>
+                            <div class="cards-download" id="cards-download">
                                 <p id="cards-status" role="status"></p>
                                 <p class="hint" id="cards-note" data-i18n="cards.note">Downloads the card list and missing pictures from the publisher's public website to this PC. A few minutes to about an hour on a first import.</p>
                                 <p id="cards-blocked" class="hint" hidden></p>
@@ -170,7 +171,7 @@
                                 </div>
                             </div>
                             <div class="cards-download" id="show26-cards-panel" hidden>
-                                <p class="hint" data-i18n="show26.cardsNote">Optionally download card data and pictures from the publisher’s public website.</p>
+                                <p class="hint" data-i18n="cards.downloadNote">Optionally download card data and pictures from the publisher’s public website.</p>
                                 <p id="show26-cards-result" class="status-line" role="status" hidden></p>
                                 <div class="actions"><button type="button" class="btn btn-secondary" id="show26-fetch-cards" data-i18n="cards.start">Download special cards</button></div>
                             </div>

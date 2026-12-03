@@ -1,6 +1,7 @@
 #pragma once
 
 #include "part_manifest.hpp"
+#include "games/game.hpp"
 
 #include <filesystem>
 #include <span>
@@ -54,7 +55,7 @@ namespace parts
     // The game's server files (games::game_descriptor::server_files) that a bundle's server part must
     // list, besides its Python and script, before it is installed, activated or used for a repair.
     // A path ending in '/' asks for at least one listed file in that folder.
-    using server_files = std::span<const char* const>;
+    using server_files = games::server_requirements;
     bool lists_server_files(const installed_runtime& runtime, server_files required);
     runtime_check inspect_bundled_runtime(const std::filesystem::path& bundle, const std::filesystem::path& install,
                                           std::string_view launcher_version, server_files required);
@@ -68,7 +69,9 @@ namespace parts
     std::string repair_bundled_runtime(const std::filesystem::path& bundle, const std::filesystem::path& install,
                                        std::string_view launcher_version, server_files required);
     bool has_bundled_part(const installed_runtime& bundle, id part);
-    bool verify_card_import_runtime(const installed_runtime& runtime, std::string_view launcher_version, std::string& message);
+    bool card_server_supported(const installed_runtime& runtime, server_files required);
+    bool verify_card_import_runtime(const installed_runtime& runtime, std::string_view launcher_version,
+                                    std::string& message, const games::game_descriptor& game = games::show23);
     bool verify_runtime(const installed_runtime& runtime, std::string_view launcher_version, std::string& message);
     std::string play_layout_error(const installed_runtime& runtime);
     bool verify_play_runtime(const installed_runtime& runtime, std::string_view launcher_version, std::string& message);

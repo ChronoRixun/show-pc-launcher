@@ -25,6 +25,7 @@ from launcher_cdp import LOOPBACK, session
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import launcher_brand as brand  # noqa: E402
 from update_e2e_game import feed as game_feed  # noqa: E402
+from update_e2e_game import RUNTIME_SET  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/tests/fixtures"))
 import show23_028_install  # noqa: E402
 
@@ -44,13 +45,14 @@ def write(path, data):
 # The server files each game's descriptor asks for (games::game_descriptor::server_files), as placeholders.
 SERVER_FILES = {
     "show23": ("roster_decode.py", "manual_mode.py", "card_import.py", "tables/ol-messages.csv", "replies/fixture.txt"),
-    "show24": ("roster_decode.py", "showdown_covers.py", "tables/ol-messages-CUSA43942-0100.csv", "replies/fixture.txt",
+    "show24": ("roster_decode.py", "showdown_covers.py", "card_import.py",
+               "tables/ol-messages-CUSA43942-0100.csv", "replies/fixture.txt",
                "content/CUSA43942/r21/manifest.json", "content/CUSA43942/r19/manifest.json",
                "content/CUSA43942/r7/manifest.json"),
 }
 
 
-def stage_bundle(data, version=None, game="show23"):
+def stage_bundle(data, version=None, game="show23", *, server_script=None):
     version = version or (ROOT / "tools/release-version.txt").read_text().strip()
     emulator = {name: b"Synthetic fixture\n" for name in (
         "MANIFEST.tsv", "bbport.ini", "input.ini", "prep/prepare.py",
@@ -59,7 +61,8 @@ def stage_bundle(data, version=None, game="show23"):
     emulator.update({"bb-probe.exe": (RELEASE / "dummy-engine.exe").read_bytes(), "prepare.py": script})
     base = Path(sys.base_prefix)
     server = {name: b"Synthetic fixture\n" for name in SERVER_FILES[game]}
-    server.update({"olserver.py": script, "python/python.exe": (base / "python.exe").read_bytes()})
+    server.update({"olserver.py": script if server_script is None else server_script,
+                   "python/python.exe": (base / "python.exe").read_bytes()})
     for pattern in ("python3*.dll", "vcruntime140*.dll"):
         for path in base.glob(pattern):
             server[f"python/{path.name}"] = path.read_bytes()
@@ -1013,8 +1016,10 @@ def show24_tile(work, exe, env, name, packager):
         expect((tile["displayName"], tile["titleId"], tile["state"]), ("MLB The Show 24", "CUSA43942", "notSetUp"))
         expect(tile["art"], {"card": "show24-card.png", "banner": "show23-banner.png", "thumb": "show24-thumb.png"})
         expect(games[0]["art"], {"card": "show23-card.png", "banner": "show23-banner.png", "thumb": "show23-thumb.png"})
-        expect({key: tile["features"][key] for key in ("cardImport", "mods", "matchData", "versus", "setupPackages")},
-               {"cardImport": False, "mods": False, "matchData": False, "versus": False, "setupPackages": False})
+        expect({key: tile["features"][key] for key in
+                ("cardImport", "unlockAllCards", "mods", "matchData", "versus", "setupPackages")},
+               {"cardImport": True, "unlockAllCards": True, "mods": False, "matchData": False,
+                "versus": False, "setupPackages": False})
         expect(tile["commands"]["play"], "play-show24")
         launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
         page(show23_ready)
@@ -1129,6 +1134,8 @@ def show24_tile(work, exe, env, name, packager):
         assert listening("127.0.0.24", first) and listening("127.0.0.24", second)
         assert not listening(LOOPBACK, first) and not listening(LOOPBACK, second)
         page(show24_shown + " && document.getElementById('game-state').textContent.startsWith('Playing')")
+        expect(launcher.command("save-setting", {"game": "show24", "key": "unlockAllCards", "value": "true"}), False)
+        assert not (install / "data/profiles/default/server/unlock-all-cards.json").exists()
         shot("playing")
 
         launcher.evaluate("document.getElementById('show23').click()")
@@ -1740,6 +1747,128 @@ def show23_card_pictures(work, exe, env, name, packager):
         windows = visible_windows(launcher.pid)
         assert not windows, windows
     return {"instance": instance, "panel": seen, "screenshots": shots}
+
+
+def show24_card_import(work, exe, env, name, *, capture=None):
+    """Install two synthetic Show 24 sets and exercise Cards without starting the game."""
+    instance = f"{name}-s24cards"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "show24-cards"
+    base, install, plan = root / "game", root / "install", root / "import-plan.json"
+    reference_file = root / "references.json"
+    references = {"base": show24_game_folder(base, False),
+                  "update": show24_game_folder(root / "update", True)}
+    write(reference_file, json.dumps(references).encode("ascii"))
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    old, new = "0.1.0", "0.1.1"
+    draft = root / "draft"
+    stage_bundle(draft, old, game="show24", server_script=b"# Older synthetic server\n")
+    old_assets = RUNTIME_SET["build"](draft, old, "show24", "1.1.0")
+    previous = root / "old-set.json"
+    write(previous, old_assets["set.json"])
+    stage_bundle(draft, new, game="show24")
+    new_assets = RUNTIME_SET["build"](draft, new, "show24", "1.1.0", previous)
+    expect({entry["part"]: entry["version"] for entry in json.loads(new_assets["set.json"])["parts"]},
+           {"emulator": old, "server": new, "profile": old})
+    source = SimpleNamespace(repo="ChronoRixun/show24-pc", sets={old: old_assets}, tampered={})
+    port, first, second = available_ports()
+    env = dict(env, LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}",
+               LAUNCHER_FIXTURE_SHOW24_REFERENCE=str(reference_file), LAUNCHER_FIXTURE_IMPORT_PLAN=str(plan),
+               LAUNCHER_FIXTURE_IMPORT_TITLE="CUSA43942", SHOW24_BASE=str(root / "not the install"))
+    game = {"game": "show24"}
+    unlock = {**game, "key": "unlockAllCards"}
+    settings = install / "data/profiles/default/server/unlock-all-cards.json"
+    flags = ("-fixture-capture-window",) if capture else ()
+    with game_feed(source) as (feed_port, _), session(
+            instance, port, exe, dict(env, LAUNCHER_FIXTURE_PORT=str(feed_port)), flags=flags) as launcher:
+        def shown(expression):
+            return launcher.wait_command("get-games", lambda _: launcher.evaluate(
+                "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"))
+
+        def select_game():
+            launcher.evaluate("document.getElementById('show24').click()")
+            shown("$('hero-title').textContent === 'MLB The Show 24'")
+
+        def shot(label):
+            if capture:
+                launcher.evaluate("document.getElementById('cards-panel').scrollIntoView({block: 'center'})")
+                capture(launcher, label)
+
+        def download(version, final_phase):
+            expect(launcher.command("check-game-channel", game), True)
+            offer = launcher.wait_command("get-game-channel", lambda state: not state["busy"], game)
+            expect((offer["phase"], offer["latest"]), ("available", version))
+            expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+            fetched = launcher.wait_command("get-game-channel", lambda state: not state["busy"], game, timeout=45)
+            assert fetched["phase"] == final_phase, fetched
+            manifest = data / "packages" / f"show24-{version}" / "manifests" / version / "server.json"
+            expect(json.loads(manifest.read_bytes())["version"], version)
+
+        download(old, "up-to-date")
+        expect(launcher.command("setup-show24", {"kind": "folder", "base": str(base),
+                                                 "install": str(install)}), {"busy": True})
+        setup = launcher.wait_command("get-show24-setup", lambda state: not state["busy"])
+        expect(setup["stages"]["finish"]["state"], "done")
+        launcher.wait_command("get-show24", lambda state: state["ready"] and not state["checkingRuntime"])
+        select_game()
+        shown("!$('cards-panel').hidden && !$('cards-unavailable').hidden && "
+              "$('cards-download').hidden && $('unlock-all-cards-row').hidden")
+        expect(launcher.command("get-card-import", game), {"supported": False, "blocked": "unsupported"})
+        expect(launcher.command("start-card-import", game), "unsupported")
+        expect(launcher.command("save-setting", {**unlock, "value": "true"}), False)
+        assert (install / "runtime/0.1.0/server/card_import.py").is_file() and not settings.exists()
+        shot("unsupported")
+
+        source.sets = {old: old_assets, new: new_assets}
+        download(new, "ready")
+        launcher.wait_command("get-show24", lambda state: state.get("runtimeUpdateVersion") == new)
+        expect(launcher.command("change-show24-runtime", {"operation": "update", "version": new}), True)
+        changed = launcher.wait_command("get-show24-runtime-repair", lambda state: not state["busy"])
+        assert changed["success"], changed
+        select_game()
+        shown("$('cards-unavailable').hidden && !$('cards-download').hidden && "
+              "!$('import-cards').disabled && !$('unlock-all-cards').disabled")
+        shot("ready")
+
+        expect(launcher.command("save-setting", {**unlock, "value": "true"}), True)
+        expect(json.loads(settings.read_bytes()), {"unlock_all_cards": True})
+        expect(launcher.command("get-settings", game)["unlockAllCards"], True)
+        expect(launcher.command("get-settings")["unlockAllCards"], False)
+        expect(launcher.command("save-setting", {**unlock, "value": "false"}), True)
+        assert not settings.exists()
+
+        write(plan, b'{"pictures": 8, "pictureSeconds": 0.2}')
+        launcher.evaluate("document.getElementById('import-cards').click()")
+        progress = launcher.wait_command("get-card-import", lambda state: state["busy"] and
+                                         state.get("pictureTotal") == 8, game)
+        expect(progress["page"], 3)
+        shown("!$('cards-pictures-row').hidden && !$('cancel-card-import').hidden")
+        done = launcher.wait_command("get-card-import", lambda state: state.get("result") == "complete", game)
+        expect(done["cards"], 4101)
+        shown("/4,101/.test($('cards-status').textContent) && !$('import-cards').disabled")
+        published = install / "data/import-cache" / done["date"] / "manifest.json"
+        catalogue = published.read_bytes()
+        assert "cards" not in launcher.command("get-card-import")
+
+        write(plan, b'{"networkError": true}')
+        launcher.evaluate("document.getElementById('import-cards').click()")
+        failed = launcher.wait_command("get-card-import", lambda state: state.get("result") == "network", game)
+        assert "import: network error:" in Path(failed["log"]).read_text(encoding="utf-8"), failed
+        expect(published.read_bytes(), catalogue)
+        shown("/connection failed/.test($('cards-result').textContent)")
+
+        expect(launcher.command("save-setting", {"key": "offline", "value": "true"}), True)
+        expect(launcher.command("start-card-import", game), "offline")
+        expect(launcher.command("change-show24-runtime", {"operation": "rollback", "version": old}), True)
+        restored = launcher.wait_command("get-show24-runtime-repair", lambda state: not state["busy"])
+        assert restored["success"], restored
+        select_game()
+        shown("!$('cards-unavailable').hidden && $('cards-download').hidden && $('unlock-all-cards-row').hidden")
+        assert capture or not visible_windows(launcher.pid)
+    return {"unsupportedServer": old, "readyServer": new, "cards": done["cards"],
+            "networkError": failed["result"], "publishedCataloguePreserved": True,
+            "unlockFileRemoved": True, "rollbackGatesCards": True}
 
 
 def show23_010_install(out, packager):
@@ -2523,6 +2652,7 @@ def run(out, packager):
     report.check("settings-per-game", lambda: settings_per_game(work, exe, env, name, packager))
     report.check("settings-channel-follow", lambda: settings_channel_follow(work, exe, env, name, packager))
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
+    report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))
     report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
     report.check("show23-import", lambda: show23_import(work, exe, env, name, packager))

@@ -16,7 +16,7 @@ const show23 = {
 const show24 = {
     key: 'show24', displayName: 'MLB The Show 24', titleId: 'CUSA43942', playableVersion: '1.00', state: 'notSetUp',
     art: { card: 'show24-card.png', banner: 'show23-banner.png', thumb: 'show24-thumb.png' },
-    features: { cardImport: false, mods: false, unlockAllCards: false, removeCopy: false, versions: false, matchData: false,
+    features: { cardImport: true, mods: false, unlockAllCards: true, removeCopy: false, versions: false, matchData: false,
         versus: false, setupPackages: false, runtimeChannel: true },
     commands: {
         status: 'get-show24', setup: 'setup-show24', setupStatus: 'get-show24-setup', cancelSetup: 'cancel-show24-setup',
@@ -165,11 +165,107 @@ test('show24: the tile sits between Show 23 and the fixture with its own card an
     assert.equal(view.id('hero-card').getAttribute('srcset'), './assets/img/show24-card-2x.png 2x');
     assert.equal(view.id('hero-card-blank').hidden, true);
     assert.equal(view.id('home-hero').classList.contains('no-banner'), false);
-    assert.equal(view.id('cards-panel').hidden, true);
+    assert.equal(view.id('cards-panel').hidden, false);
+    assert.equal(view.id('cards-download').hidden, true);
     assert.equal(view.id('mods').hidden, true);
     assert.equal(view.id('match-data-open')?.hidden ?? true, true);
     assert.equal(view.id('game-state').textContent, 'Not set up');
     assert.equal(view.sent('get-show24').length >= 1, true);
+});
+
+test('show24: the installed server gates both Cards controls and the update notice is localized', async () => {
+    const view = open({
+        'get-show24': { ...setUpWithoutRuntime, ready: true, runtimeUnavailable: false },
+        'get-card-import': (_requests, payload) => payload?.game === 'show24' ? { supported: false } : {}
+    });
+    await view.clock.advance(0);
+    view.id('show24').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('cards-panel').hidden, false);
+    assert.equal(view.id('cards-download').hidden, true);
+    assert.equal(view.id('unlock-all-cards-row').hidden, true);
+    assert.match(view.id('cards-unavailable').textContent, /next MLB The Show 24 engine and server update/);
+    const labels = ['en', 'fr', 'es', 'ru'].map(language => {
+        view.window.LauncherI18n.setLanguage(language);
+        view.window.LauncherI18n.applyStaticTranslations();
+        return view.id('cards-unavailable').textContent;
+    });
+    assert.equal(new Set(labels).size, 4);
+});
+
+test('show24: Cards handles ready, import progress, cancel, completion, network failure and offline', async () => {
+    let cards = { supported: true };
+    let unlocked = false;
+    let offline = false;
+    const view = open({
+        'get-show24': { ...setUpWithoutRuntime, ready: true, runtimeUnavailable: false },
+        'get-settings': (_requests, payload) => ({
+            language: 'en', offlineSaved: offline, unlockAllCardsAvailable: true,
+            unlockAllCards: payload?.game === 'show24' && unlocked
+        }),
+        'save-setting': (_requests, payload) => {
+            assert.equal(payload.game, 'show24');
+            unlocked = payload.value === 'true';
+            return true;
+        },
+        'get-card-import': (_requests, payload) => payload?.game === 'show24' ? cards : {},
+        'start-card-import': (_requests, payload) => {
+            assert.equal(payload.game, 'show24');
+            cards = { supported: true, busy: true, page: 2, total: 3 };
+            return 'started';
+        },
+        'cancel-card-import': (_requests, payload) => {
+            assert.equal(payload.game, 'show24');
+            cards = { supported: true, result: 'canceled' };
+            return true;
+        }
+    });
+    await view.clock.advance(0);
+    view.id('show24').click();
+    await view.clock.advance(0);
+    const start = view.id('import-cards');
+    const toggle = view.id('unlock-all-cards');
+    assert.equal(view.id('cards-unavailable').hidden, true);
+    assert.equal(view.id('cards-download').hidden, false);
+    assert.equal(start.disabled, false);
+    assert.equal(toggle.disabled, false);
+    toggle.checked = true;
+    toggle.dispatchEvent(new view.window.Event('change', { bubbles: true }));
+    await view.clock.advance(0);
+    assert.equal(unlocked && toggle.checked, true);
+
+    start.click();
+    await view.clock.advance(0);
+    assert.equal(start.disabled, true);
+    assert.match(view.id('cards-progress-text').textContent, /Page 2 of 3/);
+    assert.equal(view.id('cancel-card-import').hidden, false);
+    view.id('cancel-card-import').click();
+    await view.clock.advance(250);
+    assert.match(view.id('cards-result').textContent, /canceled/i);
+
+    start.click();
+    await view.clock.advance(0);
+    cards = { supported: true, result: 'complete', cards: 42, date: '2026-12-02' };
+    await view.clock.advance(250);
+    assert.match(view.id('cards-status').textContent, /42/);
+    assert.equal(start.disabled, false);
+
+    start.click();
+    await view.clock.advance(0);
+    cards = { supported: true, result: 'network', log: 'Q:/Show24/card-import.log' };
+    await view.clock.advance(250);
+    assert.match(view.id('cards-result').textContent, /connection failed/i);
+    offline = true;
+    cards = { supported: true, blocked: 'offline' };
+    view.id('show23').click();
+    await view.clock.advance(0);
+    assert.equal(toggle.checked, false);
+    view.id('show24').click();
+    await view.clock.advance(0);
+    assert.equal(start.disabled, true);
+    assert.match(view.id('cards-blocked').textContent, /offline/i);
+    assert.equal(toggle.checked, true);
+    assert.equal(toggle.disabled, false);
 });
 
 test('show24: Set up offers unpacked folders only, and Show 23 keeps its package choice', async () => {

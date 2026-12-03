@@ -53,12 +53,6 @@ namespace show23
             return rest == "+00:00" || rest == "Z";
         }
 
-        utils::named_mutex& activity_mutex()
-        {
-            static utils::named_mutex mutex(games::show23.activity_mutex);
-            return mutex;
-        }
-
         // Windows mutexes are recursive on one thread. Prevent accidental reentry as well: one activity of
         // this launcher at a time, named so a refusal can say which one runs.
         std::atomic<activity> activity_started{activity::none};
@@ -92,8 +86,15 @@ namespace show23
         };
     }
 
-    activity_lock::activity_lock(const activity what, const std::chrono::milliseconds wait)
+    activity_lock::activity_lock(const activity what, const std::chrono::milliseconds wait,
+                                 const games::game_descriptor& game)
+        : mutex_(game.activity_mutex), track_show23_(&game == &games::show23)
     {
+        if (!track_show23_)
+        {
+            held_ = mutex_.try_lock(wait);
+            return;
+        }
         using clock = std::chrono::steady_clock;
         const auto deadline = clock::now() + wait;
         const auto claimed = what == activity::none ? activity::manual : what;
@@ -106,7 +107,7 @@ namespace show23
         try
         {
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - clock::now());
-            held_ = activity_mutex().try_lock((std::max)(left, std::chrono::milliseconds{}));
+            held_ = mutex_.try_lock((std::max)(left, std::chrono::milliseconds{}));
         }
         catch (...) {}
         if (!held_) activity_started = activity::none;
@@ -115,8 +116,8 @@ namespace show23
     activity_lock::~activity_lock()
     {
         if (!held_) return;
-        activity_mutex().unlock();
-        activity_started = activity::none;
+        mutex_.unlock();
+        if (track_show23_) activity_started = activity::none;
     }
 
     activity activity_lock::holder() { return activity_started.load(); }
@@ -178,9 +179,9 @@ namespace show23
         return false;
     }
 
-    std::optional<card_status> read_card_status(const fs::path& install)
+    std::optional<card_status> read_card_status(const fs::path& install, const games::game_descriptor& game)
     {
-        const auto cache = inspect(install / games::show23.import_cache);
+        const auto cache = inspect(install / game.import_cache);
         if (cache.error != path_error::none || !cache.directory) return std::nullopt;
         std::optional<card_status> newest;
         std::error_code error;
@@ -217,14 +218,15 @@ namespace show23
     }
 
     card_import_result import_cards(const fs::path& install, const fs::path& server_folder,
-        const std::function<bool()>& cancel, const std::function<void(const card_progress&)>& report)
+        const std::function<bool()>& cancel, const std::function<void(const card_progress&)>& report,
+        const games::game_descriptor& game)
     {
-        activity_lock lock(activity::cards);
+        activity_lock lock(activity::cards, {}, game);
         if (!lock) return {"occupied"};
-        if (!local_server_ports_available()) return {"serverRunning"};
+        if (!local_server_ports_available(game)) return {"serverRunning"};
         const auto requested_cancel = [&] { return cancel && cancel(); };
         if (requested_cancel()) return {"canceled"};
-        const auto paths = server_paths(server_folder);
+        const auto paths = server_paths(server_folder, game);
         const auto python = inspect(paths.python, false, true);
         const auto script = inspect(paths.script, false, true);
         const auto target = inspect(install);
@@ -248,7 +250,10 @@ namespace show23
         const std::array args{std::wstring(L"-u"), script.path.native(), std::wstring(L"import-cards"),
             std::wstring(L"--install"), target.path.native(), std::wstring(L"--pictures")};
         child_process child;
-        if (!input || !child.start(python.path, script.path.parent_path(), args, input.get(), writer.get(), true))
+        std::vector<environment_entry> environment;
+        for (const auto& [name, value] : game.server_environment) environment.emplace_back(name, value);
+        if (!input || !child.start(python.path, script.path.parent_path(), args, input.get(), writer.get(), true,
+            environment, game.server_ignored_prefix ? game.server_ignored_prefix : L""))
             return {"failed", log};
         writer = {};
 
@@ -286,7 +291,7 @@ namespace show23
         lines.finish(report);
         if (canceled) return {"canceled", log};
         if (code == 2) return {"network", log};
-        if (code != 0 || !lines.completed() || !read_card_status(target.path)) return {"failed", log};
+        if (code != 0 || !lines.completed() || !read_card_status(target.path, game)) return {"failed", log};
         return {"complete", log};
     }
 }

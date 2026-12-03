@@ -1,6 +1,6 @@
 # show-pc launcher
 
-A Windows launcher for PC ports of MLB The Show games. Each game has its own tile. This release has **MLB The Show 23** (PS4, `CUSA35521`), **MLB The Show 24** (PS4, `CUSA43942`) and **MLB The Show 26** (PS5, `PPSA30630`). The launcher sets each game up from your own game files, starts a native game engine and a small local server that stands in for the retired Diamond Dynasty online service, and for MLB The Show 23 can import the special cards from the publisher's public website on request. The launcher never downloads or distributes game files.
+A Windows launcher for PC ports of MLB The Show games. Each game has its own tile. This release has **MLB The Show 23** (PS4, `CUSA35521`), **MLB The Show 24** (PS4, `CUSA43942`) and **MLB The Show 26** (PS5, `PPSA30630`). The launcher sets each game up from your own game files and starts a native game engine and local Diamond Dynasty server. The Cards panel can import special cards from the publisher's public website with a compatible local server. The launcher never downloads or distributes game files.
 
 - The **MLB The Show 23** tile includes Setup, Play, Diamond Dynasty against the local server and optional special-card import. Its engine and server come with the launcher.
 - The **MLB The Show 24** tile includes Setup and Play with Diamond Dynasty against the local server. Its engine and server are not in the launcher download: the launcher downloads them from the [show24-pc releases](https://github.com/ChronoRixun/show24-pc/releases) when you ask it to ([MLB The Show 24](#mlb-the-show-24)).
@@ -47,7 +47,8 @@ The MLB The Show 24 tile works like the MLB The Show 23 one, with these differen
 - **Set up** takes your unpacked 1.00 base folder, and optionally the unpacked 1.21 update folder. Package files are not offered for this game yet. The folders are used where they are and are not copied.
 - **Engine and server:** the launcher download does not carry them. After Set up, open **Settings > Updates**, press **Check for updates** and then **Download** in the MLB The Show 24 row (about 41 MB). The launcher fetches them from the [show24-pc releases](https://github.com/ChronoRixun/show24-pc/releases) (`set-v<version>`) and checks every file; the next Play installs them in the game's install folder. Until the download, Home says that the engine and server are not downloaded yet and Play stays off. Later versions arrive the same way.
 - **Play** starts version 1.00, also when the 1.21 update is set up. The first start prepares the game and compiles shaders, so it takes a couple of minutes to reach the title screen and the first menus stutter for a while. A new profile first goes through the game's own first-start questions.
-- **Diamond Dynasty** runs against its own local server (on `127.0.0.24`, so it never meets the MLB The Show 23 server): a team from your game's rosters, packs, Conquest, Mini Seasons, Programs, Team Affinity, Showdown and Moments. There is no special-card import, no mods and no head-to-head for this game yet.
+- **Diamond Dynasty** runs against its own local server on `127.0.0.24` and includes packs, Conquest, Mini Seasons, Programs, Team Affinity, Showdown and Moments.
+- **Cards** offers **Download special cards** and **Unlock all cards** with Show 24 server part 0.1.1 or newer. Install the engine and server update to enable both controls. The download imports the catalogue and missing pictures from `mlb24.theshow.com` and is disabled in Offline mode. Stop Play before changing the unlock switch. It applies on the next Play, and turning it off restores your regular lineup.
 - Each tile has its own install folder, progress and **Verify Files**. Starting one game leaves the other tile as it was.
 
 ### MLB The Show 26
@@ -103,7 +104,7 @@ Back up `data\profiles` together with the install's `manifests` folder to keep y
 - Frame rate: menus run smoothly, but games have small stutters and do not hold a steady 60 frames a second.
 - A full CPU game has not yet been played from start to finish in the release build.
 - About 211 MLB The Show 23 special cards are left out of the import because they could not be matched to a roster player.
-- MLB The Show 24: no special-card import, mods, head-to-head, Marketplace listings or Storylines; Play runs 1.00 only; Set up takes unpacked folders only.
+- MLB The Show 24: no mods, head-to-head, Marketplace listings or Storylines; Play runs 1.00 only; Set up takes unpacked folders only.
 - The game engines target 64-bit Windows. Trophy tracking is off in this release.
 - You need your own legally obtained copy of each game. Nothing here contains game files or card art.
 

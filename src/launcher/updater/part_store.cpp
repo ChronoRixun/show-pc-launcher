@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include <brand.hpp>
 #include "part_store.hpp"
+#include "release_channel.hpp"
 #include "show23/setup.hpp"
 #include "show23/input_paths.hpp"
 
@@ -139,14 +140,27 @@ namespace parts
         });
     }
 
-    bool verify_card_import_runtime(const installed_runtime& runtime, const std::string_view launcher_version, std::string& message)
+    bool card_server_supported(const installed_runtime& runtime, const server_files required)
+    {
+        const auto& server = runtime.manifests[index(id::server)];
+        return runtime.error.empty() && server && (required.minimum_card_server.empty() ||
+            release_channel::compare(server->version, required.minimum_card_server) >= 0);
+    }
+
+    bool verify_card_import_runtime(const installed_runtime& runtime, const std::string_view launcher_version,
+                                    std::string& message, const games::game_descriptor& game)
     {
         if (!verify_runtime(runtime, launcher_version, message)) return false;
+        if (!card_server_supported(runtime, game.server_files))
+        {
+            message = "The installed server does not support the card importer.";
+            return false;
+        }
         const auto& server = *runtime.manifests[index(id::server)];
         message = server_state_error(runtime.root.parent_path().parent_path(), server.version);
         if (!message.empty()) return false;
         const auto& files = server.files;
-        for (const auto* required : {brand::server_python, brand::server_script})
+        for (const auto* required : {game.server_python, game.server_script, "card_import.py"})
         {
             if (std::ranges::any_of(files, [&](const auto& file) { return file.path == required; })) continue;
             message = "The server manifest does not cover the card importer.";

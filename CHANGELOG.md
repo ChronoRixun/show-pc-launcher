@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The MLB The Show 24 Cards panel can download special cards and unlock the local catalogue with installed server part 0.1.1 or newer. Older servers show an update notice in the panel.
+
 ## 1.2.1
 
 - MLB The Show 26 setup asks only for your PS5 game folder. The launcher downloads the Show 26 package from the show26-pc releases, verifies it and prepares the game, with progress you can cancel. You can still use a package folder you already extracted.
