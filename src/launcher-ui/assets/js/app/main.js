@@ -559,9 +559,15 @@
 
     function paintPreviewCards(tile) {
         const card = tile.cards;
+        const content = tile.game.cardContent;
         paintCardProgress(tile, 'show26-');
         const locale = window.LauncherI18n.getLanguage();
         const number = new Intl.NumberFormat(locale);
+        const pictures = content?.pictures || 0;
+        const installed = content?.catalogue && pictures > 0 ?
+            t(pictures === 1 ? 'show26.cardsReadyOne' : 'show26.cardsReadyCount', { count: number.format(pictures) }) :
+            content?.catalogue || pictures > 0 ? t('show26.cardsPartial') : '';
+        status('show26-cards-status', card.busy || tile.startingCards ? '' : installed);
         const showElapsed = card.busy && Number.isSafeInteger(card.elapsedSeconds);
         let fallback = '';
         if (showElapsed) {
@@ -573,9 +579,7 @@
                 ' · ' + elapsed;
         }
         status('show26-cards-fallback', fallback);
-        const result = card.result === 'complete' ?
-            (Number.isSafeInteger(card.cards) ? t('show26.cardsReadyCount', { count: number.format(card.cards) }) :
-                t('show26.cardsReady')) : card.result === 'failed' ? t('show26.cardsFailed') :
+        const result = card.result === 'failed' ? t('show26.cardsFailed') :
             card.result === 'canceled' ? t('show26.cardsCanceled') : '';
         status('show26-cards-result', [result, card.message, card.log].filter(Boolean).join(' '));
     }
@@ -836,7 +840,10 @@
                 return;
             }
             showStage(tile, reply || {});
-            if (reply?.succeeded) tile.inputs.freshRun = false;
+            if (reply?.succeeded) {
+                tile.inputs.freshRun = false;
+                tile.cards = {};
+            }
             await gameState(tile);
         } finally {
             tile.setupBusy = false;

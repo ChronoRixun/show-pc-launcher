@@ -96,9 +96,40 @@ test('show26 Play launches the local server and Play offline requests offline mo
     assert.equal(view.id('show26-cards-result').textContent, 'Cards updated.');
 });
 
-test('show26 Cards shows silent progress, then the page and picture totals, then the completed count', async () => {
+test('show26 Cards displays carried pictures at startup and refreshes them after setup', async () => {
+    const game = {
+        ready: true, setUp: true, sourcePath: 'Q:\\Dump', runtimePath: 'R:\\Preview',
+        cardContent: { catalogue: true, pictures: 3374 }
+    };
+    const view = open(game, {
+        'setup-show26': () => {
+            game.cardContent = { catalogue: true, pictures: 0 };
+            return { busy: false, succeeded: true, step: 5 };
+        }
+    });
+    const status = () => view.id('show26-cards-status');
+    await view.clock.advance(0);
+    assert.equal(status().textContent, 'Card data and pictures are ready (3,374 pictures).');
+    assert.equal(view.id('show26-fetch-cards').textContent, 'Download special cards');
+    assert.equal(view.requests.some(({ command }) => command === 'fetch-show26-cards'), false);
+    view.id('game-more').click();
+    view.id('setup-again').click();
+    view.id('show26-setup-start').click();
+    await view.clock.advance(0);
+    assert.equal(status().textContent, 'Card data or pictures are missing.');
+});
+
+test('show26 Cards does not display a readiness message for an empty run', async () => {
+    const view = open({ ready: true, setUp: true, cardContent: { catalogue: false, pictures: 0 } });
+    await view.clock.advance(0);
+    assert.equal(view.id('show26-cards-status').hidden, true);
+    assert.equal(view.id('show26-fetch-cards').disabled, false);
+});
+
+test('show26 Cards shows silent progress, then totals, then the picture count from disk', async () => {
     let card = { busy: true, elapsedSeconds: 0, picturesSaved: 0 };
-    const view = open({ ready: true, setUp: true }, {
+    const game = { ready: true, setUp: true };
+    const view = open(game, {
         'fetch-show26-cards': () => card,
         'get-show26-cards': () => card
     });
@@ -130,9 +161,10 @@ test('show26 Cards shows silent progress, then the page and picture totals, then
     assert.equal(id('pictures').getAttribute('value'), '4');
     assert.equal(id('pictures').getAttribute('max'), '8');
 
-    card = { busy: false, result: 'complete', cards: 42 };
+    card = { busy: false, result: 'complete' };
+    game.cardContent = { catalogue: true, pictures: 8 };
     await view.clock.advance(250);
-    assert.equal(id('result').textContent, 'Card data and pictures are ready (42 cards).');
+    assert.equal(id('status').textContent, 'Card data and pictures are ready (8 pictures).');
     assert.equal(id('progress-row').hidden, true);
     assert.equal(id('pictures-row').hidden, true);
     assert.equal(view.id('show26-fetch-cards').disabled, false);
@@ -169,7 +201,8 @@ test('show26 exposes Manage updates and translates setup and package update stri
         assert.equal(view.id('manage-updates').hidden, false, language);
         const i18n = view.window.LauncherI18n;
         for (const key of ['setupIntro', 'dumpHelp', 'checkGame', 'download', 'verifyPackage', 'prepare',
-            'manual', 'choosePackage', 'progress', 'updateIntro', 'updateNote', 'carryUpdateNote', 'keptSpace', 'downloaded']) {
+            'manual', 'choosePackage', 'progress', 'updateIntro', 'updateNote', 'carryUpdateNote', 'keptSpace', 'downloaded',
+            'cardsReadyCount', 'cardsPartial']) {
             const value = i18n.t('show26.' + key);
             assert.notEqual(value, 'show26.' + key, language);
             if (language !== 'en') {
