@@ -6,6 +6,7 @@
 #include "games/show26.hpp"
 #include "games/show26_card_progress.hpp"
 #include "show23/child_process.hpp"
+#include "show23/player_name.hpp"
 #include "tools/checked_download.hpp"
 #include "updater/game_channel.hpp"
 #include "updater/launcher_update.hpp"
@@ -394,6 +395,8 @@ namespace commands::show26_preview
             command.insert(command.end(), args.begin(), args.end());
             std::vector<show23::environment_entry> environment;
             for (const auto& [name, value] : server_environment) environment.emplace_back(name, value);
+            if (operation == task::play)
+                environment.push_back(show26::player_name_environment(show23::load_player_name().name));
             // Keep script scratch files on the validated launcher side of the dump boundary.
             environment.emplace_back(L"TEMP", logs.path.native());
             environment.emplace_back(L"TMP", logs.path.native());

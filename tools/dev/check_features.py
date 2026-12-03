@@ -704,9 +704,11 @@ def show26_tile(work, exe, env, name, *, capture=None):
     executable = dump / "eboot.bin"
     files = {
         "tools/prepare26.py": b"""import json
+import os
 from pathlib import Path
 import sys
 
+assert 'BB_USER_NAME' not in os.environ
 app0, output = (Path(arg) for arg in sys.argv[1:3])
 carry = sys.argv[3:]
 mode = (app0 / 'eboot.bin').read_text().strip()
@@ -734,6 +736,7 @@ if carry:
     (output / 'carry-over.json').write_text(json.dumps({'result': mode}))
 """,
         "tools/play26.py": b"""import json
+import os
 from pathlib import Path
 import sys
 
@@ -746,7 +749,8 @@ if check:
     if image.read_text() != 'Stand-in. Never executed.':
         sys.exit('Play failed: prepared image changed')
 else:
-    (Path(run) / (mode + '.json')).write_text(json.dumps(args))
+    (Path(run) / (mode + '.json')).write_text(json.dumps({
+        'args': args, 'playerName': os.environ.get('BB_USER_NAME')}))
 """,
     }
 
@@ -802,7 +806,8 @@ else:
             capture(launcher, label)
 
     with game_feed(source, tag_prefix="", zip_chunk_delay=0.15 if capture else 0.05) as (feed, requests):
-        run_env = dict(env, LAUNCHER_FIXTURE_PORT=str(feed))
+        run_env = {key: value for key, value in env.items() if key.upper() != "BB_USER_NAME"}
+        run_env["LAUNCHER_FIXTURE_PORT"] = str(feed)
         flags = ("-fixture-capture-window",) if capture else ()
         with session(instance, port, exe, run_env, flags=flags) as launcher:
             shown = launcher.command("get-games")
@@ -893,13 +898,22 @@ else:
             verified = launcher.wait_command("get-show26-verify", lambda state: not state["busy"])
             assert "verified" in verified["message"], verified
             expect(launcher.command("play-show26", {"mode": "h2h-host"}), False)
-            for mode, button in (("online", "play"), ("offline", "show26-play-offline")):
-                page(launcher, f"!document.getElementById('{button}').disabled")
-                click(launcher, button)
-                played = run / f"{mode}.json"
-                result = launcher.wait_command("get-show26-play", lambda state: state["phase"] == "idle" and played.is_file())
-                expect(result["message"], "")
-                expect(json.loads(played.read_bytes()), ["--run", str(run), mode])
+            def check_player_name(expected_name):
+                for mode, button in (("online", "play"), ("offline", "show26-play-offline")):
+                    played = run / f"{mode}.json"
+                    played.unlink(missing_ok=True)
+                    page(launcher, f"!document.getElementById('{button}').disabled")
+                    click(launcher, button)
+                    result = launcher.wait_command(
+                        "get-show26-play", lambda state: state["phase"] == "idle" and played.is_file())
+                    expect(result["message"], "")
+                    expect(json.loads(played.read_bytes()),
+                           {"args": ["--run", str(run), mode], "playerName": expected_name})
+
+            expect(launcher.command("get-settings")["playerName"], "")
+            check_player_name("Player")
+            expect(launcher.command("save-setting", {"key": "playerName", "value": "  Batter-26_A "}), True)
+            check_player_name("Batter-26_A")
 
             (run / "app-online.exe").write_text("tampered")
             (run / "online.json").unlink()
@@ -1005,7 +1019,8 @@ else:
     return {"visibleAtStartup": True, "title": show26["titleId"], "refusals": refusals,
             "stable": stable, "beta": beta, "badHash": stopped["message"], "canceledDownload": True,
             "preparedImageDamage": refused["message"], "packageDamage": corrupt["message"],
-            "modes": ["offline", "online"], "dumpUnchanged": True, "offlineSetup": True,
+            "modes": ["offline", "online"], "playerNames": ["Player", "Batter-26_A"],
+            "dumpUnchanged": True, "offlineSetup": True,
             "channelSurvivedRestart": True, "freshRunKeepsPreviousSave": True, "feedRequests": requests,
             "carryOverFailures": carry_failures, "carryOverSucceeded": True,
             "downgradeReopenedRun": True, "noCarryRequiredConsent": True, "updateLayout": layout}

@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <string>
 #include <initializer_list>
+#include <utility>
 
 namespace show26
 {
@@ -23,4 +24,5 @@ namespace show26
     package read_package(const fs::path& root);
     std::string verify_package(const package& runtime,
         std::initializer_list<fs::path> additional_files = {});
+    std::pair<std::wstring, std::wstring> player_name_environment(const std::string& name);
 }

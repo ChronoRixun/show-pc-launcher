@@ -4,6 +4,7 @@
 
 - The MLB The Show 26 Cards panel now shows page and picture progress with packages that report it. With older packages, it shows newly saved pictures and elapsed time.
 - Verified page progress, picture progress and mid-download cancellation in the MLB The Show 23 and 24 Cards panels.
+- MLB The Show 26 uses your player name from Settings (needs MLB The Show 26 package 0.1.6 or newer).
 
 ## 1.3.0
 

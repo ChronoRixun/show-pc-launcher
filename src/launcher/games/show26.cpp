@@ -10,6 +10,11 @@
 
 namespace show26
 {
+    std::pair<std::wstring, std::wstring> player_name_environment(const std::string& name)
+    {
+        return {L"BB_USER_NAME", name.empty() ? L"Player" : utils::string::convert(name)};
+    }
+
     namespace
     {
         namespace paths = show23::input_paths;

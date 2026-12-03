@@ -79,6 +79,17 @@ TEST(show26_explains_when_the_bundle_has_no_python)
     CHECK(show26::read_package(fixture.root).error.find("Python 3.12") != std::string::npos);
 }
 
+TEST(show26_play_environment_sets_the_saved_player_name_or_default)
+{
+    const auto [saved_key, saved_name] = show26::player_name_environment("Batter-26_A");
+    CHECK(saved_key == L"BB_USER_NAME");
+    CHECK(saved_name == L"Batter-26_A");
+
+    const auto [default_key, default_name] = show26::player_name_environment("");
+    CHECK(default_key == L"BB_USER_NAME");
+    CHECK(default_name == L"Player");
+}
+
 TEST(show26_follows_card_progress_lines_instead_of_counting_files_once_the_contract_starts)
 {
     using namespace std::chrono_literals;
