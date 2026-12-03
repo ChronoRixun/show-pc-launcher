@@ -2,13 +2,13 @@
 
 ## Unreleased
 
-- MLB The Show 26 multipart updates download only missing parts. Launcher 1.4.0 and Show 26 package 0.1.7 keep saves and imported cards in one install and offer **Restore previous**.
-- The Show 26 launcher can import saves and card art from an existing 0.1.5 or 0.1.6 run without downloading the cards again.
-- The MLB The Show 26 Cards panel shows when card data and pictures are already available, including after an update, and counts the pictures available to the selected run.
-- The MLB The Show 26 Cards panel now shows page and picture progress with packages that report it. With older packages, it shows newly saved pictures and elapsed time.
-- Verified page progress, picture progress and mid-download cancellation in the MLB The Show 23 and 24 Cards panels.
-- MLB The Show 26 uses your player name from Settings (needs MLB The Show 26 package 0.1.6 or newer).
-- Player names must now start with a letter (MLB The Show 26 needs it). A saved name that starts with a digit, - or _ is adjusted once, and Home and Settings say so.
+- Starting with launcher 1.4.0 and MLB The Show 26 package 0.1.7, multipart updates download only the missing parts. Multipart releases share saves and imported cards in one install. Use **Restore previous** to cancel a pending update or return to the previous package.
+- The first multipart update can carry over saves and card art from an existing Show 26 0.1.5 or 0.1.6 run so you can reuse the cards you already downloaded.
+- The Show 26 Cards panel detects card data and pictures already on disk, including after an update, and shows how many pictures are available to the selected run.
+- The Show 26 Cards panel shows page and picture progress with packages that report it. With older packages, it shows newly saved pictures and elapsed time.
+- The MLB The Show 23 and 24 Cards panels show page and picture progress and let you cancel during a download.
+- MLB The Show 26 uses the player name from Settings with package 0.1.6 or newer.
+- Player names must start with a letter (A–Z). The launcher adjusts a saved name that starts with a digit, hyphen or underscore once and shows the change on Home and in Settings.
 
 ## 1.3.0
 
