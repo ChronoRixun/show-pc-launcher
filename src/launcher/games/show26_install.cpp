@@ -65,11 +65,13 @@ namespace show26_install
             return schema.IsUint() && schema.GetUint() == 1;
         }
 
-        bool same_path(fs::path first, fs::path second)
+        bool same_path(const fs::path& first, const fs::path& second)
         {
-            first.make_preferred();
-            second.make_preferred();
-            return paths::contains(first, second) && paths::contains(second, first);
+            // Resolve aliases in existing components even if the import cache is not created yet.
+            const auto a = paths::inspect(first, true);
+            const auto b = paths::inspect(second, true);
+            return a.error == paths::path_error::none && b.error == paths::path_error::none &&
+                paths::contains(a.path, b.path) && paths::contains(b.path, a.path);
         }
 
         bool read_slot(const rapidjson::Value& value, slot& out)
