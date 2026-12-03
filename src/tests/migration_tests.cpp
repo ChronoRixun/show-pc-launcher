@@ -3,6 +3,7 @@
 #include "migration/import.hpp"
 #include "input_fixtures.hpp"
 #include "show23/game_record.hpp"
+#include "show23/player_name.hpp"
 #include "show23/setup_run.hpp"
 #include "show23/unpacker.hpp"
 
@@ -242,9 +243,10 @@ TEST(migration_import_copies_settings_and_adopts_the_install_in_place)
     CHECK(tree(f.root / "Old Launcher") == old_before);
 
     // Copied: the ordinary settings by name, the language and offline mode.
-    CHECK(f.settings.size() == 7u);
+    CHECK(f.settings.size() == 8u);
     CHECK(f.settings["show23-install"] == utils::string::path_to_utf8(f.install));
-    CHECK(f.settings["show23-player-name"] == "Old Player");
+    CHECK(f.settings["show23-player-name"] == "Old_Player");
+    CHECK(f.settings["show23-player-name-replaced"] == "Old Player");
     CHECK(f.settings["show23-resolution"] == "720p");
     CHECK(f.settings["show23-fullscreen"] == "true");
     CHECK(f.settings["show23-cards-offered"] == "true");
@@ -314,18 +316,38 @@ TEST(migration_second_import_changes_nothing)
     CHECK(tree(f.install) == install);
     CHECK(get(f.new_root / "user/migrated.txt") == done);
 
-    // The imported "Old Player" was repaired to "Old_Player" when the settings were read: not a change.
-    f.settings["show23-player-name"] = "Old_Player";
+    // Saving the repaired name clears its notice. Reimporting the same name leaves it cleared.
+    f.settings["show23-player-name-replaced"] = "";
     const auto repaired = f.run(later);
     CHECK(repaired.problem.empty() && !repaired.changed && !repaired.recorded);
     CHECK(action(repaired, "show23-player-name") == "same" && f.settings["show23-player-name"] == "Old_Player");
+    CHECK(f.settings["show23-player-name-replaced"].empty());
 
     // A key the player changed since is copied again and recorded.
     f.settings["show23-player-name"] = "New Player";
     const auto third = f.run(later);
     CHECK(third.problem.empty() && third.changed && third.recorded);
-    CHECK(action(third, "show23-player-name") == "copied" && f.settings["show23-player-name"] == "Old Player");
+    CHECK(action(third, "show23-player-name") == "copied" && f.settings["show23-player-name"] == "Old_Player");
+    CHECK(f.settings["show23-player-name-replaced"] == "Old Player");
     CHECK(get(f.new_root / "user/migrated.txt").starts_with("show-pc migrated 1\ntime 2026-11-29T08:00:00Z\n"));
+}
+
+TEST(migration_adjusts_the_player_name_before_storing_it)
+{
+    for (const auto* legacy : {"7Batter", "_ab"})
+    {
+        fixture f("player-name");
+        f.write_properties({{"show23-install", utils::string::path_to_utf8(f.install)}, {"show23-player-name", legacy}});
+        CHECK(f.run().problem.empty());
+        CHECK(f.settings["show23-player-name"] ==
+              (legacy == std::string_view("7Batter") ? "Batter" : show23::windows_player_name()));
+        CHECK(f.settings["show23-player-name-replaced"] == legacy);
+
+        f.write_properties({{"show23-install", utils::string::path_to_utf8(f.install)}, {"show23-player-name", "NewName"}});
+        CHECK(f.run().problem.empty());
+        CHECK(f.settings["show23-player-name"] == "NewName");
+        CHECK(f.settings["show23-player-name-replaced"].empty());
+    }
 }
 
 TEST(migration_refuses_while_the_old_launcher_runs)
@@ -532,7 +554,7 @@ TEST(migration_finds_the_source_requested_beside_or_in_local_appdata)
     CHECK(found && found->root == local / "show23-pc" && found->origin == "local");
     const auto report = f.run({}, found->root);
     CHECK(report.problem.empty());
-    CHECK(f.settings["show23-player-name"] == "Local Player");
+    CHECK(f.settings["show23-player-name"] == "Local_Player");
     // No channel.txt in a non-portable data root: the old launcher's channel key.
     CHECK(report.channel.name == "beta" && f.channel == "beta");
 

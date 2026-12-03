@@ -490,6 +490,15 @@ test('Settings saves a trimmed player name after checking length and characters'
         assert.match(view.id('player-name-status').textContent, /3 to 16/);
     }
     assert.equal(view.requests.filter(row => row.command === 'save-setting').length, 0);
+    for (const invalid of ['7Batter', '_Batter', '-Batter']) {
+        input.value = invalid;
+        input.dispatchEvent(new view.window.Event('input', { bubbles: true }));
+        assert.match(view.id('player-name-status').textContent, /Start with a letter.*3 to 16/);
+        save.click();
+        await view.clock.advance(0);
+        assert.match(view.id('player-name-status').textContent, /Start with a letter/);
+    }
+    assert.equal(view.requests.filter(row => row.command === 'save-setting').length, 0);
     input.value = '  Batter_3-Home  ';
     save.click();
     await view.clock.advance(0);
@@ -526,21 +535,21 @@ test('Settings refuses a space in the player name, which the game shows as X', a
     assert.equal(view.requests.find(row => row.command === 'save-setting').payload.value, 'RC_Tester');
 });
 
-test('A saved name that had a space is shown as replaced until a name is saved', async () => {
+test('An adjusted player name is shown on Home and Settings until a name is saved', async () => {
     const view = open({
-        'get-settings': { language: 'en', playerName: 'RC_Tester', playerNameReplaced: 'RC Tester' },
+        'get-settings': { language: 'en', playerName: 'Batter', playerNameReplaced: '7Batter' },
         'get-show23': { ready: true },
         'save-setting': true
     });
     await view.clock.advance(0);
-    const notice = /“RC Tester” had a space, which the game shows as X\. It is now “RC_Tester”/;
+    const notice = /“7Batter”.*updated to “Batter”/;
     assert.match(view.id('player-name-warning').textContent, notice);
     assert.equal(view.id('player-name-warning').hidden, false);
     assert.match(view.id('player-name-status').textContent, notice);
-    assert.equal(view.id('player-name').value, 'RC_Tester');
+    assert.equal(view.id('player-name').value, 'Batter');
     view.id('save-player-name').click();
     await view.clock.advance(0);
-    assert.equal(view.requests.find(row => row.command === 'save-setting').payload.value, 'RC_Tester');
+    assert.equal(view.requests.find(row => row.command === 'save-setting').payload.value, 'Batter');
     assert.match(view.id('player-name-status').textContent, /saved/);
     assert.equal(view.id('player-name-warning').hidden, true);
 });
@@ -570,11 +579,13 @@ test('First Play refuses a space in the typed name', async () => {
     assert.equal(view.requests.find(row => row.command === 'play-show23').payload.playerName, 'Two-Words');
 });
 
-test('Player name messages exist in every language and leave out spaces', async () => {
+test('Player name messages in every language explain the first letter and retain both names in the notice', async () => {
     const view = open();
     await view.clock.advance(0);
     const i18n = view.window.LauncherI18n;
     const english = {};
+    const firstLetterRule = { en: /Start with a letter/, fr: /Commencez par une lettre/,
+        es: /Empieza con una letra/, ru: /Начните с латинской буквы/ };
     for (const language of ['en', 'fr', 'es', 'ru']) {
         i18n.setLanguage(language);
         for (const key of ['rules', 'noSpaces', 'replaced']) {
@@ -584,9 +595,10 @@ test('Player name messages exist in every language and leave out spaces', async 
             else assert.notEqual(text, english[key], `${language} ${key} is translated`);
         }
         assert.doesNotMatch(i18n.t('playerName.rules'), /space|espace|espacio|пробел/i, language);
+        assert.match(i18n.t('playerName.rules'), firstLetterRule[language], language);
         assert.match(i18n.t('playerName.noSpaces'), /X/, language);
         const replaced = i18n.t('playerName.replaced', { old: 'RC Tester', name: 'RC_Tester' });
-        assert.ok(replaced.includes('RC Tester') && replaced.includes('RC_Tester') && replaced.includes('X'), language);
+        assert.ok(replaced.includes('RC Tester') && replaced.includes('RC_Tester'), language);
     }
 });
 

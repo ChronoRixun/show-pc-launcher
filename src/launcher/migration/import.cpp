@@ -368,16 +368,18 @@ namespace migration
                 result.keys.push_back({name, "skipped"});
                 continue;
             }
-            auto same = into.load && into.load(name) == value;
-            // A name with spaces is repaired when the settings are first read (spaces become '_'); the old
-            // launcher's spelling of the same name is then not a change.
-            if (!same && into.load && name == property_keys::PLAYER_NAME && !show23::normalize_player_name(value))
-            {
-                const auto repaired = show23::repair_player_name(value);
-                same = repaired && into.load(name) == repaired;
-            }
+            const auto player = name == property_keys::PLAYER_NAME
+                ? std::optional{show23::resolve_player_name(value)} : std::nullopt;
+            const auto& imported = player ? player->name : value;
+            const bool same = into.load && into.load(name) == imported;
             result.keys.push_back({name, same ? "same" : how.dry_run ? "copy" : "copied"});
-            if (!same) writes.emplace_back(name, value);
+            if (same) continue;
+            if (player)
+            {
+                const auto notice = into.load ? into.load(property_keys::PLAYER_NAME_REPLACED).value_or("") : "";
+                if (notice != player->replaced) writes.emplace_back(property_keys::PLAYER_NAME_REPLACED, player->replaced);
+            }
+            writes.emplace_back(name, imported);
         }
         // The install last: the tile moves to it only after everything else landed.
         std::ranges::stable_partition(writes, [](const auto& entry) { return entry.first != property_keys::INSTALL; });

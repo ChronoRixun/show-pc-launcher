@@ -13,7 +13,7 @@ namespace property_keys
     constexpr auto UNPACKER = "show23-unpacker";
     constexpr auto UNPACKER_CONSENT = "show23-unpacker-consent";
     constexpr auto PLAYER_NAME = "show23-player-name";
-    // The saved name a space made unusable, replaced on load; cleared when the player saves a name.
+    // The original spelling of an adjusted name, cleared when the player saves a name.
     constexpr auto PLAYER_NAME_REPLACED = "show23-player-name-replaced";
     constexpr auto CARDS_OFFERED = "show23-cards-offered";
     constexpr auto RESOLUTION = "show23-resolution";
