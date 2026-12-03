@@ -38,7 +38,9 @@ Set the local player name, **Fullscreen**, and **Resolution** in **Settings > Ga
 
 Play always starts version 1.00 of the game, also when the 1.21 update is set up. The update is used for card pictures; this release has no way to play 1.21 itself.
 
-Diamond Dynasty uses the local server account. You start with a 26-player squad of Common cards from the game's own roster and 5,000 Stubs. Packs, exchanges, Programs (including Team Affinity), Showdown, Mini Seasons and Conquest all work against the local server. The Community Market and buying Stubs are switched off, and there is no play against other people.
+Diamond Dynasty uses the local server account. You start with a 26-player squad of Common cards from the game's own roster and 5,000 Stubs. Packs, exchanges, Programs (including Team Affinity), Showdown, Mini Seasons and Conquest all work against the local server. The Community Market and buying Stubs are switched off.
+
+**Head-to-head beta.** Both players switch to the **Beta** channel in **Settings > Updates** and install the MLB The Show 23 engine and server from `set-v0.3.0-beta.1`. Choose **Play** and find a match from the game's own menus. Matches go through a relay, with no ports to open. Testing so far used two PCs on the same home network. Play between separate networks is still being confirmed. [How to join the head-to-head beta](https://github.com/ChronoRixun/show23-pc/releases/tag/set-v0.3.0-beta.1#how-to-join)
 
 ### MLB The Show 24
 
@@ -78,7 +80,7 @@ The Show 23 **Cards** panel also has **Unlock all cards**. With a Show 23 profil
 
 ### Head-to-head test page (developers)
 
-A head-to-head exhibition of MLB The Show 23 between two PCs can be started from the launcher for testing and LAN play by people who know how to open ports; players will start matches from the game's own menus later. Turn on **Settings > Advanced > Developer: head-to-head test page**. When the bundled game engine can play head-to-head, the MLB The Show 23 tile then shows **Head-to-head**. One player chooses **Host** and shares one of the match codes the page lists with their friend. The friend pastes the full code under **Join**. Each new hosting session has a new code. The launchers compare their **Match data**: the game version, engine, server, enabled mods, imported special cards and gameplay settings must be the same. When the friend has joined, the host presses **Start match** and both games start.
+This developer-only page starts a direct MLB The Show 23 exhibition between two PCs for testing, including on a LAN. Players looking for a beta match use the game's own menus as described above. Turn on **Settings > Advanced > Developer: head-to-head test page**. When the installed game engine can play head-to-head, the MLB The Show 23 tile then shows **Head-to-head**. One player chooses **Host** and shares one of the match codes the page lists with their friend. The friend pastes the full code under **Join**. Each new hosting session has a new code. The launchers compare their **Match data**, which includes the game version, engine, server, enabled mods, imported special cards and gameplay settings. They must match on both PCs. When the friend has joined, the host presses **Start match** and both games start.
 
 Mod ZIP imports allow up to 32,768 entries, 4 GiB expanded per file and 16 GiB expanded per archive. Import also requires 1 GiB of free space on the mods volume beyond the expanded data. The launcher checks these limits before unpacking and cleans up the staged pack if extraction fails.
 
@@ -181,7 +183,9 @@ The launcher does not send game paths, game files, saves, content packs or diagn
 | `https://github.com/ChronoRixun/show-pc-launcher/releases/tag/v<version>` | Opens the offered version's release page in the default browser when requested from the updater |
 | `https://mlb23.theshow.com/apis/items.json?type=mlb_card&page=<n>` and the picture addresses that list names | Only when the player chooses Download special cards. The bundled server makes these requests, at least 750 ms apart, with a generic user agent and nothing about the player |
 
-Head-to-head contacts only the other player's PC, at the address the joiner typed or pasted, on the chosen port (3450 by default): the launchers exchange the match data parts (versions, hashes and counts, no paths), the player name and the launcher version, and the game engines then talk to each other directly. Nothing else is sent and no other server is involved.
+On the developer test page, head-to-head uses a direct connection to the other player's PC at the address the joiner typed or pasted and on the chosen port (3450 by default). The launchers exchange the match data parts (versions, hashes and counts, no paths), the player name and the launcher version. The game engines then talk to each other directly.
+
+The public head-to-head beta pairs players and relays match data through `showpc.aethyrion.org`, with no ports to open on either player's PC.
 
 The embedded interface uses `http://show-pc.invalid/` internally. CEF serves that origin from local files and native commands. The default browser and Windows handle their own networking, including certificate validation. Play starts the game's local server on this PC (MLB The Show 23 on 127.0.0.1, MLB The Show 24 on 127.0.0.24) and the game talks only to it. Use `-offline` at startup or enable **Offline mode** in Settings and restart to disable the launcher's release contacts and the card import.
 
