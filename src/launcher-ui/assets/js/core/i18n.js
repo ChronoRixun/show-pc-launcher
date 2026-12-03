@@ -11,7 +11,6 @@
                 "runtimeTrust": "Setup runs files from this folder. Choose a package you trust.",
                 "setupIntro": "Choose your PS5 game folder. The launcher downloads the package when it’s needed.",
                 "prepare": "Prepare game",
-                "cardsNote": "Optionally download card data and pictures from the publisher’s public website.",
                 "cardsWorking": "Downloading card data and pictures…",
                 "dumpHelp": "Choose the PS5 app0 folder for PPSA30630, version 01.018.000.",
                 "destination": "The package and prepared files go in the launcher’s data folder.",
@@ -291,10 +290,12 @@
                 "1080p": "1080p (1920×1080)"
             },
             "cards": {
+                "downloadNote": "Optionally download card data and pictures from the publisher’s public website.",
                 "oldLauncher": "Close the show23-pc launcher first. It uses this install.",
                 "importing": "Wait for the import from show23-pc to finish.",
                 "serverRunning": "Stop the local server and free ports 10000 and 10080 before importing.",
                 "title": "Cards",
+                "unsupported": "Card download arrives with the next MLB The Show 24 engine and server update.",
                 "note": "Downloads the card list and missing pictures from the publisher’s public website to this PC. Usually a few minutes.",
                 "noteBase": "Downloads the card list and missing pictures from the publisher’s public website to this PC. Without the 1.21 update most card pictures must be downloaded, so the first import can take about an hour. Setting up the game again with the 1.21 update makes it much faster.",
                 "noteUnknown": "Downloads the card list and missing pictures from the publisher’s public website to this PC. A few minutes to about an hour on a first import.",
@@ -843,7 +844,6 @@
                 "runtimeTrust": "La configuration exécute des fichiers de ce dossier. Choisissez un paquet de confiance.",
                 "setupIntro": "Choisissez le dossier de votre jeu PS5. Le lanceur télécharge le paquet si nécessaire.",
                 "prepare": "Préparer le jeu",
-                "cardsNote": "Vous pouvez télécharger les données et images des cartes depuis le site public de l’éditeur.",
                 "cardsWorking": "Téléchargement des données et images des cartes…",
                 "dumpHelp": "Choisissez le dossier app0 PS5 pour PPSA30630, version 01.018.000.",
                 "destination": "Le paquet et les fichiers préparés sont placés dans le dossier de données du lanceur.",
@@ -1123,10 +1123,12 @@
                 "1080p": "1080p (1920×1080)"
             },
             "cards": {
+                "downloadNote": "Vous pouvez télécharger les données et images des cartes depuis le site public de l’éditeur.",
                 "oldLauncher": "Fermez d’abord le lanceur show23-pc. Il utilise cette installation.",
                 "importing": "Attendez la fin de l’importation depuis show23-pc.",
                 "serverRunning": "Arrêtez le serveur local et libérez les ports 10000 et 10080 avant l’importation.",
                 "title": "Cartes",
+                "unsupported": "Le téléchargement des cartes sera disponible avec la prochaine mise à jour du moteur et du serveur de MLB The Show 24.",
                 "note": "Télécharge la liste des cartes et les images manquantes depuis le site public de l’éditeur vers ce PC. En général quelques minutes.",
                 "noteBase": "Télécharge la liste des cartes et les images manquantes depuis le site public de l’éditeur vers ce PC. Sans la mise à jour 1.21, la plupart des images de cartes doivent être téléchargées : la première importation peut prendre environ une heure. Ajouter la mise à jour 1.21 dans Configurer la rend beaucoup plus rapide.",
                 "noteUnknown": "Télécharge la liste des cartes et les images manquantes depuis le site public de l’éditeur vers ce PC. De quelques minutes à environ une heure pour une première importation.",
@@ -1669,7 +1671,6 @@
                 "runtimeTrust": "La configuración ejecuta archivos de esta carpeta. Elige un paquete de confianza.",
                 "setupIntro": "Elige la carpeta de tu juego de PS5. El iniciador descargará el paquete cuando sea necesario.",
                 "prepare": "Preparar juego",
-                "cardsNote": "Puedes descargar los datos y las imágenes de las cartas del sitio web público del editor.",
                 "cardsWorking": "Descargando datos e imágenes de las cartas…",
                 "dumpHelp": "Elige la carpeta app0 de PS5 de PPSA30630, versión 01.018.000.",
                 "destination": "El paquete y los archivos preparados se guardan en la carpeta de datos del iniciador.",
@@ -1949,10 +1950,12 @@
                 "1080p": "1080p (1920×1080)"
             },
             "cards": {
+                "downloadNote": "Puedes descargar los datos y las imágenes de las cartas del sitio web público del editor.",
                 "oldLauncher": "Cierra primero el lanzador show23-pc. Usa esta instalación.",
                 "importing": "Espera a que termine la importación desde show23-pc.",
                 "serverRunning": "Detén el servidor local y libera los puertos 10000 y 10080 antes de importar.",
                 "title": "Cartas",
+                "unsupported": "La descarga de cartas llegará con la próxima actualización del motor y del servidor de MLB The Show 24.",
                 "note": "Descarga la lista de cartas y las imágenes que faltan del sitio web público del editor a este PC. Normalmente unos minutos.",
                 "noteBase": "Descarga la lista de cartas y las imágenes que faltan del sitio web público del editor a este PC. Sin la actualización 1.21 hay que descargar la mayoría de las imágenes de cartas, así que la primera importación puede tardar alrededor de una hora. Añadir la actualización 1.21 en Configurar la hace mucho más rápida.",
                 "noteUnknown": "Descarga la lista de cartas y las imágenes que faltan del sitio web público del editor a este PC. De unos minutos a alrededor de una hora en la primera importación.",
@@ -2495,7 +2498,6 @@
                 "runtimeTrust": "Настройка запускает файлы из этой папки. Выбирайте пакет, которому доверяете.",
                 "setupIntro": "Выберите папку игры для PS5. Лаунчер скачает пакет при необходимости.",
                 "prepare": "Подготовить игру",
-                "cardsNote": "Данные и изображения карточек можно загрузить с общедоступного сайта издателя.",
                 "cardsWorking": "Загрузка данных и изображений карточек…",
                 "dumpHelp": "Выберите папку app0 для PS5: PPSA30630, версия 01.018.000.",
                 "destination": "Пакет и подготовленные файлы хранятся в папке данных лаунчера.",
@@ -2775,10 +2777,12 @@
                 "1080p": "1080p (1920×1080)"
             },
             "cards": {
+                "downloadNote": "Данные и изображения карточек можно загрузить с общедоступного сайта издателя.",
                 "oldLauncher": "Сначала закройте лаунчер show23-pc. Он использует эту установку.",
                 "importing": "Дождитесь окончания импорта из show23-pc.",
                 "serverRunning": "Перед импортом остановите локальный сервер и освободите порты 10000 и 10080.",
                 "title": "Карточки",
+                "unsupported": "Загрузка карточек станет доступна со следующим обновлением движка и сервера MLB The Show 24.",
                 "note": "Загружает список карточек и недостающие изображения с открытого сайта издателя на этот ПК. Обычно несколько минут.",
                 "noteBase": "Загружает список карточек и недостающие изображения с открытого сайта издателя на этот ПК. Без обновления 1.21 большинство изображений карточек приходится загружать, поэтому первый импорт может занять около часа. Добавьте обновление 1.21 в разделе «Настроить», и импорт пройдёт намного быстрее.",
                 "noteUnknown": "Загружает список карточек и недостающие изображения с открытого сайта издателя на этот ПК. Первый импорт занимает от нескольких минут до часа.",

@@ -53,6 +53,7 @@
     const isCurrent = tile => tile === cur();
     const tiles = () => state.games.map(game => state.tiles[game.key]);
     const phaseActive = tile => !!(tile.play.phase && tile.play.phase !== 'idle');
+    const cardsSupported = tile => tile.cards.supported ?? (tile.desc.key === show23Game.key);
     const runtimeActionId = (desc, id) => desc.features.versions ? id : id + '-' + desc.key;
 
     function make(tag, classes, text) {
@@ -335,11 +336,16 @@
         $('show26-play-offline').hidden = !preview || !setUp || active;
         $('show26-play-offline').disabled = $('play').disabled;
         const previewCards = preview && setUp;
+        const supportsCards = cardsSupported(tile);
         $('cards-panel').hidden = !features.cardImport && !features.unlockAllCards && !previewCards;
-        $('cards-download-show23').hidden = !features.cardImport;
-        $('unlock-all-cards-row').hidden = !features.unlockAllCards;
-        $('unlock-all-cards').checked = state.settings.unlockAllCards === true;
-        $('unlock-all-cards').disabled = state.savingUnlockAllCards || state.settings.unlockAllCardsAvailable !== true;
+        $('cards-unavailable').hidden = !(features.cardImport || features.unlockAllCards) || supportsCards;
+        $('cards-download').hidden = !features.cardImport || !supportsCards;
+        $('unlock-all-cards-row').hidden = !features.unlockAllCards || !supportsCards;
+        $('unlock-all-cards').checked = tile.unlockAllCards === true;
+        $('unlock-all-cards').disabled = !supportsCards || tile.savingUnlockAllCards ||
+            tile.unlockAllCardsAvailable !== true || active || tile.startingPlay || !!game.runtimeInUse ||
+            !!tile.cards.busy || tile.startingCards || tile.repairing;
+        status('unlock-all-cards-status', supportsCards && tile.unlockSaveFailed ? t('settings.saveError') : '');
         $('show26-cards-panel').hidden = !previewCards;
         $('show26-fetch-cards').disabled = !ready || active || !!previewBusy || locked
             || !!state.settings.offline || !!state.settings.offlineSaved;
@@ -364,7 +370,7 @@
         $('home-before').hidden = preview || setUp || missing;
         $('home-update-label').textContent = t('game.beforeUpdate', { version: tile.desc.updateVersion });
 
-        if (features.cardImport) paintCards();
+        if (features.cardImport && supportsCards) paintCards();
         paintGameList();
         paintHomeVersions();
         const meta = $('game-meta');
@@ -484,14 +490,7 @@
             }
         }
         watchRepairAvailability(tile);
-        if (tile.desc.features.unlockAllCards && !state.savingUnlockAllCards) {
-            const settings = await run('get-settings');
-            if (settings && !state.savingUnlockAllCards) {
-                state.settings.unlockAllCards = settings.unlockAllCards;
-                state.settings.unlockAllCardsAvailable = settings.unlockAllCardsAvailable;
-                paintHome();
-            }
-        }
+        if (tile.desc.features.unlockAllCards && !tile.savingUnlockAllCards) await refreshUnlock(tile);
         await refreshCards(tile);
         if (tile.game.ready && tile.desc.features.mods) {
             const folder = tile.game.folder;
@@ -502,6 +501,13 @@
                 paintHome();
             }
         }
+    }
+
+    async function refreshUnlock(tile) {
+        const settings = await run('get-settings', { game: tile.desc.key });
+        tile.unlockAllCards = settings?.unlockAllCards;
+        tile.unlockAllCardsAvailable = settings?.unlockAllCardsAvailable;
+        paintHome();
     }
 
     function paintCards() {
@@ -537,7 +543,7 @@
         status('cards-progress-text', t(card.canceling ? 'cards.canceling' :
             card.total ? 'cards.progress' : 'cards.preparing', card));
         paintCardPictures(tile, locale);
-        const note = cardsNote(card);
+        const note = tile.desc.key === show23Game.key ? cardsNote(card) : 'cards.downloadNote';
         $('cards-note').setAttribute('data-i18n', note);
         $('cards-note').textContent = t(note);
         status('cards-result', card.result && card.result !== 'complete' ? t('cards.' + card.result, { path: card.log || '' }) : '');
@@ -601,16 +607,16 @@
             tile.cards = {};
             return;
         }
-        tile.cards = await run('get-card-import') || {};
+        tile.cards = await run('get-card-import', { game: tile.desc.key }) || {};
         paintHome();
     }
 
     async function startCards(tile = cur()) {
-        if (!tile.desc.features.cardImport || tile.startingCards || tile.followingCards || tile.cards.busy) return;
+        if (!tile.desc.features.cardImport || !cardsSupported(tile) || tile.startingCards || tile.followingCards || tile.cards.busy) return;
         tile.startingCards = true;
         paintHome();
         try {
-            const result = await run('start-card-import');
+            const result = await run('start-card-import', { game: tile.desc.key });
             if (result !== 'started') {
                 await refreshCards(tile);
                 tile.cards.result = result || 'launch';
@@ -637,7 +643,7 @@
 
     async function offerCardImport(tile) {
         const card = tile.cards;
-        if (!tile.desc.features.cardImport || !isCurrent(tile) || state.settings.cardsOffered ||
+        if (tile.desc.key !== show23Game.key || !tile.desc.features.cardImport || !isCurrent(tile) || state.settings.cardsOffered ||
             state.settings.offline || state.settings.offlineSaved || card.date ||
             !tile.game.ready || state.page !== 'setup') return;
         state.settings.cardsOffered = true;
@@ -1613,11 +1619,17 @@
         bind('fullscreen', 'change', () => save('fullscreen', String($('fullscreen').checked)));
         bind('unlock-all-cards', 'change', async () => {
             const toggle = $('unlock-all-cards');
-            state.savingUnlockAllCards = true;
+            const tile = cur();
+            tile.savingUnlockAllCards = true;
             toggle.disabled = true;
-            try { await save('unlockAllCards', String(toggle.checked), 'unlock-all-cards-status'); }
+            try {
+                tile.unlockSaveFailed = !await run('save-setting', {
+                    key: 'unlockAllCards', value: String(toggle.checked), game: tile.desc.key
+                });
+                await refreshUnlock(tile);
+            }
             finally {
-                state.savingUnlockAllCards = false;
+                tile.savingUnlockAllCards = false;
                 paintHome();
             }
         });
@@ -1793,7 +1805,7 @@
         bind('import-cards', 'click', () => startCards(cur()));
         bind('cancel-card-import', 'click', async () => {
             const tile = cur();
-            if (await run('cancel-card-import') && tile.cards.busy) {
+            if (await run('cancel-card-import', { game: tile.desc.key }) && tile.cards.busy) {
                 tile.cards.canceling = true;
                 paintHome();
             }

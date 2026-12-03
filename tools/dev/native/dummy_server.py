@@ -57,6 +57,9 @@ def import_cards(install):
         for done in range(1, total + 1):
             time.sleep(float(plan.get("pictureSeconds", 0.05)))
             print(f"import: pictures {done}/{total} {done * 51200} bytes", flush=True)
+    if plan.get("networkError"):
+        print("import: network error: fixture connection failed", file=sys.stderr, flush=True)
+        return 2
     finished = datetime.now(timezone.utc)
     day = finished.strftime("%Y-%m-%d")
     folder = install / "data/import-cache" / day
@@ -67,6 +70,7 @@ def import_cards(install):
         "pages": pages, "source": "fixture"}), encoding="utf-8")
     print(f"import: done {cards} cards", flush=True)
     time.sleep(float(os.environ.get("LAUNCHER_FIXTURE_IMPORT_LINGER", "0")))
+    return 0
 
 
 def main():
@@ -90,7 +94,11 @@ def main():
             (cache / name).write_bytes(b"Synthetic fixture\n")
         args.launcher_result.write_text(key, encoding="ascii")
     elif args.action == "import-cards" and args.install:
-        import_cards(args.install)
+        if os.environ.get("LAUNCHER_FIXTURE_IMPORT_TITLE") == "CUSA43942":
+            if (not args.pictures or not (args.install / "data/games/CUSA43942/game.json").is_file()
+                    or os.environ.get("SHOW24_BUILD") != "0100" or "SHOW24_BASE" in os.environ):
+                sys.exit("import: expected the Show 24 install, build and --pictures")
+        sys.exit(import_cards(args.install))
     elif args.action == "gen-certs" and args.install:
         (args.install / "data/profiles/default/server/ca.pem").write_bytes(b"Synthetic fixture CA\n")
     elif args.action == "run":

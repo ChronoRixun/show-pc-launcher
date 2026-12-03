@@ -79,7 +79,7 @@ test('show26 Play launches the local server and Play offline requests offline mo
     assert.equal(view.id('show26-fetch-cards').textContent, 'Download special cards');
     assert.equal(view.id('cards-panel').hidden, false);
     assert.equal(view.id('cards-panel').contains(view.id('show26-fetch-cards')), true);
-    assert.equal(view.id('cards-download-show23').hidden, true);
+    assert.equal(view.id('cards-download').hidden, true);
     assert.equal(view.id('unlock-all-cards-row').hidden, true);
     assert.equal(view.id('versus-open').hidden, true);
     for (const id of ['play', 'show26-play-offline', 'verify', 'show26-fetch-cards']) {

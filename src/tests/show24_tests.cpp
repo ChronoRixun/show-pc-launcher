@@ -127,7 +127,8 @@ TEST(show24_descriptor_names_its_title_server_and_channel)
     CHECK(game.server_environment.size() == 1 && std::wstring_view(game.server_environment[0].name) == L"SHOW24_BUILD" &&
         std::wstring_view(game.server_environment[0].value) == L"0100");
     CHECK(std::wstring_view(game.server_ignored_prefix) == L"SHOW24_");
-    CHECK(!game.card_import && !game.unlock_all_cards && !game.mods && !game.manual_commands && !game.versus);
+    CHECK(game.card_import && game.unlock_all_cards);
+    CHECK(!game.mods && !game.manual_commands && !game.versus);
     CHECK(!game.setup_packages && games::show23.setup_packages);
     // Its own locks: Show 23 setup or play never waits for Show 24, and the reverse.
     CHECK(std::string_view(game.activity_mutex) != games::show23.activity_mutex);

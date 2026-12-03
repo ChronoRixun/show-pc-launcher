@@ -27,6 +27,19 @@ namespace show23
 
 namespace games
 {
+    struct server_requirements
+    {
+        std::span<const char* const> files;
+        // Only a version-gated server can omit card_import.py in its older parts.
+        std::string_view minimum_card_server{};
+
+        template <std::size_t Count>
+        constexpr server_requirements(const std::array<const char*, Count>& required,
+                                      std::string_view minimum = {}) : files(required), minimum_card_server(minimum)
+        {
+        }
+    };
+
     struct executable_reference
     {
         std::uint64_t size;
@@ -80,7 +93,7 @@ namespace games
         // What the game's server reads besides server_python and server_script: a runtime's server part
         // must list each before the launcher installs, activates or repairs from it. A path ending in '/'
         // asks for at least one file in that folder.
-        std::span<const char* const> server_files;
+        server_requirements server_files;
         std::array<std::uint16_t, 2> ports; // Zero entries are unused.
         // The loopback address the game's engine resolves its online services to (each title has its
         // own, so two games' servers can listen on the same ports).

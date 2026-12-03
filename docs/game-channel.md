@@ -6,6 +6,8 @@ The activation machinery is unchanged: `parts::inspect_bundled_runtime`, `stage_
 
 Each of them also takes the game's `server_files` (from its descriptor, `src/launcher/games`): the paths its local server reads besides `python/python.exe` and `olserver.py`, which the bundle's server manifest must list before anything is installed, activated or repaired from it (a path ending in `/` asks for at least one file in that folder). Show 23 (and the fixture game): `roster_decode.py`, `manual_mode.py`, `card_import.py`, `tables/ol-messages.csv`, `replies/`. Show 24: `roster_decode.py`, `showdown_covers.py`, `tables/ol-messages-CUSA43942-0100.csv`, `replies/`, `content/CUSA43942/r21/` (the active content), `content/CUSA43942/r19/` and `content/CUSA43942/r7/` (the earlier Conquest boards saved runs continue on). `tools/package-versioned.py --stage-only --game` refuses a server folder that lacks its game's files.
 
+Show 24 server parts 0.1.1 and newer also require `card_import.py` in the manifest and enable both Cards controls. The assembler records the set version in each installed part manifest. The launcher reads the installed server manifest version because Show 24 sets from 0.1.1 onward always carry the 0.1.1 server or newer. The 0.1.0 package already contains an older copy of the module.
+
 ## Set release
 
 A game's repository publishes one release per runtime set, tagged `set-v<version>` (for example `set-v0.2.9` in `ChronoRixun/show23-pc`). Its assets are `set.json`, one ZIP per part and `SHA256SUMS.txt` for people. The launcher reads the release list (`releases?per_page=30`) on both channels: Stable takes the newest final `set-v*` release, Beta also takes pre-releases. Other tags in the repository are ignored.

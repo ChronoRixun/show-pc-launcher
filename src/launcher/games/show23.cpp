@@ -63,7 +63,7 @@ namespace games
         .preparer = brand::engine_preparer,
         .server_python = brand::server_python,
         .server_script = brand::server_script,
-        .server_files = server_files,
+        .server_files = {server_files},
         .ports = {10000, 10080},
         .server_host = "127.0.0.1",
         .server_environment = {},

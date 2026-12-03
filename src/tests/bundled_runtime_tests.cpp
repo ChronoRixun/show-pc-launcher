@@ -633,7 +633,10 @@ namespace
 
 TEST(game_descriptors_name_the_server_files_their_servers_read)
 {
-    const auto names = [](parts::server_files files) { return std::vector<std::string>(files.begin(), files.end()); };
+    const auto names = [](parts::server_files required)
+    {
+        return std::vector<std::string>(required.files.begin(), required.files.end());
+    };
     CHECK(names(games::show23.server_files) == std::vector<std::string>({"roster_decode.py", "manual_mode.py",
         "card_import.py", "tables/ol-messages.csv", "replies/"}));
 #ifdef LAUNCHER_UPDATE_FIXTURE
@@ -641,11 +644,33 @@ TEST(game_descriptors_name_the_server_files_their_servers_read)
     CHECK(names(games::fixture.server_files) == names(games::show23.server_files));
 #endif
     const auto show24 = names(games::show24.server_files);
-    CHECK(show24 == std::vector<std::string>({"roster_decode.py", "showdown_covers.py",
+    CHECK(show24 == std::vector<std::string>({"roster_decode.py", "showdown_covers.py", "card_import.py",
         "tables/ol-messages-CUSA43942-0100.csv", "replies/", "content/CUSA43942/r21/", "content/CUSA43942/r19/",
         "content/CUSA43942/r7/"}));
     CHECK(std::ranges::find(show24, "manual_mode.py") == show24.end());
     CHECK(std::ranges::find(show24, "tables/ol-messages.csv") == show24.end());
+}
+
+TEST(show24_cards_require_the_installed_server_part_version)
+{
+    const auto required = games::show24.server_files;
+    fixture f("0.1.1");
+    show24_server(f);
+    CHECK(!parts::card_server_supported({}, required));
+    const auto runtime = parts::read_runtime(f.bundle);
+    CHECK(parts::card_server_supported(runtime, required));
+    std::string message;
+    CHECK(parts::verify_card_import_runtime(runtime, "1.2.1", message, games::show24));
+    // The old set already included card_import.py.
+    fixture old;
+    show24_server(old);
+    const auto older = parts::read_runtime(old.bundle);
+    CHECK(parts::lists_server_files(older, required));
+    CHECK(!parts::card_server_supported(older, required));
+    CHECK(!parts::verify_card_import_runtime(older, "1.2.1", message, games::show24));
+    auto incomplete = runtime;
+    incomplete.manifests[parts::index(parts::id::server)].reset();
+    CHECK(!parts::card_server_supported(incomplete, required));
 }
 
 TEST(server_file_check_matches_paths_and_folders)
@@ -653,19 +678,19 @@ TEST(server_file_check_matches_paths_and_folders)
     fixture f;
     const auto runtime = parts::read_runtime(f.bundle);
     constexpr std::array none = std::array<const char*, 0>{};
-    CHECK(parts::lists_server_files(runtime, none));
+    CHECK(parts::lists_server_files(runtime, {none}));
     CHECK(parts::lists_server_files(runtime, show23_server));
     constexpr std::array folder{"replies/"};
-    CHECK(parts::lists_server_files(runtime, folder));
+    CHECK(parts::lists_server_files(runtime, {folder}));
     // A folder needs a file inside it; a file name is matched whole, not as a prefix.
     constexpr std::array other_folder{"content/"};
-    CHECK(!parts::lists_server_files(runtime, other_folder));
+    CHECK(!parts::lists_server_files(runtime, {other_folder}));
     constexpr std::array partial{"tables/ol-messages"};
-    CHECK(!parts::lists_server_files(runtime, partial));
+    CHECK(!parts::lists_server_files(runtime, {partial}));
     constexpr std::array folder_without_slash{"replies"};
-    CHECK(!parts::lists_server_files(runtime, folder_without_slash));
+    CHECK(!parts::lists_server_files(runtime, {folder_without_slash}));
     // Without a server manifest nothing is listed.
-    CHECK(!parts::lists_server_files(parts::installed_runtime{}, none));
+    CHECK(!parts::lists_server_files(parts::installed_runtime{}, {none}));
 }
 
 TEST(show24_runtime_installs_without_show23_server_files)
@@ -718,6 +743,10 @@ TEST(show24_runtime_needs_each_file_its_server_reads)
     fixture f;
     show24_server(f, {"tables/ol-messages-CUSA43942-0121.csv", "card_import.py"});
     CHECK(parts::stage_bundled_runtime(f.bundle, f.install, "0.1.0", show24));
+
+    fixture current("0.1.1");
+    show24_server(current, {"card_import.py"});
+    CHECK(!parts::stage_bundled_runtime(current.bundle, current.install, "0.1.1", show24));
 }
 
 TEST(bundled_part_badge_requires_manifest_and_regular_listed_files)

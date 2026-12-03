@@ -130,8 +130,12 @@ namespace commands
             std::optional<show23::fs::path> card_target;
             std::jthread card_worker;
 
+            bool cards_supported(const std::optional<show23::fs::path>& install) const;
             const char* card_import_block(const std::optional<show23::fs::path>& install);
-            void register_cards(cef::cef_ui& ui);
+            void get_cards(rapidjson::Document& response);
+            void start_cards(rapidjson::Document& response);
+            void cancel_card_import(rapidjson::Document& response);
+            bool set_unlock_all_cards(bool enabled);
             void register_game(cef::cef_ui& ui);
             void write_tile(rapidjson::Value& tile, rapidjson::Document::AllocatorType& allocator);
             void verify_runtime_for(const show23::fs::path& install);
@@ -170,6 +174,20 @@ namespace commands
             return migration::old_launcher_running() ? "oldLauncher" : nullptr;
         }
 
+        game_session* cards_session(const rapidjson::Value& request)
+        {
+            const auto game = string(request, "game");
+            if (game.empty() && request.IsObject() && request.HasMember("game")) return nullptr;
+            const auto it = sessions().find(game.empty() ? games::show23.key : std::string_view(game));
+            return it != sessions().end() && it->second.descriptor.card_import ? &it->second : nullptr;
+        }
+
+        bool game_session::cards_supported(const std::optional<show23::fs::path>& install) const
+        {
+            return descriptor.server_files.minimum_card_server.empty() ||
+                (install && parts::card_server_supported(parts::read_runtime(*install), descriptor.server_files));
+        }
+
         const char* game_session::card_import_block(const std::optional<show23::fs::path>& install)
         {
             if (utils::flags::has_flag("offline") || utils::properties::load(property_keys::OFFLINE_MODE) == "true")
@@ -182,104 +200,129 @@ namespace commands
             return nullptr;
         }
 
-        void game_session::register_cards(cef::cef_ui& ui)
+        bool game_session::set_unlock_all_cards(const bool enabled)
         {
-            ui.add_command("get-card-import", [this](const auto&, rapidjson::Document& response)
-            {
-                const auto install = descriptor.install_folder();
-                std::lock_guard lock(verify.mutex);
-                const auto latest = install ? show23::read_card_status(*install) : std::nullopt;
-                response.SetObject();
-                auto& a = response.GetAllocator();
-                response.AddMember("busy", importing_cards.load(), a);
-                response.AddMember("canceling", importing_cards.load() && cancel_cards.load(), a);
-                if (const auto blocked = card_import_block(install))
-                    response.AddMember("blocked", rapidjson::StringRef(blocked), a);
-                if (latest)
-                {
-                    response.AddMember("cards", latest->cards, a);
-                    response.AddMember("date", json(latest->date, a), a);
-                    if (!latest->finished.empty()) response.AddMember("finished", json(latest->finished, a), a);
-                }
-                // Without the 1.21 update most card pictures are not in the game files: the first import
-                // downloads thousands of them.
-                if (install)
-                {
-                    const auto game = descriptor.inspect(*install);
-                    if (game.state == show23::record_state::ready && game.record)
-                        response.AddMember("gameUpdate", game.record->update.has_value(), a);
-                }
-                if (card_target != install) return;
-                response.AddMember("page", card_progress.page, a);
-                response.AddMember("total", card_progress.total, a);
-                if (card_progress.counted)
-                {
-                    response.AddMember("pictures", card_progress.pictures, a);
-                    response.AddMember("pictureTotal", card_progress.picture_total, a);
-                }
-                if (card_result.status) response.AddMember("result", rapidjson::StringRef(card_result.status), a);
-                if (!card_result.log.empty()) response.AddMember("log", json(utils::string::path_to_utf8(card_result.log), a), a);
-            });
+            const auto install = descriptor.install_folder();
+            if (!install || !descriptor.unlock_all_cards) return false;
+            if (&descriptor == &games::show23)
+                return show23::write_unlock_all_cards(*install, enabled);
 
-            ui.add_command("start-card-import", [this](const auto&, rapidjson::Document& response)
+            std::lock_guard lock(verify.mutex);
+            if (play_active() || setup_busy || runtime_worker_busy || importing_cards) return false;
+            const parts::runtime_lease lease(*install, true);
+            if (!lease || !cards_supported(install)) return false;
+            const show23::activity_lock activity(show23::activity::manual, {}, descriptor);
+            return activity && (enabled ? show23::write_unlock_all_cards(*install, true) :
+                show23::remove_unlock_all_cards(*install));
+        }
+
+        void game_session::get_cards(rapidjson::Document& response)
+        {
+            const auto install = descriptor.install_folder();
+            std::lock_guard lock(verify.mutex);
+            response.SetObject();
+            auto& a = response.GetAllocator();
+            const bool supported = cards_supported(install);
+            response.AddMember("supported", supported, a);
+            if (!supported)
             {
-                std::lock_guard lock(verify.mutex);
-                const auto install = descriptor.install_folder();
-                if (importing_cards)
+                response.AddMember("blocked", rapidjson::StringRef("unsupported"), a);
+                return;
+            }
+            const auto latest = install ? show23::read_card_status(*install, descriptor) : std::nullopt;
+            response.AddMember("busy", importing_cards.load(), a);
+            response.AddMember("canceling", importing_cards.load() && cancel_cards.load(), a);
+            if (const auto blocked = card_import_block(install))
+                response.AddMember("blocked", rapidjson::StringRef(blocked), a);
+            if (latest)
+            {
+                response.AddMember("cards", latest->cards, a);
+                response.AddMember("date", json(latest->date, a), a);
+                if (!latest->finished.empty()) response.AddMember("finished", json(latest->finished, a), a);
+            }
+            // Without the 1.21 update most card pictures are not in the game files: the first import
+            // downloads thousands of them.
+            if (install && &descriptor == &games::show23)
+            {
+                const auto game = descriptor.inspect(*install);
+                if (game.state == show23::record_state::ready && game.record)
+                    response.AddMember("gameUpdate", game.record->update.has_value(), a);
+            }
+            if (card_target != install) return;
+            response.AddMember("page", card_progress.page, a);
+            response.AddMember("total", card_progress.total, a);
+            if (card_progress.counted)
+            {
+                response.AddMember("pictures", card_progress.pictures, a);
+                response.AddMember("pictureTotal", card_progress.picture_total, a);
+            }
+            if (card_result.status) response.AddMember("result", rapidjson::StringRef(card_result.status), a);
+            if (!card_result.log.empty()) response.AddMember("log", json(utils::string::path_to_utf8(card_result.log), a), a);
+        }
+
+        void game_session::start_cards(rapidjson::Document& response)
+        {
+            std::lock_guard lock(verify.mutex);
+            const auto install = descriptor.install_folder();
+            if (importing_cards)
+            {
+                response.SetString(rapidjson::StringRef("busy"));
+                return;
+            }
+            if (!cards_supported(install))
+            {
+                response.SetString(rapidjson::StringRef("unsupported"));
+                return;
+            }
+            if (const auto blocked = card_import_block(install))
+            {
+                response.SetString(rapidjson::StringRef(blocked));
+                return;
+            }
+            cancel_cards = false;
+            importing_cards = true;
+            card_target = install;
+            card_progress = {};
+            card_result = {};
+            try
+            {
+                card_worker = std::jthread([this, install = *install]
                 {
-                    response.SetString(rapidjson::StringRef("busy"));
-                    return;
-                }
-                if (const auto blocked = card_import_block(install))
-                {
-                    response.SetString(rapidjson::StringRef(blocked));
-                    return;
-                }
-                cancel_cards = false;
-                importing_cards = true;
-                card_target = install;
-                card_progress = {};
-                card_result = {};
-                try
-                {
-                    card_worker = std::jthread([this, install = *install]
+                    show23::card_import_result outcome{"runtime"};
+                    try
                     {
-                        show23::card_import_result outcome{"runtime"};
-                        try
+                        const parts::runtime_lease lease(install, false);
+                        const auto runtime = lease ? parts::read_runtime(install) : parts::installed_runtime{};
+                        std::string message;
+                        if (parts::verify_card_import_runtime(runtime, launcher_update::running_version(), message, descriptor))
                         {
-                            const parts::runtime_lease lease(install, false);
-                            const auto runtime = lease ? parts::read_runtime(install) : parts::installed_runtime{};
-                            std::string message;
-                            if (parts::verify_card_import_runtime(runtime, launcher_update::running_version(), message))
-                            {
-                                outcome = show23::import_cards(install, parts::component_folder(runtime, parts::id::server),
-                                    [this] { return cancel_cards.load(); }, [this](const auto& next)
-                                    {
-                                        std::lock_guard lock(verify.mutex);
-                                        card_progress = next;
-                                    });
-                            }
+                            outcome = show23::import_cards(install, parts::component_folder(runtime, parts::id::server),
+                                [this] { return cancel_cards.load(); }, [this](const auto& next)
+                                {
+                                    std::lock_guard lock(verify.mutex);
+                                    card_progress = next;
+                                }, descriptor);
                         }
-                        catch (...) {}
-                        std::lock_guard lock(verify.mutex);
-                        card_result = std::move(outcome);
-                        importing_cards = false;
-                    });
-                    response.SetString(rapidjson::StringRef("started"));
-                }
-                catch (...)
-                {
+                    }
+                    catch (...) {}
+                    std::lock_guard lock(verify.mutex);
+                    card_result = std::move(outcome);
                     importing_cards = false;
-                    response.SetString(rapidjson::StringRef("launch"));
-                }
-            });
-
-            ui.add_command("cancel-card-import", [this](const auto&, rapidjson::Document& response)
+                });
+                response.SetString(rapidjson::StringRef("started"));
+            }
+            catch (...)
             {
-                std::lock_guard lock(verify.mutex);
-                if (importing_cards) cancel_cards = true;
-                response.SetBool(importing_cards.load());
-            });
+                importing_cards = false;
+                response.SetString(rapidjson::StringRef("launch"));
+            }
+        }
+
+        void game_session::cancel_card_import(rapidjson::Document& response)
+        {
+            std::lock_guard lock(verify.mutex);
+            if (importing_cards) cancel_cards = true;
+            response.SetBool(importing_cards.load());
         }
 
         // The runtime this launcher carries for a game; game_channel adds the assembled sets. The package
@@ -403,7 +446,7 @@ namespace commands
                 response.CopyFrom(json(show23::windows_player_name(), response.GetAllocator()), response.GetAllocator());
             });
 
-            ui.add_command("get-settings", [](const auto&, rapidjson::Document& response)
+            ui.add_command("get-settings", [](const auto& request, rapidjson::Document& response)
             {
                 response.SetObject();
                 auto& a = response.GetAllocator();
@@ -413,8 +456,10 @@ namespace commands
                 response.AddMember("cardsOffered", utils::properties::load(property_keys::CARDS_OFFERED) == "true", a);
                 response.AddMember("resolution", json(std::string(saved_resolution().id), a), a);
                 response.AddMember("fullscreen", utils::properties::load(property_keys::FULLSCREEN) == "true", a);
-                const auto install = show23::install_folder();
-                const bool profile_ready = install && show23::profile_settings_available(*install);
+                const auto* session = cards_session(request);
+                const auto install = session ? session->descriptor.install_folder() : std::nullopt;
+                const bool profile_ready = install && session->descriptor.unlock_all_cards &&
+                    session->cards_supported(install) && show23::profile_settings_available(*install);
                 response.AddMember("unlockAllCardsAvailable", profile_ready, a);
                 response.AddMember("unlockAllCards", profile_ready && show23::read_unlock_all_cards(*install), a);
                 response.AddMember("offline", utils::flags::has_flag("offline"), a);
@@ -454,8 +499,8 @@ namespace commands
                     utils::properties::store(property_keys::FULLSCREEN, value);
                 else if (key == "unlockAllCards" && (value == "true" || value == "false"))
                 {
-                    const auto install = show23::install_folder();
-                    response.SetBool(install && show23::write_unlock_all_cards(*install, value == "true"));
+                    auto* session = cards_session(request);
+                    response.SetBool(session && session->set_unlock_all_cards(value == "true"));
                     return;
                 }
                 else if (key == "developerVersus" && (value == "true" || value == "false"))
@@ -1076,7 +1121,10 @@ namespace commands
     {
         return show26_preview::playing() || std::ranges::any_of(sessions(), [](const auto& entry) { return entry.second.play_active(); });
     }
-    bool card_import_active() { return sessions().at(games::show23.key).importing_cards.load(); }
+    bool card_import_active()
+    {
+        return std::ranges::any_of(sessions(), [](const auto& entry) { return entry.second.importing_cards.load(); });
+    }
 
     bool game_session::restart(std::string& error)
     {
@@ -1141,7 +1189,20 @@ namespace commands
         register_updates(ui);
         auto& session = sessions().at(games::show23.key);
         session.register_game(ui);
-        session.register_cards(ui);
+        ui.add_command("get-card-import", [](const auto& request, rapidjson::Document& response)
+        {
+            if (auto* tile = cards_session(request)) tile->get_cards(response);
+        });
+        ui.add_command("start-card-import", [](const auto& request, rapidjson::Document& response)
+        {
+            if (auto* tile = cards_session(request)) tile->start_cards(response);
+            else response.SetString(rapidjson::StringRef("unsupported"));
+        });
+        ui.add_command("cancel-card-import", [](const auto& request, rapidjson::Document& response)
+        {
+            if (auto* tile = cards_session(request)) tile->cancel_card_import(response);
+            else response.SetBool(false);
+        });
         show26_preview::register_commands(ui);
         pvp::friend_match::register_commands(ui, {
             .game = &games::show23,

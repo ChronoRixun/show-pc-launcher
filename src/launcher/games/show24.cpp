@@ -27,10 +27,11 @@ namespace games
         constexpr std::array server_environment{server_variable{L"SHOW24_BUILD", L"0100"}};
         // What olserver.py reads at Play: the disc roster reader, the Showdown caption maker, the 01.00
         // message table, the replies and three content revisions (r21 is the active one; r19 and r7 hold
-        // the earlier Conquest boards that saved runs continue on). card_import.py is loaded only with an
-        // import cache (no card import here) and manual_mode.py only for manual commands (none here), so a
-        // set need not carry them.
-        constexpr std::array server_files{"roster_decode.py", "showdown_covers.py",
+        // the earlier Conquest boards that saved runs continue on). The card importer is required
+        // starting with the server part that supports both Cards controls.
+        // The assembler records the set version in each installed part manifest. Show 24 sets from
+        // 0.1.1 onward always carry the 0.1.1 server or newer.
+        constexpr std::array server_files{"roster_decode.py", "showdown_covers.py", "card_import.py",
             "tables/ol-messages-CUSA43942-0100.csv", "replies/", "content/CUSA43942/r21/", "content/CUSA43942/r19/",
             "content/CUSA43942/r7/"};
     }
@@ -76,13 +77,13 @@ namespace games
         .preparer = "prepare.py",
         .server_python = "python/python.exe",
         .server_script = "olserver.py",
-        .server_files = server_files,
+        .server_files = {server_files, "0.1.1"},
         .ports = {10000, 10080},
         .server_host = "127.0.0.24",
         .server_environment = server_environment,
         .server_ignored_prefix = L"SHOW24_",
-        .card_import = false,
-        .unlock_all_cards = false,
+        .card_import = true,
+        .unlock_all_cards = true,
         .mods = false,
         .manual_commands = false,
         .setup_packages = false,
