@@ -59,6 +59,24 @@ namespace versions
             ? view.state.previous : std::string{};
     }
 
+    bool only_unconfirmed_version(const disk_view& view, std::string_view name)
+    {
+        return view.state.current.empty() && view.state.previous.empty() && good(view, name) &&
+            std::ranges::none_of(view.folders, [&](const auto& item) {
+                return item.first != name && valid_folder(item.first) && (item.second || item.second.retryable);
+            });
+    }
+
+    bool interrupted_first_start(const disk_view& view, std::string_view name)
+    {
+        const auto* checked = lookup(view, name);
+        return checked && only_unconfirmed_version(view, name) &&
+            std::ranges::any_of(view.state.failed, [&](const auto& failure) {
+                return failure.folder == name && failure.fingerprint == checked->fingerprint &&
+                    failure.reason == "interrupted-start";
+            });
+    }
+
     decision failed_commit(const disk_view& view)
     {
         if (view.where == step::confirmed) return {action::wait};
@@ -152,7 +170,8 @@ namespace versions
                 return valid_folder(name) && !view.rejected_arrivals.contains(name) && name != next.current &&
                     name != next.previous && (next.current.empty() || compare(name, next.current) > 0) &&
                     std::ranges::none_of(next.failed, [&](const auto& failed)
-                        { return failed.folder == name && failed.fingerprint == result.fingerprint; });
+                        { return failed.folder == name && failed.fingerprint == result.fingerprint &&
+                            !interrupted_first_start(view, name); });
             };
             std::string candidate;
             if (next.trial.empty() && next.current.empty())
@@ -184,6 +203,12 @@ namespace versions
         }
 
         case step::choose:
+        {
+            // A saved count from a prior process cannot tell us if its trial actually failed.
+            // A fresh session gives the sole unconfirmed slot its full budget again.
+            if (next.starts && view.launches == 0 && view.last_reason.empty() &&
+                only_unconfirmed_version(view, next.trial))
+                next.starts = 0;
             if (view.prepare)
             {
                 if (confirmed(view, next.current)) return {action::prepared, {}, next.current};
@@ -214,6 +239,7 @@ namespace versions
             }
             if (confirmed(view, next.current)) return {action::launch_current, {}, next.current};
             return {action::dialog_none};
+        }
 
         case step::confirmed:
             if (next.trial.empty()) return {action::wait};

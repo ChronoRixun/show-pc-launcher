@@ -75,6 +75,60 @@ TEST(version_confirmation_hashes_every_inventory_file_before_writing)
     CHECK(read_confirmation(f.root, slot).empty());
 }
 
+TEST(version_trial_reports_bytes_and_files_and_can_cancel)
+{
+    metadata_fixture f;
+    const std::string data(1024 * 1024 + 17, 'x');
+    f.write(f.payload, data);
+    f.write(f.folder / "version.txt", encode(inventory{slot, "stable", 1,
+        {{launcher_exe, sha256("exe"), 3}, {"ui/main.html", sha256(data), data.size()}}, {}}));
+    trial_snapshot snapshot;
+    verification_progress prior;
+    bool reported_inside_file{};
+    const auto verified = verify_trial(f.folder, snapshot, [&](const auto& progress) {
+        CHECK(progress.bytes >= prior.bytes && progress.files >= prior.files);
+        CHECK(progress.total_bytes == data.size() + 3 && progress.total_files == 2);
+        reported_inside_file |= progress.files == 1 && progress.bytes > 3 && progress.bytes < progress.total_bytes;
+        prior = progress;
+        return true;
+    });
+    CHECK(verified && prior.bytes == prior.total_bytes && prior.files == 2 && reported_inside_file);
+    CHECK(capture_confirmation(f.root, slot, verified.fingerprint, &snapshot));
+    const auto stopped = verify_trial(f.folder, snapshot, [](const auto& progress) { return progress.bytes < 4; });
+    CHECK(!stopped && stopped.retryable && snapshot.files.empty());
+}
+
+TEST(version_trial_confirmation_rechecks_bytes_if_prelaunch_metadata_changes)
+{
+    metadata_fixture f;
+    trial_snapshot snapshot;
+    const auto before = verify_trial(f.folder, snapshot);
+    CHECK(before);
+    CHECK(f.ntfs() == !snapshot.files.empty());
+    const auto time = fs::last_write_time(f.payload);
+    const auto replacement = f.root / "replacement.html";
+    f.write(replacement, "bad");
+    fs::last_write_time(replacement, time);
+    fs::remove(f.payload);
+    fs::rename(replacement, f.payload);
+    CHECK(!capture_confirmation(f.root, slot, before.fingerprint, &snapshot));
+    CHECK(read_confirmation(f.root, slot).empty());
+    f.write(f.payload, "abc");
+    CHECK(capture_confirmation(f.root, slot, before.fingerprint, &snapshot));
+    CHECK(verify_confirmed(f.root, slot));
+}
+
+TEST(version_trial_confirmation_rejects_unlisted_files_after_the_prelaunch_check)
+{
+    metadata_fixture f;
+    trial_snapshot snapshot;
+    const auto before = verify_trial(f.folder, snapshot);
+    CHECK(before);
+    f.write(f.folder / "unexpected.dll", "extra");
+    CHECK(!capture_confirmation(f.root, slot, before.fingerprint, &snapshot));
+    CHECK(read_confirmation(f.root, slot).empty());
+}
+
 TEST(version_confirmed_same_size_replacement_with_restored_write_time_is_rehashed)
 {
     metadata_fixture f;

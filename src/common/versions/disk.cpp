@@ -9,6 +9,7 @@
 #include <array>
 #include <map>
 #include <iterator>
+#include <span>
 
 #pragma comment(lib, "bcrypt.lib")
 
@@ -153,10 +154,10 @@ namespace versions
             }
         };
 
-        std::string hash_file(HANDLE stream, std::uint64_t expected)
+        std::string hash_file(HANDLE stream, std::uint64_t expected, std::span<char> bytes,
+            verification_progress& progress, const progress_callback& notify)
         {
             hash digest;
-            std::array<char, 65536> bytes{};
             std::uint64_t total{};
             for (;;)
             {
@@ -165,6 +166,11 @@ namespace versions
                 if (!read) break;
                 if (read > expected - total || !digest.append(bytes.data(), read)) return {};
                 total += read;
+                if (notify)
+                {
+                    progress.bytes += read;
+                    if (!notify(progress)) return {};
+                }
             }
             return total == expected ? digest.finish() : std::string{};
         }
@@ -321,9 +327,17 @@ namespace versions
         }
 
         verification verify_files(const fs::path& folder, const inventory& manifest, check_mode mode,
-            std::vector<detail::file_stamp>* capture = nullptr)
+            std::vector<detail::file_stamp>* capture = nullptr, const progress_callback& notify = {})
         {
             const bool full = mode == check_mode::full || mode == check_mode::partial;
+            // Reuse a large read buffer for the entire inventory.
+            std::vector<char> bytes(mode == check_mode::quick ? 0 : 1024 * 1024);
+            verification_progress progress{0, 0, 0, manifest.files.size()};
+            if (notify)
+            {
+                for (const auto& entry : manifest.files) progress.total_bytes += static_cast<double>(entry.size);
+                if (!notify(progress)) return {manifest.fingerprint, "version.txt", true};
+            }
             if (capture) capture->reserve(manifest.files.size());
             for (const auto& entry : manifest.files)
             {
@@ -337,7 +351,7 @@ namespace versions
                     return {manifest.fingerprint, entry.path, file.status == file_status::unknown};
                 if (check_hash)
                 {
-                    const auto digest = hash_file(file.stream.get(), entry.size);
+                    const auto digest = hash_file(file.stream.get(), entry.size, bytes, progress, notify);
                     if (digest != entry.sha256) return {manifest.fingerprint, entry.path, digest.empty()};
                 }
                 // Measure the same file handle that supplied the verified bytes.
@@ -349,6 +363,11 @@ namespace versions
                         capture->clear();
                         capture = nullptr;
                     }
+                }
+                if (notify)
+                {
+                    ++progress.files;
+                    if (!notify(progress)) return {manifest.fingerprint, entry.path, true};
                 }
             }
             return full ? verify_tree(folder, manifest, mode == check_mode::partial) : verification{manifest.fingerprint, {}};
@@ -414,6 +433,23 @@ namespace versions
         return manifest ? verify_files(folder, *manifest, mode) : result;
     }
 
+    verification verify_trial(const fs::path& folder, trial_snapshot& snapshot, const progress_callback& progress)
+    {
+        snapshot = {};
+        const opened_file source(folder / "version.txt", GENERIC_READ, FILE_SHARE_READ);
+        verification result;
+        const auto manifest = load_inventory(source, folder, check_mode::full, result);
+        if (!manifest) return result;
+        result = verify_files(folder, *manifest, check_mode::full, ntfs(folder) ? &snapshot.files : nullptr, progress);
+        if (result && !snapshot.files.empty())
+        {
+            snapshot.folder = folder;
+            snapshot.fingerprint = manifest->fingerprint;
+        }
+        else snapshot = {};
+        return result;
+    }
+
     verification verify_confirmed(const fs::path& root, std::string_view name, bool refresh)
     {
         if (!valid_folder(name)) return {{}, "version.txt"};
@@ -444,7 +480,8 @@ namespace versions
         return result;
     }
 
-    bool capture_confirmation(const fs::path& root, std::string_view name, std::string_view expected_fingerprint)
+    bool capture_confirmation(const fs::path& root, std::string_view name, std::string_view expected_fingerprint,
+        const trial_snapshot* snapshot)
     {
         if (!valid_folder(name))
         {
@@ -461,7 +498,16 @@ namespace versions
             return false;
         }
         detail::confirmation record{manifest->fingerprint, {}};
-        result = verify_files(folder, *manifest, check_mode::full, ntfs(folder) ? &record.files : nullptr);
+        const bool cacheable = ntfs(folder);
+        std::optional<verification> unchanged;
+        if (cacheable && snapshot && snapshot->folder == folder && snapshot->fingerprint == manifest->fingerprint)
+            unchanged = verify_metadata(folder, *manifest, snapshot->files);
+        if (unchanged)
+        {
+            if (*unchanged) record.files = snapshot->files;
+            result = std::move(*unchanged);
+        }
+        else result = verify_files(folder, *manifest, check_mode::full, cacheable ? &record.files : nullptr);
         if (!result)
         {
             SetLastError(result.retryable ? ERROR_READ_FAULT : ERROR_INVALID_DATA);

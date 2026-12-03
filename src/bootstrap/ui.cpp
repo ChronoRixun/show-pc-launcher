@@ -7,6 +7,9 @@
 #include <commctrl.h>
 #include <shellapi.h>
 
+#include <algorithm>
+#include <atomic>
+#include <mutex>
 
 #pragma comment(linker, "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
@@ -57,7 +60,7 @@ namespace bootstrap
         if (!previous.empty()) buttons.push_back({prior, previous_label.c_str()});
         if (can_retry) buttons.push_back({retry, L"Try again"});
         buttons.push_back({folder, L"Open folder"});
-        if (release_page) buttons.push_back({release, L"Release page"});
+        if (release_page) buttons.push_back({release, L"Launcher downloads"});
         TASKDIALOGCONFIG config{};
         config.cbSize = sizeof(config);
         config.hInstance = GetModuleHandleW(nullptr);
@@ -91,51 +94,105 @@ namespace bootstrap
 
     namespace
     {
-        struct arrival_check
+        struct file_check
         {
             const versions::fs::path& folder;
+            versions::trial_snapshot& snapshot;
+            bool interrupted;
             versions::verification result{{}, "version.txt"};
+            handle worker{nullptr};
+            std::atomic_bool cancelled{};
+            std::mutex progress_mutex;
+            versions::verification_progress progress;
+            int shown_percent{-1};
+            std::size_t shown_files{}, shown_total{};
         };
 
-        DWORD WINAPI verify_arrival(void* context)
+        DWORD WINAPI verify_files(void* context)
         {
-            auto& task = *static_cast<arrival_check*>(context);
-            try { task.result = versions::verify(task.folder, versions::check_mode::full); }
+            auto& task = *static_cast<file_check*>(context);
+            try
+            {
+                task.result = versions::verify_trial(task.folder, task.snapshot, [&](const auto& progress) {
+                    const std::lock_guard lock(task.progress_mutex);
+                    task.progress = progress;
+                    return !task.cancelled;
+                });
+            }
             catch (...) {}
             return 0;
         }
 
-        HRESULT CALLBACK arrival_progress(HWND window, UINT event, WPARAM, LPARAM, LONG_PTR context)
+        constexpr wchar_t interrupted_message[] = L"The last start didn't finish. Checking files again.\n\n";
+
+        HRESULT CALLBACK show_file_progress(HWND window, UINT event, WPARAM, LPARAM, LONG_PTR context)
         {
-            const auto worker = reinterpret_cast<HANDLE>(context);
-            if (event == TDN_CREATED) SendMessageW(window, TDM_SET_PROGRESS_BAR_MARQUEE, TRUE, 40);
-            if (event == TDN_TIMER && WaitForSingleObject(worker, 0) == WAIT_OBJECT_0)
-                PostMessageW(window, TDM_CLICK_BUTTON, IDCLOSE, 0);
-            if (event == TDN_BUTTON_CLICKED && WaitForSingleObject(worker, 0) == WAIT_TIMEOUT) return S_FALSE;
+            auto& task = *reinterpret_cast<file_check*>(context);
+            if (event == TDN_CREATED)
+                SendMessageW(window, TDM_SET_PROGRESS_BAR_RANGE, 0, MAKELPARAM(0, 100));
+            if (event == TDN_TIMER)
+            {
+                if (WaitForSingleObject(task.worker.get(), 0) == WAIT_OBJECT_0)
+                {
+                    SendMessageW(window, TDM_SET_PROGRESS_BAR_POS, task.result ? 100 : task.shown_percent, 0);
+                    PostMessageW(window, TDM_CLICK_BUTTON, IDCANCEL, 0);
+                    return S_OK;
+                }
+                if (task.cancelled) return S_OK;
+                versions::verification_progress progress;
+                {
+                    const std::lock_guard lock(task.progress_mutex);
+                    progress = task.progress;
+                }
+                if (!progress.total_files) return S_OK;
+                const auto percent = progress.total_bytes
+                    ? std::min(99, static_cast<int>(100 * progress.bytes / progress.total_bytes)) : 0;
+                if (percent != task.shown_percent || progress.files != task.shown_files ||
+                    progress.total_files != task.shown_total)
+                {
+                    task.shown_percent = percent;
+                    task.shown_files = progress.files;
+                    task.shown_total = progress.total_files;
+                    const auto label = std::wstring(task.interrupted ? interrupted_message : L"") +
+                        std::to_wstring(percent) + L"% · " + std::to_wstring(progress.files) +
+                        L" of " + std::to_wstring(progress.total_files) + L" files checked";
+                    SendMessageW(window, TDM_SET_PROGRESS_BAR_POS, percent, 0);
+                    SendMessageW(window, TDM_SET_ELEMENT_TEXT, TDE_CONTENT, reinterpret_cast<LPARAM>(label.c_str()));
+                }
+            }
+            if (event == TDN_BUTTON_CLICKED && WaitForSingleObject(task.worker.get(), 0) == WAIT_TIMEOUT)
+            {
+                task.cancelled = true;
+                CancelSynchronousIo(task.worker.get());
+                SendMessageW(window, TDM_ENABLE_BUTTON, IDCANCEL, FALSE);
+                SendMessageW(window, TDM_SET_ELEMENT_TEXT, TDE_CONTENT, reinterpret_cast<LPARAM>(L"Cancelling file check…"));
+                return S_FALSE;
+            }
             return S_OK;
         }
     }
 
-    versions::verification check_arrival(const versions::fs::path& folder, bool quiet)
+    versions::verification check_trial(const versions::fs::path& folder, versions::trial_snapshot& snapshot,
+        bool quiet, bool interrupted)
     {
         if (quiet || utils::test_instance::active())
-            return versions::verify(folder, versions::check_mode::full);
-        arrival_check task{folder};
-        const handle worker(CreateThread(nullptr, 0, verify_arrival, &task, 0, nullptr));
-        if (!worker) return versions::verify(folder, versions::check_mode::full);
-        if (WaitForSingleObject(worker.get(), 1000) == WAIT_TIMEOUT)
-        {
-            TASKDIALOGCONFIG config{};
-            config.cbSize = sizeof(config);
-            config.dwFlags = TDF_SHOW_MARQUEE_PROGRESS_BAR | TDF_CALLBACK_TIMER;
-            config.dwCommonButtons = TDCBF_CLOSE_BUTTON;
-            config.pszWindowTitle = L"" LAUNCHER_BRAND_ROOT;
-            config.pszMainInstruction = L"Checking files…";
-            config.lpCallbackData = reinterpret_cast<LONG_PTR>(worker.get());
-            config.pfCallback = arrival_progress;
-            TaskDialogIndirect(&config, nullptr, nullptr, nullptr);
-        }
-        WaitForSingleObject(worker.get(), INFINITE);
+            return versions::verify_trial(folder, snapshot);
+        file_check task{folder, snapshot, interrupted};
+        task.worker.reset(CreateThread(nullptr, 0, verify_files, &task, 0, nullptr));
+        if (!task.worker) return versions::verify_trial(folder, snapshot);
+        const auto initial = std::wstring(interrupted ? interrupted_message : L"") + L"Reading the file list…";
+        TASKDIALOGCONFIG config{};
+        config.cbSize = sizeof(config);
+        config.dwFlags = TDF_SHOW_PROGRESS_BAR | TDF_CALLBACK_TIMER;
+        config.dwCommonButtons = TDCBF_CANCEL_BUTTON;
+        config.pszWindowTitle = L"" LAUNCHER_BRAND_ROOT;
+        config.pszMainInstruction = L"Checking files…";
+        config.pszContent = initial.c_str();
+        config.lpCallbackData = reinterpret_cast<LONG_PTR>(&task);
+        config.pfCallback = show_file_progress;
+        TaskDialogIndirect(&config, nullptr, nullptr, nullptr);
+        WaitForSingleObject(task.worker.get(), INFINITE);
+        if (task.cancelled) throw file_check_cancelled{};
         return task.result;
     }
 

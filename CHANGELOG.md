@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The launcher opens its file-check window immediately on first start and shows a percentage and file count. Larger reads and reuse of verified file information speed up startup.
+- An interrupted first start of the only installed launcher version checks the files again automatically. Repeated startup failures offer recovery from the launcher window.
+
 ## 1.2.1
 
 - MLB The Show 26 setup asks only for your PS5 game folder. The launcher downloads the Show 26 package from the show26-pc releases, verifies it and prepares the game, with progress you can cancel. You can still use a package folder you already extracted.

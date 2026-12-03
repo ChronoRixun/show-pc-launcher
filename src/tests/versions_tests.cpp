@@ -311,6 +311,79 @@ TEST(version_decisions_cover_recovery_request_arrival_and_launch_paths)
 }
 
 
+TEST(version_recovers_the_saved_1_2_1_interrupted_first_start)
+{
+    constexpr std::string_view slot = "1.2.1";
+    constexpr auto fingerprint = "76b8c0c2e70005baf88c850a75da3179575d6fbd67ff453e88977657ef3d162d";
+    const auto primary = parse_pointer(
+        "show-pc pointer 1\ncurrent -\nprevious -\ntrial -\nstarts 0\nlast-request -\n"
+        "failed 1.2.1 76b8c0c2e70005baf88c850a75da3179575d6fbd67ff453e88977657ef3d162d interrupted-start\n"
+        "end 9ef61a0c77cc9f98d8566593d9d3d901ce298a18fbf3d6a57a29e37489b8cace\n");
+    const auto backup = parse_pointer(
+        "show-pc pointer 1\ncurrent -\nprevious -\ntrial 1.2.1\nstarts 2\nlast-request -\n"
+        "end b133d9867ed89c9001cb4fb3aad8e28e4317219e3919ebc2485b3147b7df2bc0\n");
+    CHECK(primary && backup);
+    if (!primary || !backup) return;
+    disk_view view;
+    view.folders["1.2.1"] = {fingerprint, {}};
+    const auto loaded = select_pointer(primary, backup);
+    CHECK(loaded.source == pointer_source::primary);
+    view.state = loaded.value;
+    view.where = step::arrival;
+    auto selected = decide(view);
+    CHECK(selected.next == action::scan && selected.folder == slot);
+    view.checked_arrival = slot;
+    view.arrival_result = {fingerprint, {}};
+    selected = decide(view);
+    CHECK(selected.save && selected.save->failed.empty() && selected.save->trial == slot && !selected.save->starts);
+
+    view.state = select_pointer({}, backup).value;
+    view.where = step::choose;
+    for (int interruption = 0; interruption < 3; ++interruption)
+    {
+        selected = decide(view);
+        CHECK(selected.next == action::launch_trial && selected.folder == slot && selected.save &&
+            selected.save->starts == 1 && selected.save->failed.empty());
+        if (!selected.save) return;
+        view.state = *selected.save;
+    }
+    // Two actual failures in one session still offer recovery and do not auto-launch again.
+    view.launches = 1;
+    view.last_reason = "exit:1";
+    selected = decide(view);
+    CHECK(selected.next == action::launch_trial && selected.save && selected.save->starts == 2);
+    if (!selected.save) return;
+    view.state = *selected.save;
+    ++view.launches;
+    view.last_reason = "unconfirmed-timeout";
+    selected = decide(view);
+    CHECK(selected.save && selected.save->trial.empty() && selected.save->failed.size() == 1 &&
+        selected.save->failed.front().reason == "unconfirmed-timeout");
+    if (!selected.save) return;
+    view.state = *selected.save;
+    view.where = step::arrival;
+    CHECK(decide(view).next == action::next);
+    view.where = step::retry;
+    CHECK(decide(view).folder == slot);
+}
+
+TEST(version_interrupted_update_keeps_its_rollback_budget)
+{
+    auto view = populated();
+    view.state.trial = "0.1.4";
+    view.state.starts = trial_starts;
+    view.where = step::choose;
+    const auto rejected = decide(view);
+    CHECK(rejected.save && rejected.save->failed.size() == 1 &&
+        rejected.save->failed.front().reason == "interrupted-start" && rejected.save->trial.empty());
+    if (!rejected.save) return;
+    view.state = *rejected.save;
+    CHECK(decide(view).next == action::launch_current && decide(view).folder == "0.1.3");
+    view.where = step::arrival;
+    view.rejected_arrivals = {"0.1.4-beta.2", "0.1.4~2"};
+    CHECK(decide(view).next == action::next);
+}
+
 namespace
 {
     fs::path test_program()

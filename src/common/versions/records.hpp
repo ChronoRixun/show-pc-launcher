@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -98,7 +99,6 @@ namespace versions
     verification verify(const fs::path& folder, check_mode mode);
     // A matching legacy stamp still requires a full check. Manual selection can suppress refresh writes.
     verification verify_confirmed(const fs::path& root, std::string_view folder, bool refresh = true);
-    bool capture_confirmation(const fs::path& root, std::string_view folder, std::string_view expected_fingerprint);
 
     struct confirmation_entry
     {
@@ -131,6 +131,25 @@ namespace versions
         std::optional<confirmation> parse_confirmation(std::string_view data, std::string_view folder);
         bool persist_confirmation(const fs::path& root, std::string_view folder, const confirmation& value);
     }
+
+    struct verification_progress
+    {
+        double bytes{}, total_bytes{};
+        std::size_t files{}, total_files{};
+    };
+    // Return false to stop at the next progress update.
+    using progress_callback = std::function<bool(const verification_progress&)>;
+
+    struct trial_snapshot
+    {
+        fs::path folder;
+        std::string fingerprint;
+        std::vector<detail::file_stamp> files;
+    };
+
+    verification verify_trial(const fs::path& folder, trial_snapshot& snapshot, const progress_callback& progress = {});
+    bool capture_confirmation(const fs::path& root, std::string_view folder, std::string_view expected_fingerprint,
+        const trial_snapshot* snapshot = nullptr);
 
     enum class pointer_source { primary, backup, empty };
     struct loaded_pointer

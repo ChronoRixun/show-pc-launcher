@@ -25,10 +25,12 @@ namespace bootstrap
             fs::path executable, root;
             arguments args;
             disk_view view;
+            std::map<std::string, trial_snapshot, std::less<>> trial_snapshots;
             bool retry_used{}, fixture_run{};
             std::string newest;
             unsigned notices{};
             bool empty_on_load{};
+            bool unfinished_first_check{};
             std::optional<pointer> pending_fallback;
             FILETIME prior_log_time{};
 
@@ -57,12 +59,21 @@ namespace bootstrap
                 notices = 0;
             }
 
-            void check(const std::string& folder, check_mode mode = check_mode::quick)
+            verification full_check(const std::string& folder, bool interrupted = false)
+            {
+                if (trial_snapshots.contains(folder)) return view.folders.at(folder);
+                trial_snapshot snapshot;
+                auto result = check_trial(root / folder, snapshot, args.prepare, interrupted);
+                if (result) trial_snapshots.emplace(folder, std::move(snapshot));
+                return result;
+            }
+
+            void check(const std::string& folder, check_mode mode = check_mode::quick, bool interrupted = false)
             {
                 if (folder.empty() || (mode == check_mode::quick && view.folders.contains(folder))) return;
                 const auto version = folder_version(folder);
                 if (newest.empty() || compare(version, newest) > 0) newest = version;
-                view.folders[folder] = verify(root / folder, mode);
+                view.folders[folder] = mode == check_mode::full ? full_check(folder, interrupted) : verify(root / folder, mode);
             }
 
             void check_confirmed(const std::string& folder, bool is_current)
@@ -169,6 +180,7 @@ namespace bootstrap
                 const auto loaded = load_pointer(root);
                 view.state = loaded.value;
                 view.folders.clear();
+                trial_snapshots.clear();
                 view.confirmed_folders.clear();
                 view.published_folders.clear();
                 view.explicit_request = false;
@@ -190,7 +202,11 @@ namespace bootstrap
 
                 check_confirmed(view.state.current, true);
                 check_confirmed(view.state.previous, false);
-                check(view.state.trial, check_mode::full);
+                const bool resumed = view.state.current.empty() && view.state.previous.empty() &&
+                    (view.state.starts || unfinished_first_check);
+                if (resumed && !view.state.trial.empty() && !args.prepare)
+                    log(root, "retrying interrupted file check for " + view.state.trial);
+                check(view.state.trial, check_mode::full, resumed);
                 view.where = step::validate_names;
                 if (auto selected = apply(decide(view)); selected.next != action::next) return selected;
                 if (view.state.current.empty()) view.recovery_history = confirmation_history(root);
@@ -238,7 +254,14 @@ namespace bootstrap
                 for (auto selected = decide(view); selected.next == action::scan; selected = decide(view))
                 {
                     view.checked_arrival = selected.folder;
-                    view.arrival_result = check_arrival(root / selected.folder, args.prepare);
+                    const bool first = only_unconfirmed_version(view, selected.folder);
+                    const bool interrupted = first && (unfinished_first_check || interrupted_first_start(view, selected.folder));
+                    if (first && !args.prepare)
+                    {
+                        if (interrupted) log(root, "retrying interrupted file check for " + selected.folder);
+                        log(root, "first-start file check");
+                    }
+                    view.arrival_result = full_check(selected.folder, interrupted);
                     if (view.arrival_result)
                     {
                         view.last_reason.clear();
@@ -269,9 +292,12 @@ namespace bootstrap
                 std::wstring detail = L"No complete launcher version could open.";
                 for (const auto& failure : view.state.failed)
                     detail += L"\n" + widen(failure.folder + ": " + failure.reason);
-                if (dialog(root, L"" LAUNCHER_BRAND_ROOT " could not open", std::move(detail), newest,
-                    false, {}, !retry_used && view.launches < launch_limit &&
-                    !choice.folder.empty()) != answer::retry) return false;
+                const bool can_retry = !retry_used && view.launches < launch_limit && !choice.folder.empty();
+                detail += can_retry
+                    ? L"\n\nTry again to check this copy, or download and extract a fresh launcher ZIP."
+                    : L"\n\nDownload and extract a fresh launcher ZIP, then open it again.";
+                if (dialog(root, L"" LAUNCHER_BRAND_ROOT " could not open", std::move(detail), {},
+                    false, {}, can_retry) != answer::retry) return false;
                 retry_used = true;
                 const auto id = request_id();
                 if (!id.empty() && write_record(root / "request.txt", encode(request{id, choice.folder, "retry"}))) return true;
@@ -385,7 +411,9 @@ namespace bootstrap
                         const auto promote = decide(view);
                         const auto before = view.folders.find(folder);
                         const bool can_capture = promote.save && before != view.folders.end();
-                        const bool captured = can_capture && capture_confirmation(root, folder, before->second.fingerprint);
+                        const auto snapshot = trial_snapshots.find(folder);
+                        const bool captured = can_capture && capture_confirmation(root, folder, before->second.fingerprint,
+                            snapshot != trial_snapshots.end() ? &snapshot->second : nullptr);
                         if (can_capture && !captured && GetLastError() == ERROR_READ_FAULT && view.state.starts)
                         {
                             auto retry = view.state;
@@ -432,7 +460,10 @@ namespace bootstrap
                 WIN32_FILE_ATTRIBUTE_DATA previous_log{};
                 const auto log_file = root / "bootstrap.log";
                 if (plain_path(log_file) && GetFileAttributesExW(log_file.c_str(), GetFileExInfoStandard, &previous_log))
+                {
                     prior_log_time = previous_log.ftLastWriteTime;
+                    unfinished_first_check = read_record(log_file, 256 * 1024).ends_with("Z first-start file check\r\n");
+                }
                 unsigned restarts{};
                 for (;;)
                 {
@@ -548,6 +579,7 @@ namespace bootstrap
             return 1;
         }
         try { return app.run(); }
+        catch (const file_check_cancelled&) { return 0; }
         catch (...)
         {
             if (!app.fixture_run) throw;

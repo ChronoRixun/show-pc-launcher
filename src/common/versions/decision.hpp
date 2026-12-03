@@ -41,4 +41,6 @@ namespace versions
     decision failed_commit(const disk_view& view);
     int compare_slots(std::string_view a, std::string_view b);
     std::string previous_for_dialog(const disk_view& view, std::string_view attempted);
+    bool only_unconfirmed_version(const disk_view& view, std::string_view name);
+    bool interrupted_first_start(const disk_view& view, std::string_view name);
 }
