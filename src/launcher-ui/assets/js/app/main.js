@@ -1533,8 +1533,9 @@
         });
     }
 
-    // The game shows the name like a PSN online ID: letters, digits, '-' and '_'; it shows a space as X.
+    // A PSN online ID starts with an ASCII letter. The game shows a space as X.
     function nameProblem(name, complete = true) {
+        if (name && !/^[A-Za-z]/.test(name)) return 'playerName.rules';
         if (name.includes(' ')) return 'playerName.noSpaces';
         if (/[^A-Za-z0-9_-]/.test(name)) return 'playerName.rules';
         return complete && (name.length < 3 || name.length > 16) ? 'playerName.rules' : '';

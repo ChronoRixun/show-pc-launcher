@@ -1743,7 +1743,7 @@ def show23_028_portable_tree(top, install, extra=None):
         "launcher-auto-shortcuts": "true", "launcher-language": "fr", "launcher-offline-mode": "false",
         "launcher-window-x": "200", "launcher-window-maximized": "0",
         "release-cache-beta-ChronoRixun/show23-pc-launcher": json.dumps({"tag": "v0.2.8", "checked": 1}),
-        "show23-install": str(install), "show23-player-name": "Old Player", "show23-resolution": "720p",
+        "show23-install": str(install), "show23-player-name": "7Old Player", "show23-resolution": "720p",
         "show23-fullscreen": "false", "show23-cards-offered": "true", "show23-unpacker": "",
         "show23-unpacker-consent": "0" * 64 + ":" + str(old / "unpacker/orbis-unpkg.exe"),
         **(extra or {}),
@@ -1828,16 +1828,16 @@ def show23_import(work, exe, env, name, packager):
         settings = launcher.command("get-settings")
         expect((settings["playerName"], settings["resolution"], settings["language"], settings["channel"]),
                ("Old_Player", "720p", "fr", "beta"))
-        expect(settings["playerNameReplaced"], "Old Player")
+        expect(settings["playerNameReplaced"], "7Old Player")
 
         saved = json.loads((data / "user/properties.json").read_bytes())
         for key in ("show23-install", "show23-player-name", "show23-resolution", "show23-fullscreen",
                     "show23-cards-offered", "launcher-language",
                     "launcher-offline-mode"):
             expected = json.loads((old / "user/properties.json").read_bytes())[key]
-            # The old launcher allowed spaces; the name is repaired when the settings are first read.
+            # Import repairs the leading digit and space and stores the original for the notice.
             expect(saved.get(key), "Old_Player" if key == "show23-player-name" else expected)
-        expect(saved.get("show23-player-name-replaced"), "Old Player")
+        expect(saved.get("show23-player-name-replaced"), "7Old Player")
         for key in saved:
             assert not key.startswith(("release-cache-", "launcher-shortcut", "launcher-start-menu", "launcher-auto",
                                        "launcher-window")), key

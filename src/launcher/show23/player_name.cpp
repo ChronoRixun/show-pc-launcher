@@ -13,10 +13,14 @@ namespace show23
 {
     namespace
     {
+        bool ascii_letter(wchar_t ch)
+        {
+            return (ch >= L'A' && ch <= L'Z') || (ch >= L'a' && ch <= L'z');
+        }
+
         bool allowed(wchar_t ch)
         {
-            return (ch >= L'A' && ch <= L'Z') || (ch >= L'a' && ch <= L'z') ||
-                (ch >= L'0' && ch <= L'9') || ch == L'-' || ch == L'_';
+            return ascii_letter(ch) || (ch >= L'0' && ch <= L'9') || ch == L'-' || ch == L'_';
         }
 
         std::string_view trimmed(std::string_view name)
@@ -30,13 +34,17 @@ namespace show23
     std::optional<std::string> normalize_player_name(std::string_view name)
     {
         name = trimmed(name);
-        if (name.size() < 3 || name.size() > 16 || !std::ranges::all_of(name, allowed)) return std::nullopt;
+        if (name.size() < 3 || name.size() > 16 || !ascii_letter(name.front()) ||
+            !std::ranges::all_of(name, allowed)) return std::nullopt;
         return std::string(name);
     }
 
     std::optional<std::string> repair_player_name(std::string_view name)
     {
-        std::string result(trimmed(name));
+        name = trimmed(name);
+        const auto first = std::ranges::find_if(name, ascii_letter);
+        if (first == name.end()) return std::nullopt;
+        std::string result(first, name.end());
         std::ranges::replace(result, ' ', '_');
         return normalize_player_name(result);
     }
@@ -49,7 +57,7 @@ namespace show23
         for (const auto ch : account)
         {
             if (ch == L' ') { if (!result.empty() && result.back() != '_') result += '_'; continue; }
-            if (!allowed(ch)) continue;
+            if (!allowed(ch) || (result.empty() && !ascii_letter(ch))) continue;
             result += static_cast<char>(ch);
             if (result.size() == 16) break;
         }
@@ -63,26 +71,39 @@ namespace show23
         return GetUserNameW(account, &size) && size ? suggest_player_name({account, size - 1}) : "Player";
     }
 
+    saved_player_name resolve_player_name(std::string_view name)
+    {
+        if (const auto valid = normalize_player_name(name)) return {*valid, {}};
+        if (trimmed(name).empty()) return {};
+        const auto repaired = repair_player_name(name);
+        return {repaired ? *repaired : windows_player_name(), std::string(name)};
+    }
+
     saved_player_name load_player_name(const property_load& load, const property_store& store)
     {
-        const auto saved = load(property_keys::PLAYER_NAME).value_or("");
-        if (const auto name = normalize_player_name(saved))
-            return {*name, load(property_keys::PLAYER_NAME_REPLACED).value_or("")};
-        const auto repaired = repair_player_name(saved);
-        if (!repaired) return {};
-        store(property_keys::PLAYER_NAME_REPLACED, saved);
-        store(property_keys::PLAYER_NAME, *repaired);
-        if (load(property_keys::PLAYER_NAME) != repaired) return {};
-        return {*repaired, saved};
+        auto resolved = resolve_player_name(load(property_keys::PLAYER_NAME).value_or(""));
+        if (resolved.name.empty()) return resolved;
+        if (resolved.replaced.empty())
+        {
+            resolved.replaced = load(property_keys::PLAYER_NAME_REPLACED).value_or("");
+            return resolved;
+        }
+        store(property_keys::PLAYER_NAME_REPLACED, resolved.replaced);
+        if (load(property_keys::PLAYER_NAME_REPLACED) != resolved.replaced) return {};
+        store(property_keys::PLAYER_NAME, resolved.name);
+        if (load(property_keys::PLAYER_NAME) != resolved.name) return {};
+        return resolved;
     }
 
     saved_player_name load_player_name()
     {
+        const auto lock = utils::properties::lock();
         return load_player_name(utils::properties::load, utils::properties::store);
     }
 
     bool store_player_name(const std::string& name)
     {
+        const auto lock = utils::properties::lock();
         utils::properties::store(property_keys::PLAYER_NAME, name);
         const auto stored = utils::properties::load(property_keys::PLAYER_NAME) == name;
         if (stored) utils::properties::store(property_keys::PLAYER_NAME_REPLACED, "");
