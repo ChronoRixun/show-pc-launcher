@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.2
 
 - The launcher opens its file-check window immediately on first start and shows a percentage and file count. Larger reads and reuse of verified file information speed up startup.
 - An interrupted first start of the only installed launcher version checks the files again automatically. Repeated startup failures offer recovery from the launcher window.
