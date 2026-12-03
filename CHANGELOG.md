@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Starting with launcher 1.4.0 and MLB The Show 26 package 0.1.7, multipart updates download only the missing parts. Multipart releases share saves and imported cards in one install. Use **Restore previous** to cancel a pending update or return to the previous package.
+- With MLB The Show 26 package 0.1.7, setup accepts copies installed from PKG files whose metadata differs harmlessly, and **Copy details** lists what was accepted.
 - The first multipart update can carry over saves and card art from an existing Show 26 0.1.5 or 0.1.6 run so you can reuse the cards you already downloaded.
 - The Show 26 Cards panel detects card data and pictures already on disk, including after an update, and shows how many pictures are available to the selected run.
 - The Show 26 Cards panel shows page and picture progress with packages that report it. With older packages, it shows newly saved pictures and elapsed time.

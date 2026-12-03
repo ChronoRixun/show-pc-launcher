@@ -45,6 +45,35 @@ namespace
     };
 }
 
+TEST(show26_reads_metadata_acceptances_in_app0_path_order)
+{
+    preview_fixture fixture;
+    const auto sha = versions::sha256("metadata fixture");
+    fixture.put("preview26.json", std::format(R"({{"inputs":{{"dump_metadata":{{
+        "sce_sys/playgo-chunk.dat":{{"sha256":"{}","acceptance":"accepted: PlayGo SDK stamp"}},
+        "sce_sys/param.json":{{"sha256":"{}","acceptance":"accepted: param.json pubtools"}}
+    }}}}}})", sha, sha));
+    const auto lines = show26::read_metadata_acceptances(fixture.root);
+    const std::vector<std::string> expected{"accepted: param.json pubtools", "accepted: PlayGo SDK stamp"};
+    CHECK(lines && *lines == expected);
+}
+
+TEST(show26_ignores_missing_or_malformed_metadata_acceptances)
+{
+    preview_fixture fixture;
+    CHECK(!show26::read_metadata_acceptances(fixture.root));
+    fixture.put("preview26.json", R"({"inputs":{"title":"PPSA30630"}})");
+    const auto absent = show26::read_metadata_acceptances(fixture.root);
+    CHECK(absent && absent->empty());
+    for (const auto invalid : {"{", R"({"inputs":{"dump_metadata":[]}})",
+        R"({"inputs":{"dump_metadata":{"sce_sys/param.json":{"sha256":"hash","acceptance":true}}}})",
+        R"({"inputs":{"dump_metadata":{"sce_sys/param.json":{"acceptance":"accepted: example"}}}})"})
+    {
+        fixture.put("preview26.json", invalid);
+        CHECK(!show26::read_metadata_acceptances(fixture.root));
+    }
+}
+
 TEST(show26_checks_every_inventoried_file)
 {
     preview_fixture fixture;

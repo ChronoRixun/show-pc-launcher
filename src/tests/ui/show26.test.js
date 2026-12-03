@@ -65,6 +65,43 @@ test('show26 can Continue with app0 alone and can choose a trusted package under
     assert.equal(view.requests.some(({ command }) => command === 'fetch-show26-cards'), false);
 });
 
+test('show26 setup shows and copies accepted metadata in receipt order', async () => {
+    const acceptances = [
+        'accepted: sce_sys/param.json differs only in pubtools',
+        'accepted: sce_sys/playgo-chunk.dat differs only in the SDK stamp'
+    ];
+    const view = open({ sourcePath: 'Q:\\app0' }, {
+        'setup-show26': { busy: true, step: 3 },
+        'get-show26-setup': { busy: false, succeeded: true, step: 5, metadataAcceptances: acceptances }
+    });
+    await view.clock.advance(0);
+    view.id('setup-open').click();
+    view.id('show26-setup-start').click();
+    await view.clock.advance(200);
+    view.id('copy-setup').click();
+    await view.clock.advance(0);
+    assert.equal(view.requests.find(({ command }) => command === 'copy-to-clipboard').payload.text, acceptances.join('\n'));
+    assert.equal(view.id('setup-metadata').hidden, false);
+    assert.deepEqual([...view.id('setup-metadata-lines').children].map(row => row.textContent), acceptances);
+});
+
+test('show26 setup copies accepted lines from a refused Prepare', async () => {
+    const accepted = 'accepted: sce_sys/param.json differs only in pubtools';
+    const message = 'Prepare failed: eboot.bin SHA-256 does not match the supported dump';
+    const view = open({ sourcePath: 'Q:\\app0' }, {
+        'setup-show26': { busy: false, succeeded: false, step: 3, message, metadataAcceptances: [accepted] }
+    });
+    await view.clock.advance(0);
+    view.id('setup-open').click();
+    view.id('show26-setup-start').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('setup-stop-note').textContent, message);
+    view.id('copy-setup').click();
+    await view.clock.advance(0);
+    assert.equal(view.requests.find(({ command }) => command === 'copy-to-clipboard').payload.text,
+        ['The game could not be prepared', message, accepted].join('\n'));
+});
+
 test('show26 Play launches the local server and Play offline requests offline mode', async () => {
     const view = open({ ready: true, setUp: true, version: '01.018.000', runtimeVersion: '0.1.0-preview.1' }, {
         'play-show26': true,
@@ -202,7 +239,7 @@ test('show26 exposes Manage updates and translates setup and package update stri
         const i18n = view.window.LauncherI18n;
         for (const key of ['setupIntro', 'dumpHelp', 'checkGame', 'download', 'verifyPackage', 'prepare',
             'manual', 'choosePackage', 'progress', 'updateIntro', 'updateNote', 'carryUpdateNote', 'keptSpace', 'downloaded',
-            'cardsReadyCount', 'cardsPartial']) {
+            'cardsReadyCount', 'cardsPartial', 'metadataAccepted']) {
             const value = i18n.t('show26.' + key);
             assert.notEqual(value, 'show26.' + key, language);
             if (language !== 'en') {
@@ -226,6 +263,7 @@ test('show26 setup reuses the current run unless the player asks for a fresh one
     view.id('show26-setup-start').click();
     await view.clock.advance(0);
     assert.equal(view.id('setup-done').hidden, false);
+    assert.equal(view.id('setup-metadata').hidden, true);
     view.id('setup-done').click();
     view.id('game-more').click();
     view.id('setup-again').click();

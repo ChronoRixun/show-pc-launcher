@@ -27,6 +27,8 @@ def main():
     manifest, sums = package / "show26-package.json", package / "SHA256SUMS.txt"
     version = json.loads(manifest.read_bytes())["version"]
     inputs = {"dump": str(dump), "title": "PPSA30630", "version": "01.018.000", "h2h": False}
+    inputs["dump_metadata"] = {"sce_sys/param.json": {"sha256": sha(dump / "sce_sys/param.json"),
+        "acceptance": "accepted: sce_sys/param.json differs only in pubtools"}}
     key = hashlib.sha256((dump / "eboot.bin").read_bytes()).hexdigest()
     selection = root / "selection.json"
     if "--carry-check" in flags or "--carry-from" in flags:

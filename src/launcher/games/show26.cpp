@@ -4,6 +4,7 @@
 
 #include <array>
 #include <fstream>
+#include <map>
 #include <set>
 #include <sstream>
 
@@ -34,6 +35,36 @@ namespace show26
             if (!versions::safe_relative(relative, maximum)) return {};
             return paths::relative_child(root, utils::string::utf8_to_path(std::string(relative)));
         }
+    }
+
+    std::optional<std::vector<std::string>> read_metadata_acceptances(const fs::path& run)
+    {
+        const auto bytes = versions::read_record(run / "preview26.json", 1024 * 1024);
+        rapidjson::Document doc;
+        doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(bytes.data(), bytes.size());
+        if (!doc.IsObject() || !doc.HasMember("inputs") || !doc["inputs"].IsObject()) return std::nullopt;
+        const auto& inputs = doc["inputs"];
+        const auto metadata = inputs.FindMember("dump_metadata");
+        std::vector<std::string> lines;
+        if (metadata == inputs.MemberEnd()) return lines;
+        if (!metadata->value.IsObject()) return std::nullopt;
+
+        std::map<std::string_view, std::string> ordered;
+        const auto& entries = metadata->value;
+        for (auto entry = entries.MemberBegin(); entry != entries.MemberEnd(); ++entry)
+        {
+            const std::string_view path{entry->name.GetString(), entry->name.GetStringLength()};
+            const auto& item = entry->value;
+            if (!versions::safe_relative(path) || !item.IsObject()) return std::nullopt;
+            const auto hash = field(item, "sha256");
+            auto acceptance = field(item, "acceptance");
+            if (hash.size() != 64 || hash.find_first_not_of("0123456789abcdefABCDEF") != hash.npos ||
+                acceptance.empty() || acceptance.find_first_of("\r\n\0", 0, 3) != acceptance.npos ||
+                !ordered.try_emplace(path, std::move(acceptance)).second) return std::nullopt;
+        }
+        lines.reserve(ordered.size());
+        for (auto& entry : ordered) lines.push_back(std::move(entry.second));
+        return lines;
     }
 
     package read_package(const fs::path& root)

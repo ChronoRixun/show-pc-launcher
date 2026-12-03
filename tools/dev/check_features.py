@@ -744,6 +744,7 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": first})["busy"], True)
                 setup = launcher.wait_command("get-show26-setup", lambda value: not value["busy"])
                 assert setup["succeeded"], setup
+                expect(setup["metadataAcceptances"], ["accepted: sce_sys/param.json differs only in pubtools"])
             wait_for("pending")
             if legacy:
                 expect((run / "_sd/save.dat").read_bytes(), b"legacy save")
@@ -987,7 +988,8 @@ def show26_tile(work, exe, env, name, *, capture=None):
     write(dump / "eboot.bin", b"fixture app0\n")
     executable = dump / "eboot.bin"
     files = {
-        "tools/prepare26.py": b"""import json
+        "tools/prepare26.py": b"""import hashlib
+import json
 import os
 from pathlib import Path
 import sys
@@ -1001,6 +1003,9 @@ errors = {
     'wrong version': 'expected title PPSA30630 version 01.018.000 in app0/sce_sys/param.json',
     'wrong executable': 'eboot.bin SHA-256 does not match the supported dump',
 }
+if mode == 'wrong executable':
+    print('eboot.bin: fixture SHA-256 differs', file=sys.stderr)
+    print('accepted: sce_sys/param.json differs only in pubtools', file=sys.stderr)
 if mode in errors:
     sys.exit('Prepare failed: ' + errors[mode])
 if carry:
@@ -1012,7 +1017,10 @@ if carry:
         sys.exit('Prepare failed: stand-in save copy failed')
 output.mkdir(parents=True, exist_ok=True)
 (output / 'preview26.json').write_text(json.dumps({'inputs': {
-    'dump': str(app0), 'title': 'PPSA30630', 'version': '01.018.000', 'h2h': False}}))
+    'dump': str(app0), 'title': 'PPSA30630', 'version': '01.018.000', 'h2h': False,
+    'dump_metadata': {'sce_sys/param.json': {
+        'sha256': hashlib.sha256((app0 / 'sce_sys/param.json').read_bytes()).hexdigest(),
+        'acceptance': 'accepted: sce_sys/param.json differs only in pubtools'}}}}))
 for image in ('app.exe', 'app-online.exe'):
     (output / image).write_text('Stand-in. Never executed.')
 if carry:
@@ -1166,9 +1174,11 @@ else:
             refused_dump = wait_setup(launcher, False)
             expect(refused_dump["step"], 3)
             assert "eboot.bin SHA-256" in refused_dump["message"], refused_dump
+            acceptance = "accepted: sce_sys/param.json differs only in pubtools"
+            expect(refused_dump["metadataAcceptances"], [acceptance])
             executable.write_bytes(b"fixture app0\n")
             click(launcher, "setup-retry")
-            wait_setup(launcher, True)
+            expect(wait_setup(launcher, True)["metadataAcceptances"], [acceptance])
             shot(launcher, "success")
             expect(tree_digest(dump), original_dump)
             preview = launcher.command("get-show26")

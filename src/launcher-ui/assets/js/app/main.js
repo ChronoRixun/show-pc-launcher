@@ -1081,7 +1081,14 @@
         const input = showChecklist(stages.check?.findings || [], 'setup-findings', 'setup-checklist');
         const verification = showChecklist(stages.verify?.findings || [], 'setup-verify-findings', 'setup-verification');
         const other = ['unpack', 'settings', 'finish'].flatMap(stage => (stages[stage]?.findings || []).map(findingText));
-        tile.setupDetails = [...new Set([message, reply?.message, reply?.log, ...input, ...verification, ...other].filter(Boolean))].join('\n');
+        const accepted = preview && !busy && Array.isArray(reply?.metadataAcceptances) ? reply.metadataAcceptances : [];
+        const metadata = $('setup-metadata-lines');
+        metadata.textContent = '';
+        $('setup-metadata').hidden = !finished || !accepted.length;
+        if (finished) {
+            for (const line of accepted) metadata.appendChild(make('li', 'check-text', line));
+        }
+        tile.setupDetails = [...new Set([message, reply?.message, ...accepted, reply?.log, ...input, ...verification, ...other].filter(Boolean))].join('\n');
         if (latest && !busy && state.page === 'setup') $(finished ? 'setup-done' : unpackStop ? 'setup-edit' : 'setup-retry').focus();
     }
 

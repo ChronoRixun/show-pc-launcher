@@ -19,6 +19,7 @@
 #include <utils/flags.hpp>
 #include <utils/finally.hpp>
 #include <utils/http.hpp>
+#include <utils/logger.hpp>
 #include <utils/named_mutex.hpp>
 #include <utils/properties.hpp>
 #include <utils/property_keys.hpp>
@@ -55,6 +56,7 @@ namespace commands::show26_preview
         {
             std::string message{}, log{}, confirm_fresh{}, previous_version{};
             bool cards_complete{};
+            std::vector<std::string> metadata_acceptances{};
         };
         struct selection
         {
@@ -417,18 +419,31 @@ namespace commands::show26_preview
                 same_path(utf8_to_path(field(receipt, "from_run")), legacy->run());
         }
 
-        std::string diagnostic(const fs::path& log, std::string_view prefix)
+        outcome setup_success(const fs::path& run)
         {
+            auto metadata = show26::read_metadata_acceptances(run);
+            if (!metadata)
+                utils::logger::write("Show 26 Prepare: could not read metadata acceptances from preview26.json.");
+            else if (metadata->empty())
+                utils::logger::write("Show 26 Prepare: preview26.json has no metadata acceptances.");
+            outcome result;
+            if (metadata) result.metadata_acceptances = std::move(*metadata);
+            return result;
+        }
+
+        outcome diagnostic(const fs::path& log, bool preparing)
+        {
+            outcome result{"The Show 26 preview command failed. See its log.", path_to_utf8(log)};
             std::ifstream file(log, std::ios::binary | std::ios::ate);
             const auto size = file.tellg();
-            if (size < 0) return {};
+            if (size < 0) return result;
             file.seekg(std::max<std::streamoff>(0, static_cast<std::streamoff>(size) - 8192));
-            std::string result;
+            const std::string_view prefix = preparing ? "Prepare failed:" : "Play failed:";
             for (std::string line; std::getline(file, line);)
             {
-                if (!line.starts_with(prefix)) continue;
                 if (line.ends_with('\r')) line.pop_back();
-                result = line;
+                if (line.starts_with(prefix)) result.message = std::move(line);
+                else if (preparing && line.starts_with("accepted: ")) result.metadata_acceptances.push_back(std::move(line));
             }
             return result;
         }
@@ -507,8 +522,7 @@ namespace commands::show26_preview
             if (started) started();
             follow_cards(true);
             if (child.exit_code() == 0) return {{}, keep_log ? log_path : ""};
-            const auto detail = diagnostic(log, script == runtime.prepare ? "Prepare failed:" : "Play failed:");
-            return {detail.empty() ? "The Show 26 preview command failed. See its log." : detail, log_path};
+            return diagnostic(log, script == runtime.prepare);
         }
 
         show26::package managed_runtime(const persistent::slot& value)
@@ -637,9 +651,11 @@ namespace commands::show26_preview
             }
             if (operation == task::setup) advance(step::finish);
             if (!persistent::write(root, state)) return {"Could not save the pending Show 26 package selection."};
-            std::lock_guard lock(mutex);
-            kept_bytes.reset();
-            return {};
+            {
+                std::lock_guard lock(mutex);
+                kept_bytes.reset();
+            }
+            return operation == task::setup ? setup_success(run) : outcome{};
         }
 
         outcome restore_managed(const fs::path& root, persistent::selection state, const selection& legacy,
@@ -915,9 +931,11 @@ namespace commands::show26_preview
                 {
                     advance(step::finish);
                     if (!save_selection(selected)) return {"The preview was prepared, but its location could not be saved."};
-                    std::lock_guard lock(mutex);
-                    kept_bytes.reset();
-                    return {};
+                    {
+                        std::lock_guard lock(mutex);
+                        kept_bytes.reset();
+                    }
+                    return setup_success(run);
                 }
                 return {"The Show 26 package and prepared files verified."};
             }
@@ -1017,6 +1035,13 @@ namespace commands::show26_preview
             }
             if (operation == task::setup)
             {
+                if (refusal.empty() && !report.metadata_acceptances.empty())
+                {
+                    rapidjson::Value lines(rapidjson::kArrayType);
+                    for (const auto& line : report.metadata_acceptances)
+                        lines.PushBack(rapidjson::Value(line.data(), static_cast<rapidjson::SizeType>(line.size()), a), a);
+                    response.AddMember("metadataAcceptances", lines, a);
+                }
                 response.AddMember("step", refusal.empty() ? static_cast<unsigned>(setup_step) : 0, a);
                 response.AddMember("succeeded", refusal.empty() && setup_done, a);
                 response.AddMember("canceled", refusal.empty() && setup_cancelled, a);

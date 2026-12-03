@@ -1,9 +1,11 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <initializer_list>
 #include <utility>
+#include <vector>
 
 namespace show26
 {
@@ -26,5 +28,7 @@ namespace show26
     package read_package(const fs::path& root);
     std::string verify_package(const package& runtime,
         std::initializer_list<fs::path> additional_files = {});
+    // A missing optional field yields an empty list. An unreadable or malformed receipt yields nullopt.
+    std::optional<std::vector<std::string>> read_metadata_acceptances(const fs::path& run);
     std::pair<std::wstring, std::wstring> player_name_environment(const std::string& name);
 }
