@@ -47,17 +47,18 @@ namespace show26_packages
             return out.present || out.error != paths::path_error::none;
         }
 
-        bool remove_pristine(const fs::path& package)
+        bool package_inventory(const show26::package& runtime, std::set<fs::path>& files,
+                               std::set<fs::path>& directories, const bool retiring)
         {
-            if (has_run_data(package)) return false;
-            const auto runtime = show26::read_package(package);
-            if (!runtime.error.empty() || !parse(versions::read_record(package / set_file, manifest_limit))) return false;
-            std::set<fs::path> files{set_file, runtime.sums.lexically_relative(runtime.root)}, directories;
+            const auto& package = runtime.root;
+            files = {set_file, runtime.sums.lexically_relative(package)};
             std::istringstream sums(runtime.checksums);
             for (std::string line; std::getline(sums, line);)
             {
                 if (line.ends_with('\r')) line.pop_back();
-                if (line.size() < 67 || !versions::safe_relative(std::string_view(line).substr(66))) return false;
+                if (line.size() < 67 || line[64] != ' ' || (line[65] != ' ' && line[65] != '*') ||
+                    std::string_view(line).substr(0, 64).find_first_not_of("0123456789abcdefABCDEF") != line.npos ||
+                    !versions::safe_relative(std::string_view(line).substr(66))) return false;
                 const auto relative = utils::string::utf8_to_path(line.substr(66));
                 files.insert(relative);
                 for (auto parent = relative.parent_path(); !parent.empty(); parent = parent.parent_path())
@@ -69,11 +70,29 @@ namespace show26_packages
                 const auto attrs = GetFileAttributesW(paths::extended(it->path()).c_str());
                 if (attrs == INVALID_FILE_ATTRIBUTES || attrs & FILE_ATTRIBUTE_REPARSE_POINT) return false;
                 const auto relative = it->path().lexically_relative(package);
+                if (retiring && (attrs & FILE_ATTRIBUTE_DIRECTORY) &&
+                    (relative == "server/content/PPSA30630/cards" || relative == "server/content/PPSA30630/card-art" ||
+                     relative == "server/__pycache__" || relative == "tools/__pycache__" || relative == "python/__pycache__"))
+                {
+                    it.disable_recursion_pending(); // Rebuildable catalogue, artwork and Python bytecode.
+                    continue;
+                }
+                if (retiring && (attrs & FILE_ATTRIBUTE_DIRECTORY) &&
+                    (relative == "server" || relative == "server/content" || relative == "server/content/PPSA30630")) continue;
                 if (!(attrs & FILE_ATTRIBUTE_DIRECTORY ? directories : files).contains(relative)) return false;
             }
-            if (error || !show26::verify_package(runtime).empty()) return false;
-            // Remove only the inventory, never a whole directory tree. A run that appears during
-            // the check cannot be removed by this loop, and a nonempty directory will stay put.
+            return !error;
+        }
+
+        bool remove_pristine(const fs::path& package)
+        {
+            if (has_run_data(package)) return false;
+            const auto runtime = show26::read_package(package);
+            if (!runtime.error.empty() || !parse(versions::read_record(package / set_file, manifest_limit))) return false;
+            std::set<fs::path> files, directories;
+            if (!package_inventory(runtime, files, directories, false) || !show26::verify_package(runtime).empty()) return false;
+            std::error_code error;
+            // Remove only the inventory. A run that appears during the check stays put.
             for (const auto& file : files)
                 if (!fs::remove(package / file, error) && error) return false;
             for (auto it = directories.rbegin(); it != directories.rend(); ++it)
@@ -268,104 +287,43 @@ namespace show26_packages
             file.links == 1 && file.length == set.size ? 0 : set.size;
     }
 
-    std::uint64_t kept_bytes(const fs::path& root)
+    bool retirable(const fs::path& root, const std::string_view version)
     {
-        const auto directory = paths::inspect(root);
-        if (directory.error != paths::path_error::none || !directory.directory) return 0;
-        std::uint64_t bytes{};
-        std::error_code error;
-        for (fs::directory_iterator it(directory.path, error), end; !error && it != end; it.increment(error))
-        {
-            if (version_of(it->path()).empty() && it->path().filename() != "show26-downloads") continue;
-            const auto top = paths::inspect(it->path());
-            if (!top.directory || top.error != paths::path_error::none) continue;
-            std::error_code walk_error;
-            for (fs::recursive_directory_iterator file(top.path, walk_error), stop; !walk_error && file != stop;
-                file.increment(walk_error))
-            {
-                const auto attrs = GetFileAttributesW(paths::extended(file->path()).c_str());
-                if (attrs == INVALID_FILE_ATTRIBUTES || attrs & FILE_ATTRIBUTE_REPARSE_POINT)
-                {
-                    file.disable_recursion_pending();
-                    continue;
-                }
-                if (attrs & FILE_ATTRIBUTE_DIRECTORY) continue;
-                std::error_code size_error;
-                const auto size = file->file_size(size_error);
-                if (!size_error && size <= UINT64_MAX - bytes) bytes += size;
-            }
-        }
-        return bytes;
+        if (!cached(root, version)) return false;
+        const auto runtime = show26::read_package(folder(root, version));
+        std::set<fs::path> files, directories;
+        return runtime.error.empty() && package_inventory(runtime, files, directories, true);
     }
 
-    void retire_extracted(const fs::path& root, const std::string_view version, const fs::path& import_cache)
+    bool prune_downloads(const fs::path& root)
     {
-        if (!versions::valid_version(version)) return;
-        const auto package = folder(root, version);
-        if (!cached(root, version)) return;
-        const auto runtime = show26::read_package(package);
-        if (!show26::verify_package(runtime).empty()) return;
-        {
-            const auto out = paths::inspect(package / "out", true);
-            if (out.error != paths::path_error::none || (out.present && !out.directory)) return;
-        }
+        const auto directory = paths::inspect(downloads(root), true);
+        if (directory.error != paths::path_error::none) return false;
+        if (!directory.present) return true;
+        if (!directory.directory) return false;
         std::error_code error;
-        if (!fs::remove(package / "out", error) && error) return; // Other runs keep the package.
-        for (const auto name : {"cards", "card-art"})
-        {
-            const auto legacy = package / "server/content/PPSA30630" / name;
-            if (runtime.checksums.find(std::string("  server/content/PPSA30630/") + name + "/") != std::string::npos ||
-                runtime.checksums.find(std::string(" *server/content/PPSA30630/") + name + "/") != std::string::npos) continue;
-            {
-                const auto cache = paths::inspect(legacy, true);
-                if (cache.error != paths::path_error::none || (cache.present && !cache.directory)) return;
-                if (!cache.present) continue;
-                // Imported immutable legacy files may be hard-linked. Compare the persistent copies
-                // before removing a legacy link and keep the legacy files if any copy differs.
-                for (fs::recursive_directory_iterator file(cache.path, error), end;
-                    !error && file != end; file.increment(error))
-                {
-                    const auto source = paths::inspect(file->path(), false, true);
-                    if (source.error != paths::path_error::none) return;
-                    if (source.directory) continue;
-                    const auto target = paths::inspect(import_cache / name /
-                        source.path.lexically_relative(cache.path), false, true);
-                    const auto digest = paths::sha256(source);
-                    if (!digest || target.error != paths::path_error::none || target.directory || target.links != 1 ||
-                        target.length != source.length || paths::sha256(target) != digest) return;
-                }
-                if (error) return;
-            }
-            fs::remove_all(legacy, error);
-            if (error) return;
-        }
-        for (const auto parent : {"server/content/PPSA30630", "server/content"})
-        {
-            error.clear();
-            fs::remove(package / parent, error); // Only empty cache scaffolding.
-        }
-        if (!remove_pristine(package)) return;
-        // The legacy extractor keeps one cached ZIP per digest. Check for another extracted reference.
-        error.clear();
         std::set<std::string> kept;
         for (fs::directory_iterator entry(root, error), end; !error && entry != end; entry.increment(error))
         {
             const auto other = version_of(entry->path());
             if (other.empty()) continue;
             const auto retained = cached(root, other);
-            if (!retained) return;
+            if (!retained) return false;
             kept.insert(retained->set.sha256);
         }
-        if (error || !versions::plain_path(downloads(root))) return;
-        for (fs::directory_iterator entry(downloads(root), error), end; !error && entry != end; entry.increment(error))
+        if (error) return false;
+        bool complete = true;
+        for (fs::directory_iterator entry(directory.path, error), end; !error && entry != end; entry.increment(error))
         {
             const auto name = utils::string::path_to_utf8(entry->path().filename());
             if (name.size() != 68 || !name.ends_with(".zip") || kept.contains(name.substr(0, 64)) ||
-                name.substr(0, 64).find_first_not_of("0123456789abcdef") != name.npos ||
-                !versions::plain_path(entry->path())) continue;
-            std::error_code ignored;
-            fs::remove(entry->path(), ignored);
+                name.substr(0, 64).find_first_not_of("0123456789abcdef") != name.npos) continue;
+            const auto path = paths::extended(entry->path());
+            const auto attrs = GetFileAttributesW(path.c_str());
+            if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
+                !DeleteFileW(path.c_str())) complete = false;
         }
+        return complete && !error;
     }
 
     result fetch(const fs::path& root, const offer& offered, const bool offline, const fs::path& active,

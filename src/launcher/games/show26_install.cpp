@@ -1,12 +1,14 @@
 #include "std_include.hpp"
 #include "show26_install.hpp"
 #include "show23/input_paths.hpp"
+#include "tools/archive.hpp"
 #include "updater/show26_sets.hpp"
 
 #include <array>
 #include <map>
 #include <rapidjson/writer.h>
 #include <set>
+#include <tuple>
 #include <utils/finally.hpp>
 #include <utils/string.hpp>
 #include <versions/records.hpp>
@@ -157,22 +159,47 @@ namespace show26_install
                 const auto folder = paths::inspect(path);
                 if (!folder.directory || folder.error != paths::path_error::none) return false;
                 std::error_code error;
+                bool complete = true;
                 for (fs::directory_iterator it(extended, error), end; !error && it != end; it.increment(error))
-                    if (!remove_tree(path / it->path().filename())) return false;
-                if (error) return false;
+                    if (!remove_tree(path / it->path().filename())) complete = false;
+                if (!complete || error) return false;
             }
             return RemoveDirectoryW(extended.c_str()) != 0;
         }
 
-        using save_inventory = std::map<std::string, std::string>;
+        struct player_file
+        {
+            fs::path relative;
+            std::string hash;
+            auto operator<=>(const player_file&) const = default;
+        };
+        using save_inventory = std::map<std::string, player_file>;
 
-        std::optional<save_inventory> legacy_saves(const fs::path& run, const rapidjson::Value& stamp)
+        bool generated_sidecar(std::string_view name)
+        {
+            if (name.starts_with("app.")) name.remove_prefix(4);
+            else if (name.starts_with("app-h2h.")) name.remove_prefix(8);
+            else return false;
+            for (const std::string_view suffix : {"registry.json", "needed.json"})
+            {
+                if (name == suffix) return true;
+                if (name.size() <= suffix.size() + 1 || !name.ends_with(suffix)) continue;
+                const auto module = name.substr(0, name.size() - suffix.size());
+                if (module.ends_with('.') && module.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789.") == name.npos)
+                    return true;
+            }
+            return false;
+        }
+
+        std::optional<save_inventory> legacy_saves(const fs::path& run, const rapidjson::Value& stamp, bool& retry)
         {
             constexpr std::array save_folders{"_sd", "_sd_mem", "_sd_backup", "_trophy", "data", "user", "download0"};
             constexpr std::array transient_downloads{"ui_download", "player_default_rosters.zip",
                 "player_live_rosters.zip", "texture_cache.xml", "debug"};
             constexpr std::array generated{"app0", "_pipelinecache", "card-art", "logs", ".play26.lock",
-                "preview26.json", "carry-over.json"};
+                "preview26.json", "carry-over.json", "libs", "certs", "ssl", "cpu-reports", "temp0",
+                "pad.txt", "prepare.log", "launch.pid", "launch.stop", "launch.capture", ".test-active.json",
+                ".olserver.pid", "app.exe", "app-online.exe", "app-1080.exe", "app-online-1080.exe"};
             const auto& files = get(stamp, "files");
             if (!files.IsObject()) return {};
             std::set<std::string> generated_folders;
@@ -188,23 +215,27 @@ namespace show26_install
             {
                 const auto name = path_to_utf8(it->path().filename());
                 const auto lower = utils::string::to_lower(name);
-                const bool player_file = lower == "dd-state.json" || lower == "unlock-all-cards.json";
+                const bool is_player_file = lower == "dd-state.json" || lower == "unlock-all-cards.json";
                 const bool player_folder = std::ranges::find(save_folders, lower) != save_folders.end();
-                if (!player_file && !player_folder)
+                if (!is_player_file && !player_folder)
                 {
                     if (std::ranges::find(generated, lower) != generated.end() ||
-                        generated_folders.contains(lower) || files.HasMember(name.c_str())) continue;
+                        generated_folders.contains(lower) || files.HasMember(name.c_str()) ||
+                        generated_sidecar(lower)) continue;
                     return {}; // Unknown top-level data or an interrupted save transaction.
                 }
                 const auto collect = [&](const fs::path& file)
                 {
                     const auto item = paths::inspect(file, false, true);
+                    if (item.error == paths::path_error::access) retry = true;
                     if (item.error != paths::path_error::none || item.directory || item.links != 1) return false;
                     const auto digest = paths::sha256(item);
+                    if (!digest) retry = true;
                     const auto relative = utils::string::convert(file.lexically_relative(run).generic_wstring());
-                    return digest && saves.emplace(utils::string::to_lower(relative), *digest).second;
+                    return digest && saves.emplace(utils::string::to_lower(relative),
+                        player_file{file.lexically_relative(run), *digest}).second;
                 };
-                if (player_file)
+                if (is_player_file)
                 {
                     if (!collect(it->path())) return {};
                     continue;
@@ -232,6 +263,287 @@ namespace show26_install
             if (error) return {};
             return saves;
         }
+        constexpr std::string_view retiring = ".retiring-";
+        constexpr auto trash_name = ".show26-retired";
+        constexpr auto archive_name = "archive";
+
+        std::string legacy_version(const fs::path& package)
+        {
+            const auto name = path_to_utf8(package.filename());
+            return name.starts_with("show26-") && versions::valid_version(name.substr(7)) ? name.substr(7) : "";
+        }
+
+        bool run_name(const std::string_view name)
+        {
+            return name.starts_with("launcher-") && name.size() == 25 &&
+                name.find_first_not_of("0123456789abcdef", 9) == name.npos;
+        }
+
+        bool move(const fs::path& from, const fs::path& to)
+        {
+            return MoveFileExW(paths::extended(from).c_str(), paths::extended(to).c_str(), MOVEFILE_WRITE_THROUGH);
+        }
+
+        void sweep_trash(const fs::path& folder, bool& retry)
+        {
+            const auto directory = paths::inspect(folder, true);
+            if (directory.error != paths::path_error::none || (directory.present && !directory.directory))
+            {
+                retry = true;
+                return;
+            }
+            if (!directory.present) return;
+            std::error_code error;
+            for (fs::directory_iterator it(directory.path, error), end; !error && it != end; it.increment(error))
+            {
+                const auto name = path_to_utf8(it->path().filename());
+                if (name.size() == 16 && name.find_first_not_of("0123456789abcdef") == name.npos &&
+                    !remove_tree(it->path())) retry = true;
+            }
+            if (error) retry = true;
+        }
+
+        // A failed deletion leaves a disposable tree here. Its original manifest and saves
+        // are no longer needed to identify it when cleanup retries.
+        bool discard(const fs::path& source, const fs::path& parent, bool& retry)
+        {
+            const auto trash = paths::ensure_directory(parent / trash_name);
+            if (trash.error != paths::path_error::none || !trash.directory) return false;
+            {
+                const auto plain = paths::inspect(source);
+                if (plain.error != paths::path_error::none || !plain.directory) return false;
+            }
+            const auto target = trash.path / versions::request_id();
+            if (!move(source, target)) return false;
+            if (!remove_tree(target)) retry = true;
+            return true;
+        }
+
+        bool copy_player_file(const fs::path& run, const fs::path& stage, const player_file& file)
+        {
+            const auto input = paths::inspect(run / file.relative, false, true);
+            if (input.error != paths::path_error::none || input.directory || input.links != 1) return false;
+            {
+                const auto output = archive::create_output(stage, file.relative);
+                if (!output.file) return false;
+                std::array<char, 64 * 1024> buffer;
+                for (std::uint64_t offset = 0; offset < input.length;)
+                {
+                    const auto count = static_cast<std::size_t>((std::min<std::uint64_t>)(buffer.size(), input.length - offset));
+                    if (!paths::read_at(input.pins.back().get(), offset, std::span(buffer).first(count)) ||
+                        !output.write(buffer.data(), count)) return false;
+                    offset += count;
+                }
+                if (!FlushFileBuffers(output.file.get())) return false;
+            }
+            const auto copied = paths::inspect(stage / file.relative, false, true);
+            return copied.error == paths::path_error::none && copied.links == 1 &&
+                copied.length == input.length && paths::sha256(copied) == file.hash;
+        }
+
+        bool archive_player_files(const fs::path& install, const fs::path& run, const fs::path& origin,
+                                  const std::string_view version, const save_inventory& saves)
+        {
+            const auto parent = paths::ensure_directory(install / archive_name);
+            if (parent.error != paths::path_error::none || !parent.directory) return false;
+            const auto source = path_to_utf8(origin);
+            std::string inventory = source + '\n';
+            for (const auto& [name, file] : saves) inventory += file.hash + "  " + name + '\n';
+            const auto id = std::string(version) + "-" + versions::sha256(inventory).substr(0, 24);
+            const auto archive = parent.path / id;
+            {
+                const auto existing = paths::inspect(archive, true);
+                if (existing.error != paths::path_error::none) return false;
+                if (existing.present)
+                {
+                    if (!existing.directory || versions::read_record(archive / "origin.txt", 128 * 1024) != source + '\n')
+                        return false;
+                    return std::ranges::all_of(saves, [&](const auto& entry)
+                    {
+                        const auto& file = entry.second;
+                        const auto copy = paths::inspect(archive / file.relative, false, true);
+                        return copy.error == paths::path_error::none && copy.links == 1 && paths::sha256(copy) == file.hash;
+                    });
+                }
+            }
+            const auto temp = paths::ensure_directory(install / trash_name);
+            if (temp.error != paths::path_error::none || !temp.directory) return false;
+            const auto stage = temp.path / versions::request_id();
+            if (!CreateDirectoryW(paths::extended(stage).c_str(), nullptr)) return false;
+            auto clean = utils::finally([&] { remove_tree(stage); });
+            for (const auto& [name, file] : saves)
+                if (!copy_player_file(run, stage, file)) return false;
+            {
+                const auto directory = paths::inspect(stage);
+                if (!paths::atomically_write(directory, "origin.txt", source + '\n')) return false;
+            }
+            if (!move(stage, archive)) return false;
+            clean.cancel();
+            return true;
+        }
+
+        std::optional<save_inventory> inspect_run(const fs::path& run, const std::string_view version, bool& retry)
+        {
+            const auto stamp = record(run / "preview26.json", 1024 * 1024);
+            const auto& inputs = get(stamp, "inputs");
+            if (text(inputs, "title") != show26::title_id || text(inputs, "version") != show26::game_version ||
+                text(inputs, "package_version") != version || !get(inputs, "h2h").IsFalse()) return {};
+            return legacy_saves(run, stamp, retry);
+        }
+
+        using migrated_inventory = std::map<std::string, std::string>;
+
+        migrated_inventory migrated_saves(const fs::path& install)
+        {
+            const auto receipt = record(install / "run" / "carry-over.json", 1024 * 1024);
+            const auto& files = get(receipt, "files");
+            const auto origin = text(receipt, "from_run");
+            if (!schema_one(receipt) || text(receipt, "result") != "ok" || !files.IsArray() ||
+                origin.empty() || origin.find('\0') != origin.npos ||
+                !versions::valid_version(text(receipt, "from_package_version")) ||
+                !versions::valid_version(text(receipt, "to_package_version"))) return {};
+            migrated_inventory result;
+            for (const auto& entry : files.GetArray())
+            {
+                const auto path = text(entry, "path"), hash = text(entry, "sha256");
+                if (!versions::safe_relative(path, 32760) || !digest(hash) || !get(entry, "size").IsUint64() ||
+                    !result.emplace(utils::string::to_lower(std::string(path)), hash).second) return {};
+            }
+            return result;
+        }
+
+        bool accounted_for(const fs::path& install, const save_inventory& saves, const migrated_inventory& migrated)
+        {
+            return std::ranges::all_of(saves, [&](const auto& entry)
+            {
+                const auto& [name, file] = entry;
+                const auto copied = migrated.find(name);
+                if (copied != migrated.end() && copied->second == file.hash) return true;
+                const auto current = paths::inspect(install / "run" / file.relative, false, true);
+                return current.error == paths::path_error::none && current.links == 1 && paths::sha256(current) == file.hash;
+            });
+        }
+
+        void retire_run(const fs::path& install, fs::path run, const std::string_view version,
+                        const migrated_inventory& migrated, cleanup_result& result)
+        {
+            const auto name = path_to_utf8(run.filename());
+            const bool staged = name.starts_with(retiring);
+            const auto original_name = staged ? std::string_view(name).substr(retiring.size()) : std::string_view(name);
+            if (!run_name(original_name)) { ++result.review; return; }
+            const auto origin = run.parent_path() / original_name;
+            if (!staged)
+            {
+                {
+                    const install_lock lock(run, L".play26.lock", true);
+                    if (!lock) { result.retry = true; return; }
+                    if (!inspect_run(run, version, result.retry)) { ++result.review; return; }
+                }
+                const auto target = run.parent_path() / (std::string(retiring) + name);
+                if (!move(run, target)) { result.retry = true; return; }
+                run = target;
+            }
+
+            {
+                const install_lock lock(run, L".play26.lock", true);
+                if (!lock) { result.retry = true; return; }
+                const auto saves = inspect_run(run, version, result.retry);
+                if (!saves) { ++result.review; return; }
+                if (!accounted_for(install, *saves, migrated) && !archive_player_files(install, run, origin, version, *saves))
+                {
+                    result.retry = true;
+                    return;
+                }
+            }
+            if (!discard(run, install, result.retry)) result.retry = true;
+        }
+
+        // Launcher 1.4.0 moved complete divergent runs to legacy-archives. Compact those
+        // too, even if the current managed save has since changed to match.
+        void compact_legacy_archives(const fs::path& install, cleanup_result& result)
+        {
+            const auto legacy = paths::inspect(install / "legacy-archives", true);
+            if (legacy.error != paths::path_error::none || (legacy.present && !legacy.directory))
+            {
+                ++result.review;
+                return;
+            }
+            if (!legacy.present) return;
+            std::error_code error;
+            for (fs::directory_iterator entry(legacy.path, error), end; !error && entry != end; entry.increment(error))
+            {
+                const auto folder = entry->path();
+                {
+                    const auto checked = paths::inspect(folder);
+                    if (checked.error != paths::path_error::none || !checked.directory) { ++result.review; continue; }
+                    const auto record = versions::read_record(folder / "origin.txt", 128 * 1024);
+                    const auto first = record.find('\n');
+                    const auto second = first == record.npos ? record.npos : record.find('\n', first + 1);
+                    if (second == record.npos || record.find('\0') != record.npos || !record.ends_with('\n'))
+                    {
+                        ++result.review;
+                        continue;
+                    }
+                    const auto version = std::string_view(record).substr(second + 1, record.size() - second - 2);
+                    const auto run = folder / "run";
+                    const auto origin = utf8_to_path(record.substr(0, first));
+                    if (!versions::valid_version(version) || !origin.is_absolute() ||
+                        !run_name(path_to_utf8(origin.filename())) ||
+                        !std::ranges::all_of(fs::directory_iterator(folder, error), [&](const auto& item)
+                        {
+                            return item.path().filename() == "origin.txt" || item.path().filename() == "run";
+                        }) || error)
+                    {
+                        ++result.review;
+                        continue;
+                    }
+                    const install_lock lock(run, L".play26.lock", true);
+                    if (!lock) { result.retry = true; continue; }
+                    const auto saves = inspect_run(run, version, result.retry);
+                    if (!saves) { ++result.review; continue; }
+                    if (!archive_player_files(install, run, origin, version, *saves))
+                    {
+                        result.retry = true;
+                        continue;
+                    }
+                }
+                if (!discard(folder, install, result.retry)) result.retry = true;
+            }
+            if (error) result.retry = true;
+        }
+
+        struct usage
+        {
+            std::set<std::tuple<DWORD, DWORD, DWORD>> hard_links;
+            std::uint64_t bytes{};
+            void add(const fs::path& folder)
+            {
+                const auto plain = paths::inspect(folder);
+                if (plain.error != paths::path_error::none || !plain.directory) return;
+                std::error_code error;
+                for (fs::recursive_directory_iterator it(paths::extended(plain.path), error), end;
+                     !error && it != end; it.increment(error))
+                {
+                    const auto attrs = GetFileAttributesW(it->path().c_str());
+                    if (attrs == INVALID_FILE_ATTRIBUTES || attrs & FILE_ATTRIBUTE_REPARSE_POINT)
+                    {
+                        it.disable_recursion_pending();
+                        continue;
+                    }
+                    if (attrs & FILE_ATTRIBUTE_DIRECTORY) continue;
+                    paths::handle file(CreateFileW(it->path().c_str(), FILE_READ_ATTRIBUTES,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                        FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+                    BY_HANDLE_FILE_INFORMATION info{};
+                    if (!file || !GetFileInformationByHandle(file.get(), &info) ||
+                        info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+                    if (info.nNumberOfLinks > 1 &&
+                        !hard_links.emplace(info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow).second)
+                        continue;
+                    bytes += (static_cast<std::uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
+                }
+            }
+        };
     }
 
     void selection::confirm()
@@ -356,101 +668,131 @@ namespace show26_install
         return digest(current_server) && current_server == trial_server;
     }
 
-    void prune(const fs::path& install, const fs::path& packages, const selection& state)
+    std::uint64_t kept_bytes(const fs::path& install, const fs::path& packages)
     {
-        const install_lock lock(install, L".install26.lock");
-        if (!lock || !state.valid || !state.current || state.trial) return;
-        const auto prepared = paths::inspect(install / "prepared");
-        if (prepared.error != paths::path_error::none || !prepared.directory) return;
-        const auto package = show26::read_package(show26_sets::folder(packages, state.current.version));
-        const auto key = prepared_key(install, package);
-        if (key.empty()) return;
-        const auto keep = state.retained_versions();
-        show26_sets::prune(packages, keep);
-
+        usage size;
+        size.add(install);
+        const auto directory = paths::inspect(packages);
+        if (directory.error != paths::path_error::none || !directory.directory) return size.bytes;
         std::error_code error;
+        for (fs::directory_iterator it(directory.path, error), end; !error && it != end; it.increment(error))
+        {
+            const auto name = it->path().filename();
+            if (name == "show26-sets" || name == "show26-downloads" || name == trash_name ||
+                !legacy_version(it->path()).empty()) size.add(it->path());
+        }
+        return size.bytes;
+    }
+
+    bool can_clean(const selection& state)
+    {
+        return state.valid && state.current && state.previous && state.current.version != state.previous.version &&
+            !state.previous_legacy && !state.trial;
+    }
+
+    bool has_archives(const fs::path& install)
+    {
+        const auto folder = paths::inspect(install / archive_name);
+        if (folder.error != paths::path_error::none || !folder.directory) return false;
+        std::error_code error;
+        for (fs::directory_iterator it(folder.path, error), end; !error && it != end; it.increment(error))
+            if (!versions::read_record(it->path() / "origin.txt", 128 * 1024).empty()) return true;
+        return false;
+    }
+
+    cleanup_result cleanup(const fs::path& install, const fs::path& packages, const bool keep_newer)
+    {
+        cleanup_result result;
+        const install_lock lock(install, L".install26.lock");
+        if (!lock) { result.retry = true; return result; }
+        const auto state = read(install);
+        if (!state.valid || !state.current || state.trial) return result;
+        const auto directory = paths::inspect(packages);
+        const auto prepared = paths::inspect(install / "prepared");
+        if (directory.error != paths::path_error::none || !directory.directory ||
+            prepared.error != paths::path_error::none || !prepared.directory ||
+            paths::contains(directory.path, state.dump) || paths::contains(install, state.dump) ||
+            paths::contains(state.dump, directory.path) || paths::contains(state.dump, install)) return result;
+        for (const auto* retained : {&state.current, &state.previous})
+        {
+            if (!*retained) continue;
+            if (!show26_sets::cached(packages, retained->version) ||
+                show26::read_package(show26_sets::folder(packages, retained->version)).fingerprint != retained->fingerprint) return result;
+        }
+        const auto package = show26::read_package(show26_sets::folder(packages, state.current.version));
+        if (!digest(state.current.input_key) || prepared_key(install, package) != state.current.input_key)
+        {
+            result.retry = true;
+            return result;
+        }
+
+        const auto before = kept_bytes(install, packages);
+        sweep_trash(install / trash_name, result.retry);
+        sweep_trash(packages / trash_name, result.retry);
+        std::error_code error;
+        if (can_clean(state))
+        {
+            compact_legacy_archives(install, result);
+            const auto migrated = migrated_saves(install);
+            for (fs::directory_iterator it(directory.path, error), end; !error && it != end; it.increment(error))
+            {
+                const auto version = legacy_version(it->path());
+                if (version.empty()) continue;
+                if (!show26_packages::cached(packages, version)) { ++result.review; continue; }
+                const auto run_home = it->path() / "out";
+                {
+                    const auto legacy = paths::inspect(it->path());
+                    if (legacy.error != paths::path_error::none || !legacy.directory) { ++result.review; continue; }
+                    const auto out = paths::inspect(run_home, true);
+                    if (out.error != paths::path_error::none || (out.present && !out.directory))
+                    {
+                        ++result.review;
+                        continue;
+                    }
+                    if (out.present)
+                    {
+                        std::error_code entries;
+                        std::vector<fs::path> runs;
+                        for (fs::directory_iterator run(out.path, entries), stop; !entries && run != stop; run.increment(entries))
+                            runs.push_back(run->path());
+                        if (entries) { result.retry = true; continue; }
+                        for (const auto& run : runs) retire_run(install, run, version, migrated, result);
+                    }
+                }
+                if (!RemoveDirectoryW(paths::extended(run_home).c_str()))
+                {
+                    const auto why = GetLastError();
+                    if (why != ERROR_FILE_NOT_FOUND && why != ERROR_PATH_NOT_FOUND)
+                    {
+                        if (why != ERROR_DIR_NOT_EMPTY) result.retry = true;
+                        continue;
+                    }
+                }
+                if (!show26_packages::retirable(packages, version)) { ++result.review; continue; }
+                if (!discard(it->path(), packages, result.retry)) result.retry = true;
+            }
+            if (error || !show26_packages::prune_downloads(packages)) result.retry = true;
+        }
+
+        const auto keep = state.retained_versions();
+        const auto newer = keep_newer ? std::string_view(state.current.version) : std::string_view{};
+        if (!show26_sets::prune(packages, keep, [&](const fs::path& folder)
+            {
+                return discard(folder, packages, result.retry);
+            }, newer)) result.retry = true;
+
+        error.clear();
         for (fs::directory_iterator it(prepared.path, error), end; !error && it != end; it.increment(error))
         {
             const auto name = path_to_utf8(it->path().filename());
-            if (!digest(name) || name == key || name == state.current.input_key || name == state.previous.input_key)
-                continue;
-            const auto attributes = GetFileAttributesW(paths::extended(it->path()).c_str());
-            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
-                !(attributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
-            remove_tree(it->path());
+            if (!digest(name) || name == state.current.input_key || name == state.previous.input_key) continue;
+            if (!discard(it->path(), install, result.retry)) result.retry = true;
         }
-    }
+        if (error) result.retry = true;
 
-    retirement retire_legacy(const fs::path& install, const fs::path& run, const std::string_view version)
-    {
-        const install_lock guard(install, L".install26.lock");
-        if (!guard) return retirement::kept;
-        fs::path moved;
-        bool accounted{};
-        save_inventory original;
-        {
-            const install_lock source(run, L".play26.lock", true);
-            if (!source) return retirement::kept;
-            const auto stamp = record(run / "preview26.json", 1024 * 1024);
-            const auto& inputs = get(stamp, "inputs");
-            if (text(inputs, "title") != show26::title_id || text(inputs, "version") != show26::game_version ||
-                text(inputs, "package_version") != version || !get(inputs, "h2h").IsFalse())
-                return retirement::kept;
-            const auto saves = legacy_saves(run, stamp);
-            if (!saves) return retirement::kept;
-            original = *saves;
-
-            // The selected legacy snapshot was verified and copied by Prepare. A different run can
-            // also match the received snapshot or the bytes currently in the persistent run.
-            const auto receipt = record(install / "run" / "carry-over.json", 1024 * 1024);
-            const auto origin = text(receipt, "from_run");
-            const auto& unclassified = get(get(receipt, "legacy_cleanup"), "unclassified_run_entries");
-            if (!origin.empty() && same_path(utf8_to_path(std::string(origin)), run) &&
-                unclassified.IsArray() && !unclassified.Empty()) return retirement::kept;
-            save_inventory copied;
-            const auto& files = get(receipt, "files");
-            if (schema_one(receipt) && text(receipt, "result") == "ok" && files.IsArray())
-            {
-                for (const auto& entry : files.GetArray())
-                {
-                    const auto path = text(entry, "path"), hash = text(entry, "sha256");
-                    if (!versions::safe_relative(path, 32760) || !digest(hash) ||
-                        !copied.emplace(utils::string::to_lower(std::string(path)), hash).second)
-                        return retirement::kept;
-                }
-            }
-            accounted = std::ranges::all_of(*saves, [&](const auto& entry)
-            {
-                const auto& [name, hash] = entry;
-                const auto prior = copied.find(name);
-                if (prior != copied.end() && prior->second == hash) return true;
-                const auto file = paths::inspect(install / "run" / utf8_to_path(name), false, true);
-                return file.error == paths::path_error::none && file.links == 1 && paths::sha256(file) == hash;
-            });
-            const auto archive = paths::ensure_directory(install / "legacy-archives" /
-                (std::string(version) + "-" + versions::request_id()));
-            if (!archive.directory || archive.error != paths::path_error::none) return retirement::kept;
-            const auto origins = path_to_utf8(run) + "\n" + std::string(text(inputs, "dump")) + "\n" + std::string(version) + "\n";
-            if (!paths::atomically_write(archive, "origin.txt", origins)) return retirement::kept;
-            moved = archive.path / "run";
-        }
-        // Windows may refuse to move a directory with an open descendant. If a legacy
-        // writer starts after the lock closes and completes before the move, the second
-        // inventory below preserves its changes in the archive.
-        if (!MoveFileExW(paths::extended(run).c_str(), paths::extended(moved).c_str(), MOVEFILE_WRITE_THROUGH))
-        {
-            remove_tree(moved.parent_path());
-            return retirement::kept;
-        }
-        if (!accounted) return retirement::archived;
-        const auto stamp = record(moved / "preview26.json", 1024 * 1024);
-        if (legacy_saves(moved, stamp) != original) return retirement::archived;
-        return remove_tree(moved.parent_path()) ? retirement::removed : retirement::archived;
-    }
-
-    void prune_legacy_package(const fs::path& install, const fs::path& packages, const std::string_view version)
-    {
-        const install_lock guard(install, L".install26.lock");
-        if (guard) show26_packages::retire_extracted(packages, version, install / "import-cache");
+        const auto after = kept_bytes(install, packages);
+        result.kept = after;
+        result.removed = before > after ? before - after : 0;
+        return result;
     }
 }

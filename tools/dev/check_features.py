@@ -578,7 +578,7 @@ def show26_package_members(files, version, carry=False):
 
 
 @contextlib.contextmanager
-def show26_fixture_feed(directory):
+def show26_fixture_feed(directory, feed_path):
     requests = []
 
     class Handler(SimpleHTTPRequestHandler):
@@ -592,26 +592,64 @@ def show26_fixture_feed(directory):
         def log_message(self, *_):
             pass
 
-    with ThreadingHTTPServer((LOOPBACK, 8177), Handler) as service:
+    with ThreadingHTTPServer((LOOPBACK, 0), Handler) as service:
+        port = service.server_port
+        for name in ("initial", "updated"):
+            path = directory / "feeds" / f"{name}.json"
+            json_text = path.read_text(encoding="utf-8").replace(f"{LOOPBACK}:8177/", f"{LOOPBACK}:{port}/")
+            path.write_text(json_text, encoding="utf-8")
+        shutil.copyfile(directory / "feeds/initial.json", feed_path)
         thread = threading.Thread(target=service.serve_forever, daemon=True)
         thread.start()
         try:
-            yield requests
+            yield requests, port
         finally:
             service.shutdown()
             thread.join()
 
 
-def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=False, legacy=None):
+def sized_fixture(path, mib):
+    """Give a stand-in its production-scale logical size without allocating gigabytes."""
+    import msvcrt
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("wb") as file:
+        count = wintypes.DWORD()
+        assert ctypes.windll.kernel32.DeviceIoControl(
+            wintypes.HANDLE(msvcrt.get_osfhandle(file.fileno())), 0x900C4, None, 0, None, 0,
+            ctypes.byref(count), None), path  # FSCTL_SET_SPARSE
+        file.truncate(mib * 1024 * 1024)
+
+
+def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=False, legacy=None, cleanup_fixture=False):
     """Use the publisher's two versions, optionally adding executable fixture commands."""
     first, second = "0.1.7-fixture", "0.1.7-fixture.1"
     repo = "ChronoRixun/show26-pc"
-    case = f"migrate-{legacy}" if legacy else "managed" if runnable else "published"
+    case = "cleanup" if cleanup_fixture else f"migrate-{legacy}" if legacy else "managed" if runnable else "published"
     directory = work / case
     shutil.copytree(fixtures, directory)
     feed_path = directory / "repos" / repo / "releases"
     assets = directory / repo / "releases/download"
-    suffix = "m15" if legacy == "0.1.5" else "m16" if legacy else case
+    if cleanup_fixture:
+        # Reuse the publisher's stand-ins under the two production version numbers.
+        tags = {first: "0.1.7", second: "0.1.8"}
+        def retag(value):
+            return value.replace(second, tags[second]).replace(first, tags[first])
+
+        for version, tag in tags.items():
+            old, new = assets / f"v{version}", assets / f"v{tag}"
+            old.rename(new)
+            for asset in list(new.iterdir()):
+                if version in asset.name or first in asset.name:
+                    asset.rename(asset.with_name(retag(asset.name)))
+            for index in ("set.json", "show26-set.json"):
+                path = new / index
+                if path.is_file():
+                    path.write_text(retag(path.read_text(encoding="utf-8")), encoding="utf-8")
+        for feed_name in ("initial", "updated"):
+            path = directory / "feeds" / f"{feed_name}.json"
+            path.write_text(retag(path.read_text(encoding="utf-8")), encoding="utf-8")
+        first, second = tags[first], tags[second]
+    suffix = "cleanup" if cleanup_fixture else "m15" if legacy == "0.1.5" else "m16" if legacy else case
     instance = f"{name}-s26-{suffix}"
     data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
     shutil.copytree(CEF, data / "data/cef/release")
@@ -626,14 +664,22 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
     install = data / "data/games/show26"
     run, cache = install / "run", install / "import-cache"
 
+    def legacy_record(package, version):
+        write(package / "show26-set.json", json.dumps({"schema": 1, "game": "show26",
+            "version": version, "channel": "beta", "min_launcher": "1.2.1",
+            "package": {"name": f"show26-pc-{version}.zip", "size": 1,
+                        "sha256": hashlib.sha256(version.encode()).hexdigest()}}).encode())
+
     if legacy:
         previous = data / "packages" / f"show26-{legacy}"
         legacy_run = previous / "out/launcher-0123456789abcdef"
         legacy_cache = previous / "server/content/PPSA30630"
-        members = show26_package_members({"tools/prepare26.py": b"pass\n", "tools/play26.py": b"pass\n"},
+        members = show26_package_members({"tools/prepare26.py": b"pass\n", "tools/play26.py": b"pass\n",
+                                          "server/olserver.py": b"pass\n"},
                                          legacy, carry=True)
         for path, content in members.items():
             write(previous / path, content)
+        legacy_record(previous, legacy)
         fingerprint = hashlib.sha256(members["show26-package.json"] + members["SHA256SUMS.txt"]).hexdigest()
         image_paths = {"app.exe": b"synthetic", "app-online.exe": b"synthetic"}
         for kept, save in ((legacy_run, b"legacy save"),
@@ -649,11 +695,37 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
             result = subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(kept / "app0/dump-assets"), str(dump)],
                                     capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
             assert not result.returncode, result.stderr
+        if cleanup_fixture:
+            # Keep one older snapshot covered by the carry receipt and one with no player files.
+            for version, mib in (("0.1.4", 1839), ("0.1.5", 2327), (legacy, 1946)):
+                package = data / "packages" / f"show26-{version}"
+                older = package / "out/launcher-0123456789abcdef"
+                if version != legacy:
+                    legacy_record(package, version)
+                    for path, content in show26_package_members(
+                            {"tools/prepare26.py": b"pass\n", "tools/play26.py": b"pass\n",
+                                          "server/olserver.py": b"pass\n"},
+                            version, carry=True).items():
+                        write(package / path, content)
+                    stamp = json.loads((legacy_run / "preview26.json").read_bytes())
+                    stamp["inputs"]["package_version"] = version
+                    write(older / "preview26.json", json.dumps(stamp).encode())
+                    if version == "0.1.4":
+                        write(older / "_sd/save.dat", b"legacy save")
+                    write(package / "server/content/PPSA30630/card-art/card.webp", b"older cache")
+                sized_fixture(older / "_PipelineCache/compiled", mib - (650 if version == legacy else 0))
+            other_run = previous / "out/launcher-f123456789abcdef"
+            sized_fixture(other_run / "_PipelineCache/compiled", 650)
+            write(other_run / "app.registry.json", b"generated relinker registry")
+            write(other_run / "app.libc.needed.json", b"generated relinker dependency list")
+            write(other_run / "dd-state.json", b'{"fixture":"distinct"}')
+            write(other_run / "user/profile.dat", b"distinct user")
+            sized_fixture(data / "packages/show26-downloads" / ("a" * 64 + ".zip"), 1800)
         write(legacy_cache / "cards/items-mlb_card.json", b'{"legacy":"catalogue"}')
         picture = legacy_cache / "card-art/card.webp"
         write(picture, b"legacy artwork")
         if "-beta" in legacy:
-            os.link(picture, work / f"{legacy}-other-link.webp")
+            os.link(picture, work / f"{case}-other-link.webp")
         write(data / "user/show26.json", json.dumps({"dump": str(dump), "runtime": str(previous),
             "run": "0123456789abcdef", "version": legacy, "fingerprint": fingerprint}).encode())
 
@@ -686,8 +758,8 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                     row["size"] = zip_path.stat().st_size
                     row["sha256"] = hashlib.sha256(zip_path.read_bytes()).hexdigest()
             path.write_text(json.dumps(index), encoding="utf-8")
-        for name in ("initial", "updated"):
-            file = directory / "feeds" / f"{name}.json"
+        for feed_name in ("initial", "updated"):
+            file = directory / "feeds" / f"{feed_name}.json"
             releases = json.loads(file.read_bytes())
             for release in releases:
                 for asset in release["assets"]:
@@ -698,11 +770,13 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
     updated = json.loads((assets / f"v{second}/set.json").read_bytes())
     changed = [part for part in updated["parts"] if part not in initial["parts"]]
     assert [part["part"] for part in changed] == ["server"], changed
-    shutil.copyfile(directory / "feeds/initial.json", feed_path)
-    run_env = dict(env, LAUNCHER_FIXTURE_PORT="8177", LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))
+    def launcher_session(port):
+        run_env = dict(env, LAUNCHER_FIXTURE_PORT=str(port), LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))
+        return session(instance, available_ports()[0], exe, run_env, flags=flags)
+
     downloaded = []
 
-    with show26_fixture_feed(directory) as requests, session(instance, available_ports()[0], exe, run_env, flags=flags) as launcher:
+    with show26_fixture_feed(directory, feed_path) as (requests, port), launcher_session(port) as launcher:
         def wait_for(phase):
             return launcher.wait_command("get-game-channel", lambda value: value["phase"] == phase, game)
 
@@ -784,9 +858,24 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
         download(second, [changed[0]["name"]])
         if runnable:
             shot("update")
+            if cleanup_fixture:
+                journal = json.loads((install / "launcher-selection.json").read_bytes())
+                key = journal["current"]["input_key"]
+                sized_fixture(install / "prepared" / key / "fixture-prepared.exe", 811)
+                sized_fixture(install / "prepared" / ("c" * 64) / "stale.exe", 91)
+                sized_fixture(run / "fixture-runtime.dat", 812)
+                sized_fixture(cache / "fixture-cache.dat", 454)
+                sized_fixture(data / "packages/show26-sets/downloads" / ("b" * 64 + ".zip"), 1300)
+                os.link(install / "prepared" / key / "fixture-prepared.exe", run / "shared-prepared.exe")
             expect(launcher.command("update-show26-package", {"version": second}), True)
             pending = wait_for("pending")
             expect((pending["installed"], pending["restore"], pending["requiresOnline"]), (first, first, True))
+            if cleanup_fixture:
+                assert 11_350 * 1024**2 < pending["keptBytes"] < 11_500 * 1024**2, pending
+                expect(launcher.command("cleanup-show26"), False)
+                assert not pending["canClean"]
+                assert all((data / "packages" / f"show26-{version}").is_dir()
+                           for version in ("0.1.4", "0.1.5", legacy))
             shot("pending")
             assert not (run / "_PipelineCache").exists() and not (run / "peer/_PipelineCache").exists()
             play("offline")
@@ -808,12 +897,43 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
             play("online")
             confirmed = wait_for("up-to-date")
             expect((confirmed["installed"], confirmed["restore"]), (second, first))
+            cleanup_evidence = {}
+            if cleanup_fixture:
+                packages = data / "packages"
+                assert not any((packages / f"show26-{version}").exists() for version in ("0.1.4", "0.1.5", legacy))
+                assert not (packages / "show26-downloads" / ("a" * 64 + ".zip")).exists()
+                assert not (packages / "show26-sets/downloads" / ("b" * 64 + ".zip")).exists()
+                assert not (install / "prepared" / ("c" * 64)).exists()
+                assert all((packages / "show26-sets" / version).is_dir() for version in (first, second))
+                assert (install / "prepared" / key / "fixture-prepared.exe").is_file()
+                expect(confirmed["legacyReview"], 0)
+                assert confirmed["archivedSaves"] and confirmed["canClean"] and not confirmed["cleanupRetry"], confirmed
+                assert 9_250 * 1024**2 < int(confirmed["cleanupNotice"]) < 9_450 * 1024**2, confirmed
+                assert 2_000 * 1024**2 < confirmed["keptBytes"] < 2_150 * 1024**2, confirmed
+                archive, = list((install / "archive").iterdir())
+                archived_files = sorted(path.relative_to(archive).as_posix() for path in archive.rglob("*") if path.is_file())
+                expect(archived_files, ["_sd/save.dat", "dd-state.json", "origin.txt", "user/profile.dat"])
+                expect((archive / "dd-state.json").read_bytes(), b'{"fixture":"distinct"}')
+                expect((archive / "user/profile.dat").read_bytes(), b"distinct user")
+                cleanup_evidence = {"pending": pending, "confirmed": confirmed, "archiveFiles": archived_files}
             if legacy:
                 assert not legacy_run.exists()
-                saved = list((install / "legacy-archives").glob(f"{legacy}-*/run/_sd/save.dat"))
+                saved = list((install / "archive").glob(f"{legacy}-*/_sd/save.dat"))
                 assert len(saved) == 1 and saved[0].read_bytes() == b"distinct save", saved
                 expect((dump / "eboot.bin").read_bytes(), b"synthetic executable")
             shot("confirmed")
+            if cleanup_fixture:
+                manual_zip = data / "packages/show26-downloads" / ("e" * 64 + ".zip")
+                sized_fixture(manual_zip, 5)
+                if capture:
+                    launcher.evaluate("document.getElementById('settings-cleanup-show26').click()")
+                    capture(launcher, "show26-cleanup-confirmation")
+                    launcher.evaluate("document.querySelector('#message-box button[data-escape]').click()")
+                    assert manual_zip.exists()
+                expect(launcher.command("cleanup-show26"), True)
+                manual = wait_for("up-to-date")
+                assert not manual_zip.exists() and int(manual["cleanupNotice"]) >= 5 * 1024**2, manual
+                cleanup_evidence["manual"] = manual
             write(run / "_PipelineCache/compiled", b"updated shaders")
             expect(launcher.command("restore-show26-package", {"version": first}), True)
             expect(wait_for("ready")["installed"], first)
@@ -823,6 +943,10 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
             expect(launcher.command("verify-show26")["busy"], True)
             verified = launcher.wait_command("get-show26-verify", lambda value: not value["busy"])
             assert "verified" in verified["message"], verified
+            if cleanup_fixture:
+                cleanup_evidence["restored"] = first
+                cleanup_evidence["verified"] = verified["message"]
+                return cleanup_evidence
         else:
             for version in (first, second):
                 assembled = data / "packages/show26-sets" / version
@@ -2911,7 +3035,8 @@ def show23_versions_source(work, exe, env, name, packager):
             "afterRestore": restored, "placement": placement, "screenshots": shots, "visibleOrForegroundWindows": windows}
 
 
-def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, multipart=None, card_ready_only=False):
+def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, multipart=None,
+                     card_ready_only=False, cleanup=False):
     work = out / f"capture-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     screenshots.mkdir(parents=True, exist_ok=True)
@@ -2939,6 +3064,9 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
     failures = []
 
     def capture(launcher, label, size=None):
+        if cleanup and label not in ("show26-multipart-pending", "show26-multipart-confirmed",
+                                     "show26-cleanup-confirmation"):
+            return
         if card_ready_only and label != "show26-carried-cards":
             return
         if card_packager and label in ("unsupported", "ready"):
@@ -2980,7 +3108,8 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
     report = Report(work)
     if multipart:
         report.check("show26-multipart-capture", lambda: show26_multipart(
-            work, exe, env, work.name, multipart, runnable=True, capture=capture))
+            work, exe, env, work.name, multipart, runnable=True, capture=capture,
+            legacy="0.1.6-beta" if cleanup else None, cleanup_fixture=cleanup))
     elif card_ready_only:
         report.check("show26-card-ready-capture", lambda: show26_card_import(work, exe, env, work.name, capture=capture))
     elif card_packager:
@@ -3220,6 +3349,9 @@ def show26_multipart_checks(report, work, exe, env, name, multipart):
         report.check(f"show26-multipart-migrate-{version}", lambda: show26_multipart(
             work, exe, env, name, multipart, runnable=True, legacy=version))
 
+    report.check("show26-cleanup", lambda: show26_multipart(
+        work, exe, env, name, multipart, runnable=True, legacy="0.1.6-beta", cleanup_fixture=True))
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -3229,6 +3361,7 @@ def main():
     parser.add_argument("--screenshots", type=Path, help="Also copy the friend-match and import screenshots to this folder")
     captures = parser.add_mutually_exclusive_group()
     captures.add_argument("--show26-capture", type=Path, help="Capture the Show 26 setup and update states off-screen")
+    captures.add_argument("--show26-cleanup-capture", type=Path, help="Capture the Show 26 cleanup row and confirmation off-screen")
     captures.add_argument("--show26-multipart-capture", type=Path, help="Capture the Show 26 multipart update row off-screen")
     captures.add_argument("--card-progress-capture", type=Path, help="Capture Cards progress for Show 23, 24 and 26 off-screen")
     captures.add_argument("--show26-card-ready-capture", type=Path, help="Capture Show 26 with carried cards off-screen")
@@ -3243,17 +3376,17 @@ def main():
     multipart = args.show26_fixtures
     if multipart and not (multipart / "feeds/initial.json").is_file():
         parser.error("--show26-fixtures must point to the package team's fixture-017")
-    if (args.show26_multipart_only or args.show26_multipart_capture) and not multipart:
+    if (args.show26_multipart_only or args.show26_multipart_capture or args.show26_cleanup_capture) and not multipart:
         parser.error("Show 26 multipart checks require --show26-fixtures")
     screenshots = (args.show26_capture or args.card_progress_capture or args.show26_multipart_capture
-                   or args.show26_card_ready_capture)
+                   or args.show26_card_ready_capture or args.show26_cleanup_capture)
     if screenshots:
         if not args.capture_script or not args.capture_script.is_file():
             parser.error("Window capture requires --capture-script")
         return capture_fixtures(out, screenshots.resolve(), args.capture_script.resolve(),
                                 card_packager=args.show23_packager.resolve() if args.card_progress_capture else None,
-                                multipart=multipart.resolve() if args.show26_multipart_capture else None,
-                                card_ready_only=bool(args.show26_card_ready_capture))
+                                multipart=multipart.resolve() if (args.show26_multipart_capture or args.show26_cleanup_capture) else None,
+                                card_ready_only=bool(args.show26_card_ready_capture), cleanup=bool(args.show26_cleanup_capture))
     return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None, args.show26_multipart_only)
 
 

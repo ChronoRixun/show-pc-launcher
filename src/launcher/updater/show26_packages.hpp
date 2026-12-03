@@ -37,8 +37,8 @@ namespace show26_packages
     std::optional<cached_package> cached(const fs::path& root, std::string_view version);
     std::optional<cached_package> newest(const fs::path& root, release_channel::channel channel, std::string_view launcher);
     std::uint64_t missing_bytes(const fs::path& root, const manifest& set);
-    std::uint64_t kept_bytes(const fs::path& root);
-    void retire_extracted(const fs::path& root, std::string_view version, const fs::path& import_cache);
+    bool retirable(const fs::path& root, std::string_view version);
+    bool prune_downloads(const fs::path& root);
 
     using download = decltype(checked_download::download_file)*;
     struct progress

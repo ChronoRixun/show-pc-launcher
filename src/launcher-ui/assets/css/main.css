@@ -529,7 +529,8 @@ svg.icon { width: 16px; height: 16px; }
 .log-title { display: block; font-weight: 600; color: var(--accent); }
 .log-row { display: block; overflow-wrap: anywhere; }
 .log .k { display: inline-block; min-width: 12ch; }
-#message-box { position: fixed; z-index: 30; visibility: hidden; pointer-events: none; }
+#message-box { position: fixed; z-index: 30; visibility: hidden; pointer-events: none;
+  color: var(--text-1); font: 400 14px/1.45 var(--font-ui); }
 #message-box.visible { visibility: visible; pointer-events: auto; }
 .dialog { max-width: calc(100% - 40px); }
 .dialog p { white-space: pre-line; }

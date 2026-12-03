@@ -223,11 +223,6 @@ namespace show26_sets
         return bytes;
     }
 
-    std::uint64_t kept_bytes(const fs::path& packages)
-    {
-        return paths::folder_size(root(packages)).value_or(0);
-    }
-
     std::string assemble(const fs::path& packages, const std::string_view json, const std::span<const fs::path> zips,
                          const checked_download::cancel_check& cancelled)
     {
@@ -363,35 +358,53 @@ namespace show26_sets
         return {target, {}};
     }
 
-    void prune(const fs::path& packages, const std::span<const std::string> keep)
+    bool prune(const fs::path& packages, const std::span<const std::string> keep,
+               const std::function<bool(const fs::path&)>& discard, const std::string_view keep_newer_than)
     {
         std::set<std::string> live;
+        const auto protect = [&](const manifest& set)
+        {
+            for (const auto& row : set.parts) live.insert(row.sha256 + ".zip");
+        };
         for (const auto& version : keep)
         {
             const auto set = cached(packages, version);
-            if (!set) return;
-            for (const auto& row : set->parts) live.insert(row.sha256 + ".zip");
+            if (!set) return false;
+            protect(*set);
         }
-        if (!versions::plain_path(root(packages))) return;
+        const auto directory = paths::inspect(root(packages));
+        if (directory.error != paths::path_error::none || !directory.directory) return false;
+        bool complete = true;
         std::error_code error;
-        for (fs::directory_iterator it(root(packages), error), end; !error && it != end; it.increment(error))
+        for (fs::directory_iterator it(directory.path, error), end; !error && it != end; it.increment(error))
         {
             const auto version = utils::string::path_to_utf8(it->path().filename());
-            if (std::ranges::find(keep, version) != keep.end() || !cached(packages, version)) continue;
-            // A reparse point anywhere in the tree protects the entire set from removal.
-            if (!paths::folder_size(it->path())) continue;
-            std::error_code ignored;
-            fs::remove_all(it->path(), ignored);
-            if (ignored) return;
+            if (!versions::valid_version(version) || std::ranges::find(keep, version) != keep.end()) continue;
+            const auto set = cached(packages, version);
+            if (!set) return false;
+            if (!keep_newer_than.empty() && release_channel::compare(version, keep_newer_than) > 0)
+            {
+                protect(*set); // Idle maintenance preserves updates players have already downloaded.
+                continue;
+            }
+            if (discard(it->path())) continue;
+            protect(*set);
+            complete = false;
         }
-        if (error || !versions::plain_path(downloads(packages))) return;
-        for (fs::directory_iterator it(downloads(packages), error), end; !error && it != end; it.increment(error))
+        if (error) return false;
+        const auto cache = paths::inspect(downloads(packages), true);
+        if (cache.error != paths::path_error::none || (cache.present && !cache.directory)) return false;
+        if (!cache.present) return complete;
+        for (fs::directory_iterator it(cache.path, error), end; !error && it != end; it.increment(error))
         {
             const auto name = utils::string::path_to_utf8(it->path().filename());
             if (name.size() != 68 || !name.ends_with(".zip") || !sha256(std::string_view(name).substr(0, 64)) ||
-                live.contains(name) || !versions::plain_path(it->path())) continue;
-            std::error_code ignored;
-            fs::remove(it->path(), ignored);
+                live.contains(name)) continue;
+            const auto path = paths::extended(it->path());
+            const auto attrs = GetFileAttributesW(path.c_str());
+            if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
+                !DeleteFileW(path.c_str())) complete = false;
         }
+        return complete && !error;
     }
 }

@@ -4,6 +4,7 @@
 #include <fstream>
 
 #include "games/show26.hpp"
+#include "games/show26_install.hpp"
 #include "games/show26_card_progress.hpp"
 #include "updater/show26_packages.hpp"
 #include "tools/archive.hpp"
@@ -360,7 +361,7 @@ TEST(show26_cache_verifies_and_extracts_before_publishing)
     CHECK(packages::cached(fixture.cache, fixture.offer.set.version));
     CHECK(show26::verify_package(show26::read_package(result.package)).empty());
     CHECK(packages::missing_bytes(fixture.cache, fixture.offer.set) == 0);
-    CHECK(packages::kept_bytes(fixture.cache) > downloaded);
+    CHECK(show26_install::kept_bytes(fixture.root / "managed", fixture.cache) > downloaded);
 }
 
 TEST(show26_cache_refuses_bad_zip_and_rehashes_a_cached_zip)

@@ -9,7 +9,7 @@
     const t = (key, values) => window.LauncherI18n ? window.LauncherI18n.t(key, values) : key;
     const run = (command, data) => window.executeCommand(command, data);
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-    const state = { games: [], channels: {}, following: false, launcher: '' };
+    const state = { games: [], channels: {}, following: false, launcher: '', cleanupNotice: '', acknowledgedCleanup: '' };
 
     function make(tag, classes, text) {
         const element = document.createElement(tag);
@@ -40,6 +40,7 @@
             case 'ready': return t(info.multipart && info.hasRun ? 'show26.partsReady' :
                 info.game === 'show26' ? 'show26.downloaded' : 'gameChannel.ready',
                 { version: info.latest || info.bundled });
+            case 'cleaning': return t('show26.cleaning');
             case 'preparing': return t('show26.preparingUpdate');
             case 'confirming': return t('play.confirming');
             case 'pending': return t(info.requiresOnline ? 'show26.pendingOnline' : 'show26.pending',
@@ -126,11 +127,22 @@
                 restore.setAttribute('aria-labelledby', heading.id + ' ' + restore.id);
                 restore.addEventListener('click', () => switchShow26('restore', state.channels[game.key].restore));
                 details.appendChild(restore);
-                for (const name of ['show26-confirmation', 'show26-update-note', 'show26-kept-space', 'show26-legacy-review']) {
+                for (const [id, handler] of [['settings-cleanup-show26', cleanShow26],
+                    ['settings-open-show26-archive', () => run('open-show26-archive')]]) {
+                    const button = make('button', 'update-link');
+                    button.id = id;
+                    button.type = 'button';
+                    button.hidden = true;
+                    button.setAttribute('aria-labelledby', heading.id + ' ' + id);
+                    button.addEventListener('click', handler);
+                    details.appendChild(button);
+                }
+                for (const name of ['show26-confirmation', 'show26-update-note', 'show26-kept-space',
+                    'show26-cleanup-note', 'show26-cleanup-retry', 'show26-legacy-review']) {
                     const note = make('p');
                     note.id = name;
                     note.hidden = true;
-                    if (name === 'show26-confirmation') note.setAttribute('role', 'status');
+                    if (name === 'show26-confirmation' || name === 'show26-cleanup-note') note.setAttribute('role', 'status');
                     details.appendChild(note);
                 }
             }
@@ -228,6 +240,17 @@
                 const space = $('show26-kept-space');
                 space.hidden = !info.keptBytes;
                 space.textContent = t('show26.keptSpace', { size: size(info.keptBytes) });
+                const cleanup = $('settings-cleanup-show26');
+                cleanup.hidden = !info.canClean;
+                cleanup.disabled = !!info.blocked;
+                cleanup.textContent = t('show26.cleanup');
+                const archive = $('settings-open-show26-archive');
+                archive.hidden = !info.archivedSaves;
+                archive.textContent = t('show26.openArchive');
+                const retry = $('show26-cleanup-retry');
+                retry.hidden = !info.cleanupRetry;
+                retry.textContent = t('show26.cleanupRetry');
+                renderCleanupNotice(info);
                 const legacy = $('show26-legacy-review');
                 legacy.hidden = !info.legacyReview;
                 legacy.textContent = t('show26.legacyReview', { count: info.legacyReview });
@@ -235,6 +258,33 @@
             }
         }
         document.dispatchEvent(new CustomEvent('game-channel-rendered'));
+    }
+
+    function renderCleanupNotice(info) {
+        const note = $('show26-cleanup-note');
+        if (info.cleanupNotice) state.cleanupNotice = info.cleanupNotice;
+        else state.acknowledgedCleanup = '';
+        const bytes = Number(state.cleanupNotice);
+        note.hidden = !bytes;
+        if (!bytes) return;
+        const gb = bytes / (1024 ** 3);
+        const text = t('show26.cleanupRemoved', { size: gb >= 1 ? t('show26.gb', { size: gb.toFixed(1) }) : size(bytes) });
+        if (note.textContent !== text) note.textContent = text;
+        if ($('settings-page')?.hidden || !info.cleanupNotice || info.cleanupNotice === state.acknowledgedCleanup) return;
+        state.acknowledgedCleanup = info.cleanupNotice;
+        run('ack-show26-cleanup', { notice: info.cleanupNotice });
+    }
+
+    async function cleanShow26() {
+        const key = 'show26.cleanup';
+        const choice = await window.showMessageBox(t(key), t('show26.cleanupConfirm'),
+            [{ label: t('common.cancel'), cancel: true }, { label: t(key), danger: true }]);
+        if (choice !== 1) return;
+        if (!await run('cleanup-show26')) {
+            window.showToast(t('gameChannel.busy'), 'error');
+            return;
+        }
+        await follow();
     }
 
     async function refresh(key) {

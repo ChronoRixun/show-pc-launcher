@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show 26 automatically cleans up obsolete packages after a confirmed multipart update, archives distinct saves and keeps the previous version available. Use **Clean up old files** in Settings > Updates to run cleanup on demand.
+
 - Aligned game channel dropdowns in Settings > Updates and moved restore actions and package notes below each game's version.
 
 ## 1.4.0

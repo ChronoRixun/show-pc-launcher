@@ -40,10 +40,10 @@ namespace show26_sets
     std::optional<manifest> newest(const fs::path& packages, release_channel::channel selected,
                                    std::string_view launcher);
     std::uint64_t missing_bytes(const fs::path& packages, const manifest& set);
-    std::uint64_t kept_bytes(const fs::path& packages);
     show26_packages::result fetch(const fs::path& packages, const offer& candidate,
         const show26_packages::progress& report, show26_packages::download transport);
     std::string assemble(const fs::path& packages, std::string_view json, std::span<const fs::path> archives,
                          const checked_download::cancel_check& cancelled = {});
-    void prune(const fs::path& packages, std::span<const std::string> keep);
+    bool prune(const fs::path& packages, std::span<const std::string> keep,
+               const std::function<bool(const fs::path&)>& discard, std::string_view keep_newer_than = {});
 }

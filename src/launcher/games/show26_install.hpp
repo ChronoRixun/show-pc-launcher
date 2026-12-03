@@ -33,9 +33,16 @@ namespace show26_install
     std::string prepared_key(const fs::path& install, const show26::package& package);
     bool valid_receipt(const fs::path& receipt, const slot& trial, const fs::path& run, std::string_view mode);
     bool offline_can_confirm(std::string_view current_server, std::string_view trial_server);
-    void prune(const fs::path& install, const fs::path& packages, const selection& state);
+    struct cleanup_result
+    {
+        std::optional<std::uint64_t> kept;
+        std::uint64_t removed{};
+        unsigned review{};
+        bool retry{};
+    };
 
-    enum class retirement { kept, removed, archived };
-    retirement retire_legacy(const fs::path& install, const fs::path& run, std::string_view version);
-    void prune_legacy_package(const fs::path& install, const fs::path& packages, std::string_view version);
+    bool can_clean(const selection& state);
+    bool has_archives(const fs::path& install);
+    std::uint64_t kept_bytes(const fs::path& install, const fs::path& packages);
+    cleanup_result cleanup(const fs::path& install, const fs::path& packages, bool keep_newer = false);
 }

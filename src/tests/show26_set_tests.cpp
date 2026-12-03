@@ -8,6 +8,7 @@
 
 #include <array>
 #include <fstream>
+#include <winioctl.h>
 #include <versions/records.hpp>
 #include <utils/string.hpp>
 
@@ -182,7 +183,7 @@ TEST(show26_set_fetches_only_the_changed_part_and_prunes_after_confirmation)
     journal.current = slot(second.package);
     journal.previous = slot(first.package);
     journal.trial = slot(third.package);
-    show26_sets::prune(fixture.root, journal.retained_versions());
+    CHECK(show26_sets::prune(fixture.root, journal.retained_versions(), [](const fs::path&) { return false; }));
     CHECK(fs::exists(first.package));
     journal.confirm();
     const auto install = fixture.root / "managed";
@@ -199,7 +200,11 @@ TEST(show26_set_fetches_only_the_changed_part_and_prunes_after_confirmation)
     set_fixture::put(install / ".install26.lock", "");
     for (const auto& key : {journal.current.input_key, previous_key, stale_key})
         set_fixture::put(install / "prepared" / key / "image.exe", "stand-in");
-    show26_install::prune(install, fixture.root, journal);
+    journal.dump = fixture.root.parent_path() / ("external-dump-" + versions::request_id());
+    CHECK(show26_install::write(install, journal));
+    const auto cleaned = show26_install::cleanup(install, fixture.root);
+    CHECK(cleaned.removed > 0);
+    CHECK(!cleaned.retry);
     CHECK(!fs::exists(first.package));
     CHECK(fs::exists(second.package));
     CHECK(fs::exists(third.package));
@@ -208,6 +213,10 @@ TEST(show26_set_fetches_only_the_changed_part_and_prunes_after_confirmation)
     CHECK(fs::exists(install / "prepared" / journal.current.input_key));
     CHECK(fs::exists(install / "prepared" / previous_key));
     CHECK(!fs::exists(install / "prepared" / stale_key));
+    std::swap(journal.current, journal.previous);
+    CHECK(show26_install::write(install, journal));
+    CHECK(show26::verify_package(show26::read_package(second.package)).empty());
+    CHECK(show26_install::read(install).current.version == two.set.version);
 }
 
 TEST(show26_set_rejects_collisions_bad_archives_and_cancelled_assembly)
@@ -270,32 +279,246 @@ TEST(show26_trial_reopens_pending_and_only_exact_ready_receipts_confirm)
     CHECK(show26_install::read(install).current.version == "0.1.7");
 }
 
-TEST(show26_retirement_removes_accounted_saves_archives_different_saves_and_keeps_unsafe_runs)
+namespace
 {
-    set_fixture fixture;
-    const auto install = fixture.root / "managed";
-    const auto legacy = fixture.root / "show26-0.1.5" / "out";
-    set_fixture::put(install / ".install26.lock", "");
-    set_fixture::put(install / "run/_sd/save.dat", "accounted");
-    const auto run = [&](const char* id, const char* save)
+    struct cleanup_fixture : set_fixture
     {
-        const auto root = legacy / id;
-        set_fixture::put(root / "preview26.json",
-            R"({"inputs":{"title":"PPSA30630","version":"01.018.000","package_version":"0.1.5","h2h":false},"files":{}})");
-        set_fixture::put(root / "_sd/save.dat", save);
-        return root;
+        const fs::path packages = root / "packages";
+        const fs::path install = root / "managed";
+        const fs::path dump = root / "dump";
+        show26_install::selection journal;
+
+        cleanup_fixture()
+        {
+            fill();
+            const auto fetch = [&](const char* version)
+            {
+                const auto candidate = offer(version);
+                CHECK(show26_sets::assemble(packages, candidate.json, archives).empty());
+                const auto package = show26::read_package(show26_sets::folder(packages, version));
+                return show26_install::slot{version, package.fingerprint, std::string(64, 'a')};
+            };
+            journal.current = fetch("0.1.8");
+            journal.previous = fetch("0.1.7");
+            journal.dump = dump;
+            CHECK(show26_install::write(install, journal));
+            const auto package = show26_sets::folder(packages, journal.current.version);
+            put(install / "selection.json", std::format(
+                R"({{"schema":1,"input_key":"{}","inventory_sha256":"{}","import_cache":"{}",)"
+                R"("package":{{"version":"{}","path":"{}","manifest_sha256":"{}","sums_sha256":"{}"}}}})",
+                journal.current.input_key, std::string(64, 'b'),
+                utils::string::convert((install / "import-cache").generic_wstring()), journal.current.version,
+                utils::string::convert(package.generic_wstring()),
+                versions::sha256(versions::read_record(package / "show26-package.json")),
+                versions::sha256(versions::read_record(package / "SHA256SUMS.txt"))));
+            put(install / ".install26.lock", "");
+            put(install / "prepared" / journal.current.input_key / "image.exe", "prepared");
+            put(dump / "sentinel", "original dump");
+        }
+
+        fs::path legacy(const std::string_view version, const char* id = "launcher-0123456789abcdef")
+        {
+            const auto package = show26_packages::folder(packages, version);
+            put(package / "show26-set.json", std::format(
+                R"({{"schema":1,"game":"show26","version":"{}","channel":"stable","min_launcher":"1.2.1",)"
+                R"("package":{{"name":"old.zip","size":1,"sha256":"{}"}}}})", version, std::string(64, 'd')));
+            put(package / "show26-package.json", std::format(
+                R"({{"format":1,"version":"{}","python":"python/python.exe","prepare":"tools/prepare26.py",)"
+                R"("play":"tools/play26.py","sums":"SHA256SUMS.txt"}})", version));
+            std::string sums;
+            for (const auto file : {"python/python.exe", "tools/prepare26.py", "tools/play26.py", "show26-package.json"})
+            {
+                if (std::string_view(file) != "show26-package.json") put(package / file, "fixture");
+                sums += versions::sha256(versions::read_record(package / file)) + "  " + file + '\n';
+            }
+            put(package / "SHA256SUMS.txt", sums);
+            const auto run = package / "out" / id;
+            put(run / "preview26.json", std::format(
+                R"({{"inputs":{{"title":"PPSA30630","version":"01.018.000","package_version":"{}","h2h":false}},"files":{{}}}})",
+                version));
+            put(run / "libs/sys.prx", "prepared libraries");
+            put(run / "app.exe", "prepared executable");
+            put(run / "_PipelineCache/compiled", "compiled shader data");
+            return run;
+        }
+
+        show26_install::cleanup_result clean() const { return show26_install::cleanup(install, packages); }
     };
-    const auto accounted = run("launcher-0123456789abcdef", "accounted");
-    const auto divergent = run("launcher-1123456789abcdef", "other save");
-    const auto unfamiliar = run("launcher-2123456789abcdef", "player data");
-    set_fixture::put(unfamiliar / "unknown-save.dat", "unclassified");
-    const auto linked = run("launcher-3123456789abcdef", "shared save");
-    CHECK(CreateHardLinkW((linked / "_sd/extra.dat").c_str(), (linked / "_sd/save.dat").c_str(), nullptr));
-    using show26_install::retirement;
-    CHECK(show26_install::retire_legacy(install, accounted, "0.1.5") == retirement::removed);
-    CHECK(show26_install::retire_legacy(install, divergent, "0.1.5") == retirement::archived);
-    CHECK(show26_install::retire_legacy(install, unfamiliar, "0.1.5") == retirement::kept);
-    CHECK(show26_install::retire_legacy(install, linked, "0.1.5") == retirement::kept);
-    CHECK(!fs::exists(accounted) && !fs::exists(divergent) && fs::exists(unfamiliar) && fs::exists(linked));
-    CHECK(versions::read_record(install / "run/_sd/save.dat") == "accounted");
+
+    bool make_dump_junction(const fs::path& link, const fs::path& target)
+    {
+        fs::create_directories(link);
+        const auto substitute = LR"(\??\)" + target.native();
+        const auto offset = static_cast<WORD>((substitute.size() + 1) * sizeof(wchar_t));
+        const auto target_size = static_cast<WORD>(target.native().size() * sizeof(wchar_t));
+        const auto length = static_cast<WORD>(offset + target_size + sizeof(wchar_t));
+        struct header { DWORD tag; WORD length, reserved, substitute_at, substitute_len, print_at, print_len; };
+        const header data{IO_REPARSE_TAG_MOUNT_POINT, static_cast<WORD>(8 + length), 0, 0,
+            static_cast<WORD>(offset - sizeof(wchar_t)), offset, target_size};
+        std::vector<char> buffer(sizeof(data) + length);
+        std::memcpy(buffer.data(), &data, sizeof(data));
+        std::memcpy(buffer.data() + sizeof(data), substitute.data(), offset);
+        std::memcpy(buffer.data() + sizeof(data) + offset, target.c_str(), target_size);
+        const paths::handle file(CreateFileW(link.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+        DWORD used{};
+        return file && DeviceIoControl(file.get(), FSCTL_SET_REPARSE_POINT, buffer.data(),
+            static_cast<DWORD>(buffer.size()), nullptr, 0, &used, nullptr);
+    }
+}
+
+TEST(show26_cleanup_removes_accounted_and_unused_legacy_packages_only_after_two_confirmations)
+{
+    cleanup_fixture f;
+    const auto recent = f.legacy("0.1.6");
+    const auto old = f.legacy("0.1.4");
+    f.put(recent / "_sd/other.dat", "matches current");
+    f.put(recent / "_sd/save.dat", "copied then superseded");
+    f.put(f.install / "run/_sd/other.dat", "matches current");
+    f.put(f.install / "run/_sd/save.dat", "new progress");
+    f.put(f.install / "run/carry-over.json", std::format(
+        R"({{"schema":1,"result":"ok","from_run":"{}","from_package_version":"0.1.6","to_package_version":"0.1.7",)"
+        R"("files":[{{"path":"_sd/save.dat","size":22,"sha256":"{}"}}]}})",
+        utils::string::convert(recent.generic_wstring()), versions::sha256("copied then superseded")));
+    f.put(show26_packages::folder(f.packages, "0.1.4") / "server/content/PPSA30630/card-art/old.webp", "older artwork");
+    const auto zip = f.packages / "show26-downloads" / (std::string(64, 'd') + ".zip");
+    f.put(zip, "old ZIP");
+    auto pending = f.journal;
+    pending.trial = std::exchange(pending.current, pending.previous);
+    pending.previous = {};
+    pending.previous_legacy = true;
+    CHECK(show26_install::write(f.install, pending));
+    CHECK(!f.clean().kept);
+    CHECK(fs::exists(recent) && fs::exists(old) && fs::exists(zip));
+    CHECK(show26_install::write(f.install, f.journal));
+    const auto result = f.clean();
+    CHECK(result.kept && result.removed && !result.review && !result.retry);
+    CHECK(!fs::exists(show26_packages::folder(f.packages, "0.1.6")));
+    CHECK(!fs::exists(show26_packages::folder(f.packages, "0.1.4")));
+    CHECK(!fs::exists(zip));
+    CHECK(!show26_install::has_archives(f.install));
+    CHECK(versions::read_record(f.install / "run/_sd/save.dat") == "new progress");
+}
+
+TEST(show26_cleanup_archives_distinct_player_files_and_unlinks_dump_junction)
+{
+    cleanup_fixture f;
+    const auto run = f.legacy("0.1.5");
+    f.put(run / "_sd/Franchise.DAT", "distinct");
+    f.put(run / "dd-state.json", "{}");
+    f.put(run / "user/player.dat", "profile");
+    f.put(run / "download0/debug/trace", "debug artifact");
+    f.put(run / "app.registry.json", "relinker output");
+    f.put(run / "app.libc.needed.json", "relinker module output");
+    CHECK(make_dump_junction(run / "app0/dump", f.dump));
+    CHECK(!f.clean().retry);
+    CHECK(!fs::exists(show26_packages::folder(f.packages, "0.1.5")));
+    CHECK(versions::read_record(f.dump / "sentinel") == "original dump");
+    CHECK(show26_install::has_archives(f.install));
+    for (const auto& archive : fs::directory_iterator(f.install / "archive"))
+    {
+        CHECK(versions::read_record(archive.path() / "_sd/Franchise.DAT") == "distinct");
+        CHECK(versions::read_record(archive.path() / "dd-state.json") == "{}");
+        CHECK(versions::read_record(archive.path() / "user/player.dat") == "profile");
+        CHECK(!fs::exists(archive.path() / "download0"));
+        CHECK(!fs::exists(archive.path() / "app0"));
+        CHECK(!fs::exists(archive.path() / "libs"));
+        CHECK(!fs::exists(archive.path() / "app.exe"));
+        CHECK(!fs::exists(archive.path() / "app.registry.json"));
+        CHECK(!fs::exists(archive.path() / "_PipelineCache"));
+    }
+}
+
+TEST(show26_cleanup_retries_a_locked_file_and_keeps_unrecognized_saves)
+{
+    cleanup_fixture f;
+    const auto locked = f.legacy("0.1.4");
+    const auto unsafe = f.legacy("0.1.5");
+    const auto unknown = f.legacy("0.1.6");
+    f.put(locked / "_sd/save.dat", "distinct");
+    f.put(unsafe / "_sd/save.dat", "linked");
+    f.put(unknown / "unknown-save.dat", "unclassified");
+    CHECK(CreateHardLinkW((unsafe / "_sd/linked.dat").c_str(), (unsafe / "_sd/save.dat").c_str(), nullptr));
+    {
+        const paths::handle hold(CreateFileW(paths::extended(locked / "_sd/save.dat").c_str(), GENERIC_WRITE, 0, nullptr,
+            OPEN_EXISTING, 0, nullptr));
+        CHECK(hold);
+        CHECK(f.clean().retry);
+        CHECK(fs::exists(locked));
+    }
+    const auto retry = f.clean();
+    CHECK(retry.review == 2);
+    CHECK(!fs::exists(show26_packages::folder(f.packages, "0.1.4")));
+    CHECK(show26_install::has_archives(f.install));
+    CHECK(versions::read_record(unknown / "unknown-save.dat") == "unclassified");
+    CHECK(versions::read_record(unsafe / "_sd/save.dat") == "linked");
+}
+
+TEST(show26_kept_space_counts_hard_links_once_across_packages_and_runs)
+{
+    cleanup_fixture f;
+    const auto run = f.legacy("0.1.4");
+    const auto file = run / "_PipelineCache/compiled";
+    const auto size = show26_install::kept_bytes(f.install, f.packages);
+    CHECK(CreateHardLinkW((f.install / "untouched-shared-copy").c_str(), file.c_str(), nullptr));
+    CHECK(show26_install::kept_bytes(f.install, f.packages) == size);
+    CHECK(f.clean().removed > 0);
+    CHECK(versions::read_record(f.install / "untouched-shared-copy") == "compiled shader data");
+}
+
+TEST(show26_cleanup_compacts_an_existing_full_run_archive)
+{
+    cleanup_fixture f;
+    const auto run = f.legacy("0.1.4");
+    f.put(run / "_sd/save.dat", "archived progress");
+    CHECK(make_dump_junction(run / "app0/dump", f.dump));
+    const auto old = f.install / "legacy-archives" / "0.1.4-0123456789abcdef";
+    f.put(old / "origin.txt", utils::string::path_to_utf8(run) + "\n\n0.1.4\n");
+    fs::rename(run, old / "run");
+    const auto result = f.clean();
+    CHECK(!result.retry && !result.review && result.removed);
+    CHECK(!fs::exists(old));
+    CHECK(versions::read_record(f.dump / "sentinel") == "original dump");
+    CHECK(show26_install::has_archives(f.install));
+    const auto entry = fs::directory_iterator(f.install / "archive");
+    CHECK(versions::read_record(entry->path() / "_sd/save.dat") == "archived progress");
+    CHECK(!fs::exists(entry->path() / "app0"));
+    CHECK(!fs::exists(entry->path() / "libs"));
+}
+
+TEST(show26_cleanup_retries_an_empty_legacy_out_directory_held_open)
+{
+    cleanup_fixture f;
+    const auto run = f.legacy("0.1.4");
+    const auto out = run.parent_path();
+    fs::remove_all(run);
+    {
+        const paths::handle hold(CreateFileW(out.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+            nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+        CHECK(hold);
+        CHECK(f.clean().retry);
+        CHECK(fs::exists(out));
+    }
+    CHECK(!f.clean().retry);
+    CHECK(!fs::exists(out.parent_path()));
+}
+
+TEST(show26_cleanup_retries_disposable_files_without_duplicating_archives)
+{
+    cleanup_fixture f;
+    const auto run = f.legacy("0.1.4");
+    const auto zip = f.packages / "show26-downloads" / (std::string(64, 'e') + ".zip");
+    f.put(run / "_sd/save.dat", "divergent");
+    f.put(zip, "locked obsolete ZIP");
+    {
+        const paths::handle hold(CreateFileW(zip.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+            OPEN_EXISTING, 0, nullptr));
+        CHECK(hold);
+        CHECK(f.clean().retry);
+        CHECK(fs::exists(zip));
+        CHECK(show26_install::has_archives(f.install));
+    }
+    CHECK(!f.clean().retry);
+    CHECK(!fs::exists(zip));
+    CHECK(std::distance(fs::directory_iterator(f.install / "archive"), fs::directory_iterator{}) == 1);
 }

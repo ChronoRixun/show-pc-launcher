@@ -439,3 +439,57 @@ test('show26 marks the save copy stage as failed when the target package refuses
     assert.equal(stage.classList.contains('failed'), true);
     assert.equal(view.id('setup-retry').hidden, false);
 });
+
+test('show26 cleanup appears under Updates, asks for consent and opens the archive', async () => {
+    const item = { game: 'show26', phase: 'up-to-date', multipart: true, installed: '0.1.8', restore: '0.1.7',
+        canClean: true, keptBytes: 2 * 1024 ** 3, archivedSaves: true,
+        cleanupNotice: String(Math.round(6.1 * 1024 ** 3)) };
+    const view = open({}, {
+        'get-game-channel': () => ({ ...item }),
+        'ack-show26-cleanup': () => { item.cleanupNotice = ''; return true; },
+        'cleanup-show26': () => { item.keptBytes = 1536 * 1024 ** 2; return true; },
+        'open-show26-archive': true
+    });
+    const selections = [0, 1];
+    const prompts = [];
+    view.window.showMessageBox = async (title, body) => {
+        prompts.push({ title, body });
+        return selections.shift();
+    };
+    const calls = command => view.requests.filter(entry => entry.command === command);
+    await view.clock.advance(0);
+    assert.equal(calls('ack-show26-cleanup').length, 0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    const action = view.id('settings-cleanup-show26');
+    const archive = view.id('settings-open-show26-archive');
+    assert.equal(action.parentElement, view.id('settings-restore-show26').parentElement);
+    assert.equal(action.className, 'update-link');
+    assert.equal(action.hidden, false);
+    assert.equal(archive.hidden, false);
+    assert.match(archive.textContent, /Saves from an older run archived/);
+    assert.equal(view.id('show26-cleanup-note').textContent, 'Removed 6.1 GB of old Show 26 files');
+    assert.equal(calls('ack-show26-cleanup').length, 1);
+    archive.click();
+    action.click();
+    await view.clock.advance(0);
+    assert.equal(calls('open-show26-archive').length, 1);
+    assert.equal(calls('cleanup-show26').length, 0);
+    assert.match(prompts[0].body, /packages, runs, prepared files and unused downloads/);
+    assert.match(prompts[0].body, /will be archived/);
+    action.click();
+    await view.clock.advance(0);
+    assert.equal(calls('cleanup-show26').length, 1);
+    assert.match(view.id('show26-kept-space').textContent, /1536 MB/);
+    assert.equal(calls('ack-show26-cleanup').length, 1);
+    item.canClean = false;
+    item.phase = 'pending';
+    await view.window.GameChannelView.reread();
+    assert.equal(action.hidden, true);
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        view.window.LauncherI18n.setLanguage(language);
+        for (const key of ['cleanup', 'cleaning', 'cleanupConfirm', 'cleanupRemoved', 'gb', 'openArchive', 'cleanupRetry']) {
+            assert.notEqual(view.window.LauncherI18n.t('show26.' + key, { size: '6.1 GB' }), 'show26.' + key);
+        }
+    }
+});

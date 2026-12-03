@@ -24,8 +24,10 @@
 #include <utils/properties.hpp>
 #include <utils/property_keys.hpp>
 #include <utils/string.hpp>
+#include <utils/test_instance.hpp>
 #include <versions/records.hpp>
 
+#include <charconv>
 #include <thread>
 
 namespace commands::show26_preview
@@ -50,7 +52,7 @@ namespace commands::show26_preview
             games::server_variable{L"PYTHONDONTWRITEBYTECODE", L"1"}};
         constexpr auto server_ignored_prefix = L"PYTHON";
 
-        enum class task { none, setup, verify, cards, play, check, download, update, restore, count };
+        enum class task { none, setup, verify, cards, play, check, download, update, restore, cleanup, count };
         enum class step { check, download, verify, prepare, carry, finish };
         struct outcome
         {
@@ -84,6 +86,9 @@ namespace commands::show26_preview
         std::optional<sets::offer> offered_set;
         std::uint64_t missing_parts{};
         std::optional<unsigned> legacy_review;
+        bool checked_cleanup{}, retry_cleanup{};
+        std::optional<bool> archived_saves;
+        constexpr auto cleanup_notice = "show26-cleanup-removed";
         std::string channel_error;
         bool unpublished{};
         std::jthread worker;
@@ -584,46 +589,24 @@ namespace commands::show26_preview
             return {dump.native(), (root / "run").native(), action, L"--import-cache", (root / "import-cache").native()};
         }
 
-        void retire_legacy_runs(const fs::path& root, const persistent::selection& state)
+        void clean_managed(const fs::path& root, const bool keep_newer)
         {
-            if (!state.current || !state.previous || state.trial || state.previous_legacy) return;
-            const auto packages = paths::inspect(cache_root());
-            if (packages.error != paths::path_error::none || !packages.directory) return;
-            unsigned review{};
-            std::error_code error;
-            for (fs::directory_iterator it(packages.path, error), end; !error && it != end; it.increment(error))
+            const auto result = persistent::cleanup(root, cache_root(), keep_newer);
+            std::lock_guard lock(mutex);
+            retry_cleanup = result.retry;
+            checked_cleanup = true;
+            if (!result.kept) return;
+            kept_bytes = result.kept;
+            archived_saves = persistent::has_archives(root);
+            legacy_review = result.review;
+            utils::properties::store("show26-legacy-review", std::to_string(result.review));
+            if (result.removed)
             {
-                const auto name = path_to_utf8(it->path().filename());
-                if (!name.starts_with("show26-") || !versions::valid_version(name.substr(7))) continue;
-                const auto version = name.substr(7);
-                {
-                    const auto out = paths::inspect(it->path() / "out", true);
-                    if (out.error != paths::path_error::none || (out.present && !out.directory)) { ++review; continue; }
-                    if (!out.present) continue;
-                    std::error_code entries;
-                    for (fs::directory_iterator run(out.path, entries), stop; !entries && run != stop; run.increment(entries))
-                    {
-                        const auto leaf = path_to_utf8(run->path().filename());
-                        const bool recognized = leaf.starts_with("launcher-") && leaf.size() == 25 &&
-                            leaf.find_first_not_of("0123456789abcdef", 9) == leaf.npos;
-                        if (!recognized || persistent::retire_legacy(root, run->path(), version) == persistent::retirement::kept)
-                            ++review;
-                    }
-                    if (entries) ++review;
-                }
-                persistent::prune_legacy_package(root, cache_root(), version);
+                const auto prior = utils::properties::load(cleanup_notice).value_or("");
+                std::uint64_t total{};
+                if (std::from_chars(prior.data(), prior.data() + prior.size(), total).ec != std::errc{}) total = 0;
+                utils::properties::store(cleanup_notice, std::to_string(total + result.removed));
             }
-            utils::properties::store("show26-legacy-review", std::to_string(review));
-            std::lock_guard lock(mutex);
-            legacy_review = review;
-        }
-
-        void prune_managed(const fs::path& root, const persistent::selection& state)
-        {
-            persistent::prune(root, cache_root(), state);
-            retire_legacy_runs(root, state);
-            std::lock_guard lock(mutex);
-            kept_bytes.reset();
         }
 
         outcome stage_managed(const fs::path& root, persistent::selection state, const selection& legacy,
@@ -806,7 +789,17 @@ namespace commands::show26_preview
             };
             const auto result = invoke(runtime, runtime.play, args, stop, operation, false, confirm,
                 state.trial && eligible);
-            if (!receipt.empty() && !state.trial) prune_managed(root, state); // Play has released the install lock.
+            // Play has released the install lock. Retry any earlier incomplete cleanup after an ordinary game.
+            if (state.current && !state.trial)
+            {
+                const auto confirmed = !receipt.empty();
+                bool retry{};
+                {
+                    std::lock_guard lock(mutex);
+                    retry = retry_cleanup || !checked_cleanup;
+                }
+                if (confirmed || (retry && persistent::can_clean(state))) clean_managed(root, !confirmed);
+            }
             if (confirmation_failed) return {"Show 26 started, but the trial could not be confirmed."};
             return result;
         }
@@ -825,7 +818,15 @@ namespace commands::show26_preview
             // its cache, prepared runs or the preview server's fixed loopback ports.
             static utils::named_mutex lease("show26-preview-activity");
             std::unique_lock activity(lease, std::try_to_lock);
-            if (!activity) return {"Show 26 is already in use."};
+            if (!activity)
+            {
+                if (operation == task::cleanup)
+                {
+                    std::lock_guard lock(mutex);
+                    retry_cleanup = true;
+                }
+                return {"Show 26 is already in use."};
+            }
 
             auto selected = read_selection();
             const auto install = install_root();
@@ -842,6 +843,11 @@ namespace commands::show26_preview
                 if (multipart) return {fetch_set(*multipart, stop_token, false).error};
                 return {offer ? fetch_package(*offer, selected.runtime, stop_token, false).error :
                     "The Show 26 release offer changed."};
+            }
+            if (operation == task::cleanup)
+            {
+                clean_managed(install, version == "background");
+                return {};
             }
             if (!state.valid) return {"The Show 26 launcher selection is damaged."};
             if (operation == task::restore) return restore_managed(install, state, selected, version, stop_token);
@@ -1167,6 +1173,14 @@ namespace commands::show26_preview
         const auto root = cache_root();
         const auto installed = read_selection();
         const auto state = persistent::read(install_root());
+        const auto cleanable = persistent::can_clean(state);
+        if (action == "cleanup")
+        {
+            response.SetBool(cleanable && begin(task::cleanup));
+            return;
+        }
+        if (action == "get" && cleanable && !checked_cleanup && begin(task::cleanup, {}, {}, {}, false, "background"))
+            checked_cleanup = true;
         const auto installed_version = state.current ? state.current.version : installed.version;
         const auto newer = [&](std::string_view version)
         {
@@ -1215,8 +1229,9 @@ namespace commands::show26_preview
             setup_step >= step::download && setup_step < step::prepare);
         const bool checking = active == task::check;
         const bool changing = active == task::update || active == task::restore;
-            const bool confirming = active == task::play && std::string_view(phase) == "confirming";
-        const auto channel_phase = transferring ? "downloading" : checking ? "checking" : changing ? "preparing" :
+        const bool cleaning = active == task::cleanup;
+        const bool confirming = active == task::play && std::string_view(phase) == "confirming";
+        const auto channel_phase = transferring ? "downloading" : checking ? "checking" : changing ? "preparing" : cleaning ? "cleaning" :
             confirming ? "confirming" : state.trial ? "pending" : !channel_error.empty() ? "error" :
             !is_offline && (uses_sets ? set_available : available) ? "available" :
             (uses_sets ? set_ready : downloaded) ? "ready" : is_offline ? "offline" : unpublished ? "unpublished" :
@@ -1226,9 +1241,8 @@ namespace commands::show26_preview
              cached_set ? cached_set->version : installed_version) :
             ((available || transferring) && offered_package ? offered_package->set.version :
              cached ? cached->set.version : installed_version);
-        if (!kept_bytes)
-            kept_bytes = packages::kept_bytes(root) + sets::kept_bytes(root) +
-                paths::folder_size(install_root() / "prepared", true).value_or(0);
+        if (!kept_bytes && !cleaning)
+            kept_bytes = persistent::kept_bytes(install_root(), root);
         response.SetObject();
         auto& a = response.GetAllocator();
         add_text(response, "game", show26::key, a);
@@ -1240,7 +1254,7 @@ namespace commands::show26_preview
         add_text(response, "latest", latest, a);
         add_text(response, "phase", channel_phase, a);
         add_text(response, "error", channel_error, a);
-        response.AddMember("busy", checking || transferring || changing, a);
+        response.AddMember("busy", checking || transferring || changing || cleaning, a);
         response.AddMember("blocked", active != task::none, a);
         response.AddMember("downloadCancelable", active == task::download, a);
         response.AddMember("hasRun", has_run, a);
@@ -1265,7 +1279,12 @@ namespace commands::show26_preview
             (available ? packages::missing_bytes(root, offered_package->set) : 0), a);
         response.AddMember("done", transferring ? bytes_done : 0, a);
         response.AddMember("total", transferring ? bytes_total : 0, a);
-        response.AddMember("keptBytes", *kept_bytes, a);
+        response.AddMember("keptBytes", kept_bytes.value_or(0), a);
+        response.AddMember("canClean", cleanable, a);
+        response.AddMember("cleanupRetry", retry_cleanup, a);
+        if (!archived_saves) archived_saves = persistent::has_archives(install_root());
+        response.AddMember("archivedSaves", *archived_saves, a);
+        add_text(response, "cleanupNotice", utils::properties::load(cleanup_notice).value_or(""), a);
     }
 
     void stop()
@@ -1347,6 +1366,29 @@ namespace commands::show26_preview
         {
             channel_command("update", request, response);
         });
+        ui.add_command("cleanup-show26", [](const auto& request, auto& response)
+        {
+            channel_command("cleanup", request, response);
+        });
+
+        ui.add_command("ack-show26-cleanup", [](const auto& request, auto& response)
+        {
+            std::lock_guard lock(mutex);
+            const auto notice = field(request, "notice");
+            response.SetBool(!notice.empty() && utils::properties::load(cleanup_notice) == notice);
+            if (response.GetBool()) utils::properties::store(cleanup_notice, "");
+        });
+
+        ui.add_command("open-show26-archive", [](const auto&, auto& response)
+        {
+            const auto folder = paths::inspect(install_root() / "archive");
+            response.SetBool(folder.error == paths::path_error::none && folder.directory);
+            if (!response.GetBool() || utils::test_instance::active()) return;
+            const auto path = (folder.path / "").wstring();
+            response.SetBool(reinterpret_cast<INT_PTR>(
+                ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32);
+        });
+
         ui.add_command("restore-show26-package", [](const auto& request, auto& response)
         {
             channel_command("restore", request, response);

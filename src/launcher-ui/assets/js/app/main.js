@@ -1431,8 +1431,7 @@
         showPage('settings');
         // Import from show23-pc: look for show23-pc folders again (one may have been updated or moved since).
         window.MigrationView?.refresh().catch(console.error);
-        await window.LauncherUpdate.refresh();
-        await refreshParts();
+        await Promise.all([window.LauncherUpdate.refresh(), refreshParts(), window.GameChannelView?.refresh()]);
     }
 
     async function returnHome(button) {
