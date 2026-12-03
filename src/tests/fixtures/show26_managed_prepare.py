@@ -29,6 +29,9 @@ def main():
     inputs = {"dump": str(dump), "title": "PPSA30630", "version": "01.018.000", "h2h": False}
     inputs["dump_metadata"] = {"sce_sys/param.json": {"sha256": sha(dump / "sce_sys/param.json"),
         "acceptance": "accepted: sce_sys/param.json differs only in pubtools"}}
+    if (dump / "eboot.bin").read_bytes() == b"refused executable":
+        print(f"eboot.bin: expected SHA-256 {'a' * 64}, found SHA-256 {'b' * 64}", file=sys.stderr)
+        sys.exit("Prepare failed: eboot.bin SHA-256 differs")
     key = hashlib.sha256((dump / "eboot.bin").read_bytes()).hexdigest()
     selection = root / "selection.json"
     if "--carry-check" in flags or "--carry-from" in flags:

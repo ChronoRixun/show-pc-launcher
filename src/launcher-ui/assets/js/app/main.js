@@ -1088,7 +1088,9 @@
         if (finished) {
             for (const line of accepted) metadata.appendChild(make('li', 'check-text', line));
         }
-        tile.setupDetails = [...new Set([message, reply?.message, ...accepted, reply?.log, ...input, ...verification, ...other].filter(Boolean))].join('\n');
+        const details = [...new Set([message, reply?.message, reply?.prepareDetails, ...accepted, reply?.log,
+            ...input, ...verification, ...other].filter(Boolean))].join('\n');
+        tile.setupDetails = preview ? redactProfilePaths(details) : details;
         if (latest && !busy && state.page === 'setup') $(finished ? 'setup-done' : unpackStop ? 'setup-edit' : 'setup-retry').focus();
     }
 
@@ -1433,6 +1435,13 @@
         if (button === 'setup-open' && $(button).hidden) button = 'game-more';
         showPage('game', button);
         await gameState(cur());
+    }
+
+    function redactProfilePaths(text) {
+        // Package diagnostics can quote or escape paths and may use either separator.
+        const profilePath = /(?:\\{2,}[?.]\\+)?\b[a-z]:[\\/]+users[\\/]+(?:[^\\/:*?"<>|\r\n]+(?=[\\/])|[^\\/:*?"'<>|\r\n]+(?=["']|$)|[^\s\\/:*?"'<>|)\],;]+)/gim;
+        return text.replace(profilePath,
+            '%USERPROFILE%');
     }
 
     async function copy(text, okKey) {

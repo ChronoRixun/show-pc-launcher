@@ -57,6 +57,7 @@ namespace commands::show26_preview
             std::string message{}, log{}, confirm_fresh{}, previous_version{};
             bool cards_complete{};
             std::vector<std::string> metadata_acceptances{};
+            std::string prepare_details{};
         };
         struct selection
         {
@@ -431,20 +432,51 @@ namespace commands::show26_preview
             return result;
         }
 
-        outcome diagnostic(const fs::path& log, bool preparing)
+        std::string prepare_log_tail(const fs::path& run)
+        {
+            const auto file = paths::inspect(run / "prepare.log", false, true);
+            if (file.error != paths::path_error::none || !file.present || file.directory || file.links != 1) return {};
+            constexpr std::uint64_t limit = 8192;
+            const auto count = std::min(file.length, limit);
+            std::string tail(static_cast<std::size_t>(count), '\0');
+            if (tail.empty() || !paths::read_at(file.pins.back().get(), file.length - count, tail)) return {};
+            if (count != file.length)
+            {
+                const auto newline = tail.find('\n');
+                if (newline == tail.npos) return {};
+                tail.erase(0, newline + 1);
+            }
+            while (!tail.empty() && (tail.back() == '\r' || tail.back() == '\n')) tail.pop_back();
+            std::replace(tail.begin(), tail.end(), '\0', '?');
+            return utils::string::convert(utils::string::convert(tail));
+        }
+
+        outcome diagnostic(const fs::path& log, bool preparing, const fs::path& prepare_run)
         {
             outcome result{"The Show 26 preview command failed. See its log.", path_to_utf8(log)};
             std::ifstream file(log, std::ios::binary | std::ios::ate);
             const auto size = file.tellg();
-            if (size < 0) return result;
-            file.seekg(std::max<std::streamoff>(0, static_cast<std::streamoff>(size) - 8192));
-            const std::string_view prefix = preparing ? "Prepare failed:" : "Play failed:";
-            for (std::string line; std::getline(file, line);)
+            if (size >= 0)
             {
-                if (line.ends_with('\r')) line.pop_back();
-                if (line.starts_with(prefix)) result.message = std::move(line);
-                else if (preparing && line.starts_with("accepted: ")) result.metadata_acceptances.push_back(std::move(line));
+                // DumpMismatch writes its per-file rows immediately before the Prepare failure summary.
+                const std::streamoff limit = prepare_run.empty() ? 8192 : 48 * 1024;
+                file.seekg(std::max<std::streamoff>(0, static_cast<std::streamoff>(size) - limit));
+                const std::string_view prefix = preparing ? "Prepare failed:" : "Play failed:";
+                for (std::string line; std::getline(file, line);)
+                {
+                    if (line.ends_with('\r')) line.pop_back();
+                    if (line.starts_with(prefix)) result.message = std::move(line);
+                    else if (preparing && line.starts_with("accepted: ")) result.metadata_acceptances.push_back(std::move(line));
+                    else if (!prepare_run.empty() && (line.find(": expected SHA-256 ") != line.npos ||
+                        line.ends_with(": unexpected file for this version") ||
+                        line.starts_with("sce_sys/param.json: ") || line.starts_with("sce_sys/playgo-chunk.dat: ")))
+                    {
+                        if (!result.prepare_details.empty()) result.prepare_details += '\n';
+                        result.prepare_details += line;
+                    }
+                }
             }
+            if (!prepare_run.empty() && result.prepare_details.empty()) result.prepare_details = prepare_log_tail(prepare_run);
             return result;
         }
 
@@ -522,7 +554,9 @@ namespace commands::show26_preview
             if (started) started();
             follow_cards(true);
             if (child.exit_code() == 0) return {{}, keep_log ? log_path : ""};
-            return diagnostic(log, script == runtime.prepare);
+            const bool preparing = script == runtime.prepare;
+            const auto prepare_run = preparing && operation == task::setup && args.size() >= 2 ? fs::path(args[1]) : fs::path{};
+            return diagnostic(log, preparing, prepare_run);
         }
 
         show26::package managed_runtime(const persistent::slot& value)
@@ -621,7 +655,7 @@ namespace commands::show26_preview
                 if (auto error = show26::verify_package(source); !error.empty()) return {std::move(error)};
                 args = prepare_args(dump, root, L"--carry-check");
                 args.insert(args.end(), {L"--carry-from", legacy.run().native(), L"--legacy-package", source.root.native()});
-                const auto preflight = invoke(runtime, runtime.prepare, args, stop, task::none, true);
+                const auto preflight = invoke(runtime, runtime.prepare, args, stop, operation, true);
                 if (!preflight.message.empty() || stop.stop_requested()) return preflight;
                 if (operation == task::setup)
                 {
@@ -631,7 +665,7 @@ namespace commands::show26_preview
                 }
                 args.erase(args.begin() + 2);
             }
-            const auto result = invoke(runtime, runtime.prepare, args, stop, task::none, migrate);
+            const auto result = invoke(runtime, runtime.prepare, args, stop, operation, migrate);
             if (!result.message.empty() || stop.stop_requested()) return result;
             const auto input = persistent::prepared_key(root, runtime);
             if (input.empty() || (migrate && !carried(run, &legacy, runtime.version)))
@@ -1035,6 +1069,8 @@ namespace commands::show26_preview
             }
             if (operation == task::setup)
             {
+                if (refusal.empty() && !report.prepare_details.empty())
+                    add_text(response, "prepareDetails", report.prepare_details, a);
                 if (refusal.empty() && !report.metadata_acceptances.empty())
                 {
                     rapidjson::Value lines(rapidjson::kArrayType);

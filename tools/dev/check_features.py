@@ -741,7 +741,14 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
             if legacy:
                 expect(launcher.command("update-show26-package", {"version": first}), True)
             else:
-                expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": first})["busy"], True)
+                payload = {"dump": str(dump), "packageVersion": first}
+                write(dump / "eboot.bin", b"refused executable")
+                expect(launcher.command("setup-show26", payload)["busy"], True)
+                refused = launcher.wait_command("get-show26-setup", lambda value: not value["busy"])
+                expect(refused["succeeded"], False)
+                expect(refused["prepareDetails"], f"eboot.bin: expected SHA-256 {'a' * 64}, found SHA-256 {'b' * 64}")
+                write(dump / "eboot.bin", b"synthetic executable")
+                expect(launcher.command("setup-show26", payload)["busy"], True)
                 setup = launcher.wait_command("get-show26-setup", lambda value: not value["busy"])
                 assert setup["succeeded"], setup
                 expect(setup["metadataAcceptances"], ["accepted: sce_sys/param.json differs only in pubtools"])
@@ -988,7 +995,7 @@ def show26_tile(work, exe, env, name, *, capture=None):
     write(dump / "eboot.bin", b"fixture app0\n")
     executable = dump / "eboot.bin"
     files = {
-        "tools/prepare26.py": b"""import hashlib
+        "tools/prepare26.py": br"""import hashlib
 import json
 import os
 from pathlib import Path
@@ -998,13 +1005,20 @@ assert 'BB_USER_NAME' not in os.environ
 app0, output = (Path(arg) for arg in sys.argv[1:3])
 carry = sys.argv[3:]
 mode = (app0 / 'eboot.bin').read_text().strip()
+profile = 'C:' + r'\Users\Fixture Person'
 errors = {
     'wrong title': 'expected title PPSA30630 version 01.018.000 in app0/sce_sys/param.json',
     'wrong version': 'expected title PPSA30630 version 01.018.000 in app0/sce_sys/param.json',
     'wrong executable': 'eboot.bin SHA-256 does not match the supported dump',
+    'log only': 'the relinker refused ' + profile + r'\Games\app0',
 }
+if mode in ('wrong executable', 'log only'):
+    output.mkdir(parents=True, exist_ok=True)
+    log = '[relink input] eboot.bin SHA-256 ' + 'c' * 64 + ' in ' + profile + r'\Games\app0\eboot.bin'
+    (output / 'prepare.log').write_text(('early preparation output\n' * 500) + log + '\n', encoding='utf-8')
 if mode == 'wrong executable':
-    print('eboot.bin: fixture SHA-256 differs', file=sys.stderr)
+    print('eboot.bin: expected SHA-256 ' + 'a' * 64 + ', found SHA-256 ' + 'b' * 64, file=sys.stderr)
+    print('sce_module/fixture.prx: expected SHA-256 ' + 'd' * 64 + ', file missing', file=sys.stderr)
     print('accepted: sce_sys/param.json differs only in pubtools', file=sys.stderr)
 if mode in errors:
     sys.exit('Prepare failed: ' + errors[mode])
@@ -1067,6 +1081,10 @@ else:
     cache = data / "packages"
     stable_dir = cache / f"show26-{stable}"
     stable_zip = f"show26-pc-{stable}.zip"
+
+    def prepared_stable_runs():
+        return [receipt.parent for receipt in (stable_dir / "out").glob("*/preview26.json")]
+
     metadata = dump / "sce_sys/param.json"
     write(metadata, json.dumps({"titleId": "PPSA30630", "contentVersion": "01.018.000"}).encode())
     original_dump = tree_digest(dump)
@@ -1123,8 +1141,14 @@ else:
             launcher.evaluate(f"""(() => {{
                 const selected = {json.dumps([str(dump), str(package)])};
                 const native = window.executeCommand;
-                window.executeCommand = (name, payload) =>
-                    name === 'browse-folder' ? Promise.resolve(selected.shift()) : native(name, payload);
+                window.executeCommand = (name, payload) => {{
+                    if (name === 'browse-folder') return Promise.resolve(selected.shift());
+                    if (name === 'copy-to-clipboard') {{
+                        window.copiedSetupDetails = payload.text;
+                        return Promise.resolve({{success: true}});
+                    }}
+                    return native(name, payload);
+                }};
             }})()""")
             click(launcher, "show26-dump-pick")
             page(launcher, "!document.getElementById('show26-setup-start').disabled")
@@ -1176,6 +1200,23 @@ else:
             assert "eboot.bin SHA-256" in refused_dump["message"], refused_dump
             acceptance = "accepted: sce_sys/param.json differs only in pubtools"
             expect(refused_dump["metadataAcceptances"], [acceptance])
+            click(launcher, "copy-setup")
+            copied = launcher.evaluate("window.copiedSetupDetails")
+            assert f"eboot.bin: expected SHA-256 {'a' * 64}, found SHA-256 {'b' * 64}" in copied, copied
+            assert f"sce_module/fixture.prx: expected SHA-256 {'d' * 64}, file missing" in copied, copied
+            assert acceptance in copied and "[relink input]" not in copied, copied
+            assert "Fixture Person" not in copied, copied
+
+            executable.write_text("log only")
+            click(launcher, "setup-retry")
+            fallback = wait_setup(launcher, False)
+            expect(fallback["step"], 3)
+            page(launcher, "document.getElementById('setup-stop-note').textContent.includes('the relinker refused')")
+            click(launcher, "copy-setup")
+            copied = launcher.evaluate("window.copiedSetupDetails")
+            assert f"[relink input] eboot.bin SHA-256 {'c' * 64} in %USERPROFILE%" in copied, copied
+            assert "Fixture Person" not in copied, copied
+            assert len(copied) < 9000, len(copied)
             executable.write_bytes(b"fixture app0\n")
             click(launcher, "setup-retry")
             expect(wait_setup(launcher, True)["metadataAcceptances"], [acceptance])
@@ -1187,7 +1228,7 @@ else:
             page(launcher, "document.getElementById('game-state').textContent === 'Ready' && "
                  "!document.getElementById('show26-play-offline').disabled && "
                  "document.getElementById('versus-open').hidden && document.getElementById('match-data-open').hidden")
-            run, = (stable_dir / "out").iterdir()
+            run, = prepared_stable_runs()
             expect(launcher.command("verify-show26")["busy"], True)
             verified = launcher.wait_command("get-show26-verify", lambda state: not state["busy"])
             assert "verified" in verified["message"], verified
@@ -1220,8 +1261,8 @@ else:
             repl = launcher.wait_command("get-show26-setup", lambda state: not state["busy"])
             expect(repl["succeeded"], True)
             expect((run / "save.txt").read_text(), "previous save")
-            assert len(list((stable_dir / "out").iterdir())) == 2
-            current_run = next(path for path in (stable_dir / "out").iterdir() if path != run)
+            assert len(prepared_stable_runs()) == 2
+            current_run, = (path for path in prepared_stable_runs() if path != run)
             (current_run / "save.txt").write_text("active save")
 
             settings(launcher, "up-to-date")

@@ -85,11 +85,12 @@ test('show26 setup shows and copies accepted metadata in receipt order', async (
     assert.deepEqual([...view.id('setup-metadata-lines').children].map(row => row.textContent), acceptances);
 });
 
-test('show26 setup copies accepted lines from a refused Prepare', async () => {
+test('show26 setup copies full mismatch hashes and accepted lines from a refused Prepare', async () => {
     const accepted = 'accepted: sce_sys/param.json differs only in pubtools';
     const message = 'Prepare failed: eboot.bin SHA-256 does not match the supported dump';
+    const details = 'eboot.bin: expected SHA-256 ' + 'a'.repeat(64) + ', found SHA-256 ' + 'b'.repeat(64);
     const view = open({ sourcePath: 'Q:\\app0' }, {
-        'setup-show26': { busy: false, succeeded: false, step: 3, message, metadataAcceptances: [accepted] }
+        'setup-show26': { busy: false, succeeded: false, step: 3, message, prepareDetails: details, metadataAcceptances: [accepted] }
     });
     await view.clock.advance(0);
     view.id('setup-open').click();
@@ -99,7 +100,33 @@ test('show26 setup copies accepted lines from a refused Prepare', async () => {
     view.id('copy-setup').click();
     await view.clock.advance(0);
     assert.equal(view.requests.find(({ command }) => command === 'copy-to-clipboard').payload.text,
-        ['The game could not be prepared', message, accepted].join('\n'));
+        ['The game could not be prepared', message, details, accepted].join('\n'));
+});
+
+test('show26 setup scrubs profile paths in the message, fallback log tail and log location it copies', async () => {
+    const profile = 'C:' + '\\Users\\Fixture Person';
+    const otherProfile = 'd:' + '/uSeRs/Other Person';
+    const message = 'Prepare failed: ' + profile + '\\Games\\app0';
+    const log = profile + '\\AppData\\launcher\\prepare.log';
+    const extended = '\\\\?\\' + profile + '\\Games';
+    const escaped = otherProfile.replaceAll('/', '\\\\') + '\\\\dump';
+    const hash = 'c'.repeat(64);
+    const view = open({ sourcePath: 'Q:\\app0' }, {
+        'setup-show26': { busy: false, succeeded: false, step: 3, message, log,
+            prepareDetails: ['Found SHA-256 ' + hash, 'Input: ' + otherProfile + '/dump/eboot.bin',
+                'Profile: "' + profile + '"', 'Extended: ' + extended, 'Escaped: ' + escaped].join('\n') }
+    });
+    await view.clock.advance(0);
+    view.id('setup-open').click();
+    view.id('show26-setup-start').click();
+    await view.clock.advance(0);
+    view.id('copy-setup').click();
+    await view.clock.advance(0);
+    assert.equal(view.requests.find(({ command }) => command === 'copy-to-clipboard').payload.text,
+        ['The game could not be prepared', 'Prepare failed: %USERPROFILE%\\Games\\app0',
+            'Found SHA-256 ' + hash, 'Input: %USERPROFILE%/dump/eboot.bin',
+            'Profile: "%USERPROFILE%"', 'Extended: %USERPROFILE%\\Games', 'Escaped: %USERPROFILE%\\\\dump',
+            '%USERPROFILE%\\AppData\\launcher\\prepare.log'].join('\n'));
 });
 
 test('show26 Play launches the local server and Play offline requests offline mode', async () => {
