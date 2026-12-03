@@ -287,7 +287,8 @@ def settings_per_game(work, exe, env, name, packager):
             game: group.dataset.gameGroup, heading: group.querySelector('.game-group-h').textContent,
             channel: group.querySelector('select')?.id,
             version: group.querySelector('[id^="game-channel-version-"]')?.textContent,
-            buttons: [...group.querySelectorAll('button')].map(button => button.id)})),
+            primary: [...group.querySelectorAll('.update-controls button')].map(button => button.id),
+            restore: group.querySelector('.update-details button')?.id})),
         shared: [...document.getElementById('check-parts').parentNode.querySelectorAll('button')].map(button => button.id),
         tiles: [...document.querySelectorAll('#game-list [data-game]')].map(tile => tile.dataset.game)})"""
 
@@ -313,7 +314,7 @@ def settings_per_game(work, exe, env, name, packager):
 
     runtime = {"game": "show23", "heading": "MLB The Show 23", "channel": "game-channel-show23",
                "version": "Engine and server · 0.2.8",
-               "buttons": ["game-channel-download-show23", "settings-update-runtime", "settings-rollback-runtime"]}
+               "primary": ["game-channel-download-show23", "settings-update-runtime"], "restore": "settings-rollback-runtime"}
     shared = {"launcher": ["switch-stable", "retry-launcher-version"], "shared": ["check-parts"], "tables": 0}
     with session(instance, available_ports()[0], exe, env) as launcher:
         games = ["show23", "show20", "show24", "show26", "fixture"]
@@ -322,15 +323,14 @@ def settings_per_game(work, exe, env, name, packager):
         all_games = settings(launcher, "four-games", games)
         expect(all_games, {**shared, "tiles": ["show20", "show23", "show24", "show26", "fixture"], "groups": [
             runtime, {"game": "show20", "heading": "MLB The Show 20", "channel": "game-channel-show20",
-                      "version": "Engine and server · —", "buttons": [
-                          "game-channel-download-show20", "settings-update-runtime-show20",
-                          "settings-rollback-runtime-show20"]},
+                      "version": "Engine and server · —", "restore": "settings-rollback-runtime-show20",
+                      "primary": ["game-channel-download-show20", "settings-update-runtime-show20"]},
             {"game": "show24", "heading": "MLB The Show 24", "channel": "game-channel-show24",
-                      "version": "Engine and server · —", "buttons": [
-                          "game-channel-download-show24", "settings-update-runtime-show24",
-                          "settings-rollback-runtime-show24"]},
+                      "version": "Engine and server · —", "restore": "settings-rollback-runtime-show24",
+                      "primary": ["game-channel-download-show24", "settings-update-runtime-show24"]},
             {"game": "show26", "heading": "MLB The Show 26", "channel": "game-channel-show26",
-             "version": "Package version · —", "buttons": ["game-channel-download-show26"]}]})
+             "version": "Package version · —", "restore": "settings-restore-show26",
+             "primary": ["game-channel-download-show26"]}]})
         launcher.call("Page.enable")  # without it the script is not added to the reloaded page
         launcher.call("Page.addScriptToEvaluateOnNewDocument", source=only_show23)
         launcher.call("Page.reload")
@@ -1362,19 +1362,34 @@ else:
 
 
 def show26_update_layout(launcher, capture):
-    # Use a synthetic Show 23 status to exercise the warning and both runtime buttons
-    # alongside Show 26. The feed and Show 26 row still come from the native bridge.
+    # Keep the real Show 26 download state and add the other row states that a
+    # player can see alongside it. Then measure the multipart confirmation state too.
     launcher.evaluate("""(() => {
         const native = window.executeCommand;
         window.executeCommand = async (command, data) => {
             const reply = await native(command, data);
-            if (command === 'get-game-channel' && data?.game === 'show23')
-                return { ...reply, installed: '0.2.9', phase: 'up-to-date' };
-            return command !== 'get-show23' ? reply : { ...reply, runtimeUpdateVersion: '0.2.10',
-                runtimeRollbackVersion: '0.2.8', runtimeRollbackBlocked: true };
+            if (command === 'get-game-channel') {
+                if (data?.game === 'show20')
+                    return { ...reply, installed: '0.1.0', phase: 'up-to-date' };
+                if (data?.game === 'show23')
+                    return { ...reply, installed: '0.2.9', phase: 'up-to-date' };
+                if (data?.game === 'show24')
+                    return { ...reply, installed: '0.1.2', phase: 'available', latest: '0.1.3', missing: 2048 };
+                if (data?.game === 'show26' && window.testPendingShow26)
+                    return { ...reply, multipart: true, phase: 'pending', installed: '0.1.7',
+                        latest: '0.1.8', restore: '0.1.7', requiresOnline: true,
+                        keptBytes: 2048, legacyReview: 2 };
+            }
+            if (command === 'get-show23')
+                return { ...reply, runtimeUpdateVersion: '0.2.10', runtimeRollbackBlocked: true };
+            if (command === 'get-show24')
+                return { ...reply, runtimeRollbackVersion: '0.1.1' };
+            return reply;
         };
-        document.getElementById('show23').click();
     })()""")
+    launcher.evaluate("document.getElementById('show24').click()")
+    launcher.wait_command("get-games", lambda _: launcher.evaluate("!document.getElementById('settings-rollback-runtime-show24').hidden"))
+    launcher.evaluate("document.getElementById('show23').click()")
     launcher.wait_command("get-games", lambda _: launcher.evaluate("!document.getElementById('settings-runtime-note').hidden"))
     launcher.evaluate("document.getElementById('settings').click()")
     launcher.evaluate("window.GameChannelView.reread()")
@@ -1384,8 +1399,11 @@ def show26_update_layout(launcher, capture):
             const {x, y, right, bottom, width, height} = element.getBoundingClientRect();
             return {x, y, right, bottom, width, height};
         };
-        return [...document.querySelectorAll('#settings-updates .update-row:not([hidden])')].map(row => {
+        return [...document.querySelectorAll('#game-channels [data-game-group]')].map(row => {
             const group = row.querySelector('.update-controls');
+            const details = row.querySelector('.update-details');
+            const status = row.querySelector('[id^="game-channel-status-"]:not([hidden])') ||
+                row.querySelector('.update-version');
             const sizes = element => {
                 const style = getComputedStyle(element);
                 measure.font = style.font;
@@ -1395,39 +1413,50 @@ def show26_update_layout(launcher, capture):
                 return {...rect(element), nowrap: style.whiteSpace === 'nowrap', fits: element.clientWidth + 3 >= needed};
             };
             return {
-                row: rect(row), label: rect(row.firstElementChild), group: rect(group),
+                game: row.dataset.gameGroup, row: rect(row), label: rect(row.firstElementChild),
+                group: rect(group), select: sizes(group.querySelector('select')),
+                details: rect(details), status: rect(status),
                 names: [...row.querySelectorAll('.game-group-h, .update-version')].map(sizes),
-                controls: [...group.querySelectorAll('button, select')]
+                actions: [...group.querySelectorAll('button')]
                     .filter(element => element.getBoundingClientRect().width).map(sizes),
-                notes: [...row.querySelectorAll('.update-note:not([hidden])')].map(rect),
+                notes: [...details.querySelectorAll(':scope > :not([hidden])')].map(note => note.id),
             };
         });
     })()"""
     widths = {}
-    for width, height, label in ((960, 600, "minimum"), (1480, 930, "1480x930"), (1920, 1080, "maximized")):
-        if capture:
-            capture(launcher, f"settings-restore-{label}", size="maximized" if label == "maximized" else (width, height))
-        else:
-            launcher.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
-        launcher.evaluate("document.getElementById('settings-updates').scrollIntoView()")
-        measured = launcher.evaluate(geometry)
-        assert measured[0]["notes"] and len(measured[0]["controls"]) >= 3, measured[0]
-        for row in measured:
-            assert all(name["nowrap"] and name["fits"] for name in row["names"]), row
-            stacked = row["group"]["y"] >= row["label"]["bottom"]
-            if row["controls"]:
-                if stacked:
-                    assert abs(row["group"]["x"] - row["label"]["x"]) <= 1, row
-                else:
-                    assert row["group"]["x"] >= row["label"]["right"] and abs(row["group"]["right"] - row["row"]["right"]) <= 1, row
-            for action in row["controls"]:
-                assert action["nowrap"] and action["fits"], row
-                assert action["right"] <= row["row"]["right"] + 1, row
-            for note in row["notes"]:
-                assert abs(note["x"] - row["label"]["x"]) <= 1 and note["y"] >= max(row["label"]["bottom"], row["group"]["bottom"]), row
-        if label == "minimum":
-            assert measured[0]["group"]["y"] >= measured[0]["label"]["bottom"], measured[0]
-        widths[width] = measured
+    for state in (("ready",) if capture else ("ready", "pending")):
+        if state == "pending":
+            launcher.evaluate("window.testPendingShow26 = true; window.GameChannelView.reread()")
+        widths[state] = {}
+        for width, height, label in ((960, 600, "minimum"), (1480, 930, "1480x930"), (1920, 1080, "maximized")):
+            if capture:
+                capture(launcher, f"settings-restore-{label}", size="maximized" if label == "maximized" else (width, height))
+            else:
+                launcher.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
+            launcher.evaluate("document.getElementById('settings-updates').scrollIntoView()")
+            measured = launcher.evaluate(geometry)
+            rows = {row["game"]: row for row in measured}
+            assert rows.keys() == {"show20", "show23", "show24", "show26"}, measured
+            assert rows["show20"]["notes"] == [] and rows["show20"]["details"]["height"] == 0, rows["show20"]
+            assert "settings-runtime-note" in rows["show23"]["notes"] and rows["show23"]["actions"], rows["show23"]
+            assert "settings-rollback-runtime-show24" in rows["show24"]["notes"] and rows["show24"]["actions"], rows["show24"]
+            if state == "pending":
+                assert {"settings-restore-show26", "show26-confirmation", "show26-kept-space", "show26-legacy-review"} <= set(rows["show26"]["notes"]), rows["show26"]
+            else:
+                assert "show26-update-note" in rows["show26"]["notes"] and rows["show26"]["actions"], rows["show26"]
+            assert len({(row["select"]["x"], row["select"]["width"]) for row in measured}) == 1, measured
+            for row in measured:
+                select = row["select"]
+                assert all(item["nowrap"] and item["fits"] for item in [*row["names"], select, *row["actions"]]), row
+                assert row["details"]["x"] == row["label"]["x"] and row["details"]["y"] >= row["status"]["bottom"], row
+                if label == "minimum":
+                    assert select["x"] == row["label"]["x"] and select["y"] >= row["label"]["bottom"], row
+                elif not capture:
+                    assert select["y"] == row["label"]["y"] and select["right"] == row["row"]["right"], row
+                for action in row["actions"]:
+                    assert action["y"] >= select["bottom"] and action["right"] <= row["row"]["right"], row
+                    assert action["x"] == select["x"] if label == "minimum" else action["right"] == select["right"], row
+            widths[state][width] = measured
     return widths
 
 

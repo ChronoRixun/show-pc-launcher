@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Aligned game channel dropdowns in Settings > Updates and moved restore actions and package notes below each game's version.
+
 ## 1.4.0
 
 - Starting with launcher 1.4.0 and MLB The Show 26 package 0.1.7, multipart updates download only the missing parts. Multipart releases share saves and imported cards in one install. Use **Restore previous** to cancel a pending update or return to the previous package.

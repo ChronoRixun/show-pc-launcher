@@ -47,7 +47,7 @@
                 "pending": "{{version}} is ready to try. Start the game to confirm the update.",
                 "pendingOnline": "{{version}} is ready to try. Choose Play to confirm the update with the local Diamond Dynasty server.",
                 "update": "Update",
-                "restore": "Restore previous",
+                "restore": "Restore previous package",
                 "legacyReview": "{{count}} older Show 26 runs kept for review",
                 "downloaded": "{{version}} is downloaded.",
                 "unpublished": "No Show 26 package is published for this channel yet.",
@@ -265,7 +265,8 @@
                     "rollback": "Restored the engine and server from {{version}}."
                 },
                 "failed": "Could not change the engine and server. {{detail}}",
-                "blocked": "The newer server has been started. Restoring the previous engine and server could overwrite progress."
+                "blocked": "The newer server has been started. Restoring the previous engine and server could overwrite progress.",
+                "blockedShort": "Restore unavailable: the newer server has already run."
             },
             "runtimeRepair": {
                 "button": "Repair runtime",
@@ -897,7 +898,7 @@
                 "pending": "La version {{version}} est prête à être essayée. Lancez le jeu pour confirmer la mise à jour.",
                 "pendingOnline": "La version {{version}} est prête à être essayée. Sélectionnez Jouer pour confirmer la mise à jour avec le serveur Diamond Dynasty local.",
                 "update": "Mettre à jour",
-                "restore": "Restaurer la version précédente",
+                "restore": "Restaurer le paquet précédent",
                 "legacyReview": "{{count}} anciennes parties de Show 26 à vérifier",
                 "downloaded": "La version {{version}} est téléchargée.",
                 "unpublished": "Aucun paquet Show 26 n’est encore publié pour ce canal.",
@@ -912,7 +913,7 @@
                 "summary": "Récupérez vos paramètres et continuez à utiliser votre installation actuelle.",
                 "title": "Importer depuis show23-pc",
                 "help": "Copie vos réglages de show23-pc dans ce lanceur : nom du joueur, résolution, plein écran, l’offre de cartes spéciales, la langue, le mode hors ligne et le canal de mise à jour. Le programme d’extraction et votre accord ne sont pas repris : choisissez de nouveau votre programme d’extraction dans la configuration, et le lanceur vous demandera avant de l’exécuter. Votre installation de MLB The Show 23 est utilisée là où elle se trouve : les sauvegardes, la progression Diamond Dynasty et les cartes importées y restent, et rien n’y est déplacé ni modifié. Fermez d’abord show23-pc.",
-                "rollback": "Pour revenir en arrière, fermez ce lanceur et lancez show23-pc.exe : les deux utilisent la même installation. Cela fonctionne jusqu’à ce que ce lanceur installe un moteur et un serveur plus récents et que vous jouiez avec ; ensuite, l’ancien serveur de show23-pc ne peut plus ouvrir votre progression. Tant que vous n’avez pas joué, « Restaurer les fichiers précédents » dans les Paramètres remet les anciens.",
+                "rollback": "Pour revenir en arrière, fermez ce lanceur et lancez show23-pc.exe : les deux utilisent la même installation. Cela fonctionne jusqu’à ce que ce lanceur installe un moteur et un serveur plus récents et que vous jouiez avec ; ensuite, l’ancien serveur de show23-pc ne peut plus ouvrir votre progression. Tant que vous n’avez pas joué, « Restaurer le moteur et le serveur précédents » dans les Paramètres remet les anciens.",
                 "sourceLabel": "Dossier show23-pc",
                 "found": "Trouvé : {{path}}",
                 "notFound": "Aucun lanceur show23-pc trouvé à côté de celui-ci ni dans votre dossier AppData. Choisissez le dossier qui contient show23-pc.exe.",
@@ -1104,7 +1105,7 @@
             },
             "runtimeChange": {
                 "update": "Mettre à jour les fichiers du jeu",
-                "rollback": "Restaurer les fichiers précédents",
+                "rollback": "Restaurer le moteur et le serveur précédents",
                 "confirm": {
                     "update": "Mettre les fichiers du jeu à jour vers {{version}} ? Les sauvegardes, la progression et les paramètres sont conservés.",
                     "rollback": "Restaurer les fichiers du jeu de la version {{version}} ? Les sauvegardes, la progression et les paramètres sont conservés."
@@ -1115,7 +1116,8 @@
                     "rollback": "Fichiers du jeu restaurés depuis {{version}}."
                 },
                 "failed": "Impossible de modifier les fichiers du jeu. {{detail}}",
-                "blocked": "Le serveur plus récent a démarré. Restaurer les fichiers précédents pourrait écraser la progression."
+                "blocked": "Le serveur plus récent a démarré. Restaurer le moteur et le serveur précédents pourrait écraser la progression.",
+                "blockedShort": "Restauration indisponible : le nouveau serveur a déjà démarré."
             },
             "runtimeRepair": {
                 "button": "Réparer les composants",
@@ -1741,7 +1743,7 @@
                 "pending": "La versión {{version}} está lista para probar. Inicia el juego para confirmar la actualización.",
                 "pendingOnline": "La versión {{version}} está lista para probar. Selecciona Jugar para confirmar la actualización con el servidor local de Diamond Dynasty.",
                 "update": "Actualizar",
-                "restore": "Restaurar versión anterior",
+                "restore": "Restaurar el paquete anterior",
                 "legacyReview": "{{count}} partidas antiguas de Show 26 pendientes de revisión",
                 "downloaded": "La versión {{version}} está descargada.",
                 "unpublished": "Aún no hay ningún paquete de Show 26 publicado para este canal.",
@@ -1756,7 +1758,7 @@
                 "summary": "Importa tus ajustes y sigue usando la instalación actual del juego.",
                 "title": "Importar desde show23-pc",
                 "help": "Copia tus ajustes de show23-pc en este lanzador: nombre del jugador, resolución, pantalla completa, la oferta de cartas especiales, el idioma, el modo sin conexión y el canal de actualización. El programa de extracción y tu aprobación no se copian: vuelve a elegir tu programa de extracción en la configuración y el lanzador te preguntará antes de ejecutarlo. Tu instalación de MLB The Show 23 se usa donde está: las partidas, el progreso de Diamond Dynasty y las cartas importadas siguen en ella, y nada se mueve ni se modifica. Cierra primero show23-pc.",
-                "rollback": "Para volver atrás, cierra este lanzador e inicia show23-pc.exe: los dos usan la misma instalación. Funciona hasta que este lanzador instale un motor y un servidor más recientes y juegues con ellos; después, el servidor anterior de show23-pc ya no puede abrir tu progreso. Mientras no juegues, «Restaurar archivos anteriores» en Ajustes recupera los anteriores.",
+                "rollback": "Para volver atrás, cierra este lanzador e inicia show23-pc.exe: los dos usan la misma instalación. Funciona hasta que este lanzador instale un motor y un servidor más recientes y juegues con ellos; después, el servidor anterior de show23-pc ya no puede abrir tu progreso. Mientras no juegues, «Restaurar el motor y el servidor anteriores» en Ajustes recupera los anteriores.",
                 "sourceLabel": "Carpeta de show23-pc",
                 "found": "Encontrada: {{path}}",
                 "notFound": "No se encontró ningún lanzador show23-pc junto a este ni en tu carpeta AppData. Elige la carpeta que contiene show23-pc.exe.",
@@ -1948,7 +1950,7 @@
             },
             "runtimeChange": {
                 "update": "Actualizar archivos del juego",
-                "rollback": "Restaurar archivos anteriores",
+                "rollback": "Restaurar el motor y el servidor anteriores",
                 "confirm": {
                     "update": "¿Actualizar los archivos del juego a {{version}}? Se conservan las partidas, el progreso y los ajustes.",
                     "rollback": "¿Restaurar los archivos del juego de {{version}}? Se conservan las partidas, el progreso y los ajustes."
@@ -1959,7 +1961,8 @@
                     "rollback": "Archivos del juego restaurados desde {{version}}."
                 },
                 "failed": "No se pudieron cambiar los archivos del juego. {{detail}}",
-                "blocked": "Ya se inició el servidor más reciente. Restaurar los archivos anteriores podría sobrescribir el progreso."
+                "blocked": "Ya se inició el servidor más reciente. Restaurar el motor y el servidor anteriores podría sobrescribir el progreso.",
+                "blockedShort": "Restauración no disponible: el servidor nuevo ya se inició."
             },
             "runtimeRepair": {
                 "button": "Reparar componentes",
@@ -2585,7 +2588,7 @@
                 "pending": "Версия {{version}} готова к проверке. Запустите игру, чтобы подтвердить обновление.",
                 "pendingOnline": "Версия {{version}} готова к проверке. Нажмите «Играть», чтобы подтвердить обновление с локальным сервером Diamond Dynasty.",
                 "update": "Обновить",
-                "restore": "Восстановить предыдущую версию",
+                "restore": "Восстановить предыдущий пакет",
                 "legacyReview": "Сохранено старых запусков Show 26 для проверки — {{count}}",
                 "downloaded": "Версия {{version}} скачана.",
                 "unpublished": "Для этого канала пока нет опубликованного пакета Show 26.",
@@ -2600,7 +2603,7 @@
                 "summary": "Перенесите настройки и продолжайте использовать установленную игру.",
                 "title": "Импорт из show23-pc",
                 "help": "Переносит в этот лаунчер настройки show23-pc: имя игрока, разрешение, полноэкранный режим, предложение особых карточек, язык, автономный режим и канал обновлений. Программа распаковки и ваше разрешение на её запуск не переносятся: выберите программу распаковки заново при настройке, и лаунчер спросит, прежде чем её запустить. Установка MLB The Show 23 используется там, где она есть: сохранения, прогресс Diamond Dynasty и импортированные карточки остаются в ней, ничего не перемещается и не меняется. Сначала закройте show23-pc.",
-                "rollback": "Чтобы вернуться, закройте этот лаунчер и запустите show23-pc.exe: оба используют одну и ту же установку. Это работает, пока этот лаунчер не установит более новые движок и сервер и вы не сыграете с ними; после этого старый сервер show23-pc уже не сможет открыть ваш прогресс. Пока вы не сыграли, «Восстановить предыдущие файлы» в настройках возвращает старые.",
+                "rollback": "Чтобы вернуться, закройте этот лаунчер и запустите show23-pc.exe: оба используют одну и ту же установку. Это работает, пока этот лаунчер не установит более новые движок и сервер и вы не сыграете с ними; после этого старый сервер show23-pc уже не сможет открыть ваш прогресс. Пока вы не сыграли, «Восстановить прежний движок и сервер» в настройках возвращает прежние версии.",
                 "sourceLabel": "Папка show23-pc",
                 "found": "Найдено: {{path}}",
                 "notFound": "Лаунчер show23-pc не найден ни рядом с этим, ни в папке AppData. Выберите папку, где лежит show23-pc.exe.",
@@ -2792,7 +2795,7 @@
             },
             "runtimeChange": {
                 "update": "Обновить файлы игры",
-                "rollback": "Восстановить предыдущие файлы",
+                "rollback": "Восстановить прежний движок и сервер",
                 "confirm": {
                     "update": "Обновить файлы игры до версии {{version}}? Сохранения, прогресс и настройки останутся на месте.",
                     "rollback": "Восстановить файлы игры версии {{version}}? Сохранения, прогресс и настройки останутся на месте."
@@ -2803,7 +2806,8 @@
                     "rollback": "Восстановлены файлы игры версии {{version}}."
                 },
                 "failed": "Не удалось изменить файлы игры. {{detail}}",
-                "blocked": "Более новый сервер уже запускался. Восстановление предыдущих файлов может перезаписать прогресс."
+                "blocked": "Более новый сервер уже запускался. Восстановление прежней версии движка и сервера может перезаписать прогресс.",
+                "blockedShort": "Восстановление недоступно: новый сервер уже запускался."
             },
             "runtimeRepair": {
                 "button": "Восстановить компоненты",

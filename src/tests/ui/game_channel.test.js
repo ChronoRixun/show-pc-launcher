@@ -190,21 +190,21 @@ test('game channel: Show 26 shows missing parts, Update, trial confirmation and 
     update.click();
     await view.clock.advance(400);
     assert.equal(view.sent('update-show26-package').at(-1).payload.version, version);
-    assert.match(view.id('game-channel-status-show26').textContent, /local Diamond Dynasty server/);
+    assert.match(view.id('show26-confirmation').textContent, /local Diamond Dynasty server/);
     assert.equal(view.id('game-channel-version-show26').textContent, 'Package version · 0.1.7-fixture');
     assert.match(view.id('show26-kept-space').textContent, /2\.0 MB/);
     phase = 'confirming';
     await view.window.GameChannelView.reread();
-    assert.equal(view.id('game-channel-status-show26').textContent, 'Confirming update…');
+    assert.equal(view.id('show26-confirmation').textContent, 'Confirming update…');
     assert.equal(view.id('game-channel-version-show26').textContent, 'Package version · 0.1.7-fixture');
     phase = 'pending';
     await view.window.GameChannelView.reread();
-    assert.match(view.id('game-channel-status-show26').textContent, /local Diamond Dynasty server/);
+    assert.match(view.id('show26-confirmation').textContent, /local Diamond Dynasty server/);
     phase = 'up-to-date';
     await view.window.GameChannelView.reread();
     assert.equal(view.id('game-channel-version-show26').textContent, 'Package version · ' + version);
     const restore = view.id('settings-restore-show26');
-    assert.equal(restore.textContent, 'Restore previous');
+    assert.equal(restore.textContent, 'Restore previous package (0.1.7-fixture)');
     restore.click();
     await view.clock.advance(400);
     assert.equal(view.sent('restore-show26-package').at(-1).payload.version, '0.1.7-fixture');
@@ -285,7 +285,7 @@ test('game channel: Update and Restore sit in the Show 23 group, Check for updat
     assert.match(view.id('settings-runtime-result').textContent, /Updated the engine and server to 0\.2\.10/);
     assert.equal(update.hidden, true);
     assert.equal(restore.hidden, false);
-    assert.equal(view.id('runtime-action-buttons').hidden, false);
+    assert.equal(view.id('runtime-action-buttons').hidden, true);
     assert.equal(group.contains(restore), true);
 });
 
@@ -323,6 +323,70 @@ const show24 = {
 };
 const notInstalled = game => channel({ game, installed: '', bundled: game === 'show23' ? '0.2.9' : '' });
 const follows = (view, game) => view.id('game-channel-' + game).querySelectorAll('option')[0].textContent;
+
+test('game channel: every row keeps its dropdown with the primary controls and its restore details below the status', async () => {
+    const show20 = { ...show24, key: 'show20', displayName: 'MLB The Show 20',
+        commands: { status: 'get-show20', changeRuntime: 'change-show20-runtime' } };
+    const show26 = { key: 'show26', displayName: 'MLB The Show 26',
+        features: { runtimeChannel: true, preview: true }, commands: { status: 'get-show26' } };
+    const settings = { playerName: 'Player', language: 'en', offline: false, channel: 'stable' };
+    const view = open({
+        'get-settings': () => settings,
+        'save-setting': ({ key, value }) => { settings[key] = value; return true; },
+        'get-games': [show20, show23, show24, show26],
+        'get-show20': { ready: true, setUp: true },
+        'get-show23': { ready: true, setUp: true, runtimeRollbackBlocked: true },
+        'get-show24': { ready: true, setUp: true, runtimeRollbackVersion: '0.1.1' },
+        'get-show26': { ready: true, setUp: true },
+        'get-game-channel': ({ game }) => channel({ game, ...(game === 'show26' ? {
+            multipart: true, phase: 'pending', latest: '0.1.8', restore: '0.1.7',
+            requiresOnline: true, error: 'Start did not finish.', keptBytes: 2 * 1024 * 1024, legacyReview: 1
+        } : {}) })
+    });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    for (const game of ['show20', 'show23', 'show24', 'show26']) {
+        const row = view.document.querySelector('[data-game-group="' + game + '"]');
+        const [text, controls] = row.children;
+        const status = view.id('game-channel-status-' + game);
+        const details = text.querySelector('.update-details');
+        assert.equal(controls.contains(view.id('game-channel-' + game)), true, game);
+        assert.equal(controls.querySelectorAll('button').every(button => !/rollback|restore/.test(button.id)), true, game);
+        assert.equal(text.children[text.children.indexOf(status) + 1], details, game);
+    }
+    const details = game => view.document.querySelector('[data-game-group="' + game + '"] .update-details');
+    assert.equal(details('show20').children.every(child => child.hidden), true);
+    assert.equal(view.id('settings-runtime-note').textContent, 'Restore unavailable: the newer server has already run.');
+    assert.match(view.id('settings-runtime-note').title, /could overwrite progress/);
+    assert.equal(details('show23').contains(view.id('settings-runtime-note')), true);
+    assert.equal(view.id('settings-rollback-runtime').hidden, true);
+    const restore24 = view.id('settings-rollback-runtime-show24');
+    assert.equal(details('show24').contains(restore24), true);
+    assert.equal(restore24.textContent, 'Restore previous engine and server (0.1.1)');
+    assert.equal(restore24.hidden, false);
+    for (const id of ['settings-restore-show26', 'show26-confirmation', 'show26-update-note',
+        'show26-kept-space', 'show26-legacy-review']) {
+        const detail = view.id(id);
+        assert.equal(details('show26').contains(detail), true, id);
+        assert.equal(detail.hidden, false, id);
+    }
+    assert.equal(view.id('settings-restore-show26').textContent, 'Restore previous package (0.1.7)');
+    assert.match(view.id('show26-confirmation').textContent, /local Diamond Dynasty server/);
+    for (const [language, engine, pkg, blocked] of [
+        ['fr', 'Restaurer le moteur et le serveur précédents', 'Restaurer le paquet précédent', /^Restauration indisponible/],
+        ['es', 'Restaurar el motor y el servidor anteriores', 'Restaurar el paquete anterior', /^Restauración no disponible/],
+        ['ru', 'Восстановить прежний движок и сервер', 'Восстановить предыдущий пакет', /^Восстановление недоступно/]
+    ]) {
+        const choice = view.id('language');
+        choice.value = language;
+        choice.dispatchEvent(new view.window.Event('change'));
+        await view.clock.advance(0);
+        assert.equal(restore24.textContent, engine + ' (0.1.1)', language);
+        assert.equal(view.id('settings-restore-show26').textContent, pkg + ' (0.1.7)', language);
+        assert.match(view.id('settings-runtime-note').textContent, blocked, language);
+    }
+});
 
 test('game channel: a first start on Beta reads the rows again once the start is confirmed, and they say Beta', async () => {
     // A fresh package starts as a trial: until the page confirms the start, the backend answers commands

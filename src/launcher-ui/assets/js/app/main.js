@@ -398,10 +398,14 @@
         const rollback = $(id('settings-rollback-runtime'));
         if (!update || !rollback) return;
         update.hidden = !owner.game.runtimeUpdateVersion || locked;
-        rollback.hidden = !owner.game.runtimeRollbackVersion || locked;
+        const previous = owner.game.runtimeRollbackVersion;
+        rollback.hidden = !previous || locked;
+        rollback.textContent = previous ? t('runtimeChange.rollback') + ' (' + previous + ')' : '';
         update.disabled = rollback.disabled = !!busy || owner.startingPlay;
-        $(id('runtime-action-buttons')).hidden = update.hidden && rollback.hidden;
-        status(id('settings-runtime-note'), owner.game.runtimeRollbackBlocked ? t('runtimeChange.blocked') : '');
+        $(id('runtime-action-buttons')).hidden = update.hidden;
+        const blocked = owner.game.runtimeRollbackBlocked;
+        status(id('settings-runtime-note'), blocked ? t('runtimeChange.blockedShort') : '');
+        $(id('settings-runtime-note')).title = blocked ? t('runtimeChange.blocked') : '';
         status(id('settings-runtime-result'), owner.results.update);
     }
 

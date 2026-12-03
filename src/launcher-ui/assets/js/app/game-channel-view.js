@@ -52,30 +52,30 @@
         }
     }
 
-    function runtimeActions(game, heading, group, controls) {
+    function runtimeActions(game, heading, details, controls) {
         const buttons = make('div', 'actions');
         buttons.id = 'runtime-action-buttons-' + game.key;
         buttons.hidden = true;
         for (const [operation, id] of [['update', 'settings-update-runtime'], ['rollback', 'settings-rollback-runtime']]) {
-            const button = make('button', 'btn ' + (operation === 'update' ? 'btn-secondary' : 'btn-ghost'));
+            const button = make('button', operation === 'update' ? 'btn btn-secondary' : 'update-link');
             button.type = 'button';
             button.id = id + '-' + game.key;
             button.hidden = true;
-            button.setAttribute('data-i18n', 'runtimeChange.' + operation);
+            if (operation === 'update') button.setAttribute('data-i18n', 'runtimeChange.update');
             button.setAttribute('aria-labelledby', heading + ' ' + button.id);
             button.textContent = t('runtimeChange.' + operation);
             button.addEventListener('click', () => document.dispatchEvent(new CustomEvent('game-runtime-action', {
                 detail: { game: game.key, button: button.id, operation }
             })));
-            buttons.appendChild(button);
+            (operation === 'update' ? buttons : details).appendChild(button);
         }
         controls.appendChild(buttons);
-        for (const id of ['settings-runtime-result', 'settings-runtime-note']) {
-            const note = make('p', 'status-line update-note');
+        for (const id of ['settings-runtime-note', 'settings-runtime-result']) {
+            const note = make('p');
             note.id = id + '-' + game.key;
             note.hidden = true;
             if (id === 'settings-runtime-result') note.setAttribute('role', 'status');
-            group.appendChild(note);
+            details.appendChild(note);
         }
     }
 
@@ -99,6 +99,8 @@
             status.id = 'game-channel-status-' + game.key;
             status.setAttribute('role', 'status');
             text.appendChild(status);
+            const details = make('div', 'update-details');
+            text.appendChild(details);
             group.appendChild(text);
 
             const controls = game.features.versions ? $('runtime-actions') : make('div', 'update-controls');
@@ -109,18 +111,27 @@
             if (game.features.versions) {
                 const buttons = controls.querySelector('#runtime-action-buttons');
                 controls.appendChild(buttons);
-                for (const button of buttons.querySelectorAll('button[id]')) {
+                const previous = $('legacy-runtime-details');
+                for (const button of [buttons.querySelector('button'), previous.querySelector('button')]) {
                     button.setAttribute('aria-labelledby', heading.id + ' ' + button.id);
                 }
-                for (const id of ['settings-runtime-result', 'settings-runtime-note']) group.appendChild($(id));
+                for (const detail of [...previous.children]) details.appendChild(detail);
                 legacy.hidden = true;
-            } else if (game.commands?.changeRuntime) runtimeActions(game, heading.id, group, controls);
+            } else if (game.commands?.changeRuntime) runtimeActions(game, heading.id, details, controls);
             if (game.features.preview) {
-                for (const name of ['show26-update-note', 'show26-kept-space', 'show26-legacy-review']) {
-                    const note = make('p', 'status-line update-note');
+                const restore = make('button', 'update-link');
+                restore.id = 'settings-restore-show26';
+                restore.type = 'button';
+                restore.hidden = true;
+                restore.setAttribute('aria-labelledby', heading.id + ' ' + restore.id);
+                restore.addEventListener('click', () => switchShow26('restore', state.channels[game.key].restore));
+                details.appendChild(restore);
+                for (const name of ['show26-confirmation', 'show26-update-note', 'show26-kept-space', 'show26-legacy-review']) {
+                    const note = make('p');
                     note.id = name;
                     note.hidden = true;
-                    group.appendChild(note);
+                    if (name === 'show26-confirmation') note.setAttribute('role', 'status');
+                    details.appendChild(note);
                 }
             }
             box.appendChild(group);
@@ -139,8 +150,11 @@
             const preview = game.features.preview;
             version.textContent = t(preview ? 'show26.packageVersion' : 'gameChannel.name') + ' · ' + (installed || '—');
             const status = $('game-channel-status-' + game.key);
-            const text = line(info, installed, source.text);
+            const message = line(info, installed, source.text);
+            const confirming = preview && ['pending', 'confirming'].includes(info.phase);
+            const text = confirming ? '' : message;
             if (status.textContent !== text) status.textContent = text;
+            status.hidden = !text;
             status.title = source.hint || '';
 
             const select = make('select');
@@ -174,8 +188,8 @@
             slot.appendChild(wrap);
             slot.appendChild(download);
             if (preview) {
-                const addAction = (id, label, handler, style = 'btn-secondary') => {
-                    const button = make('button', 'btn ' + style, label);
+                const addAction = (id, label, handler) => {
+                    const button = make('button', 'btn btn-secondary', label);
                     button.id = id;
                     button.type = 'button';
                     button.setAttribute('aria-labelledby', 'game-group-' + game.key + ' ' + id);
@@ -194,14 +208,16 @@
                         })));
                     setup.disabled = !!info.blocked;
                 }
-                if (info.restore) {
-                    const restore = addAction('settings-restore-show26', t('show26.restore'),
-                        () => switchShow26('restore', info.restore), 'btn-ghost');
-                    restore.disabled = !!info.blocked;
-                    restore.title = info.restore;
-                }
                 if (info.downloadCancelable)
                     addAction('settings-cancel-show26', t('common.cancel'), () => run('cancel-game-channel', { game: game.key }));
+                const restore = $('settings-restore-show26');
+                restore.hidden = !info.restore;
+                restore.disabled = !!info.blocked;
+                restore.textContent = info.restore ? t('show26.restore') + ' (' + info.restore + ')' : '';
+                const confirmation = $('show26-confirmation');
+                const confirmationText = confirming ? message : '';
+                if (confirmation.textContent !== confirmationText) confirmation.textContent = confirmationText;
+                confirmation.hidden = !confirming;
                 const note = $('show26-update-note');
                 note.hidden = info.multipart ? !(info.phase === 'pending' && info.error) :
                     info.phase !== 'ready' || !info.hasRun;
