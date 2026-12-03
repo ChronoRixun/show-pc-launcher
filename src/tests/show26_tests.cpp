@@ -90,6 +90,56 @@ TEST(show26_play_environment_sets_the_saved_player_name_or_default)
     CHECK(default_name == L"Player");
 }
 
+TEST(show26_detects_carried_cards_in_the_selected_run)
+{
+    preview_fixture fixture;
+    const auto content = fixture.root / "server/content/PPSA30630";
+    const auto run = fixture.root / "out/launcher-carried";
+    constexpr auto picture = "1234567890abcdef1234567890abcdef.zip";
+    std::filesystem::create_directories(content / "cards");
+    std::filesystem::create_directories(content / "card-art/packages");
+    std::filesystem::create_directories(run / "card-art" / picture);
+    fixture.put("server/content/PPSA30630/cards/items-mlb_card.json", R"([{"uuid":"abcdef1234567890abcdef1234567890"}])");
+    fixture.put("server/content/PPSA30630/card-art/packages/1234567890abcdef1234567890abcdef.zip", "package texture");
+    fixture.put("out/launcher-carried/card-art/abcdef1234567890abcdef1234567890.ZIP", "carried texture");
+    fixture.put("out/launcher-carried/card-art/abcdef1234567890abcdef1234567890-live.zip", "Live portrait");
+    fixture.put("out/launcher-carried/card-art/abcdef1234567890abcdef1234567890.zip.tmp", "temporary");
+    fixture.put("out/launcher-carried/card-art/unrelated.zip", "unrelated");
+
+    const auto carried = show26::read_card_content(fixture.root, run);
+    CHECK(carried.catalogue && carried.pictures == 1);
+    std::filesystem::remove(run / "card-art/abcdef1234567890abcdef1234567890.ZIP");
+    CHECK(show26::read_card_content(fixture.root, run).pictures == 0);
+    const auto without_override = fixture.root / "out/launcher-package-art";
+    std::filesystem::create_directories(without_override);
+    CHECK(show26::read_card_content(fixture.root, without_override).pictures == 1);
+}
+
+TEST(show26_reports_empty_and_partial_card_content)
+{
+    preview_fixture fixture;
+    const auto run = fixture.root / "out/launcher-fresh";
+    const auto check = [&](bool catalogue, std::uint64_t pictures)
+    {
+        const auto content = show26::read_card_content(fixture.root, run);
+        CHECK(content.catalogue == catalogue);
+        CHECK(content.pictures == pictures);
+    };
+
+    check(false, 0);
+    std::filesystem::create_directories(fixture.root / "server/content/PPSA30630/cards");
+    fixture.put("server/content/PPSA30630/cards/manifest.json", "{}");
+    check(false, 0);
+    fixture.put("server/content/PPSA30630/cards/items-mlb_card.json", R"([{"uuid":"abcdef1234567890abcdef1234567890"}])");
+    std::filesystem::create_directories(fixture.root / "server/content/PPSA30630/card-art");
+    fixture.put("server/content/PPSA30630/card-art/abcdef1234567890abcdef1234567890.webp", "raw picture");
+    check(true, 0);
+    std::filesystem::create_directories(run / "card-art");
+    fixture.put("out/launcher-fresh/card-art/abcdef1234567890abcdef1234567890.zip", "texture");
+    fixture.put("server/content/PPSA30630/cards/items-mlb_card.json", "");
+    check(false, 1);
+}
+
 TEST(show26_follows_card_progress_lines_instead_of_counting_files_once_the_contract_starts)
 {
     using namespace std::chrono_literals;

@@ -4,6 +4,7 @@
 
 - MLB The Show 26 multipart updates download only missing parts. Launcher 1.4.0 and Show 26 package 0.1.7 keep saves and imported cards in one install and offer **Restore previous**.
 - The Show 26 launcher can import saves and card art from an existing 0.1.5 or 0.1.6 run without downloading the cards again.
+- The MLB The Show 26 Cards panel shows when card data and pictures are already available, including after an update, and counts the pictures available to the selected run.
 - The MLB The Show 26 Cards panel now shows page and picture progress with packages that report it. With older packages, it shows newly saved pictures and elapsed time.
 - Verified page progress, picture progress and mid-download cancellation in the MLB The Show 23 and 24 Cards panels.
 - MLB The Show 26 uses your player name from Settings (needs MLB The Show 26 package 0.1.6 or newer).

@@ -847,8 +847,19 @@ import sys
 import time
 
 app0, run = (Path(arg) for arg in sys.argv[1:3])
-if sys.argv[3:]:
-    assert sys.argv[3:] == ['--fetch-card-art']
+content = Path(__file__).resolve().parents[1] / 'server/content/PPSA30630'
+catalogue = Path('cards/items-mlb_card.json')
+args = sys.argv[3:]
+
+def save_cards(first, last):
+    (content / catalogue).parent.mkdir(parents=True, exist_ok=True)
+    (content / catalogue).write_text('[{"uuid":"00000000000000000000000000000001"}]')
+    textures = run / 'card-art'
+    textures.mkdir(exist_ok=True)
+    for index in range(first, last):
+        (textures / f'{index:032x}.zip').write_bytes(b'Stand-in texture')
+
+if args == ['--fetch-card-art']:
     if Path(os.environ['LAUNCHER_FIXTURE_SHOW26_CARD_FAILURE']).exists():
         sys.exit('Prepare failed: fixture card download')
     if REPORT_PROGRESS:
@@ -861,6 +872,7 @@ if sys.argv[3:]:
         for done in range(1, 9):
             print(f'import: pictures {done}/8 {done * 4096} bytes', flush=True)
             time.sleep(0.45)
+        save_cards(CARRIED_PICTURES, CARRIED_PICTURES + 8)
         print('import: done 42 cards', flush=True)
     else:
         art = Path(__file__).resolve().parents[1] / 'server/content/PPSA30630/card-art'
@@ -869,8 +881,17 @@ if sys.argv[3:]:
             for index in range(first, last):
                 (art / f'fixture-{index}.jpg').write_bytes(b'Picture fixture')
             time.sleep(2)
+        save_cards(0, CARRIED_PICTURES)
     sys.exit(0)
 run.mkdir(parents=True, exist_ok=True)
+if args:
+    assert len(args) == 2 and args[0] == '--carry-from'
+    source = Path(args[1])
+    previous = source.parents[1] / 'server/content/PPSA30630' / catalogue
+    assert previous.is_file()
+    assert len(list((source / 'card-art').glob('*.zip'))) == CARRIED_PICTURES
+    save_cards(0, CARRIED_PICTURES)
+    (run / 'carry-over.json').write_text('{"result":"ok"}')
 (run / 'preview26.json').write_text(json.dumps({'inputs': {
     'dump': str(app0), 'title': 'PPSA30630', 'version': '01.018.000', 'h2h': False}}))
 for image in ('app.exe', 'app-online.exe'):
@@ -879,10 +900,12 @@ for image in ('app.exe', 'app-online.exe'):
         **{f"server/{path}": b"# Fixture\n" for path in
            ("card_import26.py", "card_art26.py", "card_art_runtime.py")}
     }
+    carried_pictures = 3374 if capture else 16
     for version, package, contract in (("0.1.5", legacy, b"False"), ("0.1.6", reporting, b"True")):
         members = dict(files)
-        members["tools/prepare26.py"] = files["tools/prepare26.py"].replace(b"REPORT_PROGRESS", contract)
-        for path, content in show26_package_members(members, version).items():
+        members["tools/prepare26.py"] = (files["tools/prepare26.py"].replace(b"REPORT_PROGRESS", contract)
+                                        .replace(b"CARRIED_PICTURES", str(carried_pictures).encode()))
+        for path, content in show26_package_members(members, version, carry=package == reporting).items():
             write(package / path, content)
 
     cdp, feed, _ = available_ports()
@@ -902,9 +925,9 @@ for image in ('app.exe', 'app-online.exe'):
                 launcher.evaluate("document.getElementById('cards-panel').scrollIntoView({block: 'center'})")
                 capture(launcher, label)
 
-        def setup(package, version, *, fresh_run=False):
+        def setup(package, version):
             expect(launcher.command("setup-show26", {
-                "dump": str(dump), "runtime": str(package), "freshRun": fresh_run})["busy"], True)
+                "dump": str(dump), "runtime": str(package)})["busy"], True)
             result = launcher.wait_command("get-show26-setup", lambda state: not state["busy"])
             assert result["succeeded"], result
             expect(launcher.command("get-show26")["runtimeVersion"], version)
@@ -912,23 +935,29 @@ for image in ('app.exe', 'app-online.exe'):
             shown("!$('show26-cards-panel').hidden && !$('show26-fetch-cards').disabled")
 
         setup(legacy, "0.1.5")
+        expect(launcher.command("get-show26")["cardContent"], {"catalogue": False, "pictures": 0})
+        shown("$('show26-cards-status').hidden")
         start()
         shown("/Pictures saved: 8 · Elapsed 0:0[1-3]/.test($('show26-cards-fallback').textContent) && "
               "$('show26-cards-pictures-row').hidden && $('show26-cards-progress-row').hidden")
         shot("show26-silent")
         shown("/Pictures saved: 15 · Elapsed/.test($('show26-cards-fallback').textContent)")
         shown("$('show26-cards-fallback').hidden && !$('show26-fetch-cards').disabled && "
-              "$('show26-cards-result').textContent === 'Card data and pictures are ready.'")
+              f"$('show26-cards-status').textContent === 'Card data and pictures are ready ({carried_pictures:,} pictures).'")
         assert "cards" not in launcher.command("get-show26-cards")
 
-        setup(reporting, "0.1.6", fresh_run=True)
+        setup(reporting, "0.1.6")
+        expect(launcher.command("get-show26")["cardContent"], {"catalogue": True, "pictures": carried_pictures})
+        shown(f"$('show26-cards-status').textContent === 'Card data and pictures are ready ({carried_pictures:,} pictures).'")
+        shot("show26-carried-cards")
         start()
         shown("/Page [12] of 3/.test($('show26-cards-progress-text').textContent) && "
               "!$('show26-cards-progress-row').hidden && $('show26-cards-fallback').hidden")
         shown("!$('show26-cards-pictures-row').hidden && $('show26-cards-pictures').max === 8 && "
               "$('show26-cards-pictures').value >= 3 && $('show26-cards-fallback').hidden")
         shot("show26-contract")
-        shown("/42 cards/.test($('show26-cards-result').textContent) && $('show26-cards-pictures-row').hidden")
+        shown(f"/{carried_pictures + 8:,} pictures/.test($('show26-cards-status').textContent) && "
+              "$('show26-cards-pictures-row').hidden")
         expect(launcher.command("get-show26-cards")["cards"], 42)
 
         failure_flag.touch()
@@ -936,10 +965,11 @@ for image in ('app.exe', 'app-online.exe'):
         shown("/Prepare failed: fixture card download/.test($('show26-cards-result').textContent)")
         failed = launcher.command("get-show26-cards")
         expect(failed["result"], "failed")
+        expect(launcher.command("get-show26")["cardContent"], {"catalogue": True, "pictures": carried_pictures + 8})
         assert "fixture card download" in Path(failed["log"]).read_text(), failed
         assert capture or not visible_windows(launcher.pid)
     return {"contractVersion": "0.1.6", "contractCards": 42, "silentVersion": "0.1.5", "silentPictureCounts": [8, 15],
-            "existingPictureExcluded": True, "failureLog": failed["log"]}
+            "carriedPictures": carried_pictures, "existingPictureExcluded": True, "failureLog": failed["log"]}
 
 
 def show26_tile(work, exe, env, name, *, capture=None):
@@ -2797,7 +2827,7 @@ def show23_versions_source(work, exe, env, name, packager):
             "afterRestore": restored, "placement": placement, "screenshots": shots, "visibleOrForegroundWindows": windows}
 
 
-def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, multipart=None):
+def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, multipart=None, card_ready_only=False):
     work = out / f"capture-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     screenshots.mkdir(parents=True, exist_ok=True)
@@ -2825,6 +2855,8 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
     failures = []
 
     def capture(launcher, label, size=None):
+        if card_ready_only and label != "show26-carried-cards":
+            return
         if card_packager and label in ("unsupported", "ready"):
             return
         windows = visible_windows(launcher.pid)
@@ -2865,6 +2897,8 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
     if multipart:
         report.check("show26-multipart-capture", lambda: show26_multipart(
             work, exe, env, work.name, multipart, runnable=True, capture=capture))
+    elif card_ready_only:
+        report.check("show26-card-ready-capture", lambda: show26_card_import(work, exe, env, work.name, capture=capture))
     elif card_packager:
         report.check("show23-card-capture", lambda: show23_card_pictures(
             work, exe, env, work.name, card_packager, capture=capture))
@@ -3113,6 +3147,7 @@ def main():
     captures.add_argument("--show26-capture", type=Path, help="Capture the Show 26 setup and update states off-screen")
     captures.add_argument("--show26-multipart-capture", type=Path, help="Capture the Show 26 multipart update row off-screen")
     captures.add_argument("--card-progress-capture", type=Path, help="Capture Cards progress for Show 23, 24 and 26 off-screen")
+    captures.add_argument("--show26-card-ready-capture", type=Path, help="Capture Show 26 with carried cards off-screen")
     parser.add_argument("--capture-script", type=Path, help="Path to the window capture command")
     parser.add_argument("--show26-fixtures", type=Path, help="Read-only Show 26 out/fixture-017 directory")
     parser.add_argument("--show26-multipart-only", action="store_true", help="Run only the Show 26 multipart checks")
@@ -3126,13 +3161,15 @@ def main():
         parser.error("--show26-fixtures must point to the package team's fixture-017")
     if (args.show26_multipart_only or args.show26_multipart_capture) and not multipart:
         parser.error("Show 26 multipart checks require --show26-fixtures")
-    screenshots = args.show26_capture or args.card_progress_capture or args.show26_multipart_capture
+    screenshots = (args.show26_capture or args.card_progress_capture or args.show26_multipart_capture
+                   or args.show26_card_ready_capture)
     if screenshots:
         if not args.capture_script or not args.capture_script.is_file():
             parser.error("Window capture requires --capture-script")
         return capture_fixtures(out, screenshots.resolve(), args.capture_script.resolve(),
                                 card_packager=args.show23_packager.resolve() if args.card_progress_capture else None,
-                                multipart=multipart.resolve() if args.show26_multipart_capture else None)
+                                multipart=multipart.resolve() if args.show26_multipart_capture else None,
+                                card_ready_only=bool(args.show26_card_ready_capture))
     return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None, args.show26_multipart_only)
 
 

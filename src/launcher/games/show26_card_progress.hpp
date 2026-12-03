@@ -4,6 +4,15 @@
 
 namespace show26
 {
+    struct card_content
+    {
+        bool catalogue{};
+        std::uint64_t pictures{};
+    };
+
+    card_content read_card_content(const std::filesystem::path& package, const std::filesystem::path& run);
+    card_content read_managed_card_content(const std::filesystem::path& install);
+
     class card_download_progress
     {
     public:

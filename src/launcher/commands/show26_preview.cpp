@@ -1045,6 +1045,15 @@ namespace commands::show26_preview
             add_text(response, "runtimeVersion", managed ? managed.version : selected.version, a);
             add_text(response, "runtimePath", path_to_utf8(managed ? sets::folder(cache_root(), managed.version) : selected.runtime), a);
             add_text(response, "sourcePath", path_to_utf8(managed ? state.dump : selected.dump), a);
+            if (ready && active != task::cards)
+            {
+                const auto content = managed ? show26::read_managed_card_content(install) :
+                    show26::read_card_content(runtime.root, selected.run());
+                rapidjson::Value cards(rapidjson::kObjectType);
+                cards.AddMember("catalogue", content.catalogue, a);
+                cards.AddMember("pictures", content.pictures, a);
+                response.AddMember("cardContent", cards, a);
+            }
             if (ready_marker && !ready)
                 add_text(response, "runtimeError", runtime.error.empty() ? "Run Verify Files or Set up again." : runtime.error, a);
         }

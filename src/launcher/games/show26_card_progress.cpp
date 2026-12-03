@@ -3,12 +3,19 @@
 #include "show26.hpp"
 #include "show23/input_paths.hpp"
 
+#include <versions/records.hpp>
+
 namespace show26
 {
     namespace
     {
         namespace paths = show23::input_paths;
         using namespace std::chrono_literals;
+
+        std::filesystem::path card_content_root(const std::filesystem::path& package)
+        {
+            return package / "server" / "content" / title_id;
+        }
 
         bool picture_name(std::wstring_view name)
         {
@@ -23,9 +30,17 @@ namespace show26
             });
         }
 
-        std::optional<std::uint64_t> picture_count(const std::filesystem::path& folder)
+        bool special_card_texture(std::wstring_view name)
         {
-            const auto location = paths::inspect(folder, true);
+            // The server loads UUID.zip for publisher art and UUID-live.zip for Live portraits.
+            return name.size() == 36 &&
+                name.substr(0, 32).find_first_not_of(L"0123456789abcdef") == name.npos &&
+                CompareStringOrdinal(name.data() + 32, 4, L".zip", 4, TRUE) == CSTR_EQUAL;
+        }
+
+        std::optional<std::uint64_t> picture_count(const paths::location& location,
+            bool (*matches)(std::wstring_view))
+        {
             if (location.error != paths::path_error::none) return std::nullopt;
             if (!location.present) return 0;
             if (!location.directory) return std::nullopt;
@@ -39,7 +54,7 @@ namespace show26
             do
             {
                 if (!(entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
-                    picture_name(entry.cFileName)) ++count;
+                    matches(entry.cFileName)) ++count;
             } while (FindNextFileW(search, &entry));
             const auto error = GetLastError();
             FindClose(search);
@@ -47,10 +62,40 @@ namespace show26
         }
     }
 
+    card_content read_card_content(const std::filesystem::path& package, const std::filesystem::path& run)
+    {
+        const auto content = card_content_root(package);
+        const auto catalogue = paths::inspect(content / "cards" / "items-mlb_card.json");
+        const auto art = paths::inspect(run / "card-art", true);
+        // Match olserver.py: a run's card-art directory takes precedence, even when empty.
+        const auto count = art.error == paths::path_error::none && !art.directory
+            ? picture_count(paths::inspect(content / "card-art" / "packages", true), special_card_texture)
+            : picture_count(art, special_card_texture);
+        return {catalogue.error == paths::path_error::none && !catalogue.directory && catalogue.length > 0,
+            count.value_or(0)};
+    }
+
+    card_content read_managed_card_content(const std::filesystem::path& install)
+    {
+        const auto cache = install / "import-cache";
+        const auto catalogue = paths::inspect(cache / "cards" / "items-mlb_card.json");
+        const auto has_catalogue = catalogue.error == paths::path_error::none && !catalogue.directory && catalogue.length > 0;
+        const auto bytes = versions::read_record(install / "selection.json", 64 * 1024);
+        rapidjson::Document selection;
+        selection.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(bytes.data(), bytes.size());
+        if (selection.HasParseError() || !selection.IsObject()) return {has_catalogue, 0};
+        const auto art = selection.FindMember("art_key");
+        if (art == selection.MemberEnd() || !art->value.IsString()) return {has_catalogue, 0};
+        const std::string_view key(art->value.GetString(), art->value.GetStringLength());
+        if (key.size() != 64 || key.find_first_not_of("0123456789abcdef") != key.npos) return {has_catalogue, 0};
+        const auto count = picture_count(paths::inspect(cache / "textures" / key, true), special_card_texture);
+        return {has_catalogue, count.value_or(0)};
+    }
+
     card_download_progress::card_download_progress(const std::filesystem::path& package, clock::time_point now,
                                                    const std::filesystem::path& import_cache)
-        : folder_(import_cache.empty() ? package / "server" / "content" / title_id / "card-art" : import_cache / "card-art"),
-          baseline_(picture_count(folder_)),
+        : folder_((import_cache.empty() ? card_content_root(package) : import_cache) / "card-art"),
+          baseline_(picture_count(paths::inspect(folder_, true), picture_name)),
           next_sample_(now + 1s)
     {
         if (baseline_) saved_ = 0;
@@ -70,7 +115,7 @@ namespace show26
     {
         if (has_contract() || !baseline_ || now < next_sample_) return;
         next_sample_ = now + 1s;
-        if (const auto count = picture_count(folder_))
+        if (const auto count = picture_count(paths::inspect(folder_, true), picture_name))
             saved_ = *count > *baseline_ ? *count - *baseline_ : 0;
     }
 }
