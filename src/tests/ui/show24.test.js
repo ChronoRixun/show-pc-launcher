@@ -81,8 +81,10 @@ test('Home and Setup use the selected game’s optional update version', async (
         ...show24, key: 'show20', displayName: 'MLB The Show 20', updateVersion: '1.08',
         commands: { status: 'get-show20' }
     };
-    const view = open({ 'get-games': [show23, show20, show24], 'get-show20': {} });
+    const view = open({ 'get-games': [show23, show20, show24, show26], 'get-show20': {} });
     await view.clock.advance(0);
+    assert.deepEqual(view.id('game-list').children.map(el => el.dataset.game), ['show20', 'show23', 'show24', 'show26']);
+    assert.equal(view.id('show23').getAttribute('aria-current'), 'page');
     for (const [game, version] of [['show20', '1.08'], ['show24', '1.21']]) {
         view.id(game).click();
         await view.clock.advance(0);

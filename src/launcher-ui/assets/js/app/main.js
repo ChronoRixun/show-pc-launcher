@@ -145,7 +145,9 @@
         const list = $('game-list');
         list.textContent = '';
         const several = state.games.length > 1;
-        for (const desc of state.games) {
+        const show20 = state.tiles.show20;
+        const sidebarGames = show20 ? [show20.desc, ...state.games.filter(game => game.key !== 'show20')] : state.games;
+        for (const desc of sidebarGames) {
             const button = make('button', 'nav nav-item nav-game');
             button.type = 'button';
             button.id = desc.key;
