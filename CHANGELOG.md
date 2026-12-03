@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The MLB The Show 26 Cards panel now shows page and picture progress with packages that report it. With older packages, it shows newly saved pictures and elapsed time.
+- Verified page progress, picture progress and mid-download cancellation in the MLB The Show 23 and 24 Cards panels.
+
 ## 1.3.0
 
 - Added the MLB The Show 20 tile (PS4, CUSA17357). Set up uses your unpacked game folder and plays version 1.00. Set up can record the optional 1.08 folder for verification. The tile uses the shared Play, Verify Files and version layout and has its own row in Settings > Updates. The launcher can use a Show 20 engine and server set already in its package cache.

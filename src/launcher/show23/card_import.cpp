@@ -57,33 +57,23 @@ namespace show23
         // this launcher at a time, named so a refusal can say which one runs.
         std::atomic<activity> activity_started{activity::none};
 
-        class output_lines
+    }
+
+    void card_progress_lines::append(std::string_view bytes, const reporter& report)
+    {
+        for (const char ch : bytes)
         {
-        public:
-            void append(std::string_view bytes, const std::function<void(const card_progress&)>& report)
-            {
-                for (const char ch : bytes)
-                {
-                    if (ch == '\n') { finish(report); continue; }
-                    if (line_.size() < 512 && !discard_) line_ += ch;
-                    else discard_ = true;
-                }
-            }
+            if (ch == '\n') { finish(report); continue; }
+            if (line_.size() < 512 && !discard_) line_ += ch;
+            else discard_ = true;
+        }
+    }
 
-            void finish(const std::function<void(const card_progress&)>& report)
-            {
-                if (!discard_ && parse_card_progress(line_, progress_) && report) report(progress_);
-                line_.clear();
-                discard_ = false;
-            }
-
-            bool completed() const { return progress_.done; }
-
-        private:
-            std::string line_;
-            bool discard_{};
-            card_progress progress_;
-        };
+    void card_progress_lines::finish(const reporter& report)
+    {
+        if (!discard_ && parse_card_progress(line_, progress_) && report) report(progress_);
+        line_.clear();
+        discard_ = false;
     }
 
     activity_lock::activity_lock(const activity what, const std::chrono::milliseconds wait,
@@ -257,7 +247,7 @@ namespace show23
             return {"failed", log};
         writer = {};
 
-        output_lines lines;
+        card_progress_lines lines;
         DWORD logged{};
         constexpr DWORD limit = 2 * 1024 * 1024;
         const auto drain = [&]

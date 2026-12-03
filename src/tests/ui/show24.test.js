@@ -258,10 +258,19 @@ test('show24: Cards handles ready, import progress, cancel, completion, network 
     await view.clock.advance(0);
     assert.equal(start.disabled, true);
     assert.match(view.id('cards-progress-text').textContent, /Page 2 of 3/);
+    assert.equal(view.id('cards-progress').getAttribute('value'), '2');
+    assert.equal(view.id('cards-pictures-row').hidden, true);
+    cards = { supported: true, busy: true, page: 3, total: 3, pictures: 3, pictureTotal: 8 };
+    await view.clock.advance(250);
+    assert.equal(view.id('cards-pictures-row').hidden, false);
+    assert.match(view.id('cards-pictures-text').textContent, /Card pictures: 3 of 8/);
+    assert.equal(view.id('cards-pictures').getAttribute('value'), '3');
+    assert.equal(view.id('cards-pictures').getAttribute('max'), '8');
     assert.equal(view.id('cancel-card-import').hidden, false);
     view.id('cancel-card-import').click();
     await view.clock.advance(250);
     assert.match(view.id('cards-result').textContent, /canceled/i);
+    assert.equal(view.id('cards-pictures-row').hidden, true);
 
     start.click();
     await view.clock.advance(0);

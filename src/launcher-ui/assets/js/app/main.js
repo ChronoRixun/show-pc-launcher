@@ -348,10 +348,10 @@
         status('unlock-all-cards-status', supportsCards && tile.unlockSaveFailed ? t('settings.saveError') : '');
         $('show26-cards-panel').hidden = !previewCards;
         $('show26-fetch-cards').disabled = !ready || active || !!previewBusy || locked
-            || !!state.settings.offline || !!state.settings.offlineSaved;
+            || !!tile.cards.busy || !!state.settings.offline || !!state.settings.offlineSaved;
         if (tile.mods) $('mods').setAttribute('title', t('game.modsOn', tile.mods));
         else $('mods').removeAttribute('title');
-        status('show26-cards-result', preview ? [tile.cards.message, tile.cards.log].filter(Boolean).join(' ') : '');
+        if (previewCards) paintPreviewCards(tile);
         $('stop-play').hidden = !active;
         $('stop-play').disabled = phase === 'stopping';
         $('verify').disabled = !!locked || !!previewBusy || active || !!game.checkingRuntime || !!tile.cards.busy || tile.verifying;
@@ -534,19 +534,50 @@
         status('cards-blocked', blocked && !card.busy ? t('cards.' + blocked) : '');
         $('cancel-card-import').hidden = !card.busy;
         $('cancel-card-import').disabled = !!card.canceling;
-        $('cards-progress-row').hidden = !(card.busy || tile.startingCards);
-        const progress = $('cards-progress');
-        if (card.busy && card.total) {
-            progress.setAttribute('max', String(card.total));
-            progress.setAttribute('value', String(card.page));
-        } else progress.removeAttribute('value');
-        status('cards-progress-text', t(card.canceling ? 'cards.canceling' :
-            card.total ? 'cards.progress' : 'cards.preparing', card));
-        paintCardPictures(tile, locale);
+        paintCardProgress(tile);
         const note = tile.desc.key === show23Game.key ? cardsNote(card) : 'cards.downloadNote';
         $('cards-note').setAttribute('data-i18n', note);
         $('cards-note').textContent = t(note);
         status('cards-result', card.result && card.result !== 'complete' ? t('cards.' + card.result, { path: card.log || '' }) : '');
+    }
+
+    function paintCardProgress(tile, prefix = '') {
+        const card = tile.cards;
+        const fallback = Number.isSafeInteger(card.elapsedSeconds);
+        const pictureOnly = Number.isSafeInteger(card.pictureTotal) && !card.total;
+        $(prefix + 'cards-progress-row').hidden = !(card.busy || (!prefix && tile.startingCards)) ||
+            fallback || pictureOnly;
+        const progress = $(prefix + 'cards-progress');
+        if (card.busy && card.total) {
+            progress.setAttribute('max', String(card.total));
+            progress.setAttribute('value', String(card.page));
+        } else progress.removeAttribute('value');
+        status(prefix + 'cards-progress-text', t(card.canceling ? 'cards.canceling' :
+            card.total ? 'cards.progress' : 'cards.preparing', card));
+        paintCardPictures(tile, window.LauncherI18n.getLanguage(), prefix);
+    }
+
+    function paintPreviewCards(tile) {
+        const card = tile.cards;
+        paintCardProgress(tile, 'show26-');
+        const locale = window.LauncherI18n.getLanguage();
+        const number = new Intl.NumberFormat(locale);
+        const showElapsed = card.busy && Number.isSafeInteger(card.elapsedSeconds);
+        let fallback = '';
+        if (showElapsed) {
+            const seconds = new Intl.NumberFormat(locale, { minimumIntegerDigits: 2 }).format(card.elapsedSeconds % 60);
+            const minutes = number.format(Math.floor(card.elapsedSeconds / 60));
+            const elapsed = t('show26.cardsElapsed', { time: minutes + ':' + seconds });
+            fallback = (Number.isSafeInteger(card.picturesSaved) ?
+                t('show26.cardsSaved', { count: number.format(card.picturesSaved) }) : t('show26.cardsWorking')) +
+                ' · ' + elapsed;
+        }
+        status('show26-cards-fallback', fallback);
+        const result = card.result === 'complete' ?
+            (Number.isSafeInteger(card.cards) ? t('show26.cardsReadyCount', { count: number.format(card.cards) }) :
+                t('show26.cardsReady')) : card.result === 'failed' ? t('show26.cardsFailed') :
+            card.result === 'canceled' ? t('show26.cardsCanceled') : '';
+        status('show26-cards-result', [result, card.message, card.log].filter(Boolean).join(' '));
     }
 
     // What the first import costs: without the 1.21 update most card pictures are not in the game files.
@@ -557,13 +588,13 @@
     // The pictures come after the last page. An importer that counts them ("import: pictures N/M") gets a
     // bar and the time left; the 0.2.9 runtime's prints nothing until it is done, so a moving bar says
     // it still works.
-    function paintCardPictures(tile, locale) {
+    function paintCardPictures(tile, locale, prefix) {
         const card = tile.cards;
         const counted = Number.isSafeInteger(card.pictureTotal) && Number.isSafeInteger(card.pictures);
         const pagesDone = card.total > 0 && card.page >= card.total;
         const shown = !!card.busy && (counted ? card.pictureTotal > 0 : pagesDone);
-        $('cards-pictures-row').hidden = !shown;
-        const bar = $('cards-pictures');
+        $(prefix + 'cards-pictures-row').hidden = !shown;
+        const bar = $(prefix + 'cards-pictures');
         if (!shown) {
             tile.pictureRate = null;
             bar.removeAttribute('value');
@@ -571,7 +602,7 @@
         }
         if (!counted) {
             bar.removeAttribute('value');
-            $('cards-pictures-text').textContent = t('cards.picturesWaiting');
+            $(prefix + 'cards-pictures-text').textContent = t('cards.picturesWaiting');
             return;
         }
         bar.setAttribute('max', String(card.pictureTotal));
@@ -579,7 +610,7 @@
         const number = new Intl.NumberFormat(locale);
         const text = t('cards.pictures', { done: number.format(card.pictures), total: number.format(card.pictureTotal) });
         const left = picturesLeft(tile, card);
-        $('cards-pictures-text').textContent = left ? text + ' · ' + left : text;
+        $(prefix + 'cards-pictures-text').textContent = left ? text + ' · ' + left : text;
     }
 
     // The importer waits 0.75 s between requests (about 70 pictures a minute): the first estimate. After
@@ -594,7 +625,9 @@
         }
         const start = tile.pictureRate;
         const done = card.pictures - start.count, elapsed = (now - start.at) / 1000;
-        const each = done >= 5 && elapsed >= 5 ? elapsed / done : 0.86;
+        const measured = done >= 5 && elapsed >= 5;
+        if (!measured && tile.desc.features.preview) return '';
+        const each = measured ? elapsed / done : 0.86;
         const minutes = Math.ceil(remaining * each / 60);
         if (remaining * each < 60) return t('cards.leftUnderMinute');
         if (minutes < 60) return t('cards.leftMinutes', { minutes });
@@ -817,10 +850,20 @@
         const tile = cur();
         if (!tile.desc.features.preview || $('show26-fetch-cards').disabled) return;
         tile.startingCards = true;
-        tile.cards = { message: t('show26.cardsWorking') };
+        tile.cards = { busy: true, elapsedSeconds: 0 };
         paintHome();
         try {
-            tile.cards = await previewTask(tile, 'cards');
+            let reply = await run(tile.desc.commands.cards);
+            for (;;) {
+                tile.cards = reply || { result: 'failed' };
+                paintHome();
+                if (!tile.cards.busy) break;
+                await sleep(250);
+                reply = await run(tile.desc.commands.cardsStatus);
+            }
+        } catch (error) {
+            tile.cards = { result: 'failed' };
+            throw error;
         } finally {
             tile.startingCards = false;
             await gameState(tile);

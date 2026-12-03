@@ -570,7 +570,7 @@ svg.icon { width: 16px; height: 16px; }
 .player-name-dialog-header { justify-content: space-between; }
 #first-player-name { width: 100%; margin-top: 12px; }
 
-.cards-download > p, #cards-progress-row, #cards-pictures-row { margin: 0 0 12px; }
+.cards-download > p, .cards-progress-row { margin: 0 0 12px; }
 .cards-panel .actions { margin-top: 14px; }
 .cards-panel .set-row { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); padding-bottom: 0; }
 .migration-card { margin-bottom: 16px; overflow-wrap: anywhere; }
@@ -579,7 +579,7 @@ svg.icon { width: 16px; height: 16px; }
 .migration-help { margin: 0 0 8px; }
 #import-source, #import-install, #import-result { overflow-wrap: anywhere; }
 .import-pick-row { align-items: center; }
-#cards-progress, #cards-pictures { display: block; width: 100%; height: 10px; margin-top: 8px; accent-color: var(--accent); }
+.cards-progress-row progress { display: block; width: 100%; height: 10px; margin-top: 8px; accent-color: var(--accent); }
 #cards-result { overflow-wrap: anywhere; }
 
 /* ---------- match data ---------- */

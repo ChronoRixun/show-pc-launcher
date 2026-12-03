@@ -59,6 +59,8 @@ Under **Settings > Updates**, the Show 26 row shows the installed package and le
 
 **Play** starts the local server for Diamond Dynasty. **Play offline** starts without the local server. The **Cards** panel offers **Download special cards** for the prepared run. Turn off launcher **Offline mode** in **Settings > Launcher** to use the download.
 
+The Cards panel shows page and picture progress when the package reports those totals. Older Show 26 packages show the number of pictures saved during the download and the elapsed time.
+
 ### Download special cards (optional, MLB The Show 23)
 
 Without an import you have the Live roster cards from your game files, with player photos where the game has them. **Download special cards** in the Cards panel on the MLB The Show 23 tile (also offered after setup) adds the special cards:

@@ -33,6 +33,21 @@ namespace show23
     };
 
     bool parse_card_progress(std::string_view line, card_progress& progress);
+
+    class card_progress_lines
+    {
+    public:
+        using reporter = std::function<void(const card_progress&)>;
+        void append(std::string_view bytes, const reporter& report);
+        void finish(const reporter& report);
+        bool completed() const { return progress_.done; }
+
+    private:
+        std::string line_;
+        bool discard_{};
+        card_progress progress_;
+    };
+
     std::optional<card_status> read_card_status(const fs::path& install, const games::game_descriptor& game = games::show23);
 
     struct card_import_result

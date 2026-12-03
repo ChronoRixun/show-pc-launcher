@@ -1,0 +1,27 @@
+#pragma once
+
+#include "show23/card_import.hpp"
+
+namespace show26
+{
+    class card_download_progress
+    {
+    public:
+        using clock = std::chrono::steady_clock;
+        explicit card_download_progress(const std::filesystem::path& package, clock::time_point now = clock::now());
+        void append(std::string_view bytes);
+        void finish();
+        void sample(clock::time_point now = clock::now());
+
+        const show23::card_progress& contract() const { return contract_; }
+        bool has_contract() const { return contract_.total || contract_.counted || contract_.done; }
+        std::optional<std::uint64_t> pictures_saved() const { return has_contract() ? std::nullopt : saved_; }
+
+    private:
+        std::filesystem::path folder_;
+        std::optional<std::uint64_t> baseline_, saved_;
+        clock::time_point next_sample_;
+        show23::card_progress_lines lines_;
+        show23::card_progress contract_;
+    };
+}

@@ -4,6 +4,7 @@
 #include <fstream>
 
 #include "games/show26.hpp"
+#include "games/show26_card_progress.hpp"
 #include "updater/show26_packages.hpp"
 #include "tools/archive.hpp"
 #include <versions/records.hpp>
@@ -76,6 +77,65 @@ TEST(show26_explains_when_the_bundle_has_no_python)
     preview_fixture fixture;
     std::filesystem::remove(fixture.root / "python/python.exe");
     CHECK(show26::read_package(fixture.root).error.find("Python 3.12") != std::string::npos);
+}
+
+TEST(show26_follows_card_progress_lines_instead_of_counting_files_once_the_contract_starts)
+{
+    using namespace std::chrono_literals;
+    preview_fixture fixture;
+    const auto now = show26::card_download_progress::clock::now();
+    show26::card_download_progress progress(fixture.root, now);
+    progress.append("package: starting\r\nimport: page 3/");
+    CHECK(!progress.has_contract() && progress.pictures_saved() == 0);
+    progress.append("2\r\nimport: reused 19 pictures\nimport: page 1/");
+    CHECK(!progress.has_contract());
+    progress.append("2\r\nimport: page 2/2\nimport: pictures 3/10 1024 bytes\r\n");
+    CHECK(progress.contract().page == 2 && progress.contract().total == 2);
+    CHECK(progress.contract().counted && progress.contract().pictures == 3 && progress.contract().picture_total == 10);
+    progress.sample(now + 2s);
+    CHECK(!progress.pictures_saved());
+    progress.append("import: done 42 cards");
+    CHECK(!progress.contract().done);
+    progress.finish();
+    CHECK(progress.contract().done && progress.contract().cards == 42);
+}
+
+TEST(show26_silent_card_download_counts_new_picture_names_at_most_once_a_second)
+{
+    using namespace std::chrono_literals;
+    preview_fixture fixture;
+    constexpr auto art = "server/content/PPSA30630/card-art/";
+    std::filesystem::create_directories(fixture.root / art / std::filesystem::path("sub.jpg"));
+    fixture.put(std::string(art) + "old.jpg", "existing");
+    const auto now = show26::card_download_progress::clock::now();
+    show26::card_download_progress progress(fixture.root, now);
+    CHECK(progress.pictures_saved() == 0);
+    fixture.put(std::string(art) + "old.jpg", "replaced");
+    fixture.put(std::string(art) + "new.PNG", "picture");
+    fixture.put(std::string(art) + "new.png.tmp", "partial");
+    fixture.put(std::string(art) + "metadata.json", "metadata");
+    fixture.put(std::string(art) + "sub.jpg/nested.png", "nested");
+    progress.sample(now + 500ms);
+    CHECK(progress.pictures_saved() == 0);
+    progress.sample(now + 1s);
+    CHECK(progress.pictures_saved() == 1);
+    std::filesystem::remove(fixture.root / art / std::filesystem::path("new.PNG"));
+    std::filesystem::remove(fixture.root / art / std::filesystem::path("old.jpg"));
+    progress.sample(now + 2s);
+    CHECK(progress.pictures_saved() == 0);
+}
+
+TEST(show26_silent_card_download_can_create_the_card_art_folder)
+{
+    using namespace std::chrono_literals;
+    preview_fixture fixture;
+    const auto now = show26::card_download_progress::clock::now();
+    show26::card_download_progress progress(fixture.root, now);
+    CHECK(progress.pictures_saved() == 0);
+    std::filesystem::create_directories(fixture.root / "server/content/PPSA30630/card-art");
+    fixture.put("server/content/PPSA30630/card-art/new.webp", "picture");
+    progress.sample(now + 1s);
+    CHECK(progress.pictures_saved() == 1);
 }
 
 namespace

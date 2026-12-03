@@ -4,6 +4,7 @@
 #include "cef/cef_ui.hpp"
 #include "games/game.hpp"
 #include "games/show26.hpp"
+#include "games/show26_card_progress.hpp"
 #include "show23/child_process.hpp"
 #include "tools/checked_download.hpp"
 #include "updater/game_channel.hpp"
@@ -47,6 +48,7 @@ namespace commands::show26_preview
         struct outcome
         {
             std::string message{}, log{}, confirm_fresh{}, previous_version{};
+            bool cards_complete{};
         };
         struct selection
         {
@@ -62,6 +64,10 @@ namespace commands::show26_preview
         const char* phase = "idle";
         step setup_step{};
         bool setup_done{}, setup_cancelled{}, setup_carry{};
+        const char* cards_result = "";
+        show23::card_progress cards_progress;
+        std::optional<std::uint64_t> pictures_saved;
+        std::chrono::steady_clock::time_point cards_started;
         std::uint64_t bytes_done{}, bytes_total{};
         std::optional<std::uint64_t> kept_bytes;
         std::optional<channel> checked_channel;
@@ -363,7 +369,8 @@ namespace commands::show26_preview
         }
 
         outcome invoke(const show26::package& runtime, const fs::path& script,
-            std::span<const std::wstring> args, std::stop_token stop_token, bool play = false, bool keep_log = false)
+            std::span<const std::wstring> args, std::stop_token stop_token, task operation = task::none,
+            bool keep_log = false)
         {
             if (stop_token.stop_requested()) return {};
             const auto logs = paths::ensure_directory(data_root() / "logs" / "show26");
@@ -374,6 +381,15 @@ namespace commands::show26_preview
                 CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
             const paths::handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                 &inherited, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+            std::optional<show26::card_download_progress> progress;
+            paths::handle reader;
+            if (operation == task::cards && output)
+            {
+                progress.emplace(runtime.root);
+                reader = paths::handle(CreateFileW(paths::extended(log).c_str(), GENERIC_READ,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+            }
             std::vector<std::wstring> command{L"-E", L"-s", L"-B", L"-u", L"-X", L"utf8", script.native()};
             command.insert(command.end(), args.begin(), args.end());
             std::vector<show23::environment_entry> environment;
@@ -386,17 +402,40 @@ namespace commands::show26_preview
             if (!input || !output || !child.start(runtime.python, runtime.root, command, input.get(), output.get(),
                 true, environment, server_ignored_prefix)) return {"Could not start the Show 26 package's bundled Python.", log_path};
 
-            if (play)
+            if (operation == task::play)
             {
                 std::lock_guard lock(mutex);
                 if (!stop_token.stop_requested()) phase = "playing";
             }
-            while (child.running() && !stop_token.stop_requested()) std::this_thread::sleep_for(100ms);
+            const auto follow_cards = [&](bool finished)
+            {
+                if (!progress) return;
+                if (reader)
+                {
+                    // Read new bytes only. Keep each poll bounded even if a package logs verbosely.
+                    std::array<char, 4096> bytes{};
+                    DWORD count{};
+                    for (unsigned block = 0; block < 32 &&
+                        ReadFile(reader.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &count, nullptr) && count; ++block)
+                        progress->append({bytes.data(), count});
+                }
+                if (finished) progress->finish();
+                else progress->sample();
+                std::lock_guard lock(mutex);
+                cards_progress = progress->contract();
+                pictures_saved = progress->pictures_saved();
+            };
+            while (child.running() && !stop_token.stop_requested())
+            {
+                follow_cards(false);
+                std::this_thread::sleep_for(100ms);
+            }
             if (stop_token.stop_requested())
             {
                 child.stop();
                 return {};
             }
+            follow_cards(true);
             if (child.exit_code() == 0) return {{}, keep_log ? log_path : ""};
             const auto detail = diagnostic(log, script == runtime.prepare ? "Prepare failed:" : "Play failed:");
             return {detail.empty() ? "The Show 26 preview command failed. See its log." : detail, log_path};
@@ -527,13 +566,14 @@ namespace commands::show26_preview
                     args.push_back(carry_from.native());
                     advance(step::carry);
                 }
-                const auto result = invoke(runtime, runtime.prepare, args, stop_token, false, !carry_from.empty());
+                const auto result = invoke(runtime, runtime.prepare, args, stop_token, operation,
+                    operation == task::cards || !carry_from.empty());
                 if (!result.message.empty() || stop_token.stop_requested()) return result;
                 if (!prepared(selected) || !prepared_images(selected))
                     return {"Preparation did not produce a valid Show 26 run.", result.log};
                 if (!carry_from.empty() && !carried(run))
                     return {"The prepared Show 26 run has no successful carry-over.json receipt.", result.log};
-                if (operation == task::cards) return {"Card data and pictures are ready."};
+                if (operation == task::cards) return {{}, {}, {}, {}, true};
                 if (operation == task::setup)
                 {
                     advance(step::finish);
@@ -550,7 +590,7 @@ namespace commands::show26_preview
             const auto validated = invoke(runtime, runtime.play, check, stop_token);
             if (!validated.message.empty() || stop_token.stop_requested()) return validated;
             const std::array args{std::wstring(L"--run"), run.native(), mode};
-            return invoke(runtime, runtime.play, args, stop_token, true);
+            return invoke(runtime, runtime.play, args, stop_token, task::play);
         }
 
         bool begin(task operation, fs::path dump = {}, fs::path runtime = {}, std::wstring mode = {},
@@ -576,6 +616,8 @@ namespace commands::show26_preview
                 {
                     channel_error = completed.message == "cancelled" ? "" : completed.message;
                 }
+                if (operation == task::cards)
+                    cards_result = completed.cards_complete ? "complete" : stop_token.stop_requested() ? "canceled" : "failed";
                 if (operation == task::check && !completed.message.empty()) channel_error = completed.message;
                 results[static_cast<std::size_t>(operation)] = std::move(completed);
                 active = task::none;
@@ -587,6 +629,13 @@ namespace commands::show26_preview
             {
                 setup_step = step::check;
                 setup_done = setup_cancelled = setup_carry = false;
+            }
+            if (operation == task::cards)
+            {
+                cards_started = std::chrono::steady_clock::now();
+                cards_progress = {};
+                pictures_saved.reset();
+                cards_result = "";
             }
             if (operation == task::setup || operation == task::download)
             {
@@ -605,6 +654,30 @@ namespace commands::show26_preview
             response.AddMember("busy", refusal.empty() && active == operation, a);
             add_text(response, "message", refusal.empty() ? report.message : refusal, a);
             add_text(response, "log", refusal.empty() ? report.log : "", a);
+            if (operation == task::cards)
+            {
+                const bool running = refusal.empty() && active == task::cards;
+                add_text(response, "result", refusal.empty() ? cards_result : "failed", a);
+                if (running)
+                {
+                    response.AddMember("page", cards_progress.page, a);
+                    response.AddMember("total", cards_progress.total, a);
+                    if (cards_progress.counted)
+                    {
+                        response.AddMember("pictures", cards_progress.pictures, a);
+                        response.AddMember("pictureTotal", cards_progress.picture_total, a);
+                    }
+                    if (!cards_progress.total && !cards_progress.counted && !cards_progress.done)
+                    {
+                        const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
+                            std::chrono::steady_clock::now() - cards_started).count();
+                        response.AddMember("elapsedSeconds", static_cast<std::uint64_t>(elapsed), a);
+                        if (pictures_saved) response.AddMember("picturesSaved", *pictures_saved, a);
+                    }
+                }
+                if (refusal.empty() && report.cards_complete && cards_progress.done)
+                    response.AddMember("cards", cards_progress.cards, a);
+            }
             if (operation == task::setup)
             {
                 response.AddMember("step", refusal.empty() ? static_cast<unsigned>(setup_step) : 0, a);

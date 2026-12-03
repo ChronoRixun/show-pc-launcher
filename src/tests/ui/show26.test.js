@@ -96,6 +96,72 @@ test('show26 Play launches the local server and Play offline requests offline mo
     assert.equal(view.id('show26-cards-result').textContent, 'Cards updated.');
 });
 
+test('show26 Cards shows silent progress, then the page and picture totals, then the completed count', async () => {
+    let card = { busy: true, elapsedSeconds: 0, picturesSaved: 0 };
+    const view = open({ ready: true, setUp: true }, {
+        'fetch-show26-cards': () => card,
+        'get-show26-cards': () => card
+    });
+    const id = name => view.id('show26-cards-' + name);
+    await view.clock.advance(0);
+    view.id('show26-fetch-cards').click();
+    await view.clock.advance(0);
+    assert.equal(id('fallback').textContent, 'Pictures saved: 0 · Elapsed 0:00');
+    card = { busy: true, elapsedSeconds: 543, picturesSaved: 1115 };
+    await view.clock.advance(250);
+    assert.equal(id('fallback').textContent, 'Pictures saved: 1,115 · Elapsed 9:03');
+    assert.equal(id('progress-row').hidden, true);
+    assert.equal(id('pictures-row').hidden, true);
+    assert.equal(view.id('show26-fetch-cards').disabled, true);
+    assert.equal(view.id('cards-download').hidden, true);
+
+    card = { busy: true, page: 2, total: 3 };
+    await view.clock.advance(250);
+    assert.equal(id('fallback').hidden, true);
+    assert.equal(id('progress-row').hidden, false);
+    assert.equal(id('progress-text').textContent, 'Page 2 of 3');
+    assert.equal(id('progress').getAttribute('value'), '2');
+    assert.equal(id('progress').getAttribute('max'), '3');
+
+    card = { busy: true, page: 3, total: 3, pictures: 4, pictureTotal: 8 };
+    await view.clock.advance(250);
+    assert.equal(id('pictures-row').hidden, false);
+    assert.equal(id('pictures-text').textContent, 'Card pictures: 4 of 8');
+    assert.equal(id('pictures').getAttribute('value'), '4');
+    assert.equal(id('pictures').getAttribute('max'), '8');
+
+    card = { busy: false, result: 'complete', cards: 42 };
+    await view.clock.advance(250);
+    assert.equal(id('result').textContent, 'Card data and pictures are ready (42 cards).');
+    assert.equal(id('progress-row').hidden, true);
+    assert.equal(id('pictures-row').hidden, true);
+    assert.equal(view.id('show26-fetch-cards').disabled, false);
+});
+
+test('show26 Cards clears progress after failure or cancellation and keeps the diagnostic log', async () => {
+    let card = {};
+    const view = open({ ready: true, setUp: true }, {
+        'fetch-show26-cards': { busy: true, elapsedSeconds: 0, picturesSaved: 0 },
+        'get-show26-cards': () => card
+    });
+    await view.clock.advance(0);
+    for (const [reply, expected] of [
+        [{ result: 'failed', message: 'Prepare failed: fixture', log: 'Q:/fixture/card.log' },
+            /card download failed.*Prepare failed: fixture.*card\.log/],
+        [{ result: 'canceled' }, /card download was canceled/]
+    ]) {
+        view.id('show26-fetch-cards').click();
+        await view.clock.advance(0);
+        card = { busy: false, ...reply };
+        await view.clock.advance(250);
+        assert.equal(view.id('show26-cards-fallback').hidden, true);
+        assert.equal(view.id('show26-cards-pictures-row').hidden, true);
+        assert.match(view.id('show26-cards-result').textContent, expected);
+        assert.equal(view.id('show26-fetch-cards').disabled, false);
+        assert.equal(view.id('cards-download').hidden, true);
+    }
+});
+
 test('show26 exposes Manage updates and translates setup and package update strings', async () => {
     for (const language of ['en', 'fr', 'es', 'ru']) {
         const view = open({ ready: true }, { 'get-settings': { language } });

@@ -156,11 +156,11 @@
                                 <p id="cards-status" role="status"></p>
                                 <p class="hint" id="cards-note" data-i18n="cards.note">Downloads the card list and missing pictures from the publisher's public website to this PC. A few minutes to about an hour on a first import.</p>
                                 <p id="cards-blocked" class="hint" hidden></p>
-                                <div id="cards-progress-row" hidden>
+                                <div id="cards-progress-row" class="cards-progress-row" hidden>
                                     <label id="cards-progress-text" for="cards-progress"></label>
                                     <progress id="cards-progress" max="1"></progress>
                                 </div>
-                                <div id="cards-pictures-row" hidden>
+                                <div id="cards-pictures-row" class="cards-progress-row" hidden>
                                     <label id="cards-pictures-text" for="cards-pictures"></label>
                                     <progress id="cards-pictures" max="1"></progress>
                                 </div>
@@ -172,6 +172,15 @@
                             </div>
                             <div class="cards-download" id="show26-cards-panel" hidden>
                                 <p class="hint" data-i18n="cards.downloadNote">Optionally download card data and pictures from the publisher’s public website.</p>
+                                <div id="show26-cards-progress-row" class="cards-progress-row" hidden>
+                                    <label id="show26-cards-progress-text" for="show26-cards-progress"></label>
+                                    <progress id="show26-cards-progress" max="1"></progress>
+                                </div>
+                                <div id="show26-cards-pictures-row" class="cards-progress-row" hidden>
+                                    <label id="show26-cards-pictures-text" for="show26-cards-pictures"></label>
+                                    <progress id="show26-cards-pictures" max="1"></progress>
+                                </div>
+                                <p id="show26-cards-fallback" hidden></p>
                                 <p id="show26-cards-result" class="status-line" role="status" hidden></p>
                                 <div class="actions"><button type="button" class="btn btn-secondary" id="show26-fetch-cards" data-i18n="cards.start">Download special cards</button></div>
                             </div>
