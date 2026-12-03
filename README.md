@@ -57,7 +57,7 @@ Choose **Set up**, select your PS5 app0 folder, and choose **Continue**. The lau
 
 Under **Settings > Updates**, the Show 26 row shows the installed package and lets you choose Stable, Beta, or follow the launcher. Download a new package there, then choose **Set up again** to switch to it. If the new package supports copying saves and progress, setup copies them and keeps the old run. Otherwise, setup asks before starting the new version with fresh progress. Open **⋯ > Set up again** to start a fresh run deliberately. [Show 26 setup and package details](docs/show26.md)
 
-**Play** starts the local server for Diamond Dynasty. **Play offline** starts without the local server. Show 26 package 0.1.6 or newer uses the player name from **Settings > Game**.
+**Play** starts the local server for Diamond Dynasty. **Play offline** starts without the local server. Show 26 package 0.1.7 or newer uses the player name from **Settings > Game**.
 
 The **Cards** panel offers **Download special cards** for the prepared run. Turn off launcher **Offline mode** in **Settings > Launcher** to use the download.
 
