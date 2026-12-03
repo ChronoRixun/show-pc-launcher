@@ -2,13 +2,29 @@
 
 Choose **Set up**, select your PS5 app0 folder for `PPSA30630` version `01.018.000`, and choose **Continue**. The launcher first checks the game folder. It downloads a package as needed, verifies it, and runs its `prepare26.py` against the dump in place. To point Setup at an extracted package, open **Use a package folder you already have** and choose a trusted package.
 
-**Settings > Updates** shows the selected package version, available or downloaded releases, and disk space used by packages and runs kept in the launcher cache. By default, Show 26 follows the launcher's Stable or Beta channel. You can also choose a channel just for Show 26. **Check for updates** includes Show 26. A download leaves your current run selected.
+**Settings > Updates** shows the confirmed package version, available downloads and space used by kept versions. Show 26 follows the launcher's Stable or Beta channel by default and supports its own setting.
 
-Choose **Set up again** in the Show 26 update row to use the downloaded package. A newer package that supports save carry-over copies saves and progress from the selected run. A package without that support asks before starting fresh. The previous run and its saves stay in the old package folder. To return to its own saved progress, choose **Reopen run** when Settings offers that version, or use the old package folder in **Set up again**. Each run keeps the progress you make in it. **⋯ > Set up again > Start a fresh run** prepares another run in the chosen package.
+## Multipart updates
 
-**Verify Files** checks the package inventory and asks preparation to check the existing run. **Play** starts `play26.py` in local-server mode for Diamond Dynasty. **Play offline** starts without its local server. Both modes check the prepared files first. **Download special cards** in the Cards panel is optional and unavailable in launcher offline mode.
+Starting with launcher 1.4.0 and package 0.1.7, **Download** fetches the missing package parts. Choose **Update** to prepare the new version. The launcher keeps the old set available while the update is pending. Start the game and reach the interactive title menu to confirm the trial. When the new package has a different server part, choose **Play** so the local Diamond Dynasty server is also checked. **Play offline** can confirm a trial when the server part is unchanged.
 
-## Release index
+**Restore previous** can cancel a pending update or return to the preceding package after confirmation. Switching between multipart releases uses the same saves, Diamond Dynasty state and cards. Prepare resets the primary and peer shader caches when switching packages. **Verify Files** checks the package inventory and asks Prepare to verify the selected run.
+
+The first multipart update can carry over validated saves and imported catalogue, artwork and texture data from the selected legacy run. That run remains available through the trial and as the first rollback target. Returning to it reopens its original save snapshot. Once the rollback window has moved to another multipart release, accounted-for legacy runs can be removed. Runs with distinct recognized saves are kept under `data/games/show26/legacy-archives/`. Runs with unrecognized data are kept for review.
+
+Each archive contains the run and an `origin.txt` with its original path, app0 folder and package version. Keep a copy of the archive when recovering it. The archived run can be moved outside the persistent install and used as a carry-over source with the corresponding verified legacy package and original app0 folder.
+
+## Multipart contract
+
+The Show 26 repository publishes `set.json` in the same `v<version>` release that can supply the legacy index. The schema 2 index identifies the selected version, channel, minimum launcher and ordered ZIP parts. The parts are runtime, server, tools, Python and optional immutable content. Each row records the version in which the ZIP last changed, the release asset name, length and lowercase SHA-256. Matching source is a manually downloaded release asset.
+
+The cache uses `packages/show26-sets/<version>/` for assembled sets and `packages/show26-sets/downloads/<sha256>.zip` for verified ZIPs. The launcher checks case-sensitive role allowlists and rejects file and directory name conflicts across parts. It generates the format 1 `show26-package.json` and sorted `SHA256SUMS.txt` at assembly. Kept sets reference the ZIPs that can be reused for subsequent updates.
+
+The persistent install is under `data/games/show26/`. The game uses `run/`, imported cards and texture generations use `import-cache/`, and prepared files use `prepared/<input-key>/`. The package owns `selection.json` and the install lock. The launcher stores its current, previous and pending versions in `launcher-selection.json`. Play confirms a trial with the package's atomically written readiness receipt, tied to the selected version, package fingerprint, run and mode.
+
+## Legacy full-ZIP releases
+
+Select **Set up again** to switch to a downloaded full ZIP. A package that supports save carry-over copies progress from the selected run. Other packages ask before starting fresh. **Reopen run** returns to a previous run when available. **⋯ > Set up again > Start a fresh run** prepares a separate legacy run. You can also choose an extracted package folder in offline setup.
 
 `ChronoRixun/show26-pc` publishes `show26-set.json` on releases tagged `v<version>`. Stable selects the newest final release with this index. Beta also considers pre-releases. Releases without the index are skipped.
 
@@ -29,7 +45,7 @@ Choose **Set up again** in the Show 26 update row to use the downloaded package.
 
 The index has exactly the fields shown. `version` matches the release tag. `channel` is `beta` exactly when GitHub marks the release as a pre-release. The package name is a plain ZIP filename and its size must match the release asset. `min_launcher` sets the oldest compatible launcher.
 
-## Package cache and preparation
+### Legacy cache and preparation
 
 The launcher hashes the ZIP while downloading it and compares the byte count and SHA-256 with the index before caching it as `packages/show26-downloads/<sha256>.zip`. Before using a cached ZIP, it hashes the file again. Download and extraction each require 10% disk-space headroom. Extraction uses a staging folder and publishes the verified package with one rename to `packages/show26-<version>`. Offline setup can use a previously extracted package.
 
@@ -42,4 +58,4 @@ The launcher keeps the newest fetched package, the active one, and every package
 ## Verification
 
 - Generate with `generate.bat --update-fixture` and build Release x64. Run `show-pc-tests.exe`, `node src/tests/ui/run.js`, and `python -B src/tests/package_golden.py`.
-- Run `python -B tools/dev/check_features.py`. Its off-screen checks use a loopback release feed and stand-in packages for setup, cancellation, corrupted ZIP refusal, game file protection, offline reuse, and save carry-over.
+- Run `python -B tools/dev/check_features.py --show26-fixtures <Show 26 fixture-017 folder>`. The checks serve a scratch copy over loopback and verify the initial download and the server-only update. A runnable stand-in adds coverage for preparation, readiness, card retention, migration and restore.

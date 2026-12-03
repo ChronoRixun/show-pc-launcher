@@ -55,7 +55,7 @@ The MLB The Show 24 tile works like the MLB The Show 23 one, with these differen
 
 Choose **Set up**, select your PS5 app0 folder, and choose **Continue**. The launcher downloads, verifies and prepares the package in its data folder. In offline mode, setup can use a package already prepared for setup by the launcher. You can also open **Use a package folder you already have** and choose an extracted package you trust.
 
-Under **Settings > Updates**, the Show 26 row shows the installed package and lets you choose Stable, Beta, or follow the launcher. Download a new package there, then choose **Set up again** to switch to it. If the new package supports copying saves and progress, setup copies them and keeps the old run. Otherwise, setup asks before starting the new version with fresh progress. Open **⋯ > Set up again** to start a fresh run deliberately. [Show 26 setup and package details](docs/show26.md)
+Under **Settings > Updates**, the Show 26 row shows the installed package and lets you choose Stable, Beta, or follow the launcher. With Show 26 package 0.1.7 and launcher 1.4.0, download the missing parts, then choose **Update**. Saves and imported cards stay in the same install. Start the game to confirm the update and use **Restore previous** if you need the earlier version. Full-ZIP releases still use **Set up again**. [Show 26 setup and package details](docs/show26.md)
 
 **Play** starts the local server for Diamond Dynasty. **Play offline** starts without the local server. Show 26 package 0.1.6 or newer uses the player name from **Settings > Game**.
 

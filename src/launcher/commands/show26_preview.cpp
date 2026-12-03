@@ -5,6 +5,7 @@
 #include "games/game.hpp"
 #include "games/show26.hpp"
 #include "games/show26_card_progress.hpp"
+#include "games/show26_install.hpp"
 #include "show23/child_process.hpp"
 #include "show23/player_name.hpp"
 #include "tools/checked_download.hpp"
@@ -12,9 +13,11 @@
 #include "updater/launcher_update.hpp"
 #include "updater/release_source.hpp"
 #include "updater/show26_packages.hpp"
+#include "updater/show26_sets.hpp"
 #include "versioned_start.hpp"
 
 #include <utils/flags.hpp>
+#include <utils/finally.hpp>
 #include <utils/http.hpp>
 #include <utils/named_mutex.hpp>
 #include <utils/properties.hpp>
@@ -31,6 +34,8 @@ namespace commands::show26_preview
         namespace fs = std::filesystem;
         namespace paths = show23::input_paths;
         namespace packages = show26_packages;
+        namespace sets = show26_sets;
+        namespace persistent = show26_install;
         using release_channel::channel;
         using utils::string::path_to_utf8;
         using utils::string::utf8_to_path;
@@ -44,7 +49,7 @@ namespace commands::show26_preview
             games::server_variable{L"PYTHONDONTWRITEBYTECODE", L"1"}};
         constexpr auto server_ignored_prefix = L"PYTHON";
 
-        enum class task { none, setup, verify, cards, play, check, download };
+        enum class task { none, setup, verify, cards, play, check, download, update, restore, count };
         enum class step { check, download, verify, prepare, carry, finish };
         struct outcome
         {
@@ -61,7 +66,7 @@ namespace commands::show26_preview
 
         std::mutex mutex;
         task active{};
-        std::array<outcome, 7> results;
+        std::array<outcome, static_cast<std::size_t>(task::count)> results;
         const char* phase = "idle";
         step setup_step{};
         bool setup_done{}, setup_cancelled{}, setup_carry{};
@@ -73,6 +78,9 @@ namespace commands::show26_preview
         std::optional<std::uint64_t> kept_bytes;
         std::optional<channel> checked_channel;
         std::optional<packages::offer> offered_package;
+        std::optional<sets::offer> offered_set;
+        std::uint64_t missing_parts{};
+        std::optional<unsigned> legacy_review;
         std::string channel_error;
         bool unpublished{};
         std::jthread worker;
@@ -95,6 +103,7 @@ namespace commands::show26_preview
 
         fs::path data_root() { return utils::properties::get_appdata_path(); }
         fs::path cache_root() { return game_channel::packages_root(); }
+        fs::path install_root() { return persistent::root(data_root()); }
         std::string launcher_version() { return launcher_update::running_version(); }
 
         bool offline()
@@ -121,13 +130,15 @@ namespace commands::show26_preview
             std::optional<packages::offer> offer;
             std::string error;
             bool unpublished{};
+            std::optional<sets::offer> multipart;
         };
 
         feed_result check_feed(const channel selected, const std::stop_token stop)
         {
             if (offline() || stop.stop_requested()) return {};
             const std::string repo = "ChronoRixun/show26-pc";
-            const auto release = release_source::resolve_asset(repo, selected, packages::set_file);
+            const bool supports_parts = release_channel::compare(launcher_version(), sets::minimum_launcher) >= 0;
+            const auto release = release_source::resolve_show26(selected, supports_parts);
             if (!release.chosen) return {{}, release.error, release.unpublished};
             const auto& chosen = *release.chosen;
             const auto url_for = [&](const std::string& name, const std::uint64_t limit)
@@ -137,19 +148,36 @@ namespace commands::show26_preview
                     return std::string{};
                 return release_source::file_url(repo, chosen, name);
             };
-            const auto index_url = url_for(packages::set_file, packages::manifest_limit);
-            if (index_url.empty()) return {{}, "The release has no usable show26-set.json."};
+            const bool multipart = supports_parts && chosen.find(sets::index);
+            const auto index = multipart ? sets::index : packages::set_file;
+            const auto index_url = url_for(index, packages::manifest_limit);
+            if (index_url.empty()) return {{}, std::string("The release has no usable ") + index + "."};
             std::string json;
             const auto response = utils::http::get_data_stream(index_url, {}, {}, {},
                 [&](const char* bytes, std::size_t count)
                 {
-                    if (count > packages::manifest_limit - json.size()) return false;
+                    if (stop.stop_requested() || count > packages::manifest_limit - json.size()) return false;
                     json.append(bytes, count);
                     return true;
                 }, [&] { return stop.stop_requested(); }, 20, 0);
             if (!response || response->code != CURLE_OK || response->response_code != 200 ||
-                json.size() != chosen.find(packages::set_file)->size)
-                return {{}, "Could not download show26-set.json."};
+                json.size() != chosen.find(index)->size)
+                return {{}, std::string("Could not download ") + index + "."};
+            if (multipart)
+            {
+                auto set = sets::parse(json);
+                if (!set) return {{}, "Expected a schema 2 Show 26 set.json with unique, known fields."};
+                if (auto error = sets::offer_error(*set, chosen, selected, launcher_version()); !error.empty())
+                    return {{}, std::move(error)};
+                std::vector<std::string> urls;
+                for (const auto& part : set->parts)
+                {
+                    auto url = url_for(part.name, part.size);
+                    if (url.empty()) return {{}, "A Show 26 part URL does not match the release repository."};
+                    urls.push_back(std::move(url));
+                }
+                return {{}, {}, false, sets::offer{std::move(*set), std::move(json), std::move(urls)}};
+            }
             auto set = packages::parse(json);
             if (!set) return {{}, "Expected a schema 1 show26-set.json with unique, known fields."};
             if (auto error = packages::offer_error(*set, chosen, selected, launcher_version()); !error.empty())
@@ -161,9 +189,12 @@ namespace commands::show26_preview
 
         void store_check(channel selected, feed_result result)
         {
+            const auto missing = result.multipart ? sets::missing_bytes(cache_root(), result.multipart->set) : 0;
             std::lock_guard lock(mutex);
             checked_channel = selected;
             offered_package = std::move(result.offer);
+            offered_set = std::move(result.multipart);
+            missing_parts = missing;
             channel_error = std::move(result.error);
             unpublished = result.unpublished;
         }
@@ -187,9 +218,27 @@ namespace commands::show26_preview
                 }, [&] { return stop.stop_requested() || offline(); },
                 [setup] { if (setup) advance(step::verify); }
             }, checked_download::download_file);
-            const auto used = packages::kept_bytes(cache_root());
             std::lock_guard lock(mutex);
-            kept_bytes = used;
+            kept_bytes.reset();
+            return result;
+        }
+
+        packages::result fetch_set(const sets::offer& offer, const std::stop_token stop, const bool setup)
+        {
+            if (setup) advance(step::download);
+            const auto result = sets::fetch(cache_root(), offer, {
+                [&](std::uint64_t done, std::uint64_t total)
+                {
+                    std::lock_guard lock(mutex);
+                    bytes_done = done;
+                    bytes_total = total;
+                }, [&] { return stop.stop_requested(); },
+                [&] { if (setup) advance(step::verify); }
+            }, checked_download::download_file);
+            const auto missing = result.error.empty() ? 0 : sets::missing_bytes(cache_root(), offer.set);
+            std::lock_guard lock(mutex);
+            kept_bytes.reset();
+            missing_parts = missing;
             return result;
         }
 
@@ -266,8 +315,9 @@ namespace commands::show26_preview
 
         bool managed_package(const fs::path& root, std::string_view version)
         {
-            return !root.empty() && packages::cached(cache_root(), version).has_value() &&
-                same_path(root, packages::folder(cache_root(), version));
+            return !root.empty() && ((same_path(root, packages::folder(cache_root(), version)) &&
+                packages::cached(cache_root(), version).has_value()) ||
+                (same_path(root, sets::folder(cache_root(), version)) && sets::cached(cache_root(), version).has_value()));
         }
 
         std::string check_dump(const fs::path& dump)
@@ -293,6 +343,10 @@ namespace commands::show26_preview
             const auto launcher = launcher_version();
             if (!version.empty())
             {
+                const auto set = sets::cached(root, version);
+                if (set && (channel == release_channel::channel::beta || set->channel == channel) &&
+                    release_channel::compare(launcher, sets::minimum_launcher) >= 0)
+                    return {sets::folder(root, version), {}};
                 const auto cached = packages::cached(root, version);
                 if (!cached || (channel == release_channel::channel::stable && cached->set.channel != channel) ||
                     release_channel::compare(launcher, cached->set.min_launcher) < 0)
@@ -301,16 +355,21 @@ namespace commands::show26_preview
             }
             if (!current.runtime.empty() && show26::read_package(current.runtime).error.empty())
                 return {current.runtime, {}};
-            if (const auto cached = packages::newest(root, channel, launcher))
-                return {packages::folder(root, cached->set.version), {}};
+            const auto cached = packages::newest(root, channel, launcher);
+            if (const auto set = sets::newest(root, channel, launcher);
+                set && (!cached || release_channel::compare(set->version, cached->set.version) >= 0))
+                return {sets::folder(root, set->version), {}};
+            if (cached) return {packages::folder(root, cached->set.version), {}};
             if (offline())
                 return {{}, "No Show 26 package is available offline. Choose an extracted package folder."};
             advance(step::download);
             auto checked = check_feed(channel, stop);
             auto offer = checked.offer;
+            auto multipart = checked.multipart;
             auto error = checked.error;
             store_check(channel, std::move(checked));
             if (stop.stop_requested()) return {{}, "cancelled"};
+            if (multipart) return fetch_set(*multipart, stop, true);
             if (!offer)
                 return {{}, error.empty() ? "No Show 26 package is published for this channel." : std::move(error)};
             return fetch_package(*offer, current.runtime, stop, true);
@@ -341,16 +400,21 @@ namespace commands::show26_preview
             return regular(selected.run() / "app.exe") && regular(selected.run() / "app-online.exe");
         }
 
-        bool carried(const fs::path& run)
+        bool carried(const fs::path& run, const selection* legacy = nullptr, const std::string_view current = {})
         {
             const auto bytes = versions::read_record(run / "carry-over.json", 1024 * 1024);
             rapidjson::Document receipt;
             receipt.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(bytes.data(), bytes.size());
-            return receipt.IsObject() && field(receipt, "result") == "ok" &&
+            const auto accepted = receipt.IsObject() && !receipt.HasParseError() && field(receipt, "result") == "ok" &&
                 std::count_if(receipt.MemberBegin(), receipt.MemberEnd(), [](const auto& member)
                 {
                     return std::string_view(member.name.GetString(), member.name.GetStringLength()) == "result";
                 }) == 1;
+            if (!accepted || !legacy) return accepted;
+            return receipt.HasMember("schema") && receipt["schema"].IsUint() && receipt["schema"].GetUint() == 1 &&
+                receipt.HasMember("files") && receipt["files"].IsArray() &&
+                field(receipt, "from_package_version") == legacy->version && field(receipt, "to_package_version") == current &&
+                same_path(utf8_to_path(field(receipt, "from_run")), legacy->run());
         }
 
         std::string diagnostic(const fs::path& log, std::string_view prefix)
@@ -371,7 +435,7 @@ namespace commands::show26_preview
 
         outcome invoke(const show26::package& runtime, const fs::path& script,
             std::span<const std::wstring> args, std::stop_token stop_token, task operation = task::none,
-            bool keep_log = false)
+            bool keep_log = false, const std::function<void()>& started = {})
         {
             if (stop_token.stop_requested()) return {};
             const auto logs = paths::ensure_directory(data_root() / "logs" / "show26");
@@ -386,7 +450,8 @@ namespace commands::show26_preview
             paths::handle reader;
             if (operation == task::cards && output)
             {
-                progress.emplace(runtime.root);
+                progress.emplace(runtime.root, show26::card_download_progress::clock::now(),
+                    runtime.multipart ? install_root() / "import-cache" : fs::path{});
                 reader = paths::handle(CreateFileW(paths::extended(log).c_str(), GENERIC_READ,
                     FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                     FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
@@ -430,6 +495,7 @@ namespace commands::show26_preview
             };
             while (child.running() && !stop_token.stop_requested())
             {
+                if (started) started();
                 follow_cards(false);
                 std::this_thread::sleep_for(100ms);
             }
@@ -438,10 +504,254 @@ namespace commands::show26_preview
                 child.stop();
                 return {};
             }
+            if (started) started();
             follow_cards(true);
             if (child.exit_code() == 0) return {{}, keep_log ? log_path : ""};
             const auto detail = diagnostic(log, script == runtime.prepare ? "Prepare failed:" : "Play failed:");
             return {detail.empty() ? "The Show 26 preview command failed. See its log." : detail, log_path};
+        }
+
+        show26::package managed_runtime(const persistent::slot& value)
+        {
+            auto package = show26::read_package(sets::folder(cache_root(), value.version));
+            if (!sets::cached(cache_root(), value.version) || !package.multipart || package.fingerprint != value.fingerprint)
+                package.error = "The selected Show 26 set is missing or its package identity changed.";
+            return package;
+        }
+
+        std::string runtime_verification(const show26::package& runtime, const task operation)
+        {
+            if (operation == task::cards)
+                return show26::verify_package(runtime, {runtime.root / "server/card_import26.py",
+                    runtime.root / "server/card_art26.py", runtime.root / "server/card_art_runtime.py"});
+            if (runtime.multipart)
+                return show26::verify_package(runtime, {runtime.root / "runtime/relinker.exe",
+                    runtime.root / "runtime/tools/cert_write.exe", runtime.root / "runtime/tools/gen_key.exe",
+                    runtime.root / "server/olserver.py"});
+            return show26::verify_package(runtime);
+        }
+
+        std::vector<std::wstring> prepare_args(const fs::path& dump, const fs::path& root, const wchar_t* action)
+        {
+            return {dump.native(), (root / "run").native(), action, L"--import-cache", (root / "import-cache").native()};
+        }
+
+        void retire_legacy_runs(const fs::path& root, const persistent::selection& state)
+        {
+            if (!state.current || !state.previous || state.trial || state.previous_legacy) return;
+            const auto packages = paths::inspect(cache_root());
+            if (packages.error != paths::path_error::none || !packages.directory) return;
+            unsigned review{};
+            std::error_code error;
+            for (fs::directory_iterator it(packages.path, error), end; !error && it != end; it.increment(error))
+            {
+                const auto name = path_to_utf8(it->path().filename());
+                if (!name.starts_with("show26-") || !versions::valid_version(name.substr(7))) continue;
+                const auto version = name.substr(7);
+                {
+                    const auto out = paths::inspect(it->path() / "out", true);
+                    if (out.error != paths::path_error::none || (out.present && !out.directory)) { ++review; continue; }
+                    if (!out.present) continue;
+                    std::error_code entries;
+                    for (fs::directory_iterator run(out.path, entries), stop; !entries && run != stop; run.increment(entries))
+                    {
+                        const auto leaf = path_to_utf8(run->path().filename());
+                        const bool recognized = leaf.starts_with("launcher-") && leaf.size() == 25 &&
+                            leaf.find_first_not_of("0123456789abcdef", 9) == leaf.npos;
+                        if (!recognized || persistent::retire_legacy(root, run->path(), version) == persistent::retirement::kept)
+                            ++review;
+                    }
+                    if (entries) ++review;
+                }
+                persistent::prune_legacy_package(root, cache_root(), version);
+            }
+            utils::properties::store("show26-legacy-review", std::to_string(review));
+            std::lock_guard lock(mutex);
+            legacy_review = review;
+        }
+
+        void prune_managed(const fs::path& root, const persistent::selection& state)
+        {
+            persistent::prune(root, cache_root(), state);
+            retire_legacy_runs(root, state);
+            std::lock_guard lock(mutex);
+            kept_bytes.reset();
+        }
+
+        outcome stage_managed(const fs::path& root, persistent::selection state, const selection& legacy,
+                              const fs::path& dump, const show26::package& runtime, const task operation,
+                              const bool fresh, const std::stop_token stop)
+        {
+            if (!state.valid || (!state.dump.empty() && !same_path(state.dump, dump)))
+                return {"This Show 26 install uses another PS5 app0 folder or its launcher selection is damaged."};
+            if (state.selected() && state.selected().version != runtime.version &&
+                release_channel::compare(runtime.version, state.selected().version) <= 0)
+                return {"Use Restore previous to switch to an earlier Show 26 set."};
+            if (operation == task::setup) advance(step::prepare);
+            const auto run = root / "run";
+            bool migrate{};
+            {
+                const auto selection_path = paths::inspect(root / "selection.json", true);
+                if (selection_path.error != paths::path_error::none)
+                    return {"The Show 26 install selection path is unsafe."};
+                migrate = !fresh && !legacy.run_id.empty() && !selection_path.present;
+            }
+            auto args = prepare_args(dump, root, L"--update-in-place");
+            if (migrate)
+            {
+                if (!prepared(legacy) || !prepared_images(legacy) || !same_path(dump, legacy.dump))
+                    return {"The previous Show 26 run or its PS5 app0 folder could not be validated for migration."};
+                const auto source = show26::read_package(legacy.runtime);
+                if (source.fingerprint != legacy.fingerprint)
+                    return {"The previous Show 26 package changed before migration."};
+                if (auto error = show26::verify_package(source); !error.empty()) return {std::move(error)};
+                args = prepare_args(dump, root, L"--carry-check");
+                args.insert(args.end(), {L"--carry-from", legacy.run().native(), L"--legacy-package", source.root.native()});
+                const auto preflight = invoke(runtime, runtime.prepare, args, stop, task::none, true);
+                if (!preflight.message.empty() || stop.stop_requested()) return preflight;
+                if (operation == task::setup)
+                {
+                    std::lock_guard lock(mutex);
+                    setup_step = step::carry;
+                    setup_carry = true;
+                }
+                args.erase(args.begin() + 2);
+            }
+            const auto result = invoke(runtime, runtime.prepare, args, stop, task::none, migrate);
+            if (!result.message.empty() || stop.stop_requested()) return result;
+            const auto input = persistent::prepared_key(root, runtime);
+            if (input.empty() || (migrate && !carried(run, &legacy, runtime.version)))
+                return {"Preparation did not publish a verified Show 26 selection or carry-over receipt.", result.log};
+
+            state.dump = dump;
+            if (state.current.version == runtime.version && !state.trial)
+                state.current = {runtime.version, runtime.fingerprint, input};
+            else
+            {
+                state.trial = {runtime.version, runtime.fingerprint, input};
+                if (!state.current && !legacy.run_id.empty())
+                {
+                    state.previous = {};
+                    state.previous_legacy = true;
+                }
+            }
+            if (operation == task::setup) advance(step::finish);
+            if (!persistent::write(root, state)) return {"Could not save the pending Show 26 package selection."};
+            std::lock_guard lock(mutex);
+            kept_bytes.reset();
+            return {};
+        }
+
+        outcome restore_managed(const fs::path& root, persistent::selection state, const selection& legacy,
+                                const std::string& expected, const std::stop_token stop)
+        {
+            const auto rollback = state.trial ? state.current : state.previous;
+            if (rollback)
+            {
+                if (rollback.version != expected) return {"The Show 26 restore target has changed."};
+                const auto package = managed_runtime(rollback);
+                if (auto error = runtime_verification(package, task::restore); !error.empty()) return {std::move(error)};
+                const auto args = prepare_args(state.dump, root, L"--update-in-place");
+                const auto result = invoke(package, package.prepare, args, stop);
+                if (!result.message.empty() || stop.stop_requested()) return result;
+                const auto key = persistent::prepared_key(root, package);
+                if (key.empty()) return {"The previous Show 26 set did not publish a prepared selection."};
+                if (!state.trial)
+                {
+                    state.previous = state.current;
+                    state.previous_legacy = false;
+                }
+                state.current = {package.version, package.fingerprint, key};
+            }
+            else
+            {
+                if (!state.previous_legacy || expected != legacy.version || !prepared(legacy) || !prepared_images(legacy))
+                    return {"The previous legacy Show 26 run is unavailable."};
+                const auto package = show26::read_package(legacy.runtime);
+                if (package.fingerprint != legacy.fingerprint)
+                    return {"The previous legacy Show 26 package identity changed."};
+                if (auto error = show26::verify_package(package); !error.empty()) return {std::move(error)};
+                if (state.current) state.previous = std::exchange(state.current, {});
+                state.previous_legacy = false;
+            }
+            state.trial = {};
+            if (!persistent::write(root, state)) return {"Could not save the restored Show 26 selection."};
+            return {};
+        }
+
+        std::string server_digest(const persistent::slot& selected)
+        {
+            const auto set = sets::cached(cache_root(), selected.version);
+            return set ? set->parts[static_cast<unsigned>(sets::role::server)].sha256 : std::string{};
+        }
+
+        outcome operate_managed(const fs::path& root, persistent::selection state, const task operation,
+                                const std::wstring& mode, const std::stop_token stop)
+        {
+            const auto runtime = managed_runtime(state.selected());
+            if (auto error = runtime_verification(runtime, operation); !error.empty()) return {std::move(error)};
+            const auto dump = paths::inspect(state.dump);
+            if (dump.error != paths::path_error::none || !dump.directory || overlaps(dump.path, data_root()))
+                return {"The Show 26 PS5 app0 folder is missing or unsafe."};
+            const auto run = root / "run";
+            const auto prepared = persistent::prepared_key(root, runtime);
+            if (operation == task::verify)
+            {
+                const auto args = prepare_args(dump.path, root, L"--verify-only");
+                const auto result = invoke(runtime, runtime.prepare, args, stop, operation);
+                if (!result.message.empty() || stop.stop_requested()) return result;
+                return {"The Show 26 package and prepared files verified."};
+            }
+            if (prepared != state.selected().input_key)
+            {
+                const auto args = prepare_args(dump.path, root, L"--update-in-place");
+                const auto result = invoke(runtime, runtime.prepare, args, stop);
+                if (!result.message.empty() || stop.stop_requested()) return result;
+                if (persistent::prepared_key(root, runtime) != state.selected().input_key)
+                    return {"The prepared Show 26 selection differs from the recorded package inputs."};
+            }
+            if (operation == task::cards)
+            {
+                const auto args = prepare_args(dump.path, root, L"--fetch-card-art");
+                const auto result = invoke(runtime, runtime.prepare, args, stop, operation, true);
+                if (!result.message.empty() || stop.stop_requested()) return result;
+                return {{}, {}, {}, {}, true};
+            }
+            std::vector<std::wstring> args{L"--run", run.native(), L"--import-cache", (root / "import-cache").native()};
+            fs::path receipt;
+            if (state.trial)
+            {
+                const auto logs = paths::ensure_directory(data_root() / "logs" / "show26");
+                if (!logs.directory || logs.error != paths::path_error::none) return {"Could not create the Show 26 trial receipt folder."};
+                receipt = logs.path / ("ready-" + versions::request_id() + ".json");
+                const auto unused = paths::inspect(receipt, true);
+                if (unused.present || unused.error != paths::path_error::none)
+                    return {"Could not allocate a fresh Show 26 trial receipt path."};
+                args.insert(args.end(), {L"--ready-receipt", receipt.native()});
+            }
+            args.push_back(mode);
+            auto clean = utils::finally([&]
+            {
+                if (receipt.empty()) return;
+                std::error_code ignored;
+                fs::remove(receipt, ignored);
+            });
+            const bool eligible = mode == L"online" || persistent::offline_can_confirm(
+                server_digest(state.current), server_digest(state.trial));
+            bool confirmation_failed{};
+            const auto confirm = [&]
+            {
+                if (!state.trial || !eligible || confirmation_failed ||
+                    !persistent::valid_receipt(receipt, state.trial, run, utils::string::convert(mode))) return;
+                auto confirmed = state;
+                confirmed.confirm();
+                if (persistent::write(root, confirmed)) state = std::move(confirmed);
+                else confirmation_failed = true;
+            };
+            const auto result = invoke(runtime, runtime.play, args, stop, operation, false, confirm);
+            if (!receipt.empty() && !state.trial) prune_managed(root, state); // Play has released the install lock.
+            if (confirmation_failed) return {"Show 26 started, but the trial could not be confirmed."};
+            return result;
         }
 
         outcome perform(task operation, const fs::path& requested_dump, const fs::path& requested_runtime,
@@ -461,28 +771,41 @@ namespace commands::show26_preview
             if (!activity) return {"Show 26 is already in use."};
 
             auto selected = read_selection();
+            const auto install = install_root();
+            const auto state = persistent::read(install);
             if (operation == task::download)
             {
                 std::optional<packages::offer> offer;
+                std::optional<sets::offer> multipart;
                 {
                     std::lock_guard lock(mutex);
                     offer = offered_package;
+                    multipart = offered_set;
                 }
-                return {fetch_package(*offer, selected.runtime, stop_token, false).error};
+                if (multipart) return {fetch_set(*multipart, stop_token, false).error};
+                return {offer ? fetch_package(*offer, selected.runtime, stop_token, false).error :
+                    "The Show 26 release offer changed."};
             }
-            const auto dump = paths::inspect(operation == task::setup ? requested_dump : selected.dump);
+            if (!state.valid) return {"The Show 26 launcher selection is damaged."};
+            if (operation == task::restore) return restore_managed(install, state, selected, version, stop_token);
+            if (state.selected() && operation != task::setup && operation != task::update)
+                return operate_managed(install, state, operation, mode, stop_token);
+            const auto dump = paths::inspect(operation == task::setup ? requested_dump :
+                state.dump.empty() ? selected.dump : state.dump);
             if (!dump.directory || dump.error != paths::path_error::none) return {"Choose the PS5 app0 folder."};
             const auto data = paths::inspect(data_root());
             if (data.error != paths::path_error::none || overlaps(dump.path, data.path))
                 return {"Choose a PS5 app0 folder outside the launcher data folder."};
             auto runtime_path = selected.runtime;
-            if (operation == task::setup)
+            if (operation == task::setup || operation == task::update)
             {
                 if (auto error = check_dump(dump.path); !error.empty()) return {std::move(error)};
-                const auto source = setup_package(selected, requested_runtime, version, stop_token);
+                const auto source = operation == task::setup && requested_runtime.empty() && version.empty() && state.selected()
+                    ? packages::result{sets::folder(cache_root(), state.selected().version), {}}
+                    : setup_package(selected, requested_runtime, version, stop_token);
                 if (!source.error.empty()) return {source.error};
                 runtime_path = source.package;
-                advance(step::verify);
+                if (operation == task::setup) advance(step::verify);
             }
             const auto runtime = show26::read_package(runtime_path);
             if (!runtime.error.empty()) return {runtime.error};
@@ -490,17 +813,21 @@ namespace commands::show26_preview
             if (root.error != paths::path_error::none || overlaps(dump.path, root.path) ||
                 (overlaps(data.path, root.path) && !managed_package(root.path, runtime.version)))
                 return {"Choose a Show 26 package folder outside the PS5 app0 and launcher data folders."};
-            if (operation != task::setup && runtime.fingerprint != selected.fingerprint)
+            if (operation != task::setup && operation != task::update && runtime.fingerprint != selected.fingerprint)
                 return {"The Show 26 package changed. Run Set up again to use it."};
 
-            const auto card_list = runtime.root / "server" / "card_import26.py";
-            const auto card_art = runtime.root / "server" / "card_art26.py";
-            const auto card_packages = runtime.root / "server" / "card_art_runtime.py";
-            const auto error = operation == task::cards
-                ? show26::verify_package(runtime, {card_list, card_art, card_packages})
-                : show26::verify_package(runtime);
+            const auto error = runtime_verification(runtime, operation);
             if (!error.empty()) return {error};
             if (stop_token.stop_requested()) return {};
+            if (runtime.multipart && (operation == task::setup || operation == task::update))
+            {
+                if (!sets::cached(cache_root(), runtime.version) ||
+                    !same_path(runtime.root, sets::folder(cache_root(), runtime.version)))
+                    return {"Use the Show 26 channel to select an assembled multipart set."};
+                return stage_managed(install, state, selected, dump.path, runtime, operation, fresh_run, stop_token);
+            }
+            if (operation == task::update || (operation == task::setup && state.selected()))
+                return {"Use Restore previous before reopening a legacy Show 26 run."};
             fs::path carry_from;
             if (operation == task::setup)
             {
@@ -581,9 +908,8 @@ namespace commands::show26_preview
                 {
                     advance(step::finish);
                     if (!save_selection(selected)) return {"The preview was prepared, but its location could not be saved."};
-                    const auto used = packages::kept_bytes(cache_root());
                     std::lock_guard lock(mutex);
-                    kept_bytes = used;
+                    kept_bytes.reset();
                     return {};
                 }
                 return {"The Show 26 package and prepared files verified."};
@@ -615,7 +941,7 @@ namespace commands::show26_preview
                     setup_done = setup_step == step::finish && completed.message.empty();
                     setup_cancelled = !setup_done && (stop_token.stop_requested() || completed.message == "cancelled");
                 }
-                if (operation == task::download)
+                if (operation == task::download || operation == task::update || operation == task::restore)
                 {
                     channel_error = completed.message == "cancelled" ? "" : completed.message;
                 }
@@ -643,7 +969,8 @@ namespace commands::show26_preview
             if (operation == task::setup || operation == task::download)
             {
                 bytes_done = 0;
-                bytes_total = operation == task::download ? offered_package->set.size : 0;
+                bytes_total = operation == task::download
+                    ? (offered_set ? missing_parts : offered_package ? offered_package->set.size : 0) : 0;
             }
             if (operation == task::play) phase = "preparing";
             return true;
@@ -698,21 +1025,26 @@ namespace commands::show26_preview
         void status(rapidjson::Document& response)
         {
             const auto selected = read_selection();
-            const auto ready_marker = prepared(selected);
-            const auto runtime = ready_marker ? show26::read_package(selected.runtime) : show26::package{};
-            const bool ready = ready_marker && runtime.error.empty() && runtime.fingerprint == selected.fingerprint &&
-                prepared_images(selected);
+            const auto install = install_root();
+            const auto state = persistent::read(install);
+            const auto& managed = state.selected();
+            const bool ready_marker = state.valid && (managed ? regular(install / "run" / "preview26.json") : prepared(selected));
+            const auto runtime = ready_marker ? (managed ? managed_runtime(managed) : show26::read_package(selected.runtime)) :
+                show26::package{};
+            const bool ready = ready_marker && runtime.error.empty() &&
+                (managed || (runtime.fingerprint == selected.fingerprint && prepared_images(selected)));
             response.SetObject();
             auto& a = response.GetAllocator();
             response.AddMember("ready", ready, a);
             response.AddMember("setUp", ready_marker, a);
-            response.AddMember("gameMissing", !selected.run_id.empty() && !ready_marker, a);
-            response.AddMember("manualPackage", !selected.runtime.empty() && !paths::contains(cache_root(), selected.runtime), a);
+            response.AddMember("gameMissing", (managed || !selected.run_id.empty()) && !ready_marker, a);
+            response.AddMember("manualPackage", !managed && !selected.runtime.empty() &&
+                !paths::contains(cache_root(), selected.runtime), a);
             response.AddMember("busy", active != task::none, a);
             add_text(response, "version", show26::game_version, a);
-            add_text(response, "runtimeVersion", selected.version, a);
-            add_text(response, "runtimePath", path_to_utf8(selected.runtime), a);
-            add_text(response, "sourcePath", path_to_utf8(selected.dump), a);
+            add_text(response, "runtimeVersion", managed ? managed.version : selected.version, a);
+            add_text(response, "runtimePath", path_to_utf8(managed ? sets::folder(cache_root(), managed.version) : selected.runtime), a);
+            add_text(response, "sourcePath", path_to_utf8(managed ? state.dump : selected.dump), a);
             if (ready_marker && !ready)
                 add_text(response, "runtimeError", runtime.error.empty() ? "Run Verify Files or Set up again." : runtime.error, a);
         }
@@ -730,6 +1062,7 @@ namespace commands::show26_preview
         {
             checked_channel.reset();
             offered_package.reset();
+            offered_set.reset();
             channel_error.clear();
             unpublished = false;
         }
@@ -756,17 +1089,44 @@ namespace commands::show26_preview
         const auto launcher = launcher_version();
         const auto root = cache_root();
         const auto installed = read_selection();
+        const auto state = persistent::read(install_root());
+        const auto installed_version = state.current ? state.current.version : installed.version;
         const auto newer = [&](std::string_view version)
         {
-            return installed.version.empty() || release_channel::compare(version, installed.version) > 0;
+            return installed_version.empty() || release_channel::compare(version, installed_version) > 0;
         };
         const auto cached = packages::newest(root, selected, launcher);
-        const auto available = offered_package && newer(offered_package->set.version) &&
+        const auto cached_set = sets::newest(root, selected, launcher);
+        const bool uses_sets = offered_set || state.selected() || (cached_set &&
+            (!cached || release_channel::compare(cached_set->version, cached->set.version) >= 0) &&
+            (!offered_package || release_channel::compare(cached_set->version, offered_package->set.version) >= 0));
+        const auto set_ready = cached_set && newer(cached_set->version);
+        const auto set_available = offered_set && newer(offered_set->set.version) &&
+            (!cached_set || release_channel::compare(offered_set->set.version, cached_set->version) > 0);
+        const auto available = !uses_sets && offered_package && newer(offered_package->set.version) &&
             (!cached || release_channel::compare(offered_package->set.version, cached->set.version) > 0);
+        const auto rollback = state.trial ? state.current : state.previous;
+        const auto restore = rollback ? rollback.version :
+            state.previous_legacy && prepared(installed) && prepared_images(installed) ? installed.version : std::string{};
+        const bool has_run = state.current || !installed.run_id.empty();
+        const auto version = field(request, "version");
+        if (action == "update")
+        {
+            response.SetBool(state.valid && uses_sets && !state.trial && set_ready && has_run &&
+                version == cached_set->version && begin(task::update, {}, {}, {}, false, version));
+            return;
+        }
+        if (action == "restore")
+        {
+            response.SetBool(state.valid && !restore.empty() && version == restore &&
+                begin(task::restore, {}, {}, {}, false, version));
+            return;
+        }
         if (action == "download")
         {
-            response.SetBool(!is_offline && available && field(request, "version") == offered_package->set.version &&
-                begin(task::download));
+            const bool matches = uses_sets ? set_available && version == offered_set->set.version :
+                available && version == offered_package->set.version;
+            response.SetBool(!is_offline && matches && !state.trial && begin(task::download));
             return;
         }
         const auto previous = cached && installed.version != cached->set.version
@@ -774,33 +1134,57 @@ namespace commands::show26_preview
         const auto reopen = cached && !previous.run_id.empty() && previous.fingerprint == cached->fingerprint &&
             same_path(previous.runtime, packages::folder(root, cached->set.version));
         const auto downloaded = cached && (newer(cached->set.version) || reopen);
-        const bool transferring = active == task::download || (active == task::setup && offered_package &&
+        const bool transferring = active == task::download || (active == task::setup && (offered_package || offered_set) &&
             setup_step >= step::download && setup_step < step::prepare);
         const bool checking = active == task::check;
-        const auto channel_phase = transferring ? "downloading" : checking ? "checking" :
-            !is_offline && !channel_error.empty() ? "error" : !is_offline && available ? "available" :
-            downloaded ? "ready" : is_offline ? "offline" : unpublished ? "unpublished" :
-            offered_package ? "up-to-date" : "idle";
-        const auto latest = (available || transferring) && offered_package ? offered_package->set.version :
-            cached ? cached->set.version : installed.version;
-        if (!kept_bytes) kept_bytes = packages::kept_bytes(root);
+        const bool changing = active == task::update || active == task::restore;
+        const auto channel_phase = transferring ? "downloading" : checking ? "checking" : changing ? "preparing" :
+            state.trial ? "pending" : !channel_error.empty() ? "error" :
+            !is_offline && (uses_sets ? set_available : available) ? "available" :
+            (uses_sets ? set_ready : downloaded) ? "ready" : is_offline ? "offline" : unpublished ? "unpublished" :
+            (offered_package || offered_set) ? "up-to-date" : "idle";
+        const auto latest = uses_sets ?
+            (state.trial ? state.trial.version : (set_available || transferring) && offered_set ? offered_set->set.version :
+             cached_set ? cached_set->version : installed_version) :
+            ((available || transferring) && offered_package ? offered_package->set.version :
+             cached ? cached->set.version : installed_version);
+        if (!kept_bytes)
+            kept_bytes = packages::kept_bytes(root) + sets::kept_bytes(root) +
+                paths::folder_size(install_root() / "prepared", true).value_or(0);
         response.SetObject();
         auto& a = response.GetAllocator();
         add_text(response, "game", show26::key, a);
         add_text(response, "setting", channel_setting(), a);
         add_text(response, "channel", release_channel::channel_name(selected), a);
-        add_text(response, "installed", installed.version, a);
-        add_text(response, "bundled", cached ? cached->set.version : "", a);
+        add_text(response, "installed", installed_version, a);
+        add_text(response, "bundled", uses_sets ? (cached_set ? cached_set->version : "") :
+            (cached ? cached->set.version : ""), a);
         add_text(response, "latest", latest, a);
         add_text(response, "phase", channel_phase, a);
         add_text(response, "error", channel_error, a);
-        response.AddMember("busy", checking || transferring, a);
+        response.AddMember("busy", checking || transferring || changing, a);
         response.AddMember("blocked", active != task::none, a);
         response.AddMember("downloadCancelable", active == task::download, a);
-        response.AddMember("hasRun", !installed.run_id.empty(), a);
+        response.AddMember("hasRun", has_run, a);
+        response.AddMember("multipart", uses_sets, a);
+        add_text(response, "restore", restore, a);
+        response.AddMember("requiresOnline", state.trial && !persistent::offline_can_confirm(
+            server_digest(state.current), server_digest(state.trial)), a);
+        if (!legacy_review)
+        {
+            const auto stored = utils::properties::load("show26-legacy-review").value_or("");
+            if (!stored.empty() && stored.size() <= 8 && stored.find_first_not_of("0123456789") == stored.npos)
+                legacy_review = static_cast<unsigned>(std::stoul(stored));
+        }
+        if (legacy_review)
+        {
+            response.AddMember("legacyReview", *legacy_review, a);
+            if (*legacy_review) add_text(response, "legacyReviewPath", path_to_utf8(root), a);
+        }
         response.AddMember("reopen", reopen, a);
         response.AddMember("carryOver", downloaded && cached->carry_over && !reopen, a);
-        response.AddMember("missing", available ? packages::missing_bytes(root, offered_package->set) : 0, a);
+        response.AddMember("missing", uses_sets ? (set_available ? missing_parts : 0) :
+            (available ? packages::missing_bytes(root, offered_package->set) : 0), a);
         response.AddMember("done", transferring ? bytes_done : 0, a);
         response.AddMember("total", transferring ? bytes_total : 0, a);
         response.AddMember("keptBytes", *kept_bytes, a);
@@ -825,8 +1209,10 @@ namespace commands::show26_preview
         add_text(tile, "titleId", show26::title_id, a);
         add_text(tile, "playableVersion", show26::game_version, a);
         const auto selected = read_selection();
+        const auto managed = persistent::read(install_root()).selected().version;
         add_text(tile, "state", active == task::play ? "playing" : active == task::setup ? "settingUp" :
-            prepared(selected) ? "setUp" : selected.run_id.empty() ? "notSetUp" : "missing", a);
+            (!managed.empty() && regular(install_root() / "run" / "preview26.json")) || prepared(selected)
+            ? "setUp" : selected.run_id.empty() && managed.empty() ? "notSetUp" : "missing", a);
         rapidjson::Value art(rapidjson::kObjectType);
         add_text(art, "card", "show26-card.png", a);
         add_text(art, "banner", "show23-banner.png", a);
@@ -878,6 +1264,14 @@ namespace commands::show26_preview
         {
             std::lock_guard lock(mutex);
             reply(task::verify, response, begin(task::verify) ? "" : blocked);
+        });
+        ui.add_command("update-show26-package", [](const auto& request, auto& response)
+        {
+            channel_command("update", request, response);
+        });
+        ui.add_command("restore-show26-package", [](const auto& request, auto& response)
+        {
+            channel_command("restore", request, response);
         });
         ui.add_command("fetch-show26-cards", [](const auto&, auto& response)
         {

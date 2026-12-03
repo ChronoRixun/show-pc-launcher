@@ -8,7 +8,8 @@ namespace show26
     {
     public:
         using clock = std::chrono::steady_clock;
-        explicit card_download_progress(const std::filesystem::path& package, clock::time_point now = clock::now());
+        explicit card_download_progress(const std::filesystem::path& package, clock::time_point now = clock::now(),
+                                        const std::filesystem::path& import_cache = {});
         void append(std::string_view bytes);
         void finish();
         void sample(clock::time_point now = clock::now());

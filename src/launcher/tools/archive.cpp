@@ -1,6 +1,8 @@
 #include "std_include.hpp"
 #include "archive.hpp"
 
+#include <array>
+#include <share.h>
 #include <utils/finally.hpp>
 
 namespace archive
@@ -23,6 +25,25 @@ namespace archive
                 if (slash == name.npos) return result;
                 name.remove_prefix(slash + 1);
             }
+        }
+
+        unsigned zip_u16(const unsigned char* bytes)
+        {
+            return bytes[0] | (bytes[1] << 8);
+        }
+
+        bool zip64_marker(const unsigned char* bytes)
+        {
+            return std::all_of(bytes, bytes + 4, [](unsigned char byte) { return byte == 0xff; });
+        }
+
+        bool zip64_extra(mz_zip_archive& archive, const mz_uint64 offset, const unsigned size, const unsigned values)
+        {
+            if (!size) return values == 0;
+            std::array<unsigned char, 28> extra{};
+            return values && size == 4 + 8 * values && size <= extra.size() &&
+                mz_zip_read_archive_data(&archive, offset, extra.data(), size) == size &&
+                zip_u16(extra.data()) == 1 && zip_u16(extra.data() + 2) == size - 4;
         }
 
         bool space_for(const fs::path& directory, const std::uint64_t bytes, const std::uint64_t reserve)
@@ -68,7 +89,10 @@ namespace archive
         if (file_) return false;
         std::error_code error;
         const auto size = fs::file_size(source, error);
-        if (error || _wfopen_s(&file_, source.c_str(), L"rb") != 0 || !file_) return false;
+        if (error) return false;
+        const auto path = source.is_absolute() ? show23::input_paths::extended(source) : source.native();
+        file_ = _wfsopen(path.c_str(), L"rb", _SH_DENYWR);
+        if (!file_) return false;
         opened_ = mz_zip_reader_init_cfile(&zip_, file_, size, 0);
         return opened_;
     }
@@ -78,20 +102,48 @@ namespace archive
         return mz_zip_reader_get_num_files(&zip_);
     }
 
-    std::optional<zip_entry> zip_reader::entry(const mz_uint index)
+    std::optional<zip_entry> zip_reader::entry(const mz_uint index, const bool plain_files_only)
     {
         mz_zip_archive_file_stat info{};
         if (!mz_zip_reader_file_stat(&zip_, index, &info) || !info.m_is_supported) return std::nullopt;
-        const std::string_view name(info.m_filename);
-        // miniz's stat buffer can truncate long names, including names with embedded NULs.
-        if (mz_zip_reader_get_filename(&zip_, index, nullptr, 0) != name.size() + 1) return std::nullopt;
+        const auto name_length = mz_zip_reader_get_filename(&zip_, index, nullptr, 0);
+        if (name_length <= 1) return std::nullopt;
+        std::string name(name_length, '\0');
+        if (mz_zip_reader_get_filename(&zip_, index, name.data(), name_length) != name_length) return std::nullopt;
+        name.pop_back();
+        if (name.find('\0') != name.npos) return std::nullopt;
         const auto unix_type = (info.m_external_attr >> 16) & 0170000u;
         if ((info.m_version_made_by >> 8) == 3 && unix_type != 0 &&
             unix_type != (info.m_is_directory ? 0040000u : 0100000u)) return std::nullopt;
+        if (plain_files_only)
+        {
+            std::array<unsigned char, 46> central{};
+            std::array<unsigned char, 30> local{};
+            const auto central_offset = zip_.m_central_directory_file_ofs + info.m_central_dir_ofs;
+            if (info.m_is_directory || info.m_is_encrypted || (info.m_method != 0 && info.m_method != 8) ||
+                (unix_type && unix_type != 0100000u) ||
+                (info.m_external_attr & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE | FILE_ATTRIBUTE_DIRECTORY | 8)) ||
+                mz_zip_read_archive_data(&zip_, central_offset, central.data(), central.size()) != central.size() ||
+                mz_zip_read_archive_data(&zip_, info.m_local_header_ofs, local.data(), local.size()) != local.size() ||
+                zip_u16(central.data() + 34) ||
+                local[0] != 'P' || local[1] != 'K' || local[2] != 3 || local[3] != 4 ||
+                zip_u16(local.data() + 6) != info.m_bit_flag || zip_u16(local.data() + 8) != info.m_method ||
+                zip_u16(local.data() + 26) != name.size()) return std::nullopt;
+            const unsigned central_values = zip64_marker(central.data() + 24) +
+                zip64_marker(central.data() + 20) + zip64_marker(central.data() + 42);
+            const unsigned local_values = zip64_marker(local.data() + 22) + zip64_marker(local.data() + 18);
+            if (!zip64_extra(zip_, central_offset + central.size() + name.size(), zip_u16(central.data() + 30), central_values) ||
+                !zip64_extra(zip_, info.m_local_header_ofs + local.size() + name.size(),
+                    zip_u16(local.data() + 28), local_values)) return std::nullopt;
+            std::string local_name(name.size(), '\0');
+            if (mz_zip_read_archive_data(&zip_, info.m_local_header_ofs + local.size(),
+                    local_name.data(), local_name.size()) != local_name.size() || local_name != name)
+                return std::nullopt;
+        }
         if (info.m_is_directory && info.m_uncomp_size != 0) return std::nullopt;
         auto relative = zip_path(name, info.m_is_directory != 0);
         if (!relative) return std::nullopt;
-        return zip_entry{std::string(name), std::move(*relative), info.m_uncomp_size, info.m_is_directory != 0};
+        return zip_entry{std::move(name), std::move(*relative), info.m_uncomp_size, info.m_is_directory != 0};
     }
 
     bool zip_reader::extract(const mz_uint index, const mz_file_write_func callback, void* state)

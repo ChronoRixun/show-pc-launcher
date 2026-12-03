@@ -133,7 +133,7 @@ namespace release_source
         return outcome;
     }
 
-    release_channel::outcome resolve_asset(const std::string& repo, const channel selected, const std::string& asset)
+    release_channel::outcome resolve_show26(const channel selected, const bool multipart)
     {
         release_channel::outcome outcome;
         if (utils::flags::has_flag("offline"))
@@ -141,7 +141,7 @@ namespace release_source
             outcome.error = "Offline mode.";
             return outcome;
         }
-        const auto reply = get(api_base() + "/repos/" + repo + "/releases?per_page=30");
+        const auto reply = get(api_base() + "/repos/ChronoRixun/show26-pc/releases?per_page=30");
         outcome.error = release_resolver::describe_failure(reply);
         outcome.unpublished = reply.reached && reply.status == 404;
         if (!outcome.error.empty()) return outcome;
@@ -149,8 +149,9 @@ namespace release_source
         if (!outcome.error.empty()) return outcome;
         for (const auto& candidate : releases)
         {
-            if (candidate.draft || (selected == channel::stable && candidate.prerelease) || !candidate.find(asset))
-                continue;
+            if (candidate.draft || candidate.tag != "v" + candidate.version ||
+                (selected == channel::stable && (candidate.prerelease || release_channel::is_prerelease(candidate.version))) ||
+                (!candidate.find("show26-set.json") && !(multipart && candidate.find(set_file)))) continue;
             if (!outcome.chosen || release_channel::compare(candidate.version, outcome.chosen->version) > 0)
                 outcome.chosen = candidate;
         }

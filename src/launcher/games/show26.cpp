@@ -2,9 +2,12 @@
 #include "show26.hpp"
 #include "show23/input_paths.hpp"
 
+#include <array>
+#include <fstream>
 #include <set>
 #include <sstream>
 
+#include <utils/cryptography.hpp>
 #include <utils/string.hpp>
 #include <versions/records.hpp>
 
@@ -26,9 +29,9 @@ namespace show26
             return {item->value.GetString(), item->value.GetStringLength()};
         }
 
-        std::optional<fs::path> child(const fs::path& root, const std::string_view relative)
+        std::optional<fs::path> child(const fs::path& root, const std::string_view relative, std::size_t maximum = 240)
         {
-            if (!versions::safe_relative(relative)) return {};
+            if (!versions::safe_relative(relative, maximum)) return {};
             return paths::relative_child(root, utils::string::utf8_to_path(std::string(relative)));
         }
     }
@@ -64,14 +67,34 @@ namespace show26
         if (python->filename() != L"python.exe" || !prepare || prepare->filename() != L"prepare26.py" ||
             !play || play->filename() != L"play26.py" || !sums || sums->filename() != L"SHA256SUMS.txt") return result;
 
-        const auto checksums = versions::read_record(*sums, 2 * 1024 * 1024);
-        if (checksums.empty())
+        const auto index = paths::inspect(result.root / "set.json", true);
+        const bool multipart = index.present && !index.directory && index.error == paths::path_error::none;
+        result.error = "The Show 26 package checksum list is missing or unreadable.";
+        std::string checksums, fingerprint;
+        if (multipart)
         {
-            result.error = "The Show 26 package checksum list is missing or unreadable.";
-            return result;
+            const auto file = paths::inspect(*sums, false, true);
+            if (file.error != paths::path_error::none || file.directory || file.links != 1 || !file.length) return result;
+            utils::cryptography::sha256::stream hash;
+            hash.update(text.data(), text.size());
+            std::array<char, 64 * 1024> bytes;
+            for (std::uint64_t offset = 0; offset < file.length;)
+            {
+                const auto count = static_cast<std::size_t>((std::min<std::uint64_t>)(bytes.size(), file.length - offset));
+                if (!paths::read_at(file.pins.back().get(), offset, std::span(bytes).first(count))) return result;
+                hash.update(bytes.data(), count);
+                offset += count;
+            }
+            fingerprint = hash.finish_hex();
         }
-        return {result.root, *python, *prepare, *play, *sums, version, versions::sha256(text + checksums), checksums, {},
-                carry != doc.MemberEnd()};
+        else
+        {
+            checksums = versions::read_record(*sums, 2 * 1024 * 1024);
+            if (checksums.empty()) return result;
+            fingerprint = versions::sha256(text + checksums);
+        }
+        return {result.root, *python, *prepare, *play, *sums, version, std::move(fingerprint),
+            std::move(checksums), {}, carry != doc.MemberEnd(), multipart};
     }
 
     std::string verify_package(const package& runtime,
@@ -80,15 +103,36 @@ namespace show26
         if (!runtime.error.empty()) return runtime.error;
         constexpr auto malformed = "The Show 26 package checksum list is invalid.";
         std::set<std::string> checked;
-        std::istringstream lines(runtime.checksums);
+        std::istringstream legacy(runtime.checksums);
+        const auto sums = runtime.multipart ? paths::inspect(runtime.sums, false, true) : paths::location{};
+        std::ifstream managed;
+        utils::cryptography::sha256::stream combined;
+        if (runtime.multipart)
+        {
+            if (sums.error != paths::path_error::none || sums.directory || sums.links != 1) return malformed;
+            managed.open(paths::extended(sums.path), std::ios::binary);
+            if (!managed) return malformed;
+            const auto descriptor = versions::read_record(runtime.root / "show26-package.json");
+            combined.update(descriptor.data(), descriptor.size());
+        }
+        std::istream& lines = runtime.multipart ? static_cast<std::istream&>(managed) : legacy;
+        std::string previous;
         for (std::string line; std::getline(lines, line);)
         {
-            if (line.ends_with('\r')) line.pop_back();
+            if (!runtime.multipart && line.ends_with('\r')) line.pop_back();
             if (line.size() < 67 || line[64] != ' ' || (line[65] != ' ' && line[65] != '*')) return malformed;
             const auto digest = utils::string::to_lower(line.substr(0, 64));
             if (digest.find_first_not_of("0123456789abcdef") != std::string::npos) return malformed;
             const auto relative = line.substr(66);
-            const auto target = child(runtime.root, relative);
+            if (runtime.multipart)
+            {
+                if (lines.eof() || line[65] != ' ' || !line.starts_with(digest) || relative <= previous ||
+                    relative == "set.json" || relative == "SHA256SUMS.txt") return malformed;
+                line += '\n';
+                combined.update(line.data(), line.size());
+                previous = relative;
+            }
+            const auto target = child(runtime.root, relative, runtime.multipart ? 32760 : 240);
             if (!target || !checked.insert(utils::string::to_lower(relative)).second) return malformed;
             const auto file = paths::inspect(*target, false, true);
             if (file.links != 1 || paths::sha256(file) != digest)
@@ -101,6 +145,25 @@ namespace show26
         if (!listed(runtime.python) || !listed(runtime.prepare) || !listed(runtime.play) ||
             !std::ranges::all_of(additional_files, listed))
             return "The Show 26 package checksum list omits a required file.";
+        if (runtime.multipart)
+        {
+            if (!lines.eof() || combined.finish_hex() != runtime.fingerprint || !checked.contains("show26-package.json"))
+                return malformed;
+            std::error_code error;
+            for (fs::recursive_directory_iterator it(paths::extended(runtime.root), error), end;
+                !error && it != end; it.increment(error))
+            {
+                const auto attrs = GetFileAttributesW(it->path().c_str());
+                if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+                    return "The Show 26 set contains a redirected file or folder.";
+                if (attrs & FILE_ATTRIBUTE_DIRECTORY) continue;
+                const auto name = utils::string::convert(it->path().lexically_relative(
+                    paths::extended(runtime.root)).generic_wstring());
+                if (name != "set.json" && name != "SHA256SUMS.txt" && !checked.contains(utils::string::to_lower(name)))
+                    return "The Show 26 set contains an unexpected file: " + name;
+            }
+            if (error) return "Could not verify the files in the Show 26 set.";
+        }
         return {};
     }
 }

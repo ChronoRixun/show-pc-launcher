@@ -59,7 +59,7 @@ namespace versions
     bool valid_folder(std::string_view name);
     std::string_view folder_version(std::string_view name);
     int compare(std::string_view left, std::string_view right);
-    bool safe_relative(std::string_view path);
+    bool safe_relative(std::string_view path, std::size_t maximum = 240);
 
     std::optional<inventory> parse_inventory(std::string_view data);
     std::optional<pointer> parse_pointer(std::string_view data);

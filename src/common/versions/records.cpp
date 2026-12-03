@@ -145,12 +145,12 @@ namespace versions
         return a_pre.size() == b_pre.size() ? 0 : a_pre.size() < b_pre.size() ? -1 : 1;
     }
 
-    bool safe_relative(const std::string_view path)
+    bool safe_relative(const std::string_view path, const std::size_t maximum)
     {
-        if (path.empty() || path.size() > 240) return false;
+        if (path.empty() || path.size() > maximum) return false;
         for (const auto component : split(path, '/'))
         {
-            if (component.empty() || component == "." || component == ".." ||
+            if (component.empty() || component.size() > 255 || component == "." || component == ".." ||
                 component.front() == ' ' || component.back() == ' ' || component.back() == '.' ||
                 component.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_+- .") != component.npos)
                 return false;

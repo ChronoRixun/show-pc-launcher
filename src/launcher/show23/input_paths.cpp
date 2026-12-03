@@ -125,7 +125,7 @@ namespace show23::input_paths
             return true;
         }
 
-        bool sum_folder(const fs::path& path, std::uint64_t& sum, unsigned depth)
+        bool sum_folder(const fs::path& path, std::uint64_t& sum, unsigned depth, bool skip_reparse)
         {
             if (depth == 256) return false;
             WIN32_FIND_DATAW entry{};
@@ -136,14 +136,18 @@ namespace show23::input_paths
             {
                 const std::wstring_view name(entry.cFileName);
                 if (name == L"." || name == L"..") continue;
-                if (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) return false;
+                if (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+                {
+                    if (skip_reparse) continue;
+                    return false;
+                }
                 if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
                 {
                     const auto child = path / name;
                     BY_HANDLE_FILE_INFORMATION info{};
                     location pin;
                     if (!inode(child, info, pin, false) || !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
-                        !sum_folder(child, sum, depth + 1)) return false;
+                        !sum_folder(child, sum, depth + 1, skip_reparse)) return false;
                 }
                 else
                 {
@@ -311,12 +315,12 @@ namespace show23::input_paths
         return hash.finish_hex();
     }
 
-    std::optional<std::uint64_t> folder_size(const fs::path& folder)
+    std::optional<std::uint64_t> folder_size(const fs::path& folder, const bool skip_reparse)
     {
         const auto root = inspect(folder);
         if (root.error != path_error::none || !root.directory) return std::nullopt;
         std::uint64_t size = 0;
-        return sum_folder(root.path, size, 0) ? std::optional(size) : std::nullopt;
+        return sum_folder(root.path, size, 0, skip_reparse) ? std::optional(size) : std::nullopt;
     }
 
     bool probe(const fs::path& existing, const bool creating_folder)

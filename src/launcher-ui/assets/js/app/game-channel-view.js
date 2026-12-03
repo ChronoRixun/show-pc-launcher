@@ -30,14 +30,19 @@
             case 'checking': return t('gameChannel.checking');
             case 'up-to-date': return info.installed || info.bundled ? t('settings.upToDate') :
                 t('gameChannel.ready', { version: info.latest });
-        case 'available': return info.game === 'show26' && !info.missing ? t('show26.cachedZip', { version: info.latest }) :
+            case 'available': return info.multipart && !info.missing ? t('show26.cachedParts', { version: info.latest }) :
+                info.game === 'show26' && !info.missing ? t('show26.cachedZip', { version: info.latest }) :
                 t('gameChannel.available', { version: info.latest, size: size(info.missing) });
             case 'downloading': {
                 const percent = info.total ? Math.floor(100 * info.done / info.total) : 0;
                 return t('gameChannel.downloading', { version: info.latest, percent });
             }
-            case 'ready': return t(info.game === 'show26' ? 'show26.downloaded' : 'gameChannel.ready',
+            case 'ready': return t(info.multipart && info.hasRun ? 'show26.partsReady' :
+                info.game === 'show26' ? 'show26.downloaded' : 'gameChannel.ready',
                 { version: info.latest || info.bundled });
+            case 'preparing': return t('show26.preparingUpdate');
+            case 'pending': return t(info.requiresOnline ? 'show26.pendingOnline' : 'show26.pending',
+                { version: info.latest });
             case 'unpublished': return t(info.game === 'show26' ? 'show26.unpublished' : 'gameChannel.unpublished');
             case 'offline': return t('gameChannel.offline');
             case 'error': return t('gameChannel.error', { error: info.error || '' });
@@ -110,7 +115,7 @@
                 legacy.hidden = true;
             } else if (game.commands?.changeRuntime) runtimeActions(game, heading.id, group, controls);
             if (game.features.preview) {
-                for (const name of ['show26-update-note', 'show26-kept-space']) {
+                for (const name of ['show26-update-note', 'show26-kept-space', 'show26-legacy-review']) {
                     const note = make('p', 'status-line update-note');
                     note.id = name;
                     note.hidden = true;
@@ -127,7 +132,7 @@
         box.hidden = !state.games.length;
         for (const game of state.games) {
             const info = state.channels[game.key] || {};
-            const installed = window.launcherRuntimeVersion?.(game, info) || info.installed;
+            const installed = info.multipart ? info.installed : window.launcherRuntimeVersion?.(game, info) || info.installed;
             const source = window.launcherRuntimeSource?.(game) || {};
             const version = $('game-channel-version-' + game.key);
             const preview = game.features.preview;
@@ -168,8 +173,8 @@
             slot.appendChild(wrap);
             slot.appendChild(download);
             if (preview) {
-                const addAction = (id, label, handler) => {
-                    const button = make('button', 'btn btn-secondary', label);
+                const addAction = (id, label, handler, style = 'btn-secondary') => {
+                    const button = make('button', 'btn ' + style, label);
                     button.id = id;
                     button.type = 'button';
                     button.setAttribute('aria-labelledby', 'game-group-' + game.key + ' ' + id);
@@ -177,24 +182,39 @@
                     slot.appendChild(button);
                     return button;
                 };
-                if (info.phase === 'ready') {
+                if (info.phase === 'ready' && info.multipart && info.hasRun) {
+                    const update = addAction('settings-update-show26', t('show26.update'),
+                        () => switchShow26('update', info.latest));
+                    update.disabled = !!info.blocked;
+                } else if (info.phase === 'ready') {
                     const setup = addAction('settings-setup-show26', t(info.reopen ? 'show26.reopen' : info.hasRun ? 'show26.setupAgain' : 'game.setup'),
                         () => document.dispatchEvent(new CustomEvent('show26-package-setup', {
                             detail: { version: info.latest }
                         })));
                     setup.disabled = !!info.blocked;
                 }
+                if (info.restore) {
+                    const restore = addAction('settings-restore-show26', t('show26.restore'),
+                        () => switchShow26('restore', info.restore), 'btn-ghost');
+                    restore.disabled = !!info.blocked;
+                    restore.title = info.restore;
+                }
                 if (info.downloadCancelable)
                     addAction('settings-cancel-show26', t('common.cancel'), () => run('cancel-game-channel', { game: game.key }));
                 const note = $('show26-update-note');
-                note.hidden = info.phase !== 'ready' || !info.hasRun;
-                note.textContent = t(info.reopen ? 'show26.reopenNote' :
+                note.hidden = info.multipart ? !(info.phase === 'pending' && info.error) :
+                    info.phase !== 'ready' || !info.hasRun;
+                note.textContent = info.multipart ? info.error || '' : t(info.reopen ? 'show26.reopenNote' :
                     info.carryOver ? 'show26.carryUpdateNote' : 'show26.updateNote', {
                     version: info.latest, previous: installed
                 });
                 const space = $('show26-kept-space');
                 space.hidden = !info.keptBytes;
                 space.textContent = t('show26.keptSpace', { size: size(info.keptBytes) });
+                const legacy = $('show26-legacy-review');
+                legacy.hidden = !info.legacyReview;
+                legacy.textContent = t('show26.legacyReview', { count: info.legacyReview });
+                legacy.title = info.legacyReviewPath || '';
             }
         }
         document.dispatchEvent(new CustomEvent('game-channel-rendered'));
@@ -249,6 +269,16 @@
         }
         await follow();
         if (state.channels[key]?.phase === 'ready') document.dispatchEvent(new CustomEvent('game-runtime-ready', { detail: { game: key } }));
+    }
+
+    async function switchShow26(action, version) {
+        if (!await run(action + '-show26-package', { version })) {
+            state.channels.show26 = { ...state.channels.show26, phase: 'error', error: t('gameChannel.busy') };
+            render();
+            return;
+        }
+        await follow();
+        document.dispatchEvent(new CustomEvent('game-runtime-ready', { detail: { game: 'show26' } }));
     }
 
     async function choose(key, channel) {

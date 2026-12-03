@@ -5,6 +5,7 @@ import contextlib
 import ctypes
 from ctypes import wintypes
 import hashlib
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json
 import os
@@ -14,12 +15,13 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 import traceback
 import uuid
 from datetime import datetime
 from types import SimpleNamespace
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from launcher_cdp import LOOPBACK, session
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -573,6 +575,254 @@ def show26_package_members(files, version, carry=False):
     checksum = "".join(f"{hashlib.sha256(content).hexdigest()}  {path}\n"
                        for path, content in sorted(members.items()))
     return dict(members, **{"SHA256SUMS.txt": checksum.encode()})
+
+
+@contextlib.contextmanager
+def show26_fixture_feed(directory):
+    requests = []
+
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=directory, **kwargs)
+
+        def do_GET(self):
+            requests.append(self.path)
+            super().do_GET()
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer((LOOPBACK, 8177), Handler) as service:
+        thread = threading.Thread(target=service.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield requests
+        finally:
+            service.shutdown()
+            thread.join()
+
+
+def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=False, legacy=None):
+    """Use the publisher's two versions, optionally adding executable fixture commands."""
+    first, second = "0.1.7-fixture", "0.1.7-fixture.1"
+    repo = "ChronoRixun/show26-pc"
+    case = f"migrate-{legacy}" if legacy else "managed" if runnable else "published"
+    directory = work / case
+    shutil.copytree(fixtures, directory)
+    feed_path = directory / "repos" / repo / "releases"
+    assets = directory / repo / "releases/download"
+    suffix = "m15" if legacy == "0.1.5" else "m16" if legacy else case
+    instance = f"{name}-s26-{suffix}"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    dump = work / f"{case}-app0"
+    write(dump / "eboot.bin", b"synthetic executable")
+    write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
+    control = work / f"{case}-play-mode.txt"
+    control.write_text("ready")
+    flags = ("-fixture-capture-window",) if capture else ()
+    game = {"game": "show26"}
+    install = data / "data/games/show26"
+    run, cache = install / "run", install / "import-cache"
+
+    if legacy:
+        previous = data / "packages" / f"show26-{legacy}"
+        legacy_run = previous / "out/launcher-0123456789abcdef"
+        legacy_cache = previous / "server/content/PPSA30630"
+        members = show26_package_members({"tools/prepare26.py": b"pass\n", "tools/play26.py": b"pass\n"},
+                                         legacy, carry=True)
+        for path, content in members.items():
+            write(previous / path, content)
+        fingerprint = hashlib.sha256(members["show26-package.json"] + members["SHA256SUMS.txt"]).hexdigest()
+        image_paths = {"app.exe": b"synthetic", "app-online.exe": b"synthetic"}
+        for kept, save in ((legacy_run, b"legacy save"),
+                           (previous / "out/launcher-f123456789abcdef", b"distinct save")):
+            write(kept / "_sd/save.dat", save)
+            for path, content in image_paths.items():
+                write(kept / path, content)
+            stamp = {"inputs": {"dump": str(dump), "title": "PPSA30630", "version": "01.018.000", "h2h": False,
+                                "package_version": legacy},
+                     "files": {path: hashlib.sha256(content).hexdigest() for path, content in image_paths.items()}}
+            write(kept / "preview26.json", json.dumps(stamp).encode())
+            (kept / "app0").mkdir()
+            result = subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(kept / "app0/dump-assets"), str(dump)],
+                                    capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            assert not result.returncode, result.stderr
+        write(legacy_cache / "cards/items-mlb_card.json", b'{"legacy":"catalogue"}')
+        picture = legacy_cache / "card-art/card.webp"
+        write(picture, b"legacy artwork")
+        if "-beta" in legacy:
+            os.link(picture, work / f"{legacy}-other-link.webp")
+        write(data / "user/show26.json", json.dumps({"dump": str(dump), "runtime": str(previous),
+            "run": "0123456789abcdef", "version": legacy, "fingerprint": fingerprint}).encode())
+
+    if runnable:
+        scripts = ROOT / "src/tests/fixtures"
+        tools = {"tools/prepare26.py": (scripts / "show26_managed_prepare.py").read_bytes(),
+                 "tools/play26.py": (scripts / "show26_managed_play.py").read_bytes()}
+        py = {path: contents for path, contents in show26_package_members({}, first).items() if path.startswith("python/")}
+        cards = {f"server/{name}.py": b"# Card fixture\n"
+                 for name in ("card_import26", "card_art26", "card_art_runtime")}
+        for version in (first, second):
+            path = assets / f"v{version}" / "set.json"
+            index = json.loads(path.read_bytes())
+            for row in index["parts"]:
+                role = row["part"]
+                if role in ("tools", "python", "server"):
+                    zip_path = path.parent / row["name"]
+                    with ZipFile(zip_path) as original:
+                        members = {member: original.read(member) for member in original.namelist()}
+                    members.update({"tools": tools, "python": py, "server": cards}[role])
+                    with ZipFile(zip_path, "w", ZIP_DEFLATED) as archive:
+                        for member, payload in sorted(members.items()):
+                            entry = ZipInfo(member)
+                            if member == "python/python.exe":
+                                entry.compress_type = ZIP_DEFLATED
+                                with archive.open(entry, "w", force_zip64=True) as output:
+                                    output.write(payload)
+                            else:
+                                archive.writestr(entry, payload, compress_type=ZIP_DEFLATED)
+                    row["size"] = zip_path.stat().st_size
+                    row["sha256"] = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+            path.write_text(json.dumps(index), encoding="utf-8")
+        for name in ("initial", "updated"):
+            file = directory / "feeds" / f"{name}.json"
+            releases = json.loads(file.read_bytes())
+            for release in releases:
+                for asset in release["assets"]:
+                    asset["size"] = (assets / release["tag_name"] / asset["name"]).stat().st_size
+            file.write_text(json.dumps(releases), encoding="utf-8")
+
+    initial = json.loads((assets / f"v{first}/set.json").read_bytes())
+    updated = json.loads((assets / f"v{second}/set.json").read_bytes())
+    changed = [part for part in updated["parts"] if part not in initial["parts"]]
+    assert [part["part"] for part in changed] == ["server"], changed
+    shutil.copyfile(directory / "feeds/initial.json", feed_path)
+    run_env = dict(env, LAUNCHER_FIXTURE_PORT="8177", LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))
+    downloaded = []
+
+    with show26_fixture_feed(directory) as requests, session(instance, available_ports()[0], exe, run_env, flags=flags) as launcher:
+        def wait_for(phase):
+            return launcher.wait_command("get-game-channel", lambda value: value["phase"] == phase, game)
+
+        def check(version, bytes_to_fetch):
+            expect(launcher.command("check-game-channel", game), True)
+            offer = wait_for("available")
+            expect((offer["latest"], offer["missing"]), (version, bytes_to_fetch))
+            return offer
+
+        def download(version, names):
+            before = len(requests)
+            expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+            wait_for("ready")
+            used = [path.rsplit("/", 1)[-1] for path in requests[before:] if path.endswith(".zip")]
+            expect(used, names)
+            downloaded.append(used)
+
+        def shot(state):
+            if not capture:
+                return
+            launcher.evaluate("document.getElementById('settings').click()")
+            launcher.evaluate("window.GameChannelView.reread()")
+            launcher.evaluate("document.querySelector('[data-game-group=show26]').scrollIntoView({block:'center'})")
+            capture(launcher, f"show26-multipart-{state}")
+
+        def play(mode):
+            expect(launcher.command("play-show26", {"mode": mode}), True)
+            return launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
+
+        expect(launcher.command("set-game-channel", {**game, "channel": "beta"}), True)
+        check(first, sum(part["size"] for part in initial["parts"]))
+        shot("first-download")
+        download(first, [part["name"] for part in initial["parts"]])
+        if runnable:
+            expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
+            if legacy:
+                expect(launcher.command("update-show26-package", {"version": first}), True)
+            else:
+                expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": first})["busy"], True)
+                setup = launcher.wait_command("get-show26-setup", lambda value: not value["busy"])
+                assert setup["succeeded"], setup
+            wait_for("pending")
+            if legacy:
+                expect((run / "_sd/save.dat").read_bytes(), b"legacy save")
+                expect((cache / "card-art/card.webp").read_bytes(), b"legacy artwork")
+                expect((cache / "card-art/card.webp").stat().st_nlink, 1)
+            play("online")
+            confirmed = wait_for("up-to-date")
+            expect(confirmed["installed"], first)
+            if legacy:
+                expect(confirmed["restore"], legacy)
+                assert legacy_run.is_dir()
+                expect(launcher.command("restore-show26-package", {"version": legacy}), True)
+                expect(wait_for("ready")["installed"], legacy)
+                expect((legacy_run / "_sd/save.dat").read_bytes(), b"legacy save")
+                expect(launcher.command("update-show26-package", {"version": first}), True)
+                wait_for("pending")
+                play("online")
+                expect(wait_for("up-to-date")["restore"], legacy)
+            else:
+                expect(launcher.command("fetch-show26-cards")["busy"], True)
+                cards = launcher.wait_command("get-show26-cards", lambda value: not value["busy"])
+                assert cards["result"] == "complete", cards
+            write(run / "_sd/save.dat", b"save after the first confirmed version")
+            write(run / "_PipelineCache/compiled", b"old shaders")
+            write(run / "peer/_PipelineCache/compiled", b"old peer shaders")
+
+        shutil.copyfile(directory / "feeds/updated.json", feed_path)
+        check(second, changed[0]["size"])
+        shot("server-download")
+        download(second, [changed[0]["name"]])
+        if runnable:
+            shot("update")
+            expect(launcher.command("update-show26-package", {"version": second}), True)
+            pending = wait_for("pending")
+            expect((pending["installed"], pending["restore"], pending["requiresOnline"]), (first, first, True))
+            shot("pending")
+            assert not (run / "_PipelineCache").exists() and not (run / "peer/_PipelineCache").exists()
+            play("offline")
+            expect(wait_for("pending")["installed"], first)
+            control.write_text("fail")
+            assert play("online")["message"].startswith("Play failed:")
+            expect(wait_for("pending")["restore"], first)
+            control.write_text("wait")
+            expect(launcher.command("play-show26", {"mode": "online"}), True)
+            launcher.wait_command("get-show26-play", lambda value: value["phase"] == "playing")
+            expect(launcher.command("stop-show26-play"), True)
+            launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
+            expect(wait_for("pending")["installed"], first)
+            control.write_text("ready")
+            play("online")
+            confirmed = wait_for("up-to-date")
+            expect((confirmed["installed"], confirmed["restore"]), (second, first))
+            if legacy:
+                assert not legacy_run.exists()
+                saved = list((install / "legacy-archives").glob(f"{legacy}-*/run/_sd/save.dat"))
+                assert len(saved) == 1 and saved[0].read_bytes() == b"distinct save", saved
+                expect((dump / "eboot.bin").read_bytes(), b"synthetic executable")
+            shot("confirmed")
+            write(run / "_PipelineCache/compiled", b"updated shaders")
+            expect(launcher.command("restore-show26-package", {"version": first}), True)
+            expect(wait_for("ready")["installed"], first)
+            assert not (run / "_PipelineCache").exists()
+            expect((run / "_sd/save.dat").read_bytes(), b"save after the first confirmed version")
+            expect((cache / "card-art/card.webp").read_bytes(), b"legacy artwork" if legacy else b"cached artwork")
+            expect(launcher.command("verify-show26")["busy"], True)
+            verified = launcher.wait_command("get-show26-verify", lambda value: not value["busy"])
+            assert "verified" in verified["message"], verified
+        else:
+            for version in (first, second):
+                assembled = data / "packages/show26-sets" / version
+                expect((assembled / "set.json").read_bytes(), (assets / f"v{version}/set.json").read_bytes())
+                descriptor = json.loads((assembled / "show26-package.json").read_bytes())
+                expect(descriptor["version"], version)
+                assert "show26-package.json" in (assembled / "SHA256SUMS.txt").read_text()
+        if not capture:
+            assert not visible_windows(launcher.pid)
+    return {"versions": [first, second], "zipRequests": downloaded, "changedBytes": changed[0]["size"],
+            "assembly": True, "simulatedReadiness": runnable, "cardsKept": runnable, "restored": runnable,
+            "migrated": legacy, "archivedDistinctSave": bool(legacy)}
 
 
 def show26_card_import(work, exe, env, name, *, capture=None):
@@ -2547,9 +2797,10 @@ def show23_versions_source(work, exe, env, name, packager):
             "afterRestore": restored, "placement": placement, "screenshots": shots, "visibleOrForegroundWindows": windows}
 
 
-def capture_fixtures(out, screenshots, capture_script, *, card_packager=None):
+def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, multipart=None):
     work = out / f"capture-{uuid.uuid4().hex[:12]}"
     work.mkdir()
+    screenshots.mkdir(parents=True, exist_ok=True)
     exe = work / brand.ENTRY
     shutil.copyfile(RELEASE / exe.name, exe)
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("LAUNCHER_FIXTURE_")}
@@ -2606,12 +2857,15 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None):
                                 check=False, capture_output=True, text=True, timeout=25,
                                 creationflags=subprocess.CREATE_NO_WINDOW)
         print(result.stdout, end="")
-        if result.returncode or "WARNING:" in result.stdout:
+        if result.returncode or "WARNING:" in result.stdout or "NOT CAPTURED" in result.stdout:
             failures.append(label)
         assert user32.GetForegroundWindow() != window, "The capture window became foreground."
 
     report = Report(work)
-    if card_packager:
+    if multipart:
+        report.check("show26-multipart-capture", lambda: show26_multipart(
+            work, exe, env, work.name, multipart, runnable=True, capture=capture))
+    elif card_packager:
         report.check("show23-card-capture", lambda: show23_card_pictures(
             work, exe, env, work.name, card_packager, capture=capture))
         report.check("show24-card-capture", lambda: show24_card_import(work, exe, env, work.name, capture=capture))
@@ -2624,7 +2878,7 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None):
     return int(status or bool(failures))
 
 
-def run(out, packager):
+def run(out, packager, multipart=None, multipart_only=False):
     work = out / f"run-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     name = work.name
@@ -2632,6 +2886,12 @@ def run(out, packager):
     top = work / "launcher"
     top.mkdir()
     exe = top / brand.ENTRY
+    if multipart_only:
+        shutil.copyfile(RELEASE / exe.name, exe)
+        env = {key: value for key, value in os.environ.items() if not key.upper().startswith("LAUNCHER_FIXTURE_")}
+        env["LAUNCHER_FIXTURE_MULTI_PROCESS"] = "1"
+        show26_multipart_checks(report, work, exe, env, name, multipart)
+        return report.finish()
     data = top / f"{brand.ROOT}-test-{name.lower()}"
     install = data / "fixture-install"
     engine_log = work / "engine.json"
@@ -2824,6 +3084,8 @@ def run(out, packager):
     report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))
     report.check("show26-card-import", lambda: show26_card_import(work, exe, env, name))
+    if multipart:
+        show26_multipart_checks(report, work, exe, env, name, multipart)
     report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
     report.check("show23-import", lambda: show23_import(work, exe, env, name, packager))
     report.check("show23-import-source", lambda: show23_import_source(work, exe, env, name, packager))
@@ -2831,6 +3093,14 @@ def run(out, packager):
     report.check("show23-play-after-cards", lambda: show23_play_after_cards(work, exe, env, name, packager))
     report.check("show23-card-pictures", lambda: show23_card_pictures(work, exe, env, name, packager))
     return report.finish()
+
+
+def show26_multipart_checks(report, work, exe, env, name, multipart):
+    report.check("show26-multipart-published", lambda: show26_multipart(work, exe, env, name, multipart))
+    report.check("show26-multipart-managed", lambda: show26_multipart(work, exe, env, name, multipart, runnable=True))
+    for version in ("0.1.5", "0.1.6-beta"):
+        report.check(f"show26-multipart-migrate-{version}", lambda: show26_multipart(
+            work, exe, env, name, multipart, runnable=True, legacy=version))
 
 
 def main():
@@ -2841,20 +3111,29 @@ def main():
     parser.add_argument("--screenshots", type=Path, help="Also copy the friend-match and import screenshots to this folder")
     captures = parser.add_mutually_exclusive_group()
     captures.add_argument("--show26-capture", type=Path, help="Capture the Show 26 setup and update states off-screen")
+    captures.add_argument("--show26-multipart-capture", type=Path, help="Capture the Show 26 multipart update row off-screen")
     captures.add_argument("--card-progress-capture", type=Path, help="Capture Cards progress for Show 23, 24 and 26 off-screen")
     parser.add_argument("--capture-script", type=Path, help="Path to the window capture command")
+    parser.add_argument("--show26-fixtures", type=Path, help="Read-only Show 26 out/fixture-017 directory")
+    parser.add_argument("--show26-multipart-only", action="store_true", help="Run only the Show 26 multipart checks")
     args = parser.parse_args()
     global SCREENSHOTS
     SCREENSHOTS = args.screenshots.resolve() if args.screenshots else None
     out = args.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
-    screenshots = args.show26_capture or args.card_progress_capture
+    multipart = args.show26_fixtures
+    if multipart and not (multipart / "feeds/initial.json").is_file():
+        parser.error("--show26-fixtures must point to the package team's fixture-017")
+    if (args.show26_multipart_only or args.show26_multipart_capture) and not multipart:
+        parser.error("Show 26 multipart checks require --show26-fixtures")
+    screenshots = args.show26_capture or args.card_progress_capture or args.show26_multipart_capture
     if screenshots:
         if not args.capture_script or not args.capture_script.is_file():
             parser.error("Window capture requires --capture-script")
         return capture_fixtures(out, screenshots.resolve(), args.capture_script.resolve(),
-                                card_packager=args.show23_packager.resolve() if args.card_progress_capture else None)
-    return run(out, args.show23_packager.resolve())
+                                card_packager=args.show23_packager.resolve() if args.card_progress_capture else None,
+                                multipart=multipart.resolve() if args.show26_multipart_capture else None)
+    return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None, args.show26_multipart_only)
 
 
 if __name__ == "__main__":

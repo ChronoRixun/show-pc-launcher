@@ -82,7 +82,9 @@ Show 24 sets name a `min_launcher` of `1.0.0` or earlier (set-v0.1.0 names `1.0.
 
 ## Show 26
 
-Show 26 uses a single complete package and its own release index. The update channel and controls use the same Settings section as the other games. [Show 26 setup and package contract](show26.md)
+Show 26 publishes schema 2 of the multipart index as `set.json` on its `v<version>` releases. Launcher 1.4.0 reads the ordered runtime, server, tools and Python parts, plus optional immutable content. It verifies each ZIP by digest and size, applies the role's path allowlist, and stages the combined package before publication. The source ZIP is available on the release page as a separate download.
+
+The Show 26 row uses **Download** for the missing parts and **Update** to prepare a trial. The launcher confirms the trial when the package reports the interactive title menu and, for Diamond Dynasty, a listening local server. The previous package remains available for restore. Full-ZIP releases use the schema 1 `show26-set.json` index. [Show 26 setup and package contract](show26.md)
 
 ## Launcher package
 

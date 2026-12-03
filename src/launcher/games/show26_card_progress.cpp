@@ -47,8 +47,10 @@ namespace show26
         }
     }
 
-    card_download_progress::card_download_progress(const std::filesystem::path& package, clock::time_point now)
-        : folder_(package / "server" / "content" / title_id / "card-art"), baseline_(picture_count(folder_)),
+    card_download_progress::card_download_progress(const std::filesystem::path& package, clock::time_point now,
+                                                   const std::filesystem::path& import_cache)
+        : folder_(import_cache.empty() ? package / "server" / "content" / title_id / "card-art" : import_cache / "card-art"),
+          baseline_(picture_count(folder_)),
           next_sample_(now + 1s)
     {
         if (baseline_) saved_ = 0;

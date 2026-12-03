@@ -52,7 +52,7 @@ namespace show23::input_paths
     location inspect(const fs::path& path, bool allow_missing = false, bool read_file = false);
     bool contains(const fs::path& directory, const fs::path& path);
     bool read_at(HANDLE file, std::uint64_t offset, std::span<char> out);
-    std::optional<std::uint64_t> folder_size(const fs::path& folder);
+    std::optional<std::uint64_t> folder_size(const fs::path& folder, bool skip_reparse = false);
     bool probe(const fs::path& existing, bool creating_folder);
     std::optional<std::uint64_t> free_space(const fs::path& existing);
 }

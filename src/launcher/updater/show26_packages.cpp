@@ -37,7 +37,7 @@ namespace show26_packages
         }
 
         fs::path downloads(const fs::path& root) { return root / "show26-downloads"; }
-        fs::path zip_path(const fs::path& root, const manifest& set) { return downloads(root) / (set.sha256 + ".zip"); }
+        fs::path zip_path(const fs::path& root, const manifest& set) { return digest_zip(downloads(root), set.sha256); }
 
         bool has_run_data(const fs::path& package)
         {
@@ -119,20 +119,69 @@ namespace show26_packages
             }
         }
 
-        void clear_partial_downloads(const fs::path& root)
+    }
+
+    void clear_partial_downloads(const fs::path& root)
+    {
+        if (!versions::plain_path(root)) return;
+        std::error_code error;
+        for (fs::directory_iterator it(root, error), end; !error && it != end; it.increment(error))
         {
-            std::error_code error;
-            for (fs::directory_iterator it(root, error), end; !error && it != end; it.increment(error))
-            {
-                const auto name = it->path().filename().native();
-                const std::wstring_view prefix = L".partial-";
-                if (!name.starts_with(prefix) || name.size() != prefix.size() + 16 ||
-                    name.find_first_not_of(L"0123456789abcdef", prefix.size()) != name.npos ||
-                    !versions::plain_path(it->path()) || !it->is_regular_file(error)) continue;
-                std::error_code ignored;
-                fs::remove(it->path(), ignored);
-            }
+            const auto name = it->path().filename().native();
+            const std::wstring_view prefix = L".partial-";
+            if (!name.starts_with(prefix) || name.size() != prefix.size() + 16 ||
+                name.find_first_not_of(L"0123456789abcdef", prefix.size()) != name.npos ||
+                !versions::plain_path(it->path()) || !it->is_regular_file(error)) continue;
+            std::error_code ignored;
+            fs::remove(it->path(), ignored);
         }
+    }
+
+    fs::path digest_zip(const fs::path& directory, const std::string_view digest)
+    {
+        return directory / (std::string(digest) + ".zip");
+    }
+
+    bool holds_zip(const fs::path& zip, const std::uint64_t size, const std::string_view digest)
+    {
+        const auto file = paths::inspect(zip, true, true);
+        return file.error == paths::path_error::none && file.present && !file.directory &&
+            file.links == 1 && file.length == size && paths::sha256(file) == digest;
+    }
+
+    std::string retain_zip(const fs::path& directory, const std::string_view expected, const std::uint64_t size,
+                           const std::string& url, const progress& report, const download transport)
+    {
+        const auto stopped = [&] { return report.cancelled && report.cancelled(); };
+        if (stopped()) return "cancelled";
+        const auto cache = paths::ensure_directory(directory);
+        if (!cache.directory || cache.error != paths::path_error::none) return "Could not create the package cache.";
+        const auto zip = digest_zip(cache.path, expected);
+        bool exists{};
+        {
+            const auto file = paths::inspect(zip, true, true);
+            if (file.error != paths::path_error::none || (file.present && (file.directory || file.links != 1)))
+                return "The cached ZIP location is unsafe.";
+            exists = file.present;
+            if (exists && file.length == size && paths::sha256(file) == expected) return {};
+        }
+        std::error_code error;
+        if (exists && !fs::remove(zip, error)) return "Could not remove a damaged cached ZIP.";
+        const auto free = paths::free_space(cache.path);
+        if (!free || !versioned_update_files::has_space(*free, size, 0))
+            return "There is not enough free disk space for the package ZIP and 10% extra space.";
+        const auto partial = cache.path / (".partial-" + versions::request_id());
+        auto clean = utils::finally([&] { std::error_code ignored; fs::remove(partial, ignored); });
+        std::string digest;
+        if (!transport) return "No download transport is available for the package ZIP.";
+        if (auto failure = transport(url, partial, size, report.bytes, report.cancelled, digest);
+            !failure.empty()) return failure;
+        if (report.verifying) report.verifying();
+        if (digest != expected) return "The ZIP SHA-256 does not match the release manifest.";
+        if (stopped()) return "cancelled";
+        if (!MoveFileExW(paths::extended(partial).c_str(), paths::extended(zip).c_str(), MOVEFILE_WRITE_THROUGH))
+            return "Could not publish the verified package ZIP.";
+        return {};
     }
 
     std::optional<manifest> parse(const std::string_view json)
@@ -249,6 +298,76 @@ namespace show26_packages
         return bytes;
     }
 
+    void retire_extracted(const fs::path& root, const std::string_view version, const fs::path& import_cache)
+    {
+        if (!versions::valid_version(version)) return;
+        const auto package = folder(root, version);
+        if (!cached(root, version)) return;
+        const auto runtime = show26::read_package(package);
+        if (!show26::verify_package(runtime).empty()) return;
+        {
+            const auto out = paths::inspect(package / "out", true);
+            if (out.error != paths::path_error::none || (out.present && !out.directory)) return;
+        }
+        std::error_code error;
+        if (!fs::remove(package / "out", error) && error) return; // Other runs keep the package.
+        for (const auto name : {"cards", "card-art"})
+        {
+            const auto legacy = package / "server/content/PPSA30630" / name;
+            if (runtime.checksums.find(std::string("  server/content/PPSA30630/") + name + "/") != std::string::npos ||
+                runtime.checksums.find(std::string(" *server/content/PPSA30630/") + name + "/") != std::string::npos) continue;
+            {
+                const auto cache = paths::inspect(legacy, true);
+                if (cache.error != paths::path_error::none || (cache.present && !cache.directory)) return;
+                if (!cache.present) continue;
+                // Imported immutable legacy files may be hard-linked. Compare the persistent copies
+                // before removing a legacy link and keep the legacy files if any copy differs.
+                for (fs::recursive_directory_iterator file(cache.path, error), end;
+                    !error && file != end; file.increment(error))
+                {
+                    const auto source = paths::inspect(file->path(), false, true);
+                    if (source.error != paths::path_error::none) return;
+                    if (source.directory) continue;
+                    const auto target = paths::inspect(import_cache / name /
+                        source.path.lexically_relative(cache.path), false, true);
+                    const auto digest = paths::sha256(source);
+                    if (!digest || target.error != paths::path_error::none || target.directory || target.links != 1 ||
+                        target.length != source.length || paths::sha256(target) != digest) return;
+                }
+                if (error) return;
+            }
+            fs::remove_all(legacy, error);
+            if (error) return;
+        }
+        for (const auto parent : {"server/content/PPSA30630", "server/content"})
+        {
+            error.clear();
+            fs::remove(package / parent, error); // Only empty cache scaffolding.
+        }
+        if (!remove_pristine(package)) return;
+        // The legacy extractor keeps one cached ZIP per digest. Check for another extracted reference.
+        error.clear();
+        std::set<std::string> kept;
+        for (fs::directory_iterator entry(root, error), end; !error && entry != end; entry.increment(error))
+        {
+            const auto other = version_of(entry->path());
+            if (other.empty()) continue;
+            const auto retained = cached(root, other);
+            if (!retained) return;
+            kept.insert(retained->set.sha256);
+        }
+        if (error || !versions::plain_path(downloads(root))) return;
+        for (fs::directory_iterator entry(downloads(root), error), end; !error && entry != end; entry.increment(error))
+        {
+            const auto name = utils::string::path_to_utf8(entry->path().filename());
+            if (name.size() != 68 || !name.ends_with(".zip") || kept.contains(name.substr(0, 64)) ||
+                name.substr(0, 64).find_first_not_of("0123456789abcdef") != name.npos ||
+                !versions::plain_path(entry->path())) continue;
+            std::error_code ignored;
+            fs::remove(entry->path(), ignored);
+        }
+    }
+
     result fetch(const fs::path& root, const offer& offered, const bool offline, const fs::path& active,
                  const progress& report, const download transport)
     {
@@ -265,37 +384,10 @@ namespace show26_packages
         }
         if (offline) return {{}, "No verified Show 26 package is available offline."};
         if (stopped()) return {{}, "cancelled"};
-        const auto cache = paths::ensure_directory(downloads(root));
-        if (!cache.directory || cache.error != paths::path_error::none) return {{}, "Could not create the Show 26 package cache."};
-        clear_partial_downloads(cache.path);
+        clear_partial_downloads(downloads(root));
         const auto zip = zip_path(root, set);
-        bool verified_zip{};
-        bool zip_exists{};
-        {
-            const auto file = paths::inspect(zip, true, true);
-            if (file.error != paths::path_error::none || (file.present && (file.directory || file.links != 1)))
-                return {{}, "The cached Show 26 ZIP location is unsafe."};
-            zip_exists = file.present;
-            verified_zip = file.present && file.length == set.size && paths::sha256(file) == set.sha256;
-        }
-        std::error_code error;
-        if (!verified_zip)
-        {
-            if (zip_exists && !fs::remove(zip, error)) return {{}, "Could not remove a damaged cached Show 26 ZIP."};
-            const auto free = paths::free_space(cache.path);
-            if (!free || !versioned_update_files::has_space(*free, set.size, 0))
-                return {{}, "There is not enough free disk space for the Show 26 ZIP and 10% extra space."};
-            const auto partial = cache.path / (".partial-" + versions::request_id());
-            auto clean = utils::finally([&] { std::error_code ignored; fs::remove(partial, ignored); });
-            std::string digest;
-            if (auto failure = transport(offered.url, partial, set.size, report.bytes, report.cancelled, digest);
-                !failure.empty()) return {{}, std::move(failure)};
-            verify();
-            if (digest != set.sha256) return {{}, "The Show 26 ZIP SHA-256 does not match show26-set.json."};
-            if (stopped()) return {{}, "cancelled"};
-            if (!MoveFileExW(paths::extended(partial).c_str(), paths::extended(zip).c_str(), MOVEFILE_WRITE_THROUGH))
-                return {{}, "Could not publish the verified Show 26 ZIP."};
-        }
+        if (auto failure = retain_zip(downloads(root), set.sha256, set.size, offered.url, report, transport); !failure.empty())
+            return {{}, std::move(failure)};
         verify();
         const auto stage = root / (".show26-stage-" + versions::request_id());
         archive::zip_limits limits;

@@ -38,6 +38,7 @@ namespace show26_packages
     std::optional<cached_package> newest(const fs::path& root, release_channel::channel channel, std::string_view launcher);
     std::uint64_t missing_bytes(const fs::path& root, const manifest& set);
     std::uint64_t kept_bytes(const fs::path& root);
+    void retire_extracted(const fs::path& root, std::string_view version, const fs::path& import_cache);
 
     using download = decltype(checked_download::download_file)*;
     struct progress
@@ -47,6 +48,13 @@ namespace show26_packages
         std::function<void()> verifying;
     };
     struct result { fs::path package; std::string error; };
+
+    // Shared by the full-ZIP and multipart routes. The ZIP must be a single-link ordinary file.
+    fs::path digest_zip(const fs::path& directory, std::string_view digest);
+    bool holds_zip(const fs::path& zip, std::uint64_t size, std::string_view digest);
+    std::string retain_zip(const fs::path& directory, std::string_view digest, std::uint64_t size,
+                           const std::string& url, const progress& report, download transport);
+    void clear_partial_downloads(const fs::path& directory);
 
     // Fetches a specific offer, or uses its extracted cache. Offline never calls the transport.
     result fetch(const fs::path& root, const offer& offered, bool offline, const fs::path& active,

@@ -26,7 +26,7 @@ namespace archive
 
         bool open(const std::filesystem::path& source);
         mz_uint count();
-        std::optional<zip_entry> entry(mz_uint index);
+        std::optional<zip_entry> entry(mz_uint index, bool plain_files_only = false);
         bool extract(mz_uint index, mz_file_write_func callback, void* state);
 
     private:

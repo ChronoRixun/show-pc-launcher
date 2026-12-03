@@ -165,6 +165,51 @@ const fourParts = { busy: false, parts: [
     ...['emulator', 'server', 'profile'].map(part => ({ part, version: '0.2.9', bundled: true, source: 'launcher' }))
 ] };
 
+test('game channel: Show 26 shows missing parts, Update, trial confirmation and Restore previous', async () => {
+    const show26 = { key: 'show26', displayName: 'MLB The Show 26',
+        features: { runtimeChannel: true, preview: true }, commands: { status: 'get-show26' } };
+    const version = '0.1.7-fixture.1';
+    let phase = 'available';
+    const view = open({
+        'get-games': [show26],
+        'get-show26': { ready: true, setUp: true },
+        'get-game-channel': () => channel({ game: 'show26', multipart: true, latest: version, phase,
+            installed: phase === 'up-to-date' ? version : '0.1.7-fixture',
+            restore: ['pending', 'up-to-date'].includes(phase) ? '0.1.7-fixture' : '',
+            hasRun: true, missing: 2048, keptBytes: 2 * 1024 * 1024, requiresOnline: true }),
+        'download-game-channel': () => { phase = 'ready'; return true; },
+        'update-show26-package': () => { phase = 'pending'; return true; },
+        'restore-show26-package': () => { phase = 'ready'; return true; }
+    });
+    await view.clock.advance(0);
+    assert.match(view.id('game-channel-status-show26').textContent, /2 KB to download/);
+    view.id('game-channel-download-show26').click();
+    await view.clock.advance(400);
+    const update = view.id('settings-update-show26');
+    assert.equal(update.textContent, 'Update');
+    update.click();
+    await view.clock.advance(400);
+    assert.equal(view.sent('update-show26-package').at(-1).payload.version, version);
+    assert.match(view.id('game-channel-status-show26').textContent, /local Diamond Dynasty server/);
+    assert.equal(view.id('game-channel-version-show26').textContent, 'Package version · 0.1.7-fixture');
+    assert.match(view.id('show26-kept-space').textContent, /2\.0 MB/);
+    phase = 'up-to-date';
+    await view.window.GameChannelView.reread();
+    assert.equal(view.id('game-channel-version-show26').textContent, 'Package version · ' + version);
+    const restore = view.id('settings-restore-show26');
+    assert.equal(restore.textContent, 'Restore previous');
+    restore.click();
+    await view.clock.advance(400);
+    assert.equal(view.sent('restore-show26-package').at(-1).payload.version, '0.1.7-fixture');
+    const i18n = view.window.LauncherI18n;
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        i18n.setLanguage(language);
+        for (const key of ['cachedParts', 'partsReady', 'preparingUpdate', 'pending', 'pendingOnline', 'update', 'restore', 'legacyReview']) {
+            assert.notEqual(i18n.t('show26.' + key, { version, count: 1 }), 'show26.' + key, language);
+        }
+    }
+});
+
 test('game channel: Settings keeps one combined Show 23 row ahead of Launcher', async () => {
     const view = open({ 'get-games': [show23], 'get-parts': fourParts, 'check-game-channel': () => true });
     await view.clock.advance(0);

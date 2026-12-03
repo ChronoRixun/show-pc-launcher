@@ -36,8 +36,7 @@ namespace release_source
     inline constexpr auto set_tag_prefix = "set-";
     inline constexpr auto set_file = "set.json";
     release_channel::outcome resolve_set(const std::string& repo, release_channel::channel channel);
-    release_channel::outcome resolve_asset(const std::string& repo, release_channel::channel channel,
-                                           const std::string& asset);
+    release_channel::outcome resolve_show26(release_channel::channel channel, bool multipart);
 
     // Where a file of `chosen` is: by its tag (never releases/latest). Only the launcher's own
     // repository, or for a game's runtime set exactly that game's repository.
