@@ -74,7 +74,8 @@ namespace show26
         if (multipart)
         {
             const auto file = paths::inspect(*sums, false, true);
-            if (file.error != paths::path_error::none || file.directory || file.links != 1 || !file.length) return result;
+            if (file.error != paths::path_error::none || file.directory || file.links != 1 ||
+                !file.length || file.length > max_inventory_bytes) return result;
             utils::cryptography::sha256::stream hash;
             hash.update(text.data(), text.size());
             std::array<char, 64 * 1024> bytes;
@@ -89,7 +90,7 @@ namespace show26
         }
         else
         {
-            checksums = versions::read_record(*sums, 2 * 1024 * 1024);
+            checksums = versions::read_record(*sums, max_inventory_bytes);
             if (checksums.empty()) return result;
             fingerprint = versions::sha256(text + checksums);
         }
@@ -109,7 +110,8 @@ namespace show26
         utils::cryptography::sha256::stream combined;
         if (runtime.multipart)
         {
-            if (sums.error != paths::path_error::none || sums.directory || sums.links != 1) return malformed;
+            if (sums.error != paths::path_error::none || sums.directory || sums.links != 1 ||
+                sums.length > max_inventory_bytes) return malformed;
             managed.open(paths::extended(sums.path), std::ios::binary);
             if (!managed) return malformed;
             const auto descriptor = versions::read_record(runtime.root / "show26-package.json");

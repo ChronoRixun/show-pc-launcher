@@ -41,6 +41,7 @@
                 info.game === 'show26' ? 'show26.downloaded' : 'gameChannel.ready',
                 { version: info.latest || info.bundled });
             case 'preparing': return t('show26.preparingUpdate');
+            case 'confirming': return t('play.confirming');
             case 'pending': return t(info.requiresOnline ? 'show26.pendingOnline' : 'show26.pending',
                 { version: info.latest });
             case 'unpublished': return t(info.game === 'show26' ? 'show26.unpublished' : 'gameChannel.unpublished');

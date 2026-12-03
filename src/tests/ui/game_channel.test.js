@@ -193,6 +193,13 @@ test('game channel: Show 26 shows missing parts, Update, trial confirmation and 
     assert.match(view.id('game-channel-status-show26').textContent, /local Diamond Dynasty server/);
     assert.equal(view.id('game-channel-version-show26').textContent, 'Package version · 0.1.7-fixture');
     assert.match(view.id('show26-kept-space').textContent, /2\.0 MB/);
+    phase = 'confirming';
+    await view.window.GameChannelView.reread();
+    assert.equal(view.id('game-channel-status-show26').textContent, 'Confirming update…');
+    assert.equal(view.id('game-channel-version-show26').textContent, 'Package version · 0.1.7-fixture');
+    phase = 'pending';
+    await view.window.GameChannelView.reread();
+    assert.match(view.id('game-channel-status-show26').textContent, /local Diamond Dynasty server/);
     phase = 'up-to-date';
     await view.window.GameChannelView.reread();
     assert.equal(view.id('game-channel-version-show26').textContent, 'Package version · ' + version);
@@ -204,6 +211,7 @@ test('game channel: Show 26 shows missing parts, Update, trial confirmation and 
     const i18n = view.window.LauncherI18n;
     for (const language of ['en', 'fr', 'es', 'ru']) {
         i18n.setLanguage(language);
+        assert.notEqual(i18n.t('play.confirming'), 'play.confirming', language);
         for (const key of ['cachedParts', 'partsReady', 'preparingUpdate', 'pending', 'pendingOnline', 'update', 'restore', 'legacyReview']) {
             assert.notEqual(i18n.t('show26.' + key, { version, count: 1 }), 'show26.' + key, language);
         }

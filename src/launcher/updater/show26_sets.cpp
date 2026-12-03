@@ -307,10 +307,14 @@ namespace show26_sets
         {
             const auto sums = archive::create_output(stage, "SHA256SUMS.txt");
             if (!sums.file) return "Could not write the Show 26 set inventory.";
+            std::size_t written{};
             for (const auto& [name, digest] : hashes)
             {
                 const auto line = digest + "  " + name + '\n';
+                if (line.size() > show26::max_inventory_bytes - written)
+                    return "The Show 26 set inventory exceeds 2 MiB.";
                 if (!sums.write(line.data(), line.size())) return "Could not write the Show 26 set inventory.";
+                written += line.size();
             }
         }
         if (!write("show26-package.json", metadata) || !write(index, json))

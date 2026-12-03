@@ -140,6 +140,35 @@ TEST(show26_reports_empty_and_partial_card_content)
     check(false, 1);
 }
 
+TEST(show26_reads_only_the_selected_managed_texture_generation)
+{
+    preview_fixture fixture;
+    const std::string key(64, 'a');
+    const std::string base = "import-cache/textures/";
+    std::filesystem::create_directories(fixture.root / "import-cache/cards");
+    std::filesystem::create_directories(fixture.root / (base + key));
+    std::filesystem::create_directories(fixture.root / (base + std::string(64, 'b')));
+    fixture.put("import-cache/cards/items-mlb_card.json", "[]");
+    fixture.put(base + key + "/abcdef1234567890abcdef1234567890.zip", "texture");
+    fixture.put(base + std::string(64, 'b') + "/abcdef1234567890abcdef1234567890.zip", "stale");
+    fixture.put("selection.json", std::format(R"({{"art_key":"{}"}})", key));
+    const auto ready = show26::read_managed_card_content(fixture.root);
+    CHECK(ready.catalogue && ready.pictures == 1);
+    fixture.put("selection.json", R"({"art_key":"../cards"})");
+    CHECK(show26::read_managed_card_content(fixture.root).pictures == 0);
+    fixture.put("selection.json", R"({"art_key":null})");
+    CHECK(show26::read_managed_card_content(fixture.root).pictures == 0);
+}
+
+TEST(show26_refuses_a_multipart_inventory_over_the_contract_limit)
+{
+    preview_fixture fixture;
+    fixture.put("set.json", "{}");
+    CHECK(show26::read_package(fixture.root).error.empty());
+    fixture.put("SHA256SUMS.txt", std::string(show26::max_inventory_bytes + 1, 'a'));
+    CHECK(!show26::read_package(fixture.root).error.empty());
+}
+
 TEST(show26_follows_card_progress_lines_instead_of_counting_files_once_the_contract_starts)
 {
     using namespace std::chrono_literals;

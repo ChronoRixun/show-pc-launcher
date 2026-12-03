@@ -435,7 +435,7 @@ namespace commands::show26_preview
 
         outcome invoke(const show26::package& runtime, const fs::path& script,
             std::span<const std::wstring> args, std::stop_token stop_token, task operation = task::none,
-            bool keep_log = false, const std::function<void()>& started = {})
+            bool keep_log = false, const std::function<void()>& started = {}, bool confirming = false)
         {
             if (stop_token.stop_requested()) return {};
             const auto logs = paths::ensure_directory(data_root() / "logs" / "show26");
@@ -473,7 +473,7 @@ namespace commands::show26_preview
             if (operation == task::play)
             {
                 std::lock_guard lock(mutex);
-                if (!stop_token.stop_requested()) phase = "playing";
+                if (!stop_token.stop_requested()) phase = confirming ? "confirming" : "playing";
             }
             const auto follow_cards = [&](bool finished)
             {
@@ -745,10 +745,17 @@ namespace commands::show26_preview
                     !persistent::valid_receipt(receipt, state.trial, run, utils::string::convert(mode))) return;
                 auto confirmed = state;
                 confirmed.confirm();
-                if (persistent::write(root, confirmed)) state = std::move(confirmed);
-                else confirmation_failed = true;
+                if (!persistent::write(root, confirmed))
+                {
+                    confirmation_failed = true;
+                    return;
+                }
+                state = std::move(confirmed);
+                std::lock_guard lock(mutex);
+                if (!stop.stop_requested()) phase = "playing";
             };
-            const auto result = invoke(runtime, runtime.play, args, stop, operation, false, confirm);
+            const auto result = invoke(runtime, runtime.play, args, stop, operation, false, confirm,
+                state.trial && eligible);
             if (!receipt.empty() && !state.trial) prune_managed(root, state); // Play has released the install lock.
             if (confirmation_failed) return {"Show 26 started, but the trial could not be confirmed."};
             return result;
@@ -1147,8 +1154,9 @@ namespace commands::show26_preview
             setup_step >= step::download && setup_step < step::prepare);
         const bool checking = active == task::check;
         const bool changing = active == task::update || active == task::restore;
+            const bool confirming = active == task::play && std::string_view(phase) == "confirming";
         const auto channel_phase = transferring ? "downloading" : checking ? "checking" : changing ? "preparing" :
-            state.trial ? "pending" : !channel_error.empty() ? "error" :
+            confirming ? "confirming" : state.trial ? "pending" : !channel_error.empty() ? "error" :
             !is_offline && (uses_sets ? set_available : available) ? "available" :
             (uses_sets ? set_ready : downloaded) ? "ready" : is_offline ? "offline" : unpublished ? "unpublished" :
             (offered_package || offered_set) ? "up-to-date" : "idle";

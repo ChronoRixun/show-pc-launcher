@@ -19,6 +19,8 @@ control = Path(os.environ["LAUNCHER_FIXTURE_SHOW26_PLAY"])
 behavior = control.read_text()
 if behavior == "fail":
     sys.exit("Play failed: stand-in stopped before readiness")
+if behavior == "exit":
+    sys.exit(0)
 if behavior == "wait":
     time.sleep(30)
     sys.exit(1)

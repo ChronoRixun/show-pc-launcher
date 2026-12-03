@@ -86,9 +86,10 @@ namespace show26
         if (selection.HasParseError() || !selection.IsObject()) return {has_catalogue, 0};
         const auto art = selection.FindMember("art_key");
         if (art == selection.MemberEnd() || !art->value.IsString()) return {has_catalogue, 0};
-        const std::string_view key(art->value.GetString(), art->value.GetStringLength());
-        if (key.size() != 64 || key.find_first_not_of("0123456789abcdef") != key.npos) return {has_catalogue, 0};
-        const auto count = picture_count(paths::inspect(cache / "textures" / key, true), special_card_texture);
+        const std::string_view art_key(art->value.GetString(), art->value.GetStringLength());
+        if (art_key.size() != 64 || art_key.find_first_not_of("0123456789abcdef") != art_key.npos)
+            return {has_catalogue, 0};
+        const auto count = picture_count(paths::inspect(cache / "textures" / art_key, true), special_card_texture);
         return {has_catalogue, count.value_or(0)};
     }
 
