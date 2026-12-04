@@ -425,15 +425,19 @@ namespace game_channel
             }
         }
 
-        // Each cached ZIP is hashed once here; a download is hashed while it is written.
+        // Cache hits and completed downloads are verified against the set's SHA-256.
         std::array<bool, set_manifest::runtime_parts.size()> held{};
-        std::uint64_t total = 0, done = 0;
+        std::uint64_t total = 0, done = 0, disk_bytes = 0;
         for (std::size_t i = 0; i < set.packages.size(); ++i)
         {
             held[i] = cache_holds(root, game.key, set.packages[i]);
-            if (!held[i]) total += set.packages[i].size;
+            if (held[i]) continue;
+            const auto& package = set.packages[i];
+            total += package.size;
+            disk_bytes += checked_download::additional_disk_bytes(
+                checked_download::staging_file(downloads, package.sha256), package.size);
         }
-        if (total && !space_for(root, total, 0))
+        if (total && !space_for(root, disk_bytes, 0))
         {
             result.error = "There is not enough disk space for the runtime download and 10% extra space.";
             return result;
@@ -456,28 +460,17 @@ namespace game_channel
                 result.error = "The runtime set release is missing " + package.name + ".";
                 return result;
             }
-            const auto partial = downloads / (".partial-" + package.sha256 + "-" + unique_suffix());
-            auto discard = utils::finally([&]
-            {
-                std::error_code ignored;
-                fs::remove(partial, ignored);
-            });
-            std::string actual;
+            const auto partial = checked_download::staging_file(downloads, package.sha256);
             const auto offset = done;
-            const auto failure = checked_download::download_file(url, partial, package.size,
-                [&](std::uint64_t now, std::uint64_t)
+            const auto failure = checked_download::download_file(url, partial, package.size, package.sha256,
+                [&](std::uint64_t now, std::uint64_t, double speed)
                 {
                     if (now) cut("game-download");
-                    if (progress) progress(offset + now, total);
-                }, cancelled ? cancelled : cancel_check([] { return false; }), actual);
+                    if (progress) progress(offset + now, total, speed);
+                }, cancelled);
             if (!failure.empty())
             {
                 result.error = failure;
-                return result;
-            }
-            if (actual != package.sha256)
-            {
-                result.error = package.name + " does not match the SHA-256 in set.json.";
                 return result;
             }
             cut("game-downloaded");
@@ -486,6 +479,7 @@ namespace game_channel
                 result.error = "Could not keep the downloaded " + package.name + ".";
                 return result;
             }
+            checked_download::forget_resume(partial);
             done += package.size;
             result.downloaded.push_back(package.name);
             utils::logger::write("runtime set: downloaded {} (SHA-256 {})", package.name, package.sha256);

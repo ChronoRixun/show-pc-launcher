@@ -183,6 +183,8 @@ The launcher does not send game paths, game files, saves, content packs or diagn
 | `https://github.com/ChronoRixun/show-pc-launcher/releases/tag/v<version>` | Opens the offered version's release page in the default browser when requested from the updater |
 | `https://mlb23.theshow.com/apis/items.json?type=mlb_card&page=<n>` and the picture addresses that list names | Only when the player chooses Download special cards. The bundled server makes these requests, at least 750 ms apart, with a generic user agent and nothing about the player |
 
+Release ZIPs of 32 MiB or larger use four parallel connections by default when the server supports byte ranges. Set `SHOW_PC_DOWNLOAD_CONNECTIONS` to a value from 1 to 8 before starting the launcher to change that. Smaller ZIPs and servers without range support use one connection. Interrupted downloads can continue when the server supports ranges and reports the same strong ETag and file size. The launcher checks each ZIP against its release SHA-256 before use and sets no bandwidth cap on release downloads.
+
 On the developer test page, head-to-head uses a direct connection to the other player's PC at the address the joiner typed or pasted and on the chosen port (3450 by default). The launchers exchange the match data parts (versions, hashes and counts, no paths), the player name and the launcher version. The game engines then talk to each other directly.
 
 The public head-to-head beta pairs players and relays match data through `showpc.aethyrion.org`, with no ports to open on either player's PC.

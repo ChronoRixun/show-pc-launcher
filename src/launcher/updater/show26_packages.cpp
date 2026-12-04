@@ -186,20 +186,17 @@ namespace show26_packages
         }
         std::error_code error;
         if (exists && !fs::remove(zip, error)) return "Could not remove a damaged cached ZIP.";
+        const auto partial = checked_download::staging_file(cache.path, expected);
         const auto free = paths::free_space(cache.path);
-        if (!free || !versioned_update_files::has_space(*free, size, 0))
+        if (!free || !versioned_update_files::has_space(*free, checked_download::additional_disk_bytes(partial, size), 0))
             return "There is not enough free disk space for the package ZIP and 10% extra space.";
-        const auto partial = cache.path / (".partial-" + versions::request_id());
-        auto clean = utils::finally([&] { std::error_code ignored; fs::remove(partial, ignored); });
-        std::string digest;
         if (!transport) return "No download transport is available for the package ZIP.";
-        if (auto failure = transport(url, partial, size, report.bytes, report.cancelled, digest);
+        if (auto failure = transport(url, partial, size, expected, report.bytes, report.cancelled, report.verifying);
             !failure.empty()) return failure;
-        if (report.verifying) report.verifying();
-        if (digest != expected) return "The ZIP SHA-256 does not match the release manifest.";
         if (stopped()) return "cancelled";
         if (!MoveFileExW(paths::extended(partial).c_str(), paths::extended(zip).c_str(), MOVEFILE_WRITE_THROUGH))
             return "Could not publish the verified package ZIP.";
+        checked_download::forget_resume(partial);
         return {};
     }
 

@@ -35,7 +35,7 @@
                 t('gameChannel.available', { version: info.latest, size: size(info.missing) });
             case 'downloading': {
                 const percent = info.total ? Math.floor(100 * info.done / info.total) : 0;
-                return t('gameChannel.downloading', { version: info.latest, percent });
+                return window.LauncherI18n.downloadProgress(t('gameChannel.downloading', { version: info.latest, percent }), info);
             }
             case 'ready': return t(info.multipart && info.hasRun ? 'show26.partsReady' :
                 info.game === 'show26' ? 'show26.downloaded' : 'gameChannel.ready',

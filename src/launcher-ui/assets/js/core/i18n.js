@@ -1,6 +1,7 @@
 (function () {
     const translations = {
         "en": {
+            "downloadDetails": "{{progress}} · {{speed}} · {{time}} left",
             "show26": {
                 "packageVersion": "Package version",
                 "freshRun": "Start a fresh run and keep the previous run in its folder.",
@@ -859,6 +860,7 @@
             }
         },
         "fr": {
+            "downloadDetails": "{{progress}} · {{speed}} · encore {{time}}",
             "show26": {
                 "packageVersion": "Version du paquet",
                 "freshRun": "Démarrer une nouvelle partie et conserver l’ancienne dans son dossier.",
@@ -1711,6 +1713,7 @@
             }
         },
         "es": {
+            "downloadDetails": "{{progress}} · {{speed}} · quedan {{time}}",
             "show26": {
                 "packageVersion": "Versión del paquete",
                 "freshRun": "Iniciar una partida nueva y conservar la anterior en su carpeta.",
@@ -2563,6 +2566,7 @@
             }
         },
         "ru": {
+            "downloadDetails": "{{progress}} · {{speed}} · осталось {{time}}",
             "show26": {
                 "packageVersion": "Версия пакета",
                 "freshRun": "Начать новую игру и сохранить предыдущую в её папке.",
@@ -3420,6 +3424,21 @@
         return currentLanguage;
     }
 
+    function downloadProgress(progress, { done, total, speed }) {
+        if (!Number.isFinite(speed) || speed <= 0 || !total || done >= total) return progress;
+        const seconds = (total - done) / speed;
+        const [divisor, unit] = speed >= 1e6 ? [1e6, 'megabyte'] : speed >= 1e3 ? [1e3, 'kilobyte'] : [1, 'byte'];
+        const [duration, timeUnit] = seconds >= 3600 ? [seconds / 3600, 'hour'] :
+            seconds >= 60 ? [Math.ceil(seconds / 60), 'minute'] : [Math.ceil(seconds), 'second'];
+        const format = (value, unit, digits) => new Intl.NumberFormat(currentLanguage, {
+            style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: digits
+        }).format(value);
+        return t('downloadDetails', {
+            progress, speed: format(speed / divisor, unit + '-per-second', divisor === 1 ? 0 : 1),
+            time: format(duration, timeUnit, timeUnit === 'hour' ? 1 : 0)
+        });
+    }
+
     function getGameText(gameId, field, fallback) {
         const value = lookup(`game.${gameId}.${field}`, currentLanguage) ?? lookup(`game.${gameId}.${field}`, 'en');
         return typeof value === 'string' ? value : fallback;
@@ -3459,6 +3478,7 @@
         setLanguage,
         getLanguage,
         getGameText,
+        downloadProgress,
         applyStaticTranslations
     };
 })();

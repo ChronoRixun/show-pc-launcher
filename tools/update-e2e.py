@@ -201,7 +201,7 @@ class Copy:
 
 
 @contextmanager
-def feed(version, files, *, before_listing=None, floor=OLD):
+def feed(version, files, *, before_listing=None, floor=OLD, serve_zip=None):
     name = asset_name(version) + ".zip"
     payload = make_asset(version, files)
     manifest = release_manifest(version, name, payload, floor)
@@ -230,6 +230,8 @@ def feed(version, files, *, before_listing=None, floor=OLD):
                 contents = assets[self.path[len(release_path):]]
             else:
                 self.send_error(404)
+                return
+            if serve_zip and self.path.endswith(".zip") and serve_zip(self, contents):
                 return
             self.send_response(200)
             self.send_header("Content-Length", str(len(contents)))

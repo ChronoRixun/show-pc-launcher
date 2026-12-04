@@ -340,13 +340,13 @@ namespace show26_sets
             held.push_back(show26_packages::holds_zip(zips.back(), row.size, row.sha256));
             if (!held.back()) total += row.size;
         }
-        if (report.bytes) report.bytes(0, total);
+        if (report.bytes) report.bytes(0, total, 0);
         for (std::size_t i = 0; i < zips.size(); ++i)
         {
             if (held[i]) continue;
             const auto& row = set->parts[i];
             const show26_packages::progress progress{
-                [&](std::uint64_t now, std::uint64_t) { if (report.bytes) report.bytes(done + now, total); },
+                [&](std::uint64_t now, std::uint64_t, double speed) { if (report.bytes) report.bytes(done + now, total, speed); },
                 report.cancelled, {}};
             if (auto error = show26_packages::retain_zip(downloads(packages), row.sha256, row.size,
                 candidate.urls[i], progress, transport); !error.empty()) return {{}, std::move(error)};

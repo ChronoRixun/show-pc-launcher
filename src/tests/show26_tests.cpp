@@ -335,17 +335,18 @@ namespace
         }
     };
 
-    std::string fixture_download(const std::string& source, const packages::fs::path& destination, std::uint64_t size,
+    std::string fixture_download(const std::string& source, const packages::fs::path& destination, std::uint64_t size, std::string_view expected,
                                  const checked_download::progress_callback& progress, const checked_download::cancel_check& cancel,
-                                 std::string& digest)
+                                 const checked_download::verification_callback& verifying)
     {
         if (cancel && cancel()) return "cancelled";
         const auto bytes = versions::read_record(source);
         if (bytes.size() != size) return "Wrong ZIP size";
+        if (progress) progress(size, size, 0);
+        if (verifying) verifying();
+        if (versions::sha256(bytes) != expected) return "Fixture ZIP SHA-256 mismatch.";
         std::ofstream output(destination, std::ios::binary);
         output << bytes;
-        digest = versions::sha256(bytes);
-        if (progress) progress(size, size);
         return {};
     }
 }
@@ -354,7 +355,7 @@ TEST(show26_cache_verifies_and_extracts_before_publishing)
 {
     cached_package_fixture fixture;
     std::uint64_t downloaded{};
-    const packages::progress report{[&](auto done, auto) { downloaded = done; }};
+    const packages::progress report{[&](auto done, auto, auto) { downloaded = done; }};
     auto result = packages::fetch(fixture.cache, fixture.offer, false, {}, report, fixture_download);
     CHECK(result.error.empty());
     CHECK(downloaded == fixture.offer.set.size);

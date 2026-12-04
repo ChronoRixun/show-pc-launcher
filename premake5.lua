@@ -261,6 +261,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/updater/set_manifest.cpp", "./src/launcher/updater/show26_packages.cpp",
        "./src/launcher/updater/show26_sets.cpp",
        "./src/launcher/updater/runtime_archive.cpp", "./src/launcher/tools/archive.cpp",
+       "./src/launcher/tools/checked_download.cpp",
        "./src/launcher/commands/portable_data.cpp", "./src/launcher/commands/folder_actions.cpp",
        "./src/launcher/support/redact.cpp", "./src/launcher/support/report_rules.cpp",
        "./src/launcher/show23/sfo.cpp", "./src/launcher/show23/package_header.cpp",
@@ -277,6 +278,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
 includedirs {"./src/common", "./src/tests", "./src/launcher", "%{prj.location}/src", path.join(dependencies.basePath, "rapidjson/include")}
 defines {"RAPIDJSON_HAS_STDSTRING", "NOMINMAX"}
 links {"common"}
+curl.import()
 libtomcrypt.import()
 libtommath.import()
 miniz.import()

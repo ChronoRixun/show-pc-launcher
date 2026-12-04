@@ -422,7 +422,9 @@ namespace
         const auto fixture_channel = setting("LAUNCHER_FIXTURE_CHANNEL");
         if (!fixture_channel.empty() &&
             !launcher_update::channel_changed(release_channel::parse_channel(fixture_channel))) return 6;
-        if (current == target) return 0;
+        // The release download check reuses one fixture build in both version folders.
+        if (current == target || (setting("LAUNCHER_FIXTURE_CONFIRM_TARGET_FOLDER") == "1" &&
+            layout.folder == target)) return 0;
         if (action == "retry")
         {
             if (!launcher_update::retry(target)) return 5;

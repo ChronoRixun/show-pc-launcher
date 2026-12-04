@@ -25,6 +25,7 @@ namespace commands::game_channel_commands
             std::string phase{"idle"};
             std::string latest, error;
             std::uint64_t missing{}, done{}, total{};
+            double speed{};
             std::int64_t checked_at{};
             std::optional<game_channel::offer> offer;
             // The channel the last check asked; a check result is only for that channel.
@@ -148,14 +149,16 @@ namespace commands::game_channel_commands
                 offer = *state.offer;
                 state.phase = "downloading";
                 state.done = 0;
+                state.speed = 0;
                 state.total = state.missing;
             }
             const auto result = game_channel::fetch(*state.hooks.game, offer, launcher_update::running_version(),
-                [&state](std::uint64_t done, std::uint64_t total)
+                [&state](std::uint64_t done, std::uint64_t total, double speed)
                 {
                     std::lock_guard lock(state.mutex);
                     state.done = done;
                     state.total = total;
+                    state.speed = speed;
                 }, [&state] { return state.cancel.load(); }, install_of(state));
             {
                 std::lock_guard lock(state.mutex);
@@ -204,6 +207,7 @@ namespace commands::game_channel_commands
             response.AddMember("missing", state->missing, a);
             response.AddMember("done", state->done, a);
             response.AddMember("total", state->total, a);
+            response.AddMember("speed", state->speed, a);
             response.AddMember("error", json(state->error), a);
             response.AddMember("checkedAt", state->checked_at, a);
         });

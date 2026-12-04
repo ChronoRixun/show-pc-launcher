@@ -10,6 +10,9 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import random
+import re
+import runpy
 import shutil
 import socket
 import struct
@@ -21,7 +24,7 @@ import traceback
 import uuid
 from datetime import datetime
 from types import SimpleNamespace
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from launcher_cdp import LOOPBACK, session
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -577,6 +580,134 @@ def show26_package_members(files, version, carry=False):
     return dict(members, **{"SHA256SUMS.txt": checksum.encode()})
 
 
+def range_zip(name, rows, *, delay=0):
+    """Serve one ZIP with a strong ETag and record each requested interval."""
+    etag = '"loopback-asset-1"'
+
+    def send(handler, payload):
+        if handler.path.rsplit("/", 1)[-1] != name:
+            return False
+        size = len(payload)
+        header = handler.headers.get("Range")
+        match = re.fullmatch(r"bytes=(\d+)-(\d+)", header or "")
+        validator = handler.headers.get("If-Range")
+        first, last = (int(value) for value in match.groups()) if match else (0, size - 1)
+        partial = bool(match and 0 <= first <= last < size and validator in (None, etag))
+        if not partial:
+            first, last = 0, size - 1
+        rows.append({"status": 206 if partial else 200, "first": first, "last": last, "ifRange": validator})
+        handler.send_response(206 if partial else 200)
+        if partial:
+            handler.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+        handler.send_header("ETag", etag)
+        handler.send_header("Content-Length", str(last - first + 1))
+        handler.end_headers()
+        try:
+            view = memoryview(payload)
+            for offset in range(first, last + 1, 256 * 1024):
+                if delay and first != last:
+                    time.sleep(delay)
+                handler.wfile.write(view[offset:min(last + 1, offset + 256 * 1024)])
+        except (ConnectionAbortedError, BrokenPipeError, ConnectionResetError):
+            pass
+        return True
+
+    return send
+
+
+def assert_resumed_ranges(rows, size):
+    assert rows[0] == {"status": 206, "first": 0, "last": 0, "ifRange": None}, rows
+    assert all(r["status"] == 206 and r["ifRange"] == '"loopback-asset-1"' for r in rows[1:]), rows
+    edges = [size * lane // 4 for lane in range(5)]
+    assert any(r["first"] not in edges[:-1] for r in rows[1:]), rows
+    assert all(r["last"] + 1 in edges[1:] for r in rows[1:]), rows
+    return sum(r["last"] - r["first"] + 1 for r in rows[1:])
+
+
+def show26_part_resume(exe, env, name):
+    members = {
+        "runtime": {"runtime/relinker.exe": b"fixture", "runtime/libs/transfer.prx": b"r" * (32 * 1024**2)},
+        "server": {"server/olserver.py": b"pass"},
+        "tools": {"tools/prepare26.py": b"pass", "tools/play26.py": b"pass",
+                  "runtime/tools/cert_write.exe": b"fixture", "runtime/tools/gen_key.exe": b"fixture"},
+        "python": {"python/python.exe": b"fixture"},
+    }
+    version = "0.1.98"
+    assets, parts = {}, []
+    for role, files in members.items():
+        leaf = f"show26-{role}-{version}.zip"
+        with BytesIO() as stream:
+            with ZipFile(stream, "w", ZIP_STORED) as archive:
+                for path, contents in files.items():
+                    archive.writestr(path, contents)
+            assets[leaf] = stream.getvalue()
+        parts.append({"part": role, "version": version, "name": leaf, "size": len(assets[leaf]),
+                      "sha256": hashlib.sha256(assets[leaf]).hexdigest()})
+    assets["set.json"] = json.dumps({"schema": 2, "game": "show26", "version": version, "channel": "stable",
+                                   "min_launcher": "1.4.0", "parts": parts}).encode()
+    fixture = SimpleNamespace(repo="ChronoRixun/show26-pc", sets={version: assets}, tampered={})
+    runtime = parts[0]
+    ranges = []
+    game = {"game": "show26"}
+    instance = name + "-range26"
+    data = exe.parent / f"{brand.ROOT}-test-{instance}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    serve = range_zip(runtime["name"], ranges, delay=0.05)
+    with game_feed(fixture, tag_prefix="", serve_zip=serve) as (port, _), session(
+            instance, available_ports()[0], exe, dict(env, LAUNCHER_FIXTURE_PORT=str(port))) as launcher:
+        expect(launcher.command("check-game-channel", game), True)
+        launcher.wait_command("get-game-channel", lambda state: state["phase"] == "available", game)
+        expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+        progress = launcher.wait_command("get-game-channel", lambda state: state.get("speed", 0) > 0, game)
+        expect(launcher.command("cancel-game-channel", game), True)
+        launcher.wait_command("get-game-channel", lambda state: state["phase"] == "available", game)
+        partials = data / "packages/show26-sets/downloads"
+        assert list(partials.glob("*.resume")), list(partials.iterdir())
+        before = len(ranges)
+        expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+        launcher.wait_command("get-game-channel", lambda state: state["phase"] == "ready", game)
+        requested = assert_resumed_ranges(ranges[before:], runtime["size"])
+        assert requested < runtime["size"] and progress["done"] <= runtime["size"] - requested
+        assert not list(partials.glob(".asset-*"))
+        cached = partials / (runtime["sha256"] + ".zip")
+        expect(hashlib.sha256(cached.read_bytes()).hexdigest(), runtime["sha256"])
+    return {"assetBytes": runtime["size"], "resumeBytes": requested, "beforeCancel": progress,
+            "rangeRequests": ranges, "verifiedZip": runtime["sha256"]}
+
+
+def launcher_update_resume(work, exe):
+    updater = runpy.run_path(str(ROOT / "tools/update-e2e.py"))
+    old = (ROOT / "tools/release-version.txt").read_text(encoding="ascii").strip()
+    major, minor, patch = old.split("-", 1)[0].split(".")
+    new = f"{major}.{minor}.{int(patch) + 1}"
+    ctx = SimpleNamespace(root=work, old=exe, bootstrap=RELEASE / brand.BOOTSTRAP_BUILD)
+    copy = updater["Copy"](ctx, "launcher-range", initial=old)
+    copy.start()
+    copy.stage_target(new)
+    files = updater["release_files"](new, exe.read_bytes())
+    files.pop("version.txt")
+    leaf = "ui/transfer-fixture.bin"
+    files[leaf] = random.Random(117).randbytes(32 * 1024**2)
+    files = updater["seal_files"](new, files)
+    ranges = []
+    name = updater["asset_name"](new) + ".zip"
+    with updater["feed"](new, files, floor=old, serve_zip=range_zip(name, ranges, delay=0.02)) as (port, _, manifest):
+        size = manifest["files"][0]["size"]
+        copy.start(port=port, action="update", cut="U2-download", expect=111, SHOW_PC_DOWNLOAD_CONNECTIONS="4")
+        updater["expect_current"](copy, old)
+        assert list(copy.versions.glob("*.resume"))
+        before = len(ranges)
+        copy.start(port=port, action="update", SHOW_PC_DOWNLOAD_CONNECTIONS="4",
+                   LAUNCHER_FIXTURE_CONFIRM_TARGET_FOLDER="1")
+        requested = assert_resumed_ranges(ranges[before:], size)
+        assert requested < size
+        assert not list(copy.versions.glob(".asset-*")) and not updater["transient"](copy)
+        assert (copy.versions / new / leaf).read_bytes() == files[leaf]
+        pointer = updater["expect_current"](copy, new, old)
+    return {"assetBytes": size, "resumeBytes": requested, "rangeRequests": ranges, "pointer": pointer}
+
+
 @contextlib.contextmanager
 def show26_fixture_feed(directory, feed_path):
     requests = []
@@ -979,6 +1110,9 @@ def show26_card_import(work, exe, env, name, *, capture=None):
         "tools/prepare26.py": b"""import json
 import os
 from pathlib import Path
+import random
+import re
+import runpy
 import sys
 import time
 
@@ -1123,6 +1257,9 @@ def show26_tile(work, exe, env, name, *, capture=None):
 import json
 import os
 from pathlib import Path
+import random
+import re
+import runpy
 import sys
 
 assert 'BB_USER_NAME' not in os.environ
@@ -1168,6 +1305,9 @@ if carry:
         "tools/play26.py": b"""import json
 import os
 from pathlib import Path
+import random
+import re
+import runpy
 import sys
 
 args = sys.argv[1:]
@@ -3125,7 +3265,7 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
     return int(status or bool(failures))
 
 
-def run(out, packager, multipart=None, multipart_only=False):
+def run(out, packager, multipart=None, multipart_only=False, downloads_only=False):
     work = out / f"run-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     name = work.name
@@ -3133,11 +3273,14 @@ def run(out, packager, multipart=None, multipart_only=False):
     top = work / "launcher"
     top.mkdir()
     exe = top / brand.ENTRY
-    if multipart_only:
+    if multipart_only or downloads_only:
         shutil.copyfile(RELEASE / exe.name, exe)
         env = {key: value for key, value in os.environ.items() if not key.upper().startswith("LAUNCHER_FIXTURE_")}
         env["LAUNCHER_FIXTURE_MULTI_PROCESS"] = "1"
-        show26_multipart_checks(report, work, exe, env, name, multipart)
+        if downloads_only:
+            release_download_checks(report, work, exe, env, name)
+        else:
+            show26_multipart_checks(report, work, exe, env, name, multipart)
         return report.finish()
     data = top / f"{brand.ROOT}-test-{name.lower()}"
     install = data / "fixture-install"
@@ -3329,6 +3472,7 @@ def run(out, packager, multipart=None, multipart_only=False):
     report.check("settings-channel-follow", lambda: settings_channel_follow(work, exe, env, name, packager))
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
     report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
+    release_download_checks(report, work, exe, env, name)
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))
     report.check("show26-card-import", lambda: show26_card_import(work, exe, env, name))
     if multipart:
@@ -3340,6 +3484,12 @@ def run(out, packager, multipart=None, multipart_only=False):
     report.check("show23-play-after-cards", lambda: show23_play_after_cards(work, exe, env, name, packager))
     report.check("show23-card-pictures", lambda: show23_card_pictures(work, exe, env, name, packager))
     return report.finish()
+
+
+def release_download_checks(report, work, exe, env, name):
+    env = dict(env, SHOW_PC_DOWNLOAD_CONNECTIONS="4")
+    report.check("show26-part-resume", lambda: show26_part_resume(exe, env, name))
+    report.check("launcher-update-resume", lambda: launcher_update_resume(work, exe))
 
 
 def show26_multipart_checks(report, work, exe, env, name, multipart):
@@ -3368,6 +3518,7 @@ def main():
     parser.add_argument("--capture-script", type=Path, help="Path to the window capture command")
     parser.add_argument("--show26-fixtures", type=Path, help="Read-only Show 26 out/fixture-017 directory")
     parser.add_argument("--show26-multipart-only", action="store_true", help="Run only the Show 26 multipart checks")
+    parser.add_argument("--downloads-only", action="store_true", help="Run only release download and resume checks")
     args = parser.parse_args()
     global SCREENSHOTS
     SCREENSHOTS = args.screenshots.resolve() if args.screenshots else None
@@ -3387,7 +3538,7 @@ def main():
                                 card_packager=args.show23_packager.resolve() if args.card_progress_capture else None,
                                 multipart=multipart.resolve() if (args.show26_multipart_capture or args.show26_cleanup_capture) else None,
                                 card_ready_only=bool(args.show26_card_ready_capture), cleanup=bool(args.show26_cleanup_capture))
-    return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None, args.show26_multipart_only)
+    return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None, args.show26_multipart_only, args.downloads_only)
 
 
 if __name__ == "__main__":

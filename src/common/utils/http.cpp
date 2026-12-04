@@ -16,7 +16,7 @@ namespace utils::http
 #ifdef LAUNCHER_UPDATE_FIXTURE
     std::string fixture_origin()
     {
-        if (!test_instance::active()) return {};
+        if (!test_instance::active() && !test_instance::process_object_suffix().starts_with("-native-tests-")) return {};
         char raw[16]{};
         std::size_t length{};
         if (getenv_s(&length, raw, "LAUNCHER_FIXTURE_PORT") || length < 2) return {};
@@ -77,6 +77,88 @@ namespace utils::http
             curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
             curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, check_redirect);
             curl_easy_setopt(curl, CURLOPT_PROXY, "");
+        }
+
+        struct asset_transfer
+        {
+            CURL* curl{};
+            const std::function<bool(const asset_response&, const char*, std::size_t)>& write;
+            const std::function<bool()>& cancelled;
+            asset_response reply{};
+            std::chrono::steady_clock::time_point last_data = std::chrono::steady_clock::now();
+            curl_off_t received{};
+            std::exception_ptr exception{};
+        };
+
+        size_t asset_header(char* bytes, size_t size, size_t items, void* context)
+        {
+            const auto length = check_redirect(bytes, size, items, nullptr);
+            if (!length) return 0;
+            auto& transfer = *static_cast<asset_transfer*>(context);
+            const std::string_view header(bytes, length);
+            try
+            {
+                if (header.starts_with("HTTP/")) transfer.reply = {};
+                const auto name_end = header.find(':');
+                if (name_end == header.npos) return length;
+                const auto name = header.substr(0, name_end);
+                const auto first = header.find_first_not_of(" \t", name_end + 1);
+                const auto last = header.find_last_not_of(" \t\r\n");
+                if (first == header.npos || last < first) return length;
+                const auto value = header.substr(first, last - first + 1);
+                const auto matches = [&](std::string_view key)
+                {
+                    return std::ranges::equal(key, name, [](char expected, char actual)
+                    {
+                        return expected == actual || expected - ('a' - 'A') == actual;
+                    });
+                };
+                if (matches("etag") && value.size() <= 512) transfer.reply.etag = value;
+                if (matches("content-range") && value.size() <= 128) transfer.reply.content_range = value;
+            }
+            catch (...)
+            {
+                transfer.exception = std::current_exception();
+                return 0;
+            }
+            return length;
+        }
+
+        size_t asset_body(char* bytes, size_t size, size_t items, void* context)
+        {
+            auto& transfer = *static_cast<asset_transfer*>(context);
+            curl_easy_getinfo(transfer.curl, CURLINFO_RESPONSE_CODE, &transfer.reply.status);
+            if (transfer.reply.status != 200 && transfer.reply.status != 206) return 0;
+            try
+            {
+                return transfer.write(transfer.reply, bytes, size * items) ? size * items : 0;
+            }
+            catch (...)
+            {
+                transfer.exception = std::current_exception();
+                return 0;
+            }
+        }
+
+        int asset_progress(void* context, curl_off_t, curl_off_t received, curl_off_t, curl_off_t)
+        {
+            auto& transfer = *static_cast<asset_transfer*>(context);
+            const auto now = std::chrono::steady_clock::now();
+            if (received != transfer.received)
+            {
+                transfer.received = received;
+                transfer.last_data = now;
+            }
+            try
+            {
+                return (transfer.cancelled && transfer.cancelled()) ||
+                    now - transfer.last_data > std::chrono::seconds(90) ? 1 : 0;
+            }
+            catch (...)
+            {
+                transfer.exception = std::current_exception();
+                return 1;
+            }
         }
 
         struct progress_helper
@@ -242,6 +324,50 @@ namespace utils::http
 
             return true;
         }
+    }
+
+    std::optional<result> get_release_asset(const std::string& url, const headers& request_headers,
+        const std::function<bool(const asset_response&, const char*, std::size_t)>& write,
+        const std::function<bool()>& cancelled)
+    {
+        if (!release_host(url)) return std::nullopt;
+        auto* curl = curl_easy_init();
+        if (!curl) return std::nullopt;
+        curl_slist* headers = nullptr;
+        const auto clean = utils::finally([&]
+        {
+            curl_easy_cleanup(curl);
+            curl_slist_free_all(headers);
+        });
+        for (const auto& [name, value] : request_headers)
+        {
+            const auto line = name + ": " + value;
+            auto* next = curl_slist_append(headers, line.c_str());
+            if (!next) return std::nullopt;
+            headers = next;
+        }
+        asset_transfer transfer{curl, write, cancelled};
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        configure_redirects(curl, url);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, asset_header);
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &transfer);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, asset_body);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &transfer);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, asset_progress);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &transfer);
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        // Separate connections for range workers. The old shared connection pool is used by
+        // serial metadata requests and cannot be used across concurrent curl easy handles.
+        curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 30L);
+        // Track stalls by idle time above so that even very slow transfers can keep running.
+        const auto code = curl_easy_perform(curl);
+        if (transfer.exception) std::rethrow_exception(transfer.exception);
+        long status{};
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+        return result{code, static_cast<unsigned int>(status)};
     }
 
     std::optional<result> get_data(const std::string& url, const std::string& fields,

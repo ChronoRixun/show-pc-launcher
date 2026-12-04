@@ -80,6 +80,7 @@ namespace commands::show26_preview
         std::optional<std::uint64_t> pictures_saved;
         std::chrono::steady_clock::time_point cards_started;
         std::uint64_t bytes_done{}, bytes_total{};
+        double bytes_per_second{};
         std::optional<std::uint64_t> kept_bytes;
         std::optional<channel> checked_channel;
         std::optional<packages::offer> offered_package;
@@ -218,11 +219,13 @@ namespace commands::show26_preview
         {
             if (setup) advance(step::download);
             const auto result = packages::fetch(cache_root(), offer, offline(), current, {
-                [](const auto done, const auto total)
+                [setup](const auto done, const auto total, const double speed)
                 {
                     std::lock_guard lock(mutex);
+                    if (setup && !done) setup_step = step::download;
                     bytes_done = done;
                     bytes_total = total;
+                    bytes_per_second = speed;
                 }, [&] { return stop.stop_requested() || offline(); },
                 [setup] { if (setup) advance(step::verify); }
             }, checked_download::download_file);
@@ -235,11 +238,12 @@ namespace commands::show26_preview
         {
             if (setup) advance(step::download);
             const auto result = sets::fetch(cache_root(), offer, {
-                [&](std::uint64_t done, std::uint64_t total)
+                [&](std::uint64_t done, std::uint64_t total, double speed)
                 {
                     std::lock_guard lock(mutex);
                     bytes_done = done;
                     bytes_total = total;
+                    bytes_per_second = speed;
                 }, [&] { return stop.stop_requested(); },
                 [&] { if (setup) advance(step::verify); }
             }, checked_download::download_file);
@@ -1034,6 +1038,7 @@ namespace commands::show26_preview
             if (operation == task::setup || operation == task::download)
             {
                 bytes_done = 0;
+                bytes_per_second = 0;
                 bytes_total = operation == task::download
                     ? (offered_set ? missing_parts : offered_package ? offered_package->set.size : 0) : 0;
             }
@@ -1093,6 +1098,7 @@ namespace commands::show26_preview
                 response.AddMember("canCancel", refusal.empty() && active == task::setup && setup_step < step::finish, a);
                 response.AddMember("done", bytes_done, a);
                 response.AddMember("total", bytes_total, a);
+                response.AddMember("speed", bytes_per_second, a);
             }
         }
 
@@ -1279,6 +1285,7 @@ namespace commands::show26_preview
             (available ? packages::missing_bytes(root, offered_package->set) : 0), a);
         response.AddMember("done", transferring ? bytes_done : 0, a);
         response.AddMember("total", transferring ? bytes_total : 0, a);
+        response.AddMember("speed", transferring ? bytes_per_second : 0, a);
         response.AddMember("keptBytes", kept_bytes.value_or(0), a);
         response.AddMember("canClean", cleanable, a);
         response.AddMember("cleanupRetry", retry_cleanup, a);

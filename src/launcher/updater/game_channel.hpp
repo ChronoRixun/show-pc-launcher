@@ -3,6 +3,7 @@
 #include "part_store.hpp"
 #include "release_channel.hpp"
 #include "set_manifest.hpp"
+#include "tools/checked_download.hpp"
 
 #include <filesystem>
 #include <functional>
@@ -83,7 +84,7 @@ namespace game_channel
         fs::path bundle;                     // the assembled set on success
     };
 
-    using progress_callback = std::function<void(std::uint64_t done, std::uint64_t total)>;
+    using checked_download::progress_callback;
     using cancel_check = std::function<bool()>;
 
     // Downloads the missing part ZIPs of `found` into the cache and assembles the set. Afterwards only

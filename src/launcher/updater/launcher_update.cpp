@@ -51,6 +51,7 @@ namespace launcher_update
             channel latest_channel = channel::stable;
             bool from_cache{}, downgrade{}, retrying{}, request_deferred{};
             std::uint64_t done{}, total{};
+            double speed{};
             std::string cache_error, error, install_error, ready_folder, request_id;
             std::chrono::system_clock::time_point checked{};
         };
@@ -362,12 +363,6 @@ namespace launcher_update
             const auto admission = parts::install_error(runtime.manifests, *manifest, current, selection.channel, downgrade);
             if (!admission.empty()) return admission;
 
-            // Schema 1 has no expansion field. Use the current package as an estimate, then check
-            // the exact expansion from the verified ZIP before creating or writing a partial.
-            std::error_code disk_error;
-            const auto available = fs::space(root, disk_error).available;
-            if (disk_error || !files::has_space(available, latest.size, installed_size()))
-                return "There is not enough disk space for the launcher ZIP, its extracted files and 10% extra space.";
             if (cancelled()) return "The launcher update was cancelled.";
             const auto sums = fetch_small(latest.sums_url, manifest_limit);
             if (!sums) return "Could not download the release's SHA256SUMS.txt.";
@@ -375,6 +370,13 @@ namespace launcher_update
             if (sha256.empty() || manifest->files.front().sha256 != sha256)
                 return "The release's SHA256SUMS.txt does not match the manifest for " + latest.zip + ".";
 
+            const auto partial_zip = checked_download::staging_file(root, sha256);
+            // Schema 1 has no expansion field. Use the current package as an estimate, then check
+            // the exact expansion from the verified ZIP before creating or writing a partial.
+            std::error_code disk_error;
+            const auto available = fs::space(root, disk_error).available;
+            if (disk_error || !files::has_space(available, checked_download::additional_disk_bytes(partial_zip, latest.size), installed_size()))
+                return "There is not enough disk space for the launcher ZIP, its extracted files and 10% extra space.";
             const auto download = make_download(root);
             if (download.empty()) return "Could not create a launcher update download folder.";
             const auto discard_download = [&]
@@ -384,17 +386,19 @@ namespace launcher_update
             };
             auto clean = utils::finally(discard_download);
             const auto zip = download / latest.zip;
-            std::string actual;
-            const auto download_error = checked_download::download_file(latest.zip_url, zip, latest.size,
-                [&](std::uint64_t done, std::uint64_t total)
+            const auto download_error = checked_download::download_file(latest.zip_url, partial_zip, latest.size, sha256,
+                [&](std::uint64_t done, std::uint64_t total, double speed)
                 {
                     if (done) versions::fixture::kill_at(root.parent_path(), "U2-download");
                     std::lock_guard lock(mutex_);
                     state_.done = done;
                     state_.total = total;
-                }, cancelled, actual);
+                    state_.speed = speed;
+                }, cancelled);
             if (!download_error.empty()) return download_error;
-            if (actual != sha256) return "The launcher ZIP does not match the release's SHA-256.";
+            if (!MoveFileExW(partial_zip.c_str(), zip.c_str(), MOVEFILE_WRITE_THROUGH))
+                return "Could not stage the verified launcher ZIP.";
+            checked_download::forget_resume(partial_zip);
 
             versions::fixture::kill_at(root.parent_path(), "U2-downloaded");
             std::string folder;
@@ -504,6 +508,7 @@ namespace launcher_update
         state_.downgrade = back;
         state_.state = "downloading";
         state_.done = 0;
+        state_.speed = 0;
         state_.total = state_.latest->size;
         state_.error.clear();
         state_.install_error.clear();
@@ -624,6 +629,7 @@ namespace launcher_update
         out.AddMember("size", state_.latest ? state_.latest->size : std::uint64_t{0}, allocator);
         out.AddMember("done", state_.done, allocator);
         out.AddMember("total", state_.total, allocator);
+        out.AddMember("speed", state_.speed, allocator);
         add("error", state_.error);
         add("installError", state_.install_error);
         add("readyVersion", versions::folder_version(state_.ready_folder));

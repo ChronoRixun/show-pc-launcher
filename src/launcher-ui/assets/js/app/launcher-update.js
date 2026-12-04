@@ -159,7 +159,8 @@
                     };
                 case 'downloading': {
                     const percent = s.total ? Math.min(100, Math.floor((s.done * 100) / s.total)) : 0;
-                    return { text: t('launcherUpdate.downloading', { version, percent }), progress: percent };
+                    const text = t('launcherUpdate.downloading', { version, percent });
+                    return { text: window.LauncherI18n.downloadProgress(text, s), progress: percent };
                 }
                 case 'ready':
                     return {

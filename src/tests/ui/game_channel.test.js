@@ -55,6 +55,21 @@ test('game channel: Settings > Updates has one row per game with a versions pane
     assert.equal(view.sent('get-game-channel').at(-1).payload.game, 'show23');
 });
 
+test('game channel: download percent, speed and remaining time use the selected language', async () => {
+    const view = open({
+        'get-game-channel': channel({ phase: 'downloading', latest: '0.3.1', done: 2e6, total: 10e6, speed: 1e6 })
+    });
+    await view.clock.advance(0);
+    const status = view.id('game-channel-status-show23');
+    assert.match(status.textContent, /20% · 1 MB\/s · 8 sec left/);
+    const i18n = view.window.LauncherI18n;
+    for (const [locale, match] of [['fr', /encore/], ['es', /quedan/], ['ru', /осталось/]]) {
+        i18n.setLanguage(locale);
+        assert.match(i18n.downloadProgress('20%', { done: 2e6, total: 10e6, speed: 1e6 }), match);
+    }
+    assert.equal(i18n.downloadProgress('20%', { done: 2e6, total: 10e6, speed: 0 }), '20%');
+});
+
 test('game channel: Show 20 has its own row and offers the cached set for offline setup', async () => {
     const show20 = {
         key: 'show20', displayName: 'MLB The Show 20',

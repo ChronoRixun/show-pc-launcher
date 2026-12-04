@@ -102,7 +102,7 @@ class Releases:
 
 
 @contextmanager
-def feed(*feeds, tag_prefix="set-", zip_chunk_delay=0):
+def feed(*feeds, tag_prefix="set-", zip_chunk_delay=0, serve_zip=None):
     """The release lists and downloads of one or more game repositories."""
     requests = []
     by_repo = {releases.repo: releases for releases in feeds}
@@ -140,6 +140,8 @@ def feed(*feeds, tag_prefix="set-", zip_chunk_delay=0):
                 contents = releases.tampered.get(name, assets[name])
             else:
                 self.send_error(404)
+                return
+            if serve_zip and self.path.endswith(".zip") and serve_zip(self, contents):
                 return
             self.send_response(200)
             self.send_header("Content-Length", str(len(contents)))

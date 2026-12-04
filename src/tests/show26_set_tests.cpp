@@ -104,13 +104,13 @@ namespace
 
     std::vector<fs::path> downloads;
     std::string copy_download(const std::string& url, const fs::path& destination, std::uint64_t,
-        const checked_download::progress_callback&, const checked_download::cancel_check&, std::string& digest)
+        std::string_view expected, const checked_download::progress_callback&, const checked_download::cancel_check&,
+        const checked_download::verification_callback&)
     {
         const auto source = utils::string::utf8_to_path(url);
         downloads.push_back(source.filename());
-        if (!fs::copy_file(source, destination)) return "Fixture download failed.";
-        digest = paths::sha256(paths::inspect(destination, false, true)).value_or("");
-        return {};
+        if (paths::sha256(paths::inspect(source, false, true)) != expected) return "Fixture ZIP SHA-256 mismatch.";
+        return fs::copy_file(source, destination) ? std::string{} : "Fixture download failed.";
     }
 }
 
