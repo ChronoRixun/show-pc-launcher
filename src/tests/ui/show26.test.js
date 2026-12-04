@@ -493,3 +493,60 @@ test('show26 cleanup appears under Updates, asks for consent and opens the archi
         }
     }
 });
+
+test('show26 offers the exact release files during download and after setup stops, and retries with selected ZIPs', async () => {
+    const files = [{ name: 'show26-pc-0.1.8.zip', size: 528038544 }];
+    let tries = 0;
+    const view = open({}, {
+        'browse-folder': 'Q:\\Dump app0',
+        'browse-zip-files': ['R:\\renamed.zip'],
+        'setup-show26': () => ++tries === 1 ?
+            { busy: true, step: 1, total: 528038544, downloadAssets: files, downloadVersion: '0.1.8', releasePage: true } :
+            { busy: false, step: 1, importError: 'mismatch', downloadAssets: files, downloadVersion: '0.1.8', releasePage: true },
+        'get-show26-setup': { busy: false, step: 1, message: 'Connection closed',
+            downloadAssets: files, downloadVersion: '0.1.8', releasePage: true }
+    });
+    await view.clock.advance(0);
+    view.id('setup-open').click();
+    view.id('show26-dump-pick').click();
+    await view.clock.advance(0);
+    view.id('show26-setup-start').click();
+    await view.clock.advance(0);
+    assert.match(view.id('setup-zip-import').textContent, /show26-pc-0\.1\.8\.zip \(528 MB\).*Release page/s);
+    await view.clock.advance(200);
+    assert.equal(view.id('setup-title').textContent, 'Set up stopped');
+    view.id('setup-zip-import').querySelector('button').click();
+    await view.clock.advance(0);
+    const request = view.requests.filter(item => item.command === 'setup-show26').at(-1).payload;
+    assert.equal(request.downloadVersion, '0.1.8');
+    assert.deepEqual(Array.from(request.downloadFiles), ['R:\\renamed.zip']);
+    assert.match(view.id('setup-zip-import').textContent, /This isn’t show26-pc-0\.1\.8\.zip/);
+});
+
+test('show26 switches its active ZIP download to selected local files after cancellation completes', async () => {
+    const downloadAssets = [{ name: 'show26-runtime.zip', size: 100 }, { name: 'show26-server.zip', size: 200 }];
+    const download = { busy: true, step: 1, total: 300, downloadAssets, downloadVersion: '0.1.9', releasePage: true };
+    let canceled = false;
+    const view = open({}, {
+        'browse-folder': 'Q:\\Dump app0',
+        'browse-zip-files': ['R:\\runtime.zip', 'R:\\server.zip'],
+        'setup-show26': payload => payload.downloadFiles ? { succeeded: true, busy: false, step: 5 } : download,
+        'get-show26-setup': () => canceled ? { busy: false, step: 1, canceled: true } : download,
+        'cancel-show26-setup': () => { canceled = true; return true; }
+    });
+    await view.clock.advance(0);
+    view.id('setup-open').click();
+    view.id('show26-dump-pick').click();
+    await view.clock.advance(0);
+    view.id('show26-setup-start').click();
+    await view.clock.advance(0);
+    view.id('setup-zip-import').querySelector('button').click();
+    await view.clock.advance(250);
+    assert.equal(view.requests.find(item => item.command === 'browse-zip-files').payload.multiple, true);
+    assert.equal(view.requests.find(item => item.command === 'cancel-show26-setup').payload.downloadOnly, true);
+    const setups = view.requests.filter(item => item.command === 'setup-show26');
+    assert.equal(setups.length, 2);
+    assert.deepEqual(Array.from(setups[1].payload.downloadFiles), ['R:\\runtime.zip', 'R:\\server.zip']);
+    assert.equal(view.id('setup-zip-import').hidden, true);
+    assert.equal(view.id('setup-done').hidden, false);
+});

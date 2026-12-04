@@ -7,6 +7,7 @@
 #include "part_store.hpp"
 #include "release_source.hpp"
 #include "tools/checked_download.hpp"
+#include "commands/downloaded_zip_commands.hpp"
 #include "versioned_start.hpp"
 #include "versioned_update_files.hpp"
 
@@ -53,6 +54,7 @@ namespace launcher_update
             std::uint64_t done{}, total{};
             double speed{};
             std::string cache_error, error, install_error, ready_folder, request_id;
+            downloaded_zip::result import_error{};
             std::chrono::system_clock::time_point checked{};
         };
 
@@ -317,7 +319,8 @@ namespace launcher_update
             return {};
         }
 
-        std::string stage(const release& latest, channel_refresh::ticket selection, bool downgrade)
+        std::string stage(const release& latest, channel_refresh::ticket selection, bool downgrade,
+                          const std::vector<fs::path>& selected_files, downloaded_zip::result& imported)
         {
             const auto& root = versioned_start::layout().versions;
             const auto still_selected = [&] { return selected_locked(selection, downgrade); };
@@ -330,7 +333,7 @@ namespace launcher_update
             const auto runtime = parts::installed();
             if (!runtime.error.empty()) return runtime.error;
             const auto current = installed_version();
-            if (const auto reuse = downgrade ? files::verified_slot(root, latest.version) : std::nullopt)
+            if (const auto reuse = downgrade && selected_files.empty() ? files::verified_slot(root, latest.version) : std::nullopt)
             {
                 std::string parse_error;
                 const auto local = parts::parse(versions::read_record(root / *reuse / "manifests" / manifest_name, manifest_limit), parse_error);
@@ -375,8 +378,16 @@ namespace launcher_update
             // the exact expansion from the verified ZIP before creating or writing a partial.
             std::error_code disk_error;
             const auto available = fs::space(root, disk_error).available;
-            if (disk_error || !files::has_space(available, checked_download::additional_disk_bytes(partial_zip, latest.size), installed_size()))
+            const auto needed = selected_files.empty() ? checked_download::additional_disk_bytes(partial_zip, latest.size) : latest.size;
+            if (disk_error || !files::has_space(available, needed, installed_size()))
+            {
+                if (!selected_files.empty() && !disk_error)
+                {
+                    imported = downloaded_zip::result::space;
+                    return {};
+                }
                 return "There is not enough disk space for the launcher ZIP, its extracted files and 10% extra space.";
+            }
             const auto download = make_download(root);
             if (download.empty()) return "Could not create a launcher update download folder.";
             const auto discard_download = [&]
@@ -385,20 +396,29 @@ namespace launcher_update
                 catch (const std::exception&) {} // Startup can retry cleanup.
             };
             auto clean = utils::finally(discard_download);
-            const auto zip = download / latest.zip;
-            const auto download_error = checked_download::download_file(latest.zip_url, partial_zip, latest.size, sha256,
-                [&](std::uint64_t done, std::uint64_t total, double speed)
-                {
-                    if (done) versions::fixture::kill_at(root.parent_path(), "U2-download");
-                    std::lock_guard lock(mutex_);
-                    state_.done = done;
-                    state_.total = total;
-                    state_.speed = speed;
-                }, cancelled);
-            if (!download_error.empty()) return download_error;
-            if (!MoveFileExW(partial_zip.c_str(), zip.c_str(), MOVEFILE_WRITE_THROUGH))
-                return "Could not stage the verified launcher ZIP.";
-            checked_download::forget_resume(partial_zip);
+            const std::array expected{downloaded_zip::asset{latest.zip, sha256, latest.size}};
+            const auto zip = downloaded_zip::cache_file(download, expected.front());
+            if (!selected_files.empty())
+            {
+                imported = downloaded_zip::import(download, expected, selected_files, cancelled);
+                if (imported != downloaded_zip::result::ok) return {};
+            }
+            else
+            {
+                const auto download_error = checked_download::download_file(latest.zip_url, partial_zip, latest.size, sha256,
+                    [&](std::uint64_t done, std::uint64_t total, double speed)
+                    {
+                        if (done) versions::fixture::kill_at(root.parent_path(), "U2-download");
+                        std::lock_guard lock(mutex_);
+                        state_.done = done;
+                        state_.total = total;
+                        state_.speed = speed;
+                    }, cancelled);
+                if (!download_error.empty()) return download_error;
+                if (!MoveFileExW(partial_zip.c_str(), zip.c_str(), MOVEFILE_WRITE_THROUGH))
+                    return "Could not stage the verified launcher ZIP.";
+                checked_download::forget_resume(partial_zip);
+            }
 
             versions::fixture::kill_at(root.parent_path(), "U2-downloaded");
             std::string folder;
@@ -486,6 +506,7 @@ namespace launcher_update
                     state_.from_cache = from_cache && state_.latest.has_value();
                     state_.cache_error = state_.from_cache ? error : std::string{};
                     state_.error = state_.latest ? std::string{} : std::move(error);
+                    state_.import_error = {};
                     state_.state = state_.latest ? offered_state_locked() : "check-failed";
                 }
             }
@@ -493,12 +514,14 @@ namespace launcher_update
         });
     }
 
-    bool start_download(const std::string& downgrade_to)
+    bool start_download(const std::string& downgrade_to, std::vector<fs::path> selected_files,
+                        const std::string& expected_version)
     {
         if (utils::flags::has_flag("offline") || !can_install()) return false;
         std::lock_guard lock(mutex_);
         if (stopping_ || busy_locked() || state_.state == "ready" || !state_.latest || legacy_stable() ||
             !refresh_.ready(release_source::current_channel())) return false;
+        if (!selected_files.empty() && (selected_files.size() != 1 || state_.latest->version != expected_version)) return false;
         const auto current = installed_version();
         const auto newer = versions::compare(state_.latest->version, current) > 0;
         const auto back = !downgrade_to.empty() && state_.latest_channel == channel::stable &&
@@ -511,12 +534,14 @@ namespace launcher_update
         state_.speed = 0;
         state_.total = state_.latest->size;
         state_.error.clear();
+        state_.import_error = {};
         state_.install_error.clear();
         state_.request_deferred = false;
-        queue_locked([latest = *state_.latest, selection = state_.selection, back]
+        queue_locked([latest = *state_.latest, selection = state_.selection, back, selected_files = std::move(selected_files)]
         {
             std::string error;
-            try { error = stage(latest, selection, back); }
+            downloaded_zip::result imported{};
+            try { error = stage(latest, selection, back, selected_files, imported); }
             catch (const std::exception&) { error = "Could not stage the launcher update."; }
             bool again{};
             {
@@ -529,6 +554,11 @@ namespace launcher_update
                 }
                 else if (back && !state_.downgrade)
                     state_.state = offered_state_locked();
+                else if (imported != downloaded_zip::result::ok)
+                {
+                    state_.import_error = imported;
+                    state_.state = offered_state_locked();
+                }
                 else if (back)
                 {
                     state_.install_error = "Switching back to " + latest.version + " failed: " + error;
@@ -650,6 +680,9 @@ namespace launcher_update
         add("failedFolder", failed != pointer.failed.end() ? failed->folder : std::string{});
         add("failedVersion", failed != pointer.failed.end() ? versions::folder_version(failed->folder) : std::string_view{});
         add("failedReason", failed != pointer.failed.end() ? failed->reason : std::string{});
+        if (state_.latest)
+            commands::downloaded_zip_commands::status(out, allocator,
+                std::array{downloaded_zip::asset{state_.latest->zip, {}, state_.latest->size}}, state_.import_error);
     }
 
     std::string release_page()

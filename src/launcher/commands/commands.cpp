@@ -1,4 +1,5 @@
 #include "std_include.hpp"
+#include "downloaded_zip_commands.hpp"
 #include "versioned_start.hpp"
 #include "commands.hpp"
 #include "game_channel_commands.hpp"
@@ -546,14 +547,18 @@ namespace commands
                 launcher_update::check();
                 launcher_status(response);
             });
-            ui.add_command("start-launcher-update", [](const auto&, rapidjson::Document& response)
+            ui.add_command("start-launcher-update", [](const auto& value, rapidjson::Document& response)
             {
-                response.SetBool(launcher_update::start_download());
+                auto files = downloaded_zip_commands::selection(value);
+                response.SetBool((!downloaded_zip_commands::manual(value) || !files.empty()) &&
+                    launcher_update::start_download({}, std::move(files), string(value, "version")));
             });
             ui.add_command("request-stable", [](const rapidjson::Value& value, rapidjson::Document& response)
             {
                 const auto version = string(value, "version");
-                response.SetBool(!version.empty() && launcher_update::start_download(version));
+                auto files = downloaded_zip_commands::selection(value);
+                response.SetBool(!version.empty() && (!downloaded_zip_commands::manual(value) || !files.empty()) &&
+                    launcher_update::start_download(version, std::move(files), version));
             });
             ui.add_command("keep-beta", [](const auto&, rapidjson::Document& response)
             {

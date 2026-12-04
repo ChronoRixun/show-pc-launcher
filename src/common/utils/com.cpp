@@ -33,7 +33,7 @@ namespace utils::com
 
     namespace
     {
-        bool show_open_dialog(std::string& out_path, const std::string& title, const std::string& selected_folder,
+        std::vector<std::string> show_open_dialog(const std::string& title, const std::string& selected_folder,
                               const FILEOPENDIALOGOPTIONS extra_options, const std::vector<file_filter>& filters)
         {
             CComPtr<IFileOpenDialog> file_dialog{};
@@ -105,7 +105,7 @@ namespace utils::com
             const auto result = file_dialog->Show(nullptr);
             if (result == HRESULT_FROM_WIN32(ERROR_CANCELLED))
             {
-                return false;
+                return {};
             }
 
             if (FAILED(result))
@@ -113,38 +113,54 @@ namespace utils::com
                 throw std::runtime_error("Failed to show dialog");
             }
 
-            CComPtr<IShellItem> result_item{};
-            if (FAILED(file_dialog->GetResult(&result_item)))
+            const auto path_of = [](IShellItem* item)
             {
-                throw std::runtime_error("Failed to get result");
+                PWSTR raw_path = nullptr;
+                if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &raw_path)))
+                    throw std::runtime_error("Failed to get path display name");
+                const auto free = finally([&] { CoTaskMemFree(raw_path); });
+                return string::convert(std::wstring(raw_path));
+            };
+            if (!(extra_options & FOS_ALLOWMULTISELECT))
+            {
+                CComPtr<IShellItem> item{};
+                if (FAILED(file_dialog->GetResult(&item))) throw std::runtime_error("Failed to get result");
+                return {path_of(item)};
             }
-
-            PWSTR raw_path = nullptr;
-            if (FAILED(result_item->GetDisplayName(SIGDN_FILESYSPATH, &raw_path)))
+            CComPtr<IShellItemArray> items{};
+            DWORD count{};
+            if (FAILED(file_dialog->GetResults(&items)) || FAILED(items->GetCount(&count)))
+                throw std::runtime_error("Failed to get results");
+            std::vector<std::string> paths;
+            for (DWORD index = 0; index < count; ++index)
             {
-                throw std::runtime_error("Failed to get path display name");
+                CComPtr<IShellItem> item{};
+                if (FAILED(items->GetItemAt(index, &item))) throw std::runtime_error("Failed to get result");
+                paths.push_back(path_of(item));
             }
-
-            const auto _ = finally([&raw_path]
-            {
-                CoTaskMemFree(raw_path);
-            });
-
-            const std::wstring result_path = raw_path;
-            out_path = string::convert(result_path);
-
-            return true;
+            return paths;
         }
     }
 
     bool select_folder(std::string& out_folder, const std::string& title, const std::string& selected_folder)
     {
-        return show_open_dialog(out_folder, title, selected_folder, FOS_PICKFOLDERS, {});
+        auto paths = show_open_dialog(title, selected_folder, FOS_PICKFOLDERS, {});
+        if (paths.empty()) return false;
+        out_folder = std::move(paths.front());
+        return true;
     }
 
     bool select_file(std::string& out_file, const std::string& title, const std::vector<file_filter>& filters, const std::string& selected_folder)
     {
-        return show_open_dialog(out_file, title, selected_folder, FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM, filters);
+        auto paths = show_open_dialog(title, selected_folder, FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM, filters);
+        if (paths.empty()) return false;
+        out_file = std::move(paths.front());
+        return true;
+    }
+
+    std::vector<std::string> select_files(const std::string& title, const std::vector<file_filter>& filters)
+    {
+        return show_open_dialog(title, {}, FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM | FOS_ALLOWMULTISELECT, filters);
     }
 
     namespace

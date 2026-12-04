@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "game_channel_commands.hpp"
+#include "downloaded_zip_commands.hpp"
 #include "show26_preview.hpp"
 #include "cef/cef_ui.hpp"
 #include "games/game.hpp"
@@ -28,6 +29,7 @@ namespace commands::game_channel_commands
             double speed{};
             std::int64_t checked_at{};
             std::optional<game_channel::offer> offer;
+            downloaded_zip::result import_error{};
             // The channel the last check asked; a check result is only for that channel.
             std::optional<release_channel::channel> checked_channel;
             bool working{};
@@ -87,6 +89,7 @@ namespace commands::game_channel_commands
             state.offer.reset();
             state.latest.clear();
             state.error.clear();
+            state.import_error = {};
             state.missing = state.done = state.total = 0;
         }
 
@@ -127,6 +130,7 @@ namespace commands::game_channel_commands
             state.checked_at = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::system_clock::now().time_since_epoch()).count();
             state.error = result.error;
+            state.import_error = {};
             state.offer = std::move(result.found);
             state.done = state.total = 0;
             if (!state.offer)
@@ -141,7 +145,7 @@ namespace commands::game_channel_commands
             state.phase = phase_for(state, state.latest);
         }
 
-        void download(channel_state& state)
+        void download(channel_state& state, const std::vector<std::filesystem::path>& files)
         {
             game_channel::offer offer;
             {
@@ -152,6 +156,21 @@ namespace commands::game_channel_commands
                 state.speed = 0;
                 state.total = state.missing;
             }
+            const auto cancelled = [&state] { return state.cancel.load(); };
+            if (!files.empty())
+            {
+                const auto root = game_channel::packages_root();
+                const auto failure = downloaded_zip::import(game_channel::download_folder(root, state.hooks.game->key),
+                    downloaded_zip::assets(offer.set.packages), files, cancelled);
+                if (failure != downloaded_zip::result::ok)
+                {
+                    std::lock_guard lock(state.mutex);
+                    state.import_error = failure;
+                    state.missing = game_channel::missing_bytes(root, offer.set);
+                    state.phase = "available";
+                    return;
+                }
+            }
             const auto result = game_channel::fetch(*state.hooks.game, offer, launcher_update::running_version(),
                 [&state](std::uint64_t done, std::uint64_t total, double speed)
                 {
@@ -159,7 +178,7 @@ namespace commands::game_channel_commands
                     state.done = done;
                     state.total = total;
                     state.speed = speed;
-                }, [&state] { return state.cancel.load(); }, install_of(state));
+                }, cancelled, install_of(state), !files.empty());
             {
                 std::lock_guard lock(state.mutex);
                 state.error = result.error;
@@ -210,6 +229,24 @@ namespace commands::game_channel_commands
             response.AddMember("speed", state->speed, a);
             response.AddMember("error", json(state->error), a);
             response.AddMember("checkedAt", state->checked_at, a);
+            if (state->offer && (state->phase == "available" || state->phase == "error"))
+                downloaded_zip_commands::status(response, a, downloaded_zip::assets(state->offer->set.packages),
+                    state->import_error);
+        });
+
+        ui.add_command("open-game-release", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            if (string(value, "game") == "show26") return show26_preview::channel_command("release", value, response);
+            auto* state = find(value);
+            response.SetBool(false);
+            if (!state || utils::flags::has_flag("offline")) return;
+            std::string tag;
+            {
+                std::lock_guard lock(state->mutex);
+                forget_other_channel(*state);
+                if (state->offer && state->offer->set.version == string(value, "version")) tag = state->offer->release.tag;
+            }
+            response.SetBool(downloaded_zip_commands::open_release(state->hooks.game->runtime_repo, tag));
         });
 
         ui.add_command("check-game-channel", [](const rapidjson::Value& value, rapidjson::Document& response)
@@ -247,14 +284,18 @@ namespace commands::game_channel_commands
             }
             std::lock_guard lock(state->mutex);
             forget_other_channel(*state);
-            if (state->working || state->phase != "available" || !state->offer ||
+            auto files = downloaded_zip_commands::selection(value);
+            if (state->working || (state->phase != "available" && state->phase != "error") || !state->offer ||
+                (downloaded_zip_commands::manual(value) && files.empty()) ||
                 state->offer->set.version != string(value, "version"))
             {
                 response.SetBool(false);
                 return;
             }
             state->phase = "downloading";
-            response.SetBool(start(*state, [state] { download(*state); }));
+            state->error.clear();
+            state->import_error = {};
+            response.SetBool(start(*state, [state, files = std::move(files)] { download(*state, files); }));
         });
 
         ui.add_command("cancel-game-channel", [](const rapidjson::Value& value, rapidjson::Document& response)
@@ -286,6 +327,7 @@ namespace commands::game_channel_commands
             state->offer.reset();
             state->latest.clear();
             state->error.clear();
+            state->import_error = {};
             state->missing = 0;
             response.SetBool(true);
         });

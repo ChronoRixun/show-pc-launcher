@@ -482,6 +482,22 @@
                 "restore": "Restore",
                 "close": "Close"
             },
+            "downloadedFile": {
+                "use": "Use a downloaded file…",
+                "pick": "Choose downloaded ZIP files",
+                "filter": "ZIP files",
+                "release": "Release page",
+                "asset": "{{name}} ({{size}} {{unit}})",
+                "wrongOne": "This isn’t {{files}}. Download that file from the release page.",
+                "wrongMany": "The selected ZIP doesn’t match this release. Download the correct file from the release page:\n{{files}}",
+                "missing": "The ZIP was saved. Select any remaining parts to continue. Release files:\n{{files}}",
+                "space": "There isn’t enough free space to copy the ZIP. Free up space in the launcher’s data folder and try again.",
+                "io": "The ZIP couldn’t be read or saved. Check that you can open the file and write to the launcher’s data folder.",
+                "pickerError": "The file picker couldn’t be opened.",
+                "unavailable": "The release is no longer available or the launcher is busy.",
+                "mb": "MB",
+                "bytes": "bytes"
+            },
             "launcherUpdate": {
                 "available": "Update available: show-pc launcher {{version}}",
                 "downloading": "Downloading show-pc launcher {{version}}… {{percent}}%",
@@ -1373,6 +1389,22 @@
                 "stableFooter": "Canal stable",
                 "betaFooter": "Canal bêta"
             },
+            "downloadedFile": {
+                "use": "Utiliser un fichier téléchargé…",
+                "pick": "Choisir les fichiers ZIP téléchargés",
+                "filter": "Fichiers ZIP",
+                "release": "Page de la version",
+                "asset": "{{name}} ({{size}} {{unit}})",
+                "wrongOne": "Ce fichier ne correspond pas à {{files}}. Téléchargez le bon fichier depuis la page de la version.",
+                "wrongMany": "Le ZIP sélectionné ne correspond pas à cette version. Téléchargez le bon fichier depuis la page de la version :\n{{files}}",
+                "missing": "Le ZIP a été enregistré. Sélectionnez les parties restantes pour continuer. Fichiers de la version :\n{{files}}",
+                "space": "L’espace libre est insuffisant pour copier le ZIP. Libérez de l’espace dans le dossier de données du lanceur et réessayez.",
+                "io": "Impossible de lire ou d’enregistrer le ZIP. Vérifiez que vous pouvez ouvrir le fichier et écrire dans le dossier de données du lanceur.",
+                "pickerError": "Impossible d’ouvrir le sélecteur de fichiers.",
+                "unavailable": "La version n’est plus disponible ou le lanceur est occupé.",
+                "mb": "Mo",
+                "bytes": "octets"
+            },
             "launcherUpdate": {
                 "availableCached": "Dernière mise à jour trouvée : lanceur show-pc {{version}} ({{error}})",
                 "upToDateCached": "À jour d’après la dernière vérification ({{error}}).",
@@ -2225,6 +2257,22 @@
                 "reasonUnknown": "no termino",
                 "stableFooter": "Canal estable",
                 "betaFooter": "Canal beta"
+            },
+            "downloadedFile": {
+                "use": "Usar un archivo descargado…",
+                "pick": "Elegir archivos ZIP descargados",
+                "filter": "Archivos ZIP",
+                "release": "Página de la versión",
+                "asset": "{{name}} ({{size}} {{unit}})",
+                "wrongOne": "Este archivo no es {{files}}. Descarga el archivo correcto desde la página de la versión.",
+                "wrongMany": "El ZIP seleccionado no coincide con esta versión. Descarga el archivo correcto desde la página de la versión:\n{{files}}",
+                "missing": "Se guardó el ZIP. Selecciona las partes que faltan para continuar. Archivos de la versión:\n{{files}}",
+                "space": "No hay espacio libre suficiente para copiar el ZIP. Libera espacio en la carpeta de datos del iniciador y vuelve a intentarlo.",
+                "io": "No se pudo leer o guardar el ZIP. Comprueba que puedes abrir el archivo y escribir en la carpeta de datos del iniciador.",
+                "pickerError": "No se pudo abrir el selector de archivos.",
+                "unavailable": "La versión ya no está disponible o el iniciador está ocupado.",
+                "mb": "MB",
+                "bytes": "bytes"
             },
             "launcherUpdate": {
                 "availableCached": "Última actualización encontrada: lanzador show-pc {{version}} ({{error}})",
@@ -3291,6 +3339,22 @@
                 "copied": "Диагностика скопирована.",
                 "copyFailed": "Не удалось скопировать в буфер обмена.",
                 "error": "Не удалось загрузить запрошенные сведения."
+            },
+            "downloadedFile": {
+                "use": "Использовать скачанный файл…",
+                "pick": "Выберите скачанные ZIP-файлы",
+                "filter": "ZIP-файлы",
+                "release": "Страница выпуска",
+                "asset": "{{name}} ({{size}} {{unit}})",
+                "wrongOne": "Этот файл не соответствует {{files}}. Скачайте нужный файл со страницы выпуска.",
+                "wrongMany": "Выбранный ZIP-файл не соответствует этому выпуску. Скачайте нужный файл со страницы выпуска:\n{{files}}",
+                "missing": "ZIP-файл сохранён. Выберите оставшиеся части, чтобы продолжить. Файлы выпуска:\n{{files}}",
+                "space": "Недостаточно места для копирования ZIP-файла. Освободите место в папке данных лаунчера и повторите попытку.",
+                "io": "Не удалось прочитать или сохранить ZIP-файл. Проверьте, можно ли открыть файл и записывать данные в папку лаунчера.",
+                "pickerError": "Не удалось открыть окно выбора файлов.",
+                "unavailable": "Выпуск больше недоступен или лаунчер занят.",
+                "mb": "МБ",
+                "bytes": "байт"
             },
             "launcherUpdate": {
                 "available": "Доступно обновление лаунчера show-pc {{version}}",

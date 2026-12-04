@@ -332,6 +332,9 @@ svg { flex: none; }
 }
 .update-link:not(:disabled):hover { color: var(--text-1); }
 .update-link:disabled { opacity: .6; }
+.download-file .update-link + .update-link { margin-inline-start: 12px; }
+.download-file-copy { margin: 0 0 4px; white-space: pre-line; overflow-wrap: anywhere; }
+#setup-zip-import:not([hidden]) { display: block; }
 @container (max-width: 42rem) {
   .set-row.game-group { grid-template-columns: minmax(0, 1fr); }
   .game-group .update-controls { justify-items: start; }

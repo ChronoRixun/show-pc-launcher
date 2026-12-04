@@ -812,7 +812,7 @@
         return reply || { message: t('support.error') };
     }
 
-    async function preparePreview() {
+    async function preparePreview(download) {
         const tile = cur();
         if (!tile.desc.features.preview || tile.setupBusy || !tile.inputs.dump) return;
         tile.setupBusy = true;
@@ -821,13 +821,22 @@
         paintHome();
         try {
             const payload = { ...tile.inputs };
+            if (download?.downloadFiles) Object.assign(payload, download);
             let reply;
             for (;;) {
+                tile.importingDownload = !!payload.downloadFiles;
                 reply = await run(tile.desc.commands.setup, payload);
                 while (reply?.busy) {
                     showStage(tile, reply);
                     await sleep(160);
                     reply = await run(tile.desc.commands.setupStatus);
+                }
+                const queued = tile.queuedDownload;
+                tile.queuedDownload = null;
+                if (queued && (reply?.canceled || (!reply?.succeeded && reply?.step === 1))) {
+                    tile.cancelRequested = false;
+                    Object.assign(payload, queued);
+                    continue;
                 }
                 if (!reply?.confirmFresh) break;
                 const choice = await window.showMessageBox(t('show26.freshTitle'),
@@ -851,10 +860,21 @@
             await gameState(tile);
         } finally {
             tile.setupBusy = false;
+            tile.importingDownload = false;
+            tile.queuedDownload = null;
             if (isCurrent(tile) && tile.setupView === 'picker') paintPreviewSetup(tile, state.page === 'setup');
             paintHome();
             void window.GameChannelView?.reread();
         }
+    }
+
+    async function usePreviewDownload(tile, offer, files) {
+        if (!isCurrent(tile) || state.page !== 'setup') return;
+        const download = { downloadVersion: offer.downloadVersion, downloadFiles: files };
+        if (!tile.setupBusy) return preparePreview(download);
+        if (tile.setupReply?.step !== 1 || tile.importingDownload) return;
+        tile.queuedDownload = download;
+        await run(tile.desc.commands.cancelSetup, { downloadOnly: true });
     }
 
     async function fetchPreviewCards() {
@@ -1070,6 +1090,12 @@
         $('setup-stop-note').hidden = preview ? !reply?.message : tile.sourceKind === 'package';
         $('setup-stop-note').textContent = preview ? reply?.message || '' : t('setup.stopNote');
         $('setup-alert').hidden = busy || finished;
+        window.DownloadedFile?.render($('setup-zip-import'), { ...reply, blocked: busy && tile.importingDownload }, {
+            enabled: preview && !finished && (step === 1 || !busy),
+            showAssets: true,
+            choose: files => usePreviewDownload(tile, reply, files),
+            release: () => run('open-game-release', { game: 'show26', version: reply.downloadVersion })
+        });
         $('setup-alert').classList.toggle('is-stopped', unpackStop);
         $('setup-stop-icon').setAttribute('href', unpackStop ? '#icon-info' : '#icon-alert');
         $('setup-failure-actions').hidden = busy;
@@ -1487,7 +1513,7 @@
         bind('setup-open', 'click', () => openSetup());
         bind('setup-again', 'click', () => openSetup());
         bind('show26-setup-back', 'click', () => returnHome('setup-open'));
-        bind('show26-setup-start', 'click', preparePreview);
+        bind('show26-setup-start', 'click', () => preparePreview());
         bind('show26-fresh-run', 'change', () => { cur().inputs.freshRun = $('show26-fresh-run').checked; });
         bind('show26-runtime-clear', 'click', () => {
             cur().inputs.runtime = '';

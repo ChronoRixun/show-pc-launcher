@@ -248,6 +248,34 @@ namespace commands::mod_commands
         });
 
         // { title, filters: [{ name, pattern }] } -> path or null
+        cef_ui.add_command("browse-zip-files", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            response.SetArray();
+            if (utils::test_instance::active()) return;
+            try
+            {
+                const auto title = json_string(value, "title");
+                const std::vector<utils::com::file_filter> filters{{json_string(value, "filter"), "*.zip"}};
+                const auto add = [&](const std::string& file)
+                {
+                    response.PushBack(rapidjson::Value(file, response.GetAllocator()), response.GetAllocator());
+                };
+                if (value.IsObject() && value.HasMember("multiple") && value["multiple"].IsTrue())
+                {
+                    for (const auto& file : utils::com::select_files(title, filters)) add(file);
+                }
+                else
+                {
+                    std::string file;
+                    if (utils::com::select_file(file, title, filters)) add(file);
+                }
+            }
+            catch (const std::exception& e)
+            {
+                printf("browse-zip-files failed: %s\n", e.what());
+                response.SetNull();
+            }
+        });
         cef_ui.add_command("browse-file", [&cef_ui](const rapidjson::Value& value, rapidjson::Document& response)
         {
             response.SetNull();

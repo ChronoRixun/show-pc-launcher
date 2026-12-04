@@ -1,6 +1,7 @@
 #pragma once
 
 #include "release_channel.hpp"
+#include "downloaded_zip.hpp"
 #include "tools/checked_download.hpp"
 
 namespace show26_packages
@@ -23,7 +24,7 @@ namespace show26_packages
     struct offer
     {
         manifest set;
-        std::string json, url;
+        std::string json, url, tag;
     };
 
     struct cached_package
@@ -34,6 +35,7 @@ namespace show26_packages
     };
 
     fs::path folder(const fs::path& root, std::string_view version);
+    fs::path download_folder(const fs::path& root);
     std::optional<cached_package> cached(const fs::path& root, std::string_view version);
     std::optional<cached_package> newest(const fs::path& root, release_channel::channel channel, std::string_view launcher);
     std::uint64_t missing_bytes(const fs::path& root, const manifest& set);
@@ -47,7 +49,7 @@ namespace show26_packages
         checked_download::cancel_check cancelled;
         std::function<void()> verifying;
     };
-    struct result { fs::path package; std::string error; };
+    struct result { fs::path package; std::string error; downloaded_zip::result import_error{}; };
 
     // Shared by the full-ZIP and multipart routes. The ZIP must be a single-link ordinary file.
     fs::path digest_zip(const fs::path& directory, std::string_view digest);

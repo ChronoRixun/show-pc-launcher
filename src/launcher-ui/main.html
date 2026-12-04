@@ -82,6 +82,7 @@
                     <svg class="lead" aria-hidden="true" viewBox="0 0 24 24"><use id="launcher-update-icon" href="#icon-download"></use></svg>
                     <span class="grow" id="launcher-update-text" role="status"></span>
                     <div class="progress" id="launcher-update-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-i18n-aria="settings.updates" aria-label="Updates" hidden><i id="launcher-update-fill"></i></div>
+                    <div class="download-file" id="launcher-bar-import" hidden></div>
                     <button type="button" class="link-btn" id="launcher-update-notes" data-i18n="launcherUpdate.releaseNotes">Release notes</button>
                     <button type="button" class="btn btn-sm btn-outline-accent" id="launcher-update-action"></button>
                     <button type="button" class="icon-btn" id="launcher-update-dismiss" data-i18n-aria="launcherUpdate.later" aria-label="Later"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-close"></use></svg></button>
@@ -312,6 +313,7 @@
                             <p id="unpack-progress" class="hint" hidden></p>
                             <button type="button" class="btn btn-secondary" id="cancel-unpack" hidden data-i18n="common.cancel">Cancel</button>
                             <div class="alert" id="setup-alert" role="alert" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use id="setup-stop-icon" href="#icon-alert"></use></svg><div><h3 id="setup-status"></h3><p id="setup-stop-note" data-i18n="setup.stopNote">No game files were unpacked or changed.</p></div></div>
+                            <div class="download-file hint" id="setup-zip-import" hidden></div>
                             <section id="setup-checklist" class="setup-checklist" aria-labelledby="setup-checklist-title" hidden>
                                 <h2 class="section-h" id="setup-checklist-title" data-i18n="checks.heading">Input checklist</h2>
                                 <ul id="setup-findings"></ul>
@@ -472,6 +474,7 @@
                                     <h3 class="game-group-h" data-i18n="settings.launcher">Launcher</h3>
                                     <span class="set-help update-version" id="launcher-installed-version"></span>
                                     <span class="set-help part-status" id="part-status-launcher" role="status"></span>
+                                    <div class="update-details"><div class="download-file" id="launcher-settings-import" hidden></div></div>
                                 </div>
                                 <div class="actions settings-controls update-controls">
                                     <button type="button" class="btn btn-ghost" id="switch-stable" hidden><span data-i18n="settings.goStable">Switch back to Stable</span></button>

@@ -624,15 +624,14 @@ def assert_resumed_ranges(rows, size):
     return sum(r["last"] - r["first"] + 1 for r in rows[1:])
 
 
-def show26_part_resume(exe, env, name):
+def show26_part_feed(version, payload):
     members = {
-        "runtime": {"runtime/relinker.exe": b"fixture", "runtime/libs/transfer.prx": b"r" * (32 * 1024**2)},
+        "runtime": {"runtime/relinker.exe": b"fixture", "runtime/libs/transfer.prx": payload},
         "server": {"server/olserver.py": b"pass"},
         "tools": {"tools/prepare26.py": b"pass", "tools/play26.py": b"pass",
                   "runtime/tools/cert_write.exe": b"fixture", "runtime/tools/gen_key.exe": b"fixture"},
         "python": {"python/python.exe": b"fixture"},
     }
-    version = "0.1.98"
     assets, parts = {}, []
     for role, files in members.items():
         leaf = f"show26-{role}-{version}.zip"
@@ -646,6 +645,60 @@ def show26_part_resume(exe, env, name):
     assets["set.json"] = json.dumps({"schema": 2, "game": "show26", "version": version, "channel": "stable",
                                    "min_launcher": "1.4.0", "parts": parts}).encode()
     fixture = SimpleNamespace(repo="ChronoRixun/show26-pc", sets={version: assets}, tampered={})
+    return fixture, parts
+
+
+def show26_downloaded_zip(work, exe, env, name):
+    version = "0.1.97"
+    fixture, parts = show26_part_feed(version, b"runtime")
+    game = {"game": "show26", "version": version}
+    instance = name + "-zip26"
+    data = exe.parent / f"{brand.ROOT}-test-{instance}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    files = []
+    for index, part in enumerate(reversed(parts)):
+        path = work / f"renamed-{index}.zip"
+        write(path, fixture.sets[version][part["name"]])
+        files.append(str(path))
+    wrong = work / parts[0]["name"]
+    write(wrong, b"x" * parts[0]["size"])
+    cache = data / "packages/show26-sets/downloads"
+
+    with game_feed(fixture, tag_prefix="") as (port, requests), session(
+            instance, available_ports()[0], exe, dict(env, LAUNCHER_FIXTURE_PORT=str(port))) as launcher:
+        expect(launcher.command("check-game-channel", game), True)
+        available = launcher.wait_command("get-game-channel", lambda state: state["phase"] == "available", game)
+        expect(available["downloadAssets"], [{key: part[key] for key in ("name", "size")} for part in parts])
+        before = list(requests)
+        expect(launcher.command("download-game-channel", {**game, "downloadFiles": [str(wrong)]}), True)
+        mismatch = launcher.wait_command("get-game-channel", lambda state: state.get("importError") == "mismatch", game)
+        assert not list(cache.glob("*.zip"))
+        expect(launcher.command("download-game-channel", {**game, "downloadFiles": files[:1]}), True)
+        launcher.wait_command("get-game-channel", lambda state: state.get("importError") == "missing", game)
+        expect(len(list(cache.glob("*.zip"))), 1)
+
+        launcher.evaluate(f"""(() => {{
+            const native = window.executeCommand;
+            window.executeCommand = (name, payload) => name === 'browse-zip-files'
+                ? Promise.resolve({json.dumps(files[1:])}) : native(name, payload);
+            document.getElementById('settings').click();
+        }})()""")
+        launcher.evaluate("window.GameChannelView.reread()")
+        launcher.evaluate("document.querySelector('#game-channel-import-show26 button').click()")
+        ready = launcher.wait_command("get-game-channel", lambda state: state["phase"] == "ready", game)
+        expect(ready["latest"], version)
+        expect(requests, before)
+        for part in parts:
+            expect(hashlib.sha256((cache / (part["sha256"] + ".zip")).read_bytes()).hexdigest(), part["sha256"])
+
+    return {"offered": available["downloadAssets"], "refused": mismatch["importError"],
+            "phase": ready["phase"], "verifiedParts": len(parts), "requestsAfterOffer": requests[len(before):]}
+
+
+def show26_part_resume(exe, env, name):
+    version = "0.1.98"
+    fixture, parts = show26_part_feed(version, b"r" * (32 * 1024**2))
     runtime = parts[0]
     ranges = []
     game = {"game": "show26"}
@@ -1242,7 +1295,7 @@ for image in ('app.exe', 'app-online.exe'):
             "carriedPictures": carried_pictures, "existingPictureExcluded": True, "failureLog": failed["log"]}
 
 
-def show26_tile(work, exe, env, name, *, capture=None):
+def show26_tile(work, exe, env, name, *, capture=None, capture_imports_only=False):
     """Exercise automatic Show 26 Setup against a loopback feed with stand-in packages."""
     instance = f"{name}-26"
     data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
@@ -1457,10 +1510,25 @@ else:
             shot(launcher, "bad-hash")
             del source.tampered[stable_zip]
 
+            manual_path = work / "browser-download.zip"
+            write(manual_path, payload[:-1] + bytes([payload[-1] ^ 1]))
+            before_manual = list(requests)
+            launcher.evaluate(f"""(() => {{
+                const native = window.executeCommand;
+                window.executeCommand = (name, payload) => name === 'browse-zip-files'
+                    ? Promise.resolve([{json.dumps(str(manual_path))}]) : native(name, payload);
+            }})()""")
+            launcher.evaluate("document.querySelector('#setup-zip-import button').click()")
+            mismatch = launcher.wait_command("get-show26-setup", lambda state: state.get("importError") == "mismatch")
+            expect(mismatch["downloadAssets"], [{"name": stable_zip, "size": len(payload)}])
+            page(launcher, "document.getElementById('setup-zip-import').textContent.includes('This isn’t')")
+            shot(launcher, "downloaded-file-mismatch")
+            write(manual_path, payload)
             executable.write_text("wrong executable")
-            click(launcher, "setup-retry")
+            launcher.evaluate("document.querySelector('#setup-zip-import button').click()")
             refused_dump = wait_setup(launcher, False)
             expect(refused_dump["step"], 3)
+            expect(requests, before_manual)
             assert "eboot.bin SHA-256" in refused_dump["message"], refused_dump
             acceptance = "accepted: sce_sys/param.json differs only in pubtools"
             expect(refused_dump["metadataAcceptances"], [acceptance])
@@ -1535,7 +1603,13 @@ else:
             expect(launcher.command("check-game-channel", game), True)
             update = settings(launcher, "available")
             expect((update["latest"], update["installed"]), (beta, stable))
+            if capture_imports_only:
+                page(launcher, "!document.getElementById('game-channel-import-show26').hidden && "
+                     "!document.querySelector('#toast-container .toast.visible')")
+                launcher.evaluate("""document.querySelector('[data-game-group="show26"]').scrollIntoView({block: 'center'})""")
             shot(launcher, "settings-available")
+            if capture_imports_only:
+                return {"asset": stable_zip, "wrongFile": mismatch["importError"], "settingsVersion": update["latest"]}
             click(launcher, "game-channel-download-show26")
             settings(launcher, "downloading")
             shot(launcher, "settings-downloading")
@@ -1617,6 +1691,7 @@ else:
 
     return {"visibleAtStartup": True, "title": show26["titleId"], "refusals": refusals,
             "stable": stable, "beta": beta, "badHash": stopped["message"], "canceledDownload": True,
+            "manualImport": {"asset": stable_zip, "mismatch": mismatch["importError"], "zipRequestsAfterOffer": 0},
             "preparedImageDamage": refused["message"], "packageDamage": corrupt["message"],
             "modes": ["offline", "online"], "playerNames": ["Player", "Batter-26_A"],
             "dumpUnchanged": True, "offlineSetup": True,
@@ -3176,7 +3251,7 @@ def show23_versions_source(work, exe, env, name, packager):
 
 
 def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, multipart=None,
-                     card_ready_only=False, cleanup=False):
+                     card_ready_only=False, cleanup=False, downloaded_zip_only=False):
     work = out / f"capture-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     screenshots.mkdir(parents=True, exist_ok=True)
@@ -3204,6 +3279,8 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
     failures = []
 
     def capture(launcher, label, size=None):
+        if downloaded_zip_only and label not in ("download-progress", "downloaded-file-mismatch", "settings-available"):
+            return
         if cleanup and label not in ("show26-multipart-pending", "show26-multipart-confirmed",
                                      "show26-cleanup-confirmation"):
             return
@@ -3258,7 +3335,8 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
         report.check("show24-card-capture", lambda: show24_card_import(work, exe, env, work.name, capture=capture))
         report.check("show26-card-capture", lambda: show26_card_import(work, exe, env, work.name, capture=capture))
     else:
-        report.check("show26-capture", lambda: show26_tile(work, exe, env, work.name, capture=capture))
+        report.check("show26-capture", lambda: show26_tile(work, exe, env, work.name, capture=capture,
+                                                          capture_imports_only=downloaded_zip_only))
     status = report.finish()
     if failures:
         print("Could not capture:", ", ".join(failures))
@@ -3488,6 +3566,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
 
 def release_download_checks(report, work, exe, env, name):
     env = dict(env, SHOW_PC_DOWNLOAD_CONNECTIONS="4")
+    report.check("show26-downloaded-zip", lambda: show26_downloaded_zip(work, exe, env, name))
     report.check("show26-part-resume", lambda: show26_part_resume(exe, env, name))
     report.check("launcher-update-resume", lambda: launcher_update_resume(work, exe))
 
@@ -3515,6 +3594,7 @@ def main():
     captures.add_argument("--show26-multipart-capture", type=Path, help="Capture the Show 26 multipart update row off-screen")
     captures.add_argument("--card-progress-capture", type=Path, help="Capture Cards progress for Show 23, 24 and 26 off-screen")
     captures.add_argument("--show26-card-ready-capture", type=Path, help="Capture Show 26 with carried cards off-screen")
+    captures.add_argument("--downloaded-zip-capture", type=Path, help="Capture the release ZIP import controls off-screen")
     parser.add_argument("--capture-script", type=Path, help="Path to the window capture command")
     parser.add_argument("--show26-fixtures", type=Path, help="Read-only Show 26 out/fixture-017 directory")
     parser.add_argument("--show26-multipart-only", action="store_true", help="Run only the Show 26 multipart checks")
@@ -3530,14 +3610,15 @@ def main():
     if (args.show26_multipart_only or args.show26_multipart_capture or args.show26_cleanup_capture) and not multipart:
         parser.error("Show 26 multipart checks require --show26-fixtures")
     screenshots = (args.show26_capture or args.card_progress_capture or args.show26_multipart_capture
-                   or args.show26_card_ready_capture or args.show26_cleanup_capture)
+                   or args.show26_card_ready_capture or args.show26_cleanup_capture or args.downloaded_zip_capture)
     if screenshots:
         if not args.capture_script or not args.capture_script.is_file():
             parser.error("Window capture requires --capture-script")
         return capture_fixtures(out, screenshots.resolve(), args.capture_script.resolve(),
                                 card_packager=args.show23_packager.resolve() if args.card_progress_capture else None,
                                 multipart=multipart.resolve() if (args.show26_multipart_capture or args.show26_cleanup_capture) else None,
-                                card_ready_only=bool(args.show26_card_ready_capture), cleanup=bool(args.show26_cleanup_capture))
+                                card_ready_only=bool(args.show26_card_ready_capture), cleanup=bool(args.show26_cleanup_capture),
+                                downloaded_zip_only=bool(args.downloaded_zip_capture))
     return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None, args.show26_multipart_only, args.downloads_only)
 
 

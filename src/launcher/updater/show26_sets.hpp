@@ -27,6 +27,7 @@ namespace show26_sets
         manifest set;
         std::string json;
         std::vector<std::string> urls;
+        std::string tag;
     };
 
     inline constexpr auto index = "set.json";
@@ -36,6 +37,7 @@ namespace show26_sets
     std::string offer_error(const manifest& set, const release_channel::release& release,
                             release_channel::channel selected, std::string_view launcher);
     fs::path folder(const fs::path& packages, std::string_view version);
+    fs::path download_folder(const fs::path& packages);
     std::optional<manifest> cached(const fs::path& packages, std::string_view version);
     std::optional<manifest> newest(const fs::path& packages, release_channel::channel selected,
                                    std::string_view launcher);

@@ -25,6 +25,77 @@
         return `${Math.round(bytes / (1024 * 1024))} MB`;
     }
 
+    const fileControls = new WeakMap();
+
+    async function pickDownloads(info) {
+        const files = await run('browse-zip-files', {
+            title: t('downloadedFile.pick'), filter: t('downloadedFile.filter'),
+            multiple: info.downloadAssets?.length > 1
+        });
+        if (!Array.isArray(files)) {
+            window.showToast?.(t('downloadedFile.pickerError'), 'error');
+            return [];
+        }
+        return files;
+    }
+
+    function renderDownloads(box, info, { choose, release, showAssets = false, enabled = true } = {}) {
+        if (!box) return;
+        const assets = info?.downloadAssets || [];
+        box.hidden = !enabled || !assets.length || !!window.IS_OFFLINE;
+        if (box.hidden) return;
+        let controls = fileControls.get(box);
+        if (!controls) {
+            const make = (tag, css) => {
+                const node = document.createElement(tag);
+                node.className = css;
+                box.appendChild(node);
+                return node;
+            };
+            const copy = make('p', 'download-file-copy');
+            copy.setAttribute('role', 'status');
+            const use = make('button', 'update-link');
+            const page = make('button', 'update-link');
+            use.type = page.type = 'button';
+            controls = { copy, use, page };
+            fileControls.set(box, controls);
+            use.addEventListener('click', async () => {
+                if (controls.picking || use.disabled) return;
+                const { info, choose } = controls;
+                controls.picking = use.disabled = true;
+                try {
+                    const files = await pickDownloads(info);
+                    if (files.length) await choose(files);
+                } finally {
+                    controls.picking = false;
+                    use.disabled = !!controls.info.blocked;
+                }
+            });
+            page.addEventListener('click', () => controls.release());
+        }
+        Object.assign(controls, { info, choose, release });
+        const { copy, use, page } = controls;
+        const describe = ({ name, size }) => t('downloadedFile.asset', {
+            name, size: new Intl.NumberFormat(window.LauncherI18n.getLanguage(), {
+                maximumFractionDigits: size >= 10 ** 6 ? 1 : 0
+            }).format(size >= 10 ** 6 ? size / 10 ** 6 : size),
+            unit: t(size >= 10 ** 6 ? 'downloadedFile.mb' : 'downloadedFile.bytes')
+        });
+        const labels = assets.map(describe);
+        const key = info.importError === 'mismatch' ? (assets.length === 1 ? 'wrongOne' : 'wrongMany') :
+            ['missing', 'space', 'io'].includes(info.importError) ? info.importError : '';
+        const message = key ? t('downloadedFile.' + key, { files: labels.join('\n') }) :
+            showAssets ? labels.join('\n') : '';
+        if (copy.textContent !== message) copy.textContent = message;
+        copy.hidden = !message;
+        use.textContent = t('downloadedFile.use');
+        use.disabled = !!info.blocked || !!controls.picking;
+        page.textContent = t('downloadedFile.release');
+        page.hidden = !info.releasePage;
+    }
+
+    window.DownloadedFile = { render: renderDownloads };
+
     const LauncherUpdate = {
         status: null,
         dismissed: '', // the version whose "available" bar the player closed this session
@@ -93,6 +164,23 @@
 
         openPage() {
             run('open-launcher-release');
+        },
+
+        async importFile(status, files) {
+            const back = status.aheadOfStable;
+            if (back) {
+                const choice = await window.showMessageBox(t('settings.goStable'),
+                    t('settings.confirmDowngrade', { current: status.current, target: status.latest }),
+                    [{ label: t('settings.keepBeta'), cancel: true }, t('settings.goStable')]);
+                if (choice !== 1) return;
+            }
+            if (!await run(back ? 'request-stable' : 'start-launcher-update', {
+                version: status.latest, downloadFiles: files
+            })) {
+                window.showToast?.(t('downloadedFile.unavailable'), 'error');
+                return;
+            }
+            await this.follow();
         },
 
         async act() {
@@ -196,6 +284,16 @@
 
         render() {
             const s = this.status;
+            const offered = !!s?.canInstall && !s.stableNeedsExtraction && ['available', 'failed'].includes(s.state);
+            const options = {
+                choose: files => this.importFile(s, files),
+                release: () => this.openPage()
+            };
+            renderDownloads(el('launcher-settings-import'), s, { ...options,
+                enabled: offered || (!!s?.canInstall && !!s.aheadOfStable && s.channel === 'stable' &&
+                    !s.stableNeedsExtraction && s.state === 'up-to-date')
+            });
+            renderDownloads(el('launcher-bar-import'), s, { ...options, enabled: offered });
             const bar = el('launcher-update-bar');
             if (bar) {
                 const spec = this.barFor(s);
@@ -213,7 +311,7 @@
                     progress.hidden = spec.progress === undefined;
                     progress.setAttribute('aria-valuenow', String(spec.progress || 0));
                     el('launcher-update-fill').style.width = `${spec.progress || 0}%`;
-                    el('launcher-update-notes').hidden = !(s && s.latest);
+                    el('launcher-update-notes').hidden = !s?.latest || (offered && !!s.downloadAssets?.length && !window.IS_OFFLINE);
                     el('launcher-update-dismiss').hidden = !spec.dismiss;
                 }
             }

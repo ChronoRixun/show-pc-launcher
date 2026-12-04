@@ -4,7 +4,9 @@
 
 #include <rapidjson/document.h>
 
+#include <filesystem>
 #include <string>
+#include <vector>
 
 namespace launcher_update
 {
@@ -14,7 +16,8 @@ namespace launcher_update
 
     void check();
     // Only a newer release, or the exact older Stable release approved by the player.
-    bool start_download(const std::string& downgrade_to = {});
+    bool start_download(const std::string& downgrade_to = {}, std::vector<std::filesystem::path> files = {},
+                        const std::string& expected_version = {});
     bool retry(const std::string& folder);
     bool restart(std::string& error);
 

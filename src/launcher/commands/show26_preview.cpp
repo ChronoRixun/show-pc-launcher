@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "show26_preview.hpp"
+#include "downloaded_zip_commands.hpp"
 
 #include "cef/cef_ui.hpp"
 #include "games/game.hpp"
@@ -39,6 +40,7 @@ namespace commands::show26_preview
         namespace packages = show26_packages;
         namespace sets = show26_sets;
         namespace persistent = show26_install;
+        constexpr auto release_repo = "ChronoRixun/show26-pc";
         using release_channel::channel;
         using utils::string::path_to_utf8;
         using utils::string::utf8_to_path;
@@ -60,6 +62,7 @@ namespace commands::show26_preview
             bool cards_complete{};
             std::vector<std::string> metadata_acceptances{};
             std::string prepare_details{};
+            downloaded_zip::result import_error{};
         };
         struct selection
         {
@@ -75,6 +78,7 @@ namespace commands::show26_preview
         const char* phase = "idle";
         step setup_step{};
         bool setup_done{}, setup_cancelled{}, setup_carry{};
+        bool setup_offer{};
         const char* cards_result = "";
         show23::card_progress cards_progress;
         std::optional<std::uint64_t> pictures_saved;
@@ -91,6 +95,7 @@ namespace commands::show26_preview
         std::optional<bool> archived_saves;
         constexpr auto cleanup_notice = "show26-cleanup-removed";
         std::string channel_error;
+        downloaded_zip::result channel_import_error{};
         bool unpublished{};
         std::jthread worker;
 
@@ -145,7 +150,7 @@ namespace commands::show26_preview
         feed_result check_feed(const channel selected, const std::stop_token stop)
         {
             if (offline() || stop.stop_requested()) return {};
-            const std::string repo = "ChronoRixun/show26-pc";
+            const std::string repo = release_repo;
             const bool supports_parts = release_channel::compare(launcher_version(), sets::minimum_launcher) >= 0;
             const auto release = release_source::resolve_show26(selected, supports_parts);
             if (!release.chosen) return {{}, release.error, release.unpublished};
@@ -185,7 +190,7 @@ namespace commands::show26_preview
                     if (url.empty()) return {{}, "A Show 26 part URL does not match the release repository."};
                     urls.push_back(std::move(url));
                 }
-                return {{}, {}, false, sets::offer{std::move(*set), std::move(json), std::move(urls)}};
+                return {{}, {}, false, sets::offer{std::move(*set), std::move(json), std::move(urls), chosen.tag}};
             }
             auto set = packages::parse(json);
             if (!set) return {{}, "Expected a schema 1 show26-set.json with unique, known fields."};
@@ -193,7 +198,7 @@ namespace commands::show26_preview
                 return {{}, std::move(error)};
             auto zip = url_for(set->name, set->size);
             if (zip.empty()) return {{}, "The Show 26 ZIP URL does not match the release repository."};
-            return {packages::offer{std::move(*set), std::move(json), std::move(zip)}};
+            return {packages::offer{std::move(*set), std::move(json), std::move(zip), chosen.tag}};
         }
 
         void store_check(channel selected, feed_result result)
@@ -205,6 +210,7 @@ namespace commands::show26_preview
             offered_set = std::move(result.multipart);
             missing_parts = missing;
             channel_error = std::move(result.error);
+            channel_import_error = {};
             unpublished = result.unpublished;
         }
 
@@ -215,9 +221,16 @@ namespace commands::show26_preview
         }
 
         packages::result fetch_package(const packages::offer& offer, const fs::path& current, const std::stop_token stop,
-                                       const bool setup)
+                                       const bool setup, const std::span<const fs::path> files = {})
         {
             if (setup) advance(step::download);
+            if (!files.empty())
+            {
+                const std::array assets{downloaded_zip::asset{offer.set.name, offer.set.sha256, offer.set.size}};
+                const auto imported = downloaded_zip::import(packages::download_folder(cache_root()), assets,
+                    files, [&] { return stop.stop_requested(); });
+                if (imported != downloaded_zip::result::ok) return {{}, {}, imported};
+            }
             const auto result = packages::fetch(cache_root(), offer, offline(), current, {
                 [setup](const auto done, const auto total, const double speed)
                 {
@@ -228,15 +241,29 @@ namespace commands::show26_preview
                     bytes_per_second = speed;
                 }, [&] { return stop.stop_requested() || offline(); },
                 [setup] { if (setup) advance(step::verify); }
-            }, checked_download::download_file);
+            }, files.empty() ? checked_download::download_file : nullptr);
             std::lock_guard lock(mutex);
             kept_bytes.reset();
             return result;
         }
 
-        packages::result fetch_set(const sets::offer& offer, const std::stop_token stop, const bool setup)
+        packages::result fetch_set(const sets::offer& offer, const std::stop_token stop, const bool setup,
+                                   const std::span<const fs::path> files = {})
         {
             if (setup) advance(step::download);
+            if (!files.empty())
+            {
+                const auto imported = downloaded_zip::import(sets::download_folder(cache_root()),
+                    downloaded_zip::assets(offer.set.parts), files, [&] { return stop.stop_requested(); });
+                if (imported != downloaded_zip::result::ok)
+                {
+                    const auto missing = sets::missing_bytes(cache_root(), offer.set);
+                    std::lock_guard lock(mutex);
+                    kept_bytes.reset();
+                    missing_parts = missing;
+                    return {{}, {}, imported};
+                }
+            }
             const auto result = sets::fetch(cache_root(), offer, {
                 [&](std::uint64_t done, std::uint64_t total, double speed)
                 {
@@ -246,7 +273,7 @@ namespace commands::show26_preview
                     bytes_per_second = speed;
                 }, [&] { return stop.stop_requested(); },
                 [&] { if (setup) advance(step::verify); }
-            }, checked_download::download_file);
+            }, files.empty() ? checked_download::download_file : nullptr);
             const auto missing = result.error.empty() ? 0 : sets::missing_bytes(cache_root(), offer.set);
             std::lock_guard lock(mutex);
             kept_bytes.reset();
@@ -346,9 +373,25 @@ namespace commands::show26_preview
             return {};
         }
 
-        packages::result setup_package(const selection& current, const fs::path& requested,
-                                       const std::string& version, const std::stop_token stop)
+        packages::result setup_package(const selection& current, const fs::path& requested, const std::string& version,
+            const std::stop_token stop, std::string_view download_version, const std::span<const fs::path> files)
         {
+            if (!files.empty())
+            {
+                std::optional<sets::offer> multipart;
+                std::optional<packages::offer> legacy;
+                {
+                    std::lock_guard lock(mutex);
+                    if (checked_channel != selected_channel() || offline())
+                        return {{}, "The Show 26 release offer changed. Check for updates again."};
+                    if (offered_set && offered_set->set.version == download_version) multipart = offered_set;
+                    if (offered_package && offered_package->set.version == download_version) legacy = offered_package;
+                    setup_offer = multipart || legacy;
+                }
+                if (multipart) return fetch_set(*multipart, stop, true, files);
+                if (legacy) return fetch_package(*legacy, current.runtime, stop, true, files);
+                return {{}, "The Show 26 release offer changed. Check for updates again."};
+            }
             if (!requested.empty()) return {requested, {}};
             const auto root = cache_root();
             const auto channel = selected_channel();
@@ -381,6 +424,10 @@ namespace commands::show26_preview
             auto error = checked.error;
             store_check(channel, std::move(checked));
             if (stop.stop_requested()) return {{}, "cancelled"};
+            {
+                std::lock_guard lock(mutex);
+                setup_offer = offer || multipart;
+            }
             if (multipart) return fetch_set(*multipart, stop, true);
             if (!offer)
                 return {{}, error.empty() ? "No Show 26 package is published for this channel." : std::move(error)};
@@ -810,7 +857,7 @@ namespace commands::show26_preview
 
         outcome perform(task operation, const fs::path& requested_dump, const fs::path& requested_runtime,
             const std::wstring& mode, bool fresh_run, const std::string& version, const std::string& consent,
-            std::stop_token stop_token)
+            std::stop_token stop_token, const std::string& download_version, const std::vector<fs::path>& files)
         {
             if (operation == task::check)
             {
@@ -844,9 +891,12 @@ namespace commands::show26_preview
                     offer = offered_package;
                     multipart = offered_set;
                 }
-                if (multipart) return {fetch_set(*multipart, stop_token, false).error};
-                return {offer ? fetch_package(*offer, selected.runtime, stop_token, false).error :
-                    "The Show 26 release offer changed."};
+                const auto result = multipart ? fetch_set(*multipart, stop_token, false, files) :
+                    offer ? fetch_package(*offer, selected.runtime, stop_token, false, files) :
+                    packages::result{{}, "The Show 26 release offer changed."};
+                outcome completed{result.error};
+                completed.import_error = result.import_error;
+                return completed;
             }
             if (operation == task::cleanup)
             {
@@ -867,9 +917,15 @@ namespace commands::show26_preview
             if (operation == task::setup || operation == task::update)
             {
                 if (auto error = check_dump(dump.path); !error.empty()) return {std::move(error)};
-                const auto source = operation == task::setup && requested_runtime.empty() && version.empty() && state.selected()
+                const auto source = operation == task::setup && files.empty() && requested_runtime.empty() && version.empty() && state.selected()
                     ? packages::result{sets::folder(cache_root(), state.selected().version), {}}
-                    : setup_package(selected, requested_runtime, version, stop_token);
+                    : setup_package(selected, requested_runtime, version, stop_token, download_version, files);
+                if (source.import_error != downloaded_zip::result::ok)
+                {
+                    outcome completed;
+                    completed.import_error = source.import_error;
+                    return completed;
+                }
                 if (!source.error.empty()) return {source.error};
                 runtime_path = source.package;
                 if (operation == task::setup) advance(step::verify);
@@ -992,16 +1048,18 @@ namespace commands::show26_preview
         }
 
         bool begin(task operation, fs::path dump = {}, fs::path runtime = {}, std::wstring mode = {},
-            bool fresh_run = false, std::string version = {}, std::string consent = {})
+            bool fresh_run = false, std::string version = {}, std::string consent = {},
+            std::string download_version = {}, std::vector<fs::path> files = {})
         {
             if (active != task::none || !versioned_start::unlocked()) return false;
             if (worker.joinable()) worker.join();
             worker = std::jthread([operation, dump = std::move(dump), runtime = std::move(runtime),
-                mode = std::move(mode), fresh_run, version = std::move(version), consent = std::move(consent)]
+                mode = std::move(mode), fresh_run, version = std::move(version), consent = std::move(consent),
+                download_version = std::move(download_version), files = std::move(files)]
                 (const std::stop_token stop_token)
             {
                 outcome completed;
-                try { completed = perform(operation, dump, runtime, mode, fresh_run, version, consent, stop_token); }
+                try { completed = perform(operation, dump, runtime, mode, fresh_run, version, consent, stop_token, download_version, files); }
                 catch (const std::exception&) { completed.message = "Could not complete the Show 26 preview operation."; }
 
                 std::lock_guard lock(mutex);
@@ -1013,6 +1071,7 @@ namespace commands::show26_preview
                 if (operation == task::download || operation == task::update || operation == task::restore)
                 {
                     channel_error = completed.message == "cancelled" ? "" : completed.message;
+                    channel_import_error = completed.import_error;
                 }
                 if (operation == task::cards)
                     cards_result = completed.cards_complete ? "complete" : stop_token.stop_requested() ? "canceled" : "failed";
@@ -1026,7 +1085,7 @@ namespace commands::show26_preview
             if (operation == task::setup)
             {
                 setup_step = step::check;
-                setup_done = setup_cancelled = setup_carry = false;
+                setup_done = setup_cancelled = setup_carry = setup_offer = false;
             }
             if (operation == task::cards)
             {
@@ -1041,6 +1100,11 @@ namespace commands::show26_preview
                 bytes_per_second = 0;
                 bytes_total = operation == task::download
                     ? (offered_set ? missing_parts : offered_package ? offered_package->set.size : 0) : 0;
+            }
+            if (operation == task::download)
+            {
+                channel_error.clear();
+                channel_import_error = {};
             }
             if (operation == task::play) phase = "preparing";
             return true;
@@ -1099,6 +1163,18 @@ namespace commands::show26_preview
                 response.AddMember("done", bytes_done, a);
                 response.AddMember("total", bytes_total, a);
                 response.AddMember("speed", bytes_per_second, a);
+                if (refusal.empty() && setup_offer && !setup_done && offered_set)
+                {
+                    downloaded_zip_commands::status(response, a, downloaded_zip::assets(offered_set->set.parts), report.import_error);
+                    add_text(response, "downloadVersion", offered_set->set.version, a);
+                }
+                else if (refusal.empty() && setup_offer && !setup_done && offered_package)
+                {
+                    const auto& set = offered_package->set;
+                    downloaded_zip_commands::status(response, a,
+                        std::array{downloaded_zip::asset{set.name, set.sha256, set.size}}, report.import_error);
+                    add_text(response, "downloadVersion", set.version, a);
+                }
             }
         }
 
@@ -1153,9 +1229,18 @@ namespace commands::show26_preview
             offered_package.reset();
             offered_set.reset();
             channel_error.clear();
+            channel_import_error = {};
             unpublished = false;
         }
         const auto is_offline = offline();
+        if (action == "release")
+        {
+            const auto version = field(request, "version");
+            const auto tag = offered_set && offered_set->set.version == version ? offered_set->tag :
+                offered_package && offered_package->set.version == version ? offered_package->tag : std::string{};
+            response.SetBool(!is_offline && downloaded_zip_commands::open_release(release_repo, tag));
+            return;
+        }
         if (action == "set")
         {
             const auto value = field(request, "channel");
@@ -1223,7 +1308,10 @@ namespace commands::show26_preview
         {
             const bool matches = uses_sets ? set_available && version == offered_set->set.version :
                 available && version == offered_package->set.version;
-            response.SetBool(!is_offline && matches && !state.trial && begin(task::download));
+            auto files = downloaded_zip_commands::selection(request);
+            response.SetBool(!is_offline && matches && !state.trial &&
+                (!downloaded_zip_commands::manual(request) || !files.empty()) &&
+                begin(task::download, {}, {}, {}, false, {}, {}, {}, std::move(files)));
             return;
         }
         const auto previous = cached && installed.version != cached->set.version
@@ -1260,6 +1348,14 @@ namespace commands::show26_preview
         add_text(response, "latest", latest, a);
         add_text(response, "phase", channel_phase, a);
         add_text(response, "error", channel_error, a);
+        if (!is_offline && !state.trial && uses_sets && set_available)
+            downloaded_zip_commands::status(response, a, downloaded_zip::assets(offered_set->set.parts), channel_import_error);
+        if (!is_offline && !state.trial && available)
+        {
+            const auto& set = offered_package->set;
+            downloaded_zip_commands::status(response, a,
+                std::array{downloaded_zip::asset{set.name, set.sha256, set.size}}, channel_import_error);
+        }
         response.AddMember("busy", checking || transferring || changing || cleaning, a);
         response.AddMember("blocked", active != task::none, a);
         response.AddMember("downloadCancelable", active == task::download, a);
@@ -1352,15 +1448,19 @@ namespace commands::show26_preview
         {
             std::lock_guard lock(mutex);
             const bool fresh = request.IsObject() && request.HasMember("freshRun") && request["freshRun"].IsTrue();
-            const auto started = begin(task::setup, utf8_to_path(field(request, "dump")),
+            auto files = downloaded_zip_commands::selection(request);
+            const auto started = (!downloaded_zip_commands::manual(request) || !files.empty()) &&
+                begin(task::setup, utf8_to_path(field(request, "dump")),
                 utf8_to_path(field(request, "runtime")), {}, fresh, field(request, "packageVersion"),
-                field(request, "confirmFresh"));
+                field(request, "confirmFresh"), field(request, "downloadVersion"), std::move(files));
             reply(task::setup, response, started ? "" : blocked);
         });
-        ui.add_command("cancel-show26-setup", [](const auto&, auto& response)
+        ui.add_command("cancel-show26-setup", [](const auto& request, auto& response)
         {
             std::lock_guard lock(mutex);
-            const bool can_cancel = active == task::setup && setup_step < step::finish;
+            const bool download_only = request.IsObject() && request.HasMember("downloadOnly") && request["downloadOnly"].IsTrue();
+            const bool can_cancel = active == task::setup && setup_step < step::finish &&
+                (!download_only || setup_step == step::download);
             if (can_cancel) worker.request_stop();
             response.SetBool(can_cancel);
         });

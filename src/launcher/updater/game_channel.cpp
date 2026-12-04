@@ -390,7 +390,8 @@ namespace game_channel
     }
 
     fetch_result fetch(const games::game_descriptor& game, const offer& found, std::string_view launcher_version,
-                       const progress_callback& progress, const cancel_check& cancelled, const fs::path& install)
+                       const progress_callback& progress, const cancel_check& cancelled, const fs::path& install,
+                       const bool cache_only)
     {
         fetch_result result;
         const auto root = packages_root();
@@ -436,6 +437,11 @@ namespace game_channel
             total += package.size;
             disk_bytes += checked_download::additional_disk_bytes(
                 checked_download::staging_file(downloads, package.sha256), package.size);
+        }
+        if (total && cache_only)
+        {
+            result.error = "A verified runtime ZIP is missing from the cache.";
+            return result;
         }
         if (total && !space_for(root, disk_bytes, 0))
         {

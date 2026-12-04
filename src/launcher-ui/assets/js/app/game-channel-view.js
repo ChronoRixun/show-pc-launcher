@@ -102,6 +102,10 @@
             text.appendChild(status);
             const details = make('div', 'update-details');
             text.appendChild(details);
+            const local = make('div', 'download-file');
+            local.id = 'game-channel-import-' + game.key;
+            local.hidden = true;
+            details.appendChild(local);
             group.appendChild(text);
 
             const controls = game.features.versions ? $('runtime-actions') : make('div', 'update-controls');
@@ -192,13 +196,18 @@
             download.type = 'button';
             download.id = 'game-channel-download-' + game.key;
             download.setAttribute('aria-labelledby', 'game-group-' + game.key + ' ' + download.id);
-            download.hidden = info.phase !== 'available';
+            download.hidden = info.phase !== 'available' && !(info.phase === 'error' && info.downloadAssets?.length);
             download.disabled = !!info.busy || !!info.blocked || !!window.IS_OFFLINE;
             download.addEventListener('click', () => fetchSet(game.key));
             const slot = $('game-channel-slot-' + game.key);
             slot.textContent = '';
             slot.appendChild(wrap);
             slot.appendChild(download);
+            window.DownloadedFile?.render($('game-channel-import-' + game.key), info, {
+                enabled: ['available', 'error'].includes(info.phase) && !info.busy,
+                choose: files => fetchSet(game.key, files, info.latest),
+                release: () => run('open-game-release', { game: game.key, version: info.latest })
+            });
             if (preview) {
                 const addAction = (id, label, handler) => {
                     const button = make('button', 'btn btn-secondary', label);
@@ -327,9 +336,12 @@
         await follow();
     }
 
-    async function fetchSet(key) {
+    async function fetchSet(key, files, offeredVersion) {
         const info = state.channels[key] || {};
-        if (!await run('download-game-channel', { game: key, version: info.latest })) {
+        const payload = { game: key, version: offeredVersion || info.latest };
+        if (files) payload.downloadFiles = files;
+        if (!await run('download-game-channel', payload)) {
+            if (files) return window.showToast(t('downloadedFile.unavailable'), 'error');
             state.channels[key] = { ...info, phase: 'error', error: t('gameChannel.busy') };
             render();
             return;

@@ -36,8 +36,7 @@ namespace show26_packages
             return true;
         }
 
-        fs::path downloads(const fs::path& root) { return root / "show26-downloads"; }
-        fs::path zip_path(const fs::path& root, const manifest& set) { return digest_zip(downloads(root), set.sha256); }
+        fs::path zip_path(const fs::path& root, const manifest& set) { return digest_zip(download_folder(root), set.sha256); }
 
         bool has_run_data(const fs::path& package)
         {
@@ -127,7 +126,7 @@ namespace show26_packages
                 remove_pristine(package);
             }
             if (error) return;
-            for (fs::directory_iterator it(downloads(root), error), end; !error && it != end; it.increment(error))
+            for (fs::directory_iterator it(download_folder(root), error), end; !error && it != end; it.increment(error))
             {
                 const auto name = utils::string::path_to_utf8(it->path().filename());
                 if (name.size() != 68 || !name.ends_with(".zip") || hashes.contains(name.substr(0, 64)) ||
@@ -160,6 +159,8 @@ namespace show26_packages
     {
         return directory / (std::string(digest) + ".zip");
     }
+
+    fs::path download_folder(const fs::path& root) { return root / "show26-downloads"; }
 
     bool holds_zip(const fs::path& zip, const std::uint64_t size, const std::string_view digest)
     {
@@ -294,7 +295,7 @@ namespace show26_packages
 
     bool prune_downloads(const fs::path& root)
     {
-        const auto directory = paths::inspect(downloads(root), true);
+        const auto directory = paths::inspect(download_folder(root), true);
         if (directory.error != paths::path_error::none) return false;
         if (!directory.present) return true;
         if (!directory.directory) return false;
@@ -339,9 +340,9 @@ namespace show26_packages
         }
         if (offline) return {{}, "No verified Show 26 package is available offline."};
         if (stopped()) return {{}, "cancelled"};
-        clear_partial_downloads(downloads(root));
+        clear_partial_downloads(download_folder(root));
         const auto zip = zip_path(root, set);
-        if (auto failure = retain_zip(downloads(root), set.sha256, set.size, offered.url, report, transport); !failure.empty())
+        if (auto failure = retain_zip(download_folder(root), set.sha256, set.size, offered.url, report, transport); !failure.empty())
             return {{}, std::move(failure)};
         verify();
         const auto stage = root / (".show26-stage-" + versions::request_id());

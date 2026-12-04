@@ -30,6 +30,12 @@ Read [Known limits](#known-limits) before you start. For help and news, join [Th
 
 **Verify Files** checks the game folders and the installed runtime when Play is stopped. On a configured tile, open **⋯ > Set up again** to change the setup. **Remove game copy** appears in that menu for copies the launcher created. **Manage updates** in the tile's version strip opens **Settings > Updates**.
 
+### Downloading on a slow connection
+
+In **Settings > Updates**, check for updates, then open **Release page** on the launcher or game update you want. Show 26 setup also lists the exact release files during the download step and if setup stops.
+
+Save the ZIP files with your browser or download manager. Back in the launcher, choose **Use a downloaded file…** and select the ZIPs. For multipart releases, you can select several files at once or add the parts one at a time. The launcher checks the file size and SHA-256 before copying each ZIP into its cache, then continues once all required parts are available. You can also use **Download** to fetch the remaining parts. Keep the ZIPs intact and leave enough free space for the copies and extracted files.
+
 ### Play
 
 Press **Play**. The first launch prepares game files and can take a few minutes. The game creates fresh saves and shows its first-launch tutorial. **Stop** cancels preparation or Play. When you close the game, the local server stops too.

@@ -90,7 +90,8 @@ namespace game_channel
     // Downloads the missing part ZIPs of `found` into the cache and assembles the set. Afterwards only
     // that set and the one of `install`'s active release stay assembled.
     fetch_result fetch(const games::game_descriptor& game, const offer& found, std::string_view launcher_version,
-                       const progress_callback& progress, const cancel_check& cancelled, const fs::path& install = {});
+                       const progress_callback& progress, const cancel_check& cancelled, const fs::path& install = {},
+                       bool cache_only = false);
 
     // Removes assembled sets other than `keep` and cached ZIPs that no kept set lists.
     void prune(const fs::path& root, std::string_view game, const std::vector<std::string>& keep);

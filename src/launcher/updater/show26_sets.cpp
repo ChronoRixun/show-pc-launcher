@@ -22,10 +22,9 @@ namespace show26_sets
             "runtime/tools/cert_write.exe", "runtime/tools/gen_key.exe", "runtime/relinker.exe", "server/olserver.py"};
 
         fs::path root(const fs::path& packages) { return packages / "show26-sets"; }
-        fs::path downloads(const fs::path& packages) { return root(packages) / "downloads"; }
         fs::path zip(const fs::path& packages, const part& row)
         {
-            return show26_packages::digest_zip(downloads(packages), row.sha256);
+            return show26_packages::digest_zip(download_folder(packages), row.sha256);
         }
 
         std::string_view string(const rapidjson::Value& item)
@@ -321,6 +320,8 @@ namespace show26_sets
         return {};
     }
 
+    fs::path download_folder(const fs::path& packages) { return root(packages) / "downloads"; }
+
     show26_packages::result fetch(const fs::path& packages, const offer& candidate,
         const show26_packages::progress& report, const show26_packages::download transport)
     {
@@ -329,7 +330,7 @@ namespace show26_sets
             return {{}, "Invalid Show 26 set offer."};
         const auto target = folder(packages, set->version);
         if (verified(target, *set, candidate.json)) return {target, {}};
-        show26_packages::clear_partial_downloads(downloads(packages));
+        show26_packages::clear_partial_downloads(download_folder(packages));
         std::vector<bool> held;
         std::vector<fs::path> zips;
         std::uint64_t done{}, total{};
@@ -348,7 +349,7 @@ namespace show26_sets
             const show26_packages::progress progress{
                 [&](std::uint64_t now, std::uint64_t, double speed) { if (report.bytes) report.bytes(done + now, total, speed); },
                 report.cancelled, {}};
-            if (auto error = show26_packages::retain_zip(downloads(packages), row.sha256, row.size,
+            if (auto error = show26_packages::retain_zip(download_folder(packages), row.sha256, row.size,
                 candidate.urls[i], progress, transport); !error.empty()) return {{}, std::move(error)};
             done += row.size;
         }
@@ -392,7 +393,7 @@ namespace show26_sets
             complete = false;
         }
         if (error) return false;
-        const auto cache = paths::inspect(downloads(packages), true);
+        const auto cache = paths::inspect(download_folder(packages), true);
         if (cache.error != paths::path_error::none || (cache.present && !cache.directory)) return false;
         if (!cache.present) return complete;
         for (fs::directory_iterator it(cache.path, error), end; !error && it != end; it.increment(error))

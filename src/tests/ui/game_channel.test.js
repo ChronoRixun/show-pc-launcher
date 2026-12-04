@@ -480,3 +480,42 @@ test('game channel: a game with its own channel still names the launcher channel
     assert.equal(view.id('game-channel-show24').value, '');
     assert.equal(follows(view, 'show24'), 'Same as the launcher (Beta)');
 });
+
+test('game channel: a downloaded ZIP is picked and a mismatch shows the expected asset and release link', async () => {
+    let importError = '';
+    const view = open({
+        'get-game-channel': () => channel({ phase: 'available', latest: '0.3.1', importError,
+            downloadAssets: [{ name: 'show23-engine-0.3.1.zip', size: 528038544 }], releasePage: true }),
+        'browse-zip-files': ['Q:\\already-downloaded.zip'],
+        'download-game-channel': () => { importError = 'mismatch'; return true; },
+        'open-game-release': true
+    });
+    await view.clock.advance(0);
+    view.id('game-channel-import-show23').querySelector('button').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('browse-zip-files').length, 1);
+    assert.deepEqual(Array.from(view.sent('download-game-channel').at(-1).payload.downloadFiles),
+        ['Q:\\already-downloaded.zip']);
+    assert.match(view.id('game-channel-import-show23').textContent,
+        /This isn’t show23-engine-0\.3\.1\.zip \(528 MB\)\. Download that file from the release page\./);
+    view.id('game-channel-import-show23').querySelectorAll('button')[1].click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('open-game-release').at(-1).payload.game, 'show23');
+});
+
+test('launcher update: Settings and the home banner offer the release ZIP picker', async () => {
+    let importError = '';
+    const view = open({
+        'get-launcher-update': () => ({ enabled: true, canInstall: true, state: importError ? 'failed' : 'available',
+            current: '1.4.0', latest: '1.4.1', downloadAssets: [{ name: 'launcher.zip', size: 528038544 }],
+            importError, releasePage: true }),
+        'browse-zip-files': ['Q:\\launcher.zip'],
+        'start-launcher-update': () => { importError = 'space'; return true; }
+    });
+    await view.clock.advance(0);
+    assert.equal(view.id('launcher-bar-import').hidden, false);
+    view.id('launcher-settings-import').querySelector('button').click();
+    await view.clock.advance(0);
+    assert.deepEqual(Array.from(view.sent('start-launcher-update').at(-1).payload.downloadFiles), ['Q:\\launcher.zip']);
+    assert.match(view.id('launcher-settings-import').textContent, /free space/);
+});

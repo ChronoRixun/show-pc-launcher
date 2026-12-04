@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use a downloaded file in launcher and game updates or Show 26 setup to verify and install release ZIPs saved with a browser or download manager.
+
 - Launcher updates and game packages download large ZIPs over parallel connections, resume interrupted transfers where supported, and show download speed and time remaining.
 
 - Show 26 automatically cleans up obsolete packages after a confirmed multipart update, archives distinct saves and keeps the previous version available. Use **Clean up old files** in Settings > Updates to run cleanup on demand.
