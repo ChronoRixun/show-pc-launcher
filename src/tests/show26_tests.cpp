@@ -103,6 +103,17 @@ TEST(show26_uses_reported_render_sizes_and_falls_back_only_when_the_option_is_re
     CHECK(show26::render_flags(show26::read_render_support("0.1.9", "", true), render_size::p900, true) == lower);
 }
 
+TEST(show26_failed_render_probe_is_distinct_from_a_package_that_only_supports_full)
+{
+    const auto failed = show26::read_render_support("0.1.9", "capability command failed", false);
+    const auto full_only = show26::read_render_support("0.1.9",
+        R"({"schema":1,"render_sizes":["full"],"experimental_render_sizes":[]})", false);
+    CHECK(failed.sizes == full_only.sizes);
+    CHECK(!failed.recognized());
+    CHECK(full_only.recognized());
+    CHECK(show26::read_render_support("0.1.8", "", true).recognized());
+}
+
 TEST(show26_ignores_missing_or_malformed_metadata_acceptances)
 {
     preview_fixture fixture;

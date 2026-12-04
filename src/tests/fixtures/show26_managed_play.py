@@ -11,7 +11,13 @@ from pathlib import Path
 package = Path(__file__).resolve().parents[1]
 version = json.loads((package / "show26-package.json").read_bytes())["version"]
 if sys.argv[1:] == ["--capabilities"]:
-    if version.endswith("fixture.1"):
+    control = Path(os.environ["LAUNCHER_FIXTURE_SHOW26_PLAY"])
+    with control.with_suffix(".capabilities").open("a", encoding="utf-8") as calls:
+        print(version, file=calls)
+    if version == "0.1.9" and control.read_text() == "probe-error":
+        control.write_text("ready")
+        sys.exit("Fixture: capability probe failed once")
+    if version == "0.1.9" or version.endswith("fixture.1"):
         print(json.dumps({"schema": 1, "render_sizes": ["full", "1080p", "900p", "720p"],
                           "experimental_render_sizes": ["900p", "720p"]}))
         sys.exit(0)

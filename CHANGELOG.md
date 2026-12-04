@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The MLB The Show 26 render size can be changed right after an update; when it can't, the row says why.
+
 ## 1.4.2
 
 - Added a Show 26 render size setting for lower video memory use, with 1080p and experimental 900p and 720p options on supported packages.

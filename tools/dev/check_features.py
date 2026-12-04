@@ -625,7 +625,7 @@ def assert_resumed_ranges(rows, size):
     return sum(r["last"] - r["first"] + 1 for r in rows[1:])
 
 
-def show26_part_feed(version, payload):
+def show26_part_feed(version, payload, *, runnable=False):
     members = {
         "runtime": {"runtime/relinker.exe": b"fixture", "runtime/libs/transfer.prx": payload},
         "server": {"server/olserver.py": b"pass"},
@@ -633,11 +633,17 @@ def show26_part_feed(version, payload):
                   "runtime/tools/cert_write.exe": b"fixture", "runtime/tools/gen_key.exe": b"fixture"},
         "python": {"python/python.exe": b"fixture"},
     }
+    if runnable:
+        scripts = ROOT / "src/tests/fixtures"
+        members["tools"].update({f"tools/{name}26.py": (scripts / f"show26_managed_{name}.py").read_bytes()
+                                 for name in ("prepare", "play")})
+        members["python"] = {path: data for path, data in show26_package_members({}, version).items()
+                             if path.startswith("python/")}
     assets, parts = {}, []
     for role, files in members.items():
         leaf = f"show26-{role}-{version}.zip"
         with BytesIO() as stream:
-            with ZipFile(stream, "w", ZIP_STORED) as archive:
+            with ZipFile(stream, "w", ZIP_DEFLATED if runnable else ZIP_STORED) as archive:
                 for path, contents in files.items():
                     archive.writestr(path, contents)
             assets[leaf] = stream.getvalue()
@@ -647,6 +653,142 @@ def show26_part_feed(version, payload):
                                    "min_launcher": "1.4.0", "parts": parts}).encode()
     fixture = SimpleNamespace(repo="ChronoRixun/show26-pc", sets={version: assets}, tampered={})
     return fixture, parts
+
+
+def show26_render_update(work, exe, env, name, *, capture=None):
+    first, second = "0.1.8", "0.1.9"
+    old, _ = show26_part_feed(first, b"old fixture runtime", runnable=True)
+    updated, parts = show26_part_feed(second, b"new fixture runtime", runnable=True)
+    game = {"game": "show26"}
+    dump = work / "render-app0"
+    write(dump / "eboot.bin", b"synthetic executable")
+    write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
+    control = work / "render-play-mode.txt"
+    control.write_text("ready")
+    evidence = {}
+    for fresh in (False, True):
+        instance = name + ("-s26-fresh" if fresh else "-s26-render")
+        data = exe.parent / f"{brand.ROOT}-test-{instance}"
+        shutil.copytree(CEF, data / "data/cef/release")
+        shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+        install = data / "data/games/show26"
+        run = install / "run"
+        flags = ("-fixture-capture-window",) if capture else ()
+        fixture = SimpleNamespace(repo=old.repo, sets=dict(updated.sets if fresh else old.sets), tampered={})
+        with game_feed(fixture, tag_prefix="") as (port, requests), session(
+                instance, available_ports()[0], exe,
+                dict(env, LAUNCHER_FIXTURE_PORT=str(port), LAUNCHER_FIXTURE_SHOW26_PLAY=str(control)),
+                flags=flags) as launcher:
+            def channel(phase):
+                return launcher.wait_command("get-game-channel", lambda value: value["phase"] == phase, game)
+
+            def download(version):
+                expect(launcher.command("check-game-channel", game), True)
+                expect(channel("available")["latest"], version)
+                expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+                channel("ready")
+
+            def setup(version):
+                expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
+                result = launcher.wait_command("get-show26-setup", lambda value: not value["busy"])
+                assert result["succeeded"], result
+                channel("pending")
+
+            def rendered():
+                return launcher.command("get-show26-render-size")
+
+            def journal():
+                path = install / "launcher-selection.json"
+                return json.loads(path.read_bytes()) if path.exists() else {}
+
+            def play():
+                expect(launcher.command("play-show26", {"mode": "online"}), True)
+                result = launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
+                expect(result["message"], "")
+
+            def shown(condition, label=None):
+                deadline = time.monotonic() + 12
+                while not launcher.evaluate(condition):
+                    assert time.monotonic() < deadline, (condition, rendered(), journal())
+                    time.sleep(0.1)
+                if capture and label:
+                    launcher.evaluate("document.getElementById('show26-render-row').scrollIntoView({block:'center'})")
+                    capture(launcher, f"show26-render-{label}")
+
+            select = "document.getElementById('show26-render-size')"
+            reason = "document.getElementById('show26-render-result').textContent"
+            capability_trace = control.with_suffix(".capabilities")
+            prior_probes = capability_trace.read_text().splitlines().count(second) if capability_trace.exists() else 0
+            if fresh:
+                launcher.evaluate("document.getElementById('settings').click()")
+                shown(f"{select}.disabled && /Set up MLB The Show 26/.test({reason})")
+            expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
+            download(second if fresh else first)
+            setup(second if fresh else first)
+            if not fresh:
+                play()
+                expect(channel("up-to-date")["installed"], first)
+                expect(journal()["current"]["version"], first)
+                write(run / "_sd/save.dat", b"progress from 0.1.8")
+                (run / "play-args.json").unlink()
+                launcher.evaluate("document.getElementById('settings').click()")
+                shown(f"!{select}.disabled && {select}.options[3].disabled")
+                launcher.evaluate("document.querySelector('#game-list [data-game=show26]').click()")
+                fixture.sets.update(updated.sets)
+                download(second)
+                control.write_text("probe-error")
+                expect(launcher.command("update-show26-package", {"version": second}), True)
+                channel("pending")
+                downloaded = [path.rsplit("/", 1)[-1] for path in requests if f"/v{second}/" in path and path.endswith(".zip")]
+                expect(downloaded, [part["name"] for part in parts if part["part"] == "runtime"])
+                launcher.evaluate("document.getElementById('settings').click()")
+            pending = journal()
+            expect(pending["trial"]["version"], second)
+            assert not (run / "play-args.json").exists()
+            shown(f"!{select}.disabled && !{select}.options[3].disabled",
+                  "fresh-pending" if fresh else "update-pending")
+            deadline = time.monotonic() + 12
+            while capability_trace.read_text().splitlines().count(second) < prior_probes + 2:
+                assert time.monotonic() < deadline, capability_trace.read_text()
+                time.sleep(0.1)
+            if not fresh:
+                (install / "pause-prepare").touch()
+                expect(launcher.command("verify-show26")["busy"], True)
+                expect(rendered()["blocked"], False)
+            launcher.evaluate(f"(() => {{ const size = {select}; size.value = '720p'; "
+                              "size.dispatchEvent(new Event('change')); })()")
+            if not fresh:
+                shown(f"{select}.disabled && /Preparing/.test({reason})", "preparing")
+            shown(f"!{select}.disabled && {select}.value === '720p'", None if fresh else "pending-720p")
+            prepared = journal()
+            expect(prepared["current"], pending["current"])
+            expect(prepared["previous"], pending["previous"])
+            expect(prepared["trial"]["version"], second)
+            assert prepared["trial"]["input_key"] != pending["trial"]["input_key"]
+            expect(json.loads((run / "preview26.json").read_bytes())["inputs"]["render_height"], 720)
+            expect(json.loads((install / "prepare-args.json").read_bytes())[-2:], ["--render-height", "720"])
+            assert not (run / "play-args.json").exists()
+            (install / "pause-prepare").unlink(missing_ok=True)
+            if not fresh:
+                expect((run / "_sd/save.dat").read_bytes(), b"progress from 0.1.8")
+            play()
+            expect(channel("up-to-date")["installed"], second)
+            expect(journal()["current"], prepared["trial"])
+            expect(journal()["trial"], None)
+            shown(f"!{select}.disabled && {select}.value === '720p'", None if fresh else "confirmed-720p")
+            if not fresh:
+                control.write_text("hold")
+                expect(launcher.command("play-show26", {"mode": "offline"}), True)
+                launcher.wait_command("get-show26-play", lambda value: value["phase"] == "playing")
+                shown(f"{select}.disabled && /Close MLB The Show 26/.test({reason})", "running")
+                expect(launcher.command("set-show26-render-size", {"value": "full"})["pending"], "")
+                control.write_text("ready")
+                launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
+                shown(f"!{select}.disabled && {select}.value === '720p'")
+            evidence["fresh" if fresh else "update"] = {"trialBefore": pending["trial"],
+                "trialAfter": prepared["trial"], "current": journal()["current"], "changedWithoutPlay": True,
+                "probesFor019": capability_trace.read_text().splitlines().count(second) - prior_probes}
+    return evidence
 
 
 def show26_downloaded_zip(work, exe, env, name):
@@ -1124,13 +1266,16 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                     assert time.monotonic() < deadline
                     time.sleep(0.05)
                 original = json.loads((install / "selection.json").read_bytes())["input_key"]
-                expect(set_render("720p")["phase"], "waiting")
-                render_shot("waiting",
-                    "/Waiting for MLB The Show 26/.test(document.getElementById('show26-render-result').textContent)")
+                refused = set_render("720p")
+                expect((refused["phase"], refused["pending"]), ("running", ""))
+                render_shot("running",
+                    "/Close MLB The Show 26/.test(document.getElementById('show26-render-result').textContent)")
                 expect(json.loads((install / "selection.json").read_bytes())["input_key"], original)
                 if capture:
                     (install / "pause-prepare").touch()
                 control.write_text("ready")
+                launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
+                expect(set_render("720p")["pending"], "720p")
                 render_shot("preparing",
                     "/Preparing MLB The Show 26/.test(document.getElementById('show26-render-result').textContent)")
                 expect(render_ready()["value"], "720p")
@@ -1165,7 +1310,7 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 expect(play("online")["message"], "")
                 expect(json.loads((run / "play-args.json").read_bytes()), ["--render-height", "900", "online"])
                 expect(len(requests), request_count)
-                render_evidence = {"queuedDuringPlay": True, "waitedOnInstallLock": True,
+                render_evidence = {"lockedDuringPlay": True, "waitedOnInstallLock": True,
                                    "prepare": arguments, "play": ["--render-height", "720"],
                                    "fullReset": True, "networkRequests": len(requests) - request_count}
             cleanup_evidence = {}
@@ -3476,7 +3621,9 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
         assert user32.GetForegroundWindow() != window, "The capture window became foreground."
 
     report = Report(work)
-    if multipart:
+    if render_only:
+        report.check("show26-render-update-capture", lambda: show26_render_update(work, exe, env, work.name, capture=capture))
+    elif multipart:
         report.check("show26-multipart-capture", lambda: show26_multipart(
             work, exe, env, work.name, multipart, runnable=True, capture=capture,
             legacy="0.1.6-beta" if cleanup else None, cleanup_fixture=cleanup))
@@ -3706,6 +3853,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     release_download_checks(report, work, exe, env, name)
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))
     report.check("show26-card-import", lambda: show26_card_import(work, exe, env, name))
+    report.check("show26-render-update", lambda: show26_render_update(work, exe, env, name))
     if multipart:
         show26_multipart_checks(report, work, exe, env, name, multipart)
     report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
@@ -3761,8 +3909,7 @@ def main():
     multipart = args.show26_fixtures
     if multipart and not (multipart / "feeds/initial.json").is_file():
         parser.error("--show26-fixtures must point to the package team's fixture-017")
-    if (args.show26_multipart_only or args.show26_multipart_capture or args.show26_cleanup_capture or
-            args.show26_render_capture) and not multipart:
+    if (args.show26_multipart_only or args.show26_multipart_capture or args.show26_cleanup_capture) and not multipart:
         parser.error("Show 26 multipart checks require --show26-fixtures")
     screenshots = (args.show26_capture or args.card_progress_capture or args.show26_multipart_capture
                    or args.show26_card_ready_capture or args.show26_cleanup_capture or args.downloaded_zip_capture
@@ -3773,7 +3920,7 @@ def main():
         return capture_fixtures(out, screenshots.resolve(), args.capture_script.resolve(),
                                 card_packager=args.show23_packager.resolve() if args.card_progress_capture else None,
                                 multipart=multipart.resolve() if (args.show26_multipart_capture or
-                                    args.show26_cleanup_capture or args.show26_render_capture) else None,
+                                    args.show26_cleanup_capture) else None,
                                 card_ready_only=bool(args.show26_card_ready_capture), cleanup=bool(args.show26_cleanup_capture),
                                 downloaded_zip_only=bool(args.downloaded_zip_capture), render_only=bool(args.show26_render_capture))
     return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None, args.show26_multipart_only, args.downloads_only)

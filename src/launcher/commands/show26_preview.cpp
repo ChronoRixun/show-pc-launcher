@@ -103,9 +103,10 @@ namespace commands::show26_preview
         show26::render_support render_capabilities;
         bool render_requires_carry{};
         std::optional<show26::render_size> pending_render;
-        bool render_preparing{};
+        bool render_waiting_for_play{};
         std::stop_source play_stop;
         std::jthread worker;
+        std::string checked_render_fingerprint;
         std::string probing_render_fingerprint;
         std::jthread render_probe_worker;
 
@@ -653,11 +654,12 @@ namespace commands::show26_preview
             return result;
         }
 
-        show26::render_support capabilities(const show26::package& runtime, const std::stop_token stop)
+        show26::render_support capabilities(const show26::package& runtime, const std::stop_token stop,
+                                            const bool refresh = false)
         {
             {
                 std::lock_guard lock(mutex);
-                if (render_fingerprint == runtime.fingerprint) return render_capabilities;
+                if (!refresh && render_fingerprint == runtime.fingerprint) return render_capabilities;
             }
             const std::array args{std::wstring(L"--capabilities")};
             const auto result = invoke(runtime, runtime.play, args, stop, task::render_probe, true);
@@ -667,12 +669,12 @@ namespace commands::show26_preview
                 (output.find("unrecognized arguments: --capabilities") != output.npos ||
                  output.find("the following arguments are required: mode") != output.npos);
             const auto support = show26::read_render_support(runtime.version, result.message.empty() ? output : "", rejected);
-            if (!log.empty() && (support.reported || rejected))
+            if (!log.empty() && support.recognized())
             {
                 std::error_code ignored;
                 fs::remove(log, ignored);
             }
-            if (!stop.stop_requested())
+            if (support.recognized() && !stop.stop_requested())
             {
                 std::lock_guard lock(mutex);
                 render_fingerprint = runtime.fingerprint;
@@ -698,7 +700,7 @@ namespace commands::show26_preview
             {
                 {
                     std::lock_guard lock(mutex);
-                    render_preparing = true;
+                    render_waiting_for_play = false;
                 }
                 auto result = invoke(runtime, runtime.prepare, args, stop);
                 if (!result.message.starts_with("Prepare failed: already playing in ")) return result;
@@ -709,7 +711,7 @@ namespace commands::show26_preview
                 }
                 {
                     std::lock_guard lock(mutex);
-                    render_preparing = false;
+                    render_waiting_for_play = true;
                 }
                 std::this_thread::sleep_for(500ms);
             }
@@ -904,7 +906,7 @@ namespace commands::show26_preview
         {
             const auto runtime = managed_runtime(state.selected());
             if (auto error = runtime_verification(runtime, operation); !error.empty()) return {std::move(error)};
-            const auto support = capabilities(runtime, stop);
+            const auto support = capabilities(runtime, stop, operation == task::render_probe);
             if (operation == task::render_probe || stop.stop_requested()) return {};
             const auto wanted = requested.value_or(saved_render_size());
             if (requested && !support.supports(wanted)) return {"This Show 26 package does not support that render size."};
@@ -1108,7 +1110,7 @@ namespace commands::show26_preview
             }
             if (operation == task::update || (operation == task::setup && state.selected()))
                 return {"Use Restore previous before reopening a legacy Show 26 run."};
-            const auto support = capabilities(runtime, stop_token);
+            const auto support = capabilities(runtime, stop_token, operation == task::render_probe);
             if (operation == task::render_probe || stop_token.stop_requested()) return {};
             const auto wanted = requested.value_or(saved_render_size());
             if (requested && !support.supports(wanted)) return {"This Show 26 package does not support that render size."};
@@ -1254,25 +1256,19 @@ namespace commands::show26_preview
             return {};
         }
 
-        void probe_render_size(const std::string& fingerprint)
+        void probe_render_size(const std::string& fingerprint, const bool refresh)
         {
-            if (fingerprint.empty() || fingerprint == render_fingerprint || !probing_render_fingerprint.empty() ||
-                !versioned_start::unlocked()) return;
+            if (refresh) checked_render_fingerprint.clear();
+            if (fingerprint.empty() || fingerprint == checked_render_fingerprint ||
+                !probing_render_fingerprint.empty() || !versioned_start::unlocked()) return;
             probing_render_fingerprint = fingerprint;
             // This check verifies and reads the selected package. Downloads and other tasks can proceed.
             render_probe_worker = std::jthread([fingerprint](std::stop_token stop)
             {
-                outcome checked;
-                try { checked = perform(task::render_probe, {}, {}, {}, false, {}, {}, stop, {}, {}); }
-                catch (const std::exception&) { checked.message = "Could not check Show 26 render sizes."; }
+                try { (void)perform(task::render_probe, {}, {}, {}, false, {}, {}, stop, {}, {}); }
+                catch (const std::exception&) {}
                 std::lock_guard lock(mutex);
-                if (!checked.message.empty() && probing_render_fingerprint == fingerprint &&
-                    render_fingerprint != fingerprint)
-                {
-                    render_fingerprint = fingerprint;
-                    render_capabilities = {};
-                    render_requires_carry = false;
-                }
+                if (!stop.stop_requested()) checked_render_fingerprint = fingerprint;
                 probing_render_fingerprint.clear();
             });
         }
@@ -1320,7 +1316,9 @@ namespace commands::show26_preview
                 if (operation == task::check && !completed.message.empty()) channel_error = completed.message;
                 results[static_cast<std::size_t>(operation)] = std::move(completed);
                 phase = "idle";
-                if (operation == task::play && pending_render && !stop_token.stop_requested())
+                if (operation != task::render && pending_render && stop_token.stop_requested())
+                    results[static_cast<std::size_t>(task::render)] = {"The Show 26 operation was cancelled."};
+                if (operation != task::render && pending_render && !stop_token.stop_requested())
                 {
                     active = task::render;
                     const auto size = std::string(render_name(*pending_render));
@@ -1331,11 +1329,8 @@ namespace commands::show26_preview
                     lock.lock();
                     results[static_cast<std::size_t>(task::render)] = std::move(applied);
                 }
-                if (active == task::render)
-                {
-                    pending_render.reset();
-                    render_preparing = false;
-                }
+                pending_render.reset();
+                render_waiting_for_play = false;
                 active = task::none;
             });
             active = operation;
@@ -1479,6 +1474,25 @@ namespace commands::show26_preview
             return state.selected() ? state.selected().fingerprint : read_selection().fingerprint;
         }
 
+        bool render_selection_changing()
+        {
+            return active == task::setup || active == task::update || active == task::restore;
+        }
+
+        std::string_view render_block_reason(const std::string& fingerprint)
+        {
+            if (!versioned_start::unlocked()) return "launcherStarting";
+            if (active == task::play) return std::string_view(phase) == "preparing" ? "preparing" : "running";
+            if (pending_render) return render_waiting_for_play ? "running" : "preparing";
+            if (render_selection_changing()) return "preparing";
+            if (fingerprint.empty()) return "setupRequired";
+            if (fingerprint != render_fingerprint)
+                return fingerprint == checked_render_fingerprint ? "unavailable" : "checking";
+            if (render_requires_carry) return "needsCarry";
+            if (std::ranges::count(render_capabilities.sizes, true) == 1) return "noSizes";
+            return {};
+        }
+
         void render_status(rapidjson::Document& response, const std::string& fingerprint, bool refused = false)
         {
             response.SetObject();
@@ -1487,10 +1501,10 @@ namespace commands::show26_preview
             const auto support = known ? render_capabilities : show26::render_support{};
             add_text(response, "value", render_name(saved_render_size()), a);
             add_text(response, "pending", pending_render ? render_name(*pending_render) : "", a);
-            add_text(response, "phase", pending_render ? (render_preparing ? "preparing" : "waiting") :
-                !probing_render_fingerprint.empty() && fingerprint == probing_render_fingerprint ? "checking" : "", a);
-            response.AddMember("blocked", fingerprint.empty() || !known ||
-                render_requires_carry || (active != task::none && active != task::play), a);
+            const auto reason = render_block_reason(fingerprint);
+            add_text(response, "phase", reason == "checking" || reason == "preparing" || reason == "running" ? reason : "", a);
+            add_text(response, "reason", reason, a);
+            response.AddMember("blocked", !reason.empty(), a);
             response.AddMember("needsCarryUpdate", known && render_requires_carry, a);
             for (const auto experimental : {false, true})
             {
@@ -1737,11 +1751,11 @@ namespace commands::show26_preview
             std::lock_guard lock(mutex);
             status(response);
         });
-        ui.add_command("get-show26-render-size", [](const auto&, auto& response)
+        ui.add_command("get-show26-render-size", [](const auto& request, auto& response)
         {
             std::lock_guard lock(mutex);
             const auto fingerprint = selected_render_fingerprint();
-            probe_render_size(fingerprint);
+            probe_render_size(fingerprint, request.IsObject() && request.HasMember("refresh") && request["refresh"].IsTrue());
             render_status(response, fingerprint);
         });
         ui.add_command("set-show26-render-size", [](const auto& request, auto& response)
@@ -1750,9 +1764,9 @@ namespace commands::show26_preview
             const auto fingerprint = selected_render_fingerprint();
             const auto value = field(request, "value");
             const auto size = show26::parse_render_size(value);
-            const bool accepted = size && !pending_render && !render_requires_carry &&
-                !fingerprint.empty() && fingerprint == render_fingerprint &&
-                render_capabilities.supports(*size) && (active == task::play || begin(task::render, {}, {}, {}, false, value));
+            // A feed check, download or other task that keeps the selection can finish before Prepare.
+            const bool accepted = size && render_block_reason(fingerprint).empty() &&
+                render_capabilities.supports(*size) && (active != task::none || begin(task::render, {}, {}, {}, false, value));
             if (accepted)
             {
                 pending_render = size;

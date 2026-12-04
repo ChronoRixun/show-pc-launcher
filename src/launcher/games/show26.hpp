@@ -35,8 +35,10 @@ namespace show26
         std::array<bool, render_sizes.size()> sizes{true};
         std::array<bool, render_sizes.size()> experimental{};
         bool reported{};
+        bool legacy{};
 
         bool supports(render_size size) const { return sizes[static_cast<unsigned>(size)]; }
+        bool recognized() const { return reported || legacy; }
     };
 
     std::optional<render_size> parse_render_size(std::string_view value);

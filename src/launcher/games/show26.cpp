@@ -28,6 +28,7 @@ namespace show26
         render_support support;
         if (option_rejected && versions::valid_version(version))
         {
+            support.legacy = true;
             support.sizes[1] = release_channel::compare(version, "0.1.3") >= 0;
             support.sizes[2] = support.sizes[3] = release_channel::compare(version, "0.1.9") >= 0;
             support.experimental[2] = support.experimental[3] = support.sizes[2];

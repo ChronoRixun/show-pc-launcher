@@ -47,13 +47,13 @@ test('Show 26 render settings explain unavailable sizes on an old package', asyn
     assert.equal(view.id('show26-render-needs').hidden, false);
 });
 
-test('Show 26 render settings show waiting and preparation before confirming a size', async () => {
-    let result = { value: 'full', sizes: ['full', '1080p', '900p', '720p'], experimental: ['900p', '720p'] };
+test('Show 26 render settings refresh after a package switch and prepare 720p before Play', async () => {
+    let result = { value: 'full', sizes: ['full', '1080p'] };
     const view = open({}, {
         'get-show26-render-size': () => result,
         'set-show26-render-size': ({ value }) => {
             assert.equal(value, '720p');
-            result = { ...result, pending: value, phase: 'waiting' };
+            result = { ...result, pending: value, phase: 'preparing', blocked: true };
             return result;
         }
     });
@@ -61,19 +61,49 @@ test('Show 26 render settings show waiting and preparation before confirming a s
     view.id('settings').click();
     await view.clock.advance(0);
     const select = view.id('show26-render-size');
+    assert.equal(select.options[3].disabled, true);
+    assert.equal(view.requests.find(({ command }) => command === 'get-show26-render-size').payload.refresh, true);
+    result = { ...result, sizes: ['full', '1080p', '900p', '720p'], experimental: ['900p', '720p'] };
+    await view.clock.advance(500);
+    assert.equal(select.disabled, false);
+    assert.equal(select.options[3].disabled, false);
     assert.match(select.options[3].textContent, /720p \(experimental\)/);
     select.value = '720p';
     select.dispatchEvent(new view.window.Event('change'));
     await view.clock.advance(0);
     assert.equal(select.disabled, true);
-    assert.match(view.id('show26-render-result').textContent, /Waiting for MLB The Show 26 to exit/);
-    result = { ...result, phase: 'preparing' };
-    await view.clock.advance(500);
     assert.match(view.id('show26-render-result').textContent, /Preparing MLB The Show 26/);
-    result = { ...result, pending: '', phase: '', value: '720p' };
+    result = { ...result, pending: '', phase: '', blocked: false, value: '720p' };
     await view.clock.advance(500);
     assert.equal(select.disabled, false);
     assert.equal(select.value, '720p');
+    assert.equal(view.requests.some(({ command }) => command === 'play-show26'), false);
+});
+
+test('Show 26 explains every render size lock in all four languages', async () => {
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        let result = null;
+        const view = open({}, {
+            'get-settings': { language },
+            'get-show26-render-size': () => result
+        });
+        await view.clock.advance(0);
+        view.id('settings').click();
+        await view.clock.advance(0);
+        const select = view.id('show26-render-size');
+        const status = view.id('show26-render-result');
+        assert.equal(select.disabled, true);
+        assert.equal(status.textContent, view.window.LauncherI18n.t('show26Render.checking'));
+        for (const reason of ['running', 'preparing', 'checking', 'unavailable', 'setupRequired', 'launcherStarting', 'noSizes']) {
+            result = { value: 'full', blocked: true, reason, sizes: ['full'] };
+            await view.clock.advance(500);
+            assert.equal(select.disabled, true);
+            const key = 'show26Render.' + reason;
+            assert.notEqual(status.textContent, key);
+            assert.equal(status.textContent, view.window.LauncherI18n.t(key));
+            assert.equal(status.hidden, false);
+        }
+    }
 });
 
 test('Show 26 protects prepared legacy runs that have no save carry-over', async () => {
@@ -87,7 +117,7 @@ test('Show 26 protects prepared legacy runs that have no save carry-over', async
     assert.equal(view.id('show26-render-needs').textContent, 'Update MLB The Show 26 to change the render size');
     for (const language of ['en', 'es', 'fr', 'ru']) {
         view.window.LauncherI18n.setLanguage(language);
-        for (const key of ['label', 'full', 'help', 'experimental', 'needs', 'needsCarry', 'checking', 'waiting', 'preparing', 'failed']) {
+        for (const key of ['label', 'full', 'help', 'experimental', 'needs', 'needsCarry', 'checking', 'running', 'preparing', 'failed']) {
             assert.notEqual(view.window.LauncherI18n.t('show26Render.' + key), 'show26Render.' + key);
         }
     }

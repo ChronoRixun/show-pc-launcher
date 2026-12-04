@@ -1228,8 +1228,7 @@
     // ---- settings ----
 
     function paintRenderSize() {
-        const render = state.show26Render;
-        if (!render) return;
+        const render = state.show26Render || { value: 'full', blocked: true, reason: 'checking' };
         const select = $('show26-render-size');
         for (const option of select.options) {
             const size = option.value;
@@ -1240,11 +1239,13 @@
             if (option.textContent !== label) option.textContent = label;
         }
         if (select.value !== (render.pending || render.value)) select.value = render.pending || render.value;
-        select.disabled = !!(state.savingRenderSize || render.blocked || render.phase);
+        select.disabled = !!(state.savingRenderSize || render.blocked);
         const needs = render.needsCarryUpdate ? t('show26Render.needsCarry') :
             !render.blocked && Array.from(select.options).some(option => option.disabled) ? t('show26Render.needs') : '';
         if ($('show26-render-needs').textContent !== needs) status('show26-render-needs', needs);
-        const result = render.phase ? t('show26Render.' + render.phase) :
+        const reason = state.savingRenderSize ? 'preparing' :
+            render.reason || render.phase || (render.blocked && !render.needsCarryUpdate ? 'unavailable' : '');
+        const result = reason && reason !== 'needsCarry' ? t('show26Render.' + reason) :
             render.message ? t('show26Render.failed') + ' ' + redactProfilePaths(render.message) : '';
         if ($('show26-render-result').textContent !== result) status('show26-render-result', result);
     }
@@ -1253,10 +1254,13 @@
         if (state.followingRenderSize || !state.tiles.show26) return;
         state.followingRenderSize = true;
         $('show26-render-row').hidden = false;
+        paintRenderSize();
         try {
             while (state.page === 'settings') {
                 if (!state.savingRenderSize) {
-                    const render = await run('get-show26-render-size');
+                    const refresh = !!state.refreshRenderSize;
+                    state.refreshRenderSize = false;
+                    const render = await run('get-show26-render-size', { refresh });
                     if (!state.savingRenderSize && render) {
                         const completed = state.show26Render?.pending && !render.pending;
                         state.show26Render = render;
@@ -1501,6 +1505,7 @@
 
     async function openSettings() {
         showPage('settings');
+        state.refreshRenderSize = true;
         followRenderSize().catch(console.error);
         // Import from show23-pc: look for show23-pc folders again (one may have been updated or moved since).
         window.MigrationView?.refresh().catch(console.error);
@@ -1695,10 +1700,11 @@
         bind('show26-render-size', 'change', async () => {
             const select = $('show26-render-size');
             if (select.disabled || Array.from(select.options).find(option => option.value === select.value)?.disabled) return;
+            const value = select.value;
             state.savingRenderSize = true;
-            select.disabled = true;
+            paintRenderSize();
             try {
-                state.show26Render = await run('set-show26-render-size', { value: select.value }) || state.show26Render;
+                state.show26Render = await run('set-show26-render-size', { value }) || state.show26Render;
                 if (state.tiles.show26) await gameState(state.tiles.show26);
             } finally {
                 state.savingRenderSize = false;

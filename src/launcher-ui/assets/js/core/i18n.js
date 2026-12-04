@@ -316,8 +316,12 @@
                 "needs": "Needs MLB The Show 26 0.1.9 or newer",
                 "needsCarry": "Update MLB The Show 26 to change the render size",
                 "checking": "Checking which sizes this package supports…",
-                "waiting": "Waiting for MLB The Show 26 to exit…",
-                "preparing": "Preparing MLB The Show 26 at the new render size…",
+                "running": "Close MLB The Show 26 to change this",
+                "preparing": "Preparing MLB The Show 26…",
+                "unavailable": "Couldn’t check the render sizes. Reopen Settings to try again.",
+                "noSizes": "This package only supports the default render size",
+                "setupRequired": "Set up MLB The Show 26 to change its render size",
+                "launcherStarting": "Wait for the launcher to finish starting",
                 "failed": "Could not change the render size."
             },
             "resolution": {
@@ -1203,8 +1207,12 @@
                 "needs": "Nécessite MLB The Show 26 0.1.9 ou une version ultérieure",
                 "needsCarry": "Mettez à jour MLB The Show 26 pour modifier la résolution de rendu",
                 "checking": "Vérification des résolutions prises en charge…",
-                "waiting": "En attente de la fermeture de MLB The Show 26…",
-                "preparing": "Préparation de MLB The Show 26 à la nouvelle résolution de rendu…",
+                "running": "Fermez MLB The Show 26 pour modifier ce réglage",
+                "preparing": "Préparation de MLB The Show 26…",
+                "unavailable": "Impossible de vérifier les résolutions de rendu. Rouvrez les paramètres pour réessayer.",
+                "noSizes": "Ce package prend uniquement en charge la résolution de rendu par défaut",
+                "setupRequired": "Configurez MLB The Show 26 pour modifier sa résolution de rendu",
+                "launcherStarting": "Patientez jusqu’à la fin du démarrage du lanceur",
                 "failed": "Impossible de modifier la résolution de rendu."
             },
             "resolution": {
@@ -2084,8 +2092,12 @@
                 "needs": "Requiere MLB The Show 26 0.1.9 o una versión posterior",
                 "needsCarry": "Actualiza MLB The Show 26 para cambiar la resolución de renderizado",
                 "checking": "Comprobando las resoluciones compatibles…",
-                "waiting": "Esperando a que se cierre MLB The Show 26…",
-                "preparing": "Preparando MLB The Show 26 con la nueva resolución de renderizado…",
+                "running": "Cierra MLB The Show 26 para cambiar este ajuste",
+                "preparing": "Preparando MLB The Show 26…",
+                "unavailable": "No se pudieron comprobar las resoluciones de renderizado. Vuelve a abrir Ajustes para reintentar.",
+                "noSizes": "Este paquete solo admite la resolución de renderizado predeterminada",
+                "setupRequired": "Configura MLB The Show 26 para cambiar su resolución de renderizado",
+                "launcherStarting": "Espera a que termine de iniciarse el iniciador",
                 "failed": "No se pudo cambiar la resolución de renderizado."
             },
             "resolution": {
@@ -2965,8 +2977,12 @@
                 "needs": "Требуется MLB The Show 26 версии 0.1.9 или новее",
                 "needsCarry": "Обновите MLB The Show 26, чтобы изменить разрешение рендеринга",
                 "checking": "Проверяем доступные разрешения…",
-                "waiting": "Ожидаем завершения MLB The Show 26…",
-                "preparing": "Подготавливаем MLB The Show 26 с новым разрешением рендеринга…",
+                "running": "Закройте MLB The Show 26, чтобы изменить этот параметр",
+                "preparing": "Подготавливаем MLB The Show 26…",
+                "unavailable": "Не удалось проверить разрешения рендеринга. Откройте настройки заново, чтобы повторить попытку.",
+                "noSizes": "Этот пакет поддерживает только разрешение рендеринга по умолчанию",
+                "setupRequired": "Настройте MLB The Show 26, чтобы изменить разрешение рендеринга",
+                "launcherStarting": "Дождитесь завершения запуска программы",
                 "failed": "Не удалось изменить разрешение рендеринга."
             },
             "resolution": {
