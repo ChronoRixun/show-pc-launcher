@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.2
 
 - Added a Show 26 render size setting for lower video memory use, with 1080p and experimental 900p and 720p options on supported packages.
 
