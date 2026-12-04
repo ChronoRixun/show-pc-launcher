@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added a Show 26 render size setting for lower video memory use, with 1080p and experimental 900p and 720p options on supported packages.
+
 ## 1.4.1
 
 - Use a downloaded file in launcher and game updates or Show 26 setup to verify and install release ZIPs saved with a browser or download manager.

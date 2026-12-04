@@ -59,6 +59,50 @@ TEST(show26_reads_metadata_acceptances_in_app0_path_order)
     CHECK(lines && *lines == expected);
 }
 
+TEST(show26_render_flags_match_prepare_and_play_for_every_size)
+{
+    const auto support = show26::read_render_support("0.1.9",
+        R"({"schema":1,"render_sizes":["full","1080p","900p","720p"],"experimental_render_sizes":["900p","720p"]})", false);
+    const std::array<std::vector<std::wstring>, 4> expected{
+        std::vector<std::wstring>{}, {L"--render-1080p"}, {L"--render-height", L"900"}, {L"--render-height", L"720"}
+    };
+    for (unsigned i = 0; i < expected.size(); ++i)
+    {
+        const auto size = show26::parse_render_size(show26::render_sizes[i]);
+        CHECK(size);
+        CHECK(show26::render_flags(support, *size, true) == expected[i]);
+        CHECK(show26::render_flags(support, *size, false) == expected[i]);
+    }
+    const std::vector<std::wstring> clear{L"--render-height", L"0"};
+    CHECK(show26::render_flags(support, show26::render_size::full, true, true) == clear);
+    CHECK(show26::render_flags(support, show26::render_size::full, false, true).empty());
+    CHECK(!show26::parse_render_size("1440p"));
+}
+
+TEST(show26_uses_reported_render_sizes_and_falls_back_only_when_the_option_is_rejected)
+{
+    using show26::render_size;
+    const auto declared = show26::read_render_support("0.1.9",
+        R"({"schema":1,"render_sizes":["full","1080p","900p"],"experimental_render_sizes":["900p"]})", false);
+    CHECK(declared.reported);
+    CHECK(declared.experimental[2] && !declared.experimental[1]);
+    CHECK(show26::render_flags(declared, render_size::p720, false).empty());
+    CHECK(show26::render_flags(show26::read_render_support("0.1.9", "bad response", false),
+        render_size::p720, true).empty());
+    const auto early = show26::read_render_support("0.1.2", "", true);
+    CHECK(show26::render_flags(early, render_size::p1080, false).empty());
+    for (const auto version : {"0.1.3", "0.1.8"})
+    {
+        const auto old = show26::read_render_support(version, "", true);
+        CHECK(show26::render_flags(old, render_size::p720, true).empty());
+        const std::vector<std::wstring> cap{L"--render-1080p"}, clear{L"--no-render-1080p"};
+        CHECK(show26::render_flags(old, render_size::p1080, false) == cap);
+        CHECK(show26::render_flags(old, render_size::full, true, true) == clear);
+    }
+    const std::vector<std::wstring> lower{L"--render-height", L"900"};
+    CHECK(show26::render_flags(show26::read_render_support("0.1.9", "", true), render_size::p900, true) == lower);
+}
+
 TEST(show26_ignores_missing_or_malformed_metadata_acceptances)
 {
     preview_fixture fixture;

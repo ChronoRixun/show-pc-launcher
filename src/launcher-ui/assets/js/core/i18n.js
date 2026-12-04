@@ -308,6 +308,18 @@
                 "startMenuOnly": "Updated the Start menu shortcut. Could not update the desktop shortcut.",
                 "failed": "Could not update the desktop or Start menu shortcut."
             },
+            "show26Render": {
+                "label": "MLB The Show 26 render size",
+                "help": "Lower sizes use less video memory. Try 1080p, then 720p, if the field is slow on a graphics card with 8 GB or less.",
+                "full": "Full (game default, up to 4K)",
+                "experimental": "{{size}} (experimental)",
+                "needs": "Needs MLB The Show 26 0.1.9 or newer",
+                "needsCarry": "Update MLB The Show 26 to change the render size",
+                "checking": "Checking which sizes this package supports…",
+                "waiting": "Waiting for MLB The Show 26 to exit…",
+                "preparing": "Preparing MLB The Show 26 at the new render size…",
+                "failed": "Could not change the render size."
+            },
             "resolution": {
                 "label": "Resolution",
                 "help": "Higher looks sharper; the game's frame rate is mostly limited by the processor.",
@@ -1183,6 +1195,18 @@
                 "startMenuOnly": "Raccourci du menu Démarrer mis à jour. Impossible de mettre à jour celui du Bureau.",
                 "failed": "Impossible de mettre à jour les raccourcis du Bureau et du menu Démarrer."
             },
+            "show26Render": {
+                "label": "Résolution de rendu de MLB The Show 26",
+                "help": "Une résolution plus basse utilise moins de mémoire vidéo. Essayez 1080p, puis 720p, si le jeu ralentit sur le terrain avec une carte graphique de 8 Go ou moins.",
+                "full": "Maximale (par défaut, jusqu’en 4K)",
+                "experimental": "{{size}} (expérimental)",
+                "needs": "Nécessite MLB The Show 26 0.1.9 ou une version ultérieure",
+                "needsCarry": "Mettez à jour MLB The Show 26 pour modifier la résolution de rendu",
+                "checking": "Vérification des résolutions prises en charge…",
+                "waiting": "En attente de la fermeture de MLB The Show 26…",
+                "preparing": "Préparation de MLB The Show 26 à la nouvelle résolution de rendu…",
+                "failed": "Impossible de modifier la résolution de rendu."
+            },
             "resolution": {
                 "label": "Résolution",
                 "help": "Une résolution plus élevée donne une image plus nette. La fréquence d’images du jeu dépend surtout du processeur.",
@@ -2052,6 +2076,18 @@
                 "startMenuOnly": "Se actualizó el acceso directo del menú Inicio. No se pudo actualizar el del escritorio.",
                 "failed": "No se pudieron actualizar los accesos directos del escritorio ni del menú Inicio."
             },
+            "show26Render": {
+                "label": "Resolución de renderizado de MLB The Show 26",
+                "help": "Una resolución más baja usa menos memoria de vídeo. Prueba 1080p y luego 720p si el juego va lento en el campo con una tarjeta gráfica de 8 GB o menos.",
+                "full": "Completa (predeterminada, hasta 4K)",
+                "experimental": "{{size}} (experimental)",
+                "needs": "Requiere MLB The Show 26 0.1.9 o una versión posterior",
+                "needsCarry": "Actualiza MLB The Show 26 para cambiar la resolución de renderizado",
+                "checking": "Comprobando las resoluciones compatibles…",
+                "waiting": "Esperando a que se cierre MLB The Show 26…",
+                "preparing": "Preparando MLB The Show 26 con la nueva resolución de renderizado…",
+                "failed": "No se pudo cambiar la resolución de renderizado."
+            },
             "resolution": {
                 "label": "Resolución",
                 "help": "Una resolución más alta da una imagen más nítida. La frecuencia de fotogramas del juego depende sobre todo del procesador.",
@@ -2920,6 +2956,18 @@
                 "desktopOnly": "Ярлык на рабочем столе обновлён. Не удалось обновить ярлык в меню «Пуск».",
                 "startMenuOnly": "Ярлык в меню «Пуск» обновлён. Не удалось обновить ярлык на рабочем столе.",
                 "failed": "Не удалось обновить ярлыки на рабочем столе и в меню «Пуск»."
+            },
+            "show26Render": {
+                "label": "Разрешение рендеринга в MLB The Show 26",
+                "help": "Более низкое разрешение требует меньше видеопамяти. Если игра на поле тормозит на видеокарте с 8 ГБ памяти или меньше, попробуйте 1080p, а затем 720p.",
+                "full": "Полное (по умолчанию, до 4K)",
+                "experimental": "{{size}} (экспериментально)",
+                "needs": "Требуется MLB The Show 26 версии 0.1.9 или новее",
+                "needsCarry": "Обновите MLB The Show 26, чтобы изменить разрешение рендеринга",
+                "checking": "Проверяем доступные разрешения…",
+                "waiting": "Ожидаем завершения MLB The Show 26…",
+                "preparing": "Подготавливаем MLB The Show 26 с новым разрешением рендеринга…",
+                "failed": "Не удалось изменить разрешение рендеринга."
             },
             "resolution": {
                 "label": "Разрешение",

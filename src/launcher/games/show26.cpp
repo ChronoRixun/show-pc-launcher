@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include "show26.hpp"
 #include "show23/input_paths.hpp"
+#include "updater/release_channel.hpp"
 
 #include <array>
 #include <fstream>
@@ -14,6 +15,81 @@
 
 namespace show26
 {
+    std::optional<render_size> parse_render_size(const std::string_view value)
+    {
+        const auto found = std::ranges::find(render_sizes, value);
+        if (found == render_sizes.end()) return {};
+        return static_cast<render_size>(found - render_sizes.begin());
+    }
+
+    render_support read_render_support(const std::string_view version, const std::string_view output,
+                                       const bool option_rejected)
+    {
+        render_support support;
+        if (option_rejected && versions::valid_version(version))
+        {
+            support.sizes[1] = release_channel::compare(version, "0.1.3") >= 0;
+            support.sizes[2] = support.sizes[3] = release_channel::compare(version, "0.1.9") >= 0;
+            support.experimental[2] = support.experimental[3] = support.sizes[2];
+            return support;
+        }
+        if (output.empty()) return support;
+        rapidjson::Document doc;
+        doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(output.data(), output.size());
+        if (doc.HasParseError() || !doc.IsObject() || !doc.HasMember("schema") || !doc["schema"].IsInt() ||
+            doc["schema"].GetInt() != 1 || !doc.HasMember("render_sizes") || !doc["render_sizes"].IsArray() ||
+            !doc.HasMember("experimental_render_sizes") || !doc["experimental_render_sizes"].IsArray()) return support;
+        support.reported = true;
+        const auto read = [](const rapidjson::Value& list, auto& sizes)
+        {
+            for (const auto& entry : list.GetArray())
+            {
+                if (!entry.IsString()) continue;
+                if (const auto size = parse_render_size({entry.GetString(), entry.GetStringLength()}))
+                    sizes[static_cast<unsigned>(*size)] = true;
+            }
+        };
+        read(doc["render_sizes"], support.sizes);
+        read(doc["experimental_render_sizes"], support.experimental);
+        return support;
+    }
+
+    std::vector<std::wstring> render_flags(const render_support& support, const render_size size,
+        const bool prepare, const bool clear_inherited)
+    {
+        const auto effective = support.supports(size) ? size : render_size::full;
+        switch (effective)
+        {
+        case render_size::p1080: return {L"--render-1080p"};
+        case render_size::p900: return {L"--render-height", L"900"};
+        case render_size::p720: return {L"--render-height", L"720"};
+        case render_size::full:
+            if (prepare && clear_inherited)
+            {
+                if (support.reported || support.supports(render_size::p720)) return {L"--render-height", L"0"};
+                if (support.supports(render_size::p1080)) return {L"--no-render-1080p"};
+            }
+            return {};
+        }
+        return {};
+    }
+
+    render_size prepared_render_size(const fs::path& run)
+    {
+        const auto bytes = versions::read_record(run / "preview26.json", 1024 * 1024);
+        rapidjson::Document doc;
+        doc.Parse<rapidjson::kParseIterativeFlag>(bytes.data(), bytes.size());
+        if (!doc.IsObject() || !doc.HasMember("inputs") || !doc["inputs"].IsObject()) return render_size::full;
+        const auto& inputs = doc["inputs"];
+        if (inputs.HasMember("render_1080p") && inputs["render_1080p"].IsTrue()) return render_size::p1080;
+        if (inputs.HasMember("render_height") && inputs["render_height"].IsUint())
+        {
+            if (inputs["render_height"].GetUint() == 900) return render_size::p900;
+            if (inputs["render_height"].GetUint() == 720) return render_size::p720;
+        }
+        return render_size::full;
+    }
+
     std::pair<std::wstring, std::wstring> player_name_environment(const std::string& name)
     {
         return {L"BB_USER_NAME", name.empty() ? L"Player" : utils::string::convert(name)};

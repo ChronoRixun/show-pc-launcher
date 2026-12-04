@@ -65,6 +65,8 @@ Choose **Set up**, select your PS5 app0 folder, and choose **Continue**. The lau
 
 Under **Settings > Updates**, the Show 26 row shows the installed package and lets you choose Stable, Beta, or follow the launcher. With Show 26 package 0.1.7 and launcher 1.4.0, download the missing parts, then choose **Update**. Saves and imported cards stay in the same install. Start the game to confirm the update and use **Restore previous** if you need the earlier version. Full-ZIP releases still use **Set up again**. [Show 26 setup and package details](docs/show26.md)
 
+**Slow on the field?** If field play on a 6 GB GPU is much slower than the menus, choose **1080p** under **Settings > Game > MLB The Show 26 render size**. Compare a second game at the same stadium after the shader cache has warmed. The cap saved about 0.7 GiB of peak dedicated video memory in one RTX 5070 Diamond Dynasty test. A stable frame rate on the GTX 1660 Ti still needs direct testing. Package 0.1.9 adds experimental 900p and 720p options. If field play remains slow, include dedicated and shared GPU memory on the field in your report.
+
 **Play** starts the local server for Diamond Dynasty. **Play offline** starts without the local server. Show 26 package 0.1.6 or newer uses the player name from **Settings > Game**.
 
 The **Cards** panel offers **Download special cards** for the prepared run. Turn off launcher **Offline mode** in **Settings > Launcher** to use the download.

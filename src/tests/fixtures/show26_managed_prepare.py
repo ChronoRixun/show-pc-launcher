@@ -2,8 +2,10 @@
 
 import hashlib
 import json
+import msvcrt
 import shutil
 import sys
+import time
 from pathlib import Path
 
 
@@ -17,7 +19,7 @@ def write_json(path, value):
     temporary.replace(path)
 
 
-def main():
+def prepare():
     dump, run = (Path(arg).resolve() for arg in sys.argv[1:3])
     flags = sys.argv[3:]
     root = run.parent
@@ -34,6 +36,28 @@ def main():
         sys.exit("Prepare failed: eboot.bin SHA-256 differs")
     key = hashlib.sha256((dump / "eboot.bin").read_bytes()).hexdigest()
     selection = root / "selection.json"
+    stamp = run / "preview26.json"
+    prior = json.loads(stamp.read_bytes())["inputs"] if stamp.exists() else {}
+    if "--render-height" in flags:
+        height = int(flags[flags.index("--render-height") + 1])
+        assert height in (0, 720, 900) and "--render-1080p" not in flags
+    elif "--render-1080p" in flags:
+        height = 1080
+    elif "--no-render-1080p" in flags:
+        height = 0
+    else:
+        height = 1080 if prior.get("render_1080p") else prior.get("render_height", 0)
+    if height == 1080:
+        inputs["render_1080p"] = True
+    elif height:
+        inputs["render_height"] = height
+    if height:
+        key = hashlib.sha256(f"{key}:{height}".encode()).hexdigest()
+    if "--carry-check" not in flags and "--fetch-card-art" not in flags:
+        root.mkdir(parents=True, exist_ok=True)
+        write_json(root / "prepare-args.json", flags)
+        if (root / "pause-prepare").exists():
+            time.sleep(1.5)
     if "--carry-check" in flags or "--carry-from" in flags:
         old_run = Path(flags[flags.index("--carry-from") + 1])
         old_package = Path(flags[flags.index("--legacy-package") + 1])
@@ -56,6 +80,7 @@ def main():
             "card_cache": {"pictures": {"files": 1}, "copied": 1}})
     if "--verify-only" in flags:
         assert json.loads(selection.read_bytes())["package"]["version"] == version
+        assert json.loads(selection.read_bytes())["input_key"] == key
         return
     if "--fetch-card-art" in flags:
         assert json.loads(selection.read_bytes())["package"]["version"] == version
@@ -74,11 +99,20 @@ def main():
                 shutil.rmtree(shaders)
     generation = root / "prepared" / key
     generation.mkdir(parents=True, exist_ok=True)
-    write_json(run / "preview26.json", {"inputs": inputs})
+    write_json(stamp, {"inputs": inputs})
     write_json(selection, {"schema": 1, "input_key": key, "inventory_sha256": sha(run / "preview26.json"),
         "package": {"version": version, "path": str(package), "manifest_sha256": sha(manifest),
                     "sums_sha256": sha(sums)}, "import_cache": str(cache), "art_key": None})
 
 
 if __name__ == "__main__":
-    main()
+    lock_path = Path(sys.argv[2]).resolve().parent / ".install26.lock"
+    if lock_path.exists():
+        with lock_path.open("r+b") as lock:
+            try:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                sys.exit(f"Prepare failed: already playing in {lock_path.parent}")
+            prepare()
+    else:
+        prepare()

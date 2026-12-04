@@ -8,15 +8,35 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+package = Path(__file__).resolve().parents[1]
+version = json.loads((package / "show26-package.json").read_bytes())["version"]
+if sys.argv[1:] == ["--capabilities"]:
+    if version.endswith("fixture.1"):
+        print(json.dumps({"schema": 1, "render_sizes": ["full", "1080p", "900p", "720p"],
+                          "experimental_render_sizes": ["900p", "720p"]}))
+        sys.exit(0)
+    print("play26.py: error: the following arguments are required: mode", file=sys.stderr)
+    sys.exit(2)
+
 assert sys.argv[1] == "--run" and sys.argv[3] == "--import-cache"
 run, cache = Path(sys.argv[2]).resolve(), Path(sys.argv[4]).resolve()
 assert cache == run.parent / "import-cache"
-package = Path(__file__).resolve().parents[1]
 mode = sys.argv[-1]
 assert mode in ("online", "offline")
 assert os.environ["BB_USER_NAME"] == "Fixture_Player"
 control = Path(os.environ["LAUNCHER_FIXTURE_SHOW26_PLAY"])
 behavior = control.read_text()
+flags = sys.argv[5:-1]
+inputs = json.loads((run / "preview26.json").read_bytes())["inputs"]
+if "--render-1080p" in flags:
+    assert inputs["render_1080p"]
+if "--render-height" in flags:
+    assert inputs["render_height"] == int(flags[flags.index("--render-height") + 1])
+(run / "play-args.json").write_text(json.dumps(flags + [mode]), encoding="utf-8")
+if behavior == "hold":
+    while control.read_text() == "hold":
+        time.sleep(0.05)
+    sys.exit(0)
 if behavior == "fail":
     sys.exit("Play failed: stand-in stopped before readiness")
 if behavior == "exit":

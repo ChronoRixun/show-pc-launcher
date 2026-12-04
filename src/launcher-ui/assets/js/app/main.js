@@ -1227,6 +1227,50 @@
 
     // ---- settings ----
 
+    function paintRenderSize() {
+        const render = state.show26Render;
+        if (!render) return;
+        const select = $('show26-render-size');
+        for (const option of select.options) {
+            const size = option.value;
+            option.disabled = render.needsCarryUpdate || !render.sizes?.includes(size);
+            const label = size === 'full' ? t('show26Render.full') :
+                (render.experimental?.includes(size) || (option.disabled && (size === '900p' || size === '720p')))
+                    ? t('show26Render.experimental', { size }) : size;
+            if (option.textContent !== label) option.textContent = label;
+        }
+        if (select.value !== (render.pending || render.value)) select.value = render.pending || render.value;
+        select.disabled = !!(state.savingRenderSize || render.blocked || render.phase);
+        const needs = render.needsCarryUpdate ? t('show26Render.needsCarry') :
+            !render.blocked && Array.from(select.options).some(option => option.disabled) ? t('show26Render.needs') : '';
+        if ($('show26-render-needs').textContent !== needs) status('show26-render-needs', needs);
+        const result = render.phase ? t('show26Render.' + render.phase) :
+            render.message ? t('show26Render.failed') + ' ' + redactProfilePaths(render.message) : '';
+        if ($('show26-render-result').textContent !== result) status('show26-render-result', result);
+    }
+
+    async function followRenderSize() {
+        if (state.followingRenderSize || !state.tiles.show26) return;
+        state.followingRenderSize = true;
+        $('show26-render-row').hidden = false;
+        try {
+            while (state.page === 'settings') {
+                if (!state.savingRenderSize) {
+                    const render = await run('get-show26-render-size');
+                    if (!state.savingRenderSize && render) {
+                        const completed = state.show26Render?.pending && !render.pending;
+                        state.show26Render = render;
+                        paintRenderSize();
+                        if (completed) await gameState(state.tiles.show26);
+                    }
+                }
+                await sleep(400);
+            }
+        } finally {
+            state.followingRenderSize = false;
+        }
+    }
+
     function paintSettings() {
         const saved = state.settings;
         paintUnpacker();
@@ -1245,6 +1289,7 @@
         const resolution = $('resolution');
         resolution.value = Array.from(resolution.options).some(option => option.value === saved.resolution)
             ? saved.resolution : '1080p';
+        paintRenderSize();
         $('fullscreen').checked = !!saved.fullscreen;
         $('player-name').value = saved.playerName || '';
         status('player-name-status', replacedNameNotice());
@@ -1456,6 +1501,7 @@
 
     async function openSettings() {
         showPage('settings');
+        followRenderSize().catch(console.error);
         // Import from show23-pc: look for show23-pc folders again (one may have been updated or moved since).
         window.MigrationView?.refresh().catch(console.error);
         await Promise.all([window.LauncherUpdate.refresh(), refreshParts(), window.GameChannelView?.refresh()]);
@@ -1646,6 +1692,19 @@
     }
 
     function wireSettings() {
+        bind('show26-render-size', 'change', async () => {
+            const select = $('show26-render-size');
+            if (select.disabled || Array.from(select.options).find(option => option.value === select.value)?.disabled) return;
+            state.savingRenderSize = true;
+            select.disabled = true;
+            try {
+                state.show26Render = await run('set-show26-render-size', { value: select.value }) || state.show26Render;
+                if (state.tiles.show26) await gameState(state.tiles.show26);
+            } finally {
+                state.savingRenderSize = false;
+                paintRenderSize();
+            }
+        });
         for (const channel of ['stable', 'beta']) {
             bind('channel-' + channel, 'click', async () => {
                 if (state.savingChannel || channel === state.settings.channel ||

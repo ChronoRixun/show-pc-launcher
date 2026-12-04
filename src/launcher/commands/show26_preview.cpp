@@ -54,7 +54,8 @@ namespace commands::show26_preview
             games::server_variable{L"PYTHONDONTWRITEBYTECODE", L"1"}};
         constexpr auto server_ignored_prefix = L"PYTHON";
 
-        enum class task { none, setup, verify, cards, play, check, download, update, restore, cleanup, count };
+        enum class task { none, setup, verify, cards, play, check, download, update, restore, cleanup,
+            render_probe, render, count };
         enum class step { check, download, verify, prepare, carry, finish };
         struct outcome
         {
@@ -63,6 +64,7 @@ namespace commands::show26_preview
             std::vector<std::string> metadata_acceptances{};
             std::string prepare_details{};
             downloaded_zip::result import_error{};
+            std::optional<DWORD> exit_code{};
         };
         struct selection
         {
@@ -97,7 +99,15 @@ namespace commands::show26_preview
         std::string channel_error;
         downloaded_zip::result channel_import_error{};
         bool unpublished{};
+        std::string render_fingerprint;
+        show26::render_support render_capabilities;
+        bool render_requires_carry{};
+        std::optional<show26::render_size> pending_render;
+        bool render_preparing{};
+        std::stop_source play_stop;
         std::jthread worker;
+        std::string probing_render_fingerprint;
+        std::jthread render_probe_worker;
 
         std::string field(const rapidjson::Value& object, const char* key)
         {
@@ -119,6 +129,17 @@ namespace commands::show26_preview
         fs::path cache_root() { return game_channel::packages_root(); }
         fs::path install_root() { return persistent::root(data_root()); }
         std::string launcher_version() { return launcher_update::running_version(); }
+
+        show26::render_size saved_render_size()
+        {
+            return show26::parse_render_size(utils::properties::load(property_keys::SHOW26_RENDER_SIZE).value_or(""))
+                .value_or(show26::render_size::full);
+        }
+
+        std::string_view render_name(show26::render_size size)
+        {
+            return show26::render_sizes[static_cast<unsigned>(size)];
+        }
 
         bool offline()
         {
@@ -335,6 +356,14 @@ namespace commands::show26_preview
             }
             history.RemoveMember(value.version.c_str());
             doc.AddMember("history", history, a);
+            if (prior.version == value.version && !prior.run_id.empty() && prior.run_id != value.run_id)
+            {
+                rapidjson::Value rollback(rapidjson::kObjectType);
+                write(rollback, prior);
+                doc.AddMember("previousRender", rollback, a);
+            }
+            else if (prior.version == value.version && previous.HasMember("previousRender"))
+                doc.AddMember("previousRender", rapidjson::Value(previous["previousRender"], a), a);
             write(doc, value);
             rapidjson::StringBuffer output;
             rapidjson::Writer<rapidjson::StringBuffer> writer(output);
@@ -596,8 +625,14 @@ namespace commands::show26_preview
                 cards_progress = progress->contract();
                 pictures_saved = progress->pictures_saved();
             };
+            const auto deadline = std::chrono::steady_clock::now() + 10s;
             while (child.running() && !stop_token.stop_requested())
             {
+                if (operation == task::render_probe && std::chrono::steady_clock::now() >= deadline)
+                {
+                    child.stop();
+                    return {"Show 26 render size capability check timed out.", log_path};
+                }
                 if (started) started();
                 follow_cards(false);
                 std::this_thread::sleep_for(100ms);
@@ -609,10 +644,76 @@ namespace commands::show26_preview
             }
             if (started) started();
             follow_cards(true);
-            if (child.exit_code() == 0) return {{}, keep_log ? log_path : ""};
+            const auto code = child.exit_code();
+            if (code == 0) return {{}, keep_log ? log_path : ""};
             const bool preparing = script == runtime.prepare;
             const auto prepare_run = preparing && operation == task::setup && args.size() >= 2 ? fs::path(args[1]) : fs::path{};
-            return diagnostic(log, preparing, prepare_run);
+            auto result = diagnostic(log, preparing, prepare_run);
+            result.exit_code = code;
+            return result;
+        }
+
+        show26::render_support capabilities(const show26::package& runtime, const std::stop_token stop)
+        {
+            {
+                std::lock_guard lock(mutex);
+                if (render_fingerprint == runtime.fingerprint) return render_capabilities;
+            }
+            const std::array args{std::wstring(L"--capabilities")};
+            const auto result = invoke(runtime, runtime.play, args, stop, task::render_probe, true);
+            const auto log = utf8_to_path(result.log);
+            const auto output = log.empty() ? std::string{} : versions::read_record(log, 4096);
+            const bool rejected = result.exit_code == 2 &&
+                (output.find("unrecognized arguments: --capabilities") != output.npos ||
+                 output.find("the following arguments are required: mode") != output.npos);
+            const auto support = show26::read_render_support(runtime.version, result.message.empty() ? output : "", rejected);
+            if (!log.empty() && (support.reported || rejected))
+            {
+                std::error_code ignored;
+                fs::remove(log, ignored);
+            }
+            if (!stop.stop_requested())
+            {
+                std::lock_guard lock(mutex);
+                render_fingerprint = runtime.fingerprint;
+                render_capabilities = support;
+                render_requires_carry = !runtime.multipart && !runtime.carry_over;
+            }
+            return support;
+        }
+
+        void append_render_flags(std::vector<std::wstring>& args, const show26::render_support& support,
+                                 show26::render_size size, bool prepare, bool clear_inherited = false)
+        {
+            auto flags = show26::render_flags(support, size, prepare, clear_inherited);
+            args.insert(args.end(), std::make_move_iterator(flags.begin()), std::make_move_iterator(flags.end()));
+        }
+
+        outcome prepare_render(const show26::package& runtime, const std::vector<std::wstring>& args,
+                               const std::stop_token stop)
+        {
+            // The package owns the lock, including the interval between validation and committing the run.
+            // If a stand-alone Play holds it, retry only the package's explicit lock-conflict result.
+            while (!stop.stop_requested())
+            {
+                {
+                    std::lock_guard lock(mutex);
+                    render_preparing = true;
+                }
+                auto result = invoke(runtime, runtime.prepare, args, stop);
+                if (!result.message.starts_with("Prepare failed: already playing in ")) return result;
+                if (!result.log.empty())
+                {
+                    std::error_code ignored;
+                    fs::remove(utf8_to_path(result.log), ignored);
+                }
+                {
+                    std::lock_guard lock(mutex);
+                    render_preparing = false;
+                }
+                std::this_thread::sleep_for(500ms);
+            }
+            return {};
         }
 
         show26::package managed_runtime(const persistent::slot& value)
@@ -638,6 +739,13 @@ namespace commands::show26_preview
         std::vector<std::wstring> prepare_args(const fs::path& dump, const fs::path& root, const wchar_t* action)
         {
             return {dump.native(), (root / "run").native(), action, L"--import-cache", (root / "import-cache").native()};
+        }
+
+        void managed_render_flags(std::vector<std::wstring>& args, const show26::render_support& support,
+                                  show26::render_size size, const fs::path& root)
+        {
+            const auto inherited = show26::prepared_render_size(root / "run") != show26::render_size::full;
+            append_render_flags(args, support, size, true, inherited);
         }
 
         void clean_managed(const fs::path& root, const bool keep_newer)
@@ -678,6 +786,8 @@ namespace commands::show26_preview
                     return {"The Show 26 install selection path is unsafe."};
                 migrate = !fresh && !legacy.run_id.empty() && !selection_path.present;
             }
+            const auto support = capabilities(runtime, stop);
+            const auto render = saved_render_size();
             auto args = prepare_args(dump, root, L"--update-in-place");
             if (migrate)
             {
@@ -689,6 +799,7 @@ namespace commands::show26_preview
                 if (auto error = show26::verify_package(source); !error.empty()) return {std::move(error)};
                 args = prepare_args(dump, root, L"--carry-check");
                 args.insert(args.end(), {L"--carry-from", legacy.run().native(), L"--legacy-package", source.root.native()});
+                managed_render_flags(args, support, render, root);
                 const auto preflight = invoke(runtime, runtime.prepare, args, stop, operation, true);
                 if (!preflight.message.empty() || stop.stop_requested()) return preflight;
                 if (operation == task::setup)
@@ -699,6 +810,7 @@ namespace commands::show26_preview
                 }
                 args.erase(args.begin() + 2);
             }
+            else managed_render_flags(args, support, render, root);
             const auto result = invoke(runtime, runtime.prepare, args, stop, operation, migrate);
             if (!result.message.empty() || stop.stop_requested()) return result;
             const auto input = persistent::prepared_key(root, runtime);
@@ -735,7 +847,8 @@ namespace commands::show26_preview
                 if (rollback.version != expected) return {"The Show 26 restore target has changed."};
                 const auto package = managed_runtime(rollback);
                 if (auto error = runtime_verification(package, task::restore); !error.empty()) return {std::move(error)};
-                const auto args = prepare_args(state.dump, root, L"--update-in-place");
+                auto args = prepare_args(state.dump, root, L"--update-in-place");
+                managed_render_flags(args, capabilities(package, stop), saved_render_size(), root);
                 const auto result = invoke(package, package.prepare, args, stop);
                 if (!result.message.empty() || stop.stop_requested()) return result;
                 const auto key = persistent::prepared_key(root, package);
@@ -769,26 +882,57 @@ namespace commands::show26_preview
             return set ? set->parts[static_cast<unsigned>(sets::role::server)].sha256 : std::string{};
         }
 
+        outcome refresh_managed_render(const fs::path& root, persistent::selection& state,
+            const show26::package& runtime, const fs::path& dump, const show26::render_support& support,
+            const show26::render_size desired, const bool wait, const std::stop_token stop)
+        {
+            auto args = prepare_args(dump, root, L"--update-in-place");
+            managed_render_flags(args, support, desired, root);
+            const auto result = wait ? prepare_render(runtime, args, stop) : invoke(runtime, runtime.prepare, args, stop);
+            if (!result.message.empty() || stop.stop_requested()) return result;
+            const auto key = persistent::prepared_key(root, runtime);
+            if (key.empty() || show26::prepared_render_size(root / "run") != desired)
+                return {"Preparation did not publish the requested Show 26 render size.", result.log};
+            (state.trial ? state.trial : state.current).input_key = key;
+            if (!persistent::write(root, state)) return {"Could not save the prepared Show 26 selection."};
+            return {};
+        }
+
         outcome operate_managed(const fs::path& root, persistent::selection state, const task operation,
-                                const std::wstring& mode, const std::stop_token stop)
+                                const std::wstring& mode, const std::stop_token stop,
+                                std::optional<show26::render_size> requested)
         {
             const auto runtime = managed_runtime(state.selected());
             if (auto error = runtime_verification(runtime, operation); !error.empty()) return {std::move(error)};
+            const auto support = capabilities(runtime, stop);
+            if (operation == task::render_probe || stop.stop_requested()) return {};
+            const auto wanted = requested.value_or(saved_render_size());
+            if (requested && !support.supports(wanted)) return {"This Show 26 package does not support that render size."};
+            const auto render = support.supports(wanted) ? wanted : show26::render_size::full;
             const auto dump = paths::inspect(state.dump);
             if (dump.error != paths::path_error::none || !dump.directory || overlaps(dump.path, data_root()))
                 return {"The Show 26 PS5 app0 folder is missing or unsafe."};
             const auto run = root / "run";
             const auto prepared = persistent::prepared_key(root, runtime);
+            if (operation == task::render || (operation != task::verify && !prepared.empty() &&
+                show26::prepared_render_size(run) != render))
+            {
+                const auto result = refresh_managed_render(root, state, runtime, dump.path, support, render,
+                    operation == task::render, stop);
+                if (!result.message.empty() || stop.stop_requested() || operation == task::render) return result;
+            }
             if (operation == task::verify)
             {
-                const auto args = prepare_args(dump.path, root, L"--verify-only");
+                auto args = prepare_args(dump.path, root, L"--verify-only");
+                managed_render_flags(args, support, render, root);
                 const auto result = invoke(runtime, runtime.prepare, args, stop, operation);
                 if (!result.message.empty() || stop.stop_requested()) return result;
                 return {"The Show 26 package and prepared files verified."};
             }
-            if (prepared != state.selected().input_key)
+            if (persistent::prepared_key(root, runtime) != state.selected().input_key)
             {
-                const auto args = prepare_args(dump.path, root, L"--update-in-place");
+                auto args = prepare_args(dump.path, root, L"--update-in-place");
+                managed_render_flags(args, support, render, root);
                 const auto result = invoke(runtime, runtime.prepare, args, stop);
                 if (!result.message.empty() || stop.stop_requested()) return result;
                 if (persistent::prepared_key(root, runtime) != state.selected().input_key)
@@ -796,7 +940,8 @@ namespace commands::show26_preview
             }
             if (operation == task::cards)
             {
-                const auto args = prepare_args(dump.path, root, L"--fetch-card-art");
+                auto args = prepare_args(dump.path, root, L"--fetch-card-art");
+                managed_render_flags(args, support, render, root);
                 const auto result = invoke(runtime, runtime.prepare, args, stop, operation, true);
                 if (!result.message.empty() || stop.stop_requested()) return result;
                 return {{}, {}, {}, {}, true};
@@ -813,6 +958,7 @@ namespace commands::show26_preview
                     return {"Could not allocate a fresh Show 26 trial receipt path."};
                 args.insert(args.end(), {L"--ready-receipt", receipt.native()});
             }
+            append_render_flags(args, support, render, false);
             args.push_back(mode);
             auto clean = utils::finally([&]
             {
@@ -868,8 +1014,18 @@ namespace commands::show26_preview
             // A preview package can be shared by launcher installs. Serialize operations that use
             // its cache, prepared runs or the preview server's fixed loopback ports.
             static utils::named_mutex lease("show26-preview-activity");
-            std::unique_lock activity(lease, std::try_to_lock);
-            if (!activity)
+            std::unique_lock activity(lease, std::defer_lock);
+            if (operation != task::render_probe) (void)activity.try_lock();
+            if (operation == task::render)
+            {
+                while (!activity && !stop_token.stop_requested())
+                {
+                    std::this_thread::sleep_for(500ms);
+                    (void)activity.try_lock();
+                }
+                if (stop_token.stop_requested()) return {};
+            }
+            if (!activity && operation != task::render_probe)
             {
                 if (operation == task::cleanup)
                 {
@@ -905,8 +1061,9 @@ namespace commands::show26_preview
             }
             if (!state.valid) return {"The Show 26 launcher selection is damaged."};
             if (operation == task::restore) return restore_managed(install, state, selected, version, stop_token);
+            const auto requested = operation == task::render ? show26::parse_render_size(version) : std::nullopt;
             if (state.selected() && operation != task::setup && operation != task::update)
-                return operate_managed(install, state, operation, mode, stop_token);
+                return operate_managed(install, state, operation, mode, stop_token, requested);
             const auto dump = paths::inspect(operation == task::setup ? requested_dump :
                 state.dump.empty() ? selected.dump : state.dump);
             if (!dump.directory || dump.error != paths::path_error::none) return {"Choose the PS5 app0 folder."};
@@ -951,6 +1108,11 @@ namespace commands::show26_preview
             }
             if (operation == task::update || (operation == task::setup && state.selected()))
                 return {"Use Restore previous before reopening a legacy Show 26 run."};
+            const auto support = capabilities(runtime, stop_token);
+            if (operation == task::render_probe || stop_token.stop_requested()) return {};
+            const auto wanted = requested.value_or(saved_render_size());
+            if (requested && !support.supports(wanted)) return {"This Show 26 package does not support that render size."};
+            auto render = support.supports(wanted) ? wanted : show26::render_size::full;
             fs::path carry_from;
             if (operation == task::setup)
             {
@@ -998,6 +1160,23 @@ namespace commands::show26_preview
                 }
             }
 
+            const bool reopen = !selected.run_id.empty() && prepared(selected);
+            if (reopen && !runtime.carry_over)
+            {
+                if (requested) return {"Update MLB The Show 26 to change the render size."};
+                const auto installed = show26::prepared_render_size(selected.run());
+                if (support.supports(installed)) render = installed;
+            }
+            const bool refresh_render = reopen && show26::prepared_render_size(selected.run()) != render &&
+                (operation == task::render || operation == task::play || operation == task::setup || operation == task::cards);
+            if (refresh_render)
+            {
+                if (!runtime.carry_over)
+                    return {"This Show 26 package needs a newer version to change render size while keeping existing saves."};
+                carry_from = selected.run();
+                selected.run_id = versions::request_id();
+            }
+
             if (selected.run_id.empty()) return {"Could not allocate a new Show 26 run folder."};
             const auto run = selected.run();
             {
@@ -1006,45 +1185,96 @@ namespace commands::show26_preview
                     return {"The preview run folder has an unexpected link or is unavailable."};
                 // Preparation can replace an empty directory. Release the leaf pin before calling it.
             }
-            if (operation != task::setup && !prepared(selected))
+            if (operation != task::setup && !refresh_render && !prepared(selected))
                 return {"The prepared preview is missing or has changed. Run Set up again."};
+            if (operation == task::render && !refresh_render) return {};
 
-            if (operation != task::play)
+            if (operation != task::play || refresh_render)
             {
                 std::vector<std::wstring> args{dump.path.native(), run.native()};
-                if (operation == task::cards) args.emplace_back(L"--fetch-card-art");
+                append_render_flags(args, support, render, true);
+                if (operation == task::cards && !refresh_render) args.emplace_back(L"--fetch-card-art");
                 if (!carry_from.empty())
                 {
                     args.emplace_back(L"--carry-from");
                     args.push_back(carry_from.native());
-                    advance(step::carry);
+                    if (operation == task::setup) advance(step::carry);
                 }
-                const auto result = invoke(runtime, runtime.prepare, args, stop_token, operation,
-                    operation == task::cards || !carry_from.empty());
+                const auto result = operation == task::render && refresh_render ? prepare_render(runtime, args, stop_token) :
+                    invoke(runtime, runtime.prepare, args, stop_token, operation, operation == task::cards || !carry_from.empty());
                 if (!result.message.empty() || stop_token.stop_requested()) return result;
                 if (!prepared(selected) || !prepared_images(selected))
                     return {"Preparation did not produce a valid Show 26 run.", result.log};
                 if (!carry_from.empty() && !carried(run))
                     return {"The prepared Show 26 run has no successful carry-over.json receipt.", result.log};
-                if (operation == task::cards) return {{}, {}, {}, {}, true};
-                if (operation == task::setup)
+                if (operation == task::setup || refresh_render)
                 {
-                    advance(step::finish);
+                    if (show26::prepared_render_size(run) != render)
+                        return {"Preparation did not publish the requested Show 26 render size.", result.log};
+                    if (operation == task::setup) advance(step::finish);
                     if (!save_selection(selected)) return {"The preview was prepared, but its location could not be saved."};
                     {
                         std::lock_guard lock(mutex);
                         kept_bytes.reset();
                     }
-                    return setup_success(run);
+                    if (operation == task::setup) return setup_success(run);
                 }
-                return {"The Show 26 package and prepared files verified."};
+                if (operation == task::render) return {};
+                if (operation == task::cards)
+                {
+                    if (refresh_render)
+                    {
+                        args = {dump.path.native(), run.native(), L"--fetch-card-art"};
+                        append_render_flags(args, support, render, true);
+                        const auto fetched = invoke(runtime, runtime.prepare, args, stop_token, operation, true);
+                        if (!fetched.message.empty() || stop_token.stop_requested()) return fetched;
+                    }
+                    return {{}, {}, {}, {}, true};
+                }
+                if (operation == task::verify) return {"The Show 26 package and prepared files verified."};
             }
 
-            const std::array check{std::wstring(L"--dry-run"), std::wstring(L"--run"), run.native(), mode};
+            std::vector<std::wstring> args{L"--run", run.native()};
+            append_render_flags(args, support, render, false);
+            args.push_back(mode);
+            auto check = args;
+            check.insert(check.begin(), L"--dry-run");
             const auto validated = invoke(runtime, runtime.play, check, stop_token);
             if (!validated.message.empty() || stop_token.stop_requested()) return validated;
-            const std::array args{std::wstring(L"--run"), run.native(), mode};
             return invoke(runtime, runtime.play, args, stop_token, task::play);
+        }
+
+        outcome apply_render_size(const std::string& size, const std::stop_token stop)
+        {
+            auto result = perform(task::render, {}, {}, {}, false, size, {}, stop, {}, {});
+            if (!result.message.empty() || stop.stop_requested()) return result;
+            utils::properties::store(property_keys::SHOW26_RENDER_SIZE, size);
+            if (utils::properties::load(property_keys::SHOW26_RENDER_SIZE) != size)
+                return {"Could not save the Show 26 render size."};
+            return {};
+        }
+
+        void probe_render_size(const std::string& fingerprint)
+        {
+            if (fingerprint.empty() || fingerprint == render_fingerprint || !probing_render_fingerprint.empty() ||
+                !versioned_start::unlocked()) return;
+            probing_render_fingerprint = fingerprint;
+            // This check verifies and reads the selected package. Downloads and other tasks can proceed.
+            render_probe_worker = std::jthread([fingerprint](std::stop_token stop)
+            {
+                outcome checked;
+                try { checked = perform(task::render_probe, {}, {}, {}, false, {}, {}, stop, {}, {}); }
+                catch (const std::exception&) { checked.message = "Could not check Show 26 render sizes."; }
+                std::lock_guard lock(mutex);
+                if (!checked.message.empty() && probing_render_fingerprint == fingerprint &&
+                    render_fingerprint != fingerprint)
+                {
+                    render_fingerprint = fingerprint;
+                    render_capabilities = {};
+                    render_requires_carry = false;
+                }
+                probing_render_fingerprint.clear();
+            });
         }
 
         bool begin(task operation, fs::path dump = {}, fs::path runtime = {}, std::wstring mode = {},
@@ -1053,16 +1283,28 @@ namespace commands::show26_preview
         {
             if (active != task::none || !versioned_start::unlocked()) return false;
             if (worker.joinable()) worker.join();
+            if (operation == task::play) play_stop = std::stop_source{};
             worker = std::jthread([operation, dump = std::move(dump), runtime = std::move(runtime),
                 mode = std::move(mode), fresh_run, version = std::move(version), consent = std::move(consent),
                 download_version = std::move(download_version), files = std::move(files)]
                 (const std::stop_token stop_token)
             {
                 outcome completed;
-                try { completed = perform(operation, dump, runtime, mode, fresh_run, version, consent, stop_token, download_version, files); }
+                try
+                {
+                    if (operation == task::play)
+                    {
+                        const std::stop_callback stop_play(stop_token, [] { play_stop.request_stop(); });
+                        completed = perform(operation, dump, runtime, mode, fresh_run, version, consent,
+                            play_stop.get_token(), download_version, files);
+                    }
+                    else if (operation == task::render) completed = apply_render_size(version, stop_token);
+                    else completed = perform(operation, dump, runtime, mode, fresh_run, version, consent,
+                        stop_token, download_version, files);
+                }
                 catch (const std::exception&) { completed.message = "Could not complete the Show 26 preview operation."; }
 
-                std::lock_guard lock(mutex);
+                std::unique_lock lock(mutex);
                 if (operation == task::setup)
                 {
                     setup_done = setup_step == step::finish && completed.message.empty();
@@ -1077,8 +1319,24 @@ namespace commands::show26_preview
                     cards_result = completed.cards_complete ? "complete" : stop_token.stop_requested() ? "canceled" : "failed";
                 if (operation == task::check && !completed.message.empty()) channel_error = completed.message;
                 results[static_cast<std::size_t>(operation)] = std::move(completed);
-                active = task::none;
                 phase = "idle";
+                if (operation == task::play && pending_render && !stop_token.stop_requested())
+                {
+                    active = task::render;
+                    const auto size = std::string(render_name(*pending_render));
+                    lock.unlock();
+                    outcome applied;
+                    try { applied = apply_render_size(size, stop_token); }
+                    catch (const std::exception&) { applied.message = "Could not prepare the Show 26 render size."; }
+                    lock.lock();
+                    results[static_cast<std::size_t>(task::render)] = std::move(applied);
+                }
+                if (active == task::render)
+                {
+                    pending_render.reset();
+                    render_preparing = false;
+                }
+                active = task::none;
             });
             active = operation;
             results[static_cast<std::size_t>(operation)] = {};
@@ -1212,6 +1470,41 @@ namespace commands::show26_preview
             }
             if (ready_marker && !ready)
                 add_text(response, "runtimeError", runtime.error.empty() ? "Run Verify Files or Set up again." : runtime.error, a);
+        }
+
+        std::string selected_render_fingerprint()
+        {
+            const auto state = persistent::read(install_root());
+            if (!state.valid) return {};
+            return state.selected() ? state.selected().fingerprint : read_selection().fingerprint;
+        }
+
+        void render_status(rapidjson::Document& response, const std::string& fingerprint, bool refused = false)
+        {
+            response.SetObject();
+            auto& a = response.GetAllocator();
+            const auto known = !fingerprint.empty() && fingerprint == render_fingerprint;
+            const auto support = known ? render_capabilities : show26::render_support{};
+            add_text(response, "value", render_name(saved_render_size()), a);
+            add_text(response, "pending", pending_render ? render_name(*pending_render) : "", a);
+            add_text(response, "phase", pending_render ? (render_preparing ? "preparing" : "waiting") :
+                !probing_render_fingerprint.empty() && fingerprint == probing_render_fingerprint ? "checking" : "", a);
+            response.AddMember("blocked", fingerprint.empty() || !known ||
+                render_requires_carry || (active != task::none && active != task::play), a);
+            response.AddMember("needsCarryUpdate", known && render_requires_carry, a);
+            for (const auto experimental : {false, true})
+            {
+                rapidjson::Value sizes(rapidjson::kArrayType);
+                for (unsigned index = 0; index < show26::render_sizes.size(); ++index)
+                {
+                    if (!support.sizes[index] || (experimental && !support.experimental[index])) continue;
+                    const auto name = show26::render_sizes[index];
+                    sizes.PushBack(rapidjson::Value(name.data(), static_cast<rapidjson::SizeType>(name.size()), a), a);
+                }
+                response.AddMember(rapidjson::StringRef(experimental ? "experimental" : "sizes"), sizes, a);
+            }
+            add_text(response, "message", refused ? "Show 26 is busy or the render size is unavailable." :
+                results[static_cast<std::size_t>(task::render)].message, a);
         }
     }
 
@@ -1444,6 +1737,29 @@ namespace commands::show26_preview
             std::lock_guard lock(mutex);
             status(response);
         });
+        ui.add_command("get-show26-render-size", [](const auto&, auto& response)
+        {
+            std::lock_guard lock(mutex);
+            const auto fingerprint = selected_render_fingerprint();
+            probe_render_size(fingerprint);
+            render_status(response, fingerprint);
+        });
+        ui.add_command("set-show26-render-size", [](const auto& request, auto& response)
+        {
+            std::lock_guard lock(mutex);
+            const auto fingerprint = selected_render_fingerprint();
+            const auto value = field(request, "value");
+            const auto size = show26::parse_render_size(value);
+            const bool accepted = size && !pending_render && !render_requires_carry &&
+                !fingerprint.empty() && fingerprint == render_fingerprint &&
+                render_capabilities.supports(*size) && (active == task::play || begin(task::render, {}, {}, {}, false, value));
+            if (accepted)
+            {
+                pending_render = size;
+                results[static_cast<std::size_t>(task::render)] = {};
+            }
+            render_status(response, fingerprint, !accepted);
+        });
         ui.add_command("setup-show26", [](const auto& request, auto& response)
         {
             std::lock_guard lock(mutex);
@@ -1535,7 +1851,7 @@ namespace commands::show26_preview
             response.SetBool(active == task::play);
             if (active != task::play) return;
             phase = "stopping";
-            worker.request_stop();
+            play_stop.request_stop();
         });
     }
 }

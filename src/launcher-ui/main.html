@@ -441,6 +441,23 @@
                                 <label for="fullscreen" data-i18n="play.fullscreen">Fullscreen</label>
                                 <input class="switch" type="checkbox" id="fullscreen" role="switch">
                             </div>
+                            <div class="set-row" id="show26-render-row" hidden>
+                                <div>
+                                    <label for="show26-render-size" data-i18n="show26Render.label">MLB The Show 26 render size</label>
+                                    <p class="set-help" id="show26-render-help" data-i18n="show26Render.help">Lower sizes use less video memory. Try 1080p, then 720p, if the field is slow on a graphics card with 8 GB or less.</p>
+                                    <p class="set-help" id="show26-render-needs" hidden></p>
+                                    <p class="set-help" id="show26-render-result" role="status" hidden></p>
+                                </div>
+                                <div class="select-wrap">
+                                    <select id="show26-render-size" aria-describedby="show26-render-help show26-render-needs" disabled>
+                                        <option value="full">Full</option>
+                                        <option value="1080p">1080p</option>
+                                        <option value="900p" disabled>900p</option>
+                                        <option value="720p" disabled>720p</option>
+                                    </select>
+                                    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg>
+                                </div>
+                            </div>
                         </section>
                         <section class="panel" id="settings-updates">
                             <h2 class="section-h" data-i18n="settings.updates">Updates</h2>

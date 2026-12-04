@@ -8,6 +8,7 @@ import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json
+import msvcrt
 import os
 from pathlib import Path
 import random
@@ -733,7 +734,7 @@ def show26_part_resume(exe, env, name):
 
 def launcher_update_resume(work, exe):
     updater = runpy.run_path(str(ROOT / "tools/update-e2e.py"))
-    old = (ROOT / "tools/release-version.txt").read_text(encoding="ascii").strip()
+    old = os.environ.get("LAUNCHER_PACKAGE_VERSION") or (ROOT / "tools/release-version.txt").read_text(encoding="ascii").strip()
     major, minor, patch = old.split("-", 1)[0].split(".")
     new = f"{major}.{minor}.{int(patch) + 1}"
     ctx = SimpleNamespace(root=work, old=exe, bootstrap=RELEASE / brand.BOOTSTRAP_BUILD)
@@ -961,6 +962,8 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
         return session(instance, available_ports()[0], exe, run_env, flags=flags)
 
     downloaded = []
+    render_scenario = runnable and not legacy and not cleanup_fixture
+    render_evidence = {}
 
     with show26_fixture_feed(directory, feed_path) as (requests, port), launcher_session(port) as launcher:
         def wait_for(phase):
@@ -991,6 +994,22 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
         def play(mode):
             expect(launcher.command("play-show26", {"mode": mode}), True)
             return launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
+
+        def render_ready():
+            return launcher.wait_command("get-show26-render-size", lambda value: not value["phase"] and not value["blocked"])
+
+        def set_render(size):
+            return launcher.command("set-show26-render-size", {"value": size})
+
+        def render_shot(label, condition):
+            if capture:
+                launcher.evaluate("document.getElementById('settings').click()")
+                deadline = time.monotonic() + 8
+                while not launcher.evaluate(condition):
+                    assert time.monotonic() < deadline, condition
+                    time.sleep(0.1)
+                launcher.evaluate("document.getElementById('show26-render-row').scrollIntoView({block:'center'})")
+                capture(launcher, f"show26-render-{label}")
 
         expect(launcher.command("set-game-channel", {**game, "channel": "beta"}), True)
         check(first, sum(part["size"] for part in initial["parts"]))
@@ -1034,6 +1053,14 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 expect(launcher.command("fetch-show26-cards")["busy"], True)
                 cards = launcher.wait_command("get-show26-cards", lambda value: not value["busy"])
                 assert cards["result"] == "complete", cards
+            if render_scenario:
+                expect(render_ready()["sizes"], ["full", "1080p"])
+                assert set_render("720p")["message"]
+                render_shot("older-package",
+                    "!document.getElementById('show26-render-needs').hidden")
+                expect(set_render("1080p")["pending"], "1080p")
+                expect(render_ready()["value"], "1080p")
+                assert "--render-1080p" in json.loads((install / "prepare-args.json").read_bytes())
             write(run / "_sd/save.dat", b"save after the first confirmed version")
             write(run / "_PipelineCache/compiled", b"old shaders")
             write(run / "peer/_PipelineCache/compiled", b"old peer shaders")
@@ -1055,6 +1082,8 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 os.link(install / "prepared" / key / "fixture-prepared.exe", run / "shared-prepared.exe")
             expect(launcher.command("update-show26-package", {"version": second}), True)
             pending = wait_for("pending")
+            if render_scenario:
+                assert "--render-1080p" in json.loads((install / "prepare-args.json").read_bytes())
             expect((pending["installed"], pending["restore"], pending["requiresOnline"]), (first, first, True))
             if cleanup_fixture:
                 assert 11_350 * 1024**2 < pending["keptBytes"] < 11_500 * 1024**2, pending
@@ -1083,6 +1112,62 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
             play("online")
             confirmed = wait_for("up-to-date")
             expect((confirmed["installed"], confirmed["restore"]), (second, first))
+            if render_scenario:
+                expect(render_ready()["experimental"], ["900p", "720p"])
+                request_count = len(requests)
+                (run / "play-args.json").unlink()
+                control.write_text("hold")
+                expect(launcher.command("play-show26", {"mode": "offline"}), True)
+                launcher.wait_command("get-show26-play", lambda value: value["phase"] == "playing")
+                deadline = time.monotonic() + 5
+                while not (run / "play-args.json").is_file():
+                    assert time.monotonic() < deadline
+                    time.sleep(0.05)
+                original = json.loads((install / "selection.json").read_bytes())["input_key"]
+                expect(set_render("720p")["phase"], "waiting")
+                render_shot("waiting",
+                    "/Waiting for MLB The Show 26/.test(document.getElementById('show26-render-result').textContent)")
+                expect(json.loads((install / "selection.json").read_bytes())["input_key"], original)
+                if capture:
+                    (install / "pause-prepare").touch()
+                control.write_text("ready")
+                render_shot("preparing",
+                    "/Preparing MLB The Show 26/.test(document.getElementById('show26-render-result').textContent)")
+                expect(render_ready()["value"], "720p")
+                (install / "pause-prepare").unlink(missing_ok=True)
+                arguments = json.loads((install / "prepare-args.json").read_bytes())
+                expect(arguments[0], "--update-in-place")
+                expect(arguments[-2:], ["--render-height", "720"])
+                assert json.loads((install / "selection.json").read_bytes())["input_key"] != original
+                render_shot("720p",
+                    "document.getElementById('show26-render-size').value === '720p' && "
+                    "!document.getElementById('show26-render-size').disabled")
+                for mode in ("online", "offline"):
+                    expect(play(mode)["message"], "")
+                    expect(json.loads((run / "play-args.json").read_bytes()), ["--render-height", "720", mode])
+                expect(launcher.command("verify-show26")["busy"], True)
+                verified = launcher.wait_command("get-show26-verify", lambda value: not value["busy"])
+                assert "verified" in verified["message"], verified
+                expect(json.loads((install / "prepare-args.json").read_bytes())[-2:], ["--render-height", "720"])
+                # Emulate a stand-alone Play holding the OS byte-range lock beyond the launcher session.
+                with (install / ".install26.lock").open("r+b") as external:
+                    msvcrt.locking(external.fileno(), msvcrt.LK_NBLCK, 1)
+                    expect(set_render("full")["pending"], "full")
+                    time.sleep(1.1)
+                    expect(launcher.command("get-show26-render-size")["pending"], "full")
+                    expect(json.loads((run / "preview26.json").read_bytes())["inputs"]["render_height"], 720)
+                expect(render_ready()["value"], "full")
+                expect(json.loads((install / "prepare-args.json").read_bytes())[-2:], ["--render-height", "0"])
+                expect(play("offline")["message"], "")
+                expect(json.loads((run / "play-args.json").read_bytes()), ["offline"])
+                expect(set_render("900p")["pending"], "900p")
+                expect(render_ready()["value"], "900p")
+                expect(play("online")["message"], "")
+                expect(json.loads((run / "play-args.json").read_bytes()), ["--render-height", "900", "online"])
+                expect(len(requests), request_count)
+                render_evidence = {"queuedDuringPlay": True, "waitedOnInstallLock": True,
+                                   "prepare": arguments, "play": ["--render-height", "720"],
+                                   "fullReset": True, "networkRequests": len(requests) - request_count}
             cleanup_evidence = {}
             if cleanup_fixture:
                 packages = data / "packages"
@@ -1129,6 +1214,10 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
             expect(launcher.command("verify-show26")["busy"], True)
             verified = launcher.wait_command("get-show26-verify", lambda value: not value["busy"])
             assert "verified" in verified["message"], verified
+            if render_scenario:
+                expect(render_ready()["value"], "900p")
+                expect(play("offline")["message"], "")
+                expect(json.loads((run / "play-args.json").read_bytes()), ["offline"])
             if cleanup_fixture:
                 cleanup_evidence["restored"] = first
                 cleanup_evidence["verified"] = verified["message"]
@@ -1144,7 +1233,7 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
             assert not visible_windows(launcher.pid)
     return {"versions": [first, second], "zipRequests": downloaded, "changedBytes": changed[0]["size"],
             "assembly": True, "simulatedReadiness": runnable, "cardsKept": runnable, "restored": runnable,
-            "migrated": legacy, "archivedDistinctSave": bool(legacy)}
+            "migrated": legacy, "archivedDistinctSave": bool(legacy), "renderSize": render_evidence}
 
 
 def show26_card_import(work, exe, env, name, *, capture=None):
@@ -1320,6 +1409,14 @@ import sys
 assert 'BB_USER_NAME' not in os.environ
 app0, output = (Path(arg) for arg in sys.argv[1:3])
 carry = sys.argv[3:]
+render_inputs = {}
+if '--render-1080p' in carry:
+    carry.remove('--render-1080p')
+    render_inputs['render_1080p'] = True
+if '--render-height' in carry:
+    index = carry.index('--render-height')
+    render_inputs['render_height'] = int(carry[index + 1])
+    del carry[index:index+2]
 mode = (app0 / 'eboot.bin').read_text().strip()
 profile = 'C:' + r'\Users\Fixture Person'
 errors = {
@@ -1348,6 +1445,7 @@ if carry:
 output.mkdir(parents=True, exist_ok=True)
 (output / 'preview26.json').write_text(json.dumps({'inputs': {
     'dump': str(app0), 'title': 'PPSA30630', 'version': '01.018.000', 'h2h': False,
+    **render_inputs,
     'dump_metadata': {'sce_sys/param.json': {
         'sha256': hashlib.sha256((app0 / 'sce_sys/param.json').read_bytes()).hexdigest(),
         'acceptance': 'accepted: sce_sys/param.json differs only in pubtools'}}}}))
@@ -1364,11 +1462,30 @@ import random
 import re
 import runpy
 import sys
+import time
 
 args = sys.argv[1:]
+if args == ['--capabilities']:
+    manifest = Path(__file__).resolve().parents[1] / 'show26-package.json'
+    hold = manifest.parent / 'out/hold-render-probe'
+    while hold.exists():
+        time.sleep(0.05)
+    if json.loads(manifest.read_bytes()).get('carry_over'):
+        print(json.dumps({'schema': 1, 'render_sizes': ['full', '1080p', '900p', '720p'],
+                          'experimental_render_sizes': ['900p', '720p']}))
+        sys.exit(0)
+    print('play26.py: error: unrecognized arguments: --capabilities', file=sys.stderr)
+    sys.exit(2)
 check = args[0] == '--dry-run'
-switch, run, mode = args[1:] if check else args
+switch, run, *flags, mode = args[1:] if check else args
 assert switch == '--run' and mode in ('offline', 'online')
+inputs = json.loads((Path(run) / 'preview26.json').read_bytes())['inputs']
+if inputs.get('render_1080p'):
+    assert flags == ['--render-1080p']
+elif inputs.get('render_height'):
+    assert flags == ['--render-height', str(inputs['render_height'])]
+else:
+    assert not flags
 if check:
     image = Path(run) / ('app-online.exe' if mode == 'online' else 'app.exe')
     if image.read_text() != 'Stand-in. Never executed.':
@@ -1656,6 +1773,29 @@ else:
             beta_run = beta_dir / "out" / f"launcher-{selected['run']}"
             expect((beta_run / "save.txt").read_text(), "active save")
             (beta_run / "save.txt").write_text("new progress")
+            legacy_before = len(requests)
+            previous_run = beta_run
+            for size, render_flags in (("1080p", ["--render-1080p"]), ("900p", ["--render-height", "900"]),
+                                ("720p", ["--render-height", "720"]), ("full", [])):
+                expect(launcher.command("set-show26-render-size", {"value": size})["pending"], size)
+                setting = launcher.wait_command("get-show26-render-size", lambda value: not value["phase"])
+                expect((setting["value"], setting["message"]), (size, ""))
+                state = json.loads((data / "user/show26.json").read_bytes())
+                current = beta_dir / "out" / f"launcher-{state['run']}"
+                expect(state["previousRender"]["run"], previous_run.name.removeprefix("launcher-"))
+                assert current != previous_run and previous_run.is_dir()
+                expect((current / "save.txt").read_text(), "new progress")
+                expect(launcher.command("verify-show26")["busy"], True)
+                verified = launcher.wait_command("get-show26-verify", lambda value: not value["busy"])
+                assert "verified" in verified["message"], verified
+                for mode in ("online", "offline"):
+                    expect(launcher.command("play-show26", {"mode": mode}), True)
+                    played = launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
+                    expect(played["message"], "")
+                    expect(json.loads((current / f"{mode}.json").read_bytes())["args"],
+                           ["--run", str(current), *render_flags, mode])
+                previous_run = current
+            expect(len(requests), legacy_before)
             expect(launcher.command("set-game-channel", {**game, "channel": "stable"}), True)
             expect(launcher.command("get-game-channel", game)["reopen"], True)
             expect(launcher.command("setup-show26", {**switch, "packageVersion": stable})["busy"], True)
@@ -1673,9 +1813,17 @@ else:
         unsupported = "0.1.6"
         source.sets[unsupported] = release(unsupported)
         with session(instance, port, exe, run_env, flags=flags) as launcher:
+            # Settings can check capabilities while an unrelated package download starts.
+            hold_probe = stable_dir / "out/hold-render-probe"
+            hold_probe.touch()
             expect(launcher.command("check-game-channel", game), True)
-            expect(settings(launcher, "available")["latest"], unsupported)
-            expect(launcher.command("download-game-channel", {**game, "version": unsupported}), True)
+            try:
+                expect(launcher.wait_command("get-game-channel", lambda state: state["phase"] == "available", game)["latest"],
+                       unsupported)
+                expect(launcher.command("get-show26-render-size")["phase"], "checking")
+                expect(launcher.command("download-game-channel", {**game, "version": unsupported}), True)
+            finally:
+                hold_probe.unlink()
             expect(settings(launcher, "ready")["carryOver"], False)
             expect(launcher.evaluate("document.getElementById('show26-update-note').textContent"),
                    "Set up again to use the new package. Your previous run and its saves stay in the old package folder.")
@@ -1699,6 +1847,7 @@ else:
             "dumpUnchanged": True, "offlineSetup": True,
             "channelSurvivedRestart": True, "freshRunKeepsPreviousSave": True, "feedRequests": requests,
             "carryOverFailures": carry_failures, "carryOverSucceeded": True,
+            "renderSizes": {"legacy": ["full", "1080p", "900p", "720p"], "networkRequests": 0},
             "downgradeReopenedRun": True, "noCarryRequiredConsent": True, "updateLayout": layout}
 
 
@@ -3253,7 +3402,7 @@ def show23_versions_source(work, exe, env, name, packager):
 
 
 def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, multipart=None,
-                     card_ready_only=False, cleanup=False, downloaded_zip_only=False):
+                     card_ready_only=False, cleanup=False, downloaded_zip_only=False, render_only=False):
     work = out / f"capture-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     screenshots.mkdir(parents=True, exist_ok=True)
@@ -3281,6 +3430,8 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
     failures = []
 
     def capture(launcher, label, size=None):
+        if render_only and not label.startswith("show26-render-"):
+            return
         if downloaded_zip_only and label not in ("download-progress", "downloaded-file-mismatch", "settings-available"):
             return
         if cleanup and label not in ("show26-multipart-pending", "show26-multipart-confirmed",
@@ -3594,6 +3745,7 @@ def main():
     captures.add_argument("--show26-capture", type=Path, help="Capture the Show 26 setup and update states off-screen")
     captures.add_argument("--show26-cleanup-capture", type=Path, help="Capture the Show 26 cleanup row and confirmation off-screen")
     captures.add_argument("--show26-multipart-capture", type=Path, help="Capture the Show 26 multipart update row off-screen")
+    captures.add_argument("--show26-render-capture", type=Path, help="Capture Show 26 render size states off-screen")
     captures.add_argument("--card-progress-capture", type=Path, help="Capture Cards progress for Show 23, 24 and 26 off-screen")
     captures.add_argument("--show26-card-ready-capture", type=Path, help="Capture Show 26 with carried cards off-screen")
     captures.add_argument("--downloaded-zip-capture", type=Path, help="Capture the release ZIP import controls off-screen")
@@ -3609,18 +3761,21 @@ def main():
     multipart = args.show26_fixtures
     if multipart and not (multipart / "feeds/initial.json").is_file():
         parser.error("--show26-fixtures must point to the package team's fixture-017")
-    if (args.show26_multipart_only or args.show26_multipart_capture or args.show26_cleanup_capture) and not multipart:
+    if (args.show26_multipart_only or args.show26_multipart_capture or args.show26_cleanup_capture or
+            args.show26_render_capture) and not multipart:
         parser.error("Show 26 multipart checks require --show26-fixtures")
     screenshots = (args.show26_capture or args.card_progress_capture or args.show26_multipart_capture
-                   or args.show26_card_ready_capture or args.show26_cleanup_capture or args.downloaded_zip_capture)
+                   or args.show26_card_ready_capture or args.show26_cleanup_capture or args.downloaded_zip_capture
+                   or args.show26_render_capture)
     if screenshots:
         if not args.capture_script or not args.capture_script.is_file():
             parser.error("Window capture requires --capture-script")
         return capture_fixtures(out, screenshots.resolve(), args.capture_script.resolve(),
                                 card_packager=args.show23_packager.resolve() if args.card_progress_capture else None,
-                                multipart=multipart.resolve() if (args.show26_multipart_capture or args.show26_cleanup_capture) else None,
+                                multipart=multipart.resolve() if (args.show26_multipart_capture or
+                                    args.show26_cleanup_capture or args.show26_render_capture) else None,
                                 card_ready_only=bool(args.show26_card_ready_capture), cleanup=bool(args.show26_cleanup_capture),
-                                downloaded_zip_only=bool(args.downloaded_zip_capture))
+                                downloaded_zip_only=bool(args.downloaded_zip_capture), render_only=bool(args.show26_render_capture))
     return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None, args.show26_multipart_only, args.downloads_only)
 
 
