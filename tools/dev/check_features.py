@@ -688,7 +688,9 @@ def show26_downloaded_zip(work, exe, env, name):
         launcher.evaluate("document.querySelector('#game-channel-import-show26 button').click()")
         ready = launcher.wait_command("get-game-channel", lambda state: state["phase"] == "ready", game)
         expect(ready["latest"], version)
-        expect(requests, before)
+        # Opening Settings may also check for launcher updates; only Show 26 requests must not change.
+        show26_only = lambda seen: [path for path in seen if "/show26-pc/" in path]
+        expect(show26_only(requests), show26_only(before))
         for part in parts:
             expect(hashlib.sha256((cache / (part["sha256"] + ".zip")).read_bytes()).hexdigest(), part["sha256"])
 
