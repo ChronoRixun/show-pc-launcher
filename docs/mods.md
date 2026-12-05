@@ -49,13 +49,27 @@ including sources missing from the selected game's playable base.
 With a supporting engine, Play revalidates enabled packs in load order and writes the
 engine's `BBMODS1` manifest inside this game's `data/mods` folder. File sources
 use a path relative to that folder, and redirects use the playable base. The
-launcher pins the manifest read-only for the game session and removes it at
-the end. The game engine serves the overlay on guest file reads. The local
-server and Verify Files use the original game files. Play skips an invalid
+launcher pins the manifest read-only until the engine and local server stop,
+then removes it. The game engine serves the overlay on guest file reads.
+Verify Files uses the original game files. Play skips an invalid
 enabled pack as a whole, logs its name and reason, and shows a notice on the
 game tile. On a supporting engine, Show 23 Match data hashes the selected
 packs with overlay entries in load order. It omits skipped packs. Show 23
 keeps its existing Match data format for legacy engines.
+
+## Rosters
+
+Show 23 roster packs can replace `FRONTEND/STATS/ROSTER_LIVE.DAT`,
+`FRONTEND/STATS/ROSTER.DAT` or `FRONTEND/STATS/ROSTER_MTO.DAT` through the
+existing `files` and `redirects` entries. Put only files you authored in the
+pack. To reuse an original roster, ship a `pack.json` redirect to the player's
+own copy. Restart Play after changing the enabled packs. A supporting local
+server supplies the new roster when its contents change and restores stock
+after the pack is disabled.
+
+An invalid or stale startup manifest uses stock. If an overlay source later
+disappears, becomes unsafe or hides a roster behind a directory, the server
+logs the affected source and serves stock for that roster.
 
 ## Runtime sets
 
@@ -78,13 +92,16 @@ launcher writes `"mod_overlay_v1": true` into the assembled
 emulator part manifest and keeps it with that runtime through install,
 repair and restore.
 
-For a nonempty overlay, Play sets `BB_MODS_MANIFEST` to the absolute path of
-the pinned manifest for the engine process. The engine reads the UTF-8 text
+For a nonempty overlay, Play gives the engine and, in Show 23, the local
+server the same absolute path to the pinned manifest in `BB_MODS_MANIFEST`.
+The engine reads the UTF-8 text
 header `BBMODS1` followed by tab-separated `F` (pack file) or `R` (base
 redirect) records with destination and source fields. An invalid manifest
 is rejected as a whole with a diagnostic and the engine reads stock files.
 If an individual source goes missing during use, that read falls back to the
-stock file. A set without the
-capability plays without an overlay file, environment variable or extra
-argument. Packs stay in the list and the Mods page directs players to
-**Settings > Updates** for an engine and server update.
+stock file. With no overlay, Play leaves the variable unset for the engine
+and sets it to an empty value for the Show 23 server, which serves stock.
+Older Show 23 servers ignore the variable. The existing
+`mod-overlay-v1` engine capability controls whether Play writes an overlay.
+With a legacy engine, packs stay in the list and the Mods page directs
+players to **Settings > Updates** for an engine and server update.

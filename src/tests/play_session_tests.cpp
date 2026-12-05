@@ -7,9 +7,12 @@
 #include "show23/play_session.hpp"
 #include "test.hpp"
 
+#include <utils/finally.hpp>
+#include <utils/string.hpp>
 #include <utils/test_instance.hpp>
 #include <atomic>
 #include <fstream>
+#include <iterator>
 #include <thread>
 #include <utility>
 
@@ -64,6 +67,39 @@ namespace
         std::wstring value(size, L'\0');
         value.resize(GetEnvironmentVariableW(name, value.data(), size));
         return value;
+    }
+
+    constexpr auto manifest_contents = "BBMODS1\nF\tFRONTEND/STATS/ROSTER.DAT\tpack/roster.dat\n";
+
+    void record_manifest_environment(const fs::path& output)
+    {
+        const auto block = GetEnvironmentStringsW();
+        if (!block) throw std::runtime_error("Could not read play child environment");
+        const auto release = utils::finally([&] { FreeEnvironmentStringsW(block); });
+        for (auto current = block; *current;)
+        {
+            const std::wstring_view entry(current);
+            if (entry.starts_with(L"BB_MODS_MANIFEST="))
+            {
+                write(output, utils::string::convert(std::wstring(entry)));
+                return;
+            }
+            current += entry.size() + 1;
+        }
+        write(output, "absent");
+    }
+
+    std::string read(const fs::path& path)
+    {
+        std::ifstream stream(path, std::ios::binary);
+        return {std::istreambuf_iterator<char>(stream), {}};
+    }
+
+    bool blocked_by_pin(const fs::path& path, DWORD access)
+    {
+        const input_paths::handle attempt(CreateFileW(path.c_str(), access,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr));
+        return !attempt && GetLastError() == ERROR_SHARING_VIOLATION;
     }
 
     struct play_fixture
@@ -125,6 +161,27 @@ namespace
 
         fs::path profile() const { return request.install / "data/profiles/default"; }
         fs::path ca() const { return profile() / "server/ca.pem"; }
+        fs::path mods() const { return request.install / "data/mods"; }
+
+        void enable_overlay()
+        {
+            write(mods() / "pack/roster.dat", "fixture roster");
+            request.mod_manifest = manifest_contents;
+        }
+
+        fs::path check_pinned_manifest() const
+        {
+            for (const auto& entry : fs::directory_iterator(mods()))
+            {
+                if (!entry.path().filename().native().starts_with(L".overlay-")) continue;
+                CHECK(read(entry.path()) == manifest_contents);
+                CHECK(blocked_by_pin(entry.path(), GENERIC_WRITE));
+                CHECK(blocked_by_pin(entry.path(), DELETE));
+                return entry.path().lexically_normal().make_preferred();
+            }
+            CHECK(false && "Play did not write a manifest");
+            return {};
+        }
 
         DWORD pid(const char* name) const
         {
@@ -196,6 +253,7 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
             fs::path(environment(L"BB_INPUT_CONFIG")) != native / "input.ini" ||
             fs::path(environment(L"BB_GPU_USER_DIR")) != native / "user") return 96;
         write(profile / "engine-pid", std::to_string(GetCurrentProcessId()));
+        record_manifest_environment(profile / "engine-overlay");
         if (engine_mode == "hang") Sleep(INFINITE);
         if (engine_mode == "bad")
         {
@@ -216,6 +274,7 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
     }
     if (!is(2, L"run")) return 93;
     write(profile / "server-pid", std::to_string(GetCurrentProcessId()));
+    record_manifest_environment(profile / "server-overlay");
     if (server_mode == "exit") { std::fputs("Fixture startup failed\n", stderr); return 17; }
     if (server_mode == "hang") Sleep(INFINITE);
     WSADATA network{};
@@ -270,10 +329,18 @@ TEST(play_handles_early_server_exit_and_preserves_output)
 {
     play_fixture f;
     f.modes("exit", "success");
+    f.enable_overlay();
+    fs::path manifest;
+    f.options.phase = [&](auto phase)
+    {
+        if (phase == play_phase::server) manifest = f.check_pinned_manifest();
+    };
     const auto result = run_play(f.request, f.options);
     CHECK(result.message == std::string_view("serverExit") && result.number == 17);
     CHECK(result.log.find("startup failed") != std::string::npos);
     CHECK(!f.pid("engine-pid"));
+    CHECK(f.terminated("server-pid"));
+    CHECK(!manifest.empty() && !fs::exists(manifest));
 }
 
 TEST(play_times_out_and_stops_an_unready_server)
@@ -304,13 +371,99 @@ TEST(play_stop_ends_both_live_processes)
 {
     play_fixture f;
     f.modes("listen", "hang");
+    f.enable_overlay();
     const auto limit = GetTickCount64() + 5000;
-    f.options.stop = [&] { return f.pid("engine-pid") != 0 || GetTickCount64() >= limit; };
+    f.options.stop = [&] { return fs::exists(f.profile() / "engine-overlay") || GetTickCount64() >= limit; };
+    fs::path manifest;
+    f.options.phase = [&](auto phase)
+    {
+        if (phase != play_phase::stopping) return;
+        CHECK(f.pid("engine-pid") && !f.terminated("engine-pid"));
+        CHECK(f.pid("server-pid") && !f.terminated("server-pid"));
+        manifest = f.check_pinned_manifest();
+    };
     const auto result = run_play(f.request, f.options);
     CHECK(result.message == std::string_view("stopped"));
     CHECK(f.terminated("server-pid") && f.terminated("engine-pid"));
+    CHECK(!manifest.empty() && !fs::exists(manifest));
 }
 
+TEST(play_shares_the_pinned_overlay_until_the_server_stops_after_the_engine)
+{
+    play_fixture f;
+    f.modes("listen", "success");
+    f.enable_overlay();
+    fs::path manifest;
+    f.options.phase = [&](auto phase)
+    {
+        if (phase != play_phase::stopping) return;
+        CHECK(f.terminated("engine-pid"));
+        CHECK(f.pid("server-pid") && !f.terminated("server-pid"));
+        manifest = f.check_pinned_manifest();
+        CHECK(manifest.is_absolute());
+        const auto expected = "BB_MODS_MANIFEST=" + utils::string::convert(manifest.native());
+        CHECK(read(f.profile() / "engine-overlay") == expected);
+        CHECK(read(f.profile() / "server-overlay") == expected);
+    };
+    const auto result = run_play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    CHECK(f.terminated("server-pid"));
+    CHECK(!manifest.empty() && !fs::exists(manifest));
+}
+
+TEST(play_clears_an_inherited_overlay_when_no_packs_apply)
+{
+    play_fixture f;
+    f.modes("listen", "success");
+    const auto previous = environment(L"BB_MODS_MANIFEST");
+    const auto restore = utils::finally([&]
+    {
+        SetEnvironmentVariableW(L"BB_MODS_MANIFEST", previous.empty() ? nullptr : previous.c_str());
+    });
+    CHECK(SetEnvironmentVariableW(L"BB_MODS_MANIFEST", L"C:\\stale-overlay.txt"));
+    const auto result = run_play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    CHECK(read(f.profile() / "server-overlay") == "BB_MODS_MANIFEST=");
+    CHECK(read(f.profile() / "engine-overlay") == "absent");
+    CHECK(!fs::exists(f.mods()));
+}
+
+TEST(play_removes_the_overlay_after_a_server_launch_failure)
+{
+    play_fixture f;
+    f.modes("listen", "success");
+    f.enable_overlay();
+    fs::path manifest;
+    f.options.phase = [&](auto phase)
+    {
+        if (phase != play_phase::server) return;
+        manifest = f.check_pinned_manifest();
+        // Reserve the corresponding console log so Play cannot open it for the server.
+        const auto log = L"server-console-" + manifest.stem().native().substr(std::wstring_view(L".overlay-").size());
+        write(f.request.install / "data/logs" / log, "reserved log");
+    };
+    const auto result = run_play(f.request, f.options);
+    CHECK(result.message == std::string_view("serverLaunch"));
+    CHECK(!f.pid("engine-pid") && !f.pid("server-pid"));
+    CHECK(!manifest.empty() && !fs::exists(manifest));
+}
+
+TEST(play_stops_the_server_and_removes_the_overlay_when_the_engine_cannot_start)
+{
+    play_fixture f;
+    f.modes("listen", "success");
+    f.enable_overlay();
+    write(f.request.engine / "bb-probe.exe", "invalid executable");
+    fs::path manifest;
+    f.options.phase = [&](auto phase)
+    {
+        if (phase == play_phase::server) manifest = f.check_pinned_manifest();
+    };
+    const auto result = run_play(f.request, f.options);
+    CHECK(result.message == std::string_view("engineLaunch"));
+    CHECK(!f.pid("engine-pid") && f.terminated("server-pid"));
+    CHECK(!manifest.empty() && !fs::exists(manifest));
+}
 
 TEST(play_preserves_legacy_files_and_existing_engine_settings)
 {

@@ -299,7 +299,9 @@ namespace show23
             return {"prepareOutput", 0, tail(prepare_log)};
         if (stopped()) return {"stopped"};
 
-        const auto run_server = [&](child_process& child, bool prepare, const fs::path& log)
+        constexpr auto manifest_variable = L"BB_MODS_MANIFEST";
+        const auto run_server = [&](child_process& child, bool prepare, const fs::path& log,
+                                    const fs::path& manifest = {})
         {
             const auto output = open_log(log, inherit);
             const auto args = game.build_server_arguments
@@ -308,6 +310,8 @@ namespace show23
                     L"--install", request.install.native()};
             std::vector<environment_entry> environment;
             for (const auto& [name, value] : game.server_environment) environment.emplace_back(name, value);
+            if (!prepare && &game == &games::show23)
+                environment.emplace_back(manifest_variable, manifest.native());
             return output && child.start(python.path, script.path.parent_path(), args, input.get(), output.get(), true,
                 environment, game.server_ignored_prefix ? game.server_ignored_prefix : L"");
         };
@@ -337,7 +341,6 @@ namespace show23
 
         if (stopped()) return {"stopped"};
         const auto server_log = logs.path / ("server-console-" + suffix);
-        child_process server;
         if (!parts::remember_server_state_version(request.install, request.server_version))
             return {"runtime", 0, "Could not record the local server's progress version."};
         fs::path manifest_file;
@@ -356,8 +359,15 @@ namespace show23
             mod_manifest = inspect(manifest_file, false, true);
             if (!plain_file(mod_manifest)) return {"modPack", 0, "Could not open the mod manifest."};
         }
+        child_process server, engine;
+        // Wait for both process trees before releasing the pin and deleting the manifest.
+        const auto stop_children = utils::finally([&]
+        {
+            engine.stop();
+            server.stop();
+        });
         phase(play_phase::server);
-        if (!run_server(server, false, server_log)) return {"serverLaunch"};
+        if (!run_server(server, false, server_log, mod_manifest.path)) return {"serverLaunch"};
         const auto deadline = clock::now() + options.ready_timeout;
         while (!stopped() && server.running() && clock::now() < deadline)
         {
@@ -365,7 +375,7 @@ namespace show23
                 std::ranges::all_of(options.ports, [host](auto port) { return !port || connected(host, port); })) break;
             Sleep(100);
         }
-        if (stopped()) { server.stop(); return {"stopped"}; }
+        if (stopped()) return {"stopped"};
         if (!server.running())
         {
             const auto code = server.exit_code().value_or(0);
@@ -384,7 +394,7 @@ namespace show23
             server.stop();
             return {"certificate", 0, tail(server_log)};
         }
-        if (stopped()) { server.stop(); return {"stopped"}; }
+        if (stopped()) return {"stopped"};
 
         const auto engine_log = logs.path / ("engine-" + suffix);
         // An engine whose preparation wrote the game's trophy set gets it (Show 24); Show 23's plan ignores it.
@@ -393,16 +403,12 @@ namespace show23
             source.path.parent_path(), engine_profile.path, user.path, certificate.path, logs.path,
             plain_file(trophies) ? trophies.path.parent_path() : fs::path{}, options.ports.front()});
         if (!mod_manifest.path.empty())
-            plan.environment.emplace_back(L"BB_MODS_MANIFEST", mod_manifest.path.native());
-        child_process engine;
+            plan.environment.emplace_back(manifest_variable, mod_manifest.path.native());
         {
             const auto output = open_log(engine_log, inherit);
             if (!output || !engine.start(plan.executable, plan.directory, plan.arguments, input.get(), output.get(),
                 utils::test_instance::active(), plan.environment, plan.ignored_environment_prefix))
-            {
-                server.stop();
                 return {"engineLaunch"};
-            }
         }
         phase(play_phase::playing);
         while (engine.running() && server.running() && !stopped()) Sleep(50);

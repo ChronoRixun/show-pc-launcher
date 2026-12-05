@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- MLB The Show 23 mod packs can also replace rosters with a supporting engine and local server.
+
 ## 1.6.0
 
 - Before a first special-card download, the Cards panel says how long it can take and that you can keep using your PC and cancel at any time. The panel shows the time remaining when the game reports page progress. MLB The Show 26 card downloads can be canceled from the panel.
