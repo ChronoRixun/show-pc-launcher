@@ -7,6 +7,7 @@
 #include "pvp/versus_result.hpp"
 #include "show23/play_session.hpp"
 
+#include <atomic>
 #include <thread>
 
 using namespace pvp;
@@ -355,12 +356,42 @@ TEST(pvp_lobby_keeps_one_player_and_refuses_a_second_connection)
         CHECK(third.line() == R"({"lobby":2,"type":"refuse","reason":"busy"})");
     }
     CHECK(host->status().phase == lobby::host_phase::accepted && host->status().peer_player == "First");
-    CHECK(first->status().phase == lobby::join_phase::accepted);
+    CHECK(eventually([&] { return first->status().phase == lobby::join_phase::accepted; }));
     // When the player leaves, the lobby listens again.
     first->leave();
     CHECK(eventually([&] { return first->status().phase == lobby::join_phase::closed; }));
     CHECK(eventually([&] { return host->status().phase == lobby::host_phase::listening; }));
     CHECK(host->status().peer_player.empty());
+}
+
+TEST(pvp_lobby_busy_refusal_reaches_a_joiner_that_polls_after_the_host_closed)
+{
+    auto host = open_host(sample());
+    if (!host) return;
+    auto first = lobby::joiner::connect(sample("First"), to(*host));
+    CHECK(eventually([&] { return host->status().phase == lobby::host_phase::accepted; }));
+    // Keep every core busy so joiner threads often first poll after the host has
+    // already refused and closed. That poll reports the hang-up with the connection.
+    std::atomic_bool spin{true};
+    std::vector<std::jthread> load;
+    for (unsigned i = 0; i < std::max(4u, std::thread::hardware_concurrency()) * 2; ++i)
+        load.emplace_back([&] { while (spin.load(std::memory_order_relaxed)) {} });
+    int busy{};
+    constexpr int attempts = 40;
+    for (int i = 0; i < attempts; ++i)
+    {
+        auto extra = lobby::joiner::connect(sample("Extra"), to(*host));
+        CHECK(eventually([&] {
+            const auto phase = extra->status().phase;
+            return phase == lobby::join_phase::refused || phase == lobby::join_phase::failed;
+        }));
+        const auto heard = extra->status();
+        if (heard.phase == lobby::join_phase::refused && heard.reason == "busy") ++busy;
+    }
+    spin = false;
+    load.clear();
+    CHECK(busy == attempts);
+    CHECK(host->status().phase == lobby::host_phase::accepted && host->status().peer_player == "First");
 }
 
 TEST(pvp_lobby_checks_deadline_with_fragmented_input_and_busy_cleanup)

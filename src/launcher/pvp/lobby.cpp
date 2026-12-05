@@ -797,10 +797,12 @@ namespace pvp::lobby
                 {
                     int error{};
                     int size = sizeof(error);
-                    if ((ready.revents & (POLLERR | POLLHUP)) ||
+                    if ((ready.revents & POLLERR) ||
                         getsockopt(s.value, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &size) != 0 || error)
                         return end(join_phase::failed, "unreachable");
-                    if (ready.revents & POLLWRNORM) break;
+                    // A host that refuses at once may already have answered and closed its
+                    // side before this first poll. The connection succeeded, so read the answer.
+                    if (ready.revents & (POLLWRNORM | POLLHUP)) break;
                 }
             }
         }
