@@ -3004,8 +3004,8 @@ def show23_play_after_cards(work, exe, env, name, packager):
         launcher.evaluate("document.getElementById('show23').click()")
         shown("!$('import-cards').disabled && !$('play').disabled")
 
-        # The report: import, then Verify Files, then Play.
-        launcher.evaluate("document.getElementById('import-cards').click()")
+        # The report: import, then Verify Files, then Play. The first import asks first.
+        confirm_card_download(launcher, "import-cards", "about an hour")
         shown(cards_done, timeout=60)
         expect(launcher.command("get-card-import")["result"], "complete")
         rounds.append({"steps": "cards, verify, play", "play": press_play_when("verify", verify_done)})
