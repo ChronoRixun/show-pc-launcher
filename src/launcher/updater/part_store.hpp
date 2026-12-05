@@ -50,6 +50,7 @@ namespace parts
     bool ordinary_path(const std::filesystem::path& path, bool allow_missing = false);
     installed_runtime read_runtime(const std::filesystem::path& install);
     installed_runtime read_runtime(const std::filesystem::path& install, const std::string& release);
+    bool supports_mod_overlay(const installed_runtime& runtime);
     bool runtime_in_use(const std::filesystem::path& install);
     // The game's server files (games::game_descriptor::server_files) that a bundle's server part must
     // list, besides its Python and script, before it is installed, activated or used for a repair.

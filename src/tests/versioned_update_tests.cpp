@@ -8,6 +8,7 @@
 #include <Windows.h>
 #include <miniz.h>
 
+#include <array>
 #include <cstdio>
 #include <fstream>
 #include <initializer_list>
@@ -244,6 +245,68 @@ TEST(mod_import_removes_owned_staging_after_refusal_and_accepts_a_pack)
     const auto valid = fixture.zip({{"New/pack.json", "{}"}, {"New/content.bin", "abc"}});
     CHECK(game_mods::import(install, valid, true, error) == "New");
     CHECK(versions::read_record(mods / "New" / "content.bin") == "abc");
+}
+
+TEST(mod_loader_builds_a_relative_ordered_manifest_and_accepts_legacy_metadata)
+{
+    update_fixture fixture;
+    const auto install = fixture.root / "install";
+    const auto base = fixture.root / "base";
+    fixture.write("base/Pool/Cuba/home.tex", "cuba");
+    fixture.write("install/data/mods/Alpha/pack.json",
+        R"({"name":"Translation","files":[{"path":"PS4/text.bin","source":"es/text.bin"}]})");
+    fixture.write("install/data/mods/Alpha/es/text.bin", "translated");
+    fixture.write("install/data/mods/Beta/pack.json",
+        R"({"redirects":[{"path":"PS4/Text.bin","source":"Pool/Cuba/home.tex"},{"path":"PS4/BOS","source":"Pool/Cuba"}]})");
+    fixture.write("install/data/mods/Legacy/pack.json", R"({"name":"Legacy metadata"})");
+    fixture.write("install/data/mods/load-order.txt", "+Beta\n+Legacy\n+Alpha\n");
+    std::string error;
+    CHECK(game_mods::build_overlay(install, base, error)->manifest ==
+        "BBMODS1\nR\tPS4/Text.bin\tPool/Cuba/home.tex\nR\tPS4/BOS\tPool/Cuba\nF\tPS4/text.bin\tAlpha/es/text.bin\n");
+    CHECK(game_mods::set_enabled(install, "Beta", false, error, base));
+    CHECK(game_mods::build_overlay(install, base, error)->manifest == "BBMODS1\nF\tPS4/text.bin\tAlpha/es/text.bin\n");
+    CHECK(game_mods::set_enabled(install, "Alpha", false, error, base));
+    CHECK(game_mods::build_overlay(install, base, error)->manifest.empty());
+}
+
+TEST(mod_loader_rejects_invalid_imports_and_skips_invalid_packs_at_play)
+{
+    update_fixture fixture;
+    const auto install = fixture.root / "install";
+    const auto base = fixture.root / "base";
+    fixture.write("base/cuba.tex", "stock");
+    const std::array bad{
+        R"({"files":[{"path":"PS4/name","source":"../outside"}]})",
+        R"({"redirects":[{"path":"PS4/name","source":"C:/outside"}]})",
+        R"({"redirects":[{"path":"/data/name","source":"cuba.tex"}]})",
+        R"({"redirects":[{"path":"PS4/name","source":"NUL.txt"}]})",
+        R"({"redirects":[{"path":"PS4/name","source":"missing.tex"}]})",
+        R"({"redirects":[{"path":"PS4/BOS","source":"cuba.tex"},{"path":"ps4/bos","source":"cuba.tex"}]})",
+        R"({"files":[{"path":"PS4/name","source":"missing.tex"}]})",
+        R"({"files":{}})",
+        "{"
+    };
+    std::string error;
+    for (const auto* json : bad)
+    {
+        const auto zip = fixture.zip({{"Bad/pack.json", json}});
+        CHECK(!game_mods::import(install, zip, true, error, base));
+        CHECK(!error.empty());
+    }
+    fixture.write("install/data/mods/Edited/pack.json", bad.front());
+    fixture.write("install/data/mods/Valid/pack.json",
+        R"({"redirects":[{"path":"PS4/name","source":"cuba.tex"}]})");
+    const auto selected = game_mods::build_overlay(install, base, error);
+    CHECK(selected && error.empty());
+    CHECK(selected && selected->manifest == "BBMODS1\nR\tPS4/name\tcuba.tex\n");
+    CHECK(selected && selected->packs == std::vector<std::string>{"Valid"});
+    CHECK(selected && selected->skipped.size() == 1 && selected->skipped.front().name == "Edited" &&
+        !selected->skipped.front().reason.empty());
+    const auto mods = game_mods::list(install, base);
+    CHECK(mods.size() == 2 && !mods.front().error.empty());
+    CHECK(game_mods::set_enabled(install, "Edited", false, error, base));
+    CHECK(!game_mods::set_enabled(install, "Edited", true, error, base));
+    CHECK(game_mods::build_overlay(install, base, error)->skipped.empty());
 }
 
 TEST(versioned_updates_preserve_different_valid_same_tag_bytes_and_their_receipt)

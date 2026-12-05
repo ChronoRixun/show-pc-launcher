@@ -76,7 +76,7 @@ static int write_result(const wchar_t *path, const wchar_t *mode, const char *st
 int wmain(int argc, wchar_t **argv)
 {
     static const wchar_t *const names[] = {
-        L"BB_CONFIG", L"BB_INPUT_CONFIG", L"BB_GPU_USER_DIR", L"BB_VBLANK_HZ", L"BB_FPS_LIMIT",
+        L"BB_MODS_MANIFEST", L"BB_CONFIG", L"BB_INPUT_CONFIG", L"BB_GPU_USER_DIR", L"BB_VBLANK_HZ", L"BB_FPS_LIMIT",
         L"BB_PRESENT_MODE", L"BB_READBACK_SMALL_BUFFERS", L"BB_READBACK_SMALL_GATE",
         L"BB_READBACK_SMALL_MAX", L"BB_READBACK_TARGETS", L"BB_UPNP", L"BB_LOG_BUFFER",
         L"BB_WINDOW_SIZE", L"BB_FULLSCREEN", L"BB_USER_NAME", L"TEMP", L"TMP",

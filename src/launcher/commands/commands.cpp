@@ -9,6 +9,8 @@
 #include "migration_commands.hpp"
 #include "migration/import.hpp"
 #include "games/show23/fingerprint.hpp"
+#include "mods/game_mods.hpp"
+#include <utils/logger.hpp>
 #include "pvp/friend_match.hpp"
 #include "mod_commands.hpp"
 #include "support_commands.hpp"
@@ -115,6 +117,7 @@ namespace commands
             std::atomic_bool play_stop{};
             show23::fs::path active_versus_result;
             show23::play_result last_play;
+            std::vector<game_mods::skipped_pack> skipped_mods;
             std::jthread play_worker;
 
             bool runtime_worker_busy{};
@@ -851,6 +854,13 @@ namespace commands
                 if (last_play.message) response.AddMember("result", rapidjson::StringRef(last_play.message), a);
                 response.AddMember("code", last_play.number, a);
                 response.AddMember("log", json(last_play.log, a), a);
+                if (!skipped_mods.empty())
+                {
+                    const auto& first = skipped_mods.front();
+                    response.AddMember("modsSkipped", static_cast<unsigned>(skipped_mods.size()), a);
+                    response.AddMember("modName", json(first.name, a), a);
+                    response.AddMember("modReason", json(first.reason, a), a);
+                }
             });
 
             ui.add_command(command.stop_play, [this](const auto&, rapidjson::Document& response)
@@ -939,12 +949,14 @@ namespace commands
             {
                 // Refused with a reason the page shows, as when Play ends.
                 if (std::string_view(blocked) == "importing") return refuse("busyImport");
+                skipped_mods.clear();
                 last_play = {"oldLauncher"};
                 return true;
             }
             play_stop = false;
             active_versus_result = versus ? versus->result : show23::fs::path{};
             last_play = {};
+            skipped_mods.clear();
             const auto name = show23::normalize_player_name(requested_name).value_or(show23::load_player_name().name);
             play_status = checking;
             try
@@ -987,6 +999,7 @@ namespace commands
                                         utils::properties::load(property_keys::FULLSCREEN) == "true", name,
                                         saved_resolution(), runtime.manifests[parts::index(parts::id::server)]->version};
                                     request.versus = versus;
+                                    const auto supports_mods = descriptor.mods && parts::supports_mod_overlay(runtime);
                                     show23::play_options options;
                                     options.ports = descriptor.ports;
                                     options.stop = [this] { return play_stop.load(); };
@@ -994,11 +1007,35 @@ namespace commands
                                     {
                                         if (!play_stop.load()) play_status = phase;
                                     };
-                                    // A head-to-head start plays what both players compared: the match data is
-                                    // read again inside this lease, so no runtime change can land in between.
-                                    const auto changed = versus && (&descriptor != &games::show23 ||
-                                        show23::fingerprint::compute(*install).digest != versus->expected_digest);
-                                    outcome = changed ? show23::play_result{"versusChanged"} : descriptor.play(request, options);
+                                    // The checking phase prevents a new import from starting during selection.
+                                    if ((supports_mods || versus) && mod_commands::import_active(descriptor.key))
+                                        outcome = {"busyMods"};
+                                    else
+                                    {
+                                        std::optional<game_mods::overlay> overlay;
+                                        if (supports_mods) overlay = game_mods::build_overlay(*install, request.base, details);
+                                        if (supports_mods && !overlay) outcome = {"modPack", 0, std::move(details)};
+                                        else
+                                        {
+                                            if (overlay && !overlay->skipped.empty())
+                                            {
+                                                for (const auto& pack : overlay->skipped)
+                                                    utils::logger::write("{}: skipped mod {}: {}", descriptor.key, pack.name, pack.reason);
+                                                std::lock_guard lock(verify.mutex);
+                                                skipped_mods = std::move(overlay->skipped);
+                                            }
+                                            // Compare the same pack selection inside the runtime lease.
+                                            if (versus && (&descriptor != &games::show23 ||
+                                                show23::fingerprint::compute(*install, show23::fingerprint::query_capability,
+                                                    overlay ? &*overlay : nullptr).digest != versus->expected_digest))
+                                                outcome = {"versusChanged"};
+                                            else
+                                            {
+                                                if (overlay) request.mod_manifest = std::move(overlay->manifest);
+                                                outcome = descriptor.play(request, options);
+                                            }
+                                        }
+                                    }
                                 }
                                 else outcome.log = std::move(details);
                             }

@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include "fingerprint.hpp"
 #include "games/game.hpp"
+#include "mods/game_mods.hpp"
 #include "mods/pack_order.hpp"
 #include "show23/card_import.hpp"
 #include "show23/child_process.hpp"
@@ -204,7 +205,7 @@ namespace show23::fingerprint
         return value;
     }
 
-    result compute(const fs::path& install, const capability_probe& probe)
+    result compute(const fs::path& install, const capability_probe& probe, const game_mods::overlay* play_overlay)
     {
         result out;
         const auto& game = games::show23;
@@ -233,17 +234,32 @@ namespace show23::fingerprint
             add(out, key, manifest->version + ' ' + hex(*bytes), shown(install, path));
         }
 
-        const auto mods = install / "data" / "mods";
-        const auto folder = inspect(mods, true);
-        if (folder.error != path_error::none || (folder.present && !folder.directory)) return failed(std::move(out), "packs");
-        std::vector<pack_order::entry> enabled;
-        if (folder.present)
-            for (auto& entry : pack_order::current(mods))
-                if (entry.enabled) enabled.push_back(std::move(entry));
-        add(out, "packs", std::to_string(enabled.size()), shown(install, mods / "load-order.txt"));
-        for (std::size_t index = 0; index != enabled.size(); ++index)
+        const auto mods = game_mods::mods_folder(install);
+        std::vector<std::string> selected;
+        if (parts::supports_mod_overlay(runtime))
         {
-            const auto pack = mods / utils::string::utf8_to_path(enabled[index].name);
+            if (play_overlay) selected = play_overlay->packs;
+            else
+            {
+                std::string error;
+                const auto overlay = game_mods::build_overlay(install, base.path, error);
+                if (!overlay) return failed(std::move(out), "packs");
+                selected = overlay->packs;
+            }
+        }
+        else
+        {
+            // Keep the fingerprint used by earlier launchers for older engines.
+            const auto folder = inspect(mods, true);
+            if (folder.error != path_error::none || (folder.present && !folder.directory)) return failed(std::move(out), "packs");
+            if (folder.present)
+                for (auto& entry : pack_order::current(mods))
+                    if (entry.enabled) selected.push_back(std::move(entry.name));
+        }
+        add(out, "packs", std::to_string(selected.size()), shown(install, mods / "load-order.txt"));
+        for (std::size_t index = 0; index != selected.size(); ++index)
+        {
+            const auto pack = mods / utils::string::utf8_to_path(selected[index]);
             std::uint64_t files{};
             const auto digest = pack_digest(pack, &files);
             if (digest.empty()) return failed(std::move(out), "packs");

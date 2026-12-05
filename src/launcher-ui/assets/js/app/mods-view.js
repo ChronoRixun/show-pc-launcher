@@ -69,8 +69,9 @@
                 <div role="cell" class="mod-info">
                     <button type="button" class="mod-name content-pack-open" ${focus('open')} title="${escapeHtml(mod.description || t('mods.openModFolder'))}" aria-label="${escapeHtml(t('mods.openNamed', { name: title }))}">${escapeHtml(title)}</button>
                     <div class="mod-meta">${details}</div>
+                    ${mod.error ? '<div class="small error-text">' + escapeHtml(mod.error) + '</div>' : ''}
                 </div>
-                <div role="cell"><input type="checkbox" class="switch content-pack-enabled" role="switch" aria-label="${escapeHtml(t('mods.enableNamed', { name: title }))}" ${focus('enabled')}${mod.enabled ? ' checked' : ''}></div>
+                <div role="cell"><input type="checkbox" class="switch content-pack-enabled" role="switch" aria-label="${escapeHtml(t('mods.enableNamed', { name: title }))}" ${focus('enabled')}${mod.enabled ? ' checked' : ''}${mod.error && !mod.enabled ? ' disabled' : ''}></div>
                 <div class="mod-move" role="cell">
                     ${iconButton('up', 'up', 'mods.moveUp', index === 0)}
                     ${iconButton('down', 'down', 'mods.moveDown', index === count - 1)}
@@ -139,6 +140,9 @@
         if (!body) return;
         const data = getState(gameId).data;
         const mods = data?.mods || [];
+        const needsUpdate = data?.installed && !data.supported;
+        const updateNotice = needsUpdate
+            ? '<p class="status-line" role="status">' + escapeHtml(t('mods.needsUpdate')) + '</p>' : '';
         const count = document.getElementById('mods-count');
         if (count) {
             count.textContent = String(mods.length);
@@ -151,7 +155,7 @@
                 '<path d="m44 3 10 10-10 10L34 13zm33 29 10 10-10 10-10-10zm-66 0 10 10-10 10L1 42Z" fill="var(--surface-3)" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>' +
                 '<circle cx="44" cy="42" r="12" fill="var(--accent)"/><path d="M44 36v12m-6-6h12" stroke="var(--accent-ink)" stroke-width="3" stroke-linecap="round"/></svg>';
             body.classList.add('is-empty');
-            body.innerHTML = `<div class="empty">
+            body.innerHTML = `${updateNotice}<div class="empty">
                 ${art}<h2>${escapeHtml(t('mods.emptyTitle'))}</h2>
                 <p>${escapeHtml(t(data?.installed ? 'mods.empty' : 'mods.setUpFirst'))}</p>
                 ${data?.installed ? '<div class="actions">' + entryButtons() + openButton(false) + '</div>' : ''}
@@ -162,6 +166,7 @@
         body.classList.remove('is-empty');
         const refreshLabel = escapeHtml(t('mods.refreshHint'));
         body.innerHTML = `
+            ${updateNotice}
             <div class="mods-toolbar spread">
                 <div class="actions">${entryButtons()}</div>
                 <div class="actions">${openButton(true)}
@@ -176,7 +181,7 @@
                 </div>
                 ${mods.map((mod, i) => rowHTML(mod, i, mods.length)).join('')}
             </div>
-            <p class="small faint mods-note">${escapeHtml(t('mods.orderNote'))}</p>`;
+            ${needsUpdate ? '' : '<p class="small faint mods-note">' + escapeHtml(t('mods.orderNote')) + '</p>'}`;
     }
 
     async function onListChange(gameId, event) {

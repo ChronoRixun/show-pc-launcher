@@ -48,6 +48,20 @@ Diamond Dynasty uses the local server account. You start with a 26-player squad 
 
 **Head-to-head beta.** Both players switch to the **Beta** channel in **Settings > Updates** and install the MLB The Show 23 engine and server from `set-v0.3.0-beta.1`. Choose **Play** and find a match from the game's own menus. Matches go through a relay, with no ports to open. Testing so far used two PCs on the same home network. Play between separate networks is still being confirmed. [How to join the head-to-head beta](https://github.com/ChronoRixun/show23-pc/releases/tag/set-v0.3.0-beta.1#how-to-join)
 
+### Mods
+
+1. Set up MLB The Show 23 or 24 and install a runtime with mod support.
+2. Close the game, open its **Mods** page, then choose **Add ZIP** or **Add folder**.
+3. Turn packs on or off with their switches. Use the arrows to set the order.
+   Packs lower in the list win when they replace the same path. Press **Play** to apply changes.
+
+Each game keeps its packs in its own `data/mods` folder. Packs overlay game files at
+read time. Your unpacked game files stay intact and **Verify Files** still checks them.
+Share only your own work or files you have permission to distribute. **Never include
+the game's files in a shared pack.** Use redirects to reuse uniforms and other content
+from each player's own copy. See [pack format and examples](docs/mods.md).
+
+
 ### MLB The Show 24
 
 The MLB The Show 24 tile works like the MLB The Show 23 one, with these differences:
@@ -90,8 +104,6 @@ The Show 23 **Cards** panel also has **Unlock all cards**. With a Show 23 profil
 
 This developer-only page starts a direct MLB The Show 23 exhibition between two PCs for testing, including on a LAN. Players looking for a beta match use the game's own menus as described above. Turn on **Settings > Advanced > Developer: head-to-head test page**. When the installed game engine can play head-to-head, the MLB The Show 23 tile then shows **Head-to-head**. One player chooses **Host** and shares one of the match codes the page lists with their friend. The friend pastes the full code under **Join**. Each new hosting session has a new code. The launchers compare their **Match data**, which includes the game version, engine, server, enabled mods, imported special cards and gameplay settings. They must match on both PCs. When the friend has joined, the host presses **Start match** and both games start.
 
-Mod ZIP imports allow up to 32,768 entries, 4 GiB expanded per file and 16 GiB expanded per archive. Import also requires 1 GiB of free space on the mods volume beyond the expanded data. The launcher checks these limits before unpacking and cleans up the staged pack if extraction fails.
-
 - The game does not share the team choice: both players pick the same two teams in Exhibition, the host on HOME and the joiner on AWAY.
 - On the same network or a VPN (Tailscale, ZeroTier and similar), the host allows incoming UDP and TCP on port 3450 on private networks for the game engine and the launcher. Over the internet without a VPN the host forwards UDP and TCP 3450 in the router; a host behind carrier-grade NAT cannot host. Never forward 10000 or 10080.
 - Stop the game from Home as usual. The page then shows how the match ended.
@@ -118,7 +130,7 @@ Back up `data\profiles` together with the install's `manifests` folder to keep y
 - Frame rate: menus run smoothly, but games have small stutters and do not hold a steady 60 frames a second.
 - A full CPU game has not yet been played from start to finish in the release build.
 - About 211 MLB The Show 23 special cards are left out of the import because they could not be matched to a roster player.
-- MLB The Show 24: no mods, head-to-head, Marketplace listings or Storylines; Play runs 1.00 only; Set up takes unpacked folders only.
+- MLB The Show 24: no head-to-head, Marketplace listings or Storylines. Play runs 1.00 and Set up takes unpacked folders.
 - The game engines target 64-bit Windows. Trophy tracking is off in this release.
 - You need your own legally obtained copy of each game. Nothing here contains game files or card art.
 

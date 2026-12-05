@@ -35,6 +35,8 @@ jobs:
           $env:LAUNCHER_PACKAGE_VERSION = (Get-Content tools/release-version.txt -Raw).Trim()
           msbuild build/show-pc.sln /m:1 /p:Configuration=Release /p:Platform=x64 /p:TrackFileAccess=false /p:UseStructuredOutput=false
       - name: Native suite
+        env:
+          LAUNCHER_TEST_PRODUCTION_BOOTSTRAP: '1'
         run: .\build\bin\x64\Release\show-pc-tests.exe
       - name: UI suite
         run: node src/tests/ui/run.js

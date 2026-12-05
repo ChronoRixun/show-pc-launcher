@@ -13,6 +13,8 @@ Show 24 server parts 0.1.1 and newer also require `card_import.py` in the manife
 A game's repository publishes one release per runtime set, tagged `set-v<version>` (for example `set-v0.2.9` in `ChronoRixun/show23-pc`). Its assets are `set.json`, one ZIP per part and `SHA256SUMS.txt` for people. The launcher reads the release list (`releases?per_page=30`) on both channels: Stable takes the newest final `set-v*` release, Beta also takes pre-releases. Other tags in the repository are ignored.
 
 `set.json` is strict schema 1. Unknown and duplicate fields are rejected.
+Launcher 1.5.0 adds an optional `capabilities` array. See the
+[mod overlay runtime contract](mods.md#runtime-sets) for Show 23 and Show 24.
 
 ~~~json
 {

@@ -34,6 +34,7 @@ namespace parts
         std::string min_launcher;
         std::vector<file> files;
         std::array<std::string, all.size()> compatibility;
+        bool mod_overlay{};
     };
 
     using install_set = std::array<std::optional<manifest>, all.size()>;

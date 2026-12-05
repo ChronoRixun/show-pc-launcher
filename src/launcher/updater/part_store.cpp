@@ -121,6 +121,12 @@ namespace parts
         return result;
     }
 
+    bool supports_mod_overlay(const installed_runtime& runtime)
+    {
+        const auto& emulator = runtime.manifests[index(id::emulator)];
+        return runtime.error.empty() && emulator && emulator->mod_overlay;
+    }
+
     fs::path component_folder(const installed_runtime& runtime, const id part)
     {
         if (part == id::profile) return runtime.root / "tools" / "profile";

@@ -2,7 +2,9 @@
 #include "mod_commands.hpp"
 #include "cef/cef_ui.hpp"
 #include "mods/game_mods.hpp"
+#include "games/game.hpp"
 #include "show23/input_paths.hpp"
+#include "show23/game_record.hpp"
 #include "updater/part_store.hpp"
 #include "show23/setup.hpp"
 
@@ -58,23 +60,41 @@ namespace commands::mod_commands
             }
         }
 
+        std::filesystem::path game_base(const game_entry& config, const std::filesystem::path& install)
+        {
+            const auto presence = config.descriptor.inspect(install);
+            return presence.record ? presence.record->base.path : std::filesystem::path{};
+        }
+
         // The game's install folder, or answers the request with an error.
         std::optional<std::filesystem::path> game_dir_or_fail(const command_context& ctx, const rapidjson::Value& value, rapidjson::Document& response)
         {
             const auto config = ctx.get_game_config_from_request(value);
-            const auto path = config ? config->get_install_path() : std::nullopt;
+            const auto path = config && config->descriptor.mods ? config->get_install_path() : std::nullopt;
             if (!path || !utils::io::directory_exists(*path))
             {
                 set_result(response, false, "Set up the game first.");
+                return std::nullopt;
+            }
+            if (play_active())
+            {
+                set_result(response, false, "Close the game before changing its packs.");
                 return std::nullopt;
             }
             return path;
         }
     }
 
+    bool import_active(const char* game)
+    {
+        std::lock_guard lock(jobs_mutex_);
+        const auto job = jobs_.find(game);
+        return job != jobs_.end() && job->second.active;
+    }
+
     void register_commands(cef::cef_ui& cef_ui, command_context& ctx)
     {
-        // { installed, running, folder, mods: [{ name, enabled, files, size, title, version, author, description }] }
+        // { installed, running, supported?, folder?, mods: [...] }
         // in load order, lowest priority first.
         cef_ui.add_command("get-mods", [&ctx](const rapidjson::Value& value, rapidjson::Document& response)
         {
@@ -82,16 +102,17 @@ namespace commands::mod_commands
             auto& allocator = response.GetAllocator();
 
             const auto config = ctx.get_game_config_from_request(value);
-            const auto path = config ? config->get_install_path() : std::nullopt;
+            const auto path = config && config->descriptor.mods ? config->get_install_path() : std::nullopt;
             const auto installed = path && utils::io::directory_exists(*path);
             response.AddMember("installed", installed, allocator);
-            response.AddMember("running", false, allocator);
+            response.AddMember("running", play_active(), allocator);
 
             rapidjson::Value mods(rapidjson::kArrayType);
             if (installed)
             {
+                response.AddMember("supported", parts::supports_mod_overlay(parts::read_runtime(*path)), allocator);
                 response.AddMember("folder", make_string(utils::string::path_to_utf8(game_mods::mods_folder(*path)), allocator), allocator);
-                for (const auto& mod : game_mods::list(*path))
+                for (const auto& mod : game_mods::list(*path, game_base(*config, *path)))
                 {
                     rapidjson::Value item(rapidjson::kObjectType);
                     item.AddMember("name", make_string(mod.name, allocator), allocator);
@@ -102,6 +123,7 @@ namespace commands::mod_commands
                     item.AddMember("version", make_string(mod.version, allocator), allocator);
                     item.AddMember("author", make_string(mod.author, allocator), allocator);
                     item.AddMember("description", make_string(mod.description, allocator), allocator);
+                    if (!mod.error.empty()) item.AddMember("error", make_string(mod.error, allocator), allocator);
                     mods.PushBack(item, allocator);
                 }
             }
@@ -122,8 +144,10 @@ namespace commands::mod_commands
                 return;
             }
             const auto enabled = value["enabled"].GetBool();
+            const auto config = ctx.get_game_config_from_request(value);
             std::string error;
-            const auto ok = game_mods::set_enabled(*path, json_string(value, "name"), enabled, error);
+            const auto ok = game_mods::set_enabled(*path, json_string(value, "name"), enabled, error,
+                enabled ? game_base(*config, *path) : std::filesystem::path{});
             set_result(response, ok, error);
         });
 
@@ -182,6 +206,11 @@ namespace commands::mod_commands
             const auto is_zip = kind == "zip";
             {
                 std::lock_guard lock(jobs_mutex_);
+                if (play_active())
+                {
+                    set_result(response, false, "Close the game before importing a pack.");
+                    return;
+                }
                 auto& job = jobs_[config->get_game_key()];
                 if (job.active)
                 {
@@ -191,13 +220,13 @@ namespace commands::mod_commands
                 job = {true, false, {}, {}};
             }
 
-            std::thread([game = config->get_game_key(), game_dir = *path, source, is_zip]
+            std::thread([game = config->get_game_key(), game_dir = *path, base = game_base(*config, *path), source, is_zip]
             {
                 std::string error;
                 std::optional<std::string> name;
                 try
                 {
-                    name = game_mods::import(game_dir, source, is_zip, error);
+                    name = game_mods::import(game_dir, source, is_zip, error, base);
                 }
                 catch (const std::exception& e)
                 {

@@ -2,6 +2,7 @@
 #include "set_manifest.hpp"
 
 #include <initializer_list>
+#include <unordered_set>
 #include <rapidjson/prettywriter.h>
 
 namespace set_manifest
@@ -60,7 +61,13 @@ namespace set_manifest
 
         rapidjson::Document doc;
         doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(json.data(), json.size());
-        if (doc.HasParseError() || !object_has_keys(doc, {"schema", "game", "version", "channel", "min_launcher", "parts"}) ||
+        if (doc.HasParseError() || !doc.IsObject())
+            return invalid("Expected a schema 1 runtime set with unique, known fields.");
+        const auto capabilities = doc.FindMember("capabilities");
+        const auto known_fields = capabilities == doc.MemberEnd()
+            ? object_has_keys(doc, {"schema", "game", "version", "channel", "min_launcher", "parts"})
+            : object_has_keys(doc, {"schema", "game", "version", "channel", "min_launcher", "parts", "capabilities"});
+        if (!known_fields ||
             !doc["schema"].IsUint() || doc["schema"].GetUint() != 1)
             return invalid("Expected a schema 1 runtime set with unique, known fields.");
 
@@ -76,6 +83,20 @@ namespace set_manifest
 
         manifest result{std::string(game), std::string(version), release_channel::parse_channel(channel_text),
                         std::string(min_launcher), {}};
+        if (capabilities != doc.MemberEnd())
+        {
+            if (!capabilities->value.IsArray()) return invalid("Runtime set capabilities must be an array.");
+            std::unordered_set<std::string_view> listed;
+            for (const auto& item : capabilities->value.GetArray())
+            {
+                const auto capability = field(item);
+                if (capability.empty() || capability.size() > 64 ||
+                    capability.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") != capability.npos ||
+                    !listed.insert(capability).second)
+                    return invalid("Runtime set capabilities must be unique lowercase identifiers.");
+            }
+            result.mod_overlay = listed.contains("mod-overlay-v1");
+        }
         const auto& packages = doc["parts"];
         if (!packages.IsArray() || packages.Size() != runtime_parts.size())
             return invalid("The runtime set must list the engine, server and profile packages.");
@@ -136,6 +157,11 @@ namespace set_manifest
         string(release_channel::channel_name(set.channel));
         writer.Key("min_launcher");
         string(set.min_launcher);
+        if (part == parts::id::emulator && set.mod_overlay)
+        {
+            writer.Key("mod_overlay_v1");
+            writer.Bool(true);
+        }
         writer.Key("files");
         writer.StartArray();
         for (const auto& file : files)

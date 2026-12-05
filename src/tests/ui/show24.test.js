@@ -16,7 +16,7 @@ const show23 = {
 const show24 = {
     key: 'show24', displayName: 'MLB The Show 24', titleId: 'CUSA43942', playableVersion: '1.00', state: 'notSetUp',
     art: { card: 'show24-card.png', banner: 'show23-banner.png', thumb: 'show24-thumb.png' },
-    features: { cardImport: true, mods: false, unlockAllCards: true, removeCopy: false, versions: false, matchData: false,
+    features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: false, versions: false, matchData: false,
         versus: false, setupPackages: false, runtimeChannel: true },
     commands: {
         status: 'get-show24', setup: 'setup-show24', setupStatus: 'get-show24-setup', cancelSetup: 'cancel-show24-setup',
@@ -55,7 +55,7 @@ test('Home puts Play first and keeps Show 26 Play offline beside it', async () =
     await view.clock.advance(0);
     for (const [game, order] of [
         ['show23', ['play', 'verify', 'mods', 'game-more']],
-        ['show24', ['play', 'verify', 'game-more']],
+        ['show24', ['play', 'verify', 'mods', 'game-more']],
         ['show26', ['play', 'show26-play-offline', 'verify', 'game-more']]
     ]) {
         view.id(game).click();
@@ -187,7 +187,7 @@ test('show24: the tile sits between Show 23 and the fixture with its own card an
     assert.equal(view.id('home-hero').classList.contains('no-banner'), false);
     assert.equal(view.id('cards-panel').hidden, false);
     assert.equal(view.id('cards-download').hidden, true);
-    assert.equal(view.id('mods').hidden, true);
+    assert.equal(view.id('mods').hidden, false);
     assert.equal(view.id('match-data-open')?.hidden ?? true, true);
     assert.equal(view.id('game-state').textContent, 'Not set up');
     assert.equal(view.sent('get-show24').length >= 1, true);
@@ -295,6 +295,27 @@ test('show24: Cards handles ready, import progress, cancel, completion, network 
     assert.match(view.id('cards-blocked').textContent, /offline/i);
     assert.equal(toggle.checked, true);
     assert.equal(toggle.disabled, false);
+});
+
+test('show24: Mods shows pack errors and explains when the installed engine needs an update', async () => {
+    let supported = false;
+    const view = open({ 'get-mods': () => ({ installed: true, supported, mods: [
+        { name: 'Broken Pack', enabled: true, error: 'pack.json contains an unsafe path.' }
+    ] }) });
+    await view.clock.advance(0);
+    view.id('show24').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('mods').hidden, false);
+    view.id('mods').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('get-mods').at(-1).payload.game, 'show24');
+    const panel = view.id('show24-mods-panel');
+    assert.match(panel.innerHTML, /pack\.json contains an unsafe path/);
+    assert.match(panel.textContent, /Mods need a newer game engine and server.*Settings.*Updates/s);
+    supported = true;
+    await view.window.ModsView.render('show24');
+    assert.doesNotMatch(panel.textContent, /Mods need a newer/);
+    assert.match(panel.textContent, /Packs lower in the list take priority/);
 });
 
 test('show24: Set up offers unpacked folders only, and Show 23 keeps its package choice', async () => {

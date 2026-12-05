@@ -131,6 +131,7 @@
                             <pre id="play-result-log" class="log" hidden></pre>
                         </section>
                         <p class="status-line" id="player-name-warning" role="status" hidden></p>
+                        <p class="status-line" id="play-mods-skipped" role="status" hidden></p>
                         <p class="status-line" id="game-status" role="status" hidden></p>
                         <p class="status-line game-source-notice" id="startup-notice" role="status" hidden></p>
                         <p class="status-line game-source-notice" id="game-source-notice" role="status" hidden></p>
@@ -426,7 +427,7 @@
                             </div>
                             <div class="set-row">
                                 <div>
-                                    <label for="resolution" data-i18n="resolution.label">Resolution</label>
+                                    <label for="resolution" data-i18n="resolution.label">Resolution (MLB The Show 20, 23 and 24)</label>
                                     <span class="set-help" id="resolution-help" data-i18n="resolution.help">Higher looks sharper; the game's frame rate is mostly limited by the processor.</span>
                                 </div>
                                 <div class="select-wrap">
@@ -438,18 +439,19 @@
                                 </div>
                             </div>
                             <div class="set-row">
-                                <label for="fullscreen" data-i18n="play.fullscreen">Fullscreen</label>
+                                <label for="fullscreen" data-i18n="play.fullscreen">Fullscreen (MLB The Show 20, 23 and 24)</label>
                                 <input class="switch" type="checkbox" id="fullscreen" role="switch">
                             </div>
                             <div class="set-row" id="show26-render-row" hidden>
                                 <div>
                                     <label for="show26-render-size" data-i18n="show26Render.label">MLB The Show 26 render size</label>
+                                    <p class="set-help" id="show26-render-scope" data-i18n="show26Render.scope">MLB The Show 26 uses this render size. The Resolution and Fullscreen settings above apply to the other games.</p>
                                     <p class="set-help" id="show26-render-help" data-i18n="show26Render.help">Lower sizes use less video memory. Try 1080p, then 720p, if the field is slow on a graphics card with 8 GB or less.</p>
                                     <p class="set-help" id="show26-render-needs" hidden></p>
                                     <p class="set-help" id="show26-render-result" role="status" hidden></p>
                                 </div>
                                 <div class="select-wrap">
-                                    <select id="show26-render-size" aria-describedby="show26-render-help show26-render-needs show26-render-result" disabled>
+                                    <select id="show26-render-size" aria-describedby="show26-render-scope show26-render-help show26-render-needs show26-render-result" disabled>
                                         <option value="full">Full</option>
                                         <option value="1080p">1080p</option>
                                         <option value="900p" disabled>900p</option>

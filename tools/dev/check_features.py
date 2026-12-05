@@ -2121,7 +2121,7 @@ def show26_update_layout(launcher, capture):
     return widths
 
 
-def show24_tile(work, exe, env, name, packager):
+def show24_tile(work, exe, env, name, packager, *, capture=None):
     """The Show 24 tile beside a ready Show 23 tile: set up from a tiny synthetic game folder, a plain
     "no engine and server yet" until a runtime exists, then Play with the stand-ins: the engine gets the
     Show 24 command line and the server runs on 127.0.0.24 with SHOW24_BUILD; Show 23 stays Ready."""
@@ -2174,7 +2174,8 @@ def show24_tile(work, exe, env, name, packager):
         return (f"(e => !!e && !e.hidden && e.complete && e.naturalWidth > 0)"
                 f"(document.querySelector(\"{selector}\"))")
     windows = []
-    with session(instance, port, exe, env) as launcher:
+    flags = ("-fixture-capture-window",) if capture else ()
+    with session(instance, port, exe, env, flags=flags) as launcher:
         games = launcher.command("get-games")
         expect([game["key"] for game in games], ["show23", "show20", "show24", "show26", "fixture"])
         tile = next(game for game in games if game["key"] == "show24")
@@ -2183,7 +2184,7 @@ def show24_tile(work, exe, env, name, packager):
         expect(games[0]["art"], {"card": "show23-card.png", "banner": "show23-banner.png", "thumb": "show23-thumb.png"})
         expect({key: tile["features"][key] for key in
                 ("cardImport", "unlockAllCards", "mods", "matchData", "versus", "setupPackages")},
-               {"cardImport": True, "unlockAllCards": True, "mods": False, "matchData": False,
+               {"cardImport": True, "unlockAllCards": True, "mods": True, "matchData": False,
                 "versus": False, "setupPackages": False})
         expect(tile["commands"]["play"], "play-show24")
         launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
@@ -2270,6 +2271,41 @@ def show24_tile(work, exe, env, name, packager):
         plan = json.loads(dry.stdout)
         expect(plan["arguments"][-2:], ["--local-service-ca", str(install / "data/profiles/default/server/ca.pem")])
 
+        mod = install / "data/mods/Fixture Redirect"
+        write(mod / "pack.json", json.dumps({"redirects": [
+            {"path": "PS4/asset.bin", "source": "CROSS/asset.bin"}
+        ]}).encode("utf-8"))
+        packs = launcher.command("get-mods", {"game": "show24"})
+        assert packs["mods"][0]["enabled"] and not packs["mods"][0].get("error"), packs
+        assert not launcher.command("get-mods", {"game": "show23"})["mods"], packs
+        expect(packs["supported"], False)
+
+        def mod_page(supported):
+            launcher.evaluate("document.getElementById('mods').click()")
+            panel = "document.getElementById('show24-mods-panel')"
+            notice = "Packs lower in the list take priority" if supported else "Mods need a newer game engine and server"
+            page(f"{panel}.textContent.includes({json.dumps(notice)})")
+            if capture:
+                capture(launcher, "show24-mods-" + ("supporting-engine" if supported else "old-engine"))
+            launcher.evaluate("document.getElementById('show24').click()")
+            page(show24_shown + " && !document.getElementById('play').disabled")
+
+        mod_page(False)
+        launcher.evaluate("document.getElementById('play').click()")
+        legacy = launcher.wait_command("get-show24-play",
+            lambda state: (state["phase"] == "playing" and engine_log.exists()) or "result" in state)
+        expect(legacy["phase"], "playing")
+        legacy_trace = json.loads(engine_log.read_bytes())
+        assert "BB_MODS_MANIFEST" not in legacy_trace["environment"], legacy_trace
+        assert not list(mod.parent.glob(".overlay-*.txt"))
+        expect(launcher.command("stop-show24-play"), True)
+        launcher.wait_command("get-show24-play", lambda state: state["phase"] == "idle")
+        engine_log.unlink()
+        server_log.unlink()
+
+        declare_fixture_overlay(install)
+        expect(launcher.command("get-mods", {"game": "show24"})["supported"], True)
+        mod_page(True)
         launcher.evaluate("document.getElementById('play').click()")
         try:
             playing = launcher.wait_command("get-show24-play", lambda state: state["phase"] == "playing" or "result" in state)
@@ -2291,6 +2327,10 @@ def show24_tile(work, exe, env, name, packager):
         environment = trace["environment"]
         expect({key: environment.get(key) for key in ("BB_USER_NAME", "BB_VBLANK_HZ", "BB_EXE", "BB_LOG_BUFFER")},
                {"BB_USER_NAME": "Show24-Player", "BB_VBLANK_HZ": "60", "BB_EXE": "eboot.bin", "BB_LOG_BUFFER": "1"})
+        overlay = Path(environment["BB_MODS_MANIFEST"])
+        expect(overlay.parent, install / "data/mods")
+        overlay_bytes = overlay.read_bytes()
+        expect(overlay_bytes, b"BBMODS1\nR\tPS4/asset.bin\tCROSS/asset.bin\n")
         expect(Path(environment["BB_LOADEXEC_FILE"]), install / "data/logs/loadexec.txt")
         assert not {"BB_FPS_LIMIT", "BB_UPNP", "BB_IME_TEXT"} & environment.keys(), environment
         expect(server["argv"], ["run", "--install", str(install)])
@@ -2311,12 +2351,14 @@ def show24_tile(work, exe, env, name, packager):
         expect(launcher.command("get-play")["phase"], "idle")
         expect(launcher.command("get-show24-play")["phase"], "playing")
         shot("show23-ready-while-show24-plays")
-        windows = visible_windows(launcher.pid) + visible_windows(trace["pid"])
+        windows = ([] if capture else visible_windows(launcher.pid)) + visible_windows(trace["pid"])
         assert not windows, windows
 
         expect(launcher.command("stop-show24-play"), True)
         stopped = launcher.wait_command("get-show24-play", lambda state: state["phase"] == "idle")
         expect(stopped["result"], "stopped")
+        assert not overlay.exists(), overlay
+        expect((game / "base/PS4/asset.bin").read_bytes(), b"PS4")
         assert not listening("127.0.0.24", first) and not listening("127.0.0.24", second)
         launcher.evaluate("document.getElementById('show24').click()")
         page(show24_shown + " && document.getElementById('stop-play').hidden")
@@ -2335,7 +2377,90 @@ def show24_tile(work, exe, env, name, packager):
             "record": record, "waiting": waiting, "channel": channel, "verify": verified, "plan": plan,
             "trace": trace, "server": server, "show23": show23_state, "stopped": stopped, "screenshots": shots,
             "artScreenshot": str(art_shot),
-            "visibleOrForegroundWindows": windows}
+            "visibleOrForegroundWindows": windows, "legacyTrace": legacy_trace,
+            "modManifest": overlay_bytes.decode("utf-8")}
+
+
+def declare_fixture_overlay(install):
+    """Mark a synthetic installed emulator the way the set assembler marks a mod-aware emulator."""
+    version = (install / "manifests/runtime.txt").read_text().strip()
+    path = install / "manifests" / version / "emulator.json"
+    manifest = json.loads(path.read_bytes())
+    manifest["mod_overlay_v1"] = True
+    write(path, json.dumps(manifest).encode("ascii"))
+
+
+def show23_mod_overlay(work, exe, env, name, packager):
+    """Play the same enabled packs against both kinds of Show 23 runtime."""
+    instance = f"{name}-s23mods"
+    data = exe.parent / f"{brand.ROOT}-test-{instance}"
+    root = work / "show23-mods"
+    install = playable_show23_install(show23_028_install.write_install(root, packager, "0.2.8"))
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", json.dumps(
+        {"show23-install": str(install), "show23-player-name": "Fixture_Player"}).encode("utf-8"))
+    base = root / "base"
+    mods = install / "data/mods"
+    write(base / "PS4/uniform.bin", b"original")
+    write(base / "CROSS/away.bin", b"redirect")
+    write(mods / "Translation/pack.json", b'{"files":[{"path":"PS4/uniform.bin","source":"uniform.txt"}]}')
+    write(mods / "Translation/uniform.txt", b"replacement")
+    write(mods / "Uniform/pack.json", b'{"redirects":[{"path":"PS4/uniform.bin","source":"CROSS/away.bin"}]}')
+    broken = mods / "Broken/pack.json"
+    invalid = (b'{"redirects":[{"path":"PS4/valid.bin","source":"CROSS/away.bin"},'
+               b'{"path":"PS4/invalid.bin","source":"CROSS/missing.bin"}]}')
+    write(broken, invalid)
+    write(mods / "load-order.txt", b"+Translation\n+Broken\n+Uniform\n")
+    trace_file = root / "engine.json"
+    port, first, second = available_ports()
+    env = dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(trace_file),
+               LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}", BB_MODS_MANIFEST=str(root / "ignored.txt"))
+
+    def fingerprint():
+        result = subprocess.run([exe, "-selftest", "fingerprint", install], capture_output=True, env=env,
+                                timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+        assert result.returncode == 0, result.stdout
+        return json.loads(result.stdout)
+
+    rounds = {}
+    for capable in (False, True):
+        if capable:
+            declare_fixture_overlay(install)
+            included = fingerprint()
+            expect([row["value"] for row in included["parts"] if row["key"] == "packs"], ["2"])
+            broken.unlink()
+            expect(fingerprint()["digest"], included["digest"])
+            write(broken, invalid)
+        with session(instance, port, exe, env) as launcher:
+            expect(launcher.command("get-mods", {"game": "show23"})["supported"], capable)
+            launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
+            launcher.evaluate("document.getElementById('show23').click()")
+            expect(launcher.command("play-show23", {"playerName": "Fixture_Player"}), True)
+            playing = launcher.wait_command("get-play", lambda state:
+                (state["phase"] == "playing" and trace_file.exists()) or state.get("result") not in (None, "stopped"))
+            expect(playing["phase"], "playing")
+            trace = json.loads(trace_file.read_bytes())
+            assert not visible_windows(trace["pid"]), trace
+            if capable:
+                manifest = Path(trace["environment"]["BB_MODS_MANIFEST"])
+                expect(manifest.parent, mods)
+                expect(manifest.read_bytes(), b"BBMODS1\nF\tPS4/uniform.bin\tTranslation/uniform.txt\n"
+                       b"R\tPS4/uniform.bin\tCROSS/away.bin\n")
+                expect((playing["modsSkipped"], playing["modName"]), (1, "Broken"))
+                assert "missing.bin" in playing["modReason"], playing
+            else:
+                assert "BB_MODS_MANIFEST" not in trace["environment"], trace
+                assert "modsSkipped" not in playing, playing
+            expect(launcher.command("stop-play"), True)
+            stopped = launcher.wait_command("get-play", lambda state: state["phase"] == "idle")
+            expect(stopped["result"], "stopped")
+            assert not list(mods.glob(".overlay-*.txt"))
+            trace_file.unlink()
+            rounds["supporting" if capable else "legacy"] = {"playing": playing, "trace": trace}
+    expect((base / "PS4/uniform.bin").read_bytes(), b"original")
+    assert not listening(LOOPBACK, first) and not listening(LOOPBACK, second)
+    return {"rounds": rounds, "matchData": included, "packContentUnchanged": True}
 
 
 def versus_engine(install):
@@ -2940,7 +3065,7 @@ def show24_card_import(work, exe, env, name, *, capture=None):
     previous = root / "old-set.json"
     write(previous, old_assets["set.json"])
     stage_bundle(draft, new, game="show24")
-    new_assets = RUNTIME_SET["build"](draft, new, "show24", "1.1.0", previous)
+    new_assets = RUNTIME_SET["build"](draft, new, "show24", "1.5.0", previous, mod_overlay=True)
     expect({entry["part"]: entry["version"] for entry in json.loads(new_assets["set.json"])["parts"]},
            {"emulator": old, "server": new, "profile": old})
     source = SimpleNamespace(repo="ChronoRixun/show24-pc", sets={old: old_assets}, tampered={})
@@ -2984,6 +3109,7 @@ def show24_card_import(work, exe, env, name, *, capture=None):
         setup = launcher.wait_command("get-show24-setup", lambda state: not state["busy"])
         expect(setup["stages"]["finish"]["state"], "done")
         launcher.wait_command("get-show24", lambda state: state["ready"] and not state["checkingRuntime"])
+        expect(launcher.command("get-mods", game)["supported"], False)
         select_game()
         shown("!$('cards-panel').hidden && !$('cards-unavailable').hidden && "
               "$('cards-download').hidden && $('unlock-all-cards-row').hidden")
@@ -2999,6 +3125,9 @@ def show24_card_import(work, exe, env, name, *, capture=None):
         expect(launcher.command("change-show24-runtime", {"operation": "update", "version": new}), True)
         changed = launcher.wait_command("get-show24-runtime-repair", lambda state: not state["busy"])
         assert changed["success"], changed
+        expect(launcher.command("get-mods", game)["supported"], True)
+        emulator = install / "manifests" / new / "emulator.json"
+        expect(json.loads(emulator.read_bytes())["mod_overlay_v1"], True)
         select_game()
         shown("$('cards-unavailable').hidden && !$('cards-download').hidden && "
               "!$('import-cards').disabled && !$('unlock-all-cards').disabled")
@@ -3573,7 +3702,8 @@ def show23_versions_source(work, exe, env, name, packager):
 
 
 def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, multipart=None,
-                     card_ready_only=False, cleanup=False, downloaded_zip_only=False, render_only=False):
+                     card_ready_only=False, cleanup=False, downloaded_zip_only=False, render_only=False,
+                     mods_packager=None):
     work = out / f"capture-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     screenshots.mkdir(parents=True, exist_ok=True)
@@ -3647,7 +3777,9 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
         assert user32.GetForegroundWindow() != window, "The capture window became foreground."
 
     report = Report(work)
-    if render_only:
+    if mods_packager:
+        report.check("show24-mods-capture", lambda: show24_tile(work, exe, env, work.name, mods_packager, capture=capture))
+    elif render_only:
         report.check("show26-render-update-capture", lambda: show26_render_update(work, exe, env, work.name, capture=capture))
     elif multipart:
         report.check("show26-multipart-capture", lambda: show26_multipart(
@@ -3669,7 +3801,7 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
     return int(status or bool(failures))
 
 
-def run(out, packager, multipart=None, multipart_only=False, downloads_only=False):
+def run(out, packager, multipart=None, multipart_only=False, downloads_only=False, mods_only=False):
     work = out / f"run-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     name = work.name
@@ -3677,11 +3809,16 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     top = work / "launcher"
     top.mkdir()
     exe = top / brand.ENTRY
-    if multipart_only or downloads_only:
+    if multipart_only or downloads_only or mods_only:
         shutil.copyfile(RELEASE / exe.name, exe)
         env = {key: value for key, value in os.environ.items() if not key.upper().startswith("LAUNCHER_FIXTURE_")}
         env["LAUNCHER_FIXTURE_MULTI_PROCESS"] = "1"
-        if downloads_only:
+        if mods_only:
+            report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
+            report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
+            report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
+            report.check("friend-match", lambda: friend_match(work, exe, env, name, packager))
+        elif downloads_only:
             release_download_checks(report, work, exe, env, name)
         else:
             show26_multipart_checks(report, work, exe, env, name, multipart)
@@ -3875,6 +4012,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("settings-per-game", lambda: settings_per_game(work, exe, env, name, packager))
     report.check("settings-channel-follow", lambda: settings_channel_follow(work, exe, env, name, packager))
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
+    report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
     report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
     release_download_checks(report, work, exe, env, name)
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))
@@ -3920,6 +4058,7 @@ def main():
     captures.add_argument("--show26-cleanup-capture", type=Path, help="Capture the Show 26 cleanup row and confirmation off-screen")
     captures.add_argument("--show26-multipart-capture", type=Path, help="Capture the Show 26 multipart update row off-screen")
     captures.add_argument("--show26-render-capture", type=Path, help="Capture Show 26 render size states off-screen")
+    captures.add_argument("--mods-capture", type=Path, help="Capture the Mods page with legacy and mod-aware runtimes")
     captures.add_argument("--card-progress-capture", type=Path, help="Capture Cards progress for Show 23, 24 and 26 off-screen")
     captures.add_argument("--show26-card-ready-capture", type=Path, help="Capture Show 26 with carried cards off-screen")
     captures.add_argument("--downloaded-zip-capture", type=Path, help="Capture the release ZIP import controls off-screen")
@@ -3927,6 +4066,7 @@ def main():
     parser.add_argument("--show26-fixtures", type=Path, help="Read-only Show 26 out/fixture-017 directory")
     parser.add_argument("--show26-multipart-only", action="store_true", help="Run only the Show 26 multipart checks")
     parser.add_argument("--downloads-only", action="store_true", help="Run only release download and resume checks")
+    parser.add_argument("--mods-only", action="store_true", help="Run only the Show 23 and 24 runtime checks for mods")
     args = parser.parse_args()
     global SCREENSHOTS
     SCREENSHOTS = args.screenshots.resolve() if args.screenshots else None
@@ -3939,7 +4079,7 @@ def main():
         parser.error("Show 26 multipart checks require --show26-fixtures")
     screenshots = (args.show26_capture or args.card_progress_capture or args.show26_multipart_capture
                    or args.show26_card_ready_capture or args.show26_cleanup_capture or args.downloaded_zip_capture
-                   or args.show26_render_capture)
+                   or args.show26_render_capture or args.mods_capture)
     if screenshots:
         if not args.capture_script or not args.capture_script.is_file():
             parser.error("Window capture requires --capture-script")
@@ -3948,8 +4088,10 @@ def main():
                                 multipart=multipart.resolve() if (args.show26_multipart_capture or
                                     args.show26_cleanup_capture) else None,
                                 card_ready_only=bool(args.show26_card_ready_capture), cleanup=bool(args.show26_cleanup_capture),
-                                downloaded_zip_only=bool(args.downloaded_zip_capture), render_only=bool(args.show26_render_capture))
-    return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None, args.show26_multipart_only, args.downloads_only)
+                                downloaded_zip_only=bool(args.downloaded_zip_capture), render_only=bool(args.show26_render_capture),
+                                mods_packager=args.show23_packager.resolve() if args.mods_capture else None)
+    return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None,
+               args.show26_multipart_only, args.downloads_only, args.mods_only)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,8 @@
 
 #include <rapidjson/document.h>
 
+namespace game_mods { struct overlay; }
+
 // The match fingerprint of a Show 23 install: SHA-256 over a canonical text of one "key value" line
 // per part, in a fixed order. Two installs that would play the same game give the same digest; a
 // part that can change the game changes it. Values never hold a path, so where an install lives does
@@ -22,7 +24,7 @@
 //   engine <version> <sha256>             manifests/<release>/emulator.json bytes
 //   server <version> <sha256>             manifests/<release>/server.json bytes
 //   profile <version> <sha256>            manifests/<release>/profile.json bytes
-//   packs <count>                         enabled content packs, then one line each in load order:
+//   packs <count>                         selected content packs, then one line each in load order:
 //   pack-<n> <sha256>                     the pack's files (relative path, size, SHA-256)
 //   cards none | <sha256> <count>         the imported card list the local server uses
 //   unlock-all-cards true | false         gameplay setting
@@ -62,7 +64,8 @@ namespace show23::fingerprint
     unsigned query_capability(const std::filesystem::path& engine, const std::string& sha256);
 
     // Reads the install as it is. The caller holds the runtime lease (see compute_leased).
-    result compute(const std::filesystem::path& install, const capability_probe& probe = query_capability);
+    result compute(const std::filesystem::path& install, const capability_probe& probe = query_capability,
+                   const game_mods::overlay* play_overlay = nullptr);
     // Inside a shared runtime lease, so no runtime change can land while the parts are read. A launch
     // that must start what was compared calls compute() inside its own Play lease instead.
     result compute_leased(const std::filesystem::path& install, const capability_probe& probe = query_capability);

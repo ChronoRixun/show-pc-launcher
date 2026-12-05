@@ -4,10 +4,12 @@
 #include "child_process.hpp"
 #include "card_import.hpp"
 #include "updater/part_store.hpp"
+#include "mods/game_mods.hpp"
 
 #include <WS2tcpip.h>
 #include <iphlpapi.h>
 #include <utils/string.hpp>
+#include <utils/finally.hpp>
 #include <utils/named_mutex.hpp>
 #include <utils/test_instance.hpp>
 
@@ -338,6 +340,22 @@ namespace show23
         child_process server;
         if (!parts::remember_server_state_version(request.install, request.server_version))
             return {"runtime", 0, "Could not record the local server's progress version."};
+        fs::path manifest_file;
+        const auto remove_mod_manifest = utils::finally([&]
+        {
+            if (!manifest_file.empty()) DeleteFileW(extended(manifest_file).c_str());
+        });
+        location mod_manifest;
+        if (game.mods && !request.mod_manifest.empty())
+        {
+            const auto folder = inspect(game_mods::mods_folder(request.install));
+            const auto name = fs::path(".overlay-" + suffix + ".txt");
+            if (!atomically_write(folder, name, request.mod_manifest))
+                return {"modPack", 0, "Could not write the mod manifest."};
+            manifest_file = folder.path / name;
+            mod_manifest = inspect(manifest_file, false, true);
+            if (!plain_file(mod_manifest)) return {"modPack", 0, "Could not open the mod manifest."};
+        }
         phase(play_phase::server);
         if (!run_server(server, false, server_log)) return {"serverLaunch"};
         const auto deadline = clock::now() + options.ready_timeout;
@@ -371,9 +389,11 @@ namespace show23
         const auto engine_log = logs.path / ("engine-" + suffix);
         // An engine whose preparation wrote the game's trophy set gets it (Show 24); Show 23's plan ignores it.
         const auto trophies = inspect(cache / "trophy" / "trophies.txt", false, true);
-        const auto plan = game.build_launch_plan(request, {exe.path, boot.path, content.path,
+        auto plan = game.build_launch_plan(request, {exe.path, boot.path, content.path,
             source.path.parent_path(), engine_profile.path, user.path, certificate.path, logs.path,
             plain_file(trophies) ? trophies.path.parent_path() : fs::path{}, options.ports.front()});
+        if (!mod_manifest.path.empty())
+            plan.environment.emplace_back(L"BB_MODS_MANIFEST", mod_manifest.path.native());
         child_process engine;
         {
             const auto output = open_log(engine_log, inherit);

@@ -106,8 +106,13 @@ namespace parts
 
         rapidjson::Document doc;
         doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(json.data(), json.size());
-        if (doc.HasParseError() ||
-            !object_has_keys(doc, {"schema", "part", "version", "channel", "min_launcher", "files", "compatibility"}) ||
+        if (doc.HasParseError() || !doc.IsObject())
+            return invalid("Expected a schema 1 part manifest with unique, known fields.");
+        const auto overlay = doc.FindMember("mod_overlay_v1");
+        const auto known_fields = overlay == doc.MemberEnd()
+            ? object_has_keys(doc, {"schema", "part", "version", "channel", "min_launcher", "files", "compatibility"})
+            : object_has_keys(doc, {"schema", "part", "version", "channel", "min_launcher", "files", "compatibility", "mod_overlay_v1"});
+        if (!known_fields ||
             !doc["schema"].IsUint() || doc["schema"].GetUint() != 1)
             return invalid("Expected a schema 1 part manifest with unique, known fields.");
 
@@ -125,6 +130,12 @@ namespace parts
 
         manifest result{*part, std::string(version), release_channel::parse_channel(channel_text),
                         std::string(min_launcher), {}, {}};
+        if (overlay != doc.MemberEnd())
+        {
+            if (*part != id::emulator || !overlay->value.IsBool())
+                return invalid("Only the emulator manifest can declare mod overlay support.");
+            result.mod_overlay = overlay->value.GetBool();
+        }
         const auto& files = doc["files"];
         if (!files.IsArray() || files.Empty() || files.Size() > maximum_files)
             return invalid("Manifest must list between 1 and 2048 files.");

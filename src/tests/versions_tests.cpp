@@ -3,6 +3,7 @@
 #include "../bootstrap/process.hpp"
 #include "../launcher/versioned_start.hpp"
 
+#include <utils/finally.hpp>
 #include <versions/decision.hpp>
 #include <Windows.h>
 
@@ -409,6 +410,25 @@ namespace
         startup.hStdOutput = startup.hStdError = writer;
         PROCESS_INFORMATION info{};
         auto cmd = bootstrap::quote(exe.native()) + (select_manual ? L" --select-manual" : L" --prepare");
+#ifdef LAUNCHER_UPDATE_FIXTURE
+        // CI can use the production mutex names on a machine without a running launcher.
+        const bool isolate = !select_manual && !GetEnvironmentVariableW(L"LAUNCHER_TEST_PRODUCTION_BOOTSTRAP", nullptr, 0);
+        constexpr auto fixture_port = L"LAUNCHER_FIXTURE_PORT";
+        std::wstring previous_port(32768, L'\0');
+        const auto restore_port = utils::finally([&]
+        {
+            if (isolate) SetEnvironmentVariableW(fixture_port, previous_port.empty() ? nullptr : previous_port.c_str());
+        });
+        if (isolate)
+        {
+            previous_port.resize(GetEnvironmentVariableW(fixture_port, previous_port.data(), static_cast<DWORD>(previous_port.size())));
+            if (!write_record(top / "show-pc/fixture-mode", "1.0.0") ||
+                !SetEnvironmentVariableW(fixture_port, L"1"))
+                throw std::runtime_error("Could not configure the disposable bootstrap namespace.");
+            // --prepare uses the fixture port only to enable isolation. It does not contact a feed.
+            cmd += L" -portable --update-fixture -test-instance native-" + bootstrap::widen(request_id());
+        }
+#endif
         if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
             nullptr, top.c_str(), &startup, &info))
             throw std::runtime_error("Could not start disposable bootstrap.");

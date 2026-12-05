@@ -20,13 +20,25 @@ Use ⋯ > Set up again on a configured tile. Verify Files checks the current gam
 
 Play
 For MLB The Show 23 and 24, select Play. Choose a local player name: 3 to 16 letters (A-Z), digits, hyphens or underscores. The game shows any other character, a space included, as X, so a name saved earlier with a space gets an underscore instead (Home tells you). The first launch prepares files and can take a few minutes. A fresh save shows the game's first-launch tutorial. Closing the game stops the local server. Play always starts game version 1.00, even when the 1.21 update is set up (the update is used for card pictures).
-Settings > Game has Fullscreen and Resolution for Show 23 and Show 24. The default is 1080p (1920x1080). Choose 720p (1280x720) if you prefer. The new window size applies the next time you press Play. Fullscreen uses the desktop dimensions.
+Settings > Game has Fullscreen and Resolution for Show 20, Show 23 and Show 24. The default is 1080p (1920x1080). Choose 720p (1280x720) if you prefer. The new window size applies the next time you press Play. Fullscreen uses the desktop dimensions. Show 26 uses its own render size setting.
 In MLB The Show 23's Diamond Dynasty you start with a 26-player squad of Common cards from the game's roster and 5,000 Stubs. Packs, exchanges, programs, Showdown, Mini Seasons and Conquest work. The Community Market and buying Stubs are off, and there is no play against other people.
-MLB The Show 24 plays version 1.00 with its own local server: a team from your game's rosters, packs, Conquest, Mini Seasons, programs, Team Affinity, Showdown and Moments. Its first start prepares the game and compiles shaders, which takes a couple of minutes. It has no special-card import, mods or play against other people yet.
+MLB The Show 24 plays version 1.00 with its own local server: a team from your game's rosters, packs, Conquest, Mini Seasons, programs, Team Affinity, Showdown and Moments. Its first start prepares the game and compiles shaders, which takes a couple of minutes. Download special cards and Unlock all cards are available with an updated local server.
 
 On the MLB The Show 26 tile, Play starts the local server for Diamond Dynasty. Play offline starts without the local server. The Cards panel can download special cards for the prepared run.
 
 To set up or play from a Windows command prompt, follow manual/README.txt.
+
+Mods (MLB The Show 23 and 24)
+With a runtime that supports mods, close the game and open Mods on its tile.
+Choose Add ZIP or Add folder, turn packs on or off, and use the arrows to order
+them. A pack lower in the list wins when two packs replace the same game path.
+Changes apply the next time you press Play. Packs live in that game's data/mods
+folder, and Verify Files continues to check the original game files.
+Never distribute the game's files in a shared pack. Use redirects to point to
+content already in each player's own copy, and include only files you have
+permission to share.
+
+
 
 Download special cards (optional, MLB The Show 23)
 Download special cards in the Show 23 Cards panel makes your PC download the card list, and only the pictures your game files lack, from the publisher's public website (a few minutes with the 1.21 update; without it the first import can take about an hour). It adds about 1,775 special cards with their designed art, mostly from your own 1.21 update files, and 40 event packs (Chase Packs, Diamond Duos). Stop the game and turn off Offline mode first. It runs only when you press the button; please be aware of that website's terms. Without it you have the Live roster cards with player photos. Once your Show 23 profile is available, Unlock all cards in this panel lets you play with the full local catalogue. It applies the next time you Play.

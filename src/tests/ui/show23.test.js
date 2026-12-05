@@ -1435,6 +1435,20 @@ test('Home keeps a fresh runtime read-only until Play', async () => {
     assert.ok(view.requests.some(item => item.command === 'play-show23'));
 });
 
+test('Play displays the broken mod notice while the game is running', async () => {
+    const view = open({
+        'get-show23': { setUp: true, ready: true },
+        'play-show23': true,
+        'get-play': { phase: 'playing', modsSkipped: 1, modName: 'Broken', modReason: 'A source is missing.' }
+    });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('play-mods-skipped').textContent, '1 mod was skipped: Broken — A source is missing.');
+    assert.equal(view.id('play-mods-skipped').hidden, false);
+    assert.equal(view.id('play-result').hidden, true);
+});
+
 test('mod folder buttons send game and pack identifiers to the native command', async () => {
     const view = open({
         'get-mods': { installed: true, folder: 'Q:\\Fixture\\mods', mods: [{ name: 'Team Jerseys', enabled: true }] },

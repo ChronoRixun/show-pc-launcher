@@ -44,6 +44,7 @@ namespace show23
         resolution display_resolution = default_resolution;
         std::string server_version;
         std::optional<versus_launch> versus;
+        std::string mod_manifest;
     };
 
     struct play_options

@@ -76,6 +76,35 @@ TEST(set_manifest_offer_checks_game_release_channel_and_launcher)
     CHECK(!set_manifest::offer_error(beta, "show23", "0.2.10-beta.1", true, "1.0.0-beta.1", channel::stable).empty());
 }
 
+TEST(set_manifest_carries_overlay_support_only_to_the_emulator)
+{
+    std::string error;
+    const std::vector<parts::file> files{{"fixture.bin", 1, std::string(64, 'a')}};
+    const auto capable = set_manifest::parse(set_json("0.2.9", "stable", {},
+        R"("capabilities":["some-future-capability","mod-overlay-v1"],)"), error);
+    CHECK(capable && error.empty());
+    if (!capable) return;
+    for (const auto part : set_manifest::runtime_parts)
+    {
+        const auto manifest = parts::parse(set_manifest::part_manifest_json(*capable, part, files), error);
+        CHECK(manifest && manifest->mod_overlay == (part == parts::id::emulator));
+    }
+    const auto legacy = set_manifest::parse(set_json(), error);
+    const auto legacy_emulator = parts::parse(set_manifest::part_manifest_json(*legacy, parts::id::emulator, files), error);
+    CHECK(legacy_emulator && !legacy_emulator->mod_overlay);
+    const auto unknown = set_manifest::parse(set_json("0.2.9", "stable", {},
+        R"("capabilities":["mod-overlay-v2"],)"), error);
+    const auto unknown_emulator = parts::parse(set_manifest::part_manifest_json(*unknown, parts::id::emulator, files), error);
+    CHECK(unknown_emulator && !unknown_emulator->mod_overlay);
+    for (const auto extra : {
+        R"("capabilities":"mod-overlay-v1",)",
+        R"("capabilities":[42],)",
+        R"("capabilities":["mod-overlay-v1","mod-overlay-v1"],)",
+        R"("capabilities":[],"capabilities":["mod-overlay-v1"],)"
+    })
+        CHECK(!set_manifest::parse(set_json("0.2.9", "stable", {}, extra), error));
+}
+
 TEST(set_manifest_writes_part_manifests_in_the_packager_format)
 {
     std::string error;

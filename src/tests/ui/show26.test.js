@@ -641,3 +641,26 @@ test('show26 switches its active ZIP download to selected local files after canc
     assert.equal(view.id('setup-zip-import').hidden, true);
     assert.equal(view.id('setup-done').hidden, false);
 });
+
+test('Settings identifies which games use the three display controls in every language', async () => {
+    const view = open({}, {});
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    const labels = ['resolution', 'fullscreen'].map(id => view.document.querySelector(`label[for="${id}"]`));
+    const note = view.id('show26-render-scope');
+    for (const [language, wording] of [
+        ['en', /uses this render size/i], ['fr', /utilise cette taille de rendu/i],
+        ['es', /usa este tamaño de renderizado/i], ['ru', /использует этот размер рендеринга/i]
+    ]) {
+        view.window.LauncherI18n.setLanguage(language);
+        view.window.LauncherI18n.applyStaticTranslations();
+        for (const label of labels) {
+            assert.match(label.textContent, /MLB The Show 20, 23/);
+            assert.match(label.textContent, /24/);
+        }
+        assert.match(note.textContent, /MLB The Show 26/);
+        assert.match(note.textContent, wording);
+    }
+    assert.match(view.id('show26-render-size').getAttribute('aria-describedby'), /show26-render-scope/);
+});

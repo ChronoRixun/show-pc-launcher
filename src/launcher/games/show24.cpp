@@ -84,7 +84,7 @@ namespace games
         .server_ignored_prefix = L"SHOW24_",
         .card_import = true,
         .unlock_all_cards = true,
-        .mods = false,
+        .mods = true,
         .manual_commands = false,
         .setup_packages = false,
         .versus = false,

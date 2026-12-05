@@ -501,7 +501,7 @@
             const result = await run('get-mods', { game: tile.desc.key });
             if (tile.game.folder === folder && result?.installed) {
                 const mods = result.mods || [];
-                tile.mods = { enabled: mods.filter(mod => mod.enabled).length, total: mods.length };
+                tile.mods = { enabled: mods.filter(mod => mod.enabled && !mod.error).length, total: mods.length };
                 paintHome();
             }
         }
@@ -1836,6 +1836,8 @@
         status('play-result-text', message);
         status('play-result-log', current.log);
         $('play-result').hidden = !message;
+        status('play-mods-skipped', current.modsSkipped ? t(current.modsSkipped === 1 ? 'mods.skippedOne' : 'mods.skippedMany',
+            { count: current.modsSkipped, name: redactProfilePaths(current.modName || ''), reason: redactProfilePaths(current.modReason || '') }) : '');
         status('player-name-warning', tile.nameSaveFailed ? t('playerName.saveFailed') : replacedNameNotice());
     }
 

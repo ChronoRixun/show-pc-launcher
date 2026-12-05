@@ -31,6 +31,7 @@ namespace set_manifest
         release_channel::channel channel;
         std::string min_launcher;
         std::array<package, runtime_parts.size()> packages; // emulator, server, profile
+        bool mod_overlay{};
     };
 
     std::optional<manifest> parse(std::string_view json, std::string& error);
