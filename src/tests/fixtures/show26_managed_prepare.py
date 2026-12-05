@@ -1,10 +1,12 @@
 """Stand-in package command for the launcher's managed-install feature check."""
 
+from contextlib import ExitStack
 import hashlib
 import json
 import msvcrt
 import shutil
 import sys
+from tempfile import TemporaryDirectory
 import time
 from pathlib import Path
 
@@ -17,6 +19,52 @@ def write_json(path, value):
     temporary = path.with_suffix(".new")
     temporary.write_text(json.dumps(value), encoding="utf-8")
     temporary.replace(path)
+
+
+def prepared_cache_inputs(dump, package, height):
+    # Model the relinker's output. Its own bytes do not affect these images unless
+    # the stand-in patch changes the emitted base image.
+    patch = package / "patches/fixture-relink-output.json"
+    base = b"fixture base executable" + (patch.read_bytes() if patch.is_file() else b"")
+    images = {name: base + name.encode() for name in ("app.exe", "app-online.exe")}
+    inputs = dict(images, **{"app0/eboot.bin": (dump / "eboot.bin").read_bytes()})
+    libc = dump / "sce_module/libc.prx"
+    if libc.is_file():
+        inputs["app0/sce_module/libc.prx.guest.prx"] = libc.read_bytes()
+    for path in (package / "runtime/libs").iterdir():
+        if path.is_file() and path.suffix.lower() in (".prx", ".dll"):
+            inputs[f"libs/{path.name}"] = path.read_bytes()
+    prepared = dict(inputs)
+    if height:
+        for name, image in images.items():
+            variant = f"{Path(name).stem}-{height}.exe"
+            prepared[variant] = image + f": fixture render table {height}".encode()
+    return inputs, prepared
+
+
+def publish_switch(root, replacements, removals):
+    # Keep both cache directories in the same switch as the fixture's prepared
+    # files and selection. Restore them if a replacement fails.
+    with TemporaryDirectory(dir=root, prefix=".fixture-switch-") as folder, ExitStack() as rollback:
+        transaction = Path(folder)
+        for index, path in enumerate(removals):
+            if path.exists():
+                backup = transaction / f"removed-{index}"
+                path.replace(backup)
+                rollback.callback(backup.replace, path)
+        for index, (path, contents) in enumerate(replacements.items()):
+            staged = transaction / f"new-{index}"
+            staged.write_bytes(contents)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists():
+                backup = transaction / f"old-{index}"
+                shutil.copyfile(path, backup)
+                staged.replace(path)
+                rollback.callback(backup.replace, path)
+            else:
+                staged.replace(path)
+                rollback.callback(path.unlink)
+        rollback.pop_all()
 
 
 def prepare():
@@ -90,25 +138,30 @@ def prepare():
         print("import: done 1 cards", flush=True)
         return
     assert "--update-in-place" in flags or "--carry-from" in flags
-    old = json.loads(selection.read_bytes()) if selection.exists() else {}
-    runtime = package / "runtime"
-    runtime_files = [runtime / "relinker.exe"]
-    runtime_files.extend(path for path in (runtime / "libs").glob("*") if path.is_file())
-    runtime_hashes = {path.relative_to(runtime).as_posix(): sha(path) for path in runtime_files}
+    cache_inputs, prepared = prepared_cache_inputs(dump, package, height)
+    cache_hashes = {name: hashlib.sha256(contents).hexdigest() for name, contents in cache_inputs.items()}
+    prepared_hashes = {name: hashlib.sha256(contents).hexdigest() for name, contents in prepared.items()}
+    prior_files = prior_stamp.get("prepared_files", {})
+    active_matches = all((run / name).is_file() and sha(run / name) == digest
+                         for name, digest in prior_files.items())
+    caches_compatible = active_matches and prior_stamp.get("cache_inputs") == cache_hashes
     run.mkdir(parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
     (root / ".install26.lock").touch()
-    # The fixture uses its dump/render key for the prepared images and hashes the stand-in runtime files.
-    if old and (old["input_key"] != key or prior_stamp.get("runtime_hashes") != runtime_hashes):
-        for shaders in (run / "_PipelineCache", run / "peer/_PipelineCache"):
-            if shaders.exists():
-                shutil.rmtree(shaders)
     generation = root / "prepared" / key
     generation.mkdir(parents=True, exist_ok=True)
-    write_json(stamp, {"inputs": inputs, "runtime_hashes": runtime_hashes})
-    write_json(selection, {"schema": 1, "input_key": key, "inventory_sha256": sha(run / "preview26.json"),
+    removals = [run / name for name in prior_files.keys() - prepared.keys()]
+    if selection.exists() and not caches_compatible:
+        removals.extend((run / "_PipelineCache", run / "peer/_PipelineCache"))
+    replacements = {run / name: contents for name, contents in prepared.items()
+                    if prior_files.get(name) != prepared_hashes[name] or not active_matches}
+    replacements[stamp] = json.dumps({"inputs": inputs, "cache_inputs": cache_hashes,
+                                      "prepared_files": prepared_hashes}).encode()
+    replacements[selection] = json.dumps({"schema": 1, "input_key": key,
+        "inventory_sha256": hashlib.sha256(replacements[stamp]).hexdigest(),
         "package": {"version": version, "path": str(package), "manifest_sha256": sha(manifest),
-                    "sums_sha256": sha(sums)}, "import_cache": str(cache), "art_key": None})
+                    "sums_sha256": sha(sums)}, "import_cache": str(cache), "art_key": None}).encode()
+    publish_switch(root, replacements, removals)
 
 
 if __name__ == "__main__":

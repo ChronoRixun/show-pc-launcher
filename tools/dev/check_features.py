@@ -664,6 +664,89 @@ def seed_show26_shader_caches(run):
     return caches
 
 
+def expect_show26_shader_caches(caches, *, kept):
+    for directory, content in caches.items():
+        if kept:
+            compiled = directory / "compiled"
+            assert compiled.is_file(), f"Shader cache was removed: {directory}"
+            expect(compiled.read_bytes(), content)
+        else:
+            assert not directory.exists(), directory
+
+
+def show26_shader_cache_inputs(work):
+    """Exercise the stand-in Prepare's cache inputs independently of the launcher."""
+    from unittest.mock import patch
+
+    root = work / "shader-cache-inputs"
+    package, dump, run = root / "package", root / "dump", root / "install/run"
+    prepare = package / "tools/prepare26.py"
+    write(prepare, (ROOT / "src/tests/fixtures/show26_managed_prepare.py").read_bytes())
+    write(package / "show26-package.json", b'{"version":"0.1.11"}')
+    write(package / "SHA256SUMS.txt", b"fixture inventory")
+    write(package / "runtime/relinker.exe", b"relinker v1")
+    write(package / "runtime/libs/transfer.prx", b"translator v1")
+    write(dump / "eboot.bin", b"copied executable v1")
+    write(dump / "sce_module/libc.prx", b"guest libc v1")
+    write(dump / "sce_sys/param.json", b"{}")
+
+    def switch(height):
+        result = subprocess.run([sys.executable, "-B", prepare, dump, run, "--update-in-place",
+                                 "--import-cache", run.parent / "import-cache", "--render-height", str(height)],
+                                capture_output=True, text=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+        assert result.returncode == 0, result.stderr
+
+    switch(720)
+    caches = seed_show26_shader_caches(run)
+    switch(900)
+    expect_show26_shader_caches(caches, kept=True)
+    cases = {"render-size-only": "kept"}
+    for label, path, data, height, kept in (
+        ("tools-only", package / "tools/helper.py", b"# updated tool", 900, True),
+        ("identical-relink", package / "runtime/relinker.exe", b"relinker v2", 720, True),
+        ("base-image", package / "patches/fixture-relink-output.json", b'{"image":"patched"}', 720, False),
+        ("copied-eboot", dump / "eboot.bin", b"copied executable v2", 720, False),
+        ("guest-libc", dump / "sce_module/libc.prx", b"guest libc v2", 720, False),
+        ("translator", package / "runtime/libs/transfer.prx", b"translator v2", 720, False),
+        ("repaired-cap", run / "app-online-720.exe", b"corrupt cap", 900, False),
+        ("missing-active-input", run / "libs/transfer.prx", None, 900, False),
+    ):
+        caches = seed_show26_shader_caches(run)
+        if data is None:
+            path.unlink()
+        else:
+            write(path, data)
+        switch(height)
+        expect_show26_shader_caches(caches, kept=kept)
+        cases[label] = "kept" if kept else "cleared"
+    expect((run / "libs/transfer.prx").read_bytes(), b"translator v2")
+    caches = seed_show26_shader_caches(run)
+    selection = run.parent / "selection.json"
+    prior_selection = selection.read_bytes()
+    target = run / "app.exe"
+    prior_image = target.read_bytes()
+    replace = Path.replace
+
+    def refuse_selection(path, destination):
+        if destination == selection and path.name.startswith("new-"):
+            raise PermissionError("Fixture: selection could not be published")
+        return replace(path, destination)
+
+    publish = runpy.run_path(str(prepare))["publish_switch"]
+    with patch.object(Path, "replace", refuse_selection):
+        try:
+            publish(run.parent, {target: b"new image", selection: b"new selection"}, caches)
+        except PermissionError as error:
+            expect(str(error), "Fixture: selection could not be published")
+        else:
+            raise AssertionError("The fixture switch should have failed")
+    expect(selection.read_bytes(), prior_selection)
+    expect(target.read_bytes(), prior_image)
+    expect_show26_shader_caches(caches, kept=True)
+    cases["failed-switch"] = "restored"
+    return cases
+
+
 def show26_render_update(work, exe, env, name, *, capture=None):
     first, second = "0.1.8", "0.1.9"
     old, _ = show26_part_feed(first, b"old fixture runtime", runnable=True)
@@ -752,8 +835,7 @@ def show26_render_update(work, exe, env, name, *, capture=None):
                 channel("pending")
                 downloaded = [path.rsplit("/", 1)[-1] for path in requests if f"/v{second}/" in path and path.endswith(".zip")]
                 expect(downloaded, [part["name"] for part in parts if part["part"] == "runtime"])
-                for directory in shaders:
-                    assert not directory.exists(), directory
+                expect_show26_shader_caches(shaders, kept=False)
                 launcher.evaluate("document.getElementById('settings').click()")
             pending = journal()
             expect(pending["trial"]["version"], second)
@@ -780,8 +862,7 @@ def show26_render_update(work, exe, env, name, *, capture=None):
             expect(prepared["trial"]["version"], second)
             assert prepared["trial"]["input_key"] != pending["trial"]["input_key"]
             expect(json.loads((run / "preview26.json").read_bytes())["inputs"]["render_height"], 720)
-            for directory in shaders:
-                assert not directory.exists(), directory
+            expect_show26_shader_caches(shaders, kept=True)
             expect(json.loads((install / "prepare-args.json").read_bytes())[-2:], ["--render-height", "720"])
             assert not (run / "play-args.json").exists()
             (install / "pause-prepare").unlink(missing_ok=True)
@@ -803,7 +884,7 @@ def show26_render_update(work, exe, env, name, *, capture=None):
                 shown(f"!{select}.disabled && {select}.value === '720p'")
             evidence["fresh" if fresh else "update"] = {"trialBefore": pending["trial"],
                 "trialAfter": prepared["trial"], "current": journal()["current"], "changedWithoutPlay": True,
-                "renderChangeClearedShaderCaches": True,
+                "renderChangeKeptShaderCaches": True,
                 "probesFor019": capability_trace.read_text().splitlines().count(second) - prior_probes}
             if not fresh:
                 evidence["update"]["runtimeUpdateClearedShaderCaches"] = True
@@ -1214,6 +1295,7 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 expect(launcher.command("fetch-show26-cards")["busy"], True)
                 cards = launcher.wait_command("get-show26-cards", lambda value: not value["busy"])
                 assert cards["result"] == "complete", cards
+            shaders = seed_show26_shader_caches(run)
             if render_scenario:
                 expect(render_ready()["sizes"], ["full", "1080p"])
                 assert set_render("720p")["message"]
@@ -1222,8 +1304,8 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 expect(set_render("1080p")["pending"], "1080p")
                 expect(render_ready()["value"], "1080p")
                 assert "--render-1080p" in json.loads((install / "prepare-args.json").read_bytes())
+                expect_show26_shader_caches(shaders, kept=True)
             write(run / "_sd/save.dat", b"save after the first confirmed version")
-            shaders = seed_show26_shader_caches(run)
 
         shutil.copyfile(directory / "feeds/updated.json", feed_path)
         check(second, changed[0]["size"])
@@ -1252,8 +1334,7 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 assert all((data / "packages" / f"show26-{version}").is_dir()
                            for version in ("0.1.4", "0.1.5", legacy))
             shot("pending")
-            for directory, content in shaders.items():
-                expect((directory / "compiled").read_bytes(), content)
+            expect_show26_shader_caches(shaders, kept=True)
             play("offline")
             expect(wait_for("pending")["installed"], first)
             control.write_text("fail")
@@ -1298,6 +1379,7 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 render_shot("preparing",
                     "/Preparing MLB The Show 26/.test(document.getElementById('show26-render-result').textContent)")
                 expect(render_ready()["value"], "720p")
+                expect_show26_shader_caches(shaders, kept=True)
                 (install / "pause-prepare").unlink(missing_ok=True)
                 arguments = json.loads((install / "prepare-args.json").read_bytes())
                 expect(arguments[0], "--update-in-place")
@@ -1321,11 +1403,13 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                     expect(launcher.command("get-show26-render-size")["pending"], "full")
                     expect(json.loads((run / "preview26.json").read_bytes())["inputs"]["render_height"], 720)
                 expect(render_ready()["value"], "full")
+                expect_show26_shader_caches(shaders, kept=True)
                 expect(json.loads((install / "prepare-args.json").read_bytes())[-2:], ["--render-height", "0"])
                 expect(play("offline")["message"], "")
                 expect(json.loads((run / "play-args.json").read_bytes()), ["offline"])
                 expect(set_render("900p")["pending"], "900p")
                 expect(render_ready()["value"], "900p")
+                expect_show26_shader_caches(shaders, kept=True)
                 expect(play("online")["message"], "")
                 expect(json.loads((run / "play-args.json").read_bytes()), ["--render-height", "900", "online"])
                 expect(len(requests), request_count)
@@ -1369,15 +1453,10 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 manual = wait_for("up-to-date")
                 assert not manual_zip.exists() and int(manual["cleanupNotice"]) >= 5 * 1024**2, manual
                 cleanup_evidence["manual"] = manual
-            shaders = seed_show26_shader_caches(run)
             expect(launcher.command("restore-show26-package", {"version": first}), True)
             expect(wait_for("ready")["installed"], first)
-            for directory, content in shaders.items():
-                if render_scenario:
-                    # The older package falls back from 900p to full size during rollback.
-                    assert not directory.exists(), directory
-                else:
-                    expect((directory / "compiled").read_bytes(), content)
+            # Both fixture packages use the same cache-aware Prepare, including a fallback to full size.
+            expect_show26_shader_caches(shaders, kept=True)
             expect((run / "_sd/save.dat").read_bytes(), b"save after the first confirmed version")
             expect((cache / "card-art/card.webp").read_bytes(), b"legacy artwork" if legacy else b"cached artwork")
             expect(launcher.command("verify-show26")["busy"], True)
@@ -1402,8 +1481,7 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
             assert not visible_windows(launcher.pid)
     return {"versions": [first, second], "zipRequests": downloaded, "changedBytes": changed[0]["size"],
             "assembly": True, "simulatedReadiness": runnable, "cardsKept": runnable, "restored": runnable,
-            "serverUpdateKeptShaderCaches": runnable, "rollbackKeptShaderCaches": runnable and not render_scenario,
-            "rollbackRenderFallbackClearedShaderCaches": render_scenario,
+            "serverUpdateKeptShaderCaches": runnable, "rollbackKeptShaderCaches": runnable,
             "migrated": legacy, "archivedDistinctSave": bool(legacy), "renderSize": render_evidence}
 
 
@@ -4018,6 +4096,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))
     report.check("show26-card-import", lambda: show26_card_import(work, exe, env, name))
     report.check("show26-render-update", lambda: show26_render_update(work, exe, env, name))
+    report.check("show26-shader-cache-inputs", lambda: show26_shader_cache_inputs(work))
     if multipart:
         show26_multipart_checks(report, work, exe, env, name, multipart)
     report.check("show23-match-data", lambda: show23_match_data(work, exe, env, name, packager))
