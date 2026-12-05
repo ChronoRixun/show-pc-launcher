@@ -37,7 +37,8 @@ def prepare():
     key = hashlib.sha256((dump / "eboot.bin").read_bytes()).hexdigest()
     selection = root / "selection.json"
     stamp = run / "preview26.json"
-    prior = json.loads(stamp.read_bytes())["inputs"] if stamp.exists() else {}
+    prior_stamp = json.loads(stamp.read_bytes()) if stamp.exists() else {}
+    prior = prior_stamp.get("inputs", {})
     if "--render-height" in flags:
         height = int(flags[flags.index("--render-height") + 1])
         assert height in (0, 720, 900) and "--render-1080p" not in flags
@@ -90,16 +91,21 @@ def prepare():
         return
     assert "--update-in-place" in flags or "--carry-from" in flags
     old = json.loads(selection.read_bytes()) if selection.exists() else {}
+    runtime = package / "runtime"
+    runtime_files = [runtime / "relinker.exe"]
+    runtime_files.extend(path for path in (runtime / "libs").glob("*") if path.is_file())
+    runtime_hashes = {path.relative_to(runtime).as_posix(): sha(path) for path in runtime_files}
     run.mkdir(parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
     (root / ".install26.lock").touch()
-    if old.get("package", {}).get("version") != version:
+    # The fixture uses its dump/render key for the prepared images and hashes the stand-in runtime files.
+    if old and (old["input_key"] != key or prior_stamp.get("runtime_hashes") != runtime_hashes):
         for shaders in (run / "_PipelineCache", run / "peer/_PipelineCache"):
             if shaders.exists():
                 shutil.rmtree(shaders)
     generation = root / "prepared" / key
     generation.mkdir(parents=True, exist_ok=True)
-    write_json(stamp, {"inputs": inputs})
+    write_json(stamp, {"inputs": inputs, "runtime_hashes": runtime_hashes})
     write_json(selection, {"schema": 1, "input_key": key, "inventory_sha256": sha(run / "preview26.json"),
         "package": {"version": version, "path": str(package), "manifest_sha256": sha(manifest),
                     "sums_sha256": sha(sums)}, "import_cache": str(cache), "art_key": None})

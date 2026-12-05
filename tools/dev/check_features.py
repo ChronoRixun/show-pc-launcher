@@ -640,12 +640,14 @@ def show26_part_feed(version, payload, *, runnable=False):
         members["python"] = {path: data for path, data in show26_package_members({}, version).items()
                              if path.startswith("python/")}
     assets, parts = {}, []
+    compression = ZIP_DEFLATED if runnable else ZIP_STORED
     for role, files in members.items():
         leaf = f"show26-{role}-{version}.zip"
         with BytesIO() as stream:
-            with ZipFile(stream, "w", ZIP_DEFLATED if runnable else ZIP_STORED) as archive:
+            with ZipFile(stream, "w") as archive:
                 for path, contents in files.items():
-                    archive.writestr(path, contents)
+                    # Keep unchanged parts byte-identical across independently built releases.
+                    archive.writestr(ZipInfo(path), contents, compress_type=compression)
             assets[leaf] = stream.getvalue()
         parts.append({"part": role, "version": version, "name": leaf, "size": len(assets[leaf]),
                       "sha256": hashlib.sha256(assets[leaf]).hexdigest()})
@@ -653,6 +655,13 @@ def show26_part_feed(version, payload, *, runnable=False):
                                    "min_launcher": "1.4.0", "parts": parts}).encode()
     fixture = SimpleNamespace(repo="ChronoRixun/show26-pc", sets={version: assets}, tampered={})
     return fixture, parts
+
+
+def seed_show26_shader_caches(run):
+    caches = {run / "_PipelineCache": b"primary shaders", run / "peer/_PipelineCache": b"peer shaders"}
+    for directory, content in caches.items():
+        write(directory / "compiled", content)
+    return caches
 
 
 def show26_render_update(work, exe, env, name, *, capture=None):
@@ -720,6 +729,7 @@ def show26_render_update(work, exe, env, name, *, capture=None):
             capability_trace = control.with_suffix(".capabilities")
             prior_probes = capability_trace.read_text().splitlines().count(second) if capability_trace.exists() else 0
             if fresh:
+                shown("!!document.querySelector('#game-list [data-game=show26]')")
                 launcher.evaluate("document.getElementById('settings').click()")
                 shown(f"{select}.disabled && /Set up MLB The Show 26/.test({reason})")
             expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
@@ -737,10 +747,13 @@ def show26_render_update(work, exe, env, name, *, capture=None):
                 fixture.sets.update(updated.sets)
                 download(second)
                 control.write_text("probe-error")
+                shaders = seed_show26_shader_caches(run)
                 expect(launcher.command("update-show26-package", {"version": second}), True)
                 channel("pending")
                 downloaded = [path.rsplit("/", 1)[-1] for path in requests if f"/v{second}/" in path and path.endswith(".zip")]
                 expect(downloaded, [part["name"] for part in parts if part["part"] == "runtime"])
+                for directory in shaders:
+                    assert not directory.exists(), directory
                 launcher.evaluate("document.getElementById('settings').click()")
             pending = journal()
             expect(pending["trial"]["version"], second)
@@ -755,6 +768,7 @@ def show26_render_update(work, exe, env, name, *, capture=None):
                 (install / "pause-prepare").touch()
                 expect(launcher.command("verify-show26")["busy"], True)
                 expect(rendered()["blocked"], False)
+            shaders = seed_show26_shader_caches(run)
             launcher.evaluate(f"(() => {{ const size = {select}; size.value = '720p'; "
                               "size.dispatchEvent(new Event('change')); })()")
             if not fresh:
@@ -766,6 +780,8 @@ def show26_render_update(work, exe, env, name, *, capture=None):
             expect(prepared["trial"]["version"], second)
             assert prepared["trial"]["input_key"] != pending["trial"]["input_key"]
             expect(json.loads((run / "preview26.json").read_bytes())["inputs"]["render_height"], 720)
+            for directory in shaders:
+                assert not directory.exists(), directory
             expect(json.loads((install / "prepare-args.json").read_bytes())[-2:], ["--render-height", "720"])
             assert not (run / "play-args.json").exists()
             (install / "pause-prepare").unlink(missing_ok=True)
@@ -787,7 +803,10 @@ def show26_render_update(work, exe, env, name, *, capture=None):
                 shown(f"!{select}.disabled && {select}.value === '720p'")
             evidence["fresh" if fresh else "update"] = {"trialBefore": pending["trial"],
                 "trialAfter": prepared["trial"], "current": journal()["current"], "changedWithoutPlay": True,
+                "renderChangeClearedShaderCaches": True,
                 "probesFor019": capability_trace.read_text().splitlines().count(second) - prior_probes}
+            if not fresh:
+                evidence["update"]["runtimeUpdateClearedShaderCaches"] = True
     return evidence
 
 
@@ -1204,8 +1223,7 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 expect(render_ready()["value"], "1080p")
                 assert "--render-1080p" in json.loads((install / "prepare-args.json").read_bytes())
             write(run / "_sd/save.dat", b"save after the first confirmed version")
-            write(run / "_PipelineCache/compiled", b"old shaders")
-            write(run / "peer/_PipelineCache/compiled", b"old peer shaders")
+            shaders = seed_show26_shader_caches(run)
 
         shutil.copyfile(directory / "feeds/updated.json", feed_path)
         check(second, changed[0]["size"])
@@ -1234,7 +1252,8 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 assert all((data / "packages" / f"show26-{version}").is_dir()
                            for version in ("0.1.4", "0.1.5", legacy))
             shot("pending")
-            assert not (run / "_PipelineCache").exists() and not (run / "peer/_PipelineCache").exists()
+            for directory, content in shaders.items():
+                expect((directory / "compiled").read_bytes(), content)
             play("offline")
             expect(wait_for("pending")["installed"], first)
             control.write_text("fail")
@@ -1350,10 +1369,15 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 manual = wait_for("up-to-date")
                 assert not manual_zip.exists() and int(manual["cleanupNotice"]) >= 5 * 1024**2, manual
                 cleanup_evidence["manual"] = manual
-            write(run / "_PipelineCache/compiled", b"updated shaders")
+            shaders = seed_show26_shader_caches(run)
             expect(launcher.command("restore-show26-package", {"version": first}), True)
             expect(wait_for("ready")["installed"], first)
-            assert not (run / "_PipelineCache").exists()
+            for directory, content in shaders.items():
+                if render_scenario:
+                    # The older package falls back from 900p to full size during rollback.
+                    assert not directory.exists(), directory
+                else:
+                    expect((directory / "compiled").read_bytes(), content)
             expect((run / "_sd/save.dat").read_bytes(), b"save after the first confirmed version")
             expect((cache / "card-art/card.webp").read_bytes(), b"legacy artwork" if legacy else b"cached artwork")
             expect(launcher.command("verify-show26")["busy"], True)
@@ -1378,6 +1402,8 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
             assert not visible_windows(launcher.pid)
     return {"versions": [first, second], "zipRequests": downloaded, "changedBytes": changed[0]["size"],
             "assembly": True, "simulatedReadiness": runnable, "cardsKept": runnable, "restored": runnable,
+            "serverUpdateKeptShaderCaches": runnable, "rollbackKeptShaderCaches": runnable and not render_scenario,
+            "rollbackRenderFallbackClearedShaderCaches": render_scenario,
             "migrated": legacy, "archivedDistinctSave": bool(legacy), "renderSize": render_evidence}
 
 
