@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.3
 
 - The MLB The Show 26 render size can be changed right after an update; when it can't, the row says why.
 
