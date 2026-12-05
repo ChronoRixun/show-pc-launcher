@@ -4,6 +4,7 @@
 
 - The Cards panel confirms long first downloads and estimates the time remaining when page progress is available. MLB The Show 26 card downloads can be canceled from the panel.
 - MLB The Show 20 can download its archived special-card catalogue with local server 0.1.1 or newer. Interrupted downloads keep finished pages for the next run.
+- After Set up, the game's Home page shows the installed engine and server version right away instead of a dash.
 
 ## 1.5.0
 

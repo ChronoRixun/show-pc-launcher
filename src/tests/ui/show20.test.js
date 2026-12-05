@@ -74,3 +74,43 @@ test('Show 20 confirms the first download, estimates from slow pages and never w
     assert.match(view.id('cards-result').textContent, /finished pages are kept/i);
     assert.doesNotMatch(view.id('cards-result').textContent, /pictures/i);
 });
+
+test('Show 20 displays the installed runtime immediately after Set up', async () => {
+    let installed = '';
+    const selectedFolders = ['Q:/Fixture/Show20 base', 'Q:/Fixture/Show20 install'];
+    const view = page({
+        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/launcher-update.js', 'app/game-channel-view.js', 'app/main.js'],
+        backend: { handle(command) {
+            switch (command) {
+                case 'get-settings': return { language: 'en', channel: 'stable' };
+                case 'get-games': return [{ key: 'show20', displayName: 'MLB The Show 20',
+                    features: { runtimeChannel: true, setupPackages: false },
+                    commands: { status: 'get-show20', setup: 'setup-show20', setupStatus: 'get-show20-setup' } }];
+                case 'get-show20': return { ready: !!installed, setUp: !!installed, version: '1.00' };
+                case 'get-game-channel': return { game: 'show20', installed, latest: '0.1.1',
+                    cached: installed ? '' : '0.1.1', phase: 'up-to-date' };
+                case 'browse-folder': return selectedFolders.shift();
+                case 'setup-show20': return { busy: true };
+                case 'get-show20-setup':
+                    installed = '0.1.1';
+                    return { busy: false, stages: { finish: { state: 'done', findings: [] } } };
+            }
+            return null;
+        } }
+    });
+    const id = name => view.document.getElementById(name);
+    await view.clock.advance(0);
+    assert.equal(id('scorebug-runtime').textContent, '—');
+    id('setup-open').click();
+    id('base-choose').click();
+    await view.clock.advance(0);
+    id('install-folder').click();
+    await view.clock.advance(0);
+    id('setup-continue').click();
+    await view.clock.advance(0);
+    assert.equal(id('setup-done').hidden, false);
+    id('setup-done').click();
+    await view.clock.advance(0);
+    assert.equal(id('scorebug-runtime').textContent, '0.1.1', 'Home reflects the version activated by Set up');
+    assert.equal(id('game-channel-version-show20').textContent, 'Engine and server · 0.1.1');
+});

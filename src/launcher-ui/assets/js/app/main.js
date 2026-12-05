@@ -1242,7 +1242,10 @@
             tile.setupBusy = false;
             if (isCurrent(tile)) setupInputsChanged();
         }
-        if (finished) await offerCardImport(tile);
+        if (finished) {
+            await window.GameChannelView?.reread();
+            await offerCardImport(tile);
+        }
     }
 
     async function verify() {
