@@ -85,6 +85,19 @@ An invalid or stale startup manifest uses stock. If an overlay source later
 disappears, becomes unsafe or hides a roster behind a directory, the server
 logs the affected source and serves stock for that roster.
 
+Roster packs change the rosters for Exhibition, new Franchises (Current
+Rosters) and new March to October saves. Existing saves keep their rosters,
+and Diamond Dynasty uses its own card catalogue, so it isn't affected.
+
+| Mode | Roster used |
+| --- | --- |
+| Play Now > Exhibition | The active roster: the Live roster (`FRONTEND/STATS/ROSTER_LIVE.DAT`) the game gets from the local server at sign-in. A change applies after Play is restarted. |
+| Franchise > Start New, Current Rosters | A copy of the active roster in the new save. Existing franchises keep their own copy. |
+| Franchise > Start New, Default Rosters | The original rosters. A `FRONTEND/STATS/ROSTER.DAT` pack does not change them (partly verified). |
+| March to October | `FRONTEND/STATS/ROSTER_MTO.DAT`, copied into the new save. |
+| Road to the Show | Not verified yet. |
+| Diamond Dynasty | Not affected. It uses the local server's card catalogue. |
+
 ## Runtime sets
 
 In the release's schema 1 `set.json` for either game, publish these top-level
