@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
 
-- The Cards panel confirms long first downloads and estimates the time remaining when page progress is available. MLB The Show 26 card downloads can be canceled from the panel.
-- MLB The Show 20 can download its archived special-card catalogue with local server 0.1.1 or newer. Interrupted downloads keep finished pages for the next run.
+- Before a first special-card download, the Cards panel says how long it can take and that you can keep using your PC and cancel at any time. The panel shows the time remaining when the game reports page progress. MLB The Show 26 card downloads can be canceled from the panel.
+- MLB The Show 20 can download special cards with engine and server set 0.1.1 or newer, about 30 minutes the first time. Interrupted downloads keep finished pages for the next run.
 - After Set up, the game's Home page shows the installed engine and server version right away instead of a dash.
 
 ## 1.5.0
