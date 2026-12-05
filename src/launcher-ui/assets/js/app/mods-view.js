@@ -57,12 +57,19 @@
             mod.version && t('mods.version', { version: mod.version }),
             mod.author && t('mods.by', { author: mod.author }),
             t(mod.files === 1 ? 'mods.fileCountOne' : 'mods.fileCount', { count: mod.files || 0, size: formatSize(mod.size) }),
+            mod.autoMapped && t(mod.autoMapped === 1 ? 'mods.autoMappedOne' : 'mods.autoMapped', { count: mod.autoMapped }),
             !mod.enabled && t('mods.off')
         ].filter(Boolean).map(escapeHtml).join(' <i class="sep" aria-hidden="true"></i> ');
         const iconButton = (action, symbol, labelKey, disabled = false) => {
             const label = escapeHtml(t(labelKey));
             return `<button class="icon-btn content-pack-${action}" type="button" ${focus(action)} aria-label="${label}" title="${label}"${disabled ? ' disabled' : ''}>${icon(symbol)}</button>`;
         };
+        const missing = mod.missingDestinations || [];
+        const more = (mod.missingDestinationCount || 0) - missing.length;
+        const notices = missing.map(path => t('mods.missingDestination', { path }));
+        if (more > 0) notices.push(t('mods.missingDestinationMore', { count: more }));
+        if (missing.length) notices.push(t('mods.missingDestinationHint'));
+        if (mod.noOp) notices.push(t('mods.noOp'));
         return `
             <div class="mod content-pack${mod.enabled ? '' : ' off'}" role="row" data-name="${escapeHtml(mod.name)}">
                 <div class="mod-order" role="cell"><span>${index + 1}</span></div>
@@ -70,6 +77,7 @@
                     <button type="button" class="mod-name content-pack-open" ${focus('open')} title="${escapeHtml(mod.description || t('mods.openModFolder'))}" aria-label="${escapeHtml(t('mods.openNamed', { name: title }))}">${escapeHtml(title)}</button>
                     <div class="mod-meta">${details}</div>
                     ${mod.error ? '<div class="small error-text">' + escapeHtml(mod.error) + '</div>' : ''}
+                    ${notices.map(notice => '<div class="small">' + escapeHtml(notice) + '</div>').join('')}
                 </div>
                 <div role="cell"><input type="checkbox" class="switch content-pack-enabled" role="switch" aria-label="${escapeHtml(t('mods.enableNamed', { name: title }))}" ${focus('enabled')}${mod.enabled ? ' checked' : ''}${mod.error && !mod.enabled ? ' disabled' : ''}></div>
                 <div class="mod-move" role="cell">

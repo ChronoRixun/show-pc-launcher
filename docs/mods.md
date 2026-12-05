@@ -2,8 +2,7 @@
 
 Put `pack.json` at the root of the pack folder or ZIP. A ZIP may also contain
 one top-level wrapper folder. The metadata fields `name`, `version`, `author` and
-`description` are optional. Existing metadata-only packs still import and appear
-in the load order.
+`description` are optional.
 
 ```json
 {
@@ -36,6 +35,21 @@ pack-relative `source`. For example, `"files": [{"path": "PS4/text.bin",
 "source": "es/text.bin"}]` serves the file you authored at `es/text.bin`
 in place of the requested game asset. Use the filename and file format the game
 expects. Never publish the game's original files inside a mod.
+
+If `pack.json` has neither a `files` nor a `redirects` key, the launcher
+automatically maps files whose top-level folder matches a folder in the
+playable game. For example, put a translation at
+`PS4/UI/FRONTEND/FRONTEND.LANG_EN` inside the pack to replace the file at
+the same path in the game. The Mods page shows how many files it mapped.
+Either key takes precedence over automatic mapping, including an empty
+array. A pack that replaces nothing displays a notice on the Mods page
+and is skipped at Play if it has zero entries.
+
+An explicit `files` entry that does not match a stock file gets a warning
+on the Mods page. For example, use `PS4/UI/FRONTEND/FRONTEND.LANG_EN`,
+including the `PS4/` prefix. If all file entries miss and there are no
+redirects, the page also shows the notice that the pack replaces nothing.
+Play still passes those entries to the engine so packs can add new files.
 
 Use forward slashes and relative paths. Each path is limited to 480 UTF-8
 bytes, including the installed pack name for a file source. Absolute paths,

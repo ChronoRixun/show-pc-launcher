@@ -1899,7 +1899,8 @@
         status('play-result-log', current.log);
         $('play-result').hidden = !message;
         status('play-mods-skipped', current.modsSkipped ? t(current.modsSkipped === 1 ? 'mods.skippedOne' : 'mods.skippedMany',
-            { count: current.modsSkipped, name: redactProfilePaths(current.modName || ''), reason: redactProfilePaths(current.modReason || '') }) : '');
+            { count: current.modsSkipped, name: redactProfilePaths(current.modName || ''),
+                reason: current.modNoOp ? t('mods.noOp') : redactProfilePaths(current.modReason || '') }) : '');
         status('player-name-warning', tile.nameSaveFailed ? t('playerName.saveFailed') : replacedNameNotice());
     }
 

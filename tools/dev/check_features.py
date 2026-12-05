@@ -2382,8 +2382,25 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
         write(mod / "pack.json", json.dumps({"redirects": [
             {"path": "PS4/asset.bin", "source": "CROSS/asset.bin"}
         ]}).encode("utf-8"))
+        automatic = mod.parent / "Automatic Translation"
+        write(automatic / "pack.json", b'{"name":"Automatic Translation"}')
+        write(automatic / "ps4/UI/FRONTEND/FRONTEND.LANG_EN", b"fixture translation")
+        no_op = mod.parent / "Empty Pack"
+        write(no_op / "pack.json", b'{"files":[]}')
+        write(no_op / "PS4/unused.bin", b"explicit empty list takes precedence")
+        missing = mod.parent / "New File"
+        write(missing / "pack.json", b'{"files":[{"path":"UI/FRONTEND/FRONTEND.LANG_EN","source":"new.bin"}]}')
+        write(missing / "new.bin", b"intentional new file")
         packs = launcher.command("get-mods", {"game": "show24"})
-        assert packs["mods"][0]["enabled"] and not packs["mods"][0].get("error"), packs
+        by_name = {pack["name"]: pack for pack in packs["mods"]}
+        assert by_name[mod.name]["enabled"] and not by_name[mod.name].get("error"), packs
+        expect(by_name[automatic.name]["autoMapped"], 1)
+        expect(by_name[no_op.name]["noOp"], True)
+        assert not by_name[no_op.name].get("error"), packs
+        expect(by_name[missing.name]["missingDestinations"], ["UI/FRONTEND/FRONTEND.LANG_EN"])
+        expect(by_name[missing.name]["missingDestinationCount"], 1)
+        expect(by_name[missing.name]["noOp"], True)
+        assert not by_name[missing.name].get("error"), packs
         assert not launcher.command("get-mods", {"game": "show23"})["mods"], packs
         expect(packs["supported"], False)
 
@@ -2392,6 +2409,9 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
             panel = "document.getElementById('show24-mods-panel')"
             notice = "Packs lower in the list take priority" if supported else "Mods need a newer game engine and server"
             page(f"{panel}.textContent.includes({json.dumps(notice)})")
+            page(f"{panel}.textContent.includes('1 file mapped automatically') && "
+                 f"{panel}.textContent.includes('This pack doesn’t replace any game files.')")
+            page(f"{panel}.textContent.includes('does not match a file in this game')")
             if capture:
                 capture(launcher, "show24-mods-" + ("supporting-engine" if supported else "old-engine"))
             launcher.evaluate("document.getElementById('show24').click()")
@@ -2437,7 +2457,12 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
         overlay = Path(environment["BB_MODS_MANIFEST"])
         expect(overlay.parent, install / "data/mods")
         overlay_bytes = overlay.read_bytes()
-        expect(overlay_bytes, b"BBMODS1\nR\tPS4/asset.bin\tCROSS/asset.bin\n")
+        expect(overlay_bytes, b"BBMODS1\nF\tps4/UI/FRONTEND/FRONTEND.LANG_EN\t"
+               b"Automatic Translation/ps4/UI/FRONTEND/FRONTEND.LANG_EN\nR\tPS4/asset.bin\tCROSS/asset.bin\n"
+               b"F\tUI/FRONTEND/FRONTEND.LANG_EN\tNew File/new.bin\n")
+        expect((playing["modsSkipped"], playing["modName"], playing["modNoOp"]), (1, no_op.name, True))
+        page("document.getElementById('play-mods-skipped').textContent.includes("
+             "'This pack doesn’t replace any game files.')")
         expect(Path(environment["BB_LOADEXEC_FILE"]), install / "data/logs/loadexec.txt")
         assert not {"BB_FPS_LIMIT", "BB_UPNP", "BB_IME_TEXT"} & environment.keys(), environment
         expect(server["argv"], ["run", "--install", str(install)])

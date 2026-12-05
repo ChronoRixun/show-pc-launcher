@@ -1,5 +1,6 @@
 #include "test.hpp"
 #include "mods/game_mods.hpp"
+#include "show23/input_paths.hpp"
 #include "tools/archive.hpp"
 #include "updater/runtime_archive.hpp"
 #include "updater/versioned_update_files.hpp"
@@ -8,6 +9,7 @@
 #include <Windows.h>
 #include <miniz.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <fstream>
@@ -85,6 +87,16 @@ namespace
             return zip({{slot + versions::launcher_exe, "exe"}, {slot + "version.txt", inventory_for("exe")}});
         }
     };
+
+    bool allow_case_variants(const fs::path& folder)
+    {
+        const auto access = FILE_WRITE_ATTRIBUTES | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_DELETE_CHILD;
+        const show23::input_paths::handle directory(CreateFileW(folder.c_str(), access,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+        ULONG sensitive = 1;
+        return SetFileInformationByHandle(directory.get(), FileCaseSensitiveInfo, &sensitive, sizeof(sensitive)) != FALSE;
+    }
 }
 
 TEST(versioned_updates_include_archive_expansion_and_round_up_disk_margin)
@@ -267,6 +279,148 @@ TEST(mod_loader_builds_a_relative_ordered_manifest_and_accepts_legacy_metadata)
     CHECK(game_mods::build_overlay(install, base, error)->manifest == "BBMODS1\nF\tPS4/text.bin\tAlpha/es/text.bin\n");
     CHECK(game_mods::set_enabled(install, "Alpha", false, error, base));
     CHECK(game_mods::build_overlay(install, base, error)->manifest.empty());
+}
+
+TEST(mod_loader_maps_game_shaped_metadata_packs_in_stable_order)
+{
+    update_fixture fixture;
+    const auto install = fixture.root / "install";
+    const auto base = fixture.root / "base";
+    fixture.write("base/PS4/stock.bin", "stock");
+    fixture.write("base/CROSS/stock.bin", "stock");
+    fixture.write("base/notes", "not a game folder");
+    fixture.write("install/data/mods/Auto/pack.json", R"({"name":"Translation"})");
+    fixture.write("install/data/mods/Auto/ps4/UI/FRONTEND/FRONTEND.LANG_EN", "translated");
+    fixture.write("install/data/mods/Auto/cross/other.bin", "replacement");
+    fixture.write("install/data/mods/Auto/notes/readme.txt", "not an overlay");
+    fixture.write("install/data/mods/Auto/readme.txt", "not an overlay");
+
+    const auto packs = game_mods::list(install, base);
+    CHECK(packs.size() == 1 && packs[0].files == 5 && packs[0].auto_mapped == 2 && !packs[0].no_op);
+    std::string error;
+    const auto selected = game_mods::build_overlay(install, base, error);
+    CHECK(selected && selected->manifest == "BBMODS1\nF\tcross/other.bin\tAuto/cross/other.bin\n"
+        "F\tps4/UI/FRONTEND/FRONTEND.LANG_EN\tAuto/ps4/UI/FRONTEND/FRONTEND.LANG_EN\n");
+    CHECK(selected && selected->packs == std::vector<std::string>{"Auto"} && selected->skipped.empty());
+}
+
+TEST(mod_loader_reports_no_op_packs_without_selecting_them_for_match_data)
+{
+    update_fixture fixture;
+    const auto install = fixture.root / "install";
+    const auto base = fixture.root / "base";
+    fixture.write("base/PS4/stock.bin", "stock");
+    fixture.write("install/data/mods/Empty/pack.json", "{}");
+    fixture.write("install/data/mods/Empty/notes/readme.txt", "outside the game layout");
+    fixture.write("install/data/mods/Explicit/pack.json", R"({"files":[]})");
+    fixture.write("install/data/mods/Explicit/PS4/replacement.bin", "never auto-map");
+    fixture.write("install/data/mods/Redirects/pack.json", R"({"redirects":[]})");
+    fixture.write("install/data/mods/Redirects/PS4/replacement.bin", "never auto-map");
+
+    const auto packs = game_mods::list(install, base);
+    CHECK(packs.size() == 3);
+    for (const auto& pack : packs)
+        CHECK(pack.no_op && !pack.auto_mapped && pack.error.empty());
+    std::string error;
+    const auto selected = game_mods::build_overlay(install, base, error);
+    CHECK(selected && selected->manifest.empty() && selected->packs.empty());
+    CHECK(selected && selected->skipped.size() == 3);
+    if (selected)
+        for (const auto& pack : selected->skipped)
+            CHECK(pack.no_op && pack.reason.find("doesn't replace any game files") != std::string::npos);
+    CHECK(game_mods::set_enabled(install, "Explicit", false, error, base));
+    CHECK(game_mods::set_enabled(install, "Explicit", true, error, base));
+}
+
+TEST(mod_loader_rejects_unsafe_auto_mapped_paths)
+{
+    update_fixture fixture;
+    const auto install = fixture.root / "install";
+    const auto base = fixture.root / "base";
+    const auto pack = std::string("install/data/mods/Unsafe/");
+    fixture.write("base/PS4/stock.bin", "stock");
+    fixture.write(pack + "pack.json", "{}");
+    fixture.write(pack + "PS4/good.bin", "valid");
+    // Each component is legal on Windows but the complete game-relative path exceeds 480 bytes.
+    const auto component = std::string(120, 'a') + '/';
+    const auto long_path = fs::path(show23::input_paths::extended(
+        fixture.root / (pack + "PS4/" + component + component + component + component + "bad.bin")));
+    fs::create_directories(long_path.parent_path());
+    { std::ofstream output(long_path); output << "unsafe path"; CHECK(output.good()); }
+
+    const auto packs = game_mods::list(install, base);
+    CHECK(packs.size() == 1 && packs[0].error.find("unsafe path") != std::string::npos && !packs[0].no_op);
+    std::string error;
+    const auto selected = game_mods::build_overlay(install, base, error);
+    CHECK(selected && selected->manifest.empty() && selected->skipped.size() == 1);
+    std::error_code ignored;
+    fs::remove_all(fs::path(show23::input_paths::extended(fixture.root / pack)), ignored);
+}
+
+TEST(mod_loader_rejects_case_insensitive_duplicates_in_an_auto_mapped_tree)
+{
+    update_fixture fixture;
+    const auto install = fixture.root / "install";
+    const auto base = fixture.root / "base";
+    fixture.write("base/PS4/stock.bin", "stock");
+    fixture.write("install/data/mods/Duplicate/pack.json", "{}");
+    const auto tree = game_mods::mods_folder(install) / "Duplicate/PS4";
+    fs::create_directories(tree);
+    if (!allow_case_variants(tree))
+    {
+        // Volumes without case-sensitive directories still exercise the import refusal.
+        const auto zip = fixture.zip({{"pack.json", "{}"}, {"PS4/Text.bin", "one"}, {"PS4/text.bin", "two"}});
+        std::string error;
+        CHECK(!game_mods::import(install, zip, true, error, base));
+        return;
+    }
+    fixture.write("install/data/mods/Duplicate/PS4/Text.bin", "one");
+    fixture.write("install/data/mods/Duplicate/PS4/text.bin", "two");
+    CHECK(std::distance(fs::directory_iterator(tree), fs::directory_iterator()) == 2);
+    std::string error;
+    const auto selected = game_mods::build_overlay(install, base, error);
+    CHECK(selected && selected->manifest.empty() && selected->skipped.size() == 1 &&
+        selected->skipped.front().reason.find("more than once") != std::string::npos);
+}
+
+TEST(mod_loader_warns_about_missing_explicit_destinations_without_dropping_entries)
+{
+    update_fixture fixture;
+    const auto install = fixture.root / "install";
+    const auto base = fixture.root / "base";
+    fs::create_directories(base / "PS4");
+    allow_case_variants(base / "PS4");
+    fixture.write("base/PS4/Stock.bin", "stock");
+    const auto add = [&](const std::string& name, std::string_view json)
+    {
+        const auto prefix = "install/data/mods/" + name + '/';
+        fixture.write(prefix + "pack.json", json);
+        fixture.write(prefix + "file.bin", "pack payload");
+    };
+    add("All", R"({"files":[{"path":"PS4/a","source":"file.bin"},{"path":"PS4/b","source":"file.bin"},
+        {"path":"PS4/c","source":"file.bin"},{"path":"PS4/d","source":"file.bin"}]})");
+    add("Case", R"({"files":[{"path":"ps4/sTOCK.bin","source":"file.bin"}]})");
+    add("Mixed", R"({"files":[{"path":"PS4/Stock.bin","source":"file.bin"},
+        {"path":"PS4/new.bin","source":"file.bin"}]})");
+    add("One", R"({"files":[{"path":"UI/FRONTEND/FRONTEND.LANG_EN","source":"file.bin"}]})");
+    add("Redirect", R"({"files":[{"path":"PS4/new.bin","source":"file.bin"}],
+        "redirects":[{"path":"PS4/Redirect.bin","source":"PS4/Stock.bin"}]})");
+
+    const auto packs = game_mods::list(install, base);
+    const std::array<std::uint32_t, 5> counts{4, 0, 1, 1, 1};
+    CHECK(packs.size() == counts.size());
+    for (std::size_t i = 0; i < (std::min)(packs.size(), counts.size()); ++i)
+    {
+        CHECK(packs[i].missing_destination_count == counts[i]);
+        CHECK(packs[i].missing_destinations.size() == (std::min)(counts[i], 3u));
+        CHECK(packs[i].no_op == (i == 0 || i == 3));
+        CHECK(packs[i].error.empty());
+    }
+    std::string error;
+    const auto selected = game_mods::build_overlay(install, base, error);
+    CHECK(selected && selected->packs.size() == counts.size() && selected->skipped.empty());
+    CHECK(selected && selected->manifest.find("F\tUI/FRONTEND/FRONTEND.LANG_EN\tOne/file.bin\n") != std::string::npos);
+    CHECK(selected && selected->manifest.find("F\tPS4/d\tAll/file.bin\n") != std::string::npos);
 }
 
 TEST(mod_loader_rejects_invalid_imports_and_skips_invalid_packs_at_play)

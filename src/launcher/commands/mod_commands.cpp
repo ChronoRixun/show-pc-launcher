@@ -119,6 +119,16 @@ namespace commands::mod_commands
                     item.AddMember("enabled", mod.enabled, allocator);
                     item.AddMember("files", mod.files, allocator);
                     item.AddMember("size", mod.size, allocator);
+                    if (mod.auto_mapped) item.AddMember("autoMapped", mod.auto_mapped, allocator);
+                    if (mod.no_op) item.AddMember("noOp", true, allocator);
+                    if (mod.missing_destination_count)
+                    {
+                        rapidjson::Value missing(rapidjson::kArrayType);
+                        for (const auto& destination : mod.missing_destinations)
+                            missing.PushBack(make_string(destination, allocator), allocator);
+                        item.AddMember("missingDestinations", missing, allocator);
+                        item.AddMember("missingDestinationCount", mod.missing_destination_count, allocator);
+                    }
                     item.AddMember("title", make_string(mod.title, allocator), allocator);
                     item.AddMember("version", make_string(mod.version, allocator), allocator);
                     item.AddMember("author", make_string(mod.author, allocator), allocator);

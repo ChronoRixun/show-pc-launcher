@@ -3,6 +3,7 @@
 ## Unreleased
 
 - MLB The Show 23 mod packs can also replace rosters with a supporting engine and local server.
+- Mod packs can follow the game's folder layout to replace files automatically. The Mods page shows when a pack replaces nothing.
 
 ## 1.6.0
 

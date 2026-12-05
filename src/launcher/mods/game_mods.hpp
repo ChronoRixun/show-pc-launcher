@@ -24,12 +24,17 @@ namespace game_mods
         std::string author;
         std::string description;
         std::string error;
+        std::uint32_t auto_mapped{};
+        bool no_op{};
+        std::uint32_t missing_destination_count{};
+        std::vector<std::string> missing_destinations;
     };
 
     struct skipped_pack
     {
         std::string name;
         std::string reason;
+        bool no_op{};
     };
 
     struct overlay

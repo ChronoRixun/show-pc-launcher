@@ -860,6 +860,7 @@ namespace commands
                     response.AddMember("modsSkipped", static_cast<unsigned>(skipped_mods.size()), a);
                     response.AddMember("modName", json(first.name, a), a);
                     response.AddMember("modReason", json(first.reason, a), a);
+                    if (first.no_op) response.AddMember("modNoOp", true, a);
                 }
             });
 

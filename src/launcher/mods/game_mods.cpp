@@ -13,8 +13,8 @@
 
 #include <format>
 #include <mutex>
-#include <unordered_set>
 #include <random>
+#include <set>
 
 namespace game_mods
 {
@@ -111,6 +111,9 @@ namespace game_mods
         constexpr std::size_t path_limit = 480;
         constexpr std::size_t entry_limit = 4096;
         constexpr std::size_t host_path_limit = 1024;
+        constexpr std::size_t missing_destination_preview = 3;
+        constexpr auto no_op_reason =
+            "This pack doesn't replace any game files. Add a \"files\" list to pack.json or put files in the game's folder layout (PS4/...).";
 
         struct overlay_entry
         {
@@ -118,6 +121,21 @@ namespace game_mods
             std::string path;
             std::string source;
         };
+
+        struct pack_path
+        {
+            std::filesystem::path relative;
+            bool directory;
+        };
+
+        struct case_insensitive_path_order
+        {
+            bool operator()(const std::wstring& left, const std::wstring& right) const
+            {
+                return CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+            }
+        };
+        using path_names = std::set<std::wstring, case_insensitive_path_order>;
 
         std::optional<std::filesystem::path> relative_path(std::string_view value)
         {
@@ -135,7 +153,8 @@ namespace game_mods
             }
         }
 
-        bool inspect_pack_files(const std::filesystem::path& folder, mod_info& info, std::string& error)
+        bool inspect_pack_files(const std::filesystem::path& folder, mod_info& info, std::string& error,
+                                std::vector<pack_path>* paths_found = nullptr)
         {
             const auto root = paths::inspect(folder);
             if (!root.directory || root.error != paths::path_error::none)
@@ -145,7 +164,8 @@ namespace game_mods
             }
             std::error_code ec;
             std::uint64_t count{};
-            for (auto it = std::filesystem::recursive_directory_iterator(root.path, ec);
+            const auto scan_root = std::filesystem::path(paths::extended(root.path));
+            for (auto it = std::filesystem::recursive_directory_iterator(scan_root, ec);
                  !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
             {
                 if (++count > pack_limits.entries)
@@ -153,13 +173,15 @@ namespace game_mods
                     error = "A pack may contain up to 32,768 files and folders.";
                     return false;
                 }
-                const auto attrs = GetFileAttributesW(paths::extended(it->path()).c_str());
+                const auto attrs = GetFileAttributesW(it->path().c_str());
                 if (attrs == INVALID_FILE_ATTRIBUTES || attrs & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE))
                 {
                     error = "Choose a pack without linked files or folders.";
                     return false;
                 }
-                if (attrs & FILE_ATTRIBUTE_DIRECTORY) continue;
+                const bool directory = (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                if (paths_found) paths_found->push_back({it->path().lexically_relative(scan_root), directory});
+                if (directory) continue;
                 const auto size = it->file_size(ec);
                 if (ec) break;
                 if (size > pack_limits.file_bytes || size > pack_limits.total_bytes - info.size)
@@ -175,6 +197,57 @@ namespace game_mods
             return false;
         }
 
+        bool read_base_folders(const std::filesystem::path& base, path_names& names, std::string& error)
+        {
+            if (base.empty()) return true;
+            const auto root = paths::inspect(base);
+            if (!root.directory || root.error != paths::path_error::none)
+            {
+                error = "Could not read the playable game's folders.";
+                return false;
+            }
+            std::error_code ec;
+            for (auto it = std::filesystem::directory_iterator(paths::extended(root.path), ec);
+                 !ec && it != std::filesystem::directory_iterator(); it.increment(ec))
+            {
+                const auto attrs = GetFileAttributesW(it->path().c_str());
+                if (attrs != INVALID_FILE_ATTRIBUTES && attrs & FILE_ATTRIBUTE_DIRECTORY &&
+                    !(attrs & FILE_ATTRIBUTE_REPARSE_POINT)) names.insert(it->path().filename().native());
+            }
+            if (!ec) return true;
+            error = "Could not read the playable game's folders.";
+            return false;
+        }
+
+        bool add_entry(char kind, std::string_view path, std::string_view source, std::string_view field,
+                       const std::filesystem::path& source_root, path_names& destinations,
+                       std::vector<overlay_entry>& entries, std::string& error)
+        {
+            const auto destination = relative_path(path);
+            const auto target = relative_path(source);
+            if (!destination || !target)
+            {
+                error = std::format("An entry in '{}' has an unsafe path. Use relative paths with '/' separators.", field);
+                return false;
+            }
+            if (!destinations.emplace(destination->native()).second)
+            {
+                error = std::format("The pack defines '{}' more than once.", path);
+                return false;
+            }
+            if (!source_root.empty())
+            {
+                const auto location = paths::inspect(source_root / *target);
+                if (!location.present || location.error != paths::path_error::none || (kind == 'F' && location.directory))
+                {
+                    error = std::format("{} source '{}' is missing or unsafe.", kind == 'F' ? "Pack file" : "Game redirect", source);
+                    return false;
+                }
+            }
+            entries.push_back({kind, std::string(path), std::string(source)});
+            return true;
+        }
+
         std::string_view string_field(const rapidjson::Value& object, const char* key)
         {
             const auto value = object.FindMember(key);
@@ -185,7 +258,6 @@ namespace game_mods
         bool read_pack(const std::filesystem::path& folder, const std::filesystem::path& base,
                        mod_info& info, std::vector<overlay_entry>& entries)
         {
-            if (!inspect_pack_files(folder, info, info.error)) return false;
             const auto json = paths::inspect(folder / L"pack.json", false, true);
             if (!json.present || json.directory || json.error != paths::path_error::none || json.length > pack_json_limit)
             {
@@ -211,7 +283,37 @@ namespace game_mods
             info.author = string_field(document, "author");
             info.description = string_field(document, "description");
 
-            std::unordered_set<std::string> destinations;
+            const bool auto_map = !document.HasMember("files") && !document.HasMember("redirects");
+            std::vector<pack_path> paths_found;
+            if (!inspect_pack_files(folder, info, info.error, auto_map && !base.empty() ? &paths_found : nullptr))
+                return false;
+
+            path_names destinations;
+            if (auto_map && !paths_found.empty())
+            {
+                path_names base_folders;
+                if (!read_base_folders(base, base_folders, info.error)) return false;
+                for (const auto& [relative, directory] : paths_found)
+                {
+                    if (!relative.has_parent_path() || !base_folders.contains(relative.begin()->native())) continue;
+                    const auto path = utils::string::convert(relative.generic_wstring());
+                    if (directory)
+                    {
+                        if (relative_path(path)) continue;
+                        info.error = "An automatically mapped folder has an unsafe path.";
+                        return false;
+                    }
+                    if (entries.size() == entry_limit)
+                    {
+                        info.error = "A pack may automatically map up to 4,096 files.";
+                        return false;
+                    }
+                    if (!add_entry('F', path, path, "automatic mapping", folder, destinations, entries, info.error))
+                        return false;
+                }
+                std::ranges::sort(entries, {}, &overlay_entry::path);
+                info.auto_mapped = static_cast<std::uint32_t>(entries.size());
+            }
             for (const char* field : {"files", "redirects"})
             {
                 const auto array = document.FindMember(field);
@@ -234,40 +336,64 @@ namespace game_mods
                         info.error = std::format("Each '{}' entry needs a path and a source.", field);
                         return false;
                     }
-                    const auto path = string_field(row, "path");
-                    const auto source = string_field(row, "source");
-                    const auto target = relative_path(source);
-                    if (!relative_path(path) || !target)
-                    {
-                        info.error = std::format("An entry in '{}' has an unsafe path. Use relative paths with '/' separators.", field);
+                    if (!add_entry(file ? 'F' : 'R', string_field(row, "path"), string_field(row, "source"),
+                                   field, file ? folder : base, destinations, entries, info.error))
                         return false;
-                    }
-                    if (!destinations.emplace(lower(std::string(path))).second)
-                    {
-                        info.error = std::format("The pack defines '{}' more than once.", path);
-                        return false;
-                    }
-                    if (file || !base.empty())
-                    {
-                        const auto location = paths::inspect((file ? folder : base) / *target);
-                        if (!location.present || location.error != paths::path_error::none || (file && location.directory))
-                        {
-                            info.error = std::format("{} source '{}' is missing or unsafe.",
-                                file ? "Pack file" : "Game redirect", source);
-                            return false;
-                        }
-                    }
-                    entries.push_back({file ? 'F' : 'R', std::string(path), std::string(source)});
                 }
             }
+            info.no_op = entries.empty();
             return true;
+        }
+
+        bool base_has_file(const std::filesystem::path& path)
+        {
+            auto file = paths::inspect(path, true);
+            while (!file.present && file.error == paths::path_error::none)
+            {
+                // Ordinary Windows directories already match case-insensitively. NTFS can opt
+                // individual directories into case-sensitive lookups, so fold the name there.
+                ULONG case_sensitive{};
+                if (!GetFileInformationByHandleEx(file.pins.back().get(), FileCaseSensitiveInfo,
+                    &case_sensitive, sizeof(case_sensitive)) || !(case_sensitive & 1)) return false;
+                const auto missing = file.path.lexically_relative(file.existing);
+                auto part = missing.begin();
+                std::error_code ec;
+                std::filesystem::path match;
+                for (auto it = std::filesystem::directory_iterator(paths::extended(file.existing), ec);
+                     !ec && it != std::filesystem::directory_iterator(); it.increment(ec))
+                {
+                    const auto name = it->path().filename();
+                    if (CompareStringOrdinal(part->c_str(), -1, name.c_str(), -1, TRUE) == CSTR_EQUAL)
+                    {
+                        match = name;
+                        break;
+                    }
+                }
+                if (match.empty() || match == *part) return false;
+                auto retry = file.existing / match;
+                while (++part != missing.end()) retry /= *part;
+                auto checked = paths::inspect(retry, true);
+                if (!checked.present && checked.existing == file.existing) return false;
+                file = std::move(checked);
+            }
+            return file.present && file.error == paths::path_error::none && !file.directory;
         }
 
         mod_info describe(const std::filesystem::path& folder, const order_entry& entry, const std::filesystem::path& base)
         {
             mod_info info{entry.name, entry.enabled};
             std::vector<overlay_entry> entries;
-            read_pack(folder / utils::string::utf8_to_path(entry.name), base, info, entries);
+            if (!read_pack(folder / utils::string::utf8_to_path(entry.name), base, info, entries) ||
+                base.empty() || info.auto_mapped || info.no_op)
+                return info;
+            for (const auto& mapping : entries)
+            {
+                if (mapping.kind != 'F' || base_has_file(base / utils::string::utf8_to_path(mapping.path))) continue;
+                ++info.missing_destination_count;
+                if (info.missing_destinations.size() < missing_destination_preview)
+                    info.missing_destinations.push_back(mapping.path);
+            }
+            info.no_op = info.missing_destination_count == entries.size();
             return info;
         }
 
@@ -535,7 +661,11 @@ namespace game_mods
                 result.skipped.push_back({pack.name, std::move(info.error)});
                 continue;
             }
-            if (entries.empty()) continue;
+            if (entries.empty())
+            {
+                result.skipped.push_back({pack.name, no_op_reason, true});
+                continue;
+            }
             if (entries.size() > entry_limit - used)
             {
                 result.skipped.push_back({pack.name, "Enabled packs exceed the 4,096-entry limit."});

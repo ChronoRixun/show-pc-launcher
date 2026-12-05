@@ -322,6 +322,47 @@ test('show24: Mods shows pack errors and explains when the installed engine need
     assert.match(panel.textContent, /Packs lower in the list take priority/);
 });
 
+test('show24: Mods shows automatic mapping counts and no-op notices in all languages', async () => {
+    const view = open({ 'get-mods': { installed: true, supported: true, mods: [
+        { name: 'Mapped Pack', enabled: true, files: 4, autoMapped: 2 },
+        { name: 'Metadata Only', enabled: true, files: 1, noOp: true },
+        { name: 'All missing', enabled: true, files: 5, noOp: true, missingDestinationCount: 4,
+            missingDestinations: ['UI/FRONTEND/FRONTEND.LANG_EN', 'Part B', 'Part C'] },
+        { name: 'Mixed', enabled: true, files: 3, missingDestinationCount: 1, missingDestinations: ['New file'] },
+        { name: 'All matched', enabled: true, files: 2 }
+    ] } });
+    await view.clock.advance(0);
+    view.id('show24').click();
+    await view.clock.advance(0);
+    view.id('mods').click();
+    await view.clock.advance(0);
+    const labels = [
+        ['en', '2 files mapped automatically', 'This pack doesn’t replace any game files.',
+            'does not match a file in this game', 'Other missing paths: 1'],
+        ['fr', 'Fichiers associés automatiquement : 2', 'Ce pack ne remplace aucun fichier du jeu.',
+            'ne correspond à aucun fichier du jeu', 'Autres chemins introuvables : 1'],
+        ['es', 'Archivos asignados automáticamente: 2', 'Este paquete no reemplaza ningún archivo del juego.',
+            'no coincide con ningún archivo del juego', 'Otras rutas que no se encontraron: 1'],
+        ['ru', 'Автоматически сопоставлено файлов: 2', 'Этот набор не заменяет файлы игры.',
+            'не соответствует ни одному файлу игры', 'Других отсутствующих путей: 1']
+    ];
+    for (const [language, count, notice, missing, more] of labels) {
+        view.window.LauncherI18n.setLanguage(language);
+        await view.window.ModsView.render('show24');
+        const panel = view.id('show24-mods-panel');
+        assert.ok(panel.textContent.includes(count), panel.textContent);
+        assert.ok(panel.textContent.includes(notice), panel.textContent);
+        assert.match(panel.textContent, /PS4\/\.\.\./);
+        const all = panel.querySelector('[data-name="All missing"]').textContent;
+        assert.ok(all.includes('UI/FRONTEND/FRONTEND.LANG_EN') && all.includes(missing) &&
+            all.includes(more) && all.includes(notice), all);
+        const mixed = panel.querySelector('[data-name="Mixed"]').textContent;
+        assert.ok(mixed.includes('New file') && mixed.includes(missing) && !mixed.includes(notice), mixed);
+        const matched = panel.querySelector('[data-name="All matched"]').textContent;
+        assert.ok(!matched.includes(missing) && !matched.includes(notice), matched);
+    }
+});
+
 test('show24: Set up offers unpacked folders only, and Show 23 keeps its package choice', async () => {
     const view = open({ 'setup-show24': { busy: true }, 'get-show24-setup': { busy: true, stages: {} } });
     await view.clock.advance(0);
