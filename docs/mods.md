@@ -89,6 +89,12 @@ Roster packs change the rosters for Exhibition, new Franchises (Current
 Rosters) and new March to October saves. Existing saves keep their rosters,
 and Diamond Dynasty uses its own card catalogue, so it isn't affected.
 
+Use `FRONTEND/STATS/ROSTER_LIVE.DAT` for Exhibition and new Franchises
+(Current Rosters), and `FRONTEND/STATS/ROSTER_MTO.DAT` for new March to
+October saves. A `FRONTEND/STATS/ROSTER.DAT` pack currently has no confirmed
+visible effect. The three files share one format, so a pack can map the same
+source file to more than one of these paths.
+
 | Mode | Roster used |
 | --- | --- |
 | Play Now > Exhibition | The active roster: the Live roster (`FRONTEND/STATS/ROSTER_LIVE.DAT`) the game gets from the local server at sign-in. A change applies after Play is restarted. |
@@ -97,6 +103,12 @@ and Diamond Dynasty uses its own card catalogue, so it isn't affected.
 | March to October | `FRONTEND/STATS/ROSTER_MTO.DAT`, copied into the new save. |
 | Road to the Show | Not verified yet. |
 | Diamond Dynasty | Not affected. It uses the local server's card catalogue. |
+
+To check a roster pack, close the game, press Play again and look at the
+pregame lineup of an Exhibition game. Team Select is not a reliable check,
+because the team logos are separate artwork. The local server's log,
+`data\logs\server-console-*` in the game folder, shows a line like
+`content LIVE_ROSTERS: <source> -> ...` when it serves a roster from a pack.
 
 ## Runtime sets
 
