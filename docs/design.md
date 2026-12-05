@@ -39,7 +39,13 @@ MLB The Show 24 (CUSA43942) has its own descriptor ([show24.cpp](../src/launcher
 
 `--trophies` is added when the preparation wrote `<cache>\trophy\trophies.txt`. Not set: `BB_RESTART_COMMAND` (the game's Apply and restart ends the game; Play starts it again), Show 23's `BB_FPS_LIMIT`, `BB_PRESENT_MODE` and `BB_UPNP` (the local service turns UPnP off). The engine part of a Show 24 runtime set must therefore hold, besides `bb-probe.exe` and its libraries, default `bbport.ini` and `input.ini` and a `prepare.py` that speaks the launcher's preparation protocol (`prepare.py <install> --launcher-result <file>` writes `<engine cache>\<key>\{boot-linked.bin,content.bin}` and the key); the server part holds `python\python.exe`, `olserver.py` with its `tables` and `replies`.
 
-**Not yet:** card import, mods, match data and head-to-head (the descriptor has none of them), packages, and Play on 01.21, which needs a merged base and update folder that Setup does not build.
+**Cards** requires Show 24 server 0.1.1 or newer. It can download the catalogue and missing pictures and offers the Unlock all cards switch.
+
+**Not yet:** match data, head-to-head, packages and Play on 01.21, which needs a merged base and update folder that Setup does not build.
+
+### Show 20 tile
+
+MLB The Show 20 (CUSA17357) has its own install and runtime channel. Its Cards panel enables **Download special cards** when the active server is 0.1.1 or newer and includes the manifest-listed `card_import.py` beside `server.py`. The launcher runs the standalone importer with the embedded Python and reads its page progress and completion record. Its archived catalogue import keeps finished pages for the next run. The Show 20 tile offers catalogue import, with Unlock all cards, mods and head-to-head unavailable. See the [Show 20 runtime contract](game-channel.md#show-20).
 
 ## Package setup
 

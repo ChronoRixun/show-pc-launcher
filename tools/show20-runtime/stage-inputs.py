@@ -14,7 +14,7 @@ from zipfile import ZipFile
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SERVER_MODULES = (
-    "server", "cards", "collection_content", "conquest", "cpu", "dd", "exchanges", "moments", "moment_content",
+    "server", "card_import", "cards", "collection_content", "conquest", "cpu", "dd", "exchanges", "moments", "moment_content",
     "pack_types", "progression", "protocol", "rosters", "shop", "showdown_entry",
 )
 PREP_SCRIPTS = ("prepare.py", "link_modules.py", "link_libc.py", "content_profile.py")

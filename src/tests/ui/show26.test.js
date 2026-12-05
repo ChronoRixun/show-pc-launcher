@@ -9,7 +9,7 @@ const preview = {
         cancelSetup: 'cancel-show26-setup',
         play: 'play-show26', playStatus: 'get-show26-play', stopPlay: 'stop-show26-play',
         verify: 'verify-show26', verifyStatus: 'get-show26-verify',
-        cards: 'fetch-show26-cards', cardsStatus: 'get-show26-cards'
+        cards: 'fetch-show26-cards', cardsStatus: 'get-show26-cards', cancelCards: 'cancel-show26-cards'
     }
 };
 
@@ -221,7 +221,8 @@ test('show26 setup scrubs profile paths in the message, fallback log tail and lo
 });
 
 test('show26 Play launches the local server and Play offline requests offline mode', async () => {
-    const view = open({ ready: true, setUp: true, version: '01.018.000', runtimeVersion: '0.1.0-preview.1' }, {
+    const view = open({ ready: true, setUp: true, version: '01.018.000', runtimeVersion: '0.1.0-preview.1',
+        cardContent: { catalogue: true, pictures: 8 } }, {
         'play-show26': true,
         'verify-show26': { busy: true },
         'get-show26-verify': { busy: false, message: 'Verified.' },
@@ -288,6 +289,12 @@ test('show26 Cards shows silent progress, then totals, then the picture count fr
         'fetch-show26-cards': () => card,
         'get-show26-cards': () => card
     });
+    view.window.showMessageBox = async (_title, body) => {
+        assert.match(body, /30 minutes or more.*keep using.*cancel/i);
+        assert.doesNotMatch(body, /continues/i);
+        assert.equal(view.requests.some(row => row.command === 'fetch-show26-cards'), false);
+        return 1;
+    };
     const id = name => view.id('show26-cards-' + name);
     await view.clock.advance(0);
     view.id('show26-fetch-cards').click();
@@ -305,7 +312,7 @@ test('show26 Cards shows silent progress, then totals, then the picture count fr
     await view.clock.advance(250);
     assert.equal(id('fallback').hidden, true);
     assert.equal(id('progress-row').hidden, false);
-    assert.equal(id('progress-text').textContent, 'Page 2 of 3');
+    assert.match(id('progress-text').textContent, /Page 2 of 3.*Estimating time left/);
     assert.equal(id('progress').getAttribute('value'), '2');
     assert.equal(id('progress').getAttribute('max'), '3');
 
@@ -329,8 +336,10 @@ test('show26 Cards clears progress after failure or cancellation and keeps the d
     let card = {};
     const view = open({ ready: true, setUp: true }, {
         'fetch-show26-cards': { busy: true, elapsedSeconds: 0, picturesSaved: 0 },
+        'cancel-show26-cards': true,
         'get-show26-cards': () => card
     });
+    view.window.showMessageBox = async () => 1;
     await view.clock.advance(0);
     for (const [reply, expected] of [
         [{ result: 'failed', message: 'Prepare failed: fixture', log: 'Q:/fixture/card.log' },
@@ -339,6 +348,13 @@ test('show26 Cards clears progress after failure or cancellation and keeps the d
     ]) {
         view.id('show26-fetch-cards').click();
         await view.clock.advance(0);
+        if (reply.result === 'canceled') {
+            assert.equal(view.id('show26-cancel-cards').hidden, false);
+            view.id('show26-cancel-cards').click();
+            await view.clock.advance(0);
+            assert.equal(view.requests.filter(row => row.command === 'cancel-show26-cards').length, 1);
+            assert.equal(view.id('show26-cancel-cards').disabled, true);
+        }
         card = { busy: false, ...reply };
         await view.clock.advance(250);
         assert.equal(view.id('show26-cards-fallback').hidden, true);

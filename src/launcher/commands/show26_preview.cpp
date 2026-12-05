@@ -1377,6 +1377,7 @@ namespace commands::show26_preview
                 add_text(response, "result", refusal.empty() ? cards_result : "failed", a);
                 if (running)
                 {
+                    response.AddMember("canceling", worker.get_stop_token().stop_requested(), a);
                     response.AddMember("page", cards_progress.page, a);
                     response.AddMember("total", cards_progress.total, a);
                     if (cards_progress.counted)
@@ -1736,7 +1737,7 @@ namespace commands::show26_preview
             {"status", "get-show26"}, {"setup", "setup-show26"}, {"setupStatus", "get-show26-setup"},
             {"cancelSetup", "cancel-show26-setup"},
             {"verify", "verify-show26"}, {"verifyStatus", "get-show26-verify"},
-            {"cards", "fetch-show26-cards"}, {"cardsStatus", "get-show26-cards"},
+            {"cards", "fetch-show26-cards"}, {"cardsStatus", "get-show26-cards"}, {"cancelCards", "cancel-show26-cards"},
             {"play", "play-show26"}, {"playStatus", "get-show26-play"}, {"stopPlay", "stop-show26-play"}})
             add_text(commands, name, value, a);
         tile.AddMember("commands", commands, a);
@@ -1836,6 +1837,12 @@ namespace commands::show26_preview
             if (offline())
                 reply(task::cards, response, "Card downloads are disabled in launcher offline mode.");
             else reply(task::cards, response, begin(task::cards) ? "" : blocked);
+        });
+        ui.add_command("cancel-show26-cards", [](const auto&, auto& response)
+        {
+            std::lock_guard lock(mutex);
+            if (active == task::cards) worker.request_stop();
+            response.SetBool(active == task::cards);
         });
         for (const auto& [name, operation] : {
             std::pair{"get-show26-setup", task::setup}, {"get-show26-verify", task::verify}, {"get-show26-cards", task::cards}})

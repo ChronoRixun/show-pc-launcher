@@ -2,6 +2,7 @@
 import csv
 import difflib
 import hashlib
+import json
 from pathlib import Path
 import runpy
 import sys
@@ -39,7 +40,7 @@ def fixture(root):
     engine = root / "engine"
     payload = ("bb-probe.exe", "bbport.ini", "input.ini", "LICENSE", "prepare.py", "prep/prepare.py",
                "prep/link_modules.py", "prep/link_libc.py", "prep/content_profile.py", "play.py",
-               "LICENSES/fixture.txt")
+               "LICENSES/fixture.txt", "SOURCE.txt")
     with engine.joinpath("MANIFEST.tsv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
         writer.writerow(("file", "sha256", "msys2_package", "license"))
@@ -62,6 +63,31 @@ def check(name, actual):
         raise AssertionError("\n".join(diff))
 
 
+def check_show20_card_manifest(staging, engine, stage):
+    server = staging / "show20-server"
+    for name in ("server.py", "launcher_server.py", "cards.py", "conquest.py", "cpu.py", "dd.py",
+                 "collection_content.py", "exchanges.py", "moments.py", "moment_content.py", "pack_types.py",
+                 "progression.py", "protocol.py", "rosters.py", "shop.py", "showdown_entry.py", "python/python.exe",
+                 "LICENSE.txt", "vendor/Crypto/__init__.py"):
+        write(server, name, b"fixture\n")
+    old, new = staging / "old-show20", staging / "new-show20"
+    stage(old, "0.1.0", engine, server, game="show20")
+    try:
+        stage(staging / "missing-show20-importer", "0.1.1", engine, server, game="show20")
+    except ValueError as error:
+        assert "card_import.py" in str(error), error
+    else:
+        raise AssertionError("Show 20 server 0.1.1 accepted a package without card_import.py")
+    script = (REPO / "src/tests/fixtures/show20_card_import.py").read_bytes()
+    write(server, "card_import.py", script)
+    stage(new, "0.1.1", engine, server, game="show20")
+    manifest = json.loads((new / "manifests/0.1.1/server.json").read_bytes())
+    assert (new / "runtime/0.1.1/server/card_import.py").read_bytes() == script
+    assert any(row["path"] == "card_import.py" and row["sha256"] == hashlib.sha256(script).hexdigest()
+               for row in manifest["files"])
+    print("Show 20 server stages 0.1.0 without the importer and requires and lists it for 0.1.1")
+
+
 def main():
     packager = runpy.run_path(str(REPO / "tools/package-versioned.py"))
     package = packager["package"]
@@ -78,6 +104,7 @@ def main():
             check("portable-paths.txt", ("\n".join(paths) + "\n").encode())
             check("portable-inventory.txt", archive.read(f"{ARCHIVE}/{brand.ROOT}/versions/{TAG}/version.txt"))
         print(f"{len(paths)} package paths and the sealed inventory match the golden files")
+        check_show20_card_manifest(root, engine, packager["stage_runtime"])
 
 
 if __name__ == "__main__":

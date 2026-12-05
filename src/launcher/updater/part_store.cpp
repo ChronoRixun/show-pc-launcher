@@ -149,8 +149,13 @@ namespace parts
     bool card_server_supported(const installed_runtime& runtime, const server_files required)
     {
         const auto& server = runtime.manifests[index(id::server)];
-        return runtime.error.empty() && server && (required.minimum_card_server.empty() ||
-            release_channel::compare(server->version, required.minimum_card_server) >= 0);
+        if (!runtime.error.empty() || !server) return false;
+        if (required.minimum_card_server.empty()) return true;
+        if (release_channel::compare(server->version, required.minimum_card_server) < 0 ||
+            !std::ranges::any_of(server->files, [](const auto& file) { return file.path == "card_import.py"; }))
+            return false;
+        const auto script = show23::input_paths::inspect(component_folder(runtime, id::server) / "card_import.py", false, true);
+        return script.error == show23::input_paths::path_error::none && script.present && !script.directory;
     }
 
     bool verify_card_import_runtime(const installed_runtime& runtime, const std::string_view launcher_version,

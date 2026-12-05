@@ -51,6 +51,9 @@ def write(path, data):
 # The server files each game's descriptor asks for (games::game_descriptor::server_files), as placeholders.
 SERVER_FILES = {
     "show23": ("roster_decode.py", "manual_mode.py", "card_import.py", "tables/ol-messages.csv", "replies/fixture.txt"),
+    "show20": ("launcher_server.py", "cards.py", "collection_content.py", "conquest.py", "cpu.py", "dd.py",
+               "exchanges.py", "moments.py", "moment_content.py", "pack_types.py", "progression.py",
+               "protocol.py", "rosters.py", "shop.py", "showdown_entry.py", "vendor/Crypto/__init__.py"),
     "show24": ("roster_decode.py", "showdown_covers.py", "card_import.py",
                "tables/ol-messages-CUSA43942-0100.csv", "replies/fixture.txt",
                "content/CUSA43942/r21/manifest.json", "content/CUSA43942/r19/manifest.json",
@@ -58,7 +61,7 @@ SERVER_FILES = {
 }
 
 
-def stage_bundle(data, version=None, game="show23", *, server_script=None):
+def stage_bundle(data, version=None, game="show23", *, server_script=None, card_importer=None):
     version = version or (ROOT / "tools/release-version.txt").read_text().strip()
     emulator = {name: b"Synthetic fixture\n" for name in (
         "MANIFEST.tsv", "bbport.ini", "input.ini", "prep/prepare.py",
@@ -67,8 +70,11 @@ def stage_bundle(data, version=None, game="show23", *, server_script=None):
     emulator.update({"bb-probe.exe": (RELEASE / "dummy-engine.exe").read_bytes(), "prepare.py": script})
     base = Path(sys.base_prefix)
     server = {name: b"Synthetic fixture\n" for name in SERVER_FILES[game]}
-    server.update({"olserver.py": script if server_script is None else server_script,
+    server_entry = "server.py" if game == "show20" else "olserver.py"
+    server.update({server_entry: script if server_script is None else server_script,
                    "python/python.exe": (base / "python.exe").read_bytes()})
+    if card_importer is not None:
+        server["card_import.py"] = card_importer
     for pattern in ("python3*.dll", "vcruntime140*.dll"):
         for path in base.glob(pattern):
             server[f"python/{path.name}"] = path.read_bytes()
@@ -187,6 +193,23 @@ class Report:
 def expect(value, wanted):
     assert value == wanted, f"Expected {wanted!r}, got {value!r}"
     return value
+
+
+def confirm_card_download(launcher, button, text=None):
+    launcher.evaluate(f"document.getElementById({json.dumps(button)}).click()")
+    body = launcher.evaluate("document.querySelector('#message-box.visible .mb-content')?.textContent || ''")
+    if text:
+        assert text in body, body
+    if body:
+        assert "keep using your PC" in body and "cancel at any time" in body, body
+        expect(launcher.evaluate("""(() => {
+            const button = [...document.querySelectorAll('#message-box.visible button')]
+                .find(button => button.textContent === 'Download');
+            if (!button) return false;
+            button.click();
+            return true;
+        })()"""), True)
+    return body
 
 
 def tree_digest(root, skip=()):
@@ -1581,7 +1604,7 @@ for image in ('app.exe', 'app-online.exe'):
 
         def start():
             shown("!$('show26-fetch-cards').disabled")
-            launcher.evaluate("document.getElementById('show26-fetch-cards').click()")
+            return confirm_card_download(launcher, "show26-fetch-cards")
 
         def shot(label):
             if capture:
@@ -1600,7 +1623,13 @@ for image in ('app.exe', 'app-online.exe'):
         setup(legacy, "0.1.5")
         expect(launcher.command("get-show26")["cardContent"], {"catalogue": False, "pictures": 0})
         shown("$('show26-cards-status').hidden")
-        start()
+        notice = start()
+        assert "30 minutes or more" in notice and "continues" not in notice, notice
+        shown("!$('show26-cancel-cards').hidden && !$('show26-cancel-cards').disabled")
+        launcher.evaluate("document.getElementById('show26-cancel-cards').click()")
+        shown("/card download was canceled/i.test($('show26-cards-result').textContent) && "
+              "$('show26-cancel-cards').hidden && !$('show26-fetch-cards').disabled")
+        assert start(), "A canceled first download still needs confirmation."
         shown("/Pictures saved: 8 · Elapsed 0:0[1-3]/.test($('show26-cards-fallback').textContent) && "
               "$('show26-cards-pictures-row').hidden && $('show26-cards-progress-row').hidden")
         shot("show26-silent")
@@ -1613,7 +1642,7 @@ for image in ('app.exe', 'app-online.exe'):
         expect(launcher.command("get-show26")["cardContent"], {"catalogue": True, "pictures": carried_pictures})
         shown(f"$('show26-cards-status').textContent === 'Card data and pictures are ready ({carried_pictures:,} pictures).'")
         shot("show26-carried-cards")
-        start()
+        expect(start(), "")
         shown("/Page [12] of 3/.test($('show26-cards-progress-text').textContent) && "
               "!$('show26-cards-progress-row').hidden && $('show26-cards-fallback').hidden")
         shown("!$('show26-cards-pictures-row').hidden && $('show26-cards-pictures').max === 8 && "
@@ -1624,7 +1653,7 @@ for image in ('app.exe', 'app-online.exe'):
         expect(launcher.command("get-show26-cards")["cards"], 42)
 
         failure_flag.touch()
-        start()
+        expect(start(), "")
         shown("/Prepare failed: fixture card download/.test($('show26-cards-result').textContent)")
         failed = launcher.command("get-show26-cards")
         expect(failed["result"], "failed")
@@ -3028,7 +3057,7 @@ def show23_play_after_cards(work, exe, env, name, packager):
             "screenshot": str(shot)}
 
 
-def show23_card_pictures(work, exe, env, name, packager, *, capture=None):
+def show23_card_pictures(work, exe, env, name, packager, *, capture=None, confirmation_only=False):
     """The Cards panel after the last page (stand-in importer). One that counts its picture downloads
     shows them with the time left, and Cancel stops it; one that prints nothing while it downloads (the
     0.2.9 runtime's) shows a moving bar instead of a frozen last page. The install has no 1.21 update,
@@ -3060,6 +3089,7 @@ def show23_card_pictures(work, exe, env, name, packager, *, capture=None):
                     timeout=timeout)
             except TimeoutError as error:
                 raise AssertionError({"waitingFor": expression, "cards": launcher.command("get-card-import"),
+                                      "blocked": text("cards-blocked"), "game": launcher.command("get-show23"),
                                       "pictures": text("cards-pictures-text"), "pages": text("cards-progress-text"),
                                       "result": text("cards-result")}) from error
 
@@ -3078,7 +3108,7 @@ def show23_card_pictures(work, exe, env, name, packager, *, capture=None):
         def import_with(steps):
             write(plan, json.dumps(steps).encode())
             shown("!$('import-cards').disabled")
-            launcher.evaluate("document.getElementById('import-cards').click()")
+            return confirm_card_download(launcher, "import-cards")
 
         def cancel():
             launcher.evaluate("document.getElementById('cancel-card-import').click()")
@@ -3093,8 +3123,16 @@ def show23_card_pictures(work, exe, env, name, packager, *, capture=None):
         seen["note"] = text("cards-note")
         assert "1.21" in seen["note"] and "about an hour" in seen["note"], seen
 
+        if confirmation_only:
+            launcher.evaluate("document.getElementById('import-cards').scrollIntoView({block: 'center'})")
+            launcher.evaluate("document.getElementById('import-cards').click()")
+            shown("document.querySelector('#message-box.visible .mb-content')?.textContent.includes('about an hour')")
+            capture(launcher, "show23-card-confirmation")
+            return {"gameUpdate": False}
+
         # Counted: thousands to fetch, about 70 a minute at first; Cancel ends it.
-        import_with({"pictures": 3961, "pictureSeconds": 0.001 if capture else 0.25})
+        notice = import_with({"pictures": 3961, "pictureSeconds": 0.001 if capture else 0.25})
+        assert "about an hour" in notice and "continues where it left off" in notice, notice
         shown("/Page [12] of 3/.test($('cards-progress-text').textContent) && $('cards-pictures-row').hidden")
         shown("/^Card pictures: [0-9,]+ of 3,961 · about [0-9]+ min left$/.test($('cards-pictures-text').textContent)")
         shown(f"$('cards-pictures').value >= {900 if capture else 1} && $('cards-pictures').max === 3961")
@@ -3111,7 +3149,7 @@ def show23_card_pictures(work, exe, env, name, packager, *, capture=None):
         expect(launcher.command("get-card-import")["result"], "complete")
 
         # Not counted: a moving bar after the last page, not "Page 3 of 3" alone.
-        import_with({"quietSeconds": 60})
+        expect(import_with({"quietSeconds": 60}), "")
         shown("!$('cards-pictures-row').hidden && !$('cards-pictures').hasAttribute('value') && "
               "$('cards-pictures-text').textContent === 'Downloading card pictures…'")
         cards = launcher.command("get-card-import")
@@ -3122,6 +3160,131 @@ def show23_card_pictures(work, exe, env, name, packager, *, capture=None):
         windows = visible_windows(launcher.pid)
         assert capture or not windows, windows
     return {"instance": instance, "panel": seen, "screenshots": shots}
+
+
+def show20_card_import(work, exe, env, name, *, capture=None, staged_sets=None):
+    """Exercise the standalone importer in a disposable Show 20 install, without starting Play."""
+    instance = f"{name}-s20cards"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    root = work / "show20-cards"
+    base, install = root / "base", root / "install"
+    executable = b"Stand-in executable; never run."
+    write(base / "eboot.bin", executable)
+    record = {"schema": 1, "title_id": "CUSA17357", "mode": "in_place", "created_utc": "2026-12-05T00:00:00Z",
+              "base": {"path": str(base), "version": "1.00",
+                       "executable": {"sha256": hashlib.sha256(executable).hexdigest(), "size": len(executable)},
+                       "directory_bytes": {"PS4": 0, "FRONTEND": 0, "SNDPS4": 0}}}
+    write(install / "data/games/CUSA17357/game.json", json.dumps(record).encode())
+    write(install / "manifests/game-ready.txt", b"CUSA17357\n")
+    write(data / "user/properties.json", json.dumps({"show20-install": str(install), "launcher-language": "en"}).encode())
+    server = b"raise AssertionError('Cards must invoke card_import.py directly')\n"
+    def stage_importer():
+        stage_bundle(install, "0.1.1", "show20", server_script=server,
+                     card_importer=(ROOT / "src/tests/fixtures/show20_card_import.py").read_bytes())
+
+    if staged_sets:
+        shutil.copytree(staged_sets / "runtime-0.1.0", install, dirs_exist_ok=True)
+        release = {path.name: path.read_bytes() for path in (staged_sets / "set-v0.1.1").iterdir() if path.is_file()}
+        source = SimpleNamespace(repo="ChronoRixun/show20-pc", sets={"0.1.1": release}, tampered={})
+        feed_context = game_feed(source)
+    else:
+        if capture:
+            stage_importer()
+        else:
+            stage_bundle(install, "0.1.0", "show20", server_script=server)
+        feed_context = contextlib.nullcontext(None)
+    cdp, feed, _ = available_ports()
+    first, second, _ = available_ports()
+    env = dict(env, LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}")
+    game = {"game": "show20"}
+    mode = install / "fixture-card-mode.txt"
+    flags = ("-fixture-capture-window",) if capture else ()
+
+    with feed_context as fixture_feed, session(
+            instance, cdp, exe, dict(env, LAUNCHER_FIXTURE_PORT=str(fixture_feed[0] if fixture_feed else feed)),
+            flags=flags) as launcher:
+        def shown(expression):
+            return launcher.wait_command("get-card-import", lambda _: launcher.evaluate(
+                "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"), game)
+
+        def select_game():
+            launcher.wait_command("get-show20", lambda state: state["ready"] and not state["checkingRuntime"])
+            launcher.evaluate("document.getElementById('show20').click()")
+
+        select_game()
+        if capture:
+            shown("!$('import-cards').disabled && !$('cards-download').hidden")
+            launcher.evaluate("document.getElementById('import-cards').scrollIntoView({block: 'center'})")
+            launcher.evaluate("document.getElementById('import-cards').click()")
+            shown("document.querySelector('#message-box.visible .mb-content')?.textContent.includes('about 30 minutes')")
+            capture(launcher, "show20-card-confirmation")
+            return {"server": "0.1.1"}
+
+        expect(launcher.command("get-card-import", game), {"supported": False, "blocked": "unsupported"})
+        expect(launcher.command("start-card-import", game), "unsupported")
+        shown("!$('cards-unavailable').hidden && $('cards-download').hidden && "
+              "$('cards-unavailable').textContent.includes('MLB The Show 20')")
+        if staged_sets:
+            expect(launcher.command("check-game-channel", game), True)
+            offered = launcher.wait_command("get-game-channel", lambda state: not state["busy"], game)
+            expect((offered["phase"], offered["latest"]), ("available", "0.1.1"))
+            expect(launcher.command("download-game-channel", {**game, "version": "0.1.1"}), True)
+            fetched = launcher.wait_command("get-game-channel", lambda state: not state["busy"], game, timeout=60)
+            expect(fetched["phase"], "ready")
+            launcher.wait_command("get-show20", lambda state: state.get("runtimeUpdateVersion") == "0.1.1")
+            expect(launcher.command("change-show20-runtime", {"operation": "update", "version": "0.1.1"}), True)
+            changed = launcher.wait_command("get-show20-runtime-repair", lambda state: not state["busy"], timeout=60)
+            assert changed["success"], changed
+            select_game()
+            shown("$('cards-unavailable').hidden && !$('cards-download').hidden && !$('import-cards').disabled")
+            expect(launcher.command("get-card-import", game)["supported"], True)
+            assert not visible_windows(launcher.pid)
+            return {"oldServerGated": "0.1.0", "setAcceptedAndActivated": "0.1.1", "cardsEnabled": True}
+
+        stage_importer()
+        select_game()
+        shown("$('cards-unavailable').hidden && !$('cards-download').hidden && !$('import-cards').disabled && "
+              "$('unlock-all-cards-row').hidden && $('mods').hidden && $('versus-open').hidden")
+        expect(launcher.command("get-card-import", game)["supported"], True)
+
+        write(mode, b"cancel")
+        notice = confirm_card_download(launcher, "import-cards", "about 30 minutes")
+        assert "continues where it left off" in notice, notice
+        progress = launcher.wait_command("get-card-import", lambda state: state.get("page", 0) >= 101, game)
+        expect(progress["total"], 380)
+        assert "pictureTotal" not in progress
+        shown("/Page 10[12] of 380 · about [0-9]+ min left/.test($('cards-progress-text').textContent) && "
+              "$('cards-pictures-row').hidden && !$('cancel-card-import').hidden")
+        expect(launcher.command("verify-show20"), False)
+        expect(launcher.command("setup-show20", {"kind": "folder"})["stages"]["check"]["findings"][0]["id"], "check.busy")
+        launcher.evaluate("document.getElementById('cancel-card-import').click()")
+        canceled = launcher.wait_command("get-card-import", lambda state: state.get("result") == "canceled", game)
+        log = Path(canceled["log"]).read_text(encoding="utf-8")
+        assert "import: reused 100 pages" in log
+        child = int(re.search(r"fixture: child ([0-9]+)", log)[1])
+        assert not running(child), child
+        shown("!$('import-cards').disabled && $('cards-result').textContent.includes('Finished pages are kept')")
+
+        write(mode, b"network")
+        confirm_card_download(launcher, "import-cards", "about 30 minutes")
+        failed = launcher.wait_command("get-card-import", lambda state: state.get("result") == "network", game)
+        assert "import: network error: fixture" in Path(failed["log"]).read_text(encoding="utf-8"), failed
+        shown("!$('import-cards').disabled && $('cards-result').textContent.includes('connection failed')")
+
+        write(mode, b"complete")
+        confirm_card_download(launcher, "import-cards", "about 30 minutes")
+        completed = launcher.wait_command("get-card-import", lambda state: state.get("result") == "complete", game)
+        manifest = json.loads((install / "data/import-cache" / completed["date"] / "manifest.json").read_bytes())
+        expect(completed["cards"], 3800)
+        expect(completed["finished"], manifest["finished_utc"])
+        shown("$('cards-status').textContent.includes('3,800') && !$('import-cards').disabled")
+        expect(confirm_card_download(launcher, "import-cards"), "")
+        launcher.wait_command("get-card-import", lambda state: state.get("result") == "complete", game)
+        assert not visible_windows(launcher.pid)
+    return {"oldServer": "0.1.0", "supportedServer": "0.1.1", "totalPages": progress["total"],
+            "canceledChild": child, "network": failed["result"], "cards": completed["cards"]}
 
 
 def show24_card_import(work, exe, env, name, *, capture=None):
@@ -3219,7 +3382,8 @@ def show24_card_import(work, exe, env, name, *, capture=None):
         assert not settings.exists()
 
         write(plan, b'{"pictures": 80, "pictureSeconds": 0.2}')
-        launcher.evaluate("document.getElementById('import-cards').click()")
+        notice = confirm_card_download(launcher, "import-cards", "30 minutes or more")
+        assert "continues where it left off" in notice, notice
         shown("/Page [12] of 3/.test($('cards-progress-text').textContent) && $('cards-pictures-row').hidden")
         progress = launcher.wait_command("get-card-import", lambda state: state["busy"] and
                                          state.get("pictureTotal") == 80, game)
@@ -3236,7 +3400,7 @@ def show24_card_import(work, exe, env, name, *, capture=None):
               "!$('import-cards').disabled")
 
         write(plan, b'{"pictures": 8, "pictureSeconds": 0.2}')
-        launcher.evaluate("document.getElementById('import-cards').click()")
+        confirm_card_download(launcher, "import-cards", "30 minutes or more")
         done = launcher.wait_command("get-card-import", lambda state: state.get("result") == "complete", game)
         expect(done["cards"], 4101)
         shown("/4,101/.test($('cards-status').textContent) && !$('import-cards').disabled")
@@ -3245,7 +3409,7 @@ def show24_card_import(work, exe, env, name, *, capture=None):
         assert "cards" not in launcher.command("get-card-import")
 
         write(plan, b'{"networkError": true}')
-        launcher.evaluate("document.getElementById('import-cards').click()")
+        expect(confirm_card_download(launcher, "import-cards"), "")
         failed = launcher.wait_command("get-card-import", lambda state: state.get("result") == "network", game)
         assert "import: network error:" in Path(failed["log"]).read_text(encoding="utf-8"), failed
         expect(published.read_bytes(), catalogue)
@@ -3781,7 +3945,7 @@ def show23_versions_source(work, exe, env, name, packager):
 
 def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, multipart=None,
                      card_ready_only=False, cleanup=False, downloaded_zip_only=False, render_only=False,
-                     mods_packager=None):
+                     mods_packager=None, confirmation_packager=None):
     work = out / f"capture-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     screenshots.mkdir(parents=True, exist_ok=True)
@@ -3855,7 +4019,11 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
         assert user32.GetForegroundWindow() != window, "The capture window became foreground."
 
     report = Report(work)
-    if mods_packager:
+    if confirmation_packager:
+        report.check("show20-card-confirmation", lambda: show20_card_import(work, exe, env, work.name, capture=capture))
+        report.check("show23-card-confirmation", lambda: show23_card_pictures(
+            work, exe, env, work.name, confirmation_packager, capture=capture, confirmation_only=True))
+    elif mods_packager:
         report.check("show24-mods-capture", lambda: show24_tile(work, exe, env, work.name, mods_packager, capture=capture))
     elif render_only:
         report.check("show26-render-update-capture", lambda: show26_render_update(work, exe, env, work.name, capture=capture))
@@ -3879,7 +4047,8 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
     return int(status or bool(failures))
 
 
-def run(out, packager, multipart=None, multipart_only=False, downloads_only=False, mods_only=False):
+def run(out, packager, multipart=None, multipart_only=False, downloads_only=False, mods_only=False, cards_only=False,
+        show20_staged_sets=None):
     work = out / f"run-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     name = work.name
@@ -3887,11 +4056,19 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     top = work / "launcher"
     top.mkdir()
     exe = top / brand.ENTRY
-    if multipart_only or downloads_only or mods_only:
+    if multipart_only or downloads_only or mods_only or cards_only:
         shutil.copyfile(RELEASE / exe.name, exe)
         env = {key: value for key, value in os.environ.items() if not key.upper().startswith("LAUNCHER_FIXTURE_")}
         env["LAUNCHER_FIXTURE_MULTI_PROCESS"] = "1"
-        if mods_only:
+        if cards_only:
+            report.check("show20-card-import", lambda: show20_card_import(work, exe, env, name))
+            report.check("show23-card-pictures", lambda: show23_card_pictures(work, exe, env, name, packager))
+            report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
+            report.check("show26-card-import", lambda: show26_card_import(work, exe, env, name))
+            if show20_staged_sets:
+                report.check("show20-staged-card-set", lambda: show20_card_import(
+                    work / "staged", exe, env, name + "-real", staged_sets=show20_staged_sets))
+        elif mods_only:
             report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
             report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
             report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
@@ -4091,6 +4268,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("settings-channel-follow", lambda: settings_channel_follow(work, exe, env, name, packager))
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
     report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
+    report.check("show20-card-import", lambda: show20_card_import(work, exe, env, name))
     report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
     release_download_checks(report, work, exe, env, name)
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))
@@ -4139,6 +4317,8 @@ def main():
     captures.add_argument("--show26-render-capture", type=Path, help="Capture Show 26 render size states off-screen")
     captures.add_argument("--mods-capture", type=Path, help="Capture the Mods page with legacy and mod-aware runtimes")
     captures.add_argument("--card-progress-capture", type=Path, help="Capture Cards progress for Show 23, 24 and 26 off-screen")
+    captures.add_argument("--card-confirmation-capture", type=Path,
+                          help="Capture the first card download confirmation for Show 20 and 23 off-screen")
     captures.add_argument("--show26-card-ready-capture", type=Path, help="Capture Show 26 with carried cards off-screen")
     captures.add_argument("--downloaded-zip-capture", type=Path, help="Capture the release ZIP import controls off-screen")
     parser.add_argument("--capture-script", type=Path, help="Path to the window capture command")
@@ -4146,6 +4326,9 @@ def main():
     parser.add_argument("--show26-multipart-only", action="store_true", help="Run only the Show 26 multipart checks")
     parser.add_argument("--downloads-only", action="store_true", help="Run only release download and resume checks")
     parser.add_argument("--mods-only", action="store_true", help="Run only the Show 23 and 24 runtime checks for mods")
+    parser.add_argument("--cards-only", action="store_true", help="Run only card import checks, without Play")
+    parser.add_argument("--show20-staged-sets", type=Path,
+                        help="With --cards-only, verify and activate a read-only staged Show 20 set over loopback")
     args = parser.parse_args()
     global SCREENSHOTS
     SCREENSHOTS = args.screenshots.resolve() if args.screenshots else None
@@ -4156,9 +4339,13 @@ def main():
         parser.error("--show26-fixtures must point to the package team's fixture-017")
     if (args.show26_multipart_only or args.show26_multipart_capture or args.show26_cleanup_capture) and not multipart:
         parser.error("Show 26 multipart checks require --show26-fixtures")
+    if args.show20_staged_sets and (not args.cards_only or
+            not (args.show20_staged_sets / "set-v0.1.1/set.json").is_file() or
+            not (args.show20_staged_sets / "runtime-0.1.0/manifests/runtime.txt").is_file()):
+        parser.error("--show20-staged-sets requires --cards-only and the staged Show 20 sets folder")
     screenshots = (args.show26_capture or args.card_progress_capture or args.show26_multipart_capture
                    or args.show26_card_ready_capture or args.show26_cleanup_capture or args.downloaded_zip_capture
-                   or args.show26_render_capture or args.mods_capture)
+                   or args.show26_render_capture or args.mods_capture or args.card_confirmation_capture)
     if screenshots:
         if not args.capture_script or not args.capture_script.is_file():
             parser.error("Window capture requires --capture-script")
@@ -4168,9 +4355,10 @@ def main():
                                     args.show26_cleanup_capture) else None,
                                 card_ready_only=bool(args.show26_card_ready_capture), cleanup=bool(args.show26_cleanup_capture),
                                 downloaded_zip_only=bool(args.downloaded_zip_capture), render_only=bool(args.show26_render_capture),
-                                mods_packager=args.show23_packager.resolve() if args.mods_capture else None)
+                                mods_packager=args.show23_packager.resolve() if args.mods_capture else None,
+                                confirmation_packager=args.show23_packager.resolve() if args.card_confirmation_capture else None)
     return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None,
-               args.show26_multipart_only, args.downloads_only, args.mods_only)
+               args.show26_multipart_only, args.downloads_only, args.mods_only, args.cards_only, args.show20_staged_sets)
 
 
 if __name__ == "__main__":

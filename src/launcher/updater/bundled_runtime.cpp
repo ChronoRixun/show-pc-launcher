@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include <brand.hpp>
 #include "part_store.hpp"
+#include "release_channel.hpp"
 #include "show23/card_import.hpp"
 #include "show23/input_paths.hpp"
 
@@ -592,9 +593,9 @@ namespace parts
         const auto& server = runtime.manifests[index(id::server)];
         return server && std::ranges::all_of(required.files, [&](const std::string_view path)
         {
-            // Older Show 24 servers can still Play and be restored without the optional importer.
+            // Older server versions can still Play and be restored without the optional importer.
             if (path == "card_import.py" && !required.minimum_card_server.empty() &&
-                !card_server_supported(runtime, required)) return true;
+                release_channel::compare(server->version, required.minimum_card_server) < 0) return true;
             return std::ranges::any_of(server->files, [&](const auto& file)
             {
                 return path.ends_with('/') ? file.path.starts_with(path) && file.path.size() > path.size() :

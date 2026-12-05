@@ -112,7 +112,8 @@ GAMES = {
                           "collection_content.py", "exchanges.py", "moments.py", "moment_content.py", "pack_types.py", "progression.py",
                           "protocol.py", "rosters.py", "shop.py", "showdown_entry.py", "python/python.exe",
                           "LICENSE.txt"},
-               "server_folders": ("vendor/Crypto/",), "server_extra": set(), "manual": False, "notices": False},
+               "server_folders": ("vendor/Crypto/",), "server_extra": {"card_import.py"},
+               "manual": False, "notices": False},
 }
 
 
@@ -156,10 +157,12 @@ def copy_engine(package_root, target, notices, kept=frozenset()):
         copy_tree(target / "LICENSES", notices / "third-party")
 
 
-def copy_server(source, target, manual_mode, game="show23"):
+def copy_server(source, target, manual_mode, game="show23", *, require_card_importer=False):
     files = tree(source)
     roots = {"python", "vendor"} if game == "show20" else {"python", "vendor", "tables", "replies", "content"}
     required = GAMES[game]["server"]
+    if require_card_importer and "card_import.py" not in files:
+        raise ValueError("Show 20 server 0.1.1 and newer need card_import.py.")
     for name, path in files.items():
         if name not in required | GAMES[game]["server_extra"] and name.split("/")[0] not in roots:
             raise ValueError(f"Unexpected file in the staged server: {name}")
@@ -187,7 +190,7 @@ def copy_file(source, destination):
 def stage_runtime(release, tag, engine, server, manual_mode=None, server_license=None, game="show23",
                   *, min_launcher=None):
     layout = GAMES[game]
-    version(tag, layout["floor"])
+    tag_version = version(tag, layout["floor"])
     floor = min_launcher or tag
     version(floor, (0, 0, 0))
     channel = "beta" if "-beta." in tag else "stable"
@@ -198,7 +201,8 @@ def stage_runtime(release, tag, engine, server, manual_mode=None, server_license
     copy_engine(engine, runtime / PARTS["emulator"], release / "LICENSES/engine" if layout["notices"] else None,
                 layout["engine_kept"])
     server_target = runtime / PARTS["server"]
-    copy_server(server, server_target, manual_mode, game)
+    copy_server(server, server_target, manual_mode, game,
+                require_card_importer=game == "show20" and tag_version >= version("0.1.1", layout["floor"]))
     if not layout["notices"] and server_license is not None:
         raise ValueError(f"The {game} server carries its licence in its part: leave out --server-license.")
     if server_license is None and layout["notices"]:

@@ -25,7 +25,7 @@ namespace games
         constexpr ::show23::folder_reference patch{{6'112'086'633, 44'786'488, 694'270'821}, {}, false};
         constexpr std::array server_files{"launcher_server.py", "cards.py", "collection_content.py", "conquest.py", "cpu.py", "dd.py",
             "exchanges.py", "moments.py", "moment_content.py", "pack_types.py", "progression.py", "protocol.py",
-            "rosters.py", "shop.py", "showdown_entry.py", "vendor/Crypto/"};
+            "rosters.py", "shop.py", "showdown_entry.py", "vendor/Crypto/", "card_import.py"};
     }
 
     bool show20_listed()
@@ -69,12 +69,12 @@ namespace games
         .preparer = "prepare.py",
         .server_python = "python/python.exe",
         .server_script = "server.py",
-        .server_files = server_files,
+        .server_files = {server_files, "0.1.1"},
         .ports = {10200, 0},
         .server_host = "127.0.0.1",
         .server_environment = {},
         .server_ignored_prefix = nullptr,
-        .card_import = false,
+        .card_import = true,
         .unlock_all_cards = false,
         .mods = false,
         .manual_commands = false,

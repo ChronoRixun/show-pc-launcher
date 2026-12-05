@@ -684,7 +684,7 @@ test('Cards shows import progress, then the completed count and date', async () 
         'get-settings': { language: 'en' },
         'get-show23': { ready: true },
         'get-card-import': () => done ? { result: 'complete', cards: 4101, date: '2026-11-21' } :
-            running ? { busy: true, page: 17, total: 165 } : {},
+            running ? { busy: true, page: 17, total: 165 } : { gameUpdate: true },
         'start-card-import': () => { running = true; return 'started'; }
     });
     await view.clock.advance(0);
@@ -709,7 +709,7 @@ test('Play is enabled again once the card import ends, even after a status read 
         // The launcher reports the runtime in use while the import holds it.
         'get-show23': () => ({ ready: true, runtimeInUse: running && !done }),
         'get-card-import': () => done ? { result: 'complete', cards: 4101, date: '2026-11-21' } :
-            running ? { busy: true, page: 1, total: 3 } : {},
+            running ? { busy: true, page: 1, total: 3 } : { gameUpdate: true },
         'start-card-import': () => { running = true; return 'started'; }
     });
     await view.clock.advance(0);
@@ -770,7 +770,7 @@ test('Play refused while another task runs says which one', async () => {
 });
 
 test('Cards reports a resumable network failure and supports Cancel', async () => {
-    let outcome = { result: 'network' };
+    let outcome = { result: 'network', gameUpdate: true };
     const view = open({
         'get-settings': { language: 'en' },
         'get-show23': { ready: true },
@@ -790,7 +790,7 @@ test('Cards reports a resumable network failure and supports Cancel', async () =
 
 // What get-card-import reports while it follows an importer's output.
 function cardImportView(states) {
-    let state = {};
+    let state = { gameUpdate: true };
     const view = open({
         'get-settings': { language: 'en' },
         'get-show23': { ready: true },
@@ -881,6 +881,43 @@ test('Cards says what the first import costs with and without the 1.21 update', 
     }
 });
 
+test('Show 23 confirms a base-game first download and starts updated or completed imports directly', async () => {
+    for (const [cards, prompt] of [
+        [{ gameUpdate: false }, true], [{}, true], [{ gameUpdate: true }, false],
+        [{ gameUpdate: false, date: '2026-11-29', cards: 4101 }, false]
+    ]) {
+        const view = open({
+            'get-settings': { language: 'en' },
+            // A home refresh can still have a runtime-use snapshot after the card status is available.
+            'get-show23': { ready: true, runtimeInUse: cards.gameUpdate === false },
+            'get-card-import': cards, 'start-card-import': 'started'
+        }, ['ui/message-box.js']);
+        await view.clock.advance(0);
+        const starts = () => view.requests.filter(row => row.command === 'start-card-import').length;
+        const box = view.id('message-box');
+        view.id('import-cards').click();
+        await view.clock.advance(0);
+        assert.equal(box.classList.contains('visible'), prompt);
+        assert.equal(starts(), prompt ? 0 : 1);
+        if (!prompt) continue;
+        assert.match(box.querySelector('.mb-content').textContent, /about an hour.*keep using.*cancel.*continues/i);
+        const [later, download] = box.querySelectorAll('button');
+        assert.equal(later.textContent, 'Not now');
+        assert.ok(later.hasAttribute('data-escape'));
+        view.window.FocusNav.press('Escape', 'pad');
+        await view.clock.advance(0);
+        assert.equal(starts(), 0);
+        view.id('import-cards').click();
+        await view.clock.advance(0);
+        const confirm = box.querySelectorAll('button')[1];
+        assert.equal(confirm.textContent, 'Download');
+        confirm.focus();
+        view.window.FocusNav.press('Enter', 'keyboard');
+        await view.clock.advance(0);
+        assert.equal(starts(), 1);
+    }
+});
+
 test('Cards: the picture strings exist in every language', async () => {
     const view = open();
     await view.clock.advance(0);
@@ -888,7 +925,9 @@ test('Cards: the picture strings exist in every language', async () => {
     const english = {};
     for (const language of ['en', 'fr', 'es', 'ru']) {
         i18n.setLanguage(language);
-        for (const key of ['note', 'noteBase', 'noteUnknown', 'picturesWaiting', 'leftUnderMinute']) {
+        for (const key of ['note', 'noteBase', 'noteUnknown', 'picturesWaiting', 'leftUnderMinute', 'catalogueNote',
+            'firstShow20', 'firstLong', 'canCancel', 'resumes', 'estimating', 'networkShow20', 'canceledShow20',
+            'serverRunningShow20']) {
             const text = i18n.t('cards.' + key);
             assert.notEqual(text, 'cards.' + key, language + ' ' + key);
             if (language === 'en') english[key] = text;
@@ -923,11 +962,12 @@ test('Finishing setup offers optional import only once', async () => {
         'setup-show23': () => { submitted = true; return { busy: true }; },
         'get-setup-inputs': setupResult({ finish: stage('done') }),
         'save-setting': true,
-        'get-card-import': {}
+        'get-card-import': { gameUpdate: false }
     });
     await submitChecklist(view);
     assert.equal(view.messages.length, 1);
     assert.equal(view.messages[0][0], 'Import special cards now?');
+    assert.match(view.messages[0][1], /about an hour.*keep using.*cancel.*continues/i);
     assert.equal(view.requests.filter(row => row.command === 'start-card-import').length, 0);
     assert.ok(view.requests.some(row => row.command === 'save-setting' && row.payload.key === 'cardsOffered'));
     view.id('setup-done').click();
@@ -969,7 +1009,8 @@ if (process.env.LAUNCHER_CARD_UI_EVIDENCE === '1') {
             empty: {}, importing: { busy: true, page: 73, total: 165 }, imported: complete,
             pictures: { busy: true, page: 165, total: 165, pictures: 120, pictureTotal: 3961, gameUpdate: false },
             picturesUncounted: { busy: true, page: 165, total: 165, gameUpdate: true },
-            network: { ...complete, result: 'network' }, offline: { blocked: 'offline' }, offer: {}
+            network: { ...complete, result: 'network' }, offline: { blocked: 'offline' },
+            confirmation: { gameUpdate: false }
         };
         const rows = [];
         for (const [name, cards] of Object.entries(states)) {
@@ -979,14 +1020,12 @@ if (process.env.LAUNCHER_CARD_UI_EVIDENCE === '1') {
                 'get-card-import': cards
             }, ['ui/message-box.js']);
             await view.clock.advance(0);
-            if (name === 'offer') {
-                const t = view.window.LauncherI18n.t;
-                void view.window.showMessageBox(t('cards.offer'), t('cards.note'),
-                    [{ label: t('cards.later'), cancel: true }, t('cards.import')]);
+            if (name === 'confirmation') {
+                view.id('import-cards').click();
                 await view.clock.advance(0);
             }
             const panel = view.id('cards-title').parentNode;
-            const content = name === 'offer' ? view.id('message-box').querySelector('.dialog') : panel;
+            const content = name === 'confirmation' ? view.id('message-box').querySelector('.dialog') : panel;
             rows.push('<article><h2>' + escape(name) + '</h2>' + markup(content) + '</article>');
         }
         fs.writeFileSync(path.join(destination, 'cards-states.html'),

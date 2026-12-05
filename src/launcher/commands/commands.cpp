@@ -198,7 +198,7 @@ namespace commands
                 return "offline";
             if (const auto blocked = shared_install_block()) return blocked;
             if (play_active()) return "playing";
-            if (setup_busy || verify.busy || runtime_worker_busy) return "busy";
+            if (setup_busy || verify.busy || runtime_worker_busy || game_channel_commands::busy(descriptor.key)) return "busy";
             if (!install || descriptor.inspect(*install).state != show23::record_state::ready) return "setup";
             if (runtime_target != install || !runtime_status.ready) return "runtime";
             return nullptr;

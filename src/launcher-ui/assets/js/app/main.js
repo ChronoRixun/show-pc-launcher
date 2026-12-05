@@ -338,7 +338,11 @@
         const previewCards = preview && setUp;
         const supportsCards = cardsSupported(tile);
         $('cards-panel').hidden = !features.cardImport && !features.unlockAllCards && !previewCards;
-        $('cards-unavailable').hidden = !(features.cardImport || features.unlockAllCards) || supportsCards;
+        const unavailable = $('cards-unavailable');
+        unavailable.hidden = !(features.cardImport || features.unlockAllCards) || supportsCards;
+        const unavailableKey = tile.desc.key === 'show20' ? 'cards.unsupportedShow20' : 'cards.unsupported';
+        unavailable.setAttribute('data-i18n', unavailableKey);
+        unavailable.textContent = t(unavailableKey);
         $('cards-download').hidden = !features.cardImport || !supportsCards;
         $('unlock-all-cards-row').hidden = !features.unlockAllCards || !supportsCards;
         $('unlock-all-cards').checked = tile.unlockAllCards === true;
@@ -519,6 +523,7 @@
         const card = tile.cards;
         const blocked = state.settings.offline || state.settings.offlineSaved ? 'offline' :
             tile.startingPlay || phaseActive(tile) ? 'playing' :
+            tile.setupBusy || tile.verifying || tile.repairing ? 'busy' :
             card.blocked || (!tile.game.ready ? 'setup' : '');
         const imported = card.date && Number.isSafeInteger(card.cards);
         const locale = window.LauncherI18n.getLanguage();
@@ -539,10 +544,13 @@
         $('cancel-card-import').hidden = !card.busy;
         $('cancel-card-import').disabled = !!card.canceling;
         paintCardProgress(tile);
-        const note = tile.desc.key === show23Game.key ? cardsNote(card) : 'cards.downloadNote';
+        const note = tile.desc.key === show23Game.key ? cardsNote(card) :
+            tile.desc.key === 'show20' ? 'cards.catalogueNote' : 'cards.downloadNote';
         $('cards-note').setAttribute('data-i18n', note);
         $('cards-note').textContent = t(note);
-        status('cards-result', card.result && card.result !== 'complete' ? t('cards.' + card.result, { path: card.log || '' }) : '');
+        const result = tile.desc.key === 'show20' && ['network', 'canceled', 'serverRunning'].includes(card.result) ?
+            card.result + 'Show20' : card.result;
+        status('cards-result', result && result !== 'complete' ? t('cards.' + result, { path: card.log || '' }) : '');
     }
 
     function paintCardProgress(tile, prefix = '') {
@@ -556,8 +564,9 @@
             progress.setAttribute('max', String(card.total));
             progress.setAttribute('value', String(card.page));
         } else progress.removeAttribute('value');
-        status(prefix + 'cards-progress-text', t(card.canceling ? 'cards.canceling' :
-            card.total ? 'cards.progress' : 'cards.preparing', card));
+        const text = t(card.canceling ? 'cards.canceling' : card.total ? 'cards.progress' : 'cards.preparing', card);
+        const left = pageTimeLeft(tile);
+        status(prefix + 'cards-progress-text', left ? text + ' · ' + left : text);
         paintCardPictures(tile, window.LauncherI18n.getLanguage(), prefix);
     }
 
@@ -582,7 +591,9 @@
                 t('show26.cardsSaved', { count: number.format(card.picturesSaved) }) : t('show26.cardsWorking')) +
                 ' · ' + elapsed;
         }
-        status('show26-cards-fallback', fallback);
+        status('show26-cards-fallback', showElapsed && card.canceling ? t('cards.canceling') : fallback);
+        $('show26-cancel-cards').hidden = !card.busy;
+        $('show26-cancel-cards').disabled = !!card.canceling;
         const result = card.result === 'failed' ? t('show26.cardsFailed') :
             card.result === 'canceled' ? t('show26.cardsCanceled') : '';
         status('show26-cards-result', [result, card.message, card.log].filter(Boolean).join(' '));
@@ -593,6 +604,51 @@
         return card.gameUpdate === true ? 'cards.note' : card.gameUpdate === false ? 'cards.noteBase' : 'cards.noteUnknown';
     }
 
+    function cardDownloadNotice(tile) {
+        const game = tile.desc.key;
+        const duration = game === show23Game.key ? cardsNote(tile.cards) :
+            game === 'show20' ? 'cards.firstShow20' : 'cards.firstLong';
+        return [t(duration), t('cards.canCancel'), ...(game === 'show26' ? [] : [t('cards.resumes')])].join(' ');
+    }
+
+    async function confirmCardDownload(tile, title = 'cards.start') {
+        if (tile.confirmingCards) return false;
+        tile.confirmingCards = true;
+        try {
+            return await window.showMessageBox(t(title), cardDownloadNotice(tile),
+                [{ label: t('launcherUpdate.notNow'), cancel: true }, t('launcherUpdate.download')]) === 1;
+        } finally {
+            tile.confirmingCards = false;
+        }
+    }
+
+    function completedCardImport(tile) {
+        if (tile.desc.features.preview) {
+            const content = tile.game.cardContent;
+            return content?.catalogue && content.pictures > 0;
+        }
+        return !!tile.cards.date && Number.isSafeInteger(tile.cards.cards);
+    }
+
+    // Cached pages may replay in one poll. Start weighing the pace once single pages take real time.
+    function pageTimeLeft(tile) {
+        const card = tile.cards;
+        if (!card.busy || !card.total || card.page >= card.total || card.counted || card.canceling) {
+            tile.pageRate = null;
+            return '';
+        }
+        const now = Date.now();
+        const previous = tile.pageRate;
+        if (!previous || previous.total !== card.total || previous.page !== card.page) {
+            const step = previous && previous.total === card.total && card.page === previous.page + 1 ?
+                (now - previous.at) / 1000 : 0;
+            const seconds = step >= 0.5 ? (previous.seconds ? previous.seconds * 0.65 + step * 0.35 : step) : 0;
+            tile.pageRate = { page: card.page, total: card.total, at: now, seconds };
+        }
+        const each = tile.pageRate.seconds;
+        return each ? timeLeft((card.total - card.page) * each) : t('cards.estimating');
+    }
+
     // The pictures come after the last page. An importer that counts them ("import: pictures N/M") gets a
     // bar and the time left; the 0.2.9 runtime's prints nothing until it is done, so a moving bar says
     // it still works.
@@ -600,7 +656,7 @@
         const card = tile.cards;
         const counted = Number.isSafeInteger(card.pictureTotal) && Number.isSafeInteger(card.pictures);
         const pagesDone = card.total > 0 && card.page >= card.total;
-        const shown = !!card.busy && (counted ? card.pictureTotal > 0 : pagesDone);
+        const shown = tile.desc.key !== 'show20' && !!card.busy && (counted ? card.pictureTotal > 0 : pagesDone);
         $(prefix + 'cards-pictures-row').hidden = !shown;
         const bar = $(prefix + 'cards-pictures');
         if (!shown) {
@@ -635,9 +691,12 @@
         const done = card.pictures - start.count, elapsed = (now - start.at) / 1000;
         const measured = done >= 5 && elapsed >= 5;
         if (!measured && tile.desc.features.preview) return '';
-        const each = measured ? elapsed / done : 0.86;
-        const minutes = Math.ceil(remaining * each / 60);
-        if (remaining * each < 60) return t('cards.leftUnderMinute');
+        return timeLeft(remaining * (measured ? elapsed / done : 0.86));
+    }
+
+    function timeLeft(seconds) {
+        const minutes = Math.ceil(seconds / 60);
+        if (seconds < 60) return t('cards.leftUnderMinute');
         if (minutes < 60) return t('cards.leftMinutes', { minutes });
         return t('cards.leftHours', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
     }
@@ -689,9 +748,7 @@
             !tile.game.ready || state.page !== 'setup') return;
         state.settings.cardsOffered = true;
         await run('save-setting', { key: 'cardsOffered', value: 'true' });
-        const answer = await window.showMessageBox(t('cards.offer'), t(cardsNote(card)),
-            [{ label: t('cards.later'), cancel: true }, t('cards.import')]);
-        if (answer === 1) {
+        if (await confirmCardDownload(tile, 'cards.offer')) {
             if (isCurrent(tile)) showPage('game');
             void startCards(tile).catch(() => window.showToast(t('cards.launch'), 'error'));
         }
@@ -880,6 +937,8 @@
     async function fetchPreviewCards() {
         const tile = cur();
         if (!tile.desc.features.preview || $('show26-fetch-cards').disabled) return;
+        if (!completedCardImport(tile) && !await confirmCardDownload(tile)) return;
+        if (!isCurrent(tile) || $('show26-fetch-cards').disabled) return;
         tile.startingCards = true;
         tile.cards = { busy: true, elapsedSeconds: 0 };
         paintHome();
@@ -1947,6 +2006,13 @@
         bind('play', 'click', () => startPlay('online'));
         bind('show26-play-offline', 'click', () => startPlay('offline'));
         bind('show26-fetch-cards', 'click', fetchPreviewCards);
+        bind('show26-cancel-cards', 'click', async () => {
+            const tile = cur();
+            if (await run(tile.desc.commands.cancelCards) && tile.cards.busy) {
+                tile.cards.canceling = true;
+                paintHome();
+            }
+        });
         bind('game-more', 'click', () => setGameMore($('game-more-menu').hidden, true));
         document.addEventListener('click', event => {
             if (!$('game-more').parentElement.contains(event.target)) setGameMore(false);
@@ -1966,7 +2032,13 @@
             if (await run(tile.desc.commands.stopPlay)) $('stop-play').disabled = true;
             await followPlay(tile);
         });
-        bind('import-cards', 'click', () => startCards(cur()));
+        bind('import-cards', 'click', async () => {
+            const tile = cur();
+            if ($('import-cards').disabled || !cardsSupported(tile)) return;
+            const fast = tile.desc.key === show23Game.key && tile.cards.gameUpdate === true;
+            if (!fast && !completedCardImport(tile) && !await confirmCardDownload(tile)) return;
+            if (isCurrent(tile) && !$('import-cards').disabled) await startCards(tile);
+        });
         bind('cancel-card-import', 'click', async () => {
             const tile = cur();
             if (await run('cancel-card-import', { game: tile.desc.key }) && tile.cards.busy) {

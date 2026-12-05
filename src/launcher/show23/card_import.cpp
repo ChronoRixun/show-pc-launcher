@@ -37,7 +37,8 @@ namespace show23
         // "2026-11-29T00:12:38.417116+00:00" (Python's isoformat of a UTC time) on the folder's day.
         bool utc_timestamp(std::string_view text, std::string_view day)
         {
-            if (text.size() < 20 || text.size() > 40 || !text.starts_with(day) || text[10] != 'T' ||
+            if (text.size() < 20 || text.size() > 40 || text.substr(0, 10) < day ||
+                !date_valid(text.substr(0, 10)) || text[10] != 'T' ||
                 text[13] != ':' || text[16] != ':') return false;
             unsigned hour{}, minute{}, second{};
             if (!number(text.substr(11, 2), hour) || !number(text.substr(14, 2), minute) ||
@@ -194,7 +195,7 @@ namespace show23
             if (complete == doc.MemberEnd() || !complete->value.IsTrue() || count == doc.MemberEnd() ||
                 !count->value.IsUint() || stamp == doc.MemberEnd() || !stamp->value.IsString() ||
                 std::string_view(stamp->value.GetString(), stamp->value.GetStringLength()) != date) continue;
-            // The folder is named by the UTC day; the finish time lets the page show the player's own day.
+            // A resumed import can finish on a later day than its cache folder.
             std::string finished;
             const auto finish = doc.FindMember("finished_utc");
             if (finish != doc.MemberEnd() && finish->value.IsString())
@@ -218,7 +219,8 @@ namespace show23
         if (requested_cancel()) return {"canceled"};
         const auto paths = server_paths(server_folder, game);
         const auto python = inspect(paths.python, false, true);
-        const auto script = inspect(paths.script, false, true);
+        // Show 20 publishes a standalone entry point. The Show 23 and 24 servers dispatch import-cards.
+        const auto script = inspect(&game == &games::show20 ? server_folder / "card_import.py" : paths.script, false, true);
         const auto target = inspect(install);
         if (python.error != path_error::none || python.directory || script.error != path_error::none ||
             script.directory || target.error != path_error::none || !target.directory) return {"runtime"};

@@ -1,0 +1,76 @@
+const assert = require('node:assert/strict');
+const { page, test } = require('./harness');
+
+function open(cardStatus) {
+    const calls = [];
+    let cards = cardStatus;
+    const view = page({
+        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/launcher-update.js', 'ui/message-box.js', 'app/main.js'],
+        backend: { handle(command, payload) {
+            calls.push({ command, payload });
+            return {
+                'get-settings': { language: 'en' },
+                'get-games': [{ key: 'show20', displayName: 'MLB The Show 20',
+                    features: { cardImport: true }, commands: { status: 'get-show20' } }],
+                'get-show20': { ready: true, setUp: true },
+                'get-card-import': cards,
+                'start-card-import': 'started',
+                'cancel-card-import': true
+            }[command];
+        } }
+    });
+    return { ...view, id: id => view.document.getElementById(id),
+        send: command => calls.filter(call => call.command === command),
+        setCards: status => { cards = status; } };
+}
+
+test('Show 20 Cards explains the update requirement when the server has no importer', async () => {
+    const view = open({ supported: false, blocked: 'unsupported' });
+    await view.clock.advance(0);
+    assert.equal(view.id('cards-panel').hidden, false);
+    assert.equal(view.id('cards-unavailable').hidden, false);
+    assert.match(view.id('cards-unavailable').textContent, /next MLB The Show 20 engine and server update/i);
+    assert.equal(view.id('cards-download').hidden, true);
+    assert.equal(view.id('unlock-all-cards-row').hidden, true);
+    assert.equal(view.id('mods').hidden, true);
+    assert.equal(view.id('versus-open').hidden, true);
+});
+
+test('Show 20 confirms the first download, estimates from slow pages and never waits for pictures', async () => {
+    const view = open({ supported: true });
+    await view.clock.advance(0);
+    assert.equal(view.id('cards-download').hidden, false);
+    assert.equal(view.id('cards-unavailable').hidden, true);
+    assert.equal(view.id('unlock-all-cards-row').hidden, true);
+    view.id('import-cards').click();
+    await view.clock.advance(0);
+    const box = view.id('message-box');
+    assert.match(box.querySelector('.mb-content').textContent, /about 30 minutes.*keep using.*cancel.*continues/i);
+    assert.equal(view.send('start-card-import').length, 0);
+    const [later, download] = box.querySelectorAll('button');
+    assert.equal(later.textContent, 'Not now');
+    assert.equal(download.textContent, 'Download');
+    const progress = (page) => ({ supported: true, busy: true, page, total: 380 });
+    view.setCards(progress(1));
+    download.click();
+    await view.clock.advance(0);
+    assert.equal(view.send('start-card-import')[0].payload.game, 'show20');
+    view.setCards(progress(100));
+    await view.clock.advance(250);
+    assert.doesNotMatch(view.id('cards-progress-text').textContent, /less than a minute/);
+    await view.clock.advance(3750);
+    view.setCards(progress(101));
+    await view.clock.advance(250);
+    assert.match(view.id('cards-progress-text').textContent, /Page 101 of 380 · about 19 min left/);
+    assert.equal(view.id('cards-progress').getAttribute('value'), '101');
+    view.setCards(progress(380));
+    await view.clock.advance(250);
+    assert.equal(view.id('cards-pictures-row').hidden, true);
+    view.id('cancel-card-import').click();
+    await view.clock.advance(0);
+    assert.equal(view.send('cancel-card-import')[0].payload.game, 'show20');
+    view.setCards({ supported: true, result: 'canceled' });
+    await view.clock.advance(250);
+    assert.match(view.id('cards-result').textContent, /finished pages are kept/i);
+    assert.doesNotMatch(view.id('cards-result').textContent, /pictures/i);
+});

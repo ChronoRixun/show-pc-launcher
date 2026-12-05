@@ -93,6 +93,7 @@ TEST(card_import_status_prefers_newest_complete_valid_manifest)
     write("2026-11-23", R"({"complete":true,"cards":-3,"date":"2026-11-23"})");
     write("2026-11-24", R"({"complete":true,"cards":12,"date":"2026-11-25"})");
     write("2026-11-31", R"({"complete":true,"cards":12,"date":"2026-11-31"})");
+    write("showzone-pages", R"({"complete":true,"cards":12,"date":"2026-12-01"})");
     fs::create_directories(cache / "2026-12-01");
     auto status = read_card_status(root);
     CHECK(status && status->cards == 4101 && status->date == "2026-11-21");
@@ -119,6 +120,8 @@ TEST(card_import_status_carries_the_utc_finish_time_for_the_local_day)
     CHECK(status && status->date == "2026-11-29" && status->finished == "2026-11-29T00:12:38.417116+00:00");
     status = write(R"({"complete": true, "cards": 4101, "date": "2026-11-29", "finished_utc": "2026-11-29T23:59:59Z"})");
     CHECK(status && status->finished == "2026-11-29T23:59:59Z");
+    status = write(R"({"complete": true, "cards": 4101, "date": "2026-11-29", "finished_utc": "2026-11-30T00:12:38Z"})");
+    CHECK(status && status->finished == "2026-11-30T00:12:38Z");
     for (const auto bad : {R"("2026-11-28T23:00:00+00:00")", R"("2026-11-29T00:12:38+02:00")", R"("2026-11-29T25:00:00Z")",
                            R"("2026-11-29T00:12:38.Z")", R"("2026-11-29")", "12"})
     {

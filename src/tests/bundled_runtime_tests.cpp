@@ -673,6 +673,36 @@ TEST(show24_cards_require_the_installed_server_part_version)
     CHECK(!parts::card_server_supported(incomplete, required));
 }
 
+TEST(show20_cards_require_server_011_and_a_listed_importer_file)
+{
+    const auto& game = games::show20;
+    CHECK(game.card_import);
+    CHECK(!game.unlock_all_cards && !game.mods && !game.versus);
+    const auto stage = [&](fixture& f, bool list_importer)
+    {
+        auto root = f.bundle / "runtime" / f.version / "server";
+        std::vector<const char*> files{game.server_python, game.server_script};
+        for (const auto* file : game.server_files.files)
+        {
+            if (std::string_view(file) == "card_import.py") continue;
+            files.push_back(std::string_view(file) == "vendor/Crypto/" ? "vendor/Crypto/__init__.py" : file);
+        }
+        if (list_importer) files.push_back("card_import.py");
+        else write(root / "card_import.py", "abc");
+        f.part("server", "server", files);
+        return parts::read_runtime(f.bundle);
+    };
+    fixture old, unlisted("0.1.1"), current("0.1.1");
+    CHECK(!parts::card_server_supported(stage(old, true), game.server_files));
+    CHECK(!parts::card_server_supported(stage(unlisted, false), game.server_files));
+    const auto runtime = stage(current, true);
+    CHECK(parts::card_server_supported(runtime, game.server_files));
+    std::string message;
+    CHECK(parts::verify_card_import_runtime(runtime, "1.5.0", message, game));
+    CHECK(fs::remove(runtime.root / "server/card_import.py"));
+    CHECK(!parts::card_server_supported(runtime, game.server_files));
+}
+
 TEST(server_file_check_matches_paths_and_folders)
 {
     fixture f;

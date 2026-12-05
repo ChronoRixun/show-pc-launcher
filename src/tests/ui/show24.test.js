@@ -240,6 +240,10 @@ test('show24: Cards handles ready, import progress, cancel, completion, network 
             return true;
         }
     });
+    view.window.showMessageBox = async (_title, body) => {
+        assert.match(body, /30 minutes or more.*cancel.*continues/i);
+        return 1;
+    };
     await view.clock.advance(0);
     view.id('show24').click();
     await view.clock.advance(0);

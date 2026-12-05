@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The Cards panel confirms long first downloads and estimates the time remaining when page progress is available. MLB The Show 26 card downloads can be canceled from the panel.
+- MLB The Show 20 can download its archived special-card catalogue with local server 0.1.1 or newer. Interrupted downloads keep finished pages for the next run.
+
 ## 1.5.0
 
 - MLB The Show 23 and 24 apply enabled mod packs when the installed engine supports mods. Packs lower in the load order take priority.
