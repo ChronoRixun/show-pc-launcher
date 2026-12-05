@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 
 - MLB The Show 23 and 24 apply enabled mod packs when the installed engine supports mods. Packs lower in the load order take priority.
+- Joining a Friend Match lobby that already has a player says the host is busy instead of unreachable.
 - Settings shows that Resolution and Fullscreen apply to MLB The Show 20, 23 and 24. MLB The Show 26 uses its own render size.
 
 ## 1.4.3
