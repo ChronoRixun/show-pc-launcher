@@ -1,25 +1,5 @@
 # Mod packs for MLB The Show 23 and 24
 
-## Sharing rosters
-
-In MLB The Show 23, a roster save holds the teams and players you saved
-with the in-game roster editor. Open **Mods > Roster saves** and choose
-**Install roster save…** to import a ZIP or a folder containing one or
-more roster save folders. Keep each optional matching
-`ROST….sce_sys` folder with its `ROST…` folder to carry over the name and
-icon. If a slot already exists, **Install as a new copy** keeps both saves.
-
-Use **Export…** to make a ZIP another player can install directly.
-**Open folder** shows the save files. **Remove** moves the save and its
-metadata to the Windows Recycle Bin. Close the game before removing a save.
-
-In game, go to **Settings > File Management > Load > Rosters > Saved Rosters**
-and load the roster. Load it again each session. You can install while the
-game is running. Reopen **Saved Rosters** to refresh the list.
-
-Tested with saves made in the PC version only. Saves from a real PS4 or
-other emulators are untested.
-
 ## Mod pack layout
 
 Put `pack.json` at the root of the pack folder or ZIP. A ZIP may also contain
@@ -154,6 +134,26 @@ This was verified on game version 1.00. The local server also serves
 in-game are unverified. Show 24 roster packs need launcher 1.6.2 together with
 Show 24 engine and server version 0.1.6-beta.3 or newer. Earlier launchers
 use stock rosters in Show 24.
+
+## Sharing rosters
+
+In MLB The Show 23, a roster save holds the teams and players you saved
+with the in-game roster editor. Open **Mods > Roster saves** and choose
+**Install roster save…** to import a ZIP or a folder containing one or
+more roster save folders. Keep each optional matching
+`ROST….sce_sys` folder with its `ROST…` folder to carry over the name and
+icon. If a slot already exists, **Install as a new copy** keeps both saves.
+
+Use **Export…** to make a ZIP another player can install directly.
+**Open folder** shows the save files. **Remove** moves the save and its
+metadata to the Windows Recycle Bin. Close the game before removing a save.
+
+In game, go to **Settings > File Management > Load > Rosters > Saved Rosters**
+and load the roster. Load it again each session. You can install while the
+game is running. Reopen **Saved Rosters** to refresh the list.
+
+Tested with saves made in the PC version only. Saves from a real PS4 or
+other emulators are untested.
 
 ## Runtime sets
 
