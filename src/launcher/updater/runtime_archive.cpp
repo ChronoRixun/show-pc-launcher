@@ -30,7 +30,10 @@ namespace game_channel
     std::string runtime_archive::load(const std::filesystem::path& source, const set_manifest::manifest& set, const parts::id part)
     {
         constexpr auto unlimited = (std::numeric_limits<std::uint64_t>::max)();
-        const archive::zip_limits limits{(std::numeric_limits<mz_uint>::max)(), unlimited, unlimited, 0, 0};
+        archive::zip_limits limits;
+        limits.file_bytes = unlimited;
+        limits.total_bytes = unlimited;
+        limits.reserve_bytes = 0;
         if (auto error = load(source, limits, {}); !error.empty()) return error;
         std::string error;
         if (!parts::parse(set_manifest::part_manifest_json(set, part, files_), error))
@@ -45,7 +48,10 @@ namespace game_channel
                                      const std::function<bool(std::string_view)>& allowed)
     {
         ready_ = false;
-        if (!reader_.open(source)) return "A runtime package is not a readable ZIP.";
+        const auto opened = reader_.open(source, limits);
+        if (opened == archive::zip_open::too_many_entries) return "A runtime ZIP contains too many entries.";
+        if (opened == archive::zip_open::metadata_limit) return "A runtime ZIP central directory is too large.";
+        if (opened != archive::zip_open::success) return "A runtime package is not a readable ZIP.";
         const auto count = reader_.count();
         if (count > limits.entries) return "A runtime ZIP contains too many entries.";
         for (mz_uint index = 0; index < count; ++index)

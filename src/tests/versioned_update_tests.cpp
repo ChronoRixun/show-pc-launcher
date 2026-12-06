@@ -60,7 +60,7 @@ namespace
             write(folder + "version.txt", inventory_for(launcher));
         }
 
-        fs::path zip(std::initializer_list<std::pair<std::string, std::string>> entries)
+        fs::path zip(std::initializer_list<std::pair<std::string, std::string>> entries, mz_uint flags = 0)
         {
             const auto path = root / ".download-12/archive.zip";
             fs::create_directories(path.parent_path());
@@ -68,7 +68,7 @@ namespace
             if (_wfopen_s(&file, path.c_str(), L"wb") != 0 || !file)
                 throw std::runtime_error("Could not create fixture ZIP.");
             mz_zip_archive archive{};
-            bool good = mz_zip_writer_init_cfile(&archive, file, 0);
+            bool good = mz_zip_writer_init_cfile(&archive, file, flags);
             if (good)
             {
                 for (const auto& [name, bytes] : entries)
@@ -239,6 +239,59 @@ TEST(mod_zip_preflights_each_budget_and_preserves_destination_space)
     }
     CHECK(archive::extract_zip(zip, staging, {3, 3, 8, 0}).empty());
     CHECK(versions::read_record(staging / "uniforms/home.bin") == "abc");
+}
+
+TEST(zip_reader_caps_metadata_and_entries_for_zip_and_zip64)
+{
+    for (const auto flags : {0u, static_cast<mz_uint>(MZ_ZIP_FLAG_WRITE_ZIP64)})
+    {
+        update_fixture fixture;
+        const auto zip = fixture.zip({{"one", "a"}, {"two", "b"}}, flags);
+        archive::zip_limits limits;
+        limits.entries = 1;
+        archive::zip_reader counted;
+        CHECK(counted.open(zip, limits) == archive::zip_open::too_many_entries);
+        CHECK(counted.count() == 0);
+        limits.entries = 2;
+        limits.metadata_bytes = 97;
+        archive::zip_reader bounded;
+        CHECK(bounded.open(zip, limits) == archive::zip_open::metadata_limit);
+        CHECK(bounded.count() == 0);
+        limits.metadata_bytes = 98;
+        const auto staging = fixture.root / "unpacked";
+        CHECK(archive::extract_zip(zip, staging, limits).empty());
+        CHECK(versions::read_record(staging / "two") == "b");
+    }
+}
+
+TEST(zip_reader_rejects_a_central_directory_offset_outside_the_file)
+{
+    update_fixture fixture;
+    const auto zip = fixture.zip({{"one", "a"}});
+    std::fstream file(zip, std::ios::in | std::ios::out | std::ios::binary);
+    file.seekp(-6, std::ios::end);
+    const char outside[] = {0, 0, 1, 0};
+    file.write(outside, sizeof(outside));
+    file.close();
+    archive::zip_reader reader;
+    CHECK(reader.open(zip) == archive::zip_open::invalid);
+    CHECK(reader.count() == 0);
+}
+
+TEST(mod_import_rejects_an_out_of_budget_zip_directory_declaration)
+{
+    update_fixture fixture;
+    const auto zip = fixture.zip({{"New/pack.json", "{}"}, {"New/content.bin", "abc"}});
+    std::fstream file(zip, std::ios::in | std::ios::out | std::ios::binary);
+    file.seekp(-10, std::ios::end);
+    const char beyond_budget[] = {1, 0, 0, 1};
+    file.write(beyond_budget, sizeof(beyond_budget));
+    file.close();
+    const auto install = fixture.root / "install";
+    fs::create_directory(install);
+    std::string error;
+    CHECK(!game_mods::import(install, zip, true, error));
+    CHECK(error == "The mod ZIP central directory is too large.");
 }
 
 TEST(mod_import_removes_owned_staging_after_refusal_and_accepts_a_pack)

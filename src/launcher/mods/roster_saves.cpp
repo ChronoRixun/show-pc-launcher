@@ -472,8 +472,18 @@ namespace roster_saves
         }
         archive::zip_reader zip;
         std::vector<entry> entries;
-        result.error = is_zip ? (zip.open(input.path) ? collect_zip(zip, entries) : "read")
-                              : collect_folder(input.path, {}, entries);
+        if (is_zip)
+        {
+            constexpr archive::zip_limits limits{.entries = entries_per_import};
+            switch (zip.open(input.path, limits))
+            {
+            case archive::zip_open::success: result.error = collect_zip(zip, entries); break;
+            case archive::zip_open::too_many_entries:
+            case archive::zip_open::metadata_limit: result.error = "limits"; break;
+            case archive::zip_open::invalid: result.error = "read"; break;
+            }
+        }
+        else result.error = collect_folder(input.path, {}, entries);
         if (!result.error.empty()) return result;
         inventory saves;
         std::uint64_t total{};

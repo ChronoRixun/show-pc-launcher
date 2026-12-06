@@ -32,6 +32,90 @@ namespace archive
             return bytes[0] | (bytes[1] << 8);
         }
 
+        std::uint32_t zip_u32(const unsigned char* bytes)
+        {
+            return zip_u16(bytes) | (static_cast<std::uint32_t>(zip_u16(bytes + 2)) << 16);
+        }
+
+        std::uint64_t zip_u64(const unsigned char* bytes)
+        {
+            return zip_u32(bytes) | (static_cast<std::uint64_t>(zip_u32(bytes + 4)) << 32);
+        }
+
+        bool read_zip(FILE* file, std::uint64_t offset, std::span<unsigned char> bytes)
+        {
+            return _fseeki64(file, static_cast<std::int64_t>(offset), SEEK_SET) == 0 &&
+                fread(bytes.data(), 1, bytes.size(), file) == bytes.size();
+        }
+
+        zip_open preflight_zip(FILE* file, std::uint64_t size, const zip_limits& limits)
+        {
+            constexpr std::size_t end_size = 22, locator_size = 20, end64_size = 56;
+            constexpr std::uint32_t end_signature = 0x06054b50, locator_signature = 0x07064b50,
+                end64_signature = 0x06064b50;
+            if (size < end_size) return zip_open::invalid;
+            std::vector<unsigned char> tail(static_cast<std::size_t>((std::min)(size, 65535ull + end_size)));
+            const auto tail_offset = size - tail.size();
+            if (!read_zip(file, tail_offset, tail)) return zip_open::invalid;
+            auto index = tail.size() - end_size;
+            // Use the same last signature as miniz, including when the comment contains signatures.
+            while (zip_u32(tail.data() + index) != end_signature)
+            {
+                if (index == 0) return zip_open::invalid;
+                --index;
+            }
+            const auto end = tail.data() + index;
+            const auto end_offset = tail_offset + index;
+            if (zip_u16(end + 4) || zip_u16(end + 6) || zip_u16(end + 20) > size - end_offset - end_size)
+                return zip_open::invalid;
+
+            std::uint64_t disk_entries = zip_u16(end + 8), entries = zip_u16(end + 10);
+            std::uint64_t directory_size = zip_u32(end + 12), directory_offset = zip_u32(end + 16);
+            auto directory_end = end_offset;
+            std::array<unsigned char, locator_size> locator{};
+            if (end_offset >= locator.size() && !read_zip(file, end_offset - locator.size(), locator))
+                return zip_open::invalid;
+            if (zip_u32(locator.data()) == locator_signature)
+            {
+                const auto locator_offset = end_offset - locator.size();
+                if (locator_offset < end64_size || zip_u32(locator.data() + 4) || zip_u32(locator.data() + 16) != 1)
+                    return zip_open::invalid;
+                const auto locator_target = zip_u64(locator.data() + 8);
+                // Miniz first checks the fixed-size record next to the locator (including when
+                // offsets are relative to a ZIP with a prepended stub), then the explicit offset.
+                std::array<unsigned char, end64_size> end64{};
+                directory_end = locator_offset - end64.size();
+                if (!read_zip(file, directory_end, end64)) return zip_open::invalid;
+                if (zip_u32(end64.data()) != end64_signature)
+                {
+                    if (locator_target > directory_end || !read_zip(file, locator_target, end64) ||
+                        zip_u32(end64.data()) != end64_signature) return zip_open::invalid;
+                    directory_end = locator_target;
+                }
+                if (zip_u64(end64.data() + 4) != locator_offset - directory_end - 12 ||
+                    zip_u32(end64.data() + 16) || zip_u32(end64.data() + 20)) return zip_open::invalid;
+                disk_entries = zip_u64(end64.data() + 24);
+                entries = zip_u64(end64.data() + 32);
+                directory_size = zip_u64(end64.data() + 40);
+                directory_offset = zip_u64(end64.data() + 48);
+                if (directory_size <= directory_end && directory_offset <= directory_end - directory_size &&
+                    locator_target != directory_end && locator_target != directory_offset + directory_size)
+                    return zip_open::invalid;
+            }
+            else if (disk_entries == UINT16_MAX || entries == UINT16_MAX ||
+                     directory_size == UINT32_MAX || directory_offset == UINT32_MAX)
+            {
+                return zip_open::invalid;
+            }
+
+            if (disk_entries != entries) return zip_open::invalid;
+            if (entries > limits.entries) return zip_open::too_many_entries;
+            if (directory_size > limits.metadata_bytes) return zip_open::metadata_limit;
+            if (directory_size > directory_end || directory_offset > directory_end - directory_size ||
+                entries > directory_size / 46) return zip_open::invalid;
+            return zip_open::success;
+        }
+
         bool zip64_marker(const unsigned char* bytes)
         {
             return std::all_of(bytes, bytes + 4, [](unsigned char byte) { return byte == 0xff; });
@@ -84,17 +168,19 @@ namespace archive
         if (file_) fclose(file_);
     }
 
-    bool zip_reader::open(const fs::path& source)
+    zip_open zip_reader::open(const fs::path& source, const zip_limits& limits)
     {
-        if (file_) return false;
-        std::error_code error;
+        if (file_) return zip_open::invalid;
         const auto path = source.is_absolute() ? show23::input_paths::extended(source) : source.native();
-        const auto size = fs::file_size(path, error);
-        if (error) return false;
         file_ = _wfsopen(path.c_str(), L"rb", _SH_DENYWR);
-        if (!file_) return false;
+        if (!file_ || _fseeki64(file_, 0, SEEK_END) != 0) return zip_open::invalid;
+        const auto size = _ftelli64(file_);
+        if (size < 0) return zip_open::invalid;
+        const auto preflight = preflight_zip(file_, size, limits);
+        if (preflight != zip_open::success) return preflight;
+        if (_fseeki64(file_, 0, SEEK_SET) != 0) return zip_open::invalid;
         opened_ = mz_zip_reader_init_cfile(&zip_, file_, size, 0);
-        return opened_;
+        return opened_ ? zip_open::success : zip_open::invalid;
     }
 
     mz_uint zip_reader::count()
@@ -174,7 +260,10 @@ namespace archive
     {
         const auto explain = [label](std::string_view reason) { return std::format("The {} {}.", label, reason); };
         zip_reader zip;
-        if (!zip.open(source)) return std::format("Could not open the {}.", label);
+        const auto opened = zip.open(source, limits);
+        if (opened == zip_open::too_many_entries) return explain("contains too many entries");
+        if (opened == zip_open::metadata_limit) return std::format("The {} central directory is too large.", label);
+        if (opened != zip_open::success) return std::format("Could not open the {}.", label);
         const auto count = zip.count();
         if (count > limits.entries) return explain("contains too many entries");
 

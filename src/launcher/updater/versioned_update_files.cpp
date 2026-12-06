@@ -239,7 +239,7 @@ namespace versioned_update_files
         std::error_code error;
         const auto archive_size = fs::file_size(path, error);
         archive::zip_reader zip;
-        if (error || !zip.open(path)) return "The launcher download is not a readable ZIP.";
+        if (error || zip.open(path) != archive::zip_open::success) return "The launcher download is not a readable ZIP.";
 
         const auto prefix = brand::archive_slot_prefix(version_);
         std::vector<zip_entry> files;

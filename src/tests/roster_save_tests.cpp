@@ -96,6 +96,19 @@ TEST(roster_save_installs_several_saves_from_one_zip_and_summarizes_counts)
     CHECK(read(f.target / second / "payload") == "two");
 }
 
+TEST(roster_save_import_rejects_an_out_of_budget_zip_directory_declaration)
+{
+    fixture f;
+    zip_file(f.zip, {{std::string(first) + "/payload", "fixture"}});
+    std::fstream file(f.zip, std::ios::in | std::ios::out | std::ios::binary);
+    file.seekp(-10, std::ios::end);
+    const char beyond_budget[] = {1, 0, 0, 1};
+    file.write(beyond_budget, sizeof(beyond_budget));
+    file.close();
+    CHECK(rosters::install(f.target, f.zip, true).error == "limits");
+    CHECK(!fs::exists(f.target));
+}
+
 TEST(roster_save_reports_clashes_before_writing_any_save)
 {
     fixture f;

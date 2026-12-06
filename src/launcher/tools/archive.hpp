@@ -16,6 +16,18 @@ namespace archive
         bool directory;
     };
 
+    struct zip_limits
+    {
+        mz_uint entries = 32768;
+        std::uint64_t file_bytes = 4ull * 1024 * 1024 * 1024;
+        std::uint64_t total_bytes = 16ull * 1024 * 1024 * 1024;
+        std::uint64_t reserve_bytes = 1024ull * 1024 * 1024;
+        unsigned reserve_percent{};
+        std::uint64_t metadata_bytes = 16ull * 1024 * 1024;
+    };
+
+    enum class zip_open { success, invalid, too_many_entries, metadata_limit };
+
     class zip_reader
     {
     public:
@@ -24,7 +36,7 @@ namespace archive
         zip_reader& operator=(const zip_reader&) = delete;
         ~zip_reader();
 
-        bool open(const std::filesystem::path& source);
+        zip_open open(const std::filesystem::path& source, const zip_limits& limits = {});
         mz_uint count();
         std::optional<zip_entry> entry(mz_uint index, bool plain_files_only = false);
         bool extract(mz_uint index, mz_file_write_func callback, void* state);
@@ -45,15 +57,6 @@ namespace archive
 
     // Creates a new file below root and keeps the checked ancestors pinned while it is open.
     output_file create_output(const std::filesystem::path& root, const std::filesystem::path& relative);
-
-    struct zip_limits
-    {
-        mz_uint entries = 32768;
-        std::uint64_t file_bytes = 4ull * 1024 * 1024 * 1024;
-        std::uint64_t total_bytes = 16ull * 1024 * 1024 * 1024;
-        std::uint64_t reserve_bytes = 1024ull * 1024 * 1024;
-        unsigned reserve_percent{};
-    };
 
     // Creates a fresh staging directory for an archive and removes it on failure.
     std::string extract_zip(const std::filesystem::path& source, const std::filesystem::path& into,
