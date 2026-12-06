@@ -69,6 +69,8 @@ namespace game_channel
         std::optional<offer> found;
         std::string error;
         bool unpublished{};
+        // The newest set needs a newer launcher: its version and min_launcher (`error` says so in English).
+        std::string needs_version, needs_launcher;
     };
 
     // Asks the game's repository for its newest runtime set on `selected` and reads its set.json.

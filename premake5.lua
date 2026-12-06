@@ -259,7 +259,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/updater/versioned_update_files.cpp", "./src/launcher/updater/release_channel.cpp",
        "./src/launcher/updater/release_resolver.cpp", "./src/launcher/updater/part_manifest.cpp",
        "./src/launcher/updater/set_manifest.cpp", "./src/launcher/updater/show26_packages.cpp",
-       "./src/launcher/updater/show26_sets.cpp",
+       "./src/launcher/updater/show26_sets.cpp", "./src/launcher/updater/update_notice.cpp",
        "./src/launcher/updater/runtime_archive.cpp", "./src/launcher/tools/archive.cpp",
        "./src/launcher/tools/checked_download.cpp", "./src/launcher/updater/downloaded_zip.cpp",
        "./src/launcher/commands/portable_data.cpp", "./src/launcher/commands/folder_actions.cpp",

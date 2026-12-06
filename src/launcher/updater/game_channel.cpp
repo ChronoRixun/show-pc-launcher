@@ -264,10 +264,17 @@ namespace game_channel
             result.error = parse_error;
             return result;
         }
-        if (auto error = set_manifest::offer_error(*set, game.key, release.version, release.prerelease, launcher_version, selected);
+        std::string needs_launcher;
+        if (auto error = set_manifest::offer_error(*set, game.key, release.version, release.prerelease, launcher_version, selected,
+                                                   &needs_launcher);
             !error.empty())
         {
             result.error = std::move(error);
+            if (!needs_launcher.empty())
+            {
+                result.needs_version = set->version;
+                result.needs_launcher = std::move(needs_launcher);
+            }
             return result;
         }
         for (const auto& package : set->packages)

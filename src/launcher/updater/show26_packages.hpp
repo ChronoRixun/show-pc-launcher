@@ -18,8 +18,10 @@ namespace show26_packages
     };
 
     std::optional<manifest> parse(std::string_view json);
+    // `needs_launcher` (if given) receives the package's min_launcher when only the launcher is too old.
     std::string offer_error(const manifest& set, const release_channel::release& release,
-                            release_channel::channel channel, std::string_view launcher);
+                            release_channel::channel channel, std::string_view launcher,
+                            std::string* needs_launcher = nullptr);
 
     struct offer
     {

@@ -38,9 +38,11 @@ namespace set_manifest
     std::optional<manifest> parse(std::string_view json, std::string& error);
 
     // Empty when `set` belongs to `game`, matches the release it came from and may be installed by
-    // `running_launcher` on `selected`.
+    // `running_launcher` on `selected`. When the only problem is an older launcher, `needs_launcher`
+    // (if given) receives the set's min_launcher, so callers need not read the English text.
     std::string offer_error(const manifest& set, std::string_view game, std::string_view release_version,
-                            bool prerelease, std::string_view running_launcher, release_channel::channel selected);
+                            bool prerelease, std::string_view running_launcher, release_channel::channel selected,
+                            std::string* needs_launcher = nullptr);
 
     // The part manifest an assembled set gets, in the byte format tools/package-versioned.py writes.
     std::string part_manifest_json(const manifest& set, parts::id part, const std::vector<parts::file>& files);

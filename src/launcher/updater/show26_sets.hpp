@@ -34,8 +34,10 @@ namespace show26_sets
     inline constexpr auto minimum_launcher = "1.4.0";
     std::optional<manifest> parse(std::string_view json);
     bool allowed(role kind, std::string_view name);
+    // `needs_launcher` (if given) receives minimum_launcher when only the launcher is too old.
     std::string offer_error(const manifest& set, const release_channel::release& release,
-                            release_channel::channel selected, std::string_view launcher);
+                            release_channel::channel selected, std::string_view launcher,
+                            std::string* needs_launcher = nullptr);
     fs::path folder(const fs::path& packages, std::string_view version);
     fs::path download_folder(const fs::path& packages);
     std::optional<manifest> cached(const fs::path& packages, std::string_view version);

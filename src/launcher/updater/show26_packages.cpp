@@ -230,14 +230,18 @@ namespace show26_packages
     }
 
     std::string offer_error(const manifest& set, const release_channel::release& release, const channel selected,
-                            const std::string_view launcher)
+                            const std::string_view launcher, std::string* const needs_launcher)
     {
+        if (needs_launcher) needs_launcher->clear();
         if (set.version != release.version || (set.channel == channel::beta) != release.prerelease)
             return "show26-set.json does not match the release tag and pre-release flag.";
         if (selected == channel::stable && set.channel == channel::beta)
             return "Stable does not install pre-releases.";
         if (!release_channel::is_version(launcher) || release_channel::compare(launcher, set.min_launcher) < 0)
+        {
+            if (needs_launcher) *needs_launcher = set.min_launcher;
             return "This Show 26 package requires launcher " + set.min_launcher + " or newer.";
+        }
         const auto* asset = release.find(set.name);
         if (!asset || asset->size != set.size)
             return "The release ZIP is missing or its size differs from show26-set.json.";

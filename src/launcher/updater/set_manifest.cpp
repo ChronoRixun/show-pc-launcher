@@ -125,15 +125,20 @@ namespace set_manifest
     }
 
     std::string offer_error(const manifest& set, const std::string_view game, const std::string_view release_version,
-                            const bool prerelease, const std::string_view running_launcher, const release_channel::channel selected)
+                            const bool prerelease, const std::string_view running_launcher, const release_channel::channel selected,
+                            std::string* const needs_launcher)
     {
+        if (needs_launcher) needs_launcher->clear();
         if (set.game != game) return "The runtime set belongs to another game.";
         if (set.version != release_version || (set.channel == release_channel::channel::beta) != prerelease)
             return "The runtime set does not match its release.";
         if (selected == release_channel::channel::stable && set.channel == release_channel::channel::beta)
             return "Stable does not install pre-releases.";
         if (!parts::is_version(running_launcher) || release_channel::compare(running_launcher, set.min_launcher) < 0)
+        {
+            if (needs_launcher) *needs_launcher = set.min_launcher;
             return "This runtime set requires launcher " + set.min_launcher + " or newer.";
+        }
         return {};
     }
 

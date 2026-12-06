@@ -1,0 +1,112 @@
+#include "std_include.hpp"
+#include "test.hpp"
+#include "updater/set_manifest.hpp"
+#include "updater/show26_packages.hpp"
+#include "updater/update_notice.hpp"
+
+namespace
+{
+    using release_channel::channel;
+    constexpr std::int64_t hour = 60ll * 60 * 1000;
+    constexpr std::int64_t start = 1'765'000'000'000;
+
+    std::string set_json(const std::string& min_launcher)
+    {
+        std::string parts;
+        for (const auto* part : {"emulator", "server", "profile"})
+            parts += std::format(R"({}{{"part":"{}","version":"0.2.10","name":"show23-{}-0.2.10.zip","size":10,"sha256":"{}"}})",
+                                 parts.empty() ? "" : ",", part, part, std::string(64, 'a'));
+        return std::format(R"({{"schema":1,"game":"show23","version":"0.2.10","channel":"stable","min_launcher":"{}","parts":[{}]}})",
+                           min_launcher, parts);
+    }
+}
+
+TEST(update_notice_names_the_launcher_a_set_needs_next_to_the_text)
+{
+    std::string error;
+    const auto set = *set_manifest::parse(set_json("9.0.0"), error);
+    std::string needs = "stale";
+    const auto text = set_manifest::offer_error(set, "show23", "0.2.10", false, "1.6.4", channel::stable, &needs);
+    CHECK(text == "This runtime set requires launcher 9.0.0 or newer.");
+    CHECK(needs == "9.0.0");
+    // Any other problem names no launcher, even with a launcher that is also too old.
+    CHECK(!set_manifest::offer_error(set, "show24", "0.2.10", false, "1.6.4", channel::stable, &needs).empty());
+    CHECK(needs.empty());
+    const auto fits = *set_manifest::parse(set_json("1.6.0"), error);
+    CHECK(set_manifest::offer_error(fits, "show23", "0.2.10", false, "1.6.4", channel::stable, &needs).empty());
+    CHECK(needs.empty());
+    CHECK(!set_manifest::offer_error(set, "show23", "0.2.10", false, "1.6.4", channel::stable).empty());
+}
+
+TEST(update_notice_names_the_launcher_a_show26_package_needs)
+{
+    const auto set = show26_packages::parse(R"({"schema":1,"game":"show26","version":"0.2.0","channel":"stable",)"
+        R"("min_launcher":"9.1.0","package":{"name":"show26.zip","size":10,"sha256":")" + std::string(64, 'a') + R"("}})");
+    CHECK(set);
+    if (!set) return;
+    auto release = release_channel::release{"v0.2.0", "0.2.0", false};
+    release.assets.push_back({"show26.zip", {}, 10});
+    std::string needs;
+    CHECK(!show26_packages::offer_error(*set, release, channel::stable, "1.6.4", &needs).empty());
+    CHECK(needs == "9.1.0");
+    CHECK(show26_packages::offer_error(*set, release, channel::beta, "9.1.0", &needs).empty());
+    CHECK(needs.empty());
+}
+
+TEST(update_notice_entry_round_trips_and_rejects_damage)
+{
+    const update_notice::entry value{channel::beta, "0.2.10-beta.1", "", 123456789, start};
+    const auto text = update_notice::serialize(value);
+    const auto read = update_notice::parse(text);
+    CHECK(read && read->channel == channel::beta && read->version == "0.2.10-beta.1" && read->needs_launcher.empty() &&
+          read->size == 123456789 && read->checked_at == start);
+    const auto needs = update_notice::parse(update_notice::serialize({channel::stable, "0.3.0", "9.0.0", 0, start}));
+    CHECK(needs && needs->needs_launcher == "9.0.0" && needs->version == "0.3.0");
+    const auto none = update_notice::parse(update_notice::serialize({channel::stable, "", "", 0, start}));
+    CHECK(none && none->version.empty());
+    CHECK(update_notice::key("show24") == "show24-update-check");
+    for (const auto* damaged : {"", "{", "null", "[]",
+             R"({"channel":"stable","version":"0.2.10","needsLauncher":"","size":1})",
+             R"({"channel":"nightly","version":"0.2.10","needsLauncher":"","size":1,"checkedAt":5})",
+             R"({"channel":"stable","version":"0.2","needsLauncher":"","size":1,"checkedAt":5})",
+             R"({"channel":"stable","version":"0.2.10","needsLauncher":"x","size":1,"checkedAt":5})",
+             R"({"channel":"stable","version":"","needsLauncher":"9.0.0","size":1,"checkedAt":5})",
+             R"({"channel":"stable","version":"0.2.10","needsLauncher":"","size":-1,"checkedAt":5})",
+             R"({"channel":"stable","version":"0.2.10","needsLauncher":"","size":1,"checkedAt":0})",
+             R"({"channel":"stable","version":"0.2.10","needsLauncher":"","size":1,"checkedAt":5,"extra":1})"})
+        CHECK(!update_notice::parse(damaged));
+}
+
+TEST(update_notice_checks_again_after_six_hours_on_request_and_never_offline)
+{
+    const std::optional<update_notice::entry> cached = update_notice::entry{channel::stable, "0.2.10", "", 10, start};
+    // Nothing cached yet: the start-up check asks.
+    CHECK(update_notice::should_check(std::nullopt, channel::stable, start, false, false));
+    // Within six hours the cached result stands.
+    CHECK(!update_notice::should_check(cached, channel::stable, start, false, false));
+    CHECK(!update_notice::should_check(cached, channel::stable, start + 6 * hour - 1, false, false));
+    CHECK(update_notice::should_check(cached, channel::stable, start + 6 * hour, false, false));
+    // A result for the other channel, or from a clock that has since moved back, is not used.
+    CHECK(update_notice::should_check(cached, channel::beta, start + hour, false, false));
+    CHECK(update_notice::should_check(cached, channel::stable, start - hour, false, false));
+    // Check for updates in Settings always asks.
+    CHECK(update_notice::should_check(cached, channel::stable, start + 1, false, true));
+    // Offline: never, not even on request.
+    CHECK(!update_notice::should_check(std::nullopt, channel::stable, start, true, false));
+    CHECK(!update_notice::should_check(cached, channel::stable, start + 7 * hour, true, false));
+    CHECK(!update_notice::should_check(cached, channel::stable, start, true, true));
+}
+
+TEST(update_notice_asks_again_once_the_launcher_a_set_needed_is_running)
+{
+    const update_notice::entry waiting{channel::stable, "0.3.0", "1.7.0", 0, start};
+    CHECK(update_notice::needs_newer_launcher(waiting, "1.6.4"));
+    CHECK(update_notice::needs_newer_launcher(waiting, "not a version"));
+    CHECK(!update_notice::needs_newer_launcher(waiting, "1.7.0"));
+    CHECK(!update_notice::needs_newer_launcher({channel::stable, "0.3.0", "", 0, start}, "1.6.4"));
+    // Still too old: the stored result stands for six hours.
+    CHECK(!update_notice::should_check(waiting, channel::stable, start + hour, false, false, "1.6.4"));
+    // Updated since: ask now, without waiting for the six hours.
+    CHECK(update_notice::should_check(waiting, channel::stable, start + hour, false, false, "1.7.0"));
+    CHECK(!update_notice::should_check(waiting, channel::stable, start + hour, true, false, "1.7.0"));
+}

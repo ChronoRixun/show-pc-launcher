@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include "show26_preview.hpp"
 #include "downloaded_zip_commands.hpp"
+#include "game_channel_commands.hpp"
 
 #include "cef/cef_ui.hpp"
 #include "games/game.hpp"
@@ -97,6 +98,8 @@ namespace commands::show26_preview
         std::optional<bool> archived_saves;
         constexpr auto cleanup_notice = "show26-cleanup-removed";
         std::string channel_error;
+        // The newest release needs a newer launcher: its version and min_launcher.
+        std::string needs_version, needs_launcher;
         downloaded_zip::result channel_import_error{};
         bool unpublished{};
         std::string render_fingerprint;
@@ -167,6 +170,7 @@ namespace commands::show26_preview
             std::string error;
             bool unpublished{};
             std::optional<sets::offer> multipart;
+            std::string needs_version, needs_launcher;
         };
 
         feed_result check_feed(const channel selected, const std::stop_token stop)
@@ -203,8 +207,9 @@ namespace commands::show26_preview
             {
                 auto set = sets::parse(json);
                 if (!set) return {{}, "Expected a schema 2 Show 26 set.json with unique, known fields."};
-                if (auto error = sets::offer_error(*set, chosen, selected, launcher_version()); !error.empty())
-                    return {{}, std::move(error)};
+                std::string needs;
+                if (auto error = sets::offer_error(*set, chosen, selected, launcher_version(), &needs); !error.empty())
+                    return {{}, std::move(error), false, {}, needs.empty() ? std::string{} : set->version, needs};
                 std::vector<std::string> urls;
                 for (const auto& part : set->parts)
                 {
@@ -216,22 +221,45 @@ namespace commands::show26_preview
             }
             auto set = packages::parse(json);
             if (!set) return {{}, "Expected a schema 1 show26-set.json with unique, known fields."};
-            if (auto error = packages::offer_error(*set, chosen, selected, launcher_version()); !error.empty())
-                return {{}, std::move(error)};
+            std::string needs;
+            if (auto error = packages::offer_error(*set, chosen, selected, launcher_version(), &needs); !error.empty())
+                return {{}, std::move(error), false, {}, needs.empty() ? std::string{} : set->version, needs};
             auto zip = url_for(set->name, set->size);
             if (zip.empty()) return {{}, "The Show 26 ZIP URL does not match the release repository."};
             return {packages::offer{std::move(*set), std::move(json), std::move(zip), chosen.tag}};
         }
 
-        void store_check(channel selected, feed_result result)
+        void store_check(channel selected, feed_result result, const bool stopped)
         {
             const auto missing = result.multipart ? sets::missing_bytes(cache_root(), result.multipart->set) : 0;
+            // The tile's update notice (docs/game-channel.md#update-notice); an error leaves none.
+            update_notice::entry notice{selected, {}, {}, 0, update_notice::now_ms()};
+            const bool remember = !stopped && !offline() &&
+                (result.multipart || result.offer || result.unpublished || !result.needs_launcher.empty());
+            if (result.multipart)
+            {
+                notice.version = result.multipart->set.version;
+                notice.size = missing;
+            }
+            else if (result.offer)
+            {
+                notice.version = result.offer->set.version;
+                notice.size = packages::missing_bytes(cache_root(), result.offer->set);
+            }
+            else
+            {
+                notice.version = result.needs_version;
+                notice.needs_launcher = result.needs_launcher;
+            }
+            if (!stopped && !offline()) game_channel_commands::store_notice(show26::key, remember, notice);
             std::lock_guard lock(mutex);
             checked_channel = selected;
             offered_package = std::move(result.offer);
             offered_set = std::move(result.multipart);
             missing_parts = missing;
             channel_error = std::move(result.error);
+            needs_version = std::move(result.needs_version);
+            needs_launcher = std::move(result.needs_launcher);
             channel_import_error = {};
             unpublished = result.unpublished;
         }
@@ -452,7 +480,7 @@ namespace commands::show26_preview
             auto offer = checked.offer;
             auto multipart = checked.multipart;
             auto error = checked.error;
-            store_check(channel, std::move(checked));
+            store_check(channel, std::move(checked), stop.stop_requested());
             if (stop.stop_requested()) return {{}, "cancelled"};
             {
                 std::lock_guard lock(mutex);
@@ -1010,7 +1038,7 @@ namespace commands::show26_preview
             if (operation == task::check)
             {
                 const auto selected = selected_channel();
-                store_check(selected, check_feed(selected, stop_token));
+                store_check(selected, check_feed(selected, stop_token), stop_token.stop_requested());
                 return {};
             }
             // A preview package can be shared by launcher installs. Serialize operations that use
@@ -1543,6 +1571,8 @@ namespace commands::show26_preview
             offered_package.reset();
             offered_set.reset();
             channel_error.clear();
+            needs_version.clear();
+            needs_launcher.clear();
             channel_import_error = {};
             unpublished = false;
         }
@@ -1565,6 +1595,15 @@ namespace commands::show26_preview
         }
         if (action == "check")
         {
+            // The start-up check: only for a set-up Show 26 whose last result is missing, for another
+            // channel or 6 hours old (docs/game-channel.md#update-notice).
+            const bool background = request.IsObject() && request.HasMember("background") && request["background"].IsTrue();
+            if (background && (active != task::none || !persistent::read(install_root()).selected() ||
+                !game_channel_commands::notice_due(game_channel_commands::load_notice(show26::key), selected)))
+            {
+                response.SetBool(false);
+                return;
+            }
             response.SetBool(!is_offline && (active == task::check || begin(task::check)));
             return;
         }
@@ -1702,6 +1741,47 @@ namespace commands::show26_preview
         if (!archived_saves) archived_saves = persistent::has_archives(install_root());
         response.AddMember("archivedSaves", *archived_saves, a);
         add_text(response, "cleanupNotice", utils::properties::load(cleanup_notice).value_or(""), a);
+        add_text(response, "needsLauncher", needs_launcher, a);
+        add_text(response, "needsVersion", needs_version, a);
+
+        // The tile's update notice: a multipart set can be updated and played in one go once the game is set up.
+        const auto cached_notice = game_channel_commands::load_notice(show26::key);
+        const auto usable = cached_notice && cached_notice->channel == selected ? cached_notice : std::nullopt;
+        const auto outgrown = usable && !usable->needs_launcher.empty() &&
+            !update_notice::needs_newer_launcher(*usable, launcher);
+        const bool updatable = !is_offline && state.valid && state.selected() && has_run && !state.trial;
+        std::string kind, notice_version, notice_needs;
+        std::uint64_t notice_size{};
+        const auto newer_than_cached = [&](const std::string& version)
+        {
+            return newer(version) && (!cached_set || release_channel::compare(version, cached_set->version) > 0);
+        };
+        if (updatable && usable && !outgrown && usable->needs_launcher.empty() && !usable->version.empty() &&
+            newer_than_cached(usable->version))
+        {
+            kind = "available";
+            notice_version = usable->version;
+            notice_size = offered_set && offered_set->set.version == notice_version ? missing_parts : usable->size;
+        }
+        else if (updatable && set_ready)
+        {
+            kind = "ready";
+            notice_version = cached_set->version;
+        }
+        else if (updatable && usable && !outgrown && !usable->needs_launcher.empty() && newer_than_cached(usable->version))
+        {
+            kind = "needsLauncher";
+            notice_version = usable->version;
+            notice_needs = usable->needs_launcher;
+        }
+        rapidjson::Value notice(rapidjson::kObjectType);
+        add_text(notice, "kind", kind, a);
+        add_text(notice, "version", notice_version, a);
+        notice.AddMember("size", notice_size, a);
+        add_text(notice, "minLauncher", notice_needs, a);
+        notice.AddMember("due", state.valid && state.selected() && game_channel_commands::notice_due(cached_notice, selected), a);
+        notice.AddMember("checkedAt", usable ? usable->checked_at : 0, a);
+        response.AddMember("update", notice, a);
     }
 
     void stop()

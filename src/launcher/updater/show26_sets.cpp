@@ -170,13 +170,17 @@ namespace show26_sets
     }
 
     std::string offer_error(const manifest& set, const release_channel::release& release,
-                            const channel selected, const std::string_view launcher)
+                            const channel selected, const std::string_view launcher, std::string* const needs_launcher)
     {
+        if (needs_launcher) needs_launcher->clear();
         if (release.tag != "v" + set.version || release.version != set.version ||
             release.prerelease != (set.channel == channel::beta)) return "The Show 26 set does not match its release.";
         if (selected == channel::stable && set.channel != selected) return "Stable does not install pre-releases.";
         if (!versions::valid_version(launcher) || release_channel::compare(launcher, minimum_launcher) < 0)
+        {
+            if (needs_launcher) *needs_launcher = minimum_launcher;
             return "This Show 26 set requires launcher 1.4.0 or newer.";
+        }
         for (const auto& part : set.parts)
         {
             const auto* asset = release.find(part.name);
