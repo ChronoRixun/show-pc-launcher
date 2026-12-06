@@ -4146,6 +4146,8 @@ def friend_match(work, exe, env, name, packager):
         for side in sides.values():
             write(side["plan"], b'{"resumePages": true, "quietSeconds": 90}')
             side["ui"].wait_command("get-show23", lambda s: s["ready"] and not s["checkingRuntime"])
+            # An idle lobby can still be releasing its card-import reservation.
+            side["ui"].wait_command("get-card-import", lambda s: s.get("blocked") != "playing")
             expect(side["ui"].command("start-card-import"), "started")
             side["ui"].wait_command("get-card-import", lambda s: s["busy"] and s.get("page", 0) > 0)
         click(host, "versus-host")
