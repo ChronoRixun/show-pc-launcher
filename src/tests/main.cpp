@@ -14,6 +14,7 @@
 #include <utils/string.hpp>
 #include <utils/test_instance.hpp>
 #include "version.hpp"
+#include "tools/archive.hpp"
 
 #include <atomic>
 #include <Windows.h>
@@ -111,6 +112,20 @@ std::optional<int> fake_bootstrap_job_child(std::span<wchar_t*> args);
 
 int wmain(const int argc, wchar_t** argv)
 {
+    if (argc == 4 && std::wstring_view(argv[1]) == L"--open-zip")
+    {
+        archive::zip_limits limits;
+        const auto count = std::wcstoul(argv[2], nullptr, 10);
+        if (!count || count > UINT32_MAX) return 2;
+        limits.entries = static_cast<mz_uint>(count);
+        archive::zip_reader zip;
+        const auto result = zip.open(argv[3], limits);
+        std::printf("open=%d entries=%u limit=%u metadata_budget=%llu\n", static_cast<int>(result),
+            zip.count(), limits.entries, static_cast<unsigned long long>(limits.metadata_bytes));
+        return result == archive::zip_open::success ? 0 : 1;
+    }
+    const bool filtered = argc == 3 && std::wstring_view(argv[1]) == L"--filter";
+    const auto filter = filtered ? utils::string::convert(std::wstring(argv[2])) : std::string{};
     if (argc > 1 && std::wstring_view(argv[1]) == L"--m4-runtime-proof") return m4_runtime_proof(argc, argv);
     const auto args = std::span(argv, static_cast<std::size_t>(argc));
     if (argc == 3 && std::wstring_view(argv[1]) == L"--verify-version-folder")
@@ -125,20 +140,24 @@ int wmain(const int argc, wchar_t** argv)
     if (const auto fake = fake_play_child(args)) return *fake;
     if (const auto fake = fake_unpacker(args)) return *fake;
     if (argc > 1 && std::wstring_view(argv[1]) == L"--import-cards") return card_import_cli(args.subspan(1));
-    if (argc > 1) return run_check_inputs_cli(args.subspan(1));
+    if (argc > 1 && !filtered) return run_check_inputs_cli(args.subspan(1));
     // The tests take the games' activity, setup and settings locks; under their real names they would
     // refuse Play, Setup or card import in a launcher running on the same PC. The modes above work on
     // real installs and keep the real names.
     utils::test_instance::process_object_suffix() = "-native-tests-" + std::to_string(GetCurrentProcessId());
     auto failed_tests = 0;
+    unsigned run_tests = 0;
     for (const auto& test : tests::registry())
     {
+        if (filtered && std::string_view(test.name).find(filter) == std::string_view::npos) continue;
+        ++run_tests;
         const auto before = tests::failures;
         test.body();
         const auto ok = tests::failures == before;
         failed_tests += !ok;
         std::printf("  %s  %s\n", ok ? "ok  " : "FAIL", test.name);
+        std::fflush(stdout);
     }
-    std::printf("%zu tests, %d failed\n", tests::registry().size(), failed_tests);
-    return failed_tests ? 1 : 0;
+    std::printf("%u tests, %d failed\n", run_tests, failed_tests);
+    return !run_tests || failed_tests ? 1 : 0;
 }
