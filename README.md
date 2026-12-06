@@ -42,7 +42,7 @@ Press **Play**. The first launch prepares game files and can take a few minutes.
 
 Set the local player name, **Fullscreen**, and **Resolution** in **Settings > Game**. Start the player name with a letter (A–Z) and use 3 to 16 letters, digits, hyphens or underscores in total. When adjusting a saved or imported name, the launcher removes characters before the first letter and replaces spaces with underscores. If the resulting name is invalid, it uses the Windows account suggestion or **Player**. Home and Settings show the change until you save a name. Resolution defaults to **1080p (1920x1080)**. Choose **720p (1280x720)** for a smaller window. Fullscreen uses the desktop dimensions.
 
-To remap controller buttons in Show 20, 23 or 24, edit `data\profiles\default\engine\input.ini` in the game's install folder. Keep some content in the file. If it is empty, Play restores it from the engine's default when available.
+To remap controller buttons in Show 20, 23 or 24, edit `data\profiles\default\engine\input.ini` in the game's install folder. If the file is empty, Play restores the engine's default.
 
 Play always starts version 1.00 of the game, also when the 1.21 update is set up. The update is used for card pictures; this release has no way to play 1.21 itself.
 
