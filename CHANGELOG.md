@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Install, export and remove roster saves from the MLB The Show 23 Mods page.
+- Interrupted roster imports can be retried, and incomplete saves can be removed from the Mods page.
 
 ## 1.6.3
 

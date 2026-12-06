@@ -147,6 +147,8 @@ icon. If a slot already exists, **Install as a new copy** keeps both saves.
 Use **Export…** to make a ZIP another player can install directly.
 **Open folder** shows the save files. **Remove** moves the save and its
 metadata to the Windows Recycle Bin. Close the game before removing a save.
+If an interrupted install leaves only metadata, the row is marked
+**Incomplete** and you can remove it or install the save again.
 
 In game, go to **Settings > File Management > Load > Rosters > Saved Rosters**
 and load the roster. Load it again each session. You can install while the

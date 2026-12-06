@@ -1594,6 +1594,26 @@ test('Roster removal reports when Play blocks it', async () => {
     assert.match(view.panel.querySelector('.roster-status').textContent, /close the game.*removing/i);
 });
 
+test('An incomplete roster offers only confirmed removal', async () => {
+    const view = await openRosters({
+        'get-mods': { installed: true, supported: true, mods: [], rosterSaves: { running: false, saves: [
+            { name: rosterSlot, title: rosterSlot, size: 15, incomplete: true }
+        ] } },
+        'remove-roster-save': { success: true }
+    });
+    const row = view.panel.querySelector('.roster-row');
+    assert.match(row.textContent, /Incomplete/);
+    assert.equal(row.querySelector('.roster-open'), null);
+    assert.equal(row.querySelector('.roster-export'), null);
+    row.querySelector('.roster-remove').click();
+    await view.clock.advance(0);
+    assert.match(view.id('message-box').textContent, /Recycle Bin/);
+    assert.equal(view.requests.filter(item => item.command === 'remove-roster-save').length, 0);
+    view.id('message-box').querySelectorAll('button')[1].click();
+    await view.clock.advance(0);
+    assert.equal(view.requests.find(item => item.command === 'remove-roster-save').payload.name, rosterSlot);
+});
+
 test('Roster instructions are available in English, French, Spanish and Russian', async () => {
     const view = await openRosters();
     for (const [language, title, load, repeat, refresh] of [

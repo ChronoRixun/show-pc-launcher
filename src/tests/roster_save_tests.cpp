@@ -69,6 +69,74 @@ TEST(roster_save_creates_missing_target_and_imports_a_folder_pair)
     CHECK(std::distance(fs::directory_iterator(f.target), fs::directory_iterator{}) == 2);
 }
 
+TEST(roster_save_discards_staging_from_an_interrupted_copy)
+{
+    fixture f;
+    const auto stage = f.target / ".roster-0123456789abcdef";
+    write(stage / first / "payload", "interrupted");
+    write(f.target / ".roster-unrelated" / "keep", "unrelated");
+    write(f.source / first / "payload", "complete");
+    const auto listed = rosters::list(f.target);
+    CHECK(listed.error.empty() && listed.saves.empty());
+
+    const auto result = rosters::install(f.target, f.source, false);
+    CHECK(result.installed == 1 && result.renamed == 0);
+    CHECK(read(f.target / first / "payload") == "complete");
+    CHECK(!fs::exists(stage));
+    CHECK(read(f.target / ".roster-unrelated" / "keep") == "unrelated");
+}
+
+TEST(roster_save_keeps_a_published_payload_when_reinstalling_without_metadata)
+{
+    fixture f;
+    const auto stage = f.target / ".roster-0123456789abcdef";
+    write(stage / meta / "old", "interrupted metadata");
+    write(f.target / first / "payload", "already playable");
+    write(f.source / first / "payload", "reinstall");
+    write(f.source / meta / "new", "matching metadata");
+    const auto listed = rosters::list(f.target);
+    CHECK(listed.error.empty() && listed.saves.size() == 1 && listed.saves[0].name == first);
+    const auto clash = rosters::install(f.target, f.source, false);
+    CHECK(clash.clashes == std::vector<std::string>{first});
+    CHECK(!fs::exists(stage));
+    CHECK(read(f.target / first / "payload") == "already playable");
+
+    const auto result = rosters::install(f.target, f.source, false, clash.clashes);
+    CHECK(result.installed == 1 && result.renamed == 1);
+    CHECK(!fs::exists(f.target / meta));
+    CHECK(!fs::exists(stage));
+    CHECK(read(f.target / first / "payload") == "already playable");
+    const auto saves = rosters::list(f.target);
+    CHECK(saves.saves.size() == 2);
+    for (const auto& save : saves.saves)
+        if (save.name != first)
+        {
+            CHECK(read(f.target / save.name / "payload") == "reinstall");
+            CHECK(read(f.target / (save.name + ".sce_sys") / "new") == "matching metadata");
+        }
+}
+
+TEST(roster_save_reinstalls_over_metadata_from_an_interrupted_publish)
+{
+    fixture f;
+    const auto stage = f.target / ".roster-0123456789abcdef";
+    write(stage / first / "payload", "interrupted");
+    write(f.target / meta / "old", "unmatched metadata");
+    write(f.source / first / "payload", "reinstall");
+    write(f.source / meta / "new", "matching metadata");
+    CHECK(rosters::payload_folder(f.target, first).empty());
+    const auto listed = rosters::list(f.target);
+    CHECK(listed.error.empty() && listed.saves.size() == 1);
+    CHECK(listed.saves.size() == 1 && listed.saves[0].incomplete && listed.saves[0].name == first);
+
+    const auto result = rosters::install(f.target, f.source, false);
+    CHECK(result.installed == 1 && result.renamed == 0);
+    CHECK(read(f.target / first / "payload") == "reinstall");
+    CHECK(read(f.target / meta / "new") == "matching metadata");
+    CHECK(!fs::exists(f.target / meta / "old"));
+    CHECK(!fs::exists(stage));
+}
+
 TEST(roster_save_imports_valid_zip_with_one_wrapper_and_reports_case_normalization)
 {
     fixture f;
@@ -126,6 +194,7 @@ TEST(roster_save_reports_clashes_before_writing_any_save)
 TEST(roster_save_renames_both_folders_to_the_same_unused_slot)
 {
     fixture f;
+    write(f.target / first / "payload", "existing payload");
     write(f.target / meta / "param.bin", "existing metadata");
     write(f.source / first / "payload", "new");
     write(f.source / meta / "param.bin", "new metadata");
@@ -134,8 +203,8 @@ TEST(roster_save_renames_both_folders_to_the_same_unused_slot)
     const auto result = rosters::install(f.target, f.source, false, offer.clashes);
     CHECK(result.error.empty() && result.installed == 1 && result.renamed == 1);
     const auto listed = rosters::list(f.target);
-    CHECK(listed.saves.size() == 1);
-    const auto name = listed.saves[0].name;
+    CHECK(listed.saves.size() == 2);
+    const auto name = listed.saves[0].name == first ? listed.saves[1].name : listed.saves[0].name;
     CHECK(name != first && std::regex_match(name, std::regex("ROST[0-9A-F]{16}")));
     CHECK(read(f.target / name / "payload") == "new");
     CHECK(read(f.target / (name + ".sce_sys") / "param.bin") == "new metadata");
@@ -267,6 +336,16 @@ TEST(roster_save_recycles_the_payload_and_the_optional_metadata)
     fixture f;
     write(f.target / first / "payload", "fixture");
     write(f.target / meta / "param.bin", "fixture");
+    CHECK(rosters::remove(f.target, first, false).empty());
+    CHECK(fs::is_empty(f.target));
+}
+
+TEST(roster_save_recycles_metadata_without_a_payload)
+{
+    fixture f;
+    write(f.target / meta / "param.bin", "fixture");
+    CHECK(rosters::remove(f.target, first, true) == "playing");
+    CHECK(fs::exists(f.target / meta));
     CHECK(rosters::remove(f.target, first, false).empty());
     CHECK(fs::is_empty(f.target));
 }

@@ -129,6 +129,7 @@ namespace commands::roster_commands
                 add(row, "title", save.title, a);
                 row.AddMember("mtime", save.mtime, a);
                 row.AddMember("size", save.size, a);
+                if (save.incomplete) row.AddMember("incomplete", true, a);
                 saves.PushBack(row, a);
             }
         }

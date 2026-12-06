@@ -22,6 +22,7 @@ namespace roster_saves
         std::string name, title;
         std::int64_t mtime{};
         std::uint64_t size{};
+        bool incomplete{};
     };
 
     struct listing
@@ -48,7 +49,7 @@ namespace roster_saves
     listing list(const std::filesystem::path& root);
     std::filesystem::path payload_folder(const std::filesystem::path& root, std::string_view name);
 
-    // With unapproved clashes, reports all colliding slots without writing anything.
+    // With unapproved clashes, reports all colliding slots without changing the saves.
     import_result install(const std::filesystem::path& root, const std::filesystem::path& source, bool is_zip,
                           std::span<const std::string> approved_clashes = {});
     std::string export_zip(const std::filesystem::path& root, std::string_view name, const std::filesystem::path& destination);

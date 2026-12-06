@@ -25,6 +25,7 @@ namespace roster_saves
         constexpr auto files_per_save = 256u;
         constexpr auto bytes_per_import = 512ull * 1024 * 1024;
         constexpr auto entries_per_import = 4096u;
+        constexpr std::string_view staging_prefix = ".roster-";
 
         std::string upper_ascii(std::string_view text)
         {
@@ -216,16 +217,51 @@ namespace roster_saves
             return slots;
         }
 
-        std::optional<on_disk> select(const paths::location& root, std::string_view name)
+        std::optional<on_disk> select(const paths::location& root, std::string_view name, bool allow_incomplete = false)
         {
             const auto slot = parse_slot(name);
             if (!slot || slot->metadata) return std::nullopt;
             const auto slots = find_slots(root);
             if (!slots) return std::nullopt;
             const auto found = slots->find(slot->name);
-            if (found == slots->end() || found->second.ambiguous || found->second.payload.empty() ||
-                !paths::inspect(found->second.payload).directory) return std::nullopt;
+            if (found == slots->end() || found->second.ambiguous) return std::nullopt;
+            const auto& slot_on_disk = found->second;
+            const auto& primary = slot_on_disk.payload.empty() && allow_incomplete ? slot_on_disk.metadata : slot_on_disk.payload;
+            if (primary.empty() || !paths::inspect(primary).directory) return std::nullopt;
             return found->second;
+        }
+
+        paths::handle lock_rosters(const fs::path& root)
+        {
+            const auto parent = paths::ensure_directory(root.parent_path());
+            if (!parent.directory || parent.error != paths::path_error::none) return {};
+            const auto path = parent.path / (L"." + root.filename().native() + L"-roster.lock");
+            paths::handle lock(CreateFileW(paths::extended(path).c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+                nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+            BY_HANDLE_FILE_INFORMATION info{};
+            if (!lock || !GetFileInformationByHandle(lock.get(), &info) ||
+                (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+                info.nNumberOfLinks != 1) return {};
+            return lock;
+        }
+
+        bool clear_staging(const fs::path& root)
+        {
+            std::error_code ec;
+            for (fs::directory_iterator it(paths::extended(root), ec), end; !ec && it != end; it.increment(ec))
+            {
+                const auto name = utils::string::path_to_utf8(it->path().filename());
+                if (!name.starts_with(staging_prefix) || name.size() != staging_prefix.size() + 16 ||
+                    name.find_first_not_of("0123456789abcdef", staging_prefix.size()) != name.npos) continue;
+                const auto attrs = GetFileAttributesW(it->path().c_str());
+                if (attrs == INVALID_FILE_ATTRIBUTES) return false;
+                if ((attrs & FILE_ATTRIBUTE_DIRECTORY) && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+                {
+                    fs::remove_all(it->path(), ec);
+                    if (ec) return false;
+                }
+            }
+            return !ec;
         }
 
         bool available_space(const fs::path& path, std::uint64_t bytes)
@@ -428,12 +464,13 @@ namespace roster_saves
         }
         for (const auto& [name, slot] : *slots)
         {
-            if (slot.ambiguous || slot.payload.empty()) continue;
-            const auto payload = paths::inspect(slot.payload);
-            if (!payload.directory || payload.error != paths::path_error::none) continue;
-            const auto display = utils::string::path_to_utf8(slot.payload.filename());
-            row save{display, display, folder_time(payload), paths::folder_size(payload.path, true).value_or(0)};
-            if (!slot.metadata.empty())
+            if (slot.ambiguous) continue;
+            const auto incomplete = slot.payload.empty();
+            const auto primary = paths::inspect(incomplete ? slot.metadata : slot.payload);
+            if (!primary.directory || primary.error != paths::path_error::none) continue;
+            const auto display = incomplete ? name : utils::string::path_to_utf8(slot.payload.filename());
+            row save{display, display, folder_time(primary), paths::folder_size(primary.path, true).value_or(0), incomplete};
+            if (!incomplete && !slot.metadata.empty())
             {
                 const auto metadata_dir = paths::inspect(slot.metadata);
                 if (metadata_dir.directory && metadata_dir.error == paths::path_error::none)
@@ -491,14 +528,32 @@ namespace roster_saves
         if (!result.error.empty()) return result;
 
         const auto destination = paths::inspect(root, true);
-        auto slots = find_slots(destination);
+        if (destination.error != paths::path_error::none || (destination.present && !destination.directory))
+        {
+            result.error = "target";
+            return result;
+        }
+        const auto lock = lock_rosters(destination.path);
+        if (!lock)
+        {
+            result.error = "busy";
+            return result;
+        }
+        const auto target = paths::ensure_directory(destination.path);
+        if (target.error != paths::path_error::none || !target.directory || !clear_staging(target.path))
+        {
+            result.error = "target";
+            return result;
+        }
+        auto slots = find_slots(target);
         if (!slots)
         {
             result.error = "target";
             return result;
         }
         for (const auto& [name, save] : saves)
-            if (slots->contains(name)) result.clashes.push_back(name);
+            if (const auto at = slots->find(name); at != slots->end() && (at->second.ambiguous || !at->second.payload.empty()))
+                result.clashes.push_back(name);
         if (std::ranges::any_of(result.clashes, [&](const auto& name)
             { return std::ranges::find(approved_clashes, name) == approved_clashes.end(); })) return result;
         result.clashes.clear();
@@ -508,9 +563,8 @@ namespace roster_saves
             result.error = "space";
             return result;
         }
-        const auto target = paths::ensure_directory(destination.path);
         const auto request = versions::request_id();
-        const auto stage = target.path / (".roster-" + request);
+        const auto stage = target.path / (std::string(staging_prefix) + request);
         if (target.error != paths::path_error::none || !target.directory || request.empty() ||
             !CreateDirectoryW(paths::extended(stage).c_str(), nullptr))
         {
@@ -531,7 +585,11 @@ namespace roster_saves
 
         for (const auto& [name, save] : saves)
         {
-            const auto rename = slots->contains(name);
+            const auto rename = [&]
+            {
+                const auto at = slots->find(name);
+                return at != slots->end() && (at->second.ambiguous || !at->second.payload.empty());
+            }();
             auto output = name;
             if (rename)
             {
@@ -561,10 +619,32 @@ namespace roster_saves
                 continue;
             }
             const auto current = find_slots(target);
-            if (!current || current->contains(output))
+            if (!current)
             {
                 result.skipped.push_back({name, "changed"});
                 continue;
+            }
+            const auto existing = current->find(output);
+            if (existing != current->end())
+            {
+                const auto& slot = existing->second;
+                if (rename || slot.ambiguous || !slot.payload.empty())
+                {
+                    result.skipped.push_back({name, "changed"});
+                    continue;
+                }
+                const auto safe = [&]
+                {
+                    const auto orphan = paths::inspect(slot.metadata);
+                    return orphan.directory && orphan.error == paths::path_error::none;
+                }();
+                // Quarantine stale metadata inside this staging directory so it cannot be
+                // paired with a new payload, even if this install is interrupted too.
+                if (!safe || !move_new(slot.metadata, staged.path / (".orphan-" + output)))
+                {
+                    result.skipped.push_back({name, "publish"});
+                    continue;
+                }
             }
             if (auto error = publish(staged.path, target.path, name, output, save.metadata); !error.empty())
             {
@@ -618,7 +698,10 @@ namespace roster_saves
     {
         if (playing) return "playing";
         const auto directory = paths::inspect(root);
-        const auto selected = select(directory, name);
+        if (directory.error != paths::path_error::none || !directory.directory) return "missing";
+        const auto lock = lock_rosters(directory.path);
+        if (!lock) return "busy";
+        const auto selected = select(directory, name, true);
         if (!selected) return "missing";
         const std::array folders{selected->payload, selected->metadata};
         for (const auto& folder : folders)

@@ -105,11 +105,13 @@
             window.LauncherI18n?.getLanguage(), { year: 'numeric', month: 'short', day: 'numeric' }) : '';
         const button = (action, key) => '<button type="button" class="btn btn-ghost roster-' + action +
             '" data-roster-action="' + action + '" data-focus="roster-' + name + '-' + action + '">' + escapeHtml(t(key)) + '</button>';
+        const info = [save.incomplete ? t('rosters.incomplete') : '', date, formatSize(save.size)];
         return '<li class="roster-row" data-roster-name="' + name + '">' +
             '<div class="mod-info"><strong>' + escapeHtml(save.title) + '</strong>' +
-            '<div class="mod-meta">' + escapeHtml([date, formatSize(save.size)].filter(Boolean).join(' · ')) + '</div></div>' +
+            '<div class="mod-meta">' + escapeHtml(info.filter(Boolean).join(' · ')) + '</div></div>' +
             '<div class="actions" role="group" aria-label="' + escapeHtml(save.title) + '">' +
-            button('open', 'mods.openFolder') + button('export', 'rosters.export') + button('remove', 'mods.remove') + '</div></li>';
+            (save.incomplete ? '' : button('open', 'mods.openFolder') + button('export', 'rosters.export')) +
+            button('remove', 'mods.remove') + '</div></li>';
     }
 
     function renderRosters(gameId) {

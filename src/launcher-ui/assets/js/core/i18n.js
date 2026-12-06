@@ -716,6 +716,7 @@
             },
             "rosters": {
                 "title": "Roster saves",
+                "incomplete": "Incomplete",
                 "about": "Share rosters made with the in-game editor.",
                 "load": "In game, go to Settings > File Management > Load > Rosters > Saved Rosters.",
                 "reload": "Load the roster again each session.",
@@ -1854,6 +1855,7 @@
             },
             "rosters": {
                 "title": "Sauvegardes d’effectifs",
+                "incomplete": "Incomplète",
                 "about": "Partagez les effectifs créés dans l’éditeur du jeu.",
                 "load": "Dans le jeu, accédez à Paramètres > Gestion des fichiers > Charger > Effectifs > Effectifs sauvegardés.",
                 "reload": "Rechargez l’effectif à chaque session.",
@@ -2845,6 +2847,7 @@
             },
             "rosters": {
                 "title": "Plantillas guardadas",
+                "incomplete": "Incompleta",
                 "about": "Comparte plantillas creadas con el editor del juego.",
                 "load": "En el juego, ve a Ajustes > Gestión de archivos > Cargar > Plantillas > Plantillas guardadas.",
                 "reload": "Vuelve a cargar la plantilla en cada sesión.",
@@ -3762,6 +3765,7 @@
             },
             "rosters": {
                 "title": "Сохранённые составы",
+                "incomplete": "Неполное сохранение",
                 "about": "Делитесь составами, созданными в редакторе игры.",
                 "load": "В игре выберите Настройки > Управление файлами > Загрузить > Составы > Сохранённые составы.",
                 "reload": "Загружайте состав заново в каждом сеансе.",
