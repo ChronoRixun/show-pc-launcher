@@ -2555,8 +2555,9 @@ def show23_roster_saves(work, exe, env, name):
     source = work / "shared"
     target = install / "data/profiles/default/engine/user/savedata/1/CUSA35521"
     exported = work / "fixture-roster.zip"
-    write(source / slot / "payload", payload)
+    write(source / slot / "SAVE_000.dat", payload)
     write(source / f"{slot}.sce_sys/icon0.png", b"Synthetic icon")
+    write(source / f"{slot}.sce_sys/param.bin", bytes(1328))
     port, _, _ = available_ports()
     game = {"game": "show23"}
     with session(instance, port, exe, env) as launcher:
@@ -2568,17 +2569,17 @@ def show23_roster_saves(work, exe, env, name):
         imported = roster_command(launcher, "install-roster-save", {**game, "path": str(source), "kind": "folder"})
         expect(imported["installed"], 1)
         saves = launcher.command("get-mods", game)["rosterSaves"]["saves"]
-        expect([(row["name"], row["title"], row["size"]) for row in saves], [(slot, slot, len(payload) + 14)])
+        expect([(row["name"], row["title"], row["size"]) for row in saves], [(slot, slot, len(payload) + 14 + 1328)])
         expect(roster_command(launcher, "export-roster-save", {**game, "name": slot, "path": str(exported)})["success"], True)
         with ZipFile(exported) as archive:
-            expect(archive.read(f"{slot}/payload"), payload)
+            expect(archive.read(f"{slot}/SAVE_000.dat"), payload)
             expect(archive.read(f"{slot}.sce_sys/icon0.png"), b"Synthetic icon")
         expect(roster_command(launcher, "remove-roster-save", {**game, "name": slot}), {"success": True})
         expect(launcher.command("get-mods", game)["rosterSaves"]["saves"], [])
         expect((target / slot).exists(), False)
         expect((target / f"{slot}.sce_sys").exists(), False)
         stage = target / ".roster-remove-0123456789abcdef"
-        write(stage / slot / "payload", payload)
+        write(stage / slot / "SAVE_000.dat", payload)
         with (install / "manifests/runtime.lock").open("r+b"):
             during_play = launcher.command("get-mods", game)["rosterSaves"]
             expect(during_play["running"], True)
@@ -2604,9 +2605,9 @@ def show24_roster_saves(work, exe, env, name):
     active = install / "data/profiles/default/engine/user/savedata/1/CUSA43942"
     inactive = install / "data/profiles/default/engine/roster-saves-inactive/CUSA43942"
     write(source / first / "SAVE_000.dat", b"Synthetic first")
-    write(source / f"{first}.sce_sys/param.bin", b"Synthetic first metadata")
+    write(source / f"{first}.sce_sys/param.bin", b"Synthetic first metadata".ljust(1328, b"\0"))
     write(other / second / "SAVE_000.dat", b"Synthetic second")
-    write(other / f"{second}.sce_sys/param.bin", b"Synthetic second metadata")
+    write(other / f"{second}.sce_sys/param.bin", b"Synthetic second metadata".ljust(1328, b"\0"))
     port, _, _ = available_ports()
     game = {"game": "show24"}
     with session(instance, port, exe, env) as launcher:
@@ -2709,7 +2710,7 @@ def show23_mod_overlay(work, exe, env, name, packager):
             if capable:
                 slot = "ROST1234567890ABCDEF"
                 source = root / "shared"
-                write(source / slot / "payload", b"Synthetic lineup during Play")
+                write(source / slot / "SAVE_000.dat", b"Synthetic lineup during Play")
                 request = {"game": "show23", "name": slot}
                 expect(roster_command(launcher, "install-roster-save", {**request, "path": str(source), "kind": "folder"})["installed"], 1)
                 expect(launcher.command("remove-roster-save", request)["error"], "playing")

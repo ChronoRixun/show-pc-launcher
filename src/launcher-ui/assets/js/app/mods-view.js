@@ -150,13 +150,19 @@
         }
     }
 
-    function rosterErrorKey(code) {
+    function rosterErrorMessage(code) {
+        const separator = String(code).indexOf(':');
+        if (separator > 0) {
+            const kind = code.slice(0, separator);
+            if (['unexpected', 'size', 'missing-param'].includes(kind))
+                return ['rosters.errors.' + kind, { name: code.slice(separator + 1) }];
+        }
         const key = 'rosters.errors.' + code;
-        return t(key) === key ? 'rosters.errors.failed' : key;
+        return [t(key) === key ? 'rosters.errors.failed' : key];
     }
 
     function rosterError(code) {
-        return t(rosterErrorKey(code));
+        return t(...rosterErrorMessage(code));
     }
 
     function rosterStatus(gameId, messages, error = false) {
@@ -187,7 +193,7 @@
         for (;;) {
             rosterStatus(gameId, [['rosters.installing']]);
             const result = await rosterJob('install-roster-save', payload);
-            if (!result || result.error) return rosterStatus(gameId, [[rosterErrorKey(result?.error)]], true);
+            if (!result || result.error) return rosterStatus(gameId, [rosterErrorMessage(result?.error)], true);
             if (result.needsChoice) {
                 const choice = await window.showMessageBox(t('rosters.install'), t('rosters.activeOffer'),
                     [{ label: t('common.cancel'), cancel: true }, t('rosters.activateNew'), t('rosters.keepActive')]);
@@ -228,26 +234,26 @@
             switch (control.dataset.rosterAction) {
                 case 'open': {
                     const result = await run('open-roster-folder', payload);
-                    if (!result?.success) rosterStatus(gameId, [[rosterErrorKey(result?.error)]], true);
+                    if (!result?.success) rosterStatus(gameId, [rosterErrorMessage(result?.error)], true);
                     break;
                 }
                 case 'export': {
                     const selected = await run('browse-roster-export', {
                         ...payload, title: t('rosters.export'), filter: t('mods.zipFilter')
                     });
-                    if (!selected?.success) return rosterStatus(gameId, [[rosterErrorKey(selected?.error)]], true);
+                    if (!selected?.success) return rosterStatus(gameId, [rosterErrorMessage(selected?.error)], true);
                     if (!selected.path) return;
                     rosterStatus(gameId, [['rosters.exporting']]);
                     const result = await rosterJob('export-roster-save', { ...payload, path: selected.path });
                     if (result?.success) rosterStatus(gameId, [['rosters.exported']]);
-                    else rosterStatus(gameId, [[rosterErrorKey(result?.error)]], true);
+                    else rosterStatus(gameId, [rosterErrorMessage(result?.error)], true);
                     break;
                 }
                 case 'activate':
                 case 'park': {
                     if (s.data.rosterSaves.running) return rosterStatus(gameId, [['rosters.errors.playing']], true);
                     const result = await rosterJob(control.dataset.rosterAction === 'activate' ? 'make-roster-active' : 'park-roster-save', payload);
-                    if (!result?.success) rosterStatus(gameId, [[rosterErrorKey(result?.error)]], true);
+                    if (!result?.success) rosterStatus(gameId, [rosterErrorMessage(result?.error)], true);
                     else rosterStatus(gameId, null);
                     await load(gameId);
                     break;
@@ -261,7 +267,7 @@
                     if (choice !== 1) return;
                     const result = await rosterJob('remove-roster-save', payload);
                     if (result?.success) rosterStatus(gameId, [['rosters.removed', { title }]]);
-                    else rosterStatus(gameId, [[rosterErrorKey(result?.error)]], true);
+                    else rosterStatus(gameId, [rosterErrorMessage(result?.error)], true);
                     await load(gameId);
                     break;
                 }

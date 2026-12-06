@@ -14,6 +14,7 @@ namespace archive
         std::filesystem::path relative;
         std::uint64_t size;
         bool directory;
+        std::uint64_t compressed_size;
     };
 
     struct zip_limits
@@ -39,7 +40,7 @@ namespace archive
         zip_open open(const std::filesystem::path& source, const zip_limits& limits = {});
         mz_uint count();
         std::optional<zip_entry> entry(mz_uint index, bool plain_files_only = false);
-        bool extract(mz_uint index, mz_file_write_func callback, void* state);
+        bool extract(mz_uint index, mz_file_write_func callback, void* state, const std::function<bool()>& cancelled = {});
 
     private:
         FILE* file_{};

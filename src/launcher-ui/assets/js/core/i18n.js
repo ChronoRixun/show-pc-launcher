@@ -754,6 +754,10 @@
                 "removeBody": "Move “{{title}}” to the Recycle Bin?",
                 "removed": "Moved “{{title}}” to the Recycle Bin.",
                 "errors": {
+                    "unexpected": "Unexpected roster file or folder: {{name}}.",
+                    "size": "The roster file has an unsupported size: {{name}}.",
+                    "missing-param": "The metadata folder is missing {{name}}.",
+                    "cancelled": "Roster import cancelled.",
                     "recovery": "A roster move could not be recovered safely. Check the save folders before trying again.",
                     "setup": "Set up the game first.",
                     "source": "Choose a ZIP or folder on a local drive.",

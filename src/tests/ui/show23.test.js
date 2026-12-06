@@ -1728,3 +1728,18 @@ test('Update banner explains a choice queued at the pointer deadline', async () 
     assert.equal(offer.action, view.window.LauncherI18n.t('launcherUpdate.restartNow'));
     assert.equal(offer.failed, false);
 });
+
+
+test('Roster export names unexpected files as plain text', async () => {
+    const name = 'ROST0123456789ABCDEF/<img onerror=alert(1)>.txt';
+    const view = await openRosters({
+        'browse-roster-export': { success: true, path: 'Q:/Fixture/save.zip' },
+        'export-roster-save': { success: false, error: 'unexpected:' + name }
+    });
+    view.panel.querySelector('.roster-export').click();
+    await view.clock.advance(0);
+    const status = view.panel.querySelector('.roster-status');
+    assert.ok(status.textContent.includes(name));
+    assert.match(status.textContent, /Unexpected roster file/);
+    assert.equal(status.querySelector('img'), null);
+});

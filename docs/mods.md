@@ -137,9 +137,17 @@ use stock rosters in Show 24.
 
 ## Sharing rosters
 
+The launcher can only tell that a game is running when it was started from the launcher; close a game started another way before removing or switching saves.
+
 In MLB The Show 23 and 24, a roster save holds the teams and players you saved
 with the in-game roster editor. Open **Mods > Roster saves** and choose
 **Install roster save…** to import a ZIP or folder containing one or more saves.
+Each `ROST<16 hex digits>` folder must contain only `SAVE_000.dat` (at most 8 MiB).
+The optional `.sce_sys` sibling must contain `param.bin` (exactly 1,328 bytes)
+and may contain `icon0.png` (at most 1 MiB). Subfolders and other files are refused.
+Names are accepted without regard to case and written in the engine’s standard case.
+Payload-only saves are supported.
+
 Keep each optional matching `ROST….sce_sys` folder with its `ROST…` folder
 so the title and icon travel with the save. A name clash offers **Install as a
 new copy**, which preserves the existing save and gives the incoming pair a new slot.

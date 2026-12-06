@@ -9,6 +9,7 @@
 #include <atlbase.h>
 #include <cstring>
 #include <map>
+#include <set>
 #include <utils/finally.hpp>
 #include <utils/string.hpp>
 #include <versions/records.hpp>
@@ -22,6 +23,15 @@ namespace roster_saves
         namespace paths = show23::input_paths;
         constexpr std::string_view meta_suffix = ".sce_sys";
         constexpr auto bytes_per_save = 64ull * 1024 * 1024;
+        constexpr auto bytes_per_zip = 1ull << 30;
+        constexpr auto path_characters = 1024u;
+        constexpr auto path_depth = 3u;
+        struct file_rule { std::string_view name; bool metadata; std::uint64_t cap; bool exact; };
+        constexpr std::array inventory_rules{
+            file_rule{"SAVE_000.dat", false, 8ull << 20, false},
+            file_rule{"param.bin", true, 1328, true},
+            file_rule{"icon0.png", true, 1ull << 20, false}};
+        constexpr auto compressed_file_cap = inventory_rules[0].cap + (64ull << 10);
         constexpr auto files_per_save = 256u;
         constexpr auto bytes_per_import = 512ull * 1024 * 1024;
         constexpr auto entries_per_import = 4096u;
@@ -66,12 +76,20 @@ namespace roster_saves
             std::uint64_t size;
             bool directory;
             mz_uint zip_index{};
+            std::uint64_t compressed_size{};
         };
+
+        bool bounded_path(const fs::path& path)
+        {
+            return path.native().size() <= path_characters &&
+                std::distance(path.begin(), path.end()) <= path_depth;
+        }
 
         // Validate each entry before descending or opening it. The reader pins ancestors again
         // when copying a file so a source folder can never redirect a read through a junction.
         std::string collect_folder(const fs::path& folder, const fs::path& base, std::vector<entry>& entries)
         {
+            if (folder.native().size() > path_characters || !bounded_path(base)) return "limits";
             const auto root = paths::inspect(folder);
             if (root.error != paths::path_error::none || !root.directory) return "unsafe";
             std::error_code ec;
@@ -80,6 +98,7 @@ namespace roster_saves
                 if (entries.size() >= entries_per_import) return "limits";
                 const auto name = it->path().filename();
                 const auto relative = base / name;
+                if (!bounded_path(relative) || (root.path / name).native().size() > path_characters) return "limits";
                 const auto child = paths::relative_child(root.path, name);
                 if (!child) return "unsafe";
                 const auto item = paths::inspect(*child);
@@ -99,10 +118,14 @@ namespace roster_saves
             // directories, case variants and files that another entry uses as a directory.
             enum class node { implied_directory, directory, file };
             std::map<fs::path, node, path_less> nodes;
+            std::uint64_t compressed{};
             for (mz_uint index = 0; index < count; ++index)
             {
                 const auto item = zip.entry(index);
                 if (!item) return "unsafe";
+                if (!bounded_path(item->relative) || item->compressed_size > compressed_file_cap ||
+                    item->compressed_size > bytes_per_import - compressed) return "limits";
+                compressed += item->compressed_size;
                 const auto kind = item->directory ? node::directory : node::file;
                 const auto [at, inserted] = nodes.try_emplace(item->relative, kind);
                 if (!inserted)
@@ -122,7 +145,7 @@ namespace roster_saves
                     if (nodes.size() > entries_per_import) return "limits";
                 }
                 if (nodes.size() > entries_per_import) return "limits";
-                entries.push_back({item->relative, item->size, item->directory, index});
+                entries.push_back({item->relative, item->size, item->directory, index, item->compressed_size});
             }
             return {};
         }
@@ -138,7 +161,8 @@ namespace roster_saves
             std::vector<save_entry> entries;
             std::uint64_t size{};
             unsigned files{}, payload_files{};
-            bool payload{}, metadata{}, normalized{};
+            bool payload{}, metadata{}, param{}, normalized{};
+            std::set<std::string_view> members;
         };
 
         using inventory = std::map<std::string, save>;
@@ -167,6 +191,22 @@ namespace roster_saves
                 if (slot->metadata) save.metadata = true;
                 else save.payload = true;
                 save.normalized |= canonical != raw_name;
+                fs::path member;
+                if (relative != top)
+                {
+                    member = relative.lexically_relative(top);
+                    const auto path = utils::string::path_to_utf8(relative.generic_wstring());
+                    if (item.directory || member.has_parent_path()) return "unexpected:" + path;
+                    const auto filename = upper_ascii(utils::string::path_to_utf8(member));
+                    const auto rule = std::ranges::find_if(inventory_rules, [&](const file_rule& rule)
+                        { return rule.metadata == slot->metadata && upper_ascii(rule.name) == filename; });
+                    if (rule == inventory_rules.end() || !save.members.insert(rule->name).second) return "unexpected:" + path;
+                    if (item.compressed_size > rule->cap + (64ull << 10)) return "limits";
+                    if (item.size > rule->cap || (rule->exact && item.size != rule->cap)) return "size:" + path;
+                    save.param |= rule->name == "param.bin";
+                    save.normalized |= utils::string::path_to_utf8(member) != rule->name;
+                    member = rule->name;
+                }
                 if (!item.directory)
                 {
                     if (++save.files > files_per_save || item.size > bytes_per_save - save.size ||
@@ -176,7 +216,7 @@ namespace roster_saves
                     total += item.size;
                 }
                 const auto output = relative == top ? fs::path(canonical) :
-                    fs::path(canonical) / relative.lexically_relative(top);
+                    fs::path(canonical) / member;
                 save.entries.push_back({item, output});
             }
             if (saves.empty()) return "empty";
@@ -184,6 +224,7 @@ namespace roster_saves
             {
                 if (!save.payload) return "orphan";
                 if (!save.payload_files) return "empty";
+                if (save.metadata && !save.param) return "missing-param:" + name + std::string(meta_suffix) + "/param.bin";
             }
             return {};
         }
@@ -274,17 +315,18 @@ namespace roster_saves
         {
             const archive::output_file& output;
             std::uint64_t remaining;
+            const std::function<bool()>& cancelled;
         };
 
         size_t extract_bytes(void* state, mz_uint64, const void* data, size_t size)
         {
             auto& sink = *static_cast<zip_sink*>(state);
-            if (size > sink.remaining || !sink.output.write(data, size)) return 0;
+            if ((sink.cancelled && sink.cancelled()) || size > sink.remaining || !sink.output.write(data, size)) return 0;
             sink.remaining -= size;
             return size;
         }
 
-        bool copy_entry(const fs::path& stage, const fs::path& source, const save_entry& item, archive::zip_reader* zip)
+        bool copy_entry(const fs::path& stage, const fs::path& source, const save_entry& item, archive::zip_reader* zip, const std::function<bool()>& cancelled)
         {
             if (item.input.directory)
                 return paths::ensure_directory(stage / item.output).directory;
@@ -292,8 +334,8 @@ namespace roster_saves
             if (!output.file) return false;
             if (zip)
             {
-                zip_sink sink{output, item.input.size};
-                return zip->extract(item.input.zip_index, extract_bytes, &sink) && sink.remaining == 0 &&
+                zip_sink sink{output, item.input.size, cancelled};
+                return zip->extract(item.input.zip_index, extract_bytes, &sink, cancelled) && sink.remaining == 0 &&
                     FlushFileBuffers(output.file.get());
             }
             const auto file = paths::inspect(source / item.input.relative, false, true);
@@ -302,6 +344,7 @@ namespace roster_saves
             std::array<char, 64 * 1024> buffer;
             for (std::uint64_t offset = 0; offset < file.length;)
             {
+                if (cancelled && cancelled()) return false;
                 const auto count = static_cast<std::size_t>((std::min)(file.length - offset, std::uint64_t(buffer.size())));
                 if (!paths::read_at(file.pins.back().get(), offset, std::span(buffer).first(count)) ||
                     !output.write(buffer.data(), count)) return false;
@@ -575,13 +618,23 @@ namespace roster_saves
             const auto primary = paths::inspect(incomplete ? slot.metadata : slot.payload);
             if (!primary.directory || primary.error != paths::path_error::none) continue;
             const auto display = incomplete ? name : utils::string::path_to_utf8(slot.payload.filename());
-            row save{display, display, folder_time(primary), paths::folder_size(primary.path, true).value_or(0), incomplete};
+            row save{display, display, folder_time(primary), 0, incomplete};
+            std::vector<entry> members;
+            const auto collect = [&](const fs::path& part)
+            {
+                members.push_back({part.filename(), 0, true});
+                return collect_folder(part, part.filename(), members);
+            };
+            auto error = collect(primary.path);
+            if (error.empty() && !incomplete && !slot.metadata.empty()) error = collect(slot.metadata);
+            inventory validated;
+            if (error.empty()) error = plan(members, validated, save.size);
+            save.invalid = !error.empty();
             if (!incomplete && !slot.metadata.empty())
             {
                 const auto metadata_dir = paths::inspect(slot.metadata);
                 if (metadata_dir.directory && metadata_dir.error == paths::path_error::none)
                 {
-                    save.size += paths::folder_size(metadata_dir.path, true).value_or(0);
                     const auto param = paths::inspect(metadata_dir.path / "param.bin", false, true);
                     std::array<char, 1328> bytes{};
                     if (param.error == paths::path_error::none && param.links == 1 &&
@@ -605,7 +658,7 @@ namespace roster_saves
     }
 
     import_result install(const fs::path& root, const fs::path& source, bool is_zip, std::span<const std::string> approved_clashes,
-                          std::span<const std::string> reserved_slots, bool durable, bool activate_first, bool playing)
+                          std::span<const std::string> reserved_slots, bool durable, bool activate_first, bool playing, const std::function<bool()>& cancelled)
     {
         import_result result;
         const auto input = paths::inspect(source, false, is_zip);
@@ -614,6 +667,8 @@ namespace roster_saves
             result.error = "source";
             return result;
         }
+        if (is_zip && input.length > bytes_per_zip) { result.error = "limits"; return result; }
+        if (cancelled && cancelled()) { result.error = "cancelled"; return result; }
         archive::zip_reader zip;
         std::vector<entry> entries;
         if (is_zip)
@@ -730,17 +785,32 @@ namespace roster_saves
                 continue;
             }
             if (!std::ranges::all_of(save.entries, [&](const save_entry& item)
-                { return copy_entry(staged.path, input.path, item, is_zip ? &zip : nullptr); }))
+                { return copy_entry(staged.path, input.path, item, is_zip ? &zip : nullptr, cancelled); }))
             {
+                if (cancelled && cancelled()) { result.error = "cancelled"; return result; }
                 result.skipped.push_back({name, "copy"});
                 continue;
             }
+            if (cancelled && cancelled()) { result.error = "cancelled"; return result; }
             const auto current = find_slots(target);
             if (!current)
             {
                 result.skipped.push_back({name, "changed"});
                 continue;
             }
+            // Keep the backup outside disposable staging, including if rollback itself fails.
+            fs::path orphan_original;
+            const auto orphan_backup = target.path / (".roster-orphan-" + request + "-" + output);
+            bool committed = false;
+            const auto restore_orphan = utils::finally([&]
+            {
+                if (orphan_original.empty()) return;
+                if (committed) { std::error_code ec; fs::remove_all(paths::extended(orphan_backup), ec); }
+                else if (!durable || !paths::inspect(target.path / ".roster-publish", true).present)
+                    move_new(orphan_backup, orphan_original);
+                // A durable transaction may have published one half already. Keep its backup
+                // beside staging for recovery rather than pairing old metadata with new data.
+            });
             const auto existing = current->find(output);
             if (existing != current->end())
             {
@@ -755,13 +825,12 @@ namespace roster_saves
                     const auto orphan = paths::inspect(slot.metadata);
                     return orphan.directory && orphan.error == paths::path_error::none;
                 }();
-                // Quarantine stale metadata inside this staging directory so it cannot be
-                // paired with a new payload, even if this install is interrupted too.
-                if (!safe || !move_new(slot.metadata, staged.path / (".orphan-" + output)))
+                if (!safe || !move_new(slot.metadata, orphan_backup))
                 {
                     result.skipped.push_back({name, "publish"});
                     continue;
                 }
+                orphan_original = slot.metadata;
             }
             if (auto error = publish(staged.path, target.path, name, output, save.metadata, durable, activate_first && result.installed == 0); !error.empty())
             {
@@ -769,6 +838,7 @@ namespace roster_saves
                 if (durable) break;
                 continue;
             }
+            committed = true;
             slots->try_emplace(output);
             ++result.installed;
             result.installed_names.push_back(output);
@@ -1024,9 +1094,9 @@ namespace roster_saves
     }
 
     import_result install(const library& store, const fs::path& source, bool is_zip,
-        std::span<const std::string> approved, install_mode mode, bool playing)
+        std::span<const std::string> approved, install_mode mode, bool playing, const std::function<bool()>& cancelled)
     {
-        if (store.inactive.empty()) return install(store.active, source, is_zip, approved, {}, false, false, playing);
+        if (store.inactive.empty()) return install(store.active, source, is_zip, approved, {}, false, false, playing, cancelled);
         import_result result;
         const auto lock = lock_library(store);
         if (!lock) { result.error = "busy"; return result; }
@@ -1040,7 +1110,7 @@ namespace roster_saves
         if (activate && playing) { result.error = "playing"; return result; }
         std::vector<std::string> reserved;
         for (const auto& save : active.saves) reserved.push_back(save.name);
-        result = install(store.inactive, source, is_zip, approved, reserved, true, activate);
+        result = install(store.inactive, source, is_zip, approved, reserved, true, activate, playing, cancelled);
         if (activate && !result.installed_names.empty()) result.error = recover_library(store, false);
         return result;
     }

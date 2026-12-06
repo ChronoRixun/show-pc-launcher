@@ -92,7 +92,9 @@ namespace archive
                         zip_u32(end64.data()) != end64_signature) return zip_open::invalid;
                     directory_end = locator_target;
                 }
-                if (zip_u64(end64.data() + 4) != locator_offset - directory_end - 12 ||
+                // Miniz rebases using the fixed trailer size; extensions are unsupported.
+                if (zip_u64(end64.data() + 4) != 44 ||
+                    zip_u64(end64.data() + 4) != locator_offset - directory_end - 12 ||
                     zip_u32(end64.data() + 16) || zip_u32(end64.data() + 20)) return zip_open::invalid;
                 disk_entries = zip_u64(end64.data() + 24);
                 entries = zip_u64(end64.data() + 32);
@@ -230,11 +232,30 @@ namespace archive
         if (info.m_is_directory && info.m_uncomp_size != 0) return std::nullopt;
         auto relative = zip_path(name, info.m_is_directory != 0);
         if (!relative) return std::nullopt;
-        return zip_entry{std::move(name), std::move(*relative), info.m_uncomp_size, info.m_is_directory != 0};
+        return zip_entry{std::move(name), std::move(*relative), info.m_uncomp_size, info.m_is_directory != 0, info.m_comp_size};
     }
 
-    bool zip_reader::extract(const mz_uint index, const mz_file_write_func callback, void* state)
+    bool zip_reader::extract(const mz_uint index, const mz_file_write_func callback, void* state,
+                             const std::function<bool()>& cancelled)
     {
+        // Check while consuming compressed input, even when deflate produces no output.
+        struct reader { mz_file_read_func read; void* opaque; const std::function<bool()>& cancelled; };
+        reader input{zip_.m_pRead, zip_.m_pIO_opaque, cancelled};
+        const auto restore = utils::finally([&] { zip_.m_pRead = input.read; zip_.m_pIO_opaque = input.opaque; });
+        zip_.m_pIO_opaque = &input;
+        zip_.m_pRead = [](void* opaque, mz_uint64 offset, void* data, size_t size) -> size_t
+        {
+            auto& input = *static_cast<reader*>(opaque);
+            size_t done{};
+            while (done < size)
+            {
+                if (input.cancelled && input.cancelled()) return 0;
+                const auto count = (std::min)(size - done, size_t(64 * 1024));
+                if (input.read(input.opaque, offset + done, static_cast<char*>(data) + done, count) != count) return 0;
+                done += count;
+            }
+            return done;
+        };
         return mz_zip_reader_extract_to_callback(&zip_, index, callback, state, 0) != 0;
     }
 
@@ -318,7 +339,7 @@ namespace archive
             const auto output = create_output(root.path, entry.relative);
             if (!output.file) return std::format("Could not create {} while unpacking the {}.", entry.name, label);
             zip_sink sink{output, entry.size, remaining, reserve, cancelled};
-            if (!zip.extract(index, write_to_file, &sink) || sink.remaining != 0)
+            if (!zip.extract(index, write_to_file, &sink, cancelled) || sink.remaining != 0)
             {
                 if (cancelled && cancelled()) return "cancelled";
                 if (sink.disk_full) return explain("reached the disk free space reserve");

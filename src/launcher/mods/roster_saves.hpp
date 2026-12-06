@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <filesystem>
 #include <span>
 #include <string>
@@ -24,6 +25,7 @@ namespace roster_saves
         std::uint64_t size{};
         bool incomplete{};
         bool active = true;
+        bool invalid{};
     };
 
     struct listing
@@ -57,7 +59,7 @@ namespace roster_saves
     import_result install(const std::filesystem::path& root, const std::filesystem::path& source, bool is_zip,
                           std::span<const std::string> approved_clashes = {},
                           std::span<const std::string> reserved_slots = {}, bool durable = false, bool activate_first = false,
-                          bool playing = false);
+                          bool playing = false, const std::function<bool()>& cancelled = {});
     std::string export_zip(const std::filesystem::path& root, std::string_view name, const std::filesystem::path& destination);
     std::string remove(const std::filesystem::path& root, std::string_view name, bool playing);
 
@@ -67,7 +69,7 @@ namespace roster_saves
     listing list(const library& store, bool playing = false);
     import_result install(const library& store, const std::filesystem::path& source, bool is_zip,
                           std::span<const std::string> approved = {}, install_mode mode = install_mode::automatic,
-                          bool playing = false);
+                          bool playing = false, const std::function<bool()>& cancelled = {});
     std::string make_active(const library& store, std::string_view name, bool playing);
     std::string park(const library& store, std::string_view name, bool playing);
     std::string remove(const library& store, std::string_view name, bool inactive, bool playing);

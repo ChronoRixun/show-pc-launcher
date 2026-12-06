@@ -8,6 +8,7 @@
 #include "updater/part_store.hpp"
 
 #include <thread>
+#include <atomic>
 #include <utils/com.hpp>
 #include <utils/string.hpp>
 #include <utils/test_instance.hpp>
@@ -79,7 +80,7 @@ namespace commands::roster_commands
 
         std::mutex job_mutex;
         job current;
-        bool stopping = false;
+        std::atomic_bool stopping = false;
         std::jthread worker;
 
         void start_job(const std::string& game, rapidjson::Document& response,
@@ -151,7 +152,7 @@ namespace commands::roster_commands
                 add(row, "title", save.title, a);
                 row.AddMember("mtime", save.mtime, a);
                 row.AddMember("size", save.size, a);
-                if (save.incomplete) row.AddMember("incomplete", true, a);
+                if (save.incomplete || save.invalid) row.AddMember("incomplete", true, a);
                 if (!location->store.inactive.empty()) row.AddMember("active", save.active, a);
                 saves.PushBack(row, a);
             }
@@ -198,7 +199,7 @@ namespace commands::roster_commands
                 idle.emplace(location.install, true);
                 if (!*idle && !idle->busy()) return finish(result, "target");
                 running |= idle->busy();
-                const auto installed = roster_saves::install(location.store, source, kind == "zip", approved, mode, running);
+                const auto installed = roster_saves::install(location.store, source, kind == "zip", approved, mode, running, [] { return stopping.load(); });
                 finish(result, installed.error);
                 auto& a = result.GetAllocator();
                 rapidjson::Value clashes(rapidjson::kArrayType);
