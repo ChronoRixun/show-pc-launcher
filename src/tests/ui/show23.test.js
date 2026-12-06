@@ -1743,3 +1743,104 @@ test('Roster export names unexpected files as plain text', async () => {
     assert.match(status.textContent, /Unexpected roster file/);
     assert.equal(status.querySelector('img'), null);
 });
+
+const rosterJournalPath = 'Q:\\Fixture\\saves\\.roster-orphan';
+const rosterBackupPath = 'Q:\\Fixture\\saves\\.roster-orphan-0123456789abcdef-ROST0123456789ABCDEF';
+
+function journalRosters(code, overrides = {}) {
+    return openRosters({
+        'get-mods': { installed: true, supported: true, mods: [], rosterSaves: {
+            installed: true, running: false, error: code + rosterJournalPath + '|' + rosterBackupPath, saves: []
+        } },
+        ...overrides
+    });
+}
+
+test('A refused roster recovery names its journal and backup and restores only after confirmation', async () => {
+    const view = await journalRosters('journal-restore:', { 'restore-roster-backup': { success: true } });
+    const section = view.panel.querySelector('.roster-saves');
+    assert.ok(section.textContent.includes(rosterJournalPath), section.textContent);
+    assert.ok(section.textContent.includes(rosterBackupPath), section.textContent);
+    assert.match(section.textContent, /new save is missing/);
+    const restore = view.panel.querySelector('.roster-restore');
+    assert.equal(restore.textContent, 'Restore backup and discard journal');
+    const restores = () => view.requests.filter(item => item.command === 'restore-roster-backup');
+    restore.click();
+    await view.clock.advance(0);
+    const box = view.id('message-box');
+    assert.ok(box.textContent.includes(rosterJournalPath) && box.textContent.includes(rosterBackupPath), box.textContent);
+    assert.match(box.textContent, /Nothing else is changed/);
+    box.querySelectorAll('button')[0].click();
+    await view.clock.advance(0);
+    assert.equal(restores().length, 0);
+    view.panel.querySelector('.roster-restore').click();
+    await view.clock.advance(0);
+    view.id('message-box').querySelectorAll('button')[1].click();
+    await view.clock.advance(0);
+    assert.equal(restores().length, 1);
+    assert.equal(restores()[0].payload.journal, rosterJournalPath);
+    assert.equal(restores()[0].payload.game, 'show23');
+    assert.match(view.panel.querySelector('.roster-status').textContent, /Restored the roster metadata backup/);
+});
+
+test('A refused roster recovery without a way out names the files and offers no restore', async () => {
+    const view = await journalRosters('journal:');
+    const section = view.panel.querySelector('.roster-saves');
+    assert.ok(section.textContent.includes(rosterJournalPath) && section.textContent.includes(rosterBackupPath));
+    assert.match(section.textContent, /roster changes are paused/);
+    assert.equal(view.panel.querySelector('.roster-restore'), null);
+
+    const damaged = await openRosters({
+        'get-mods': { installed: true, supported: true, mods: [], rosterSaves: {
+            installed: true, running: false, error: 'journal:' + rosterJournalPath + '|', saves: []
+        } }
+    });
+    assert.match(damaged.panel.querySelector('.roster-saves').textContent, /journal .*\.roster-orphan is damaged/);
+    assert.equal(damaged.panel.querySelector('.roster-restore'), null);
+});
+
+test('A failed roster action reports the journal and refreshes the listing for the way out', async () => {
+    const view = await openRosters({
+        'remove-roster-save': { error: 'journal-restore:' + rosterJournalPath + '|' + rosterBackupPath }
+    });
+    view.panel.querySelector('.roster-remove').click();
+    await view.clock.advance(0);
+    view.id('message-box').querySelectorAll('button')[1].click();
+    await view.clock.advance(0);
+    const status = view.panel.querySelector('.roster-status').textContent;
+    assert.ok(status.includes(rosterJournalPath) && status.includes(rosterBackupPath), status);
+});
+
+test('Roster recovery messages name the journal and backup in English, French, Spanish and Russian', async () => {
+    const view = await journalRosters('journal-restore:');
+    for (const [language, button] of [
+        ['en', 'Restore backup and discard journal'],
+        ['fr', 'Restaurer la sauvegarde et supprimer le journal'],
+        ['es', 'Restaurar la copia y descartar el registro'],
+        ['ru', 'Восстановить копию и удалить журнал']
+    ]) {
+        view.window.LauncherI18n.setLanguage(language);
+        await view.window.ModsView.render('show23');
+        const section = view.panel.querySelector('.roster-saves');
+        assert.ok(section.textContent.includes(rosterJournalPath), language);
+        assert.ok(section.textContent.includes(rosterBackupPath), language);
+        assert.equal(view.panel.querySelector('.roster-restore').textContent, button);
+        for (const key of ['journal', 'journalRestore', 'journalDamaged'])
+            assert.notEqual(view.window.LauncherI18n.t('rosters.errors.' + key), 'rosters.errors.' + key, language + key);
+        for (const key of ['restoreTitle', 'restoreBody', 'restored', 'backupKept'])
+            assert.notEqual(view.window.LauncherI18n.t('rosters.' + key), 'rosters.' + key, language + key);
+    }
+    view.window.LauncherI18n.setLanguage('en');
+});
+
+test('A roster metadata backup the Recycle Bin refused is reported as a notice', async () => {
+    const view = await openRosters({
+        'get-mods': { installed: true, supported: true, mods: [], rosterSaves: {
+            installed: true, running: false, notice: 'backup-kept:' + rosterBackupPath, saves: []
+        } }
+    });
+    const notice = view.panel.querySelector('.roster-notice');
+    assert.ok(notice.textContent.includes(rosterBackupPath), notice.textContent);
+    assert.match(notice.textContent, /Recycle Bin, so it was kept/);
+    assert.equal(view.panel.querySelector('.roster-saves .error-text'), null);
+});

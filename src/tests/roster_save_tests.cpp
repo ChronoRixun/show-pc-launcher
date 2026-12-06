@@ -6,10 +6,13 @@
 #include "tools/archive.hpp"
 #include "updater/part_store.hpp"
 
+#include <ShlObj.h>
+#include <atlbase.h>
 #include <miniz.h>
 #include <fstream>
 #include <regex>
 #include <utils/finally.hpp>
+#include <utils/string.hpp>
 #include <versions/records.hpp>
 
 namespace
@@ -99,29 +102,102 @@ namespace
     struct orphan_crash
     {
         fixture f;
-        fs::path stage = f.target / ".roster-0123456789abcdef";
-        fs::path backup = f.target / (std::string(".roster-orphan-0123456789abcdef-") + first);
+        std::string nonce;
+        fs::path stage = f.target / (".roster-" + nonce);
+        fs::path backup = f.target / (".roster-orphan-" + nonce + "-" + first);
         fs::path original = f.target / "rost0123456789abcdef.SCE_SYS";
         std::string record;
-        orphan_crash()
+        explicit orphan_crash(std::string id = "0123456789abcdef") : nonce(std::move(id))
         {
             write(original / "param.bin", param("old orphan"));
             write(stage / first / "SAVE_000.dat", "new payload");
             write(stage / meta / "param.bin", param("new title"));
-            record = std::string("P 0123456789abcdef ") + first + " " + first + " " + original.filename().string() +
+            record = "P " + nonce + " " + first + " " + first + " " + original.filename().string() +
                 " " + backup.filename().string() + " " + directory_id(original) + " " + directory_id(stage / first) +
                 " " + directory_id(stage / meta);
             write(f.target / ".roster-orphan", record);
         }
+        // The names a refused recovery reports, from the resolved roster folder.
+        std::string journal() const
+        {
+            return utils::string::path_to_utf8(show23::input_paths::inspect(f.target).path / ".roster-orphan");
+        }
+        std::string backup_name() const
+        {
+            return utils::string::path_to_utf8(show23::input_paths::inspect(f.target).path / backup.filename());
+        }
     };
+
+    // Simulates a volume whose folder identities change when a folder moves (FAT32/exFAT):
+    // the identity follows the current path. A null file-system name keeps real detection.
+    struct moving_ids
+    {
+        explicit moving_ids(const wchar_t* file_system)
+        {
+            if (file_system) rosters::test_hooks::file_system = [name = std::wstring(file_system)](const fs::path&) { return name; };
+            rosters::test_hooks::identity = [](const fs::path& path)
+            {
+                auto text = path.native();
+                CharLowerBuffW(text.data(), static_cast<DWORD>(text.size()));
+                return std::format("{:016x}{:08x}", std::hash<std::wstring>{}(text), 0u);
+            };
+        }
+        ~moving_ids()
+        {
+            rosters::test_hooks::file_system = nullptr;
+            rosters::test_hooks::identity = nullptr;
+        }
+        moving_ids(const moving_ids&) = delete;
+        moving_ids& operator=(const moving_ids&) = delete;
+    };
+
+    // Recovery modes: real NTFS identities, and name-only recovery with identities that move.
+    constexpr std::array<const wchar_t*, 2> recovery_modes{nullptr, L"exFAT"};
+
+    std::unique_ptr<moving_ids> recovery_mode(const wchar_t* file_system)
+    {
+        return file_system ? std::make_unique<moving_ids>(file_system) : nullptr;
+    }
+
+    bool backup_left(const fs::path& target)
+    {
+        return std::ranges::any_of(fs::directory_iterator(target), [](const fs::directory_entry& item)
+            { return item.path().filename().string().starts_with(".roster-orphan-"); });
+    }
+
+    // Read-only search of the Recycle Bin's top-level item names.
+    bool recycled(std::wstring_view name)
+    {
+        const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        if (FAILED(initialized)) return false;
+        const auto uninitialize = utils::finally([] { CoUninitialize(); });
+        CComPtr<IShellItem> bin;
+        CComPtr<IEnumShellItems> items;
+        if (FAILED(SHGetKnownFolderItem(FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, nullptr, IID_PPV_ARGS(&bin))) ||
+            FAILED(bin->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(&items)))) return false;
+        for (CComPtr<IShellItem> item; items->Next(1, &item, nullptr) == S_OK; item.Release())
+        {
+            for (const auto form : {SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEEDITING})
+            {
+                PWSTR display{};
+                if (FAILED(item->GetDisplayName(form, &display))) continue;
+                const bool match = std::wstring_view(display) == name;
+                CoTaskMemFree(display);
+                if (match) return true;
+            }
+        }
+        return false;
+    }
 }
 
 TEST(roster_save_recovers_orphan_at_each_crash_boundary)
 {
     // Snapshots after marker, quarantine, metadata publish, payload publish, and backup retirement.
+    for (const auto mode : recovery_modes)
     for (unsigned step = 0; step != 5; ++step)
     {
         orphan_crash crash;
+        const auto ids = recovery_mode(mode);
         if (step >= 1) fs::rename(crash.original, crash.backup);
         if (step >= 2) fs::rename(crash.stage / meta, crash.f.target / meta);
         if (step >= 3) fs::rename(crash.stage / first, crash.f.target / first);
@@ -144,9 +220,11 @@ TEST(roster_save_recovers_orphan_at_each_crash_boundary)
 
 TEST(roster_save_recovers_orphan_with_durable_publish_in_progress)
 {
+    for (const auto mode : recovery_modes)
     for (unsigned step = 0; step != 3; ++step)
     {
         orphan_crash crash;
+        const auto ids = recovery_mode(mode);
         fs::rename(crash.original, crash.backup);
         write(crash.f.target / ".roster-publish", std::string("0123456789abcdef ") + first + " " + first + " 1");
         if (step >= 1) fs::rename(crash.stage / meta, crash.f.target / meta);
@@ -161,13 +239,17 @@ TEST(roster_save_recovers_orphan_with_durable_publish_in_progress)
 
 TEST(roster_save_orphan_recovery_stops_without_changes_on_conflict)
 {
+    for (const auto mode : recovery_modes)
     for (const bool durable : {false, true})
     {
         orphan_crash crash;
+        const auto ids = recovery_mode(mode);
         fs::rename(crash.original, crash.backup);
         write(crash.original / "param.bin", param("external replacement"));
         if (durable) write(crash.f.target / ".roster-publish", std::string("0123456789abcdef ") + first + " " + first + " 1");
-        CHECK(rosters::list(crash.f.target).error == "recovery");
+        // The refusal names the journal and the backup; the payload is present, so no way out is offered.
+        CHECK(rosters::list(crash.f.target).error == "journal:" + crash.journal() + "|" + crash.backup_name());
+        CHECK(rosters::restore_backup({crash.f.target, {}}, crash.journal(), false) == "recovery");
         CHECK(read(crash.original / "param.bin") == param("external replacement"));
         CHECK(read(crash.backup / "param.bin") == param("old orphan"));
         CHECK(read(crash.f.target / ".roster-orphan") == crash.record);
@@ -1108,4 +1190,295 @@ TEST(roster_save_reads_valid_enumerated_metadata_name_on_case_sensitive_director
     const auto listed = rosters::list(f.target);
     CHECK(listed.saves.size() == 1);
     if (!listed.saves.empty()) CHECK(!listed.saves[0].invalid && listed.saves[0].title == "enumerated title");
+}
+
+TEST(roster_save_orphan_replacement_completes_when_folder_ids_change_on_move)
+{
+    // FAT32 and exFAT give a moved folder a new identity; unknown file systems are treated alike.
+    for (const auto volume : {L"FAT32", L"exFAT", L"UDF"})
+    {
+        fixture f;
+        const moving_ids ids(volume);
+        write(f.target / "rost0123456789abcdef.SCE_SYS" / "param.bin", param("old orphan"));
+        write(f.source / first / "SAVE_000.dat", "new payload");
+        write(f.source / meta / "param.bin", param("new title"));
+        const auto result = rosters::install(f.target, f.source, false);
+        CHECK(result.error.empty() && result.installed == 1 && result.renamed == 0 && result.skipped.empty());
+        CHECK(!fs::exists(f.target / ".roster-orphan") && !backup_left(f.target));
+        CHECK(read(f.target / first / "SAVE_000.dat") == "new payload");
+        CHECK(read(f.target / meta / "param.bin") == param("new title"));
+        const auto listed = rosters::list(f.target);
+        CHECK(listed.error.empty() && listed.notice.empty() && listed.saves.size() == 1);
+        CHECK(rosters::remove(f.target, first, false).empty()); // Later roster actions are not blocked.
+    }
+}
+
+TEST(roster_save_orphan_identity_matching_is_unchanged_on_ntfs)
+{
+    // Real NTFS identities: the orphan replacement completes as before.
+    {
+        fixture f;
+        write(f.target / meta / "param.bin", param("old orphan"));
+        write(f.source / first / "SAVE_000.dat", "new payload");
+        write(f.source / meta / "param.bin", param("new title"));
+        const auto result = rosters::install(f.target, f.source, false);
+        CHECK(result.error.empty() && result.installed == 1);
+        CHECK(!fs::exists(f.target / ".roster-orphan") && !backup_left(f.target));
+    }
+    // On NTFS (named by the seam, then detected from the real volume) identities still decide:
+    // with identities that move, the published payload no longer matches and recovery refuses.
+    for (const auto volume : {L"NTFS", static_cast<const wchar_t*>(nullptr)})
+    {
+        fixture f;
+        const moving_ids ids(volume);
+        write(f.target / meta / "param.bin", param("old orphan"));
+        write(f.source / first / "SAVE_000.dat", "new payload");
+        write(f.source / meta / "param.bin", param("new title"));
+        const auto result = rosters::install(f.target, f.source, false);
+        CHECK(result.error.starts_with("journal:"));
+        CHECK(fs::exists(f.target / ".roster-orphan") && backup_left(f.target));
+    }
+}
+
+TEST(roster_save_refused_orphan_recovery_names_journal_and_backup_and_restores_the_backup)
+{
+    for (const auto mode : recovery_modes)
+    {
+        // The new payload is gone after quarantine: the backup can go back to its original name.
+        orphan_crash crash;
+        const auto ids = recovery_mode(mode);
+        fs::rename(crash.original, crash.backup);
+        fs::remove_all(crash.stage / first);
+        const auto code = "journal-restore:" + crash.journal() + "|" + crash.backup_name();
+        CHECK(rosters::list(crash.f.target).error == code);
+        const rosters::library store{crash.f.target, {}};
+        CHECK(rosters::restore_backup(store, crash.journal() + "x", false) == "changed");
+        CHECK(rosters::restore_backup(store, crash.journal(), true) == "playing");
+        CHECK(read(crash.f.target / ".roster-orphan") == crash.record);
+        CHECK(read(crash.backup / "param.bin") == param("old orphan"));
+        CHECK(rosters::restore_backup(store, crash.journal(), false).empty());
+        CHECK(read(crash.original / "param.bin") == param("old orphan"));
+        CHECK(std::ranges::any_of(fs::directory_iterator(crash.f.target), [&](const fs::directory_entry& item)
+            { return item.path().filename() == crash.original.filename(); })); // The original spelling returns.
+        CHECK(!fs::exists(crash.backup) && !fs::exists(crash.f.target / ".roster-orphan"));
+        CHECK(read(crash.stage / meta / "param.bin") == param("new title")); // Staging is left as it was.
+        const auto listed = rosters::list(crash.f.target);
+        CHECK(listed.error.empty() && listed.saves.size() == 1 && listed.saves[0].incomplete);
+    }
+    for (const auto mode : recovery_modes)
+    {
+        // Interrupted after the backup went back: the way out only discards the journal.
+        orphan_crash crash;
+        const auto ids = recovery_mode(mode);
+        fs::remove_all(crash.stage / first);
+        CHECK(rosters::list(crash.f.target).error == "journal-restore:" + crash.journal() + "|" + crash.backup_name());
+        CHECK(rosters::restore_backup({crash.f.target, {}}, crash.journal(), false).empty());
+        CHECK(read(crash.original / "param.bin") == param("old orphan"));
+        CHECK(!fs::exists(crash.f.target / ".roster-orphan"));
+    }
+    for (const auto mode : recovery_modes)
+    {
+        // The slot is occupied by something else: no way out, nothing is replaced.
+        orphan_crash crash;
+        const auto ids = recovery_mode(mode);
+        fs::rename(crash.original, crash.backup);
+        fs::remove_all(crash.stage / first);
+        write(crash.original / "param.bin", param("external"));
+        CHECK(rosters::list(crash.f.target).error == "journal:" + crash.journal() + "|" + crash.backup_name());
+        CHECK(rosters::restore_backup({crash.f.target, {}}, crash.journal(), false) == "recovery");
+        CHECK(read(crash.original / "param.bin") == param("external"));
+        CHECK(read(crash.backup / "param.bin") == param("old orphan"));
+        CHECK(read(crash.f.target / ".roster-orphan") == crash.record);
+    }
+    {
+        // A damaged journal is named, with no backup and no way out.
+        orphan_crash crash;
+        write(crash.f.target / ".roster-orphan", "damaged");
+        CHECK(rosters::list(crash.f.target).error == "journal:" + crash.journal() + "|");
+        CHECK(rosters::restore_backup({crash.f.target, {}}, crash.journal(), false) == "recovery");
+        CHECK(read(crash.original / "param.bin") == param("old orphan"));
+    }
+}
+
+TEST(show24_roster_restore_backup_acts_only_on_the_named_library_folder)
+{
+    fixture f;
+    const auto store = rosters::folders(f.work, games::show24);
+    orphan_crash crash;
+    // Move the crash fixture's roster folder into the inactive library.
+    fs::create_directories(store.inactive.parent_path());
+    fs::rename(crash.f.target, store.inactive);
+    const auto inactive = show23::input_paths::inspect(store.inactive).path;
+    fs::rename(inactive / crash.original.filename(), inactive / crash.backup.filename());
+    fs::remove_all(inactive / crash.stage.filename() / first);
+    const auto journal = utils::string::path_to_utf8(inactive / ".roster-orphan");
+    CHECK(rosters::list(store).error == "journal-restore:" + journal + "|" +
+        utils::string::path_to_utf8(inactive / crash.backup.filename()));
+    CHECK(rosters::restore_backup(store, journal, false).empty());
+    CHECK(read(store.inactive / crash.original.filename() / "param.bin") == param("old orphan"));
+    CHECK(rosters::list(store).error.empty());
+}
+
+TEST(roster_save_retires_a_committed_orphan_backup_to_the_recycle_bin)
+{
+    // A unique nonce lets the test find this backup among the Recycle Bin's items.
+    orphan_crash crash(versions::request_id());
+    fs::rename(crash.original, crash.backup);
+    fs::rename(crash.stage / meta, crash.f.target / meta);
+    fs::rename(crash.stage / first, crash.f.target / first);
+    const auto listed = rosters::list(crash.f.target);
+    CHECK(listed.error.empty() && listed.notice.empty());
+    CHECK(!fs::exists(crash.backup) && !fs::exists(crash.f.target / ".roster-orphan"));
+    CHECK(recycled(crash.backup.filename().native()));
+}
+
+TEST(roster_save_keeps_an_orphan_backup_the_recycle_bin_refuses_and_reports_it)
+{
+    for (const bool shell_refuses : {true, false})
+    {
+        orphan_crash crash;
+        fs::rename(crash.original, crash.backup);
+        fs::rename(crash.stage / meta, crash.f.target / meta);
+        fs::rename(crash.stage / first, crash.f.target / first);
+        const auto linked = crash.backup / "linked";
+        // A hard link is refused before the Shell runs; an open file inside the backup makes
+        // the Shell refuse the move. Either way nothing is deleted.
+        if (!shell_refuses) CHECK(CreateHardLinkW(linked.c_str(), (crash.backup / "param.bin").c_str(), nullptr));
+        {
+            show23::input_paths::location pinned;
+            if (shell_refuses)
+            {
+                pinned = show23::input_paths::inspect(crash.backup / "param.bin");
+                CHECK(pinned.present && !pinned.directory);
+            }
+            const auto listed = rosters::list(crash.f.target);
+            CHECK(listed.error.empty() && listed.saves.size() == 1);
+            CHECK(listed.notice == "backup-kept:" + crash.backup_name());
+        }
+        CHECK(read(crash.backup / "param.bin") == param("old orphan"));
+        CHECK(shell_refuses || read(linked) == param("old orphan"));
+        CHECK(!fs::exists(crash.f.target / ".roster-orphan"));
+        // The import is complete and later actions are not blocked; the kept backup stays reported.
+        const auto again = rosters::list(crash.f.target);
+        CHECK(again.error.empty() && again.notice == "backup-kept:" + crash.backup_name());
+        CHECK(read(crash.f.target / first / "SAVE_000.dat") == "new payload");
+        write(crash.f.source / second / "SAVE_000.dat", "another");
+        CHECK(rosters::install(crash.f.target, crash.f.source, false).installed == 1);
+        CHECK(read(crash.backup / "param.bin") == param("old orphan"));
+    }
+}
+
+TEST(roster_save_install_defers_orphan_and_publish_recovery_while_playing)
+{
+    {
+        orphan_crash crash;
+        fs::rename(crash.original, crash.backup);
+        write(crash.f.source / second / "SAVE_000.dat", "incoming");
+        const auto playing = rosters::install(crash.f.target, crash.f.source, false, {}, {}, false, false, true);
+        CHECK(playing.error == "playing" && playing.installed == 0);
+        CHECK(read(crash.f.target / ".roster-orphan") == crash.record);
+        CHECK(read(crash.backup / "param.bin") == param("old orphan"));
+        CHECK(read(crash.stage / first / "SAVE_000.dat") == "new payload");
+        CHECK(!fs::exists(crash.original) && !fs::exists(crash.f.target / second));
+        const auto later = rosters::install(crash.f.target, crash.f.source, false);
+        CHECK(later.error.empty() && later.installed == 1);
+        CHECK(read(crash.original / "param.bin") == param("old orphan"));
+    }
+    {
+        fixture f;
+        const auto stage = f.target / ".roster-0123456789abcdef";
+        write(stage / first / "SAVE_000.dat", "durable");
+        const auto record = std::string("0123456789abcdef ") + first + " " + first + " 0";
+        write(f.target / ".roster-publish", record);
+        write(f.source / second / "SAVE_000.dat", "incoming");
+        CHECK(rosters::install(f.target, f.source, false, {}, {}, false, false, true).error == "playing");
+        CHECK(read(f.target / ".roster-publish") == record && !fs::exists(f.target / first));
+        CHECK(rosters::install(f.target, f.source, false).installed == 1);
+        CHECK(read(f.target / first / "SAVE_000.dat") == "durable");
+    }
+    {
+        // Show 24: the active library folder waits too; the inactive one is never loaded by the game.
+        fixture f;
+        const auto store = rosters::folders(f.work, games::show24);
+        const auto stage = store.active / ".roster-0123456789abcdef";
+        write(stage / first / "SAVE_000.dat", "durable");
+        write(store.active / ".roster-publish", std::string("0123456789abcdef ") + first + " " + first + " 0");
+        CHECK(rosters::list(store, true).error == "playing");
+        CHECK(!fs::exists(store.active / first));
+        CHECK(rosters::list(store).error.empty());
+        CHECK(read(store.active / first / "SAVE_000.dat") == "durable");
+    }
+}
+
+namespace
+{
+    // One deflated entry whose local header declares its sizes as given. flags: 1 = uncompressed
+    // 0xFFFFFFFF, 2 = compressed 0xFFFFFFFF. The ZIP64 field holds `values`.
+    std::pair<std::uint64_t, std::uint64_t> zip64_local_zip(const fs::path& path, unsigned flags,
+                                                           const std::vector<std::uint64_t>& values)
+    {
+        const std::string payload = [] { std::string text; while (text.size() < 4000) text += "synthetic "; return text; }();
+        {
+            FILE* file{};
+            CHECK(_wfopen_s(&file, path.c_str(), L"wb") == 0);
+            const auto close = utils::finally([&] { fclose(file); });
+            mz_zip_archive zip{};
+            CHECK(mz_zip_writer_init_cfile(&zip, file, 0));
+            const auto end = utils::finally([&] { mz_zip_writer_end(&zip); });
+            const auto name = std::string(first) + "/SAVE_000.dat";
+            CHECK(mz_zip_writer_add_mem(&zip, name.c_str(), payload.data(), payload.size(), MZ_DEFAULT_LEVEL));
+            CHECK(mz_zip_writer_finalize_archive(&zip));
+        }
+        auto bytes = read(path);
+        const auto central = bytes.find("PK\x01\x02");
+        std::uint32_t compressed{}, expanded{};
+        std::memcpy(&compressed, bytes.data() + central + 20, 4);
+        std::memcpy(&expanded, bytes.data() + central + 24, 4);
+        CHECK(compressed < expanded && expanded == payload.size());
+        const auto put32 = [&](size_t offset, std::uint32_t value) { std::memcpy(bytes.data() + offset, &value, 4); };
+        put32(18, (flags & 2) ? UINT32_MAX : compressed);
+        put32(22, (flags & 1) ? UINT32_MAX : expanded);
+        if (values.empty())
+        {
+            write(path, bytes);
+            return {expanded, compressed};
+        }
+        std::string extra(4 + 8 * values.size(), '\0');
+        extra[0] = 1;
+        extra[2] = static_cast<char>(8 * values.size());
+        for (size_t i = 0; i < values.size(); ++i) std::memcpy(extra.data() + 4 + 8 * i, &values[i], 8);
+        bytes[28] = static_cast<char>(extra.size());
+        bytes.insert(30 + std::string(first).size() + std::string("/SAVE_000.dat").size(), extra);
+        put32(bytes.size() - 6, static_cast<std::uint32_t>(central + extra.size()));
+        write(path, bytes);
+        return {expanded, compressed};
+    }
+}
+
+TEST(roster_save_reads_zip64_local_sizes_in_spec_order)
+{
+    fixture f;
+    const auto [expanded, compressed] = zip64_local_zip(f.zip, 0, {});
+    CHECK(rosters::install(f.work / "zip64-plain", f.zip, true).installed == 1);
+    struct variant { unsigned flags; std::vector<std::uint64_t> values; bool accepted; };
+    const std::vector<variant> variants{
+        {2, {expanded, compressed}, true},   // only compressed flagged; both sizes, compressed at +8
+        {2, {compressed}, true},             // only compressed flagged; the flagged value alone
+        {1, {expanded, compressed}, true},   // only uncompressed flagged; both sizes
+        {1, {expanded}, true},               // only uncompressed flagged; the flagged value alone
+        {3, {expanded, compressed}, true},   // both flagged
+        {2, {expanded, expanded}, false},    // the compressed size at +8 disagrees with the directory
+        {2, {compressed, expanded}, false},  // a 16-byte field is never read from +0 for compressed
+        {3, {expanded}, false},              // both flagged but only one value
+    };
+    for (size_t i = 0; i < variants.size(); ++i)
+    {
+        zip64_local_zip(f.zip, variants[i].flags, variants[i].values);
+        const auto target = f.work / ("zip64-" + std::to_string(i));
+        const auto result = rosters::install(target, f.zip, true);
+        CHECK(result.error.empty());
+        CHECK((result.installed == 1) == variants[i].accepted);
+        if (variants[i].accepted) CHECK(read(target / first / "SAVE_000.dat").starts_with("synthetic synthetic"));
+        else CHECK(result.skipped.size() == 1 && result.skipped[0].reason == "zip" && !fs::exists(target / first));
+    }
 }

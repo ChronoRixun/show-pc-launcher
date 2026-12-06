@@ -11,6 +11,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <thread>
 #include <utils/finally.hpp>
 #include <utils/string.hpp>
 #include <versions/records.hpp>
@@ -498,6 +499,72 @@ namespace roster_saves
             return "publish";
         }
 
+        class recycle_progress final : public Microsoft::WRL::RuntimeClass<
+            Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IFileOperationProgressSink>
+        {
+        public:
+            unsigned recycled{};
+            IFACEMETHODIMP StartOperations() override { return S_OK; }
+            IFACEMETHODIMP FinishOperations(HRESULT) override { return S_OK; }
+            IFACEMETHODIMP PreRenameItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
+            IFACEMETHODIMP PostRenameItem(DWORD, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override { return S_OK; }
+            IFACEMETHODIMP PreMoveItem(DWORD, IShellItem*, IShellItem*, LPCWSTR) override { return S_OK; }
+            IFACEMETHODIMP PostMoveItem(DWORD, IShellItem*, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override { return S_OK; }
+            IFACEMETHODIMP PreCopyItem(DWORD, IShellItem*, IShellItem*, LPCWSTR) override { return S_OK; }
+            IFACEMETHODIMP PostCopyItem(DWORD, IShellItem*, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override { return S_OK; }
+            IFACEMETHODIMP PreDeleteItem(DWORD flags, IShellItem*) override
+            {
+                return (flags & TSF_DELETE_RECYCLE_IF_POSSIBLE) ? S_OK : E_ABORT;
+            }
+            IFACEMETHODIMP PostDeleteItem(DWORD, IShellItem*, HRESULT status, IShellItem* recycled_item) override
+            {
+                if (SUCCEEDED(status) && recycled_item) ++recycled;
+                return S_OK;
+            }
+            IFACEMETHODIMP PreNewItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
+            IFACEMETHODIMP PostNewItem(DWORD, IShellItem*, LPCWSTR, LPCWSTR, DWORD, HRESULT, IShellItem*) override { return S_OK; }
+            IFACEMETHODIMP UpdateProgress(UINT, UINT) override { return S_OK; }
+            IFACEMETHODIMP ResetTimer() override { return S_OK; }
+            IFACEMETHODIMP PauseTimer() override { return S_OK; }
+            IFACEMETHODIMP ResumeTimer() override { return S_OK; }
+        };
+
+        // Moves one item to the Recycle Bin through the Shell. The progress sink aborts any
+        // permanent delete, so a refusal always leaves the item in place.
+        bool shell_recycle(const fs::path& item)
+        {
+            const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            if (FAILED(initialized)) return false;
+            const auto uninitialize = utils::finally([] { CoUninitialize(); });
+            CComPtr<IFileOperation> operation;
+            if (FAILED(CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&operation))) ||
+                FAILED(operation->SetOperationFlags(FOF_NO_UI | FOF_ALLOWUNDO | FOF_NO_CONNECTED_ELEMENTS |
+                    FOFX_RECYCLEONDELETE | FOFX_ADDUNDORECORD | FOFX_EARLYFAILURE))) return false;
+            const auto progress = Microsoft::WRL::Make<recycle_progress>();
+            if (!progress) return false;
+            CComPtr<IShellItem> shell_item;
+            if (FAILED(SHCreateItemFromParsingName(item.c_str(), nullptr, IID_PPV_ARGS(&shell_item))) ||
+                FAILED(operation->DeleteItem(shell_item, progress.Get()))) return false;
+            BOOL aborted = FALSE;
+            const auto performed = operation->PerformOperations();
+            if (SUCCEEDED(performed) && SUCCEEDED(operation->GetAnyOperationsAborted(&aborted)) &&
+                !aborted && progress->recycled == 1) return true;
+            // A single folder is recycled as a unit. If it is still present, it was refused.
+            return progress->recycled == 1 && !paths::inspect(item, true).present;
+        }
+
+        // Retires a committed orphan backup with the same checks and Shell path as Remove, on
+        // its own thread so the Shell always gets a single-threaded apartment.
+        bool recycle_backup(const fs::path& backup)
+        {
+            unsigned count{};
+            if (!check_recycle_tree(backup, backup, count).empty()) return false;
+            bool recycled{};
+            try { std::thread([&] { recycled = shell_recycle(backup); }).join(); }
+            catch (...) { return false; }
+            return recycled;
+        }
+
         // Empty means absent; an unsafe path never matches a recorded directory identity.
         std::string directory_identity(const fs::path& path)
         {
@@ -506,12 +573,33 @@ namespace roster_saves
             if (!folder.present) return {};
             BY_HANDLE_FILE_INFORMATION info{};
             if (!folder.directory || !GetFileInformationByHandle(folder.pins.back().get(), &info)) return "unsafe";
+            if (test_hooks::identity) return test_hooks::identity(folder.path);
             return std::format("{:08x}{:08x}{:08x}", info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow);
         }
 
         bool valid_identity(std::string_view value)
         {
             return value.size() == 24 && value.find_first_not_of("0123456789abcdef") == value.npos;
+        }
+
+        // NTFS and ReFS keep a directory's file index across a rename. FAT32 and exFAT give a
+        // moved folder a new one, so there (and on any file system not known to keep it) the
+        // recorded identities are ignored and the journal's unique nonce names decide.
+        bool stable_identities(const fs::path& root)
+        {
+            std::wstring name;
+            if (test_hooks::file_system) name = test_hooks::file_system(root);
+            else
+            {
+                const auto folder = paths::inspect(root, true);
+                std::array<wchar_t, MAX_PATH + 1> buffer{};
+                if (folder.error != paths::path_error::none || !folder.directory ||
+                    !GetVolumeInformationByHandleW(folder.pins.back().get(), nullptr, 0, nullptr, nullptr, nullptr,
+                        buffer.data(), static_cast<DWORD>(buffer.size()))) return false;
+                name = buffer.data();
+            }
+            return std::ranges::any_of(std::array{L"NTFS", L"ReFS"}, [&](const wchar_t* known)
+                { return CompareStringOrdinal(name.c_str(), -1, known, -1, TRUE) == CSTR_EQUAL; });
         }
 
         // Written and flushed BEFORE quarantine. The names are bounded components, and the
@@ -529,35 +617,57 @@ namespace roster_saves
                 paths::write_policy::create_only);
         }
 
-        std::string recover_transactions(const fs::path& root)
+        struct orphan_record
         {
-            std::string text;
+            std::string text, state, nonce, input, output, original, backup, old_id, payload_id, meta_id;
+            bool has_meta() const { return meta_id != "-"; }
+        };
+
+        // Empty when valid, "absent" without a journal, "recovery" when it cannot be trusted.
+        std::string read_orphan(const fs::path& root, orphan_record& r)
+        {
             {
                 const auto marker = paths::inspect(root / ".roster-orphan", true, true);
                 if (marker.error != paths::path_error::none) return "recovery";
-                if (!marker.present) return recover_publish(root);
+                if (!marker.present) return "absent";
                 if (marker.directory || marker.links != 1 || marker.length > 512) return "recovery";
-                text.resize(static_cast<size_t>(marker.length));
-                if (!paths::read_at(marker.pins.back().get(), 0, text)) return "recovery";
+                r.text.resize(static_cast<size_t>(marker.length));
+                if (!paths::read_at(marker.pins.back().get(), 0, r.text)) return "recovery";
             }
-            std::string state, nonce, input, output, original, backup, old_id, payload_id, meta_id, extra;
-            std::istringstream fields(text);
-            if (!(fields >> state >> nonce >> input >> output >> original >> backup >> old_id >> payload_id >> meta_id) ||
-                (fields >> extra) || (state != "P" && state != "C") || !text.starts_with(state + " ") || nonce.size() != 16 ||
-                nonce.find_first_not_of("0123456789abcdef") != nonce.npos) return "recovery";
-            const auto in = parse_slot(input), out = parse_slot(output), old = parse_slot(original);
-            if (!in || in->metadata || in->name != input || !out || out->metadata || out->name != output ||
-                !old || !old->metadata || old->name != output ||
-                backup != ".roster-orphan-" + nonce + "-" + output || !valid_identity(old_id) ||
-                !valid_identity(payload_id) || (meta_id != "-" && !valid_identity(meta_id))) return "recovery";
-            const auto stage = root / (std::string(staging_prefix) + nonce);
-            const auto from_payload = stage / input, to_payload = root / output;
-            const auto from_meta = stage / (input + ".sce_sys"), to_meta = root / (output + ".sce_sys");
-            const auto source_payload = directory_identity(from_payload), target_payload = directory_identity(to_payload);
-            const auto source_meta = directory_identity(from_meta), target_meta = directory_identity(to_meta);
-            const auto old_place = directory_identity(root / original), saved = directory_identity(root / backup);
-            const bool committed = target_payload == payload_id;
-            const bool has_meta = meta_id != "-";
+            std::string extra;
+            std::istringstream fields(r.text);
+            if (!(fields >> r.state >> r.nonce >> r.input >> r.output >> r.original >> r.backup >> r.old_id >>
+                  r.payload_id >> r.meta_id) || (fields >> extra) || (r.state != "P" && r.state != "C") ||
+                !r.text.starts_with(r.state + " ") || r.nonce.size() != 16 ||
+                r.nonce.find_first_not_of("0123456789abcdef") != r.nonce.npos) return "recovery";
+            const auto in = parse_slot(r.input), out = parse_slot(r.output), old = parse_slot(r.original);
+            if (!in || in->metadata || in->name != r.input || !out || out->metadata || out->name != r.output ||
+                !old || !old->metadata || old->name != r.output ||
+                r.backup != ".roster-orphan-" + r.nonce + "-" + r.output || !valid_identity(r.old_id) ||
+                !valid_identity(r.payload_id) || (r.meta_id != "-" && !valid_identity(r.meta_id))) return "recovery";
+            return {};
+        }
+
+        // Where the journaled folders are now. old_in_place: the old metadata still holds its
+        // slot; backup: it sits under the journal's backup name; meta_published: the new
+        // metadata holds the slot; payload_staged / committed: the new payload is in staging
+        // or published.
+        struct orphan_state
+        {
+            bool old_in_place{}, old_at_original{}, backup{}, meta_published{}, payload_staged{}, committed{};
+        };
+
+        std::optional<orphan_state> locate_by_identity(const fs::path& root, const orphan_record& r)
+        {
+            const auto stage = root / (std::string(staging_prefix) + r.nonce);
+            const auto source_payload = directory_identity(stage / r.input), target_payload = directory_identity(root / r.output);
+            const auto source_meta = directory_identity(stage / (r.input + ".sce_sys"));
+            const auto target_meta = directory_identity(root / (r.output + ".sce_sys"));
+            const auto old_place = directory_identity(root / r.original), saved = directory_identity(root / r.backup);
+            const bool committed = target_payload == r.payload_id;
+            const bool has_meta = r.has_meta();
+            const auto& old_id = r.old_id;
+            const auto& meta_id = r.meta_id;
             // Check ALL destinations before the first mutation, including both spellings on
             // case-sensitive directories. Recovery never merges or overwrites an unknown tree.
             if ((!saved.empty() && saved != old_id) ||
@@ -565,12 +675,91 @@ namespace roster_saves
                 (!target_meta.empty() && target_meta != old_id && (!has_meta || target_meta != meta_id)) ||
                 (!source_meta.empty() && (!has_meta || source_meta != meta_id)) ||
                 (!target_payload.empty() && !committed) ||
-                (!source_payload.empty() && source_payload != payload_id) ||
-                (committed && !source_payload.empty()) || (state == "C" && !committed) ||
-                (!saved.empty() && (old_place == old_id || target_meta == old_id))) return "recovery";
-            if (has_meta && ((source_meta == meta_id) == (target_meta == meta_id))) return "recovery";
+                (!source_payload.empty() && source_payload != r.payload_id) ||
+                (committed && !source_payload.empty()) || (r.state == "C" && !committed) ||
+                (!saved.empty() && (old_place == old_id || target_meta == old_id))) return std::nullopt;
+            if (has_meta && ((source_meta == meta_id) == (target_meta == meta_id))) return std::nullopt;
             if (committed && (old_place == old_id || target_meta == old_id ||
-                (has_meta && target_meta != meta_id))) return "recovery";
+                (has_meta && target_meta != meta_id))) return std::nullopt;
+            return orphan_state{old_place == old_id || target_meta == old_id, old_place == old_id, !saved.empty(),
+                has_meta && target_meta == meta_id, source_payload == r.payload_id, committed};
+        }
+
+        // Without stable identities, a folder's presence under the journal's unique names decides.
+        // FAT32 and exFAT are case-insensitive, so both slot spellings must name one folder.
+        std::optional<orphan_state> locate_by_name(const fs::path& root, const orphan_record& r)
+        {
+            const auto stage = root / (std::string(staging_prefix) + r.nonce);
+            const auto canonical = root / (r.output + ".sce_sys");
+            std::array places{stage / r.input, root / r.output, stage / (r.input + ".sce_sys"), canonical,
+                root / r.original, root / r.backup};
+            std::array<bool, 6> present{};
+            for (size_t i = 0; i < places.size(); ++i)
+            {
+                const auto id = directory_identity(places[i]);
+                if (id == "unsafe") return std::nullopt;
+                present[i] = !id.empty();
+            }
+            const auto [staged, published, meta_staged, at_slot, at_original, backup] = present;
+            if (at_slot && at_original && r.original != r.output + ".sce_sys" &&
+                paths::inspect(canonical).path.native() != paths::inspect(root / r.original).path.native()) return std::nullopt;
+            const bool slot = at_slot || at_original;
+            const bool has_meta = r.has_meta();
+            if (published)
+            {
+                // Committed: the old metadata is quarantined and the new pair is in place.
+                if (staged || meta_staged || slot != has_meta || (r.state == "P" && !backup)) return std::nullopt;
+                return orphan_state{false, false, backup, has_meta, false, true};
+            }
+            if (r.state != "P" || !staged) return std::nullopt;
+            if (backup)
+            {
+                if (has_meta ? meta_staged == slot : slot || meta_staged) return std::nullopt;
+                return orphan_state{false, false, true, has_meta && slot, true, false};
+            }
+            // Before quarantine: the old metadata is still at its original spelling.
+            if (!at_original || meta_staged != has_meta) return std::nullopt;
+            return orphan_state{true, true, false, false, true, false};
+        }
+
+        std::optional<orphan_state> locate(const fs::path& root, const orphan_record& r)
+        {
+            return stable_identities(root) ? locate_by_identity(root, r) : locate_by_name(root, r);
+        }
+
+        enum class restore_step { none, move_backup, discard };
+
+        // The way out applies only when the new payload is gone from both staging and the
+        // slot, no publish record is pending, and the old metadata can go back without
+        // replacing anything: its backup matches and the slot is free, or it is already back.
+        restore_step restore_plan(const fs::path& root, const orphan_record& r)
+        {
+            const auto publishing = paths::inspect(root / ".roster-publish", true);
+            if (publishing.error != paths::path_error::none || publishing.present) return restore_step::none;
+            const auto stage = root / (std::string(staging_prefix) + r.nonce);
+            const auto stable = stable_identities(root);
+            const auto staged = directory_identity(stage / r.input), published = directory_identity(root / r.output);
+            const auto saved = directory_identity(root / r.backup), old_place = directory_identity(root / r.original);
+            const auto slot = directory_identity(root / (r.output + ".sce_sys"));
+            for (const auto* id : {&staged, &published, &saved, &old_place, &slot})
+                if (*id == "unsafe") return restore_step::none;
+            if (!staged.empty() || !published.empty()) return restore_step::none;
+            if (!saved.empty())
+                return (!stable || saved == r.old_id) && old_place.empty() && slot.empty()
+                    ? restore_step::move_backup : restore_step::none;
+            return !old_place.empty() && (!stable || old_place == r.old_id) ? restore_step::discard : restore_step::none;
+        }
+
+        std::string recover_journal(const fs::path& root)
+        {
+            orphan_record r;
+            if (const auto read = read_orphan(root, r); read == "absent") return recover_publish(root);
+            else if (!read.empty()) return read;
+            const auto state = locate(root, r);
+            if (!state) return "recovery";
+            const bool has_meta = r.has_meta();
+            const auto stage = root / (std::string(staging_prefix) + r.nonce);
+            const auto from_meta = stage / (r.input + ".sce_sys"), to_meta = root / (r.output + ".sce_sys");
 
             // A durable publish may have been interrupted between its two moves. Validate
             // its record against this one before allowing the forward recovery to mutate.
@@ -582,12 +771,12 @@ namespace roster_saves
                 if (publishing)
                 {
                     std::array<char, 60> record{};
-                    const auto prefix = nonce + " " + input + " " + output + " ";
+                    const auto prefix = r.nonce + " " + r.input + " " + r.output + " ";
                     if (marker.directory || marker.links != 1 || marker.length != record.size() ||
                         !paths::read_at(marker.pins.back().get(), 0, record) ||
                         std::string_view(record.data(), 59) != prefix || record[59] < '0' || record[59] > '3' ||
-                        ((record[59] - '0') & 1) != int(has_meta) || old_place == old_id || target_meta == old_id ||
-                        (!committed && (saved != old_id || source_payload != payload_id))) return "recovery";
+                        ((record[59] - '0') & 1) != int(has_meta) || state->old_in_place ||
+                        (!state->committed && (!state->backup || !state->payload_staged))) return "recovery";
                     if ((record[59] - '0') & 2)
                     {
                         const auto choice = paths::inspect(root / ".roster-choice", true, true);
@@ -595,38 +784,84 @@ namespace roster_saves
                         if (choice.error != paths::path_error::none || (choice.present &&
                             (choice.directory || choice.links != 1 || choice.length != bytes.size() ||
                              !paths::read_at(choice.pins.back().get(), 0, bytes) ||
-                             std::string_view(bytes.data(), bytes.size()) != "A0 " + output))) return "recovery";
+                             std::string_view(bytes.data(), bytes.size()) != "A0 " + r.output))) return "recovery";
                     }
                 }
             }
             if (publishing)
             {
                 if (auto error = recover_publish(root); !error.empty()) return error;
-                return recover_transactions(root);
+                return recover_journal(root);
             }
-            if (committed)
+            if (state->committed)
             {
-                if (state != "C")
+                if (r.state != "C")
                 {
+                    auto text = r.text;
                     text[0] = 'C';
                     if (!paths::atomically_write(paths::inspect(root), ".roster-orphan", text)) return "recovery";
                 }
-                // Retiring is idempotent: a crash during deletion leaves the same directory
-                // identity, or an absent backup. Keep the marker until retirement completes.
-                if (!saved.empty())
-                {
-                    std::error_code ec;
-                    fs::remove_all(paths::extended(root / backup), ec);
-                    if (ec) return "recovery";
-                }
+                // The import is complete. The old metadata goes to the Recycle Bin; if Windows
+                // refuses, it stays under its unique backup name and the listing reports it.
+                // Never a permanent delete.
+                if (state->backup) recycle_backup(root / r.backup);
             }
             else
             {
-                if (source_payload != payload_id || (saved.empty() && old_place != old_id)) return "recovery";
-                if (has_meta && target_meta == meta_id && !move_new(to_meta, from_meta)) return "recovery";
-                if (!saved.empty() && !move_new(root / backup, root / original)) return "recovery";
+                if (!state->payload_staged || (!state->backup && !state->old_at_original)) return "recovery";
+                if (state->meta_published && !move_new(to_meta, from_meta)) return "recovery";
+                if (state->backup && !move_new(root / r.backup, root / r.original)) return "recovery";
             }
             return DeleteFileW(paths::extended(root / ".roster-orphan").c_str()) ? "" : "recovery";
+        }
+
+        fs::path journal_folder(const fs::path& root)
+        {
+            const auto folder = paths::inspect(root, true);
+            return folder.error == paths::path_error::none ? folder.path : root;
+        }
+
+        // A refused orphan recovery names its journal and backup. "journal-restore" also
+        // offers the way out; an unreadable journal leaves the backup name empty.
+        std::string describe_journal(const fs::path& root)
+        {
+            const auto folder = journal_folder(root);
+            const auto journal = folder / ".roster-orphan";
+            if (!paths::inspect(journal, true).present) return "recovery";
+            const auto text = utils::string::path_to_utf8(journal) + "|";
+            orphan_record r;
+            if (!read_orphan(folder, r).empty()) return "journal:" + text;
+            return (restore_plan(folder, r) == restore_step::none ? "journal:" : "journal-restore:") + text +
+                utils::string::path_to_utf8(folder / r.backup);
+        }
+
+        // Pending journal and publish records are left alone while the game runs.
+        std::string recover_transactions(const fs::path& root, bool playing = false)
+        {
+            if (playing)
+                for (const auto* name : {".roster-orphan", ".roster-publish"})
+                    if (paths::inspect(root / name, true).present) return "playing";
+            const auto error = recover_journal(root);
+            return error == "recovery" ? describe_journal(root) : error;
+        }
+
+        // An orphan backup without a journal was kept after the Recycle Bin refused it.
+        std::string kept_backup(const paths::location& root)
+        {
+            if (root.error != paths::path_error::none || !root.directory ||
+                paths::inspect(root.path / ".roster-orphan", true).present) return {};
+            constexpr std::string_view prefix = ".roster-orphan-";
+            std::error_code ec;
+            for (fs::directory_iterator it(paths::extended(root.path), ec), end; !ec && it != end; it.increment(ec))
+            {
+                const auto name = utils::string::path_to_utf8(it->path().filename());
+                if (name.size() != prefix.size() + 17 + 20 || !name.starts_with(prefix) || name[prefix.size() + 16] != '-' ||
+                    name.substr(prefix.size(), 16).find_first_not_of("0123456789abcdef") != name.npos) continue;
+                const auto slot = parse_slot(name.substr(prefix.size() + 17));
+                if (slot && !slot->metadata && slot->name == name.substr(prefix.size() + 17))
+                    return "backup-kept:" + utils::string::path_to_utf8(root.path / it->path().filename());
+            }
+            return {};
         }
 
         std::int64_t folder_time(const paths::location& folder)
@@ -698,36 +933,6 @@ namespace roster_saves
             }
             return mz_zip_writer_finalize_archive(&zip) && FlushFileBuffers(output.file.get());
         }
-
-        class recycle_progress final : public Microsoft::WRL::RuntimeClass<
-            Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IFileOperationProgressSink>
-        {
-        public:
-            unsigned recycled{};
-            IFACEMETHODIMP StartOperations() override { return S_OK; }
-            IFACEMETHODIMP FinishOperations(HRESULT) override { return S_OK; }
-            IFACEMETHODIMP PreRenameItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
-            IFACEMETHODIMP PostRenameItem(DWORD, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override { return S_OK; }
-            IFACEMETHODIMP PreMoveItem(DWORD, IShellItem*, IShellItem*, LPCWSTR) override { return S_OK; }
-            IFACEMETHODIMP PostMoveItem(DWORD, IShellItem*, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override { return S_OK; }
-            IFACEMETHODIMP PreCopyItem(DWORD, IShellItem*, IShellItem*, LPCWSTR) override { return S_OK; }
-            IFACEMETHODIMP PostCopyItem(DWORD, IShellItem*, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override { return S_OK; }
-            IFACEMETHODIMP PreDeleteItem(DWORD flags, IShellItem*) override
-            {
-                return (flags & TSF_DELETE_RECYCLE_IF_POSSIBLE) ? S_OK : E_ABORT;
-            }
-            IFACEMETHODIMP PostDeleteItem(DWORD, IShellItem*, HRESULT status, IShellItem* recycled_item) override
-            {
-                if (SUCCEEDED(status) && recycled_item) ++recycled;
-                return S_OK;
-            }
-            IFACEMETHODIMP PreNewItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
-            IFACEMETHODIMP PostNewItem(DWORD, IShellItem*, LPCWSTR, LPCWSTR, DWORD, HRESULT, IShellItem*) override { return S_OK; }
-            IFACEMETHODIMP UpdateProgress(UINT, UINT) override { return S_OK; }
-            IFACEMETHODIMP ResetTimer() override { return S_OK; }
-            IFACEMETHODIMP PauseTimer() override { return S_OK; }
-            IFACEMETHODIMP ResumeTimer() override { return S_OK; }
-        };
     }
 
     std::filesystem::path folder(const std::filesystem::path& install, const games::game_descriptor& game)
@@ -774,6 +979,7 @@ namespace roster_saves
             result.error = "target";
             return result;
         }
+        result.notice = kept_backup(directory);
         for (const auto& [name, slot] : *slots)
         {
             if (slot.ambiguous) continue;
@@ -868,7 +1074,7 @@ namespace roster_saves
         const auto target = paths::ensure_directory(destination.path);
         if (target.error == paths::path_error::none && target.directory)
         {
-            result.error = recover_transactions(target.path);
+            result.error = recover_transactions(target.path, playing);
             if (!result.error.empty()) return result;
         }
         if (target.error != paths::path_error::none || !target.directory || !clear_staging(target.path))
@@ -1072,21 +1278,9 @@ namespace roster_saves
             if (auto error = check_recycle_tree(folder, stage / folder.filename(), count); !error.empty()) return error;
         }
 
-        const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-        if (FAILED(initialized)) return "recycle";
-        const auto uninitialize = utils::finally([] { CoUninitialize(); });
-        CComPtr<IFileOperation> operation;
-        if (FAILED(CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&operation))) ||
-            FAILED(operation->SetOperationFlags(FOF_NO_UI | FOF_ALLOWUNDO | FOF_NO_CONNECTED_ELEMENTS |
-                FOFX_RECYCLEONDELETE | FOFX_ADDUNDORECORD | FOFX_EARLYFAILURE))) return "recycle";
-        const auto progress = Microsoft::WRL::Make<recycle_progress>();
-        if (!progress) return "recycle";
         if (!CreateDirectoryW(paths::extended(stage).c_str(), nullptr)) return "recycle";
-        CComPtr<IShellItem> item;
         const auto restore = [&]
         {
-            item.Release();
-            operation.Release();
             const auto error = recover_removals(directory.path);
             return error.empty() ? std::string("recycle") : error;
         };
@@ -1094,15 +1288,8 @@ namespace roster_saves
         {
             if (!folder.empty() && !move_new(folder, stage / folder.filename())) return restore();
         }
-        if (FAILED(SHCreateItemFromParsingName(stage.c_str(), nullptr, IID_PPV_ARGS(&item))) ||
-            FAILED(operation->DeleteItem(item, progress.Get()))) return restore();
-        BOOL aborted = FALSE;
-        const auto performed = operation->PerformOperations();
-        if (SUCCEEDED(performed) && SUCCEEDED(operation->GetAnyOperationsAborted(&aborted)) &&
-            !aborted && progress->recycled == 1) return {};
-        // A single container is recycled as a unit. If it is still present, restore the pair.
-        if (progress->recycled == 1 && !paths::inspect(stage, true).present) return {};
-        return restore();
+        // The container goes to the Recycle Bin as a unit; on refusal, restore the pair.
+        return shell_recycle(stage) ? std::string{} : restore();
     }
 }
 
@@ -1170,7 +1357,7 @@ namespace roster_saves
             const auto active_lock = lock_rosters(store.active);
             const auto inactive_lock = lock_rosters(store.inactive);
             if (!active_lock || !inactive_lock) return "busy";
-            if (auto error = recover_transactions(store.active); !error.empty()) return error;
+            if (auto error = recover_transactions(store.active, playing); !error.empty()) return error;
             if (auto error = recover_transactions(store.inactive); !error.empty()) return error;
             if (auto error = recover_removals(store.active, playing); !error.empty()) return error;
             if (auto error = recover_removals(store.inactive); !error.empty()) return error;
@@ -1232,6 +1419,7 @@ namespace roster_saves
         const auto inactive = list(store.inactive);
         if (!recovery.empty()) result.error = recovery;
         else if (!inactive.error.empty()) result.error = inactive.error;
+        if (result.notice.empty()) result.notice = inactive.notice;
         result.multiple_active = std::ranges::count_if(result.saves, [](const row& save) { return !save.incomplete; }) > 1;
         for (auto save : inactive.saves) { save.active = false; result.saves.push_back(std::move(save)); }
         return result;
@@ -1296,5 +1484,29 @@ namespace roster_saves
         if (!lock) return "busy";
         if (auto error = recover_library(store, false); !error.empty()) return error;
         return remove(inactive ? store.inactive : store.active, name, false);
+    }
+
+    std::string restore_backup(const library& store, std::string_view journal, bool playing)
+    {
+        if (playing) return "playing";
+        paths::handle library_lock;
+        if (!store.inactive.empty() && !(library_lock = lock_library(store))) return "busy";
+        for (const auto& root : {store.active, store.inactive})
+        {
+            if (root.empty()) continue;
+            const auto folder = journal_folder(root);
+            const auto path = utils::string::path_to_utf8(folder / ".roster-orphan");
+            if (path != journal) continue;
+            const auto lock = lock_rosters(folder);
+            if (!lock) return "busy";
+            // Re-check under the lock: act only on the confirmed journal and its own backup.
+            orphan_record r;
+            if (!read_orphan(folder, r).empty()) return "recovery";
+            const auto step = restore_plan(folder, r);
+            if (step == restore_step::none) return "recovery";
+            if (step == restore_step::move_backup && !move_new(folder / r.backup, folder / r.original)) return "recovery";
+            return DeleteFileW(paths::extended(folder / ".roster-orphan").c_str()) ? "" : "recovery";
+        }
+        return "changed";
     }
 }

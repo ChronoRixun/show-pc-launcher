@@ -123,11 +123,13 @@ namespace archive
             return std::all_of(bytes, bytes + 4, [](unsigned char byte) { return byte == 0xff; });
         }
 
-        bool zip64_extra(mz_zip_archive& archive, const mz_uint64 offset, const unsigned size, const unsigned values)
+        // A local header's ZIP64 field may carry both sizes even when only one is flagged.
+        bool zip64_extra(mz_zip_archive& archive, const mz_uint64 offset, const unsigned size, const unsigned values,
+                         const bool local = false)
         {
             if (!size) return values == 0;
             std::array<unsigned char, 28> extra{};
-            return values && size == 4 + 8 * values && size <= extra.size() &&
+            return values && (size == 4 + 8 * values || (local && size == 20)) && size <= extra.size() &&
                 mz_zip_read_archive_data(&archive, offset, extra.data(), size) == size &&
                 zip_u16(extra.data()) == 1 && zip_u16(extra.data() + 2) == size - 4;
         }
@@ -158,10 +160,25 @@ namespace archive
                     if (size > variable.size() - offset) return std::nullopt;
                     if (id == 1)
                     {
-                        if (found || size < 8u * (unsigned(need_expanded) + unsigned(need_compressed))) return std::nullopt;
+                        // APPNOTE 4.5.3: values appear in fixed order (uncompressed, compressed,
+                        // header offset, disk), each only when its header field is 0xFFFFFFFF,
+                        // but a local header must carry BOTH sizes. A 16-byte or longer field
+                        // therefore has the compressed size at +8. A shorter field holds only
+                        // the flagged values, in the same order.
+                        if (found) return std::nullopt;
                         found = true;
-                        if (need_expanded) expanded = zip_u64(variable.data() + offset);
-                        if (need_compressed) compressed = zip_u64(variable.data() + offset + (need_expanded ? 8 : 0));
+                        const auto field = variable.data() + offset;
+                        if (size >= 16)
+                        {
+                            if (need_expanded) expanded = zip_u64(field);
+                            if (need_compressed) compressed = zip_u64(field + 8);
+                        }
+                        else
+                        {
+                            if (size < 8u * (unsigned(need_expanded) + unsigned(need_compressed))) return std::nullopt;
+                            if (need_expanded) expanded = zip_u64(field);
+                            if (need_compressed) compressed = zip_u64(field + (need_expanded ? 8 : 0));
+                        }
                     }
                     offset += size;
                 }
@@ -270,7 +287,7 @@ namespace archive
             const unsigned local_values = zip64_marker(local.data() + 22) + zip64_marker(local.data() + 18);
             if (!zip64_extra(zip_, central_offset + central.size() + name.size(), zip_u16(central.data() + 30), central_values) ||
                 !zip64_extra(zip_, info.m_local_header_ofs + local.size() + name.size(),
-                    zip_u16(local.data() + 28), local_values)) return std::nullopt;
+                    zip_u16(local.data() + 28), local_values, true)) return std::nullopt;
             std::string local_name(name.size(), '\0');
             if (mz_zip_read_archive_data(&zip_, info.m_local_header_ofs + local.size(),
                     local_name.data(), local_name.size()) != local_name.size() || local_name != name)

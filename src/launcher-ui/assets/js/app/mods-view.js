@@ -139,7 +139,10 @@
             (data.singleActive ? '' : ' ' + escapeHtml(t('rosters.refresh')) + ' ' + escapeHtml(t('rosters.confirm'))) +
             ' ' + escapeHtml(t('rosters.live')) + ' ' + escapeHtml(t(data.singleActive ? 'rosters.loadActive' : 'rosters.pick')) + '</p>' +
             (data.multipleActive ? '<p class="small">' + escapeHtml(t('rosters.multiple')) + '</p>' : '') +
-            (data.error ? '<p class="small error-text">' + escapeHtml(rosterError(data.error)) + '</p>' : '') +
+            (data.error ? '<p class="small error-text">' + escapeHtml(rosterError(data.error)) + '</p>' +
+                (rosterJournal(data.error)?.restore ? '<button type="button" class="btn btn-secondary roster-restore"' +
+                    ' data-focus="roster-restore">' + escapeHtml(t('rosters.restoreBackup')) + '</button>' : '') : '') +
+            (data.notice ? '<p class="small roster-notice">' + escapeHtml(rosterError(data.notice)) + '</p>' : '') +
             '<div class="status-line roster-status' + (status?.error ? ' error-text' : '') + '" role="status"' +
             (status ? '>' + escapeHtml(status.messages.map(([key, vars]) => t(key, vars)).join(' ')) : ' hidden>') + '</div>' +
             (data.saves.length ? '<ul class="roster-list">' + data.saves.map(save => rosterRow(save, data)).join('') + '</ul>' :
@@ -150,12 +153,24 @@
         }
     }
 
+    // A refused orphan recovery names its journal and backup: journal[-restore]:<journal>|<backup>.
+    function rosterJournal(code) {
+        const match = /^(journal|journal-restore):([^|]*)\|(.*)$/s.exec(String(code ?? ''));
+        return match ? { journal: match[2], backup: match[3], restore: match[1] === 'journal-restore' && !!match[3] } : null;
+    }
+
     function rosterErrorMessage(code) {
+        const journal = rosterJournal(code);
+        if (journal) {
+            const key = !journal.backup ? 'journalDamaged' : journal.restore ? 'journalRestore' : 'journal';
+            return ['rosters.errors.' + key, { journal: journal.journal, backup: journal.backup }];
+        }
         const separator = String(code).indexOf(':');
         if (separator > 0) {
             const kind = code.slice(0, separator);
             if (['unexpected', 'size', 'missing-param'].includes(kind))
                 return ['rosters.errors.' + kind, { name: code.slice(separator + 1) }];
+            if (kind === 'backup-kept') return ['rosters.backupKept', { path: code.slice(separator + 1) }];
         }
         const key = 'rosters.errors.' + code;
         return [t(key) === key ? 'rosters.errors.failed' : key];
@@ -193,7 +208,12 @@
         for (;;) {
             rosterStatus(gameId, [['rosters.installing']]);
             const result = await rosterJob('install-roster-save', payload);
-            if (!result || result.error) return rosterStatus(gameId, [rosterErrorMessage(result?.error)], true);
+            if (!result || result.error) {
+                rosterStatus(gameId, [rosterErrorMessage(result?.error)], true);
+                // Refresh the listing so a refused recovery can offer its way out.
+                if (rosterJournal(result?.error)) await load(gameId);
+                return;
+            }
             if (result.needsChoice) {
                 const choice = await window.showMessageBox(t('rosters.install'), t('rosters.activeOffer'),
                     [{ label: t('common.cancel'), cancel: true }, t('rosters.activateNew'), t('rosters.keepActive')]);
@@ -219,18 +239,36 @@
         }
     }
 
+    // Confirmed, then acts only on the journal named in the confirmation.
+    async function restoreRoster(gameId) {
+        const data = getState(gameId).data?.rosterSaves;
+        const journal = rosterJournal(data?.error);
+        if (!journal?.restore) return;
+        if (data.running) return rosterStatus(gameId, [['rosters.errors.playing']], true);
+        const choice = await window.showMessageBox(t('rosters.restoreTitle'),
+            t('rosters.restoreBody', { journal: journal.journal, backup: journal.backup }),
+            [{ label: t('common.cancel'), cancel: true }, t('rosters.restoreBackup')]);
+        if (choice !== 1) return;
+        const result = await rosterJob('restore-roster-backup', { game: gameId, journal: journal.journal });
+        if (result?.success) rosterStatus(gameId, [['rosters.restored']]);
+        else rosterStatus(gameId, [rosterErrorMessage(result?.error)], true);
+        await load(gameId);
+    }
+
     async function rosterClick(gameId, event) {
         const s = getState(gameId);
         if (s.rosterBusy) return;
         const control = event.target.closest('[data-roster-action]');
         const install = event.target.closest('.roster-install');
-        if (!control && !install) return;
+        const restore = event.target.closest('.roster-restore');
+        if (!control && !install && !restore) return;
         const name = control?.closest('[data-roster-name]').dataset.rosterName;
         const payload = { game: gameId, name };
         if (s.data?.rosterSaves?.singleActive) payload.inactive = control?.closest('[data-roster-name]').dataset.rosterInactive === 'true';
         s.rosterBusy = true;
         try {
             if (install) return await installRoster(gameId);
+            if (restore) return await restoreRoster(gameId);
             switch (control.dataset.rosterAction) {
                 case 'open': {
                     const result = await run('open-roster-folder', payload);

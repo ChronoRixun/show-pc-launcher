@@ -124,6 +124,17 @@ int wmain(const int argc, wchar_t** argv)
             zip.count(), limits.entries, static_cast<unsigned long long>(limits.metadata_bytes));
         return result == archive::zip_open::success ? 0 : 1;
     }
+    // Unpacks a ZIP into a new folder with every local-header and read-bound check.
+    if (argc == 5 && std::wstring_view(argv[1]) == L"--extract-zip")
+    {
+        archive::zip_limits limits;
+        const auto count = std::wcstoul(argv[2], nullptr, 10);
+        if (!count || count > UINT32_MAX) return 2;
+        limits.entries = static_cast<mz_uint>(count);
+        const auto error = archive::extract_zip(argv[3], argv[4], limits, "probe ZIP");
+        std::printf("extract=%s\n", error.empty() ? "ok" : error.c_str());
+        return error.empty() ? 0 : 1;
+    }
     const bool filtered = argc == 3 && std::wstring_view(argv[1]) == L"--filter";
     const auto filter = filtered ? utils::string::convert(std::wstring(argv[2])) : std::string{};
     if (argc > 1 && std::wstring_view(argv[1]) == L"--m4-runtime-proof") return m4_runtime_proof(argc, argv);

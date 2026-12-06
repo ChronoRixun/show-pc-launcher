@@ -144,6 +144,7 @@ namespace commands::roster_commands
         {
             const auto result = roster_saves::list(location->store, running);
             if (!result.error.empty()) add(listing, "error", result.error, a);
+            if (!result.notice.empty()) add(listing, "notice", result.notice, a);
             if (result.multiple_active) listing.AddMember("multipleActive", true, a);
             for (const auto& save : result.saves)
             {
@@ -298,6 +299,21 @@ namespace commands::roster_commands
                 });
             });
         }
+
+        ui.add_command("restore-roster-backup", [&ctx](const rapidjson::Value& request, rapidjson::Document& response)
+        {
+            const auto location = get_location(ctx, request);
+            if (!location) return finish(response, "setup");
+            if (play_active_for(location->game)) return finish(response, "playing");
+            const auto journal = string(request, "journal");
+            start_job(location->game, response, [location = *location, journal](auto& result)
+            {
+                const parts::runtime_lease idle(location.install, true);
+                if (idle.busy() || play_active_for(location.game)) return finish(result, "playing");
+                if (!idle) return finish(result, "target");
+                finish(result, roster_saves::restore_backup(location.store, journal, false));
+            });
+        });
 
         ui.add_command("remove-roster-save", [&ctx](const rapidjson::Value& request, rapidjson::Document& response)
         {

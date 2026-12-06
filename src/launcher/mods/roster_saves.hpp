@@ -32,6 +32,8 @@ namespace roster_saves
     {
         std::vector<row> saves;
         std::string error;
+        // Non-blocking: an old metadata backup the Recycle Bin refused, kept in the roster folder.
+        std::string notice;
         bool multiple_active{};
     };
 
@@ -75,4 +77,17 @@ namespace roster_saves
     std::string remove(const library& store, std::string_view name, bool inactive, bool playing);
     std::string export_zip(const library& store, std::string_view name, bool inactive,
                            const std::filesystem::path& destination);
+
+    // The way out of a refused orphan recovery whose new payload is gone. Acts only on the
+    // journal the player confirmed: restores its metadata backup to the original name when
+    // that name is free, then deletes the journal. Nothing outside the journal is touched.
+    std::string restore_backup(const library& store, std::string_view journal, bool playing);
+
+    // Test seams. Production leaves both empty: the file-system name comes from the volume
+    // and directory identities from the file index.
+    namespace test_hooks
+    {
+        inline std::function<std::wstring(const std::filesystem::path&)> file_system;
+        inline std::function<std::string(const std::filesystem::path&)> identity;
+    }
 }
