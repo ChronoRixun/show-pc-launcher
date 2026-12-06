@@ -112,7 +112,8 @@ GAMES = {
                           "collection_content.py", "exchanges.py", "moments.py", "moment_content.py", "pack_types.py", "progression.py",
                           "protocol.py", "rosters.py", "shop.py", "showdown_entry.py", "python/python.exe",
                           "LICENSE.txt"},
-               "server_folders": ("vendor/Crypto/",), "server_extra": {"card_import.py"},
+               "server_folders": ("vendor/Crypto/",),
+               "server_extra": {"card_import.py", "april_content.py", "may_content.py", "topps_content.py"},
                "manual": False, "notices": False},
 }
 
