@@ -165,7 +165,7 @@ new copy**, which preserves the existing save and gives the incoming pair a new 
   the others.
 
 Use **Export…** on either an active or inactive save to make an installable ZIP.
-**Open folder** shows its files. **Remove** asks for confirmation and moves the
+**Open save folder** shows its files. **Remove** asks for confirmation and moves the
 payload and metadata together to the Windows Recycle Bin. If Windows refuses,
 the pair is restored and an error explains how to remove it manually. Very long
 paths can exceed the Windows Shell’s Recycle Bin limits. Close the game before removing

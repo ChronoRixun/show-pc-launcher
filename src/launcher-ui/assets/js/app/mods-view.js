@@ -112,7 +112,7 @@
             '<div class="mod-info"><strong>' + escapeHtml(save.title) + '</strong>' +
             '<div class="mod-meta">' + escapeHtml(info.filter(Boolean).join(' · ')) + '</div></div>' +
             '<div class="actions" role="group" aria-label="' + escapeHtml(save.title) + '">' +
-            (save.incomplete ? '' : button('open', 'mods.openFolder') + button('export', 'rosters.export')) +
+            (save.incomplete ? '' : button('open', 'rosters.openFolder') + button('export', 'rosters.export')) +
             (data.singleActive && !save.incomplete && (!save.active || data.multipleActive) ? button('activate', 'rosters.makeActive') : '') +
             (data.singleActive && save.active && !save.incomplete ? button('park', 'rosters.park') : '') +
             button('remove', 'mods.remove') + '</div></li>';

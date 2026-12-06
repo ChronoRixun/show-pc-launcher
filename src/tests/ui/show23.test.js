@@ -1620,6 +1620,7 @@ test('Show24 roster rows show Active and Inactive and Make active sends the sele
     const rows = view.panel.querySelectorAll('.roster-row');
     assert.match(rows[0].textContent, /Active/);
     assert.match(rows[1].textContent, /Inactive/);
+    assert.equal(rows[0].querySelector('.roster-open').textContent, 'Open save folder');
     rows[1].querySelector('.roster-activate').click();
     await view.clock.advance(0);
     const request = view.requests.find(item => item.command === 'make-roster-active');
@@ -1827,7 +1828,7 @@ test('Roster recovery messages name the journal and backup in English, French, S
         assert.equal(view.panel.querySelector('.roster-restore').textContent, button);
         for (const key of ['journal', 'journalRestore', 'journalPublish', 'journalDamaged'])
             assert.notEqual(view.window.LauncherI18n.t('rosters.errors.' + key), 'rosters.errors.' + key, language + key);
-        for (const key of ['restoreTitle', 'restoreBody', 'restored', 'backupKept'])
+        for (const key of ['restoreTitle', 'restoreBody', 'restored', 'backupKept', 'openFolder'])
             assert.notEqual(view.window.LauncherI18n.t('rosters.' + key), 'rosters.' + key, language + key);
     }
     view.window.LauncherI18n.setLanguage('en');
