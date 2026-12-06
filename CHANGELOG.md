@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.6.4
 
 - Install, export and remove roster saves from the MLB The Show 23 and 24 Mods pages.
 - Keep one Show 24 roster active and switch between saved rosters from the Mods page.
 - Interrupted roster imports can be retried, and incomplete saves can be removed from the Mods page.
+- ZIP imports and downloads check the size of a ZIP's file list before reading it. Roster saves accept only the files the game writes.
 
 ## 1.6.3
 
