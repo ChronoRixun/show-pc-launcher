@@ -34,7 +34,7 @@ namespace games
             return {record_state::ready, source, game_record{{source, fixture.playable_version, 0, {}, {}}, {}, {}, false}};
         }
 
-        std::vector<finding> verify_fixture(const game_record& record)
+        std::vector<finding> verify_fixture(const game_record& record, const std::function<bool()>&)
         {
             const auto ok = versions::read_record(record.base.path / fixture.source_executable, 128) == content;
             return {{"fixture.content", ok ? finding_state::passed : finding_state::failed, {}}};

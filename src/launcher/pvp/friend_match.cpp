@@ -260,6 +260,7 @@ namespace pvp::friend_match
         {
             if (old_launcher_running()) return fail(s, "oldLauncher"), std::nullopt;
             if (const auto* reason = s.game.block()) return fail(s, reason), std::nullopt;
+            if (const auto* reason = s.game.pause_cards()) return fail(s, reason), std::nullopt;
             const auto install = s.game.game->install_folder();
             if (!install) return fail(s, "setup"), std::nullopt;
             // A short wait when another reading or the page's status check holds the lease just now.
@@ -538,6 +539,7 @@ namespace pvp::friend_match
                 {
                     try { body(s); }
                     catch (...) { fail(s, "network"); }
+                    s.game.end_match();
                 });
                 return true;
             }

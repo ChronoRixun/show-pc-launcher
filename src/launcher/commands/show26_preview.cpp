@@ -1385,7 +1385,7 @@ namespace commands::show26_preview
                         response.AddMember("pictures", cards_progress.pictures, a);
                         response.AddMember("pictureTotal", cards_progress.picture_total, a);
                     }
-                    if (!cards_progress.total && !cards_progress.counted && !cards_progress.done)
+                    if (cards_progress.page >= cards_progress.total && !cards_progress.counted && !cards_progress.done)
                     {
                         const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
                             std::chrono::steady_clock::now() - cards_started).count();
@@ -1525,6 +1525,12 @@ namespace commands::show26_preview
 
     bool busy() { std::lock_guard lock(mutex); return active != task::none; }
     bool playing() { std::lock_guard lock(mutex); return active == task::play; }
+    close_work active_close_work()
+    {
+        std::lock_guard lock(mutex);
+        return {.play = active == task::play, .setup = active == task::setup, .verify = active == task::verify,
+            .preview_cards = active == task::cards};
+    }
 
     void channel_command(const char* command, const rapidjson::Value& request, rapidjson::Document& response)
     {

@@ -62,9 +62,9 @@ namespace show20
         return run_setup(request, options, progress);
     }
 
-    std::vector<finding> verify(const game_record& record)
+    std::vector<finding> verify(const game_record& record, const std::function<bool()>& cancel)
     {
-        return verify_recorded_game(record, games::show20);
+        return verify_recorded_game(record, games::show20, cancel);
     }
 
     play_result play(const play_request& request, const play_options& options)

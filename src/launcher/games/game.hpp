@@ -116,7 +116,7 @@ namespace games
         show23::game_presence (*inspect)(const std::filesystem::path&);
         show23::setup_report (*setup)(const show23::setup_request&, const show23::setup_options&,
             const std::function<void(const show23::setup_report&)>&);
-        std::vector<show23::finding> (*verify)(const show23::game_record&);
+        std::vector<show23::finding> (*verify)(const show23::game_record&, const std::function<bool()>&);
         show23::play_result (*play)(const show23::play_request&, const show23::play_options&);
         show23::launch_plan (*build_launch_plan)(const show23::play_request&, const show23::launch_paths&);
         const char* server_credentials = "ca.pem";

@@ -182,14 +182,14 @@ namespace show24
         return run_setup(request, options, progress);
     }
 
-    std::vector<finding> verify(const game_record& record)
+    std::vector<finding> verify(const game_record& record, const std::function<bool()>& cancel)
     {
         const auto chosen = active_references();
         if (!chosen) return {{"verify.record", finding_state::failed, {}}};
         std::vector<finding> findings;
-        verify_folder(record.base.path, false, chosen->base_executable, chosen->base, findings, games::show24);
+        verify_folder(record.base.path, false, chosen->base_executable, chosen->base, findings, games::show24, cancel);
         if (record.update)
-            verify_folder(record.update->path, true, chosen->update_executable, chosen->update, findings, games::show24);
+            verify_folder(record.update->path, true, chosen->update_executable, chosen->update, findings, games::show24, cancel);
         return findings;
     }
 

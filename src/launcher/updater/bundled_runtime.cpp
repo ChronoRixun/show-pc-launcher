@@ -159,12 +159,6 @@ namespace parts
             return bytes;
         }
 
-        bool marker_missing(const fs::path& install)
-        {
-            const auto marker = inspect(install / "manifests" / brand::runtime_selection_file, true);
-            return marker.error == path_error::none && !marker.present;
-        }
-
         std::string fresh_record(const std::string& release)
         {
             return brand::fresh_runtime_header + release + '\n';
@@ -280,7 +274,7 @@ namespace parts
         fresh_plan inspect_fresh(const fs::path& bundle, const fs::path& install, const std::string& release,
                                  std::string_view launcher_version)
         {
-            if (!marker_missing(install)) return {};
+            if (!runtime_selection_missing(install)) return {};
             const auto state = inspect(install / "data/profiles/default/server/state.json", true);
             if (state.present || state.error != path_error::none) return {};
             const auto slots = existing_slots(install, release);
@@ -487,6 +481,7 @@ namespace parts
         {
             return lhs.part == rhs.part && lhs.version == rhs.version && lhs.channel == rhs.channel &&
                 lhs.min_launcher == rhs.min_launcher && lhs.compatibility == rhs.compatibility &&
+                lhs.ratings_import == rhs.ratings_import &&
                 std::ranges::is_permutation(lhs.files, rhs.files, [](const auto& left, const auto& right)
                 {
                     return left.path == right.path && left.size == right.size && left.sha256 == right.sha256;
@@ -634,7 +629,7 @@ namespace parts
         const auto server_version = source.manifests[index(id::server)]->version;
         if (const auto error = server_state_error(install, server_version); !error.empty()) return {false, false, false, error};
         const auto release = source.root.filename().string();
-        if (marker_missing(install))
+        if (runtime_selection_missing(install))
         {
             if (inspect_fresh(bundle, install, release, launcher_version).state != fresh_state::invalid)
                 return {false, true, false, {}};
@@ -649,7 +644,7 @@ namespace parts
     {
         std::string verification;
         if (verify_play_runtime(read_runtime(install), launcher_version, verification, required.script)) return true;
-        if (!marker_missing(install) || !separate_roots(bundle, install)) return false;
+        if (!runtime_selection_missing(install) || !separate_roots(bundle, install)) return false;
         const auto source = read_runtime(bundle);
         if (!frozen_source(source, launcher_version, required)) return false;
         const auto server_version = source.manifests[index(id::server)]->version;
@@ -676,7 +671,7 @@ namespace parts
         };
         const auto publish_marker = [&]
         {
-            if (!marker_missing(install) ||
+            if (!runtime_selection_missing(install) ||
                 !exact_manifests(target.manifests, bundle / "manifests" / release) ||
                 !remember_server_state_version(install, server_version) ||
                 !atomically_write(manifests, brand::runtime_selection_file, release + '\n')) return false;
@@ -772,6 +767,7 @@ namespace parts
         const auto active = read_runtime(install);
         std::string verification;
         if (active.root.filename() == fs::path(release) && versions_match(active, source) &&
+            supports_ratings_import(active) == supports_ratings_import(source) &&
             verify_play_runtime(active, launcher_version, verification, required.script)) return {};
         if (const auto error = repair_error(install, source, active, release, launcher_version); !error.empty()) return error;
         if (runtime_process_running(active.root)) return "in-use";

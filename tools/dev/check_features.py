@@ -2342,8 +2342,9 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
         assert waiting["setUp"] and not waiting["ready"] and not waiting["runtimeFresh"], waiting
         expect(waiting.get("runtimeUnavailable"), True)
         launcher.evaluate("document.getElementById('setup-done').click()")
-        notice = "The engine and local server for MLB The Show 24 are not downloaded yet."
+        notice = "Connect to the internet to download the engine and local server for MLB The Show 24."
         page(show24_shown + f" && document.getElementById('game-source-notice').textContent.startsWith('{notice}') && "
+             "document.getElementById('home-runtime-action').hidden && "
              "document.getElementById('play').disabled")
         assert launcher.evaluate("document.getElementById('game-meta').textContent").startswith("Game 1.00")
         assert "1.21 update found; Play runs 1.00" in launcher.evaluate(
@@ -2978,10 +2979,12 @@ def show23_play_after_cards(work, exe, env, name, packager):
     cdp, feed, _ = available_ports()
     server = available_ports()
     trace = work / "play-after-cards-engine.json"
+    plan = work / "play-after-cards-import.json"
     # A loopback release feed that nothing answers keeps the instance online (card import needs it)
     # while every release request stays on this PC.
     run_env = dict(env, LAUNCHER_FIXTURE_PORT=str(feed), LAUNCHER_FIXTURE_SERVER_PORTS=f"{server[0]},{server[1]}",
-                   LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(trace), LAUNCHER_FIXTURE_IMPORT_LINGER="0.4")
+                   LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(trace), LAUNCHER_FIXTURE_IMPORT_LINGER="0.4",
+                   LAUNCHER_FIXTURE_IMPORT_PLAN=str(plan))
     rounds = []
     with session(instance, cdp, exe, run_env) as launcher:
         def idle_tile():
@@ -3053,6 +3056,33 @@ def show23_play_after_cards(work, exe, env, name, packager):
         rounds.append({"steps": "cards, verify, play", "play": press_play_when("verify", verify_done)})
         rounds.append({"steps": "cards, play", "play": press_play_when("import-cards", cards_done)})
         rounds.append({"steps": "verify, play", "play": press_play_when("verify", verify_done)})
+
+        # Press Play while the importer is still alive. Prove the same install is used, the
+        # importer is gone before the game runs, and a new importer then reuses the saved pages.
+        write(plan, b'{"resumePages": true, "quietSeconds": 60}')
+        shown("!$('import-cards').disabled && !$('play').disabled")
+        launcher.evaluate("document.getElementById('import-cards').click()")
+        shown("!$('cards-progress-row').hidden && !$('play').disabled && $('verify').disabled")
+        launcher.wait_command("get-card-import", lambda s: s["busy"] and s.get("page", 0) > 0)
+        log = max((install / "data/logs").glob("card-import-*.log"), key=lambda path: path.stat().st_mtime_ns)
+        importer = int(re.search(r"fixture: importer (\d+)", log.read_text(encoding="utf-8"))[1])
+        assert running(importer), importer
+        launcher.evaluate("document.getElementById('play').click()")
+        play = launcher.wait_command("get-play", lambda s: s["phase"] == "playing", timeout=60)
+        paused = launcher.command("get-card-import")
+        assert paused["paused"] and not paused["busy"] and not running(importer), paused
+        shown("$('show23').querySelector('.nav-card-status').textContent === 'Cards paused while playing'")
+        cached = int((install / "data/import-cache/fixture-pages").read_text())
+        write(plan, b'{"resumePages": true}')
+        expect(launcher.command("stop-play"), True)
+        launcher.wait_command("get-play", lambda s: s["phase"] == "idle", timeout=30)
+        resumed = launcher.wait_command("get-card-import", lambda s: s.get("result") == "complete", timeout=45)
+        resumed_log = Path(resumed["log"])
+        assert resumed_log != log
+        assert f"import: reused {cached} pages" in resumed_log.read_text(encoding="utf-8")
+        assert not (data / "user/show23-card-download").read_bytes()
+        rounds.append({"steps": "download, play, resume", "play": play, "stoppedImporter": importer,
+                       "reusedPages": cached, "resumedLog": str(resumed_log)})
 
         # The day the import finished here, as the page shows it (en-GB "28 Nov 2026").
         cards = launcher.command("get-card-import")
@@ -3204,13 +3234,7 @@ def show23_card_pictures(work, exe, env, name, packager, *, capture=None, confir
     return {"instance": instance, "panel": seen, "screenshots": shots}
 
 
-def show20_card_import(work, exe, env, name, *, capture=None, staged_sets=None):
-    """Exercise the standalone importer in a disposable Show 20 install, without starting Play."""
-    instance = f"{name}-s20cards"
-    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
-    shutil.copytree(CEF, data / "data/cef/release")
-    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
-    root = work / "show20-cards"
+def show20_fixture_install(root):
     base, install = root / "base", root / "install"
     executable = b"Stand-in executable; never run."
     write(base / "eboot.bin", executable)
@@ -3220,6 +3244,16 @@ def show20_card_import(work, exe, env, name, *, capture=None, staged_sets=None):
                        "directory_bytes": {"PS4": 0, "FRONTEND": 0, "SNDPS4": 0}}}
     write(install / "data/games/CUSA17357/game.json", json.dumps(record).encode())
     write(install / "manifests/game-ready.txt", b"CUSA17357\n")
+    return install
+
+
+def show20_card_import(work, exe, env, name, *, capture=None, staged_sets=None):
+    """Exercise the standalone importer in a disposable Show 20 install, without starting Play."""
+    instance = f"{name}-s20cards"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    install = show20_fixture_install(work / "show20-cards")
     write(data / "user/properties.json", json.dumps({"show20-install": str(install), "launcher-language": "en"}).encode())
     server = b"raise AssertionError('Cards must invoke card_import.py directly')\n"
     def stage_importer():
@@ -3303,6 +3337,7 @@ def show20_card_import(work, exe, env, name, *, capture=None, staged_sets=None):
         expect(launcher.command("setup-show20", {"kind": "folder"})["stages"]["check"]["findings"][0]["id"], "check.busy")
         launcher.evaluate("document.getElementById('cancel-card-import').click()")
         canceled = launcher.wait_command("get-card-import", lambda state: state.get("result") == "canceled", game)
+        assert not (data / "user/show20-card-download").read_bytes()
         log = Path(canceled["log"]).read_text(encoding="utf-8")
         assert "import: reused 100 pages" in log
         child = int(re.search(r"fixture: child ([0-9]+)", log)[1])
@@ -3327,6 +3362,160 @@ def show20_card_import(work, exe, env, name, *, capture=None, staged_sets=None):
         assert not visible_windows(launcher.pid)
     return {"oldServer": "0.1.0", "supportedServer": "0.1.1", "totalPages": progress["total"],
             "canceledChild": child, "network": failed["result"], "cards": completed["cards"]}
+
+
+def show20_ratings_queue(work, exe, env, name):
+    """Activate a capability-bearing set and close mid-ratings. Only the online restart resumes."""
+    instance = f"{name}-s20ratings"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    root = work / "show20-ratings"
+    install = show20_fixture_install(root)
+    write(data / "user/properties.json", json.dumps({"show20-install": str(install), "launcher-language": "en"}).encode())
+    importer = (ROOT / "src/tests/fixtures/show20_card_import.py").read_bytes()
+    server = b"raise AssertionError('Cards and ratings must invoke card_import.py directly')\n"
+    stage_bundle(install, "0.1.1", "show20", server_script=server, card_importer=importer)
+    draft = root / "draft"
+    version = "0.1.2"
+    stage_bundle(draft, version, "show20", server_script=server, card_importer=importer)
+    assets = RUNTIME_SET["build"](draft, version, "show20", "1.6.1")
+    descriptor = json.loads(assets["set.json"])
+    descriptor["capabilities"] = ["ratings-import-v1"]
+    assets["set.json"] = json.dumps(descriptor).encode()
+    source = SimpleNamespace(repo="ChronoRixun/show20-pc", sets={version: assets}, tampered={})
+    request = data / "user/show20-card-download"
+    mode = install / "fixture-ratings-mode.txt"
+    cdp, first, second = available_ports()
+    game = {"game": "show20"}
+
+    def ready(launcher):
+        return launcher.wait_command("get-show20", lambda s: s["ready"] and not s["checkingRuntime"], timeout=40)
+
+    def shown(launcher, expression):
+        return launcher.wait_command("get-games", lambda _: launcher.evaluate(
+            "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"))
+
+    with game_feed(source) as (feed, _):
+        fixture_env = dict(env, LAUNCHER_FIXTURE_PORT=str(feed), LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}")
+        with session(instance, cdp, exe, fixture_env) as launcher:
+            ready(launcher)
+            assert "ratings" not in launcher.command("get-card-import", game)
+            expect(launcher.command("check-game-channel", game), True)
+            offered = launcher.wait_command("get-game-channel", lambda s: not s["busy"], game)
+            expect((offered["phase"], offered["latest"]), ("available", version))
+            expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+            fetched = launcher.wait_command("get-game-channel", lambda s: not s["busy"], game, timeout=60)
+            expect(fetched["phase"], "ready")
+            launcher.wait_command("get-show20", lambda s: s.get("runtimeUpdateVersion") == version)
+            expect(launcher.command("change-show20-runtime", {"operation": "update", "version": version}), True)
+            changed = launcher.wait_command("get-show20-runtime-repair", lambda s: not s["busy"], timeout=60)
+            assert changed["success"], changed
+            manifest = install / "manifests" / version / "server.json"
+            expect(json.loads(manifest.read_bytes())["ratings_import_v1"], True)
+            ready(launcher)
+            launcher.evaluate("document.getElementById('show20').click()")
+            shown(launcher, "$('hero-title').textContent === 'MLB The Show 20' && !$('import-cards').disabled")
+            write(install / "fixture-card-mode.txt", b"complete")
+            write(mode, b"no-record")
+            notice = confirm_card_download(launcher, "import-cards", "about 30 minutes for the cards")
+            assert "about 40 minutes for the Live ratings" in notice
+            failed = launcher.wait_command("get-card-import", lambda s: s.get("result") == "failed", game)
+            assert failed["step"] == "ratings" and not failed["ratingsReady"], failed
+            assert request.read_bytes().startswith(b"ratings\n")
+            shown(launcher, "!$('import-cards').disabled && $('cards-result').textContent.includes('Live ratings')")
+            write(mode, b"pause")
+            confirm_card_download(launcher, "import-cards", "about 30 minutes for the cards")
+            progress = launcher.wait_command("get-card-import", lambda s: s.get("ratingsPage") == 27, game)
+            expect((progress["cards"], progress["step"], progress["ratingsTotal"], progress["ratingsEtaSeconds"]),
+                   (3800, "ratings", 470, 931))
+            assert request.read_text(encoding="utf-8").startswith("ratings\n")
+            shown(launcher, "!$('cards-ratings-row').hidden && "
+                  "$('cards-ratings-text').textContent.includes('Live ratings: page 27 of 470 · about 16 min left')")
+            paused_log = max((install / "data/logs").glob("ratings-import-*.log"),
+                             key=lambda path: path.stat().st_mtime_ns)
+            child = int(re.search(r"fixture: importer (\d+)", paused_log.read_text(encoding="utf-8"))[1])
+            assert running(child), child
+            launcher.evaluate("window.requestLauncherClose(); null")
+            shown(launcher, "document.querySelector('#message-box.visible .mb-content')?.textContent.includes('next time')")
+            assert not visible_windows(launcher.pid)
+            with contextlib.suppress(OSError, RuntimeError):
+                launcher.evaluate("""[...document.querySelectorAll('#message-box.visible button')]
+                    .find(button => button.textContent === 'Stop and close').click(); null""")
+            expect(launcher.process.wait(timeout=6), 0)
+            assert not running(child), child
+
+        pending = request.read_bytes()
+        assert pending.startswith(b"ratings\n")
+        before = len(list((install / "data/logs").glob("ratings-import-*.log")))
+        with session(instance, cdp, exe, fixture_env, flags=("-offline",)) as offline:
+            ready(offline)
+            state = offline.command("get-card-import", game)
+            assert not state["busy"] and state["blocked"] == "offline"
+            assert request.read_bytes() == pending
+            expect(len(list((install / "data/logs").glob("ratings-import-*.log"))), before)
+
+        write(mode, b"complete")
+        with session(instance, cdp, exe, fixture_env) as launcher:
+            complete = launcher.wait_command("get-card-import", lambda s: s.get("result") == "complete", game, timeout=45)
+            assert complete["ratingsReady"] and complete["step"] == "ratings", complete
+            log = Path(complete["log"])
+            assert "import: reused 27 ratings pages" in log.read_text(encoding="utf-8")
+            assert not request.read_bytes()
+            expect(len(list((install / "data/logs").glob("card-import-*.log"))), 1)
+            expect(len(list((install / "data/logs").glob("ratings-import-*.log"))), before + 1)
+            assert not visible_windows(launcher.pid)
+    return {"legacy": "0.1.1", "capability": "ratings-import-v1", "missingCompletionRecord": failed["result"],
+            "pausedAt": progress["ratingsPage"], "stoppedImporter": child, "offlineBlocked": state["blocked"],
+            "cardsRuns": 1, "resumedLog": str(log)}
+
+
+def home_runtime_download(work, exe, env, name):
+    """A setup with no bundled runtime can install the selected channel from Home."""
+    instance = f"{name}-home-runtime"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "home-runtime"
+    base, install = root / "base", root / "install"
+    references = root / "references.json"
+    write(references, json.dumps({"base": show24_game_folder(base, False),
+                                  "update": show24_game_folder(root / "patch", True)}).encode("ascii"))
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    version = "0.1.1-beta.1"
+    draft = root / "draft"
+    stage_bundle(draft, version, game="show24")
+    source = SimpleNamespace(repo="ChronoRixun/show24-pc",
+                             sets={version: RUNTIME_SET["build"](draft, version, "show24", "1.1.0")}, tampered={})
+    cdp, first, second = available_ports()
+    game = {"game": "show24"}
+    with game_feed(source, zip_chunk_delay=0.05) as (feed, requests), session(instance, cdp, exe, dict(
+            env, LAUNCHER_FIXTURE_PORT=str(feed), LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}",
+            LAUNCHER_FIXTURE_SHOW24_REFERENCE=str(references))) as launcher:
+        expect(launcher.command("set-game-channel", {**game, "channel": "beta"}), True)
+        expect(launcher.command("setup-show24", {"kind": "folder", "base": str(base),
+                                                 "install": str(install)}), {"busy": True})
+        setup = launcher.wait_command("get-show24-setup", lambda s: not s["busy"], timeout=40)
+        expect(setup["stages"]["finish"]["state"], "done")
+        launcher.wait_command("get-show24", lambda s: s.get("runtimeUnavailable") and not s["checkingRuntime"])
+        launcher.evaluate("document.getElementById('show24').click()")
+
+        def shown(expression):
+            return launcher.wait_command("get-games", lambda _: launcher.evaluate(
+                "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"), timeout=35)
+
+        shown("!$('home-runtime-download').hidden && !$('home-runtime-action').disabled && "
+              "$('home-runtime-action').textContent.includes('0.1.1-beta.1') && $('play').disabled")
+        offered = launcher.command("get-game-channel", game)
+        assert offered["phase"] == "available" and offered["channel"] == "beta" and offered["missing"] > 0, offered
+        assert not any(path.endswith(".zip") for path in requests), requests
+        launcher.evaluate("document.getElementById('home-runtime-action').click()")
+        shown("!$('home-runtime-progress-row').hidden && !$('home-runtime-cancel').hidden")
+        active = launcher.wait_command("get-show24", lambda s: s["ready"], timeout=60)
+        shown("$('home-runtime-download').hidden && !$('play').disabled")
+        expect((install / "manifests/runtime.txt").read_text().strip(), version)
+        assert not visible_windows(launcher.pid)
+    return {"channel": offered["channel"], "version": version, "size": offered["missing"],
+            "active": active["ready"], "zipRequests": [path for path in requests if path.endswith(".zip")]}
 
 
 def show24_card_import(work, exe, env, name, *, capture=None):
@@ -3633,6 +3822,7 @@ def friend_match(work, exe, env, name, packager):
     sides = {}
     cdp_ports = available_ports()
     server_ports = available_ports() + available_ports()
+    feed = available_ports()[0]
     for index, (role, address, player) in enumerate((("host", host_address, "Host_Player"),
                                                      ("join", join_address, "Join_Player"))):
         instance = f"{name}-v{role[0]}"
@@ -3643,11 +3833,13 @@ def friend_match(work, exe, env, name, packager):
         write(data / "user/properties.json", (json.dumps(
             {"show23-install": str(install), "show23-player-name": player}, indent=2) + "\n").encode())
         trace, finish = root / f"{role}-engine.json", root / f"{role}-finish.txt"
+        plan = root / f"{role}-import.json"
         sides[role] = {
-            "instance": instance, "install": install, "address": address, "trace": trace, "finish": finish,
+            "instance": instance, "install": install, "address": address, "trace": trace, "finish": finish, "plan": plan,
             "port": cdp_ports[index],
             "env": dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(trace), LAUNCHER_FIXTURE_ENGINE_FINISH=str(finish),
                         LAUNCHER_FIXTURE_VERSUS_ADDRESS=address,
+                        LAUNCHER_FIXTURE_PORT=str(feed), LAUNCHER_FIXTURE_IMPORT_PLAN=str(plan),
                         LAUNCHER_FIXTURE_SERVER_PORTS=f"{server_ports[2 * index]},{server_ports[2 * index + 1]}")}
     shots, steps = [], {}
 
@@ -3797,10 +3989,23 @@ def friend_match(work, exe, env, name, packager):
         expect(lobby_line("127.0.0.4", host_address, send=b"invalid\n")["reason"], "invalid")
         until(host, lambda s: s.get("refused", {}).get("reason") == "invalid")
 
-        # A full match: join by code, the team reminder, start, the engine arguments, the end reasons.
+        # Both sides are importing when they Host/Join. Neither has published a new catalogue,
+        # and they keep the same fingerprint through the lobby and engine handoff.
+        expect(host.command("cancel-versus", {"game": "show23"}), True)
+        until(host, lambda s: s["phase"] == "idle")
+        for side in sides.values():
+            write(side["plan"], b'{"resumePages": true, "quietSeconds": 90}')
+            side["ui"].wait_command("get-show23", lambda s: s["ready"] and not s["checkingRuntime"])
+            expect(side["ui"].command("start-card-import"), "started")
+            side["ui"].wait_command("get-card-import", lambda s: s["busy"] and s.get("page", 0) > 0)
+        click(host, "versus-host")
+        hosting = until(host, lambda s: s["phase"] == "hosting")
+        code, fingerprint = hosting["addresses"][0]["code"], hosting["fingerprint"]
+        expect(host.command("get-card-import")["paused"], True)
         click(join, "versus-target", code)
         click(join, "versus-join")
         joined = until(join, lambda s: s["phase"] == "accepted")
+        expect(join.command("get-card-import")["paused"], True)
         expect(joined["peer"], {"address": host_address, "player": "Host_Player"})
         accepted = until(host, lambda s: s["phase"] == "accepted")
         expect({k: accepted["peer"][k] for k in ("address", "player")}, {"address": join_address, "player": "Join_Player"})
@@ -3808,6 +4013,7 @@ def friend_match(work, exe, env, name, packager):
         expect(join.command("cancel-versus", {"game": "show23"}), True)
         until(join, lambda s: s["phase"] == "idle")
         until(host, lambda s: s["phase"] == "hosting")
+        join.wait_command("get-card-import", lambda s: s["busy"] and not s["paused"])
         click(join, "versus-target", code)
         click(join, "versus-join")
         until(join, lambda s: s["phase"] == "accepted")
@@ -3818,6 +4024,12 @@ def friend_match(work, exe, env, name, packager):
         shown(host, "window.VersusView.state()?.peer?.connection === " + json.dumps(replacement["peer"]["connection"]))
         for ui in (host, join):
             shown(ui, "!document.getElementById('versus-teams').hidden")
+            cards = ui.command("get-card-import")
+            assert cards["paused"] and not cards["busy"] and "date" not in cards, cards
+            ui.command("get-match-data", {"game": "show23", "refresh": True})
+            live = ui.wait_command("get-match-data", lambda s: not s["busy"], {"game": "show23"})
+            assert live["ready"], live
+            expect(live["digest"][:8], fingerprint)
         assert text(host, "versus-teams-text").startswith("Home: Host_Player (host). Away: Join_Player (joiner)."), page(host)
         assert text(join, "versus-teams-text").startswith("Home: Host_Player (host). Away: Join_Player (joiner)."), page(join)
         shot("joined")
@@ -3845,6 +4057,10 @@ def friend_match(work, exe, env, name, packager):
             shown(ui, "document.getElementById('versus-match-text').textContent === 'The two games are connected.'")
         shot("playing")
 
+        # Prove restart after natural engine exit while keeping the fingerprint unchanged for the
+        # later mismatch scenario. The stand-in reconnects, reuses its pages and reports a network error.
+        for side in sides.values():
+            write(side["plan"], b'{"resumePages": true, "networkError": true}')
         sides["host"]["finish"].write_text("QUIT_ON")
         sides["join"]["finish"].write_text("QUIT")
         host_over = until(host, lambda s: s["phase"] == "idle" and s["outcome"], 30)
@@ -3854,6 +4070,10 @@ def friend_match(work, exe, env, name, packager):
         shown(host, "document.getElementById('versus-match-text').textContent === 'Match over: your opponent quit.'")
         shown(join, "document.getElementById('versus-match-text').textContent === 'Match over: you quit the game.'")
         expect(host.command("get-play")["result"], "finished")
+        for side in sides.values():
+            resumed = side["ui"].wait_command("get-card-import", lambda s: s.get("result") == "network", timeout=40)
+            assert "import: reused " in Path(resumed["log"]).read_text(encoding="utf-8")
+            expect(side["ui"].command("cancel-card-import"), True)
         shot("over")
 
         # Match data that changes after the lobby compared it: the start is refused on both sides.
@@ -3862,6 +4082,9 @@ def friend_match(work, exe, env, name, packager):
         for side in sides.values():
             side["trace"].unlink()
             side["finish"].unlink()
+        write(sides["host"]["plan"], b'{"resumePages": true, "quietSeconds": 90}')
+        expect(host.command("start-card-import"), "started")
+        host.wait_command("get-card-import", lambda s: s["busy"])
         click(host, "versus-host")
         new_code = until(host, lambda s: s["phase"] == "hosting")["addresses"][0]["code"]
         assert new_code != code and new_code.rsplit("-", 1)[0] == code.rsplit("-", 1)[0]
@@ -3875,10 +4098,14 @@ def friend_match(work, exe, env, name, packager):
         until(host, lambda s: s["phase"] == "accepted")
         until(join, lambda s: s["phase"] == "accepted")
         unlock(host, True)
+        write(sides["host"]["plan"], b'{"resumePages": true, "networkError": true}')
         click(host, "versus-start")
         changed = failed(host, "changed", 60)
         failed(join, "changed")
         expect(host.command("get-play")["result"], "versusChanged")
+        resumed_after_failure = host.wait_command("get-card-import", lambda s: s.get("result") == "network", timeout=40)
+        assert "import: reused " in Path(resumed_after_failure["log"]).read_text(encoding="utf-8")
+        expect(host.command("cancel-card-import"), True)
         assert not sides["host"]["trace"].exists() and not sides["join"]["trace"].exists()
         for ui in (host, join):
             shown(ui, "document.getElementById('versus-alert-text').textContent === "
@@ -3890,6 +4117,8 @@ def friend_match(work, exe, env, name, packager):
 
     return {"instances": {role: side["instance"] for role, side in sides.items()},
             "staleApprovalRefused": True, "invitationRotated": True, "handshakeTimedOut": True,
+            "pausedFingerprint": fingerprint, "resumedAfterCanceledLobby": True, "resumedAfterMatch": True,
+            "resumedAfterFailedPlay": resumed_after_failure["result"],
             "hostArguments": host_argv, "joinArguments": join_argv, "hostOver": host_over, "joinOver": join_over,
             "changed": changed, "pages": steps, "screenshots": shots}
 
@@ -4104,6 +4333,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
         env["LAUNCHER_FIXTURE_MULTI_PROCESS"] = "1"
         if cards_only:
             report.check("show20-card-import", lambda: show20_card_import(work, exe, env, name))
+            report.check("show20-ratings-queue", lambda: show20_ratings_queue(work, exe, env, name))
             report.check("show23-card-pictures", lambda: show23_card_pictures(work, exe, env, name, packager))
             report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
             report.check("show26-card-import", lambda: show26_card_import(work, exe, env, name))
@@ -4311,6 +4541,8 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
     report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
     report.check("show20-card-import", lambda: show20_card_import(work, exe, env, name))
+    report.check("show20-ratings-queue", lambda: show20_ratings_queue(work, exe, env, name))
+    report.check("home-runtime-download", lambda: home_runtime_download(work, exe, env, name))
     report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
     release_download_checks(report, work, exe, env, name)
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))

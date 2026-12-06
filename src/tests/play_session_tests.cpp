@@ -623,6 +623,33 @@ TEST(play_stop_terminates_preparation_without_starting_the_server)
     CHECK(!fs::exists(f.request.install / "manifests/server-state-version.txt"));
 }
 
+TEST(play_can_start_after_canceling_a_card_worker_and_resume_after_exit)
+{
+    play_fixture f;
+    f.modes("listen", "success");
+    card_download_request download;
+    download.begin(f.request.install);
+    std::atomic_bool started{}, cancel{};
+    std::jthread importer([&]
+    {
+        const activity_lock cards(activity::cards);
+        started = true;
+        if (cards) while (!cancel) Sleep(5);
+    });
+    while (!started) Sleep(5);
+    CHECK(activity_lock::holder() == activity::cards);
+    download.pause_for_play();
+    cancel = true;
+    importer.join();
+    CHECK(activity_lock::holder() == activity::none);
+    CHECK(!download.take_resume(false));
+    const auto result = run_play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    download.play_ended();
+    CHECK(download.take_resume(false) && !download.take_resume(false));
+    CHECK(activity_lock(activity::cards));
+}
+
 TEST(play_waits_for_a_finishing_activity_and_names_one_that_keeps_running)
 {
     play_fixture f;

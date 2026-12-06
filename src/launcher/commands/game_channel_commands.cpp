@@ -4,6 +4,7 @@
 #include "show26_preview.hpp"
 #include "cef/cef_ui.hpp"
 #include "games/game.hpp"
+#include "show23/game_record.hpp"
 #include "updater/game_channel.hpp"
 #include "updater/launcher_update.hpp"
 
@@ -33,6 +34,7 @@ namespace commands::game_channel_commands
             // The channel the last check asked; a check result is only for that channel.
             std::optional<release_channel::channel> checked_channel;
             bool working{};
+            bool download_canceled{};
             std::atomic_bool cancel{};
             std::jthread worker;
         };
@@ -90,6 +92,7 @@ namespace commands::game_channel_commands
             state.latest.clear();
             state.error.clear();
             state.import_error = {};
+            state.download_canceled = false;
             state.missing = state.done = state.total = 0;
         }
 
@@ -98,6 +101,7 @@ namespace commands::game_channel_commands
         {
             state.working = true;
             state.cancel = false;
+            state.download_canceled = false;
             try
             {
                 if (state.worker.joinable()) state.worker.join();
@@ -145,7 +149,8 @@ namespace commands::game_channel_commands
             state.phase = phase_for(state, state.latest);
         }
 
-        void download(channel_state& state, const std::vector<std::filesystem::path>& files)
+        void download(channel_state& state, const std::vector<std::filesystem::path>& files,
+                      const std::filesystem::path& first_install)
         {
             game_channel::offer offer;
             {
@@ -171,7 +176,8 @@ namespace commands::game_channel_commands
                     return;
                 }
             }
-            const auto result = game_channel::fetch(*state.hooks.game, offer, launcher_update::running_version(),
+            const auto& game = *state.hooks.game;
+            auto result = game_channel::fetch(game, offer, launcher_update::running_version(),
                 [&state](std::uint64_t done, std::uint64_t total, double speed)
                 {
                     std::lock_guard lock(state.mutex);
@@ -179,13 +185,33 @@ namespace commands::game_channel_commands
                     state.total = total;
                     state.speed = speed;
                 }, cancelled, install_of(state), !files.empty());
+            bool canceled;
             {
                 std::lock_guard lock(state.mutex);
+                canceled = state.cancel.load();
+                if (!canceled && result.error.empty() && !first_install.empty()) state.phase = "installing";
+            }
+            if (!canceled && result.error.empty() && !first_install.empty() &&
+                (!state.hooks.idle() || install_of(state) != first_install ||
+                    game.inspect(first_install).state != show23::record_state::ready ||
+                    !parts::stage_bundled_runtime(result.bundle, first_install, launcher_update::running_version(),
+                        {game.server_files, game.server_script})))
+                result.error = "install-failed";
+            {
+                std::lock_guard lock(state.mutex);
+                state.download_canceled = canceled;
+                if (canceled)
+                {
+                    state.error.clear();
+                    state.missing = game_channel::missing_bytes(game_channel::packages_root(), offer.set);
+                    state.phase = "available";
+                    return;
+                }
                 state.error = result.error;
                 state.missing = result.error.empty() ? 0 : state.missing;
                 state.phase = result.error.empty() ? phase_for(state, offer.set.version) : "error";
             }
-            if (result.error.empty() && state.hooks.changed) state.hooks.changed();
+            if (!result.bundle.empty() && state.hooks.changed) state.hooks.changed();
         }
     }
 
@@ -219,8 +245,10 @@ namespace commands::game_channel_commands
             response.AddMember("installed", json(active), a);
             response.AddMember("bundled", json(bundled), a);
             response.AddMember("cached", json(cached), a);
-            response.AddMember("phase", json(state->working && state->phase != "downloading" ? "checking" : state->phase), a);
+            response.AddMember("phase", json(state->working && state->phase != "downloading" &&
+                state->phase != "installing" ? "checking" : state->phase), a);
             response.AddMember("busy", state->working, a);
+            response.AddMember("canceled", state->download_canceled, a);
             response.AddMember("latest", json(state->latest), a);
             response.AddMember("prerelease", release_channel::is_prerelease(state->latest), a);
             response.AddMember("missing", state->missing, a);
@@ -282,10 +310,23 @@ namespace commands::game_channel_commands
                 response.SetBool(false);
                 return;
             }
+            std::filesystem::path first_install;
+            if (value.HasMember("activate") && value["activate"].IsTrue())
+            {
+                first_install = install_of(*state);
+                if (first_install.empty() || state->hooks.game->inspect(first_install).state != show23::record_state::ready ||
+                    !parts::runtime_selection_missing(first_install))
+                {
+                    response.SetBool(false);
+                    return;
+                }
+            }
             std::lock_guard lock(state->mutex);
             forget_other_channel(*state);
             auto files = downloaded_zip_commands::selection(value);
-            if (state->working || (state->phase != "available" && state->phase != "error") || !state->offer ||
+            const auto offered = state->phase == "available" || state->phase == "error" ||
+                (!first_install.empty() && state->phase == "up-to-date");
+            if (state->working || !offered || !state->offer ||
                 (downloaded_zip_commands::manual(value) && files.empty()) ||
                 state->offer->set.version != string(value, "version"))
             {
@@ -295,15 +336,22 @@ namespace commands::game_channel_commands
             state->phase = "downloading";
             state->error.clear();
             state->import_error = {};
-            response.SetBool(start(*state, [state, files = std::move(files)] { download(*state, files); }));
+            response.SetBool(start(*state, [state, files = std::move(files), first_install = std::move(first_install)]
+            {
+                download(*state, files, first_install);
+            }));
         });
 
         ui.add_command("cancel-game-channel", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
             if (string(value, "game") == "show26") return show26_preview::channel_command("cancel", value, response);
             auto* state = find(value);
-            if (state) state->cancel = true;
-            response.SetBool(state != nullptr);
+            response.SetBool(false);
+            if (!state) return;
+            std::lock_guard lock(state->mutex);
+            if (!state->working || state->phase != "downloading") return;
+            state->cancel = true;
+            response.SetBool(true);
         });
 
         ui.add_command("set-game-channel", [](const rapidjson::Value& value, rapidjson::Document& response)
@@ -327,6 +375,7 @@ namespace commands::game_channel_commands
             state->offer.reset();
             state->latest.clear();
             state->error.clear();
+            state->download_canceled = false;
             state->import_error = {};
             state->missing = 0;
             response.SetBool(true);
@@ -338,7 +387,7 @@ namespace commands::game_channel_commands
         const auto it = states().find(game);
         if (it == states().end()) return false;
         std::lock_guard lock(it->second.mutex);
-        return it->second.working && it->second.phase == "downloading";
+        return it->second.working && (it->second.phase == "downloading" || it->second.phase == "installing");
     }
 
     void stop_workers()

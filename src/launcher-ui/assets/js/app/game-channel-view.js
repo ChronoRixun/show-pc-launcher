@@ -9,7 +9,7 @@
     const t = (key, values) => window.LauncherI18n ? window.LauncherI18n.t(key, values) : key;
     const run = (command, data) => window.executeCommand(command, data);
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-    const state = { games: [], channels: {}, following: false, launcher: '', cleanupNotice: '', acknowledgedCleanup: '' };
+    const state = { games: [], channels: {}, following: null, launcher: '', cleanupNotice: '', acknowledgedCleanup: '' };
 
     function make(tag, classes, text) {
         const element = document.createElement(tag);
@@ -28,6 +28,7 @@
             return t('gameChannel.cachedForSetup', { version: info.cached });
         switch (info.phase) {
             case 'checking': return t('gameChannel.checking');
+            case 'installing': return t('gameChannel.installing');
             case 'up-to-date': return info.installed || info.bundled ? t('settings.upToDate') :
                 t('gameChannel.ready', { version: info.latest });
             case 'available': return info.multipart && !info.missing ? t('show26.cachedParts', { version: info.latest }) :
@@ -47,7 +48,8 @@
                 { version: info.latest });
             case 'unpublished': return t(info.game === 'show26' ? 'show26.unpublished' : 'gameChannel.unpublished');
             case 'offline': return t('gameChannel.offline');
-            case 'error': return t('gameChannel.error', { error: info.error || '' });
+            case 'error': return info.error === 'install-failed' ? t('gameChannel.installFailed') :
+                t('gameChannel.error', { error: info.error || '' });
             default: return source || t(window.IS_OFFLINE ? 'gameChannel.offline' :
                 installed ? 'settings.notChecked' : 'settings.noVersion');
         }
@@ -317,18 +319,19 @@
         return changed ? ready.then(reread) : ready;
     }
 
-    async function follow() {
-        if (state.following) return;
-        state.following = true;
-        try {
-            for (let attempt = 0; attempt < 3000; attempt++) {
-                let busy = false;
-                for (const game of state.games) busy = await refresh(game.key) || busy;
-                render();
-                if (!busy) break;
-                await sleep(POLL_MS);
-            }
-        } finally { state.following = false; }
+    async function followChannels() {
+        for (let attempt = 0; attempt < 3000; attempt++) {
+            let busy = false;
+            for (const game of state.games) busy = await refresh(game.key) || busy;
+            render();
+            if (!busy) break;
+            await sleep(POLL_MS);
+        }
+    }
+
+    function follow() {
+        if (!state.following) state.following = followChannels().finally(() => { state.following = null; });
+        return state.following;
     }
 
     async function check() {
@@ -336,18 +339,40 @@
         await follow();
     }
 
-    async function fetchSet(key, files, offeredVersion) {
+    async function checkGame(key) {
+        if (!await run('check-game-channel', { game: key })) {
+            state.channels[key] = { phase: 'error', error: t('gameChannel.checkFailed') };
+            render();
+            return;
+        }
+        await followGame(key);
+    }
+
+    async function followGame(key) {
+        for (;;) {
+            const busy = await refresh(key);
+            render();
+            if (!busy) return;
+            await sleep(POLL_MS);
+        }
+    }
+
+    async function fetchSet(key, files, offeredVersion, activate = false) {
         const info = state.channels[key] || {};
         const payload = { game: key, version: offeredVersion || info.latest };
         if (files) payload.downloadFiles = files;
+        if (activate) payload.activate = true;
         if (!await run('download-game-channel', payload)) {
             if (files) return window.showToast(t('downloadedFile.unavailable'), 'error');
             state.channels[key] = { ...info, phase: 'error', error: t('gameChannel.busy') };
             render();
-            return;
+            return false;
         }
-        await follow();
-        if (state.channels[key]?.phase === 'ready') document.dispatchEvent(new CustomEvent('game-runtime-ready', { detail: { game: key } }));
+        if (activate) await followGame(key);
+        else await follow();
+        if (!activate && state.channels[key]?.phase === 'ready')
+            document.dispatchEvent(new CustomEvent('game-runtime-ready', { detail: { game: key } }));
+        return true;
     }
 
     async function switchShow26(action, version) {
@@ -378,6 +403,6 @@
     }
 
     const ready = init();
-    window.GameChannelView = { render, check, refresh: follow, reread, launcherChannel, ready,
+    window.GameChannelView = { render, check, checkGame, fetchSet, line, size, refresh: follow, reread, launcherChannel, ready,
         info: key => state.channels[key] };
 })();

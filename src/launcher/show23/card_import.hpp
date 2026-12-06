@@ -19,6 +19,33 @@ namespace show23
         fs::path folder; // data/import-cache/<date>
     };
 
+    enum class card_step { cards, ratings };
+
+    // The next unfinished step for an install. The launcher stores the record; the importer owns
+    // its cache. A pending request is eligible once at startup and once after each pause for Play.
+    class card_download_request
+    {
+    public:
+        explicit card_download_request(std::string_view saved = {});
+        std::string record() const;
+        void begin(const fs::path& install);
+        void clear();
+        bool forget_other_install(const std::optional<fs::path>& install);
+        bool take_resume(bool blocked);
+        void pause_for_play();
+        void play_ended() { paused_ = false; }
+        void cards_finished() { step_ = card_step::ratings; }
+        bool wanted() const { return !install_.empty(); }
+        bool paused() const { return paused_; }
+        bool resume_pending() const { return resume_; }
+        card_step step() const { return step_; }
+
+    private:
+        fs::path install_;
+        card_step step_{card_step::cards};
+        bool paused_{}, resume_{};
+    };
+
     struct card_progress
     {
         unsigned page{};
@@ -30,25 +57,29 @@ namespace show23
         unsigned picture_total{};
         bool counted{};
         bool done{};
+        std::optional<double> eta_seconds;
     };
 
-    bool parse_card_progress(std::string_view line, card_progress& progress);
+    bool parse_card_progress(std::string_view line, card_progress& progress, card_step step = card_step::cards);
 
     class card_progress_lines
     {
     public:
         using reporter = std::function<void(const card_progress&)>;
+        explicit card_progress_lines(card_step step = card_step::cards) : step_(step) {}
         void append(std::string_view bytes, const reporter& report);
         void finish(const reporter& report);
         bool completed() const { return progress_.done; }
 
     private:
+        card_step step_;
         std::string line_;
         bool discard_{};
         card_progress progress_;
     };
 
     std::optional<card_status> read_card_status(const fs::path& install, const games::game_descriptor& game = games::show23);
+    bool ratings_import_complete(const fs::path& install);
 
     struct card_import_result
     {
@@ -83,5 +114,5 @@ namespace show23
 
     card_import_result import_cards(const fs::path& install, const fs::path& server_folder,
         const std::function<bool()>& cancel, const std::function<void(const card_progress&)>& report,
-        const games::game_descriptor& game = games::show23);
+        const games::game_descriptor& game = games::show23, card_step step = card_step::cards);
 }

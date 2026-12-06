@@ -693,7 +693,7 @@ test('Cards shows import progress, then the completed count and date', async () 
     await view.clock.advance(0);
     assert.equal(view.id('cards-progress').getAttribute('value'), '17');
     assert.match(view.id('cards-progress-text').textContent, /17.*165/);
-    assert.equal(view.id('play').disabled, true);
+    assert.equal(view.id('play').disabled, false);
     done = true;
     await view.clock.advance(250);
     assert.match(view.id('cards-status').textContent, /4,101.*2026/);
@@ -701,13 +701,13 @@ test('Cards shows import progress, then the completed count and date', async () 
     assert.equal(view.id('play').disabled, false);
 });
 
-test('Play is enabled again once the card import ends, even after a status read during the import', async () => {
+test('Play stays enabled even when a card download holds the runtime lease', async () => {
     let running = false;
     let done = false;
     const view = open({
         'get-settings': { language: 'en' },
         // The launcher reports the runtime in use while the import holds it.
-        'get-show23': () => ({ ready: true, runtimeInUse: running && !done }),
+        'get-show23': () => ({ ready: true, runtimeInUse: running && !done, cardImporting: running && !done }),
         'get-card-import': () => done ? { result: 'complete', cards: 4101, date: '2026-11-21' } :
             running ? { busy: true, page: 1, total: 3 } : { gameUpdate: true },
         'start-card-import': () => { running = true; return 'started'; }
@@ -718,7 +718,7 @@ test('Play is enabled again once the card import ends, even after a status read 
     // Something reads the tile's status mid-import (a downloaded set, a tile switch).
     view.document.dispatchEvent(new view.window.CustomEvent('game-runtime-ready', { detail: { game: 'show23' } }));
     await view.clock.advance(0);
-    assert.equal(view.id('play').disabled, true);
+    assert.equal(view.id('play').disabled, false);
     done = true;
     await view.clock.advance(250);
     await view.clock.advance(0);

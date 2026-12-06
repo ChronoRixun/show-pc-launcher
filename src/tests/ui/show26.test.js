@@ -316,12 +316,24 @@ test('show26 Cards shows silent progress, then totals, then the picture count fr
     assert.equal(id('progress').getAttribute('value'), '2');
     assert.equal(id('progress').getAttribute('max'), '3');
 
+    card = { busy: true, page: 3, total: 3, elapsedSeconds: 544 };
+    await view.clock.advance(250);
+    assert.match(id('fallback').textContent, /Elapsed 9:04/);
+    assert.equal(id('progress-row').hidden, true);
+    assert.equal(id('pictures-row').hidden, true);
+
     card = { busy: true, page: 3, total: 3, pictures: 4, pictureTotal: 8 };
     await view.clock.advance(250);
     assert.equal(id('pictures-row').hidden, false);
-    assert.equal(id('pictures-text').textContent, 'Card pictures: 4 of 8');
+    assert.equal(id('pictures-text').textContent, 'Card pictures: 4 of 8 · Estimating time left…');
     assert.equal(id('pictures').getAttribute('value'), '4');
     assert.equal(id('pictures').getAttribute('max'), '8');
+
+    await view.clock.advance(1000);
+    card = { busy: true, page: 3, total: 3, pictures: 5, pictureTotal: 8 };
+    await view.clock.advance(250);
+    assert.equal(id('pictures-text').textContent, 'Card pictures: 5 of 8 · less than a minute left');
+    assert.equal(id('fallback').hidden, true);
 
     card = { busy: false, result: 'complete' };
     game.cardContent = { catalogue: true, pictures: 8 };

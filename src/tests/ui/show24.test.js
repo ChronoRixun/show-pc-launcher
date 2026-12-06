@@ -420,7 +420,7 @@ test('show24: Set up offers unpacked folders only, and Show 23 keeps its package
     assert.equal(view.id('update-package').hidden, false);
 });
 
-test('show24: set up without an engine and server, the page says none is published and Play stays off', async () => {
+test('show24: offline Home explains how to get the engine and server and keeps Play off', async () => {
     const view = open({ 'get-show24': setUpWithoutRuntime });
     await view.clock.advance(0);
     view.id('show24').click();
@@ -428,7 +428,8 @@ test('show24: set up without an engine and server, the page says none is publish
     assert.equal(view.id('game-state').textContent, 'Game set up');
     assert.equal(view.id('game-source-notice').hidden, false);
     assert.match(view.id('game-source-notice').textContent,
-        /The engine and local server for MLB The Show 24 are not downloaded yet[.] In Settings > Updates, choose Check for updates, then Download[.]/);
+        /Connect to the internet to download the engine and local server for MLB The Show 24[.]/);
+    assert.equal(view.id('home-runtime-action').hidden, true);
     assert.equal(view.id('play').disabled, true);
     assert.equal(view.id('repair-runtime').hidden, true);
     // The recorded 1.21 update is not what Play runs: the page names the 1.00 base.

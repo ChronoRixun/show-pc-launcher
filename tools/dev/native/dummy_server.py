@@ -47,8 +47,20 @@ def import_cards(install):
     if os.environ.get("LAUNCHER_FIXTURE_IMPORT_PLAN"):
         with contextlib.suppress(OSError, ValueError):
             plan = json.loads(Path(os.environ["LAUNCHER_FIXTURE_IMPORT_PLAN"]).read_bytes())
-    for page in range(1, pages + 1):
+    checkpoint = install / "data/import-cache/fixture-pages"
+    done = 0
+    if plan.get("resumePages"):
+        checkpoint.parent.mkdir(parents=True, exist_ok=True)
+        if checkpoint.is_file():
+            done = int(checkpoint.read_text())
+            print(f"import: reused {done} pages from an earlier import", flush=True)
+        print(f"fixture: importer {os.getpid()}", flush=True)
+    for page in range(done + 1, pages + 1):
         time.sleep(pace)
+        if plan.get("resumePages"):
+            temporary = checkpoint.with_suffix(".tmp")
+            temporary.write_text(str(page))
+            temporary.replace(checkpoint)
         print(f"import: page {page}/{pages}", flush=True)
     time.sleep(float(plan.get("quietSeconds", 0)))
     if "pictures" in plan:

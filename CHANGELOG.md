@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Card downloads pause for Play and Friend Match and continue when the session ends or when you next open the launcher online. The game list shows download progress.
+- The launcher asks before closing during a card download, Set up or Verify Files.
+- MLB The Show 20 downloads cards followed by Live ratings when its runtime supports both. MLB The Show 26 estimates the time left when its importer reports picture totals.
+- If a game needs its engine and local server after Set up, Home checks the selected channel and lets you download and install them in one click.
+
 ## 1.6.2
 
 - MLB The Show 24 mod packs can replace rosters with a supporting engine and local server.

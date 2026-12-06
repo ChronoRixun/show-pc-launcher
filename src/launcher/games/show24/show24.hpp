@@ -36,7 +36,7 @@ namespace show24
     // Folder setup only (no package unpacking yet); the options' cancel and preview choices are kept.
     show23::setup_report setup(const show23::setup_request& request, const show23::setup_options& options,
                                const show23::setup_progress& progress);
-    std::vector<show23::finding> verify(const show23::game_record& record);
+    std::vector<show23::finding> verify(const show23::game_record& record, const std::function<bool()>& cancel);
     show23::play_result play(const show23::play_request& request, const show23::play_options& options);
 
     // The engine command line, as tools/play.sh in the Show 24 port starts it through run.py:

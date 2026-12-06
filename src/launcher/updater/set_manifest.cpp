@@ -96,6 +96,7 @@ namespace set_manifest
                     return invalid("Runtime set capabilities must be unique lowercase identifiers.");
             }
             result.mod_overlay = listed.contains("mod-overlay-v1");
+            result.ratings_import = result.game == "show20" && listed.contains("ratings-import-v1");
         }
         const auto& packages = doc["parts"];
         if (!packages.IsArray() || packages.Size() != runtime_parts.size())
@@ -160,6 +161,11 @@ namespace set_manifest
         if (part == parts::id::emulator && set.mod_overlay)
         {
             writer.Key("mod_overlay_v1");
+            writer.Bool(true);
+        }
+        if (part == parts::id::server && set.ratings_import)
+        {
+            writer.Key("ratings_import_v1");
             writer.Bool(true);
         }
         writer.Key("files");

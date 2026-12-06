@@ -19,7 +19,7 @@ namespace show23
 
     game_folder verify_folder(const fs::path& root, const bool update, const executable_reference& executable,
                               const folder_reference& reference, std::vector<finding>& findings,
-                              const games::game_descriptor& game)
+                              const games::game_descriptor& game, const std::function<bool()>& cancel)
     {
         using enum finding_state;
         const std::string part = update ? "update" : "base";
@@ -29,6 +29,7 @@ namespace show23
             findings.push_back({"verify." + kind, state, std::move(values)});
         };
         game_folder record{root, update ? game.update.version : game.base.version};
+        if (cancel && cancel()) return record;
         const auto folder = input_paths::inspect(root);
         if (folder.error != input_paths::path_error::none || !folder.directory)
         {
@@ -46,7 +47,7 @@ namespace show23
         const auto binary = entry(game.source_executable, false, true);
         if (binary.present && !binary.directory && binary.error == input_paths::path_error::none)
         {
-            const auto digest = binary.length == executable.size ? input_paths::sha256(binary) : std::nullopt;
+            const auto digest = binary.length == executable.size ? input_paths::sha256(binary, cancel) : std::nullopt;
             const auto known = digest && *digest == executable.sha256;
             add("executable", known ? passed : failed);
             if (known)
@@ -61,6 +62,7 @@ namespace show23
         if (reference.has_modules) entry("sce_module", true);
         for (std::size_t i = 0; reference.has_modules && i < game.module_names.size() && i < reference.modules.size(); ++i)
         {
+            if (cancel && cancel()) return record;
             const std::string name = game.module_names[i];
             const auto module = entry(("sce_module/" + name).c_str(), false, true);
             if (!module.present || module.directory || module.error != input_paths::path_error::none) continue;
@@ -70,16 +72,17 @@ namespace show23
                 add("moduleSize", failed, {{"name", name}, {"actual", module.length}, {"expected", expected.size}});
                 continue;
             }
-            const auto digest = input_paths::sha256(module);
+            const auto digest = input_paths::sha256(module, cancel);
             if (!digest) add("entry", failed, {{"name", name}});
             else if (*digest != expected.sha256) add("moduleDigest", notice, {{"name", name}});
         }
         for (std::size_t i = 0; i < game.directory_names.size() && i < record.directories.size(); ++i)
         {
+            if (cancel && cancel()) return record;
             const std::string name = game.directory_names[i];
             const auto directory = entry(game.directory_names[i], true);
             if (!directory.directory || directory.error != input_paths::path_error::none) continue;
-            const auto size = input_paths::folder_size(directory.path);
+            const auto size = input_paths::folder_size(directory.path, false, cancel);
             if (!size)
             {
                 add("entry", failed, {{"name", name}});
@@ -91,20 +94,21 @@ namespace show23
             add("directory", *size < expected ? failed : *size > expected ? notice : passed,
                 {{"name", name}, {"difference", difference}, {"actual", *size}});
         }
-        if (!input_paths::folder_size(folder.path)) add("tree", failed);
+        if (!input_paths::folder_size(folder.path, false, cancel)) add("tree", failed);
         return record;
     }
 
-    std::vector<finding> verify_recorded_game(const game_record& record)
+    std::vector<finding> verify_recorded_game(const game_record& record, const std::function<bool()>& cancel)
     {
-        return verify_recorded_game(record, games::show23);
+        return verify_recorded_game(record, games::show23, cancel);
     }
 
-    std::vector<finding> verify_recorded_game(const game_record& record, const games::game_descriptor& game)
+    std::vector<finding> verify_recorded_game(const game_record& record, const games::game_descriptor& game,
+                                              const std::function<bool()>& cancel)
     {
         std::vector<finding> findings;
-        verify_folder(record.base.path, false, game.base.executable, game.base.folder, findings, game);
-        if (record.update) verify_folder(record.update->path, true, game.update.executable, game.update.folder, findings, game);
+        verify_folder(record.base.path, false, game.base.executable, game.base.folder, findings, game, cancel);
+        if (record.update) verify_folder(record.update->path, true, game.update.executable, game.update.folder, findings, game, cancel);
         return findings;
     }
 }

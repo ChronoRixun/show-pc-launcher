@@ -35,6 +35,7 @@
 #include <utils/property_keys.hpp>
 #include <utils/string.hpp>
 #include <utils/test_instance.hpp>
+#include <versions/records.hpp>
 #include <shellapi.h>
 #include <chrono>
 #include <map>
@@ -96,9 +97,17 @@ namespace commands
             "cancel-fixture-setup", "play-fixture", "get-fixture-play", "stop-fixture-play", "verify-fixture",
             "get-fixture-verify", "repair-fixture-runtime", "change-fixture-runtime", "get-fixture-runtime-repair"};
 
+        std::atomic_bool shutting_down{};
+
+        std::filesystem::path card_request_file(const games::game_descriptor& game)
+        {
+            return utils::properties::get_appdata_path() / "user" / (std::string(game.key) + "-card-download");
+        }
+
         struct game_session
         {
-            explicit game_session(const games::game_descriptor& game) : descriptor(game) {}
+            explicit game_session(const games::game_descriptor& game) : descriptor(game),
+                card_request(game.card_import ? versions::read_record(card_request_file(game), 128 * 1024) : "") {}
             const games::game_descriptor& descriptor;
             const command_names& names() const
             {
@@ -119,6 +128,7 @@ namespace commands
             show23::play_result last_play;
             std::vector<game_mods::skipped_pack> skipped_mods;
             std::jthread play_worker;
+            bool match_reserved{};
 
             bool runtime_worker_busy{};
             std::optional<show23::fs::path> runtime_target;
@@ -129,13 +139,21 @@ namespace commands
 
             std::atomic_bool importing_cards{};
             std::atomic_bool cancel_cards{};
+            show23::card_download_request card_request;
+            bool card_record_dirty{};
+            show23::card_step card_step_{};
             show23::card_progress card_progress;
+            show23::card_progress ratings_progress;
             show23::card_import_result card_result{};
             std::optional<show23::fs::path> card_target;
             std::jthread card_worker;
 
             bool cards_supported(const std::optional<show23::fs::path>& install) const;
             const char* card_import_block(const std::optional<show23::fs::path>& install);
+            bool save_card_request(const show23::card_download_request& request) const;
+            void sync_card_install(const std::optional<show23::fs::path>& install);
+            void resume_cards_if_ready(const std::optional<show23::fs::path>& install);
+            bool launch_card_worker(const show23::fs::path& install);
             void get_cards(rapidjson::Document& response);
             void start_cards(rapidjson::Document& response);
             void cancel_card_import(rapidjson::Document& response);
@@ -148,6 +166,9 @@ namespace commands
             // Starts Play, or names why not (a play.busy... key of the page) in refused.
             bool start_play(const std::string& requested_name, std::optional<show23::versus_launch> versus,
                             const char** refused = nullptr);
+            const char* pause_cards_for_match();
+            void end_match();
+            void resume_after_play_or_match();
             const char* versus_block();
             // Show 23 only: the show23-pc launcher shares the install and is running, or an import is.
             const char* shared_install_block() const;
@@ -194,14 +215,47 @@ namespace commands
 
         const char* game_session::card_import_block(const std::optional<show23::fs::path>& install)
         {
+            if (shutting_down || !versioned_start::unlocked()) return "busy";
             if (utils::flags::has_flag("offline") || utils::properties::load(property_keys::OFFLINE_MODE) == "true")
                 return "offline";
             if (const auto blocked = shared_install_block()) return blocked;
-            if (play_active()) return "playing";
+            if (play_active() || match_reserved) return "playing";
             if (setup_busy || verify.busy || runtime_worker_busy || game_channel_commands::busy(descriptor.key)) return "busy";
             if (!install || descriptor.inspect(*install).state != show23::record_state::ready) return "setup";
             if (runtime_target != install || !runtime_status.ready) return "runtime";
             return nullptr;
+        }
+
+        bool game_session::save_card_request(const show23::card_download_request& request) const
+        {
+            try
+            {
+                const auto path = card_request_file(descriptor);
+                const auto parent = show23::input_paths::ensure_directory(path.parent_path());
+                return show23::input_paths::atomically_write(parent, path.filename(), request.record());
+            }
+            catch (...) { return false; }
+        }
+
+        void game_session::sync_card_install(const std::optional<show23::fs::path>& install)
+        {
+            if (card_request.forget_other_install(install)) card_record_dirty = true;
+            if (card_record_dirty && save_card_request(card_request))
+            {
+                card_record_dirty = false;
+                if (card_result.status && std::string_view(card_result.status) == "saveCompletion")
+                    card_result.status = "complete";
+            }
+        }
+
+        // Called with verify.mutex held. Runtime inspection may still be running when the UI first
+        // asks for status, so spend the resume attempt only when the usual download checks pass.
+        void game_session::resume_cards_if_ready(const std::optional<show23::fs::path>& install)
+        {
+            sync_card_install(install);
+            if (!card_request.resume_pending() ||
+                !card_request.take_resume(importing_cards || card_import_block(install) || !cards_supported(install))) return;
+            if (!launch_card_worker(*install)) card_result = {"launch"};
         }
 
         bool game_session::set_unlock_all_cards(const bool enabled)
@@ -224,6 +278,7 @@ namespace commands
         {
             const auto install = descriptor.install_folder();
             std::lock_guard lock(verify.mutex);
+            resume_cards_if_ready(install);
             response.SetObject();
             auto& a = response.GetAllocator();
             const bool supported = cards_supported(install);
@@ -235,7 +290,17 @@ namespace commands
             }
             const auto latest = install ? show23::read_card_status(*install, descriptor) : std::nullopt;
             response.AddMember("busy", importing_cards.load(), a);
-            response.AddMember("canceling", importing_cards.load() && cancel_cards.load(), a);
+            response.AddMember("paused", card_request.paused(), a);
+            response.AddMember("wanted", card_request.wanted(), a);
+            response.AddMember("resuming", card_request.resume_pending() && !card_request.paused() && runtime_worker_busy, a);
+            response.AddMember("canceling", importing_cards.load() && cancel_cards.load() && !card_request.paused(), a);
+            const bool ratings = install && &descriptor == &games::show20 &&
+                parts::supports_ratings_import(parts::read_runtime(*install));
+            if (ratings)
+            {
+                response.AddMember("ratings", true, a);
+                response.AddMember("ratingsReady", show23::ratings_import_complete(*install), a);
+            }
             if (const auto blocked = card_import_block(install))
                 response.AddMember("blocked", rapidjson::StringRef(blocked), a);
             if (latest)
@@ -255,12 +320,20 @@ namespace commands
             if (card_target != install) return;
             response.AddMember("page", card_progress.page, a);
             response.AddMember("total", card_progress.total, a);
+            if (card_progress.eta_seconds) response.AddMember("etaSeconds", *card_progress.eta_seconds, a);
+            if (ratings)
+            {
+                response.AddMember("step", rapidjson::StringRef(card_step_ == show23::card_step::ratings ? "ratings" : "cards"), a);
+                response.AddMember("ratingsPage", ratings_progress.page, a);
+                response.AddMember("ratingsTotal", ratings_progress.total, a);
+                if (ratings_progress.eta_seconds) response.AddMember("ratingsEtaSeconds", *ratings_progress.eta_seconds, a);
+            }
             if (card_progress.counted)
             {
                 response.AddMember("pictures", card_progress.pictures, a);
                 response.AddMember("pictureTotal", card_progress.picture_total, a);
             }
-            if (card_result.status) response.AddMember("result", rapidjson::StringRef(card_result.status), a);
+            if (card_result.status && !card_request.paused()) response.AddMember("result", rapidjson::StringRef(card_result.status), a);
             if (!card_result.log.empty()) response.AddMember("log", json(utils::string::path_to_utf8(card_result.log), a), a);
         }
 
@@ -268,6 +341,7 @@ namespace commands
         {
             std::lock_guard lock(verify.mutex);
             const auto install = descriptor.install_folder();
+            sync_card_install(install);
             if (importing_cards)
             {
                 response.SetString(rapidjson::StringRef("busy"));
@@ -283,50 +357,108 @@ namespace commands
                 response.SetString(rapidjson::StringRef(blocked));
                 return;
             }
+            if (!card_request.wanted())
+            {
+                auto pending = card_request;
+                pending.begin(*install);
+                if (!save_card_request(pending))
+                {
+                    response.SetString(rapidjson::StringRef("launch"));
+                    return;
+                }
+                card_request = std::move(pending);
+                card_record_dirty = false;
+            }
+            card_request.take_resume(false);
+            response.SetString(rapidjson::StringRef(launch_card_worker(*install) ? "started" : "launch"));
+        }
+
+        bool game_session::launch_card_worker(const show23::fs::path& install)
+        {
+            using enum show23::card_step;
             cancel_cards = false;
             importing_cards = true;
+            card_step_ = card_request.step();
+            if (card_target != install || card_step_ == cards) card_progress = {};
+            ratings_progress = {};
             card_target = install;
-            card_progress = {};
             card_result = {};
             try
             {
-                card_worker = std::jthread([this, install = *install]
+                card_worker = std::jthread([this, install, step = card_step_]() mutable
                 {
                     show23::card_import_result outcome{"runtime"};
                     try
                     {
+                        const auto canceled = [this] { return cancel_cards.load() || shutting_down.load(); };
                         const parts::runtime_lease lease(install, false);
                         const auto runtime = lease ? parts::read_runtime(install) : parts::installed_runtime{};
                         std::string message;
-                        if (parts::verify_card_import_runtime(runtime, launcher_update::running_version(), message, descriptor))
+                        if (parts::verify_card_import_runtime(runtime, launcher_update::running_version(), message, descriptor, canceled))
                         {
-                            outcome = show23::import_cards(install, parts::component_folder(runtime, parts::id::server),
-                                [this] { return cancel_cards.load(); }, [this](const auto& next)
+                            const bool has_ratings = &descriptor == &games::show20 && parts::supports_ratings_import(runtime);
+                            const auto server = parts::component_folder(runtime, parts::id::server);
+                            // A rollback to a runtime without ratings leaves only the already completed cards.
+                            if (step == ratings && !has_ratings) outcome = {"complete"};
+                            else for (;;)
+                            {
+                                outcome = show23::import_cards(install, server, canceled, [this, step](const auto& next)
                                 {
                                     std::lock_guard lock(verify.mutex);
-                                    card_progress = next;
-                                }, descriptor);
+                                    (step == cards ? card_progress : ratings_progress) = next;
+                                }, descriptor, step);
+                                if (step == ratings || !has_ratings || std::string_view(outcome.status) != "complete") break;
+                                std::lock_guard lock(verify.mutex);
+                                if (!card_request.wanted()) break;
+                                auto pending = card_request;
+                                pending.cards_finished();
+                                if (!save_card_request(pending))
+                                {
+                                    outcome.status = "failed";
+                                    break;
+                                }
+                                card_request = std::move(pending);
+                                step = card_step_ = ratings;
+                            }
                         }
+                        else if (canceled()) outcome = {"canceled"};
                     }
                     catch (...) {}
                     std::lock_guard lock(verify.mutex);
+                    if (std::string_view(outcome.status) == "complete" && card_request.wanted())
+                    {
+                        card_request.clear();
+                        card_record_dirty = !save_card_request(card_request);
+                        if (card_record_dirty) outcome.status = "saveCompletion";
+                    }
                     card_result = std::move(outcome);
                     importing_cards = false;
                 });
-                response.SetString(rapidjson::StringRef("started"));
+                return true;
             }
             catch (...)
             {
                 importing_cards = false;
-                response.SetString(rapidjson::StringRef("launch"));
+                return false;
             }
         }
 
         void game_session::cancel_card_import(rapidjson::Document& response)
         {
             std::lock_guard lock(verify.mutex);
+            const auto wanted = card_request.wanted();
+            auto canceled = card_request;
+            canceled.clear();
+            if (wanted && !save_card_request(canceled))
+            {
+                response.SetBool(false);
+                return;
+            }
+            card_request = std::move(canceled);
+            if (wanted) card_record_dirty = false;
             if (importing_cards) cancel_cards = true;
-            response.SetBool(importing_cards.load());
+            else if (wanted && card_target == descriptor.install_folder()) card_result.status = "canceled";
+            response.SetBool(wanted || importing_cards.load());
         }
 
         // The runtime this launcher carries for a game; game_channel adds the assembled sets. The package
@@ -371,6 +503,7 @@ namespace commands
                     std::lock_guard lock(verify.mutex);
                     runtime_status = std::move(checked);
                     runtime_worker_busy = false;
+                    resume_cards_if_ready(descriptor.install_folder());
                 });
             }
             catch (...) { runtime_worker_busy = false; }
@@ -679,10 +812,14 @@ namespace commands
                 const auto game = install ? descriptor.inspect(*install) : show23::game_presence{};
                 const auto set_up = game.state == show23::record_state::ready;
                 game_runtime_status status;
+                bool card_importing;
                 {
                     std::lock_guard lock(verify.mutex);
-                    if (set_up && versioned_start::unlocked() && !setup_busy && !verify.busy && !play_active() && !importing_cards)
+                    if (set_up && !shutting_down && versioned_start::unlocked() && !setup_busy && !verify.busy &&
+                        !play_active() && !importing_cards && !game_channel_commands::busy(descriptor.key))
                         verify_runtime_for(*install);
+                    resume_cards_if_ready(install);
+                    card_importing = importing_cards.load();
                     if (set_up && runtime_target == install) status.current = runtime_status;
                     const auto in_use = set_up && (play_active() || importing_cards || parts::runtime_in_use(*install));
                     status.checking = set_up && runtime_worker_busy && !repair_busy;
@@ -694,10 +831,11 @@ namespace commands
                     status.fresh_source = game_channel::source_name(game_channel::source_of(game_channel::packages_root(),
                         descriptor.key, launcher_bundle(descriptor), *install));
                 write_game_status(response, install, game, status, first_start);
+                response.AddMember("cardImporting", card_importing, response.GetAllocator());
                 // No launcher bundle and no downloaded set: nothing to install yet (Show 24 until its
                 // engine and server are published); the page says so instead of a verification error.
                 if (set_up && !status.current.value_or(parts::runtime_check{}).ready &&
-                    game_channel::release_of(bundle_root(descriptor)).empty() && parts::read_runtime(*install).root.empty())
+                    game_channel::release_of(bundle_root(descriptor)).empty() && parts::runtime_selection_missing(*install))
                     response.AddMember("runtimeUnavailable", true, response.GetAllocator());
                 if (const auto blocked = shared_install_block())
                     response.AddMember("sharedInstallBlock", rapidjson::StringRef(blocked), response.GetAllocator());
@@ -748,7 +886,7 @@ namespace commands
                     string(value, "displayedUnpacker")
                 };
                 std::lock_guard lock(verify.mutex);
-                if (verify.busy || setup_busy || runtime_worker_busy || play_active() || importing_cards ||
+                if (shutting_down || verify.busy || setup_busy || runtime_worker_busy || play_active() || importing_cards ||
                     game_channel_commands::busy(descriptor.key))
                 {
                     write_setup(response, setup_failure("check.busy"));
@@ -784,7 +922,7 @@ namespace commands
                         catch (...) { outcome = setup_failure("check.internal"); }
 
                         parts::runtime_check checked;
-                        if (outcome.finished())
+                        if (outcome.finished() && !setup_canceled)
                         {
                             try
                             {
@@ -802,6 +940,7 @@ namespace commands
                         {
                             runtime_target = descriptor.install_folder();
                             runtime_status = std::move(checked);
+                            sync_card_install(runtime_target);
                         }
                         setup_result = std::move(outcome);
                         setup_busy = false;
@@ -834,8 +973,11 @@ namespace commands
             {
                 std::lock_guard lock(verify.mutex);
                 const auto install = descriptor.install_folder();
-                response.SetBool(!setup_busy && !verify.busy && !runtime_worker_busy && !play_active() && !importing_cards &&
-                    !shared_install_block() && install && show23::remove_game_copy(*install));
+                const auto removed = !setup_busy && !verify.busy && !runtime_worker_busy && !play_active() && !importing_cards &&
+                    !game_channel_commands::busy(descriptor.key) && !shared_install_block() && install &&
+                    show23::remove_game_copy(*install);
+                if (removed) sync_card_install(descriptor.install_folder());
+                response.SetBool(removed);
             });
 
             ui.add_command(command.play, [this](const auto& value, rapidjson::Document& response)
@@ -880,7 +1022,8 @@ namespace commands
             {
                 std::lock_guard lock(verify.mutex);
                 response.SetBool(false);
-                if (verify.busy || setup_busy || runtime_worker_busy || play_active() || importing_cards) return;
+                if (shutting_down || verify.busy || setup_busy || runtime_worker_busy || play_active() || importing_cards ||
+                    game_channel_commands::busy(descriptor.key)) return;
                 verify.busy = true;
                 verify.message.clear();
                 verify.findings.clear();
@@ -888,12 +1031,13 @@ namespace commands
                 {
                     verify_worker = std::jthread([this]
                     {
+                        const auto canceled = [] { return shutting_down.load(); };
                         std::vector<show23::finding> findings;
                         try
                         {
                             const auto install = descriptor.install_folder();
                             const auto game = install ? descriptor.inspect(*install) : show23::game_presence{};
-                            if (game.record) findings = descriptor.verify(*game.record);
+                            if (game.record) findings = descriptor.verify(*game.record, canceled);
                             else if (game.state == show23::record_state::invalid)
                                 findings.push_back({"verify.record", show23::finding_state::failed, {}});
                         }
@@ -901,9 +1045,12 @@ namespace commands
                         std::string outcome;
                         try
                         {
-                            if (&descriptor == &games::show23) outcome = parts::verify_files(parts::installed());
-                            else if (const auto install = descriptor.install_folder())
-                                outcome = parts::verify_files(parts::read_runtime(*install));
+                            if (!canceled())
+                            {
+                                if (&descriptor == &games::show23) outcome = parts::verify_files(parts::installed(), canceled);
+                                else if (const auto install = descriptor.install_folder())
+                                    outcome = parts::verify_files(parts::read_runtime(*install), canceled);
+                            }
                         }
                         catch (...) { outcome = "Could not verify the runtime files."; }
                         std::lock_guard finish(verify.mutex);
@@ -940,8 +1087,7 @@ namespace commands
                 if (refused) *refused = reason;
                 return false;
             };
-            if (play_active()) return refuse("busyPlay");
-            if (importing_cards) return refuse("busyCards");
+            if (shutting_down || play_active() || (match_reserved && importing_cards)) return refuse("busyPlay");
             if (setup_busy) return refuse("busySetup");
             if (verify.busy) return refuse("busyVerify");
             if (runtime_worker_busy) return refuse("busyRuntime");
@@ -959,15 +1105,29 @@ namespace commands
             last_play = {};
             skipped_mods.clear();
             const auto name = show23::normalize_player_name(requested_name).value_or(show23::load_player_name().name);
+            const bool pause_import = importing_cards.load();
             play_status = checking;
             try
             {
-                play_worker = std::jthread([this, name, versus = std::move(versus)]
+                play_worker = std::jthread([this, name, pause_import, versus = std::move(versus)]
                 {
                     show23::play_result outcome{"paths"};
                     bool verified{};
                     try
                     {
+                        if (pause_import)
+                        {
+                            // The importer publishes progress under verify.mutex. Wait here, outside that
+                            // lock, until the child job has exited and the runtime and activity leases are gone.
+                            card_worker.join();
+                            std::lock_guard lock(verify.mutex);
+                            if (card_result.status && std::string_view(card_result.status) == "stopFailed")
+                            {
+                                outcome = {"busyCards"};
+                                throw std::runtime_error("The card importer could not be stopped.");
+                            }
+                        }
+                        if (play_stop || shutting_down) throw std::runtime_error("Play was stopped.");
                         const auto install = descriptor.install_folder();
                         const auto game = install ? descriptor.inspect(*install) : show23::game_presence{};
                         if (install && game.state == show23::record_state::ready)
@@ -1048,7 +1208,13 @@ namespace commands
                     last_play = play_stop.load() ? show23::play_result{"stopped"} : std::move(outcome);
                     active_versus_result.clear();
                     play_status = idle;
+                    resume_after_play_or_match();
                 });
+                if (pause_import)
+                {
+                    card_request.pause_for_play();
+                    cancel_cards = true;
+                }
                 return true;
             }
             catch (...)
@@ -1060,12 +1226,51 @@ namespace commands
             }
         }
 
+        const char* game_session::pause_cards_for_match()
+        {
+            std::unique_lock lock(verify.mutex);
+            if (shutting_down || play_active()) return "play";
+            match_reserved = true;
+            if (!importing_cards) return nullptr;
+            card_request.pause_for_play();
+            cancel_cards = true;
+            lock.unlock();
+            // The lobby reads the catalogue for its fingerprint. Stop the importer before the first
+            // reading and keep imports blocked until the lobby and any Play session have finished.
+            card_worker.join();
+            lock.lock();
+            return card_result.status && std::string_view(card_result.status) == "stopFailed" ? "cards" : nullptr;
+        }
+
+        void game_session::end_match()
+        {
+            std::lock_guard lock(verify.mutex);
+            if (!match_reserved) return;
+            match_reserved = false;
+            resume_after_play_or_match();
+        }
+
+        // Caller holds verify.mutex. Either worker can be the last one to finish.
+        void game_session::resume_after_play_or_match()
+        {
+            if (match_reserved || play_active()) return;
+            card_request.play_ended();
+            if (card_result.status && std::string_view(card_result.status) == "stopFailed")
+                card_request.take_resume(false);
+            if (shutting_down || !card_request.resume_pending()) return;
+            const auto install = descriptor.install_folder();
+            sync_card_install(install);
+            if (install && card_request.resume_pending() && versioned_start::unlocked() && runtime_target != install &&
+                !setup_busy && !verify.busy)
+                verify_runtime_for(*install);
+            else resume_cards_if_ready(install);
+        }
+
         // Why a friend match cannot be hosted or joined now, or nullptr.
         const char* game_session::versus_block()
         {
             std::lock_guard lock(verify.mutex);
             if (play_active()) return "play";
-            if (importing_cards) return "cards";
             if (migration_commands::active()) return "setupBusy";
             if (setup_busy) return "setupBusy";
             if (verify.busy) return "verify";
@@ -1169,6 +1374,31 @@ namespace commands
         return std::ranges::any_of(sessions(), [](const auto& entry) { return entry.second.importing_cards.load(); });
     }
 
+    close_work active_close_work()
+    {
+        auto work = show26_preview::active_close_work();
+        for (auto& [key, session] : sessions())
+        {
+            std::lock_guard lock(session.verify.mutex);
+            work.play |= session.play_active();
+            work.cards |= session.importing_cards.load() || session.card_request.paused();
+            work.setup |= session.setup_busy;
+            work.verify |= session.verify.busy;
+        }
+        return work;
+    }
+
+    void begin_shutdown()
+    {
+        shutting_down = true;
+        for (auto& [key, session] : sessions())
+        {
+            session.setup_canceled = true;
+            session.play_stop = true;
+            session.cancel_cards = true;
+        }
+    }
+
     bool game_session::restart(std::string& error)
     {
         const auto install = descriptor.install_folder();
@@ -1187,11 +1417,13 @@ namespace commands
         setup_canceled = true;
         play_stop = true;
         cancel_cards = true;
-        if (card_worker.joinable()) card_worker.join();
+        // A Play worker may already be joining the importer. Let it do that first.
         if (play_worker.joinable()) play_worker.join();
+        if (card_worker.joinable()) card_worker.join();
         if (setup_worker.joinable()) setup_worker.join();
         if (runtime_worker.joinable()) runtime_worker.join();
         if (verify_worker.joinable()) verify_worker.join();
+        if (card_record_dirty) save_card_request(card_request);
     }
 
     bool restart_launcher(std::string& error)
@@ -1204,7 +1436,7 @@ namespace commands
         // Another tile's Play keeps the launcher running; Show 23's own checks follow.
         for (auto& [key, session] : sessions())
         {
-            if (&session.descriptor == &games::show23 || !session.play_active()) continue;
+            if (&session.descriptor == &games::show23 || (!session.play_active() && !session.importing_cards)) continue;
             error = "busy";
             return false;
         }
@@ -1213,6 +1445,7 @@ namespace commands
 
     void stop_workers()
     {
+        begin_shutdown();
         show26_preview::stop();
         pvp::friend_match::stop_workers();
         migration_commands::stop_workers();
@@ -1232,6 +1465,17 @@ namespace commands
         register_updates(ui);
         auto& session = sessions().at(games::show23.key);
         session.register_game(ui);
+        ui.add_command("get-close-work", [](const auto&, rapidjson::Document& response)
+        {
+            const auto work = active_close_work();
+            response.SetObject();
+            auto& a = response.GetAllocator();
+            response.AddMember("play", work.play, a);
+            response.AddMember("cards", work.cards, a);
+            response.AddMember("setup", work.setup, a);
+            response.AddMember("verify", work.verify, a);
+            response.AddMember("previewCards", work.preview_cards, a);
+        });
         ui.add_command("get-card-import", [](const auto& request, rapidjson::Document& response)
         {
             if (auto* tile = cards_session(request)) tile->get_cards(response);
@@ -1250,6 +1494,8 @@ namespace commands
         pvp::friend_match::register_commands(ui, {
             .game = &games::show23,
             .block = [&session] { return session.versus_block(); },
+            .pause_cards = [&session] { return session.pause_cards_for_match(); },
+            .end_match = [&session] { session.end_match(); },
             .start_play = [&session](show23::versus_launch launch) { return session.start_play({}, std::move(launch)); },
             .stop_play = [&session](const show23::fs::path& result)
             {
@@ -1282,8 +1528,9 @@ namespace commands
                 [tile]
                 {
                     std::lock_guard lock(tile->verify.mutex);
-                    return !(tile->setup_busy || tile->verify.busy || tile->runtime_worker_busy || tile->play_active() ||
-                             tile->importing_cards);
+                    return !shutting_down && versioned_start::unlocked() && !tile->shared_install_block() &&
+                        !(tile->setup_busy || tile->verify.busy || tile->runtime_worker_busy || tile->play_active() ||
+                          tile->importing_cards);
                 },
                 [tile]
                 {
@@ -1303,6 +1550,7 @@ namespace commands
             .changed = [&session]
             {
                 std::lock_guard lock(session.verify.mutex);
+                session.sync_card_install(session.descriptor.install_folder());
                 if (!session.runtime_worker_busy) session.runtime_target.reset();
             },
         });

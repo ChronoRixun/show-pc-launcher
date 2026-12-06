@@ -135,6 +135,18 @@
                         <p class="status-line" id="game-status" role="status" hidden></p>
                         <p class="status-line game-source-notice" id="startup-notice" role="status" hidden></p>
                         <p class="status-line game-source-notice" id="game-source-notice" role="status" hidden></p>
+                        <div id="home-runtime-download" class="home-runtime-download" tabindex="-1" hidden>
+                            <div class="cards-progress-row" id="home-runtime-progress-row" hidden>
+                                <label id="home-runtime-progress-label" for="home-runtime-progress"></label>
+                                <progress id="home-runtime-progress" max="1"></progress>
+                            </div>
+                            <p id="home-runtime-status" class="status-line" role="status" hidden></p>
+                            <div class="actions">
+                                <button type="button" class="btn btn-primary" id="home-runtime-action"></button>
+                                <button type="button" class="btn btn-secondary" id="home-runtime-cancel" data-i18n="common.cancel" hidden>Cancel</button>
+                                <button type="button" class="update-link" id="home-runtime-zip" data-i18n="gameChannel.homeZip">Or import a downloaded ZIP in Settings &gt; Updates</button>
+                            </div>
+                        </div>
                         <button type="button" class="btn btn-secondary" id="repair-runtime" data-i18n="runtimeRepair.button" hidden>Repair runtime</button>
                         <button type="button" class="btn btn-secondary" id="update-runtime" data-i18n="runtimeChange.update" hidden>Update engine and server</button>
                         <p class="status-line" id="runtime-repair-result" role="status" hidden></p>
@@ -165,6 +177,10 @@
                                 <div id="cards-pictures-row" class="cards-progress-row" hidden>
                                     <label id="cards-pictures-text" for="cards-pictures"></label>
                                     <progress id="cards-pictures" max="1"></progress>
+                                </div>
+                                <div id="cards-ratings-row" class="cards-progress-row" hidden>
+                                    <label id="cards-ratings-text" for="cards-ratings"></label>
+                                    <progress id="cards-ratings" max="1"></progress>
                                 </div>
                                 <p id="cards-result" class="status-line" role="status" hidden></p>
                                 <div class="actions">

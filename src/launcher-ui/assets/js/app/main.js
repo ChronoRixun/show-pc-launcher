@@ -94,6 +94,7 @@
             else button.removeAttribute('aria-current');
         }
         $('content').scrollTop = 0;
+        if (page === 'game') paintHomeRuntime(cur());
         if (focusId) $(focusId).focus();
     }
 
@@ -168,7 +169,12 @@
                 thumb.setAttribute('aria-hidden', 'true');
                 button.appendChild(thumb);
             }
-            button.appendChild(make('span', 'nav-label', desc.displayName));
+            const label = make('span', 'nav-game-text');
+            label.appendChild(make('span', 'nav-label', desc.displayName));
+            const cardStatus = make('span', 'nav-card-status');
+            cardStatus.hidden = true;
+            label.appendChild(cardStatus);
+            button.appendChild(label);
             if (several) {
                 const dot = make('i', 'dot nav-state');
                 dot.setAttribute('aria-hidden', 'true');
@@ -192,14 +198,26 @@
     }
 
     function paintGameList() {
-        if (state.games.length < 2) return;
         for (const tile of tiles()) {
             const button = $(tile.desc.key);
             const dot = button && button.querySelector('.nav-state');
-            if (!dot) continue;
+            const line = button && button.querySelector('.nav-card-status');
             const summary = tileSummary(tile);
-            dot.className = 'dot nav-state ' + summary.tone;
-            button.setAttribute('title', t(summary.key, { game: tile.desc.displayName }));
+            if (dot) dot.className = 'dot nav-state ' + summary.tone;
+            if (line) {
+                const card = tile.cards;
+                const text = card.paused ? t('cards.paused') : !card.busy ? '' :
+                    card.step === 'ratings' ? (card.ratingsTotal ? t('cards.ratingsProgress', {
+                        page: card.ratingsPage, total: card.ratingsTotal
+                    }) : t('cards.ratingsPreparing')) :
+                    card.pictureTotal > 0 ? t('cards.pictures', { done: card.pictures, total: card.pictureTotal }) :
+                    card.total ? t('cards.tilePage', card) : t('cards.preparing');
+                line.textContent = text;
+                line.hidden = !text;
+                if (text) line.setAttribute('title', text);
+                else line.removeAttribute('title');
+            }
+            if (button && (dot || line)) button.setAttribute('title', t(summary.key, { game: tile.desc.displayName }));
         }
     }
 
@@ -292,7 +310,7 @@
         const game = tile.game;
         const features = tile.desc.features;
         const preview = !!features.preview;
-        const previewBusy = preview && (game.busy || tile.setupBusy || tile.verifying || tile.startingCards);
+        const previewBusy = preview && (game.busy || tile.setupBusy || tile.verifying || tile.startingCards || tile.cards.busy);
         const ready = !!game.ready;
         const canPlay = ready || !!game.runtimeFresh;
         const setUp = ready || !!game.setUp;
@@ -311,12 +329,14 @@
         const sourceMessage = shared ? t('migration.block.' + shared) :
             missing ? t(game.sourcePath ? 'inPlace.missingPath' : 'inPlace.invalidRecord', { path: game.sourcePath }) :
             game.checkingRuntime ? t('play.runtimeChecking') :
-            game.runtimeUnavailable ? t('inPlace.runtimeUnavailable', { game: tile.desc.displayName }) :
+            game.runtimeUnavailable ? t(state.settings.offline || state.settings.offlineSaved ?
+                'gameChannel.homeOffline' : 'inPlace.runtimeUnavailable', { game: tile.desc.displayName }) :
             game.runtimeFresh ? t(game.runtimeFreshSource === 'channel' ? 'runtimeRepair.freshDownloaded' : 'runtimeRepair.fresh') :
             game.runtimeError ? t('runtimeRepair.problem', { detail: game.runtimeError }) :
             setUp && !ready ? t('inPlace.runtimeMissing') :
             [game.firstStart && t('play.firstStart'), game.updated && !versionNote && t('play.baseOnly')].filter(Boolean).join(' ');
         status('game-source-notice', [sourceMessage, versionNote].filter(Boolean).join(' '));
+        paintHomeRuntime(tile);
         const locked = state.startup.waiting || state.startup.deferred;
         const runtimeLocked = owner => phaseActive(owner) || owner.game.runtimeInUse || owner.repairing ||
             owner.cards.busy || owner.setupBusy || locked || !!owner.game.sharedInstallBlock;
@@ -330,8 +350,8 @@
         status('runtime-update-result', tile.results.update);
         const updateAction = $('launcher-update-action');
         if (window.LauncherUpdate.status?.state === 'ready') updateAction.disabled = restartBlocked();
-        $('play').disabled = previewBusy || !canPlay || locked || active || tile.startingPlay || tile.cards.busy ||
-            tile.startingCards || game.runtimeInUse || tile.repairing || !!shared;
+        $('play').disabled = previewBusy || !canPlay || locked || active || tile.startingPlay ||
+            (game.runtimeInUse && !game.cardImporting) || tile.repairing || !!shared;
         $('play').hidden = active;
         $('show26-play-offline').hidden = !preview || !setUp || active;
         $('show26-play-offline').disabled = $('play').disabled;
@@ -411,6 +431,88 @@
         status(id('settings-runtime-note'), blocked ? t('runtimeChange.blockedShort') : '');
         $(id('settings-runtime-note')).title = blocked ? t('runtimeChange.blocked') : '';
         status(id('settings-runtime-result'), owner.results.update);
+    }
+
+    function homeRuntimeOffer(info) {
+        return !!info.latest && (info.phase === 'available' || info.phase === 'up-to-date' ||
+            (info.phase === 'error' && !!info.downloadAssets?.length));
+    }
+
+    function paintHomeRuntime(tile) {
+        if (!tile) return;
+        const view = window.GameChannelView;
+        const game = tile.game;
+        const info = view?.info(tile.desc.key);
+        if (game.ready) tile.homeInstall = false;
+        const shown = !tile.desc.features.preview && (game.runtimeUnavailable || (tile.homeInstall && game.setUp));
+        const offline = state.settings.offline || state.settings.offlineSaved;
+        const section = $('home-runtime-download');
+        section.hidden = !shown;
+        if (section.hidden) return;
+        const action = $('home-runtime-action');
+        if (offline) {
+            action.hidden = true;
+            $('home-runtime-cancel').hidden = true;
+            $('home-runtime-progress-row').hidden = true;
+            status('home-runtime-status', '');
+            return;
+        }
+        const locked = state.startup.waiting || state.startup.deferred || !!game.sharedInstallBlock;
+        const attempt = info && JSON.stringify([game.folder, info.channel]);
+        if (state.page === 'game' && !locked && attempt && tile.homeChecked !== attempt && !tile.homeRuntimeWork &&
+            (!info.phase || info.phase === 'idle')) {
+            tile.homeChecked = attempt;
+            void homeRuntimeAction(tile, false);
+        }
+        const phase = info?.phase;
+        const downloading = phase === 'downloading';
+        const retry = phase === 'error' || phase === 'unpublished';
+        action.textContent = retry ? t('gameChannel.homeRetry') : info && homeRuntimeOffer(info) ?
+            t(info.missing > 0 ? 'gameChannel.homeOffer' : 'gameChannel.homeCached',
+                { version: info.latest, size: view.size(info.missing) }) : t('gameChannel.homeDownload');
+        action.hidden = downloading || phase === 'installing';
+        action.disabled = !view || !!locked || !!game.checkingRuntime || !!tile.homeRuntimeWork || !!info?.busy || !!info?.blocked;
+        const cancel = $('home-runtime-cancel');
+        if (!downloading) tile.homeCanceling = false;
+        cancel.hidden = !downloading;
+        cancel.disabled = !!tile.homeCanceling;
+        $('home-runtime-progress-row').hidden = !downloading;
+        const bar = $('home-runtime-progress');
+        if (downloading && info.total > 0) {
+            bar.setAttribute('max', String(info.total));
+            bar.setAttribute('value', String(info.done || 0));
+        } else bar.removeAttribute('value');
+        const message = tile.homeCanceling && downloading ? t('cards.canceling') :
+            info?.canceled ? t('gameChannel.homeCanceled') : phase && phase !== 'idle' ? view.line(info) :
+            tile.homeRuntimeWork ? t('gameChannel.checking') : '';
+        $('home-runtime-progress-label').textContent = downloading ? message : '';
+        status('home-runtime-status', downloading ? '' : message);
+    }
+
+    async function homeRuntimeAction(tile, userRequested) {
+        if (tile.homeRuntimeWork) return;
+        const view = window.GameChannelView;
+        const key = tile.desc.key;
+        const info = view.info(key) || {};
+        tile.homeRuntimeWork = true;
+        try {
+            let offered = info;
+            if (!homeRuntimeOffer(offered)) {
+                await view.checkGame(key);
+                offered = view.info(key) || {};
+                if (['error', 'unpublished'].includes(info.phase)) return;
+            }
+            if (userRequested && homeRuntimeOffer(offered)) {
+                tile.homeInstall = true;
+                if (await view.fetchSet(key, undefined, offered.latest, true)) await gameState(tile);
+            }
+        } catch (error) {
+            console.error(error);
+            window.showToast(t('support.error'), 'error');
+        } finally {
+            tile.homeRuntimeWork = false;
+            if (isCurrent(tile)) paintHomeRuntime(tile);
+        }
     }
 
     function restartBlocked() {
@@ -539,9 +641,9 @@
                 { day: 'numeric', month: 'short', year: 'numeric', ...(local ? {} : { timeZone: 'UTC' }) }).format(date)
         }) : t('cards.none'));
         const button = $('import-cards');
-        button.disabled = !!(blocked || card.busy || tile.startingCards);
-        status('cards-blocked', blocked && !card.busy ? t('cards.' + blocked) : '');
-        $('cancel-card-import').hidden = !card.busy;
+        button.disabled = !!(blocked || card.busy || card.paused || card.resuming || tile.startingCards);
+        status('cards-blocked', card.paused ? t('cards.paused') : blocked && !card.busy ? t('cards.' + blocked) : '');
+        $('cancel-card-import').hidden = !(card.busy || card.wanted);
         $('cancel-card-import').disabled = !!card.canceling;
         paintCardProgress(tile);
         const note = tile.desc.key === show23Game.key ? cardsNote(card) :
@@ -550,7 +652,14 @@
         $('cards-note').textContent = t(note);
         const result = tile.desc.key === 'show20' && ['network', 'canceled', 'serverRunning'].includes(card.result) ?
             card.result + 'Show20' : card.result;
-        status('cards-result', result && result !== 'complete' ? t('cards.' + result, { path: card.log || '' }) : '');
+        let message = result && result !== 'complete' ? t('cards.' + result, { path: card.log || '' }) : '';
+        if (card.ratings && card.result) {
+            const step = t(card.step === 'ratings' ? 'cards.ratings' : 'cards.title');
+            const detail = { failed: 'downloadFailed', launch: 'downloadLaunch', canceledShow20: 'downloadCanceled',
+                complete: 'downloadComplete' }[result] || result;
+            message = t('cards.stepResult', { step, result: t('cards.' + detail, { path: card.log || '' }) });
+        }
+        status('cards-result', message);
     }
 
     function paintCardProgress(tile, prefix = '') {
@@ -564,10 +673,30 @@
             progress.setAttribute('max', String(card.total));
             progress.setAttribute('value', String(card.page));
         } else progress.removeAttribute('value');
-        const text = t(card.canceling ? 'cards.canceling' : card.total ? 'cards.progress' : 'cards.preparing', card);
-        const left = pageTimeLeft(tile);
+        const text = t(card.canceling ? 'cards.canceling' : card.step === 'ratings' && !card.total ?
+            'cards.cardsFinished' : card.total ? 'cards.progress' : 'cards.preparing', card);
+        const left = card.step === 'ratings' ? '' : pageTimeLeft(tile, card, 'pageRate');
         status(prefix + 'cards-progress-text', left ? text + ' · ' + left : text);
         paintCardPictures(tile, window.LauncherI18n.getLanguage(), prefix);
+        if (!prefix) paintCardRatings(tile);
+    }
+
+    function paintCardRatings(tile) {
+        const card = tile.cards;
+        const shown = card.ratings && card.busy;
+        $('cards-ratings-row').hidden = !shown;
+        const bar = $('cards-ratings');
+        if (!shown || !card.ratingsTotal) bar.removeAttribute('value');
+        else {
+            bar.setAttribute('max', String(card.ratingsTotal));
+            bar.setAttribute('value', String(card.ratingsPage));
+        }
+        const progress = { busy: shown && card.step === 'ratings', page: card.ratingsPage, total: card.ratingsTotal,
+            etaSeconds: card.ratingsEtaSeconds, canceling: card.canceling };
+        const left = pageTimeLeft(tile, progress, 'ratingsRate');
+        const text = t(progress.busy ? progress.total ? 'cards.ratingsProgress' : 'cards.ratingsPreparing' :
+            'cards.ratingsWaiting', progress);
+        status('cards-ratings-text', shown ? [text, left].filter(Boolean).join(' · ') : '');
     }
 
     function paintPreviewCards(tile) {
@@ -607,7 +736,7 @@
     function cardDownloadNotice(tile) {
         const game = tile.desc.key;
         const duration = game === show23Game.key ? cardsNote(tile.cards) :
-            game === 'show20' ? 'cards.firstShow20' : 'cards.firstLong';
+            game === 'show20' ? (tile.cards.ratings ? 'cards.firstShow20Ratings' : 'cards.firstShow20') : 'cards.firstLong';
         return [t(duration), t('cards.canCancel'), ...(game === 'show26' ? [] : [t('cards.resumes')])].join(' ');
     }
 
@@ -627,25 +756,26 @@
             const content = tile.game.cardContent;
             return content?.catalogue && content.pictures > 0;
         }
-        return !!tile.cards.date && Number.isSafeInteger(tile.cards.cards);
+        return !!tile.cards.date && Number.isSafeInteger(tile.cards.cards) &&
+            (!tile.cards.ratings || tile.cards.ratingsReady === true);
     }
 
     // Cached pages may replay in one poll. Start weighing the pace once single pages take real time.
-    function pageTimeLeft(tile) {
-        const card = tile.cards;
+    function pageTimeLeft(tile, card, rateKey) {
         if (!card.busy || !card.total || card.page >= card.total || card.counted || card.canceling) {
-            tile.pageRate = null;
+            tile[rateKey] = null;
             return '';
         }
         const now = Date.now();
-        const previous = tile.pageRate;
+        const previous = tile[rateKey];
         if (!previous || previous.total !== card.total || previous.page !== card.page) {
             const step = previous && previous.total === card.total && card.page === previous.page + 1 ?
                 (now - previous.at) / 1000 : 0;
             const seconds = step >= 0.5 ? (previous.seconds ? previous.seconds * 0.65 + step * 0.35 : step) : 0;
-            tile.pageRate = { page: card.page, total: card.total, at: now, seconds };
+            tile[rateKey] = { page: card.page, total: card.total, at: now, seconds };
         }
-        const each = tile.pageRate.seconds;
+        if (Number.isFinite(card.etaSeconds) && card.etaSeconds >= 0) return timeLeft(card.etaSeconds);
+        const each = tile[rateKey].seconds;
         return each ? timeLeft((card.total - card.page) * each) : t('cards.estimating');
     }
 
@@ -656,7 +786,8 @@
         const card = tile.cards;
         const counted = Number.isSafeInteger(card.pictureTotal) && Number.isSafeInteger(card.pictures);
         const pagesDone = card.total > 0 && card.page >= card.total;
-        const shown = tile.desc.key !== 'show20' && !!card.busy && (counted ? card.pictureTotal > 0 : pagesDone);
+        const shown = tile.desc.key !== 'show20' && !!card.busy &&
+            (counted ? card.pictureTotal > 0 : pagesDone && !Number.isSafeInteger(card.elapsedSeconds));
         $(prefix + 'cards-pictures-row').hidden = !shown;
         const bar = $(prefix + 'cards-pictures');
         if (!shown) {
@@ -689,8 +820,9 @@
         }
         const start = tile.pictureRate;
         const done = card.pictures - start.count, elapsed = (now - start.at) / 1000;
-        const measured = done >= 5 && elapsed >= 5;
-        if (!measured && tile.desc.features.preview) return '';
+        const minimum = tile.desc.features.preview ? 1 : 5;
+        const measured = done >= minimum && elapsed >= minimum;
+        if (!measured && tile.desc.features.preview) return t('cards.estimating');
         return timeLeft(remaining * (measured ? elapsed / done : 0.86));
     }
 
@@ -709,36 +841,41 @@
         }
         tile.cards = await run('get-card-import', { game: tile.desc.key }) || {};
         paintHome();
+        if (!tile.followingCards && cardWork(tile)) followCards(tile).catch(console.error);
+    }
+
+    function cardWork(tile) {
+        return tile.cards.busy || tile.cards.paused || tile.cards.resuming;
+    }
+
+    async function followCards(tile) {
+        tile.followingCards = true;
+        try {
+            while (cardWork(tile)) {
+                await sleep(250);
+                await refreshCards(tile);
+            }
+        } finally {
+            tile.followingCards = false;
+        }
+        await gameState(tile);
     }
 
     async function startCards(tile = cur()) {
-        if (!tile.desc.features.cardImport || !cardsSupported(tile) || tile.startingCards || tile.followingCards || tile.cards.busy) return;
+        if (!tile.desc.features.cardImport || !cardsSupported(tile) || tile.startingCards || cardWork(tile)) return;
         tile.startingCards = true;
         paintHome();
         try {
             const result = await run('start-card-import', { game: tile.desc.key });
-            if (result !== 'started') {
-                await refreshCards(tile);
-                tile.cards.result = result || 'launch';
-                return;
-            }
-            tile.followingCards = true;
-            do {
-                await refreshCards(tile);
-                if (!tile.cards.busy) break;
-                await sleep(250);
-            } while (true);
+            await refreshCards(tile);
+            if (result !== 'started') tile.cards.result = result || 'launch';
         } catch (error) {
             tile.cards.result = 'launch';
             throw error;
         } finally {
             tile.startingCards = false;
-            tile.followingCards = false;
             paintHome();
         }
-        // A status read while the import ran says the runtime is in use, which keeps Play disabled; read
-        // it again now that the import has ended, as Verify Files and Play do when they end.
-        await gameState(tile);
     }
 
     async function offerCardImport(tile) {
@@ -1244,6 +1381,13 @@
         }
         if (finished) {
             await window.GameChannelView?.reread();
+            if (tile.game.runtimeUnavailable) {
+                tile.page = 'game';
+                if (isCurrent(tile) && state.page === 'setup') {
+                    showPage('game');
+                    $('home-runtime-download').scrollIntoView?.({ block: 'nearest' });
+                }
+            }
             await offerCardImport(tile);
         }
     }
@@ -1925,13 +2069,13 @@
         if (state.confirmingClose) return;
         state.confirmingClose = true;
         try {
-            let playing = false;
-            for (const tile of tiles()) {
-                const play = await run(tile.desc.commands.playStatus);
-                if (play?.phase && play.phase !== 'idle') playing = true;
-            }
-            if (playing) {
-                const choice = await window.showMessageBox(t('play.closeTitle'), t('play.closeBody'),
+            const work = await run('get-close-work') || {};
+            const playOnly = work.play && !work.cards && !work.setup && !work.verify && !work.previewCards;
+            const lines = [work.play && t('play.closeBody'), work.cards && t('cards.closeBody'),
+                work.previewCards && t('cards.closePreview'), work.setup && t('cards.closeSetup'),
+                work.verify && t('cards.closeVerify')].filter(Boolean);
+            if (lines.length) {
+                const choice = await window.showMessageBox(t(playOnly ? 'play.closeTitle' : 'cards.closeTitle'), lines.join(' '),
                     [{ label: t('common.cancel'), cancel: true }, t('play.stopClose')]);
                 if (choice !== 1) return;
                 await run('close', { confirmed: true });
@@ -1941,7 +2085,8 @@
 
     async function startPlay(mode) {
         const tile = cur();
-        if (tile.followingPlay || tile.startingPlay || tile.cards.busy || tile.startingCards) return;
+        if (tile.followingPlay || tile.startingPlay ||
+            (tile.desc.features.preview && (tile.cards.busy || tile.startingCards))) return;
         tile.startingPlay = true;
         paintHome();
         try {
@@ -2029,7 +2174,31 @@
             const tile = state.tiles[detail.game];
             if (tile) changeRuntime(tile, detail.button, detail.operation).catch(console.error);
         });
-        document.addEventListener('game-channel-rendered', paintHomeVersions);
+        document.addEventListener('game-channel-rendered', () => {
+            paintHomeVersions();
+            paintHomeRuntime(cur());
+        });
+        bind('home-runtime-action', 'click', () => homeRuntimeAction(cur(), true));
+        bind('home-runtime-cancel', 'click', async () => {
+            const tile = cur();
+            tile.homeCanceling = true;
+            paintHomeRuntime(tile);
+            try {
+                if (!await run('cancel-game-channel', { game: tile.desc.key })) tile.homeCanceling = false;
+            }
+            catch (error) {
+                tile.homeCanceling = false;
+                throw error;
+            }
+            finally {
+                if (isCurrent(tile)) paintHomeRuntime(tile);
+            }
+        });
+        bind('home-runtime-zip', 'click', async () => {
+            const opening = openSettings();
+            $('settings-updates').scrollIntoView?.({ block: 'start' });
+            await opening;
+        });
         bind('retry-launcher-version', 'click', () => window.LauncherUpdate.retry());
         bind('stop-play', 'click', async () => {
             const tile = cur();
@@ -2045,10 +2214,8 @@
         });
         bind('cancel-card-import', 'click', async () => {
             const tile = cur();
-            if (await run('cancel-card-import', { game: tile.desc.key }) && tile.cards.busy) {
-                tile.cards.canceling = true;
-                paintHome();
-            }
+            if (await run('cancel-card-import', { game: tile.desc.key })) await refreshCards(tile);
+            else if (tile.cards.wanted) window.showToast(t('settings.saveError'), 'error');
         });
         bind('verify', 'click', verify);
         bind('mods', 'click', () => {

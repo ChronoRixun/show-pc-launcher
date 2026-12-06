@@ -25,6 +25,13 @@ namespace commands
 
     bool play_active();
     bool card_import_active();
+    struct close_work
+    {
+        bool play{}, cards{}, setup{}, verify{}, preview_cards{};
+        explicit operator bool() const { return play || cards || setup || verify || preview_cards; }
+    };
+    close_work active_close_work();
+    void begin_shutdown();
     bool restart_launcher(std::string& error);
     void stop_workers();
     void register_all_commands(cef::cef_ui& cef_ui);

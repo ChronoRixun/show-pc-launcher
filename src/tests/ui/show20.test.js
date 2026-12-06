@@ -66,6 +66,7 @@ test('Show 20 confirms the first download, estimates from slow pages and never w
     view.setCards(progress(380));
     await view.clock.advance(250);
     assert.equal(view.id('cards-pictures-row').hidden, true);
+    assert.equal(view.id('cards-ratings-row').hidden, true);
     view.id('cancel-card-import').click();
     await view.clock.advance(0);
     assert.equal(view.send('cancel-card-import')[0].payload.game, 'show20');
@@ -73,6 +74,31 @@ test('Show 20 confirms the first download, estimates from slow pages and never w
     await view.clock.advance(250);
     assert.match(view.id('cards-result').textContent, /finished pages are kept/i);
     assert.doesNotMatch(view.id('cards-result').textContent, /pictures/i);
+});
+
+test('Show 20 with ratings capability confirms both steps and uses the supplied ETA', async () => {
+    const view = open({ supported: true, ratings: true, ratingsReady: false });
+    await view.clock.advance(0);
+    view.id('import-cards').click();
+    await view.clock.advance(0);
+    const box = view.id('message-box');
+    assert.match(box.querySelector('.mb-content').textContent, /about 30 minutes for the cards.*about 40 minutes for the Live ratings/i);
+    view.setCards({ supported: true, ratings: true, busy: true, step: 'cards', page: 8, total: 360, etaSeconds: 91 });
+    box.querySelectorAll('button')[1].click();
+    await view.clock.advance(0);
+    assert.equal(view.id('cards-ratings-row').hidden, false);
+    assert.match(view.id('cards-ratings-text').textContent, /after the cards/i);
+    assert.match(view.id('cards-progress-text').textContent, /Page 8 of 360 · about 2 min left/);
+    view.setCards({ supported: true, ratings: true, busy: true, step: 'ratings', page: 360, total: 360,
+        ratingsPage: 27, ratingsTotal: 470, ratingsEtaSeconds: 931 });
+    await view.clock.advance(250);
+    assert.equal(view.id('cards-ratings').getAttribute('value'), '27');
+    assert.equal(view.id('cards-ratings').getAttribute('max'), '470');
+    assert.match(view.id('cards-ratings-text').textContent, /Live ratings: page 27 of 470 · about 16 min left/);
+    assert.match(view.id('show20').querySelector('.nav-card-status').textContent, /Live ratings: page 27 of 470/);
+    view.setCards({ supported: true, ratings: true, step: 'ratings', result: 'network' });
+    await view.clock.advance(250);
+    assert.match(view.id('cards-result').textContent, /Live ratings.*connection failed/i);
 });
 
 test('Show 20 displays the installed runtime immediately after Set up', async () => {

@@ -32,6 +32,7 @@ namespace set_manifest
         std::string min_launcher;
         std::array<package, runtime_parts.size()> packages; // emulator, server, profile
         bool mod_overlay{};
+        bool ratings_import{};
     };
 
     std::optional<manifest> parse(std::string_view json, std::string& error);

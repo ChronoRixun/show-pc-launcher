@@ -50,7 +50,9 @@ namespace parts
     bool ordinary_path(const std::filesystem::path& path, bool allow_missing = false);
     installed_runtime read_runtime(const std::filesystem::path& install);
     installed_runtime read_runtime(const std::filesystem::path& install, const std::string& release);
+    bool runtime_selection_missing(const std::filesystem::path& install);
     bool supports_mod_overlay(const installed_runtime& runtime);
+    bool supports_ratings_import(const installed_runtime& runtime);
     bool runtime_in_use(const std::filesystem::path& install);
     // The game's server files (games::game_descriptor::server_files) that a bundle's server part must
     // list, besides its Python and script, before it is installed, activated or used for a repair.
@@ -78,16 +80,18 @@ namespace parts
     bool has_bundled_part(const installed_runtime& bundle, id part);
     bool card_server_supported(const installed_runtime& runtime, server_files required);
     bool verify_card_import_runtime(const installed_runtime& runtime, std::string_view launcher_version,
-                                    std::string& message, const games::game_descriptor& game = games::show23);
-    bool verify_runtime(const installed_runtime& runtime, std::string_view launcher_version, std::string& message);
+                                    std::string& message, const games::game_descriptor& game = games::show23,
+                                    const std::function<bool()>& cancel = {});
+    bool verify_runtime(const installed_runtime& runtime, std::string_view launcher_version, std::string& message,
+                        const std::function<bool()>& cancel = {});
     std::string play_layout_error(const installed_runtime& runtime, std::string_view script = "olserver.py");
     bool verify_play_runtime(const installed_runtime& runtime, std::string_view launcher_version, std::string& message,
-                             std::string_view script = "olserver.py");
+                             std::string_view script = "olserver.py", const std::function<bool()>& cancel = {});
     std::string server_state_error(const std::filesystem::path& install, std::string_view server_version);
     // Caller holds the exclusive lease, or a shared lease and the Play activity lock.
     bool remember_server_state_version(const std::filesystem::path& install, std::string_view server_version);
 
     bool ready(const installed_runtime& runtime);
     bool runtime_ready(const installed_runtime& runtime);
-    std::string verify_files(const installed_runtime& runtime);
+    std::string verify_files(const installed_runtime& runtime, const std::function<bool()>& cancel = {});
 }

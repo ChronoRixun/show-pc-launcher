@@ -198,6 +198,7 @@ def session(name, port, exe=None, env=None, *, flags=()):
                                            stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
         launcher = attach(name, port, process)
         launcher.pid = process.pid if process else None
+        launcher.process = process
         yield launcher
     finally:
         try:

@@ -267,6 +267,22 @@ TEST(setup_in_place_publishes_record_before_marker_and_can_be_repeated_without_t
     CHECK(snapshot(*f.request.update) == update);
 }
 
+TEST(setup_in_place_can_stop_during_verification_without_replacing_an_existing_install)
+{
+    fixture f;
+    CHECK(f.run().finished());
+    const auto record = read(f.record());
+    bool canceled = false;
+    f.options.cancel = [&] { return canceled; };
+    const auto interrupted = f.run([&](const setup_report& progress)
+    {
+        if (progress.stages[index(setup_stage::verify)].state == stage_state::running) canceled = true;
+    });
+    CHECK(interrupted.canceled && !interrupted.finished());
+    CHECK(interrupted.stages[index(setup_stage::verify)].state == stage_state::stopped);
+    CHECK(fs::exists(f.marker()) && read(f.record()) == record);
+}
+
 TEST(setup_without_unpacker_or_with_mixed_input_stops_without_creating_an_install)
 {
     fixture f;

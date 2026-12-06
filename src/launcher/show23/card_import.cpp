@@ -6,6 +6,7 @@
 #include "server_paths.hpp"
 
 #include <utils/named_mutex.hpp>
+#include <utils/string.hpp>
 #include <array>
 #include <atomic>
 #include <charconv>
@@ -57,7 +58,84 @@ namespace show23
         // Windows mutexes are recursive on one thread. Prevent accidental reentry as well: one activity of
         // this launcher at a time, named so a refusal can say which one runs.
         std::atomic<activity> activity_started{activity::none};
+        constexpr std::size_t progress_line_limit = 512;
 
+        bool parse_page_json(std::string_view body, card_progress& progress, card_step step)
+        {
+            rapidjson::Document doc;
+            doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(body.data(), body.size());
+            if (doc.HasParseError() || !doc.IsObject()) return false;
+            const auto name = doc.FindMember("step"), done = doc.FindMember("done"), total = doc.FindMember("total");
+            if (name == doc.MemberEnd() || !name->value.IsString() ||
+                std::string_view(name->value.GetString(), name->value.GetStringLength()) !=
+                    (step == card_step::cards ? "cards" : "ratings") ||
+                done == doc.MemberEnd() || !done->value.IsUint() || total == doc.MemberEnd() ||
+                !total->value.IsUint() || !total->value.GetUint() || done->value.GetUint() > total->value.GetUint())
+                return false;
+            progress.page = done->value.GetUint();
+            progress.total = total->value.GetUint();
+            progress.done = false;
+            progress.eta_seconds.reset();
+            const auto eta = doc.FindMember("eta_s");
+            if (eta != doc.MemberEnd() && eta->value.IsNumber())
+            {
+                const auto seconds = eta->value.GetDouble();
+                if (seconds >= 0 && seconds <= 7 * 24 * 60 * 60) progress.eta_seconds = seconds;
+            }
+            return true;
+        }
+    }
+
+    card_download_request::card_download_request(std::string_view saved)
+    {
+        if (saved.find('\0') != saved.npos) return;
+        if (saved.starts_with("ratings\n"))
+        {
+            step_ = card_step::ratings;
+            saved.remove_prefix(8);
+        }
+        else if (saved.starts_with("cards\n")) saved.remove_prefix(6);
+        else return;
+        install_ = utils::string::utf8_to_path(std::string(saved));
+        resume_ = wanted();
+    }
+
+    std::string card_download_request::record() const
+    {
+        if (!wanted()) return {};
+        return (step_ == card_step::cards ? "cards\n" : "ratings\n") + utils::string::path_to_utf8(install_);
+    }
+
+    void card_download_request::begin(const fs::path& install)
+    {
+        clear();
+        install_ = install;
+    }
+
+    void card_download_request::clear()
+    {
+        install_.clear();
+        step_ = card_step::cards;
+        paused_ = resume_ = false;
+    }
+
+    bool card_download_request::forget_other_install(const std::optional<fs::path>& install)
+    {
+        if (!wanted() || install == install_) return false;
+        clear();
+        return true;
+    }
+
+    bool card_download_request::take_resume(bool blocked)
+    {
+        if (!resume_ || paused_ || blocked) return false;
+        resume_ = false;
+        return true;
+    }
+
+    void card_download_request::pause_for_play()
+    {
+        if (wanted()) paused_ = resume_ = true;
     }
 
     void card_progress_lines::append(std::string_view bytes, const reporter& report)
@@ -65,14 +143,14 @@ namespace show23
         for (const char ch : bytes)
         {
             if (ch == '\n') { finish(report); continue; }
-            if (line_.size() < 512 && !discard_) line_ += ch;
+            if (line_.size() < progress_line_limit && !discard_) line_ += ch;
             else discard_ = true;
         }
     }
 
     void card_progress_lines::finish(const reporter& report)
     {
-        if (!discard_ && parse_card_progress(line_, progress_) && report) report(progress_);
+        if (!discard_ && parse_card_progress(line_, progress_, step_) && report) report(progress_);
         line_.clear();
         discard_ = false;
     }
@@ -113,26 +191,30 @@ namespace show23
 
     activity activity_lock::holder() { return activity_started.load(); }
 
-    bool parse_card_progress(std::string_view line, card_progress& progress)
+    bool parse_card_progress(std::string_view line, card_progress& progress, card_step step)
     {
+        if (line.size() > progress_line_limit || line.find('\0') != line.npos) return false;
         if (line.ends_with('\r')) line.remove_suffix(1);
+        constexpr std::string_view json_prefix = "progress: ";
+        if (line.starts_with(json_prefix)) return parse_page_json(line.substr(json_prefix.size()), progress, step);
         constexpr std::string_view page_prefix = "import: page ";
         constexpr std::string_view done_prefix = "import: done ";
-        constexpr std::string_view done_suffix = " cards";
+        const std::string_view done_suffix = step == card_step::cards ? " cards" : " ratings";
         constexpr std::string_view pictures_prefix = "import: pictures ";
-        if (line.starts_with(page_prefix))
+        if (step == card_step::cards && line.starts_with(page_prefix))
         {
             line.remove_prefix(page_prefix.size());
             const auto slash = line.find('/');
             unsigned page{}, total{};
             if (slash == line.npos || !number(line.substr(0, slash), page) ||
                 !number(line.substr(slash + 1), total) || !page || page > total) return false;
+            if (progress.page != page || progress.total != total) progress.eta_seconds.reset();
             progress.page = page;
             progress.total = total;
             progress.done = false;
             return true;
         }
-        if (line.starts_with(pictures_prefix))
+        if (step == card_step::cards && line.starts_with(pictures_prefix))
         {
             // "import: pictures N/M", optionally followed by " <bytes> bytes".
             line.remove_prefix(pictures_prefix.size());
@@ -170,9 +252,11 @@ namespace show23
         return false;
     }
 
-    std::optional<card_status> read_card_status(const fs::path& install, const games::game_descriptor& game)
+    namespace
     {
-        const auto cache = inspect(install / game.import_cache);
+    std::optional<card_status> read_completed_import(const fs::path& root, const char* count_field, bool require_finished)
+    {
+        const auto cache = inspect(root);
         if (cache.error != path_error::none || !cache.directory) return std::nullopt;
         std::optional<card_status> newest;
         std::error_code error;
@@ -191,7 +275,7 @@ namespace show23
             rapidjson::Document doc;
             doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(bytes.data(), bytes.size());
             if (doc.HasParseError() || !doc.IsObject()) continue;
-            const auto complete = doc.FindMember("complete"), count = doc.FindMember("cards"), stamp = doc.FindMember("date");
+            const auto complete = doc.FindMember("complete"), count = doc.FindMember(count_field), stamp = doc.FindMember("date");
             if (complete == doc.MemberEnd() || !complete->value.IsTrue() || count == doc.MemberEnd() ||
                 !count->value.IsUint() || stamp == doc.MemberEnd() || !stamp->value.IsString() ||
                 std::string_view(stamp->value.GetString(), stamp->value.GetStringLength()) != date) continue;
@@ -203,15 +287,28 @@ namespace show23
                 const std::string_view text(finish->value.GetString(), finish->value.GetStringLength());
                 if (utc_timestamp(text, date)) finished = text;
             }
+            if (require_finished && finished.empty()) continue;
             newest = card_status{count->value.GetUint(), date, std::move(finished), cache.path / folder};
         }
         return newest;
     }
+    }
+
+    std::optional<card_status> read_card_status(const fs::path& install, const games::game_descriptor& game)
+    {
+        return read_completed_import(install / game.import_cache, "cards", false);
+    }
+
+    bool ratings_import_complete(const fs::path& install)
+    {
+        return read_completed_import(install / "data/import-cache/ratings", "ratings", true).has_value();
+    }
 
     card_import_result import_cards(const fs::path& install, const fs::path& server_folder,
         const std::function<bool()>& cancel, const std::function<void(const card_progress&)>& report,
-        const games::game_descriptor& game)
+        const games::game_descriptor& game, card_step step)
     {
+        const bool ratings = step == card_step::ratings;
         activity_lock lock(activity::cards, {}, game);
         if (!lock) return {"occupied"};
         if (!local_server_ports_available(game)) return {"serverRunning"};
@@ -228,7 +325,7 @@ namespace show23
         if (logs.error != path_error::none || !logs.directory) return {"logUnavailable"};
 
         static std::atomic_uint sequence{};
-        const auto log = logs.path / ("card-import-" + std::to_string(GetCurrentProcessId()) + "-" +
+        const auto log = logs.path / (std::string(ratings ? "ratings-import-" : "card-import-") + std::to_string(GetCurrentProcessId()) + "-" +
             std::to_string(GetTickCount64()) + "-" + std::to_string(++sequence) + ".log");
         const handle logfile(CreateFileW(extended(log).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
             CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
@@ -239,8 +336,9 @@ namespace show23
         handle reader(read), writer(write);
         const handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
             &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-        const std::array args{std::wstring(L"-u"), script.path.native(), std::wstring(L"import-cards"),
-            std::wstring(L"--install"), target.path.native(), std::wstring(L"--pictures")};
+        std::vector<std::wstring> args{L"-u", script.path.native(), ratings ? L"import-ratings" : L"import-cards",
+            L"--install", target.path.native()};
+        if (!ratings) args.emplace_back(L"--pictures");
         child_process child;
         std::vector<environment_entry> environment;
         for (const auto& [name, value] : game.server_environment) environment.emplace_back(name, value);
@@ -249,7 +347,7 @@ namespace show23
             return {"failed", log};
         writer = {};
 
-        card_progress_lines lines;
+        card_progress_lines lines(step);
         DWORD logged{};
         constexpr DWORD limit = 2 * 1024 * 1024;
         const auto drain = [&]
@@ -278,12 +376,14 @@ namespace show23
         }
         const bool canceled = requested_cancel();
         const auto code = child.exit_code();
-        if (!child.stop()) return {"failed", log};
+        if (!child.stop()) return {"stopFailed", log};
         drain();
         lines.finish(report);
+        if (code == 0 && lines.completed() &&
+            (ratings ? ratings_import_complete(target.path) : read_card_status(target.path, game).has_value()))
+            return {"complete", log};
         if (canceled) return {"canceled", log};
         if (code == 2) return {"network", log};
-        if (code != 0 || !lines.completed() || !read_card_status(target.path, game)) return {"failed", log};
-        return {"complete", log};
+        return {"failed", log};
     }
 }

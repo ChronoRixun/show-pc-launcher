@@ -116,6 +116,27 @@ TEST(runtime_update_commits_a_verified_slot_and_preserves_the_previous_one)
     CHECK(read(old.install / "manifests/runtime.txt") == "0.2.0\n");
 }
 
+TEST(runtime_preserves_ratings_capability_across_staging_repair_and_restore)
+{
+    fixture old("0.1.1"), capable("0.1.2"), next("0.1.3");
+    const auto relative = fs::path("manifests/0.1.2/server.json");
+    const auto plain = read(capable.bundle / relative);
+    write(capable.bundle / relative, R"({"ratings_import_v1":true,)" + plain.substr(1));
+    const auto enabled = [&] { return parts::supports_ratings_import(parts::read_runtime(old.install)); };
+    CHECK(parts::stage_bundled_runtime(old.bundle, old.install, old.version, show23_server));
+    CHECK(!enabled());
+    CHECK(parts::change_runtime(capable.bundle, old.install, capable.version, show23_server, parts::runtime_change::update).empty());
+    CHECK(enabled());
+    write(old.install / relative, plain);
+    write(old.install / "runtime/0.1.2/server/olserver.py", "bad");
+    CHECK(parts::repair_bundled_runtime(capable.bundle, old.install, capable.version, show23_server).empty());
+    CHECK(enabled());
+    CHECK(parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::update).empty());
+    CHECK(!enabled());
+    CHECK(parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::rollback).empty());
+    CHECK(enabled());
+}
+
 TEST(runtime_update_refuses_busy_incompatible_or_corrupt_targets)
 {
     fixture old("0.2.0"), next("0.2.1");

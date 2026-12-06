@@ -109,9 +109,12 @@ namespace parts
         if (doc.HasParseError() || !doc.IsObject())
             return invalid("Expected a schema 1 part manifest with unique, known fields.");
         const auto overlay = doc.FindMember("mod_overlay_v1");
-        const auto known_fields = overlay == doc.MemberEnd()
-            ? object_has_keys(doc, {"schema", "part", "version", "channel", "min_launcher", "files", "compatibility"})
-            : object_has_keys(doc, {"schema", "part", "version", "channel", "min_launcher", "files", "compatibility", "mod_overlay_v1"});
+        const auto ratings = doc.FindMember("ratings_import_v1");
+        const auto known_fields = overlay != doc.MemberEnd()
+            ? object_has_keys(doc, {"schema", "part", "version", "channel", "min_launcher", "files", "compatibility", "mod_overlay_v1"})
+            : ratings != doc.MemberEnd()
+            ? object_has_keys(doc, {"schema", "part", "version", "channel", "min_launcher", "files", "compatibility", "ratings_import_v1"})
+            : object_has_keys(doc, {"schema", "part", "version", "channel", "min_launcher", "files", "compatibility"});
         if (!known_fields ||
             !doc["schema"].IsUint() || doc["schema"].GetUint() != 1)
             return invalid("Expected a schema 1 part manifest with unique, known fields.");
@@ -135,6 +138,12 @@ namespace parts
             if (*part != id::emulator || !overlay->value.IsBool())
                 return invalid("Only the emulator manifest can declare mod overlay support.");
             result.mod_overlay = overlay->value.GetBool();
+        }
+        if (ratings != doc.MemberEnd())
+        {
+            if (*part != id::server || !ratings->value.IsBool())
+                return invalid("Only the server manifest can declare ratings import support.");
+            result.ratings_import = ratings->value.GetBool();
         }
         const auto& files = doc["files"];
         if (!files.IsArray() || files.Empty() || files.Size() > maximum_files)

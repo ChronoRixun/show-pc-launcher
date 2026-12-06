@@ -39,7 +39,9 @@ namespace show23
     bool findings_pass(const std::vector<finding>& findings);
     game_folder verify_folder(const fs::path& root, bool update, const executable_reference& executable,
                               const folder_reference& reference, std::vector<finding>& findings,
-                              const games::game_descriptor& game = games::show23);
-    std::vector<finding> verify_recorded_game(const game_record& record);
-    std::vector<finding> verify_recorded_game(const game_record& record, const games::game_descriptor& game);
+                              const games::game_descriptor& game = games::show23,
+                              const std::function<bool()>& cancel = {});
+    std::vector<finding> verify_recorded_game(const game_record& record, const std::function<bool()>& cancel = {});
+    std::vector<finding> verify_recorded_game(const game_record& record, const games::game_descriptor& game,
+                                              const std::function<bool()>& cancel = {});
 }

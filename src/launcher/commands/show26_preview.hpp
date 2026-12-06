@@ -1,5 +1,6 @@
 #pragma once
 
+#include "commands.hpp"
 #include <utils/rapidjson_config.hpp>
 #include <rapidjson/document.h>
 
@@ -12,5 +13,6 @@ namespace commands::show26_preview
     void channel_command(const char* command, const rapidjson::Value& request, rapidjson::Document& response);
     bool busy();
     bool playing();
+    close_work active_close_work();
     void stop();
 }

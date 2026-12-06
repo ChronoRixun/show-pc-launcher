@@ -11,6 +11,64 @@
 
 using namespace show23;
 
+TEST(card_download_request_pauses_for_play_and_resumes_once)
+{
+    const fs::path install = L"Q:/Show 20";
+    card_download_request request;
+    request.begin(install);
+    CHECK(request.wanted() && !request.take_resume(false));
+    request.pause_for_play();
+    CHECK(request.paused() && !request.take_resume(false));
+    request.play_ended();
+    CHECK(!request.paused() && request.take_resume(false));
+    CHECK(!request.take_resume(false));
+    request.pause_for_play();
+    request.play_ended();
+    CHECK(request.take_resume(false));
+}
+
+TEST(card_download_request_restores_the_step_and_resumes_only_when_unblocked)
+{
+    const fs::path install = L"Q:/Show 20";
+    card_download_request before;
+    before.begin(install);
+    before.cards_finished();
+    card_download_request next(before.record());
+    CHECK(!next.forget_other_install(install));
+    CHECK(next.wanted() && next.step() == card_step::ratings);
+    CHECK(!next.take_resume(true)); // Offline, playing, or runtime checks still pending.
+    CHECK(next.take_resume(false) && !next.take_resume(false));
+    next.clear(); // Explicit Cancel or a completed queue.
+    CHECK(next.record().empty() && !card_download_request(next.record()).take_resume(false));
+    card_download_request moved(before.record());
+    CHECK(moved.forget_other_install(fs::path(L"Q:/Replacement")));
+    CHECK(moved.record().empty() && !moved.take_resume(false));
+}
+
+TEST(card_import_reads_bounded_json_only_for_the_active_step)
+{
+    card_progress progress;
+    using enum card_step;
+    CHECK(parse_card_progress(R"(progress: {"step":"ratings","done":7,"total":470,"failed":1,"elapsed_s":6.3,"eta_s":200.5,"extra":{"path":"ignored"}})", progress, ratings));
+    CHECK(progress.page == 7 && progress.total == 470 && progress.eta_seconds == 200.5);
+    for (const auto line : {
+        R"(progress: {"step":"ratings","done":8,"total":470)",
+        R"(progress: {"step":"future","done":8,"total":470})",
+        R"(progress: {"step":"cards","done":8,"total":470})",
+        R"(progress: {"step":"ratings","done":-8,"total":470})",
+        R"(progress: {"step":"ratings","done":471,"total":470})",
+        "import: page 8/470", "import: done 42 cards"})
+        CHECK(!parse_card_progress(line, progress, ratings));
+    const auto oversized = "progress: {\"step\":\"ratings\",\"done\":8,\"total\":470,\"extra\":\"" +
+        std::string(512, 'x') + "\"}";
+    CHECK(!parse_card_progress(oversized, progress, ratings));
+    CHECK(progress.page == 7);
+    CHECK(parse_card_progress(R"(progress: {"step":"ratings","done":8,"total":470,"eta_s":"unavailable"})", progress, ratings));
+    CHECK(progress.page == 8 && !progress.eta_seconds && !progress.done);
+    CHECK(parse_card_progress("import: done 42 ratings", progress, ratings));
+    CHECK(progress.done);
+}
+
 TEST(card_import_accepts_only_well_formed_progress_lines)
 {
     card_progress progress;
@@ -100,6 +158,23 @@ TEST(card_import_status_prefers_newest_complete_valid_manifest)
     write("2026-12-01", R"({"complete":true,"cards":5012,"date":"2026-12-01"})");
     status = read_card_status(root);
     CHECK(status && status->cards == 5012 && status->date == "2026-12-01");
+    std::error_code ignored;
+    fs::remove_all(root, ignored);
+}
+
+TEST(card_import_ignores_the_ratings_cache_and_uses_its_own_completion_record)
+{
+    const auto root = fs::absolute("build") / ("ratings-cache-fixture-" + std::to_string(GetCurrentProcessId()));
+    const auto ratings = root / "data/import-cache/ratings/2026-12-05";
+    fs::create_directories(ratings);
+    const auto manifest = ratings / "manifest.json";
+    std::ofstream(manifest) << R"({"complete":false,"date":"2026-12-05","ratings":4,"finished_utc":"2026-12-05T01:00:00Z"})";
+    CHECK(!ratings_import_complete(root));
+    std::ofstream(manifest) << R"({"complete":true,"date":"2026-12-04","ratings":4,"finished_utc":"2026-12-05T01:00:00Z"})";
+    CHECK(!ratings_import_complete(root));
+    std::ofstream(manifest) << R"({"complete":true,"date":"2026-12-05","ratings":4,"finished_utc":"2026-12-05T01:00:00Z","cards":17,"extra":true})";
+    CHECK(ratings_import_complete(root));
+    CHECK(!read_card_status(root, games::show20));
     std::error_code ignored;
     fs::remove_all(root, ignored);
 }

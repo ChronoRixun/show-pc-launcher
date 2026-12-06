@@ -5,6 +5,7 @@
 #include <Windows.h>
 
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -46,7 +47,7 @@ namespace show23::input_paths
     std::wstring extended(const fs::path& path);
     std::optional<fs::path> component_from_utf8(std::string_view name);
     std::optional<fs::path> relative_child(const fs::path& root, const fs::path& relative);
-    std::optional<std::string> sha256(const location& file);
+    std::optional<std::string> sha256(const location& file, const std::function<bool()>& cancel = {});
     location ensure_directory(const fs::path& path);
     bool atomically_write(const location& parent, const fs::path& name, const std::string& text,
                           write_policy policy = write_policy::replace);
@@ -54,7 +55,8 @@ namespace show23::input_paths
     location inspect(const fs::path& path, bool allow_missing = false, bool read_file = false);
     bool contains(const fs::path& directory, const fs::path& path);
     bool read_at(HANDLE file, std::uint64_t offset, std::span<char> out);
-    std::optional<std::uint64_t> folder_size(const fs::path& folder, bool skip_reparse = false);
+    std::optional<std::uint64_t> folder_size(const fs::path& folder, bool skip_reparse = false,
+                                             const std::function<bool()>& cancel = {});
     bool probe(const fs::path& existing, bool creating_folder);
     std::optional<std::uint64_t> free_space(const fs::path& existing);
 }

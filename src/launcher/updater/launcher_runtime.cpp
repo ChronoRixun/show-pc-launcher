@@ -52,10 +52,10 @@ namespace parts
         return true;
     }
 
-    std::string verify_files(const installed_runtime& runtime)
+    std::string verify_files(const installed_runtime& runtime, const std::function<bool()>& cancel)
     {
         std::string message;
-        verify_play_runtime(runtime, launcher_update::running_version(), message);
+        verify_play_runtime(runtime, launcher_update::running_version(), message, "olserver.py", cancel);
         return message;
     }
 }

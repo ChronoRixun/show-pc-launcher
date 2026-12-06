@@ -35,6 +35,7 @@ namespace parts
         std::vector<file> files;
         std::array<std::string, all.size()> compatibility;
         bool mod_overlay{};
+        bool ratings_import{};
     };
 
     using install_set = std::array<std::optional<manifest>, all.size()>;

@@ -504,7 +504,7 @@ namespace cef
 
         if (message == WM_CLOSE && window == root_window)
         {
-            if (commands::play_active() && !GetPropA(window, brand::prop_closing))
+            if (!GetPropA(window, brand::prop_closing) && commands::active_close_work())
             {
                 for (const auto& browser : browser_list)
                 {
@@ -515,6 +515,7 @@ namespace cef
                 }
                 return 0;
             }
+            commands::begin_shutdown();
             // Mark closing so the teardown resize doesn't overwrite the saved placement.
             SetPropA(window, brand::prop_closing, reinterpret_cast<HANDLE>(1));
         }

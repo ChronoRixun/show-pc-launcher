@@ -83,12 +83,13 @@ namespace commands::ui_commands
 
         cef_ui.add_command("close", [&cef_ui](const auto& request, auto&)
         {
-            if (commands::play_active() && (!request.IsObject() || !request.HasMember("confirmed") ||
+            if (commands::active_close_work() && (!request.IsObject() || !request.HasMember("confirmed") ||
                 !request["confirmed"].IsTrue()))
             {
                 cef_ui.execute_javascript("window.requestLauncherClose?.()");
                 return;
             }
+            commands::begin_shutdown();
             // Mark closing first so the teardown resize doesn't overwrite the saved placement.
             if (auto* const window = cef_ui.get_window())
             {

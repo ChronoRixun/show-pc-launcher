@@ -125,7 +125,8 @@ namespace show23::input_paths
             return true;
         }
 
-        bool sum_folder(const fs::path& path, std::uint64_t& sum, unsigned depth, bool skip_reparse)
+        bool sum_folder(const fs::path& path, std::uint64_t& sum, unsigned depth, bool skip_reparse,
+                        const std::function<bool()>& cancel)
         {
             if (depth == 256) return false;
             WIN32_FIND_DATAW entry{};
@@ -134,6 +135,7 @@ namespace show23::input_paths
             struct finder { HANDLE value; ~finder() { FindClose(value); } } guard{search};
             do
             {
+                if (cancel && cancel()) return false;
                 const std::wstring_view name(entry.cFileName);
                 if (name == L"." || name == L"..") continue;
                 if (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
@@ -147,7 +149,7 @@ namespace show23::input_paths
                     BY_HANDLE_FILE_INFORMATION info{};
                     location pin;
                     if (!inode(child, info, pin, false) || !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
-                        !sum_folder(child, sum, depth + 1, skip_reparse)) return false;
+                        !sum_folder(child, sum, depth + 1, skip_reparse, cancel)) return false;
                 }
                 else
                 {
@@ -307,7 +309,7 @@ namespace show23::input_paths
             ReadFile(file, out.data(), static_cast<DWORD>(out.size()), &actual, nullptr) && actual == out.size();
     }
 
-    std::optional<std::string> sha256(const location& file)
+    std::optional<std::string> sha256(const location& file, const std::function<bool()>& cancel)
     {
         if (file.error != path_error::none || !file.present || file.directory) return std::nullopt;
         utils::cryptography::sha256::stream hash;
@@ -315,6 +317,7 @@ namespace show23::input_paths
         std::uint64_t offset = 0;
         while (offset < file.length)
         {
+            if (cancel && cancel()) return std::nullopt;
             const auto length = static_cast<std::size_t>((std::min<std::uint64_t>)(bytes.size(), file.length - offset));
             if (!read_at(file.pins.back().get(), offset, std::span(bytes).first(length))) return std::nullopt;
             hash.update(bytes.data(), length);
@@ -323,12 +326,13 @@ namespace show23::input_paths
         return hash.finish_hex();
     }
 
-    std::optional<std::uint64_t> folder_size(const fs::path& folder, const bool skip_reparse)
+    std::optional<std::uint64_t> folder_size(const fs::path& folder, const bool skip_reparse,
+                                            const std::function<bool()>& cancel)
     {
         const auto root = inspect(folder);
         if (root.error != path_error::none || !root.directory) return std::nullopt;
         std::uint64_t size = 0;
-        return sum_folder(root.path, size, 0, skip_reparse) ? std::optional(size) : std::nullopt;
+        return sum_folder(root.path, size, 0, skip_reparse, cancel) ? std::optional(size) : std::nullopt;
     }
 
     bool probe(const fs::path& existing, const bool creating_folder)

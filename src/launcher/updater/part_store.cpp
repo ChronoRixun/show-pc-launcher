@@ -24,11 +24,11 @@ namespace parts
             return text;
         }
 
-        bool matches(const fs::path& file, const parts::file& expected)
+        bool matches(const fs::path& file, const parts::file& expected, const std::function<bool()>& cancel)
         {
             const auto input = show23::input_paths::inspect(file, false, true);
             return input.present && !input.directory && input.error == show23::input_paths::path_error::none &&
-                input.length == expected.size && show23::input_paths::sha256(input) == expected.sha256;
+                input.length == expected.size && show23::input_paths::sha256(input, cancel) == expected.sha256;
         }
 
         std::optional<std::string> server_state_version(const fs::path& install)
@@ -101,6 +101,12 @@ namespace parts
         return read_runtime(install, release);
     }
 
+    bool runtime_selection_missing(const fs::path& install)
+    {
+        const auto marker = show23::input_paths::inspect(install / "manifests" / brand::runtime_selection_file, true);
+        return marker.error == show23::input_paths::path_error::none && !marker.present;
+    }
+
     installed_runtime read_runtime(const fs::path& install, const std::string& release)
     {
         installed_runtime result;
@@ -125,6 +131,12 @@ namespace parts
     {
         const auto& emulator = runtime.manifests[index(id::emulator)];
         return runtime.error.empty() && emulator && emulator->mod_overlay;
+    }
+
+    bool supports_ratings_import(const installed_runtime& runtime)
+    {
+        const auto& server = runtime.manifests[index(id::server)];
+        return runtime.error.empty() && server && server->ratings_import;
     }
 
     fs::path component_folder(const installed_runtime& runtime, const id part)
@@ -159,9 +171,9 @@ namespace parts
     }
 
     bool verify_card_import_runtime(const installed_runtime& runtime, const std::string_view launcher_version,
-                                    std::string& message, const games::game_descriptor& game)
+                                    std::string& message, const games::game_descriptor& game, const std::function<bool()>& cancel)
     {
-        if (!verify_runtime(runtime, launcher_version, message)) return false;
+        if (!verify_runtime(runtime, launcher_version, message, cancel)) return false;
         if (!card_server_supported(runtime, game.server_files))
         {
             message = "The installed server does not support the card importer.";
@@ -180,7 +192,8 @@ namespace parts
         return true;
     }
 
-    bool verify_runtime(const installed_runtime& runtime, const std::string_view launcher_version, std::string& message)
+    bool verify_runtime(const installed_runtime& runtime, const std::string_view launcher_version, std::string& message,
+                        const std::function<bool()>& cancel)
     {
         if (!runtime.error.empty()) { message = runtime.error; return false; }
         if (runtime.root.empty()) { message = "No active runtime to verify."; return false; }
@@ -198,8 +211,9 @@ namespace parts
             const auto folder = component_folder(runtime, part);
             for (const auto& file : item->files)
             {
+                if (cancel && cancel()) return false;
                 ++checked;
-                if (matches(folder / file.path, file)) continue;
+                if (matches(folder / file.path, file, cancel)) continue;
                 if (first.empty()) first = std::format("{} / {}", display_name(part), file.path);
                 ++failed;
             }
@@ -230,11 +244,11 @@ namespace parts
     }
 
     bool verify_play_runtime(const installed_runtime& runtime, const std::string_view launcher_version, std::string& message,
-                             std::string_view script)
+                             std::string_view script, const std::function<bool()>& cancel)
     {
         message = play_layout_error(runtime, script);
         if (message.empty())
             message = server_state_error(runtime.root.parent_path().parent_path(), runtime.manifests[index(id::server)]->version);
-        return message.empty() && verify_runtime(runtime, launcher_version, message);
+        return message.empty() && verify_runtime(runtime, launcher_version, message, cancel);
     }
 }

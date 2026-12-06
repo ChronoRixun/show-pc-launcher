@@ -236,6 +236,13 @@ namespace show23
                 row().state = stage_state::stopped;
                 return report;
             };
+            const auto canceled = [&] { return options.cancel && options.cancel(); };
+            const auto stop_canceled = [&]
+            {
+                report.canceled = true;
+                return stop("unpack.canceled");
+            };
+            if (canceled()) return stop_canceled();
             if (checked.has_update && packages != checked.update_is_package)
                 return stop("unpack.mixed");
             if (packages)
@@ -266,9 +273,10 @@ namespace show23
                         add("unpack.kept", passed);
                         row().state = stage_state::not_needed;
                         start(verify);
-                        verify_folder(previous.record->base.path, false, options.inputs.base, options.base, row().findings, title);
+                        verify_folder(previous.record->base.path, false, options.inputs.base, options.base, row().findings, title, options.cancel);
                         if (previous.record->update)
-                            verify_folder(previous.record->update->path, true, options.inputs.update, options.update, row().findings, title);
+                            verify_folder(previous.record->update->path, true, options.inputs.update, options.update, row().findings, title, options.cancel);
+                        if (canceled()) return stop_canceled();
                         row().state = findings_pass(row().findings) ? stage_state::done : stage_state::failed;
                         if (row().state != stage_state::done) return report;
                         start(finish);
@@ -294,11 +302,7 @@ namespace show23
                 if (options.require_preview && request.displayed_unpacker != program_path &&
                     (program.bundled || request.unpacker_consent != program.consent))
                     return stop("unpack.preview", {{"path", program_path}});
-                if (options.cancel && options.cancel())
-                {
-                    report.canceled = true;
-                    return stop("unpack.canceled");
-                }
+                if (canceled()) return stop_canceled();
                 report.can_cancel = true;
                 add("unpack.program", notice, {{"path", program_path}});
                 show();
@@ -338,11 +342,7 @@ namespace show23
                         });
                     if (extracted.error)
                     {
-                        if (extracted.error == std::string_view("unpack.canceled"))
-                        {
-                            report.canceled = true;
-                            return stop(extracted.error);
-                        }
+                        if (extracted.error == std::string_view("unpack.canceled")) return stop_canceled();
                         add(extracted.error, failed, {{"code", std::uint64_t(extracted.exit_code)}});
                         report.can_cancel = false;
                         row().state = stage_state::failed;
@@ -356,21 +356,13 @@ namespace show23
                 start(verify);
                 game_record game;
                 game.installed = true;
-                game.base = verify_folder(base, false, options.inputs.base, options.base, row().findings, title);
-                if (checked.has_update) game.update = verify_folder(update, true, options.inputs.update, options.update, row().findings, title);
-                if (options.cancel && options.cancel())
-                {
-                    report.canceled = true;
-                    return stop("unpack.canceled");
-                }
+                game.base = verify_folder(base, false, options.inputs.base, options.base, row().findings, title, options.cancel);
+                if (checked.has_update) game.update = verify_folder(update, true, options.inputs.update, options.update, row().findings, title, options.cancel);
+                if (canceled()) return stop_canceled();
                 row().state = findings_pass(row().findings) ? stage_state::done : stage_state::failed;
                 report.can_cancel = false;
                 show();
-                if (options.cancel && options.cancel())
-                {
-                    report.canceled = true;
-                    return stop("unpack.canceled");
-                }
+                if (canceled()) return stop_canceled();
                 if (row().state != stage_state::done) return report;
 
                 start(settings);
@@ -435,12 +427,12 @@ namespace show23
                         return fail("verify.paths");
                 }
             }
+            game_record game;
+            game.base = verify_folder(base.path, false, options.inputs.base, options.base, row().findings, title, options.cancel);
+            if (checked.has_update) game.update = verify_folder(update.path, true, options.inputs.update, options.update, row().findings, title, options.cancel);
+            if (canceled()) return stop_canceled();
             const auto marker = install.path / title.ready_marker;
             if (!clear_marker(marker)) return fail("finish.marker");
-
-            game_record game;
-            game.base = verify_folder(base.path, false, options.inputs.base, options.base, row().findings, title);
-            if (checked.has_update) game.update = verify_folder(update.path, true, options.inputs.update, options.update, row().findings, title);
             row().state = findings_pass(row().findings) ? stage_state::done : stage_state::failed;
             if (row().state != stage_state::done) return report;
 

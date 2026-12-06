@@ -10,7 +10,7 @@
 namespace games { struct game_descriptor; }
 
 // Settings > Updates for a game's runtime channel (docs/game-channel.md): check the game's feed,
-// download and assemble a newer runtime set. Activation stays with the tile's runtime commands.
+// download and assemble a newer runtime set. A requested first install also stages the downloaded set.
 namespace commands::game_channel_commands
 {
     struct game_hooks

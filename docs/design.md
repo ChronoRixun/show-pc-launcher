@@ -13,6 +13,8 @@ The desktop interface and update model follow the companion project's [launcher 
 
 Setup uses verified unpacked folders in place. The install folder contains launcher files, including `data/games/CUSA35521/game.json`. Setup writes the game record before `manifests/game-ready.txt`, then remembers the install folder. Startup checks that the marker and record are valid and that each recorded executable still exists at the saved size. Verify Files rechecks both folders and checks any installed runtime against its manifests. The bundled runtime can be staged again if its installed files fail verification. Runtime sets can also be downloaded per game ([game-channel.md](game-channel.md)). Mods handles local pack folders and their enabled state. Pack schema validation and loading belong to the runtime.
 
+When Set up finishes without an engine and local server, the launcher opens Home at the download controls. It checks the game's selected channel online. **Download engine and server** downloads the offered set and installs it for that game. Home shows progress, a Cancel button during transfer and a Retry button after an error. The ZIP import link opens Settings > Updates. Show 26 downloads or locates a package as part of its own Set up flow.
+
 
 ## Game tiles
 
@@ -46,6 +48,16 @@ MLB The Show 24 (CUSA43942) has its own descriptor ([show24.cpp](../src/launcher
 ### Show 20 tile
 
 MLB The Show 20 (CUSA17357) has its own install and runtime channel. Its Cards panel enables **Download special cards** when the active server is 0.1.1 or newer and includes the manifest-listed `card_import.py` beside `server.py`. The launcher runs the standalone importer with the embedded Python and reads its page progress and completion record. Its archived catalogue import keeps finished pages for the next run. The Show 20 tile offers catalogue import, with Unlock all cards, mods and head-to-head unavailable. See the [Show 20 runtime contract](game-channel.md#show-20).
+
+## Card downloads
+
+For Show 20, 23 and 24, Play pauses the import for that game. The Play worker waits for the importer process tree to exit and release the local-server activity lock before starting the game. Friend Match pauses the import before Host or Join reads the match fingerprint. When play or the lobby ends, the launcher checks the install and runtime and resumes the unfinished import. The sidebar tile shows page or picture progress and marks downloads paused for play.
+
+The launcher records the selected install and next unfinished step in `user/<game>-card-download` under its own data folder. It replaces the record atomically. A paused or interrupted download can resume once at startup when the launcher is online and the same install still supports it. Completion, Cancel and changing the selected install clear the request. The importer keeps completed pages and pictures in its cache. Set up, Verify Files, runtime changes and launcher restarts wait for downloads to stop. Closing the window asks first during Play, a download, Set up or Verify Files. Set up and Verify Files must be restarted after closing.
+
+Show 20 runtime sets with the `ratings-import-v1` capability add Live ratings after the cards. The launcher carries the capability in the installed server manifest and records the next step when the cards finish. The cards and ratings importers keep their own caches. The Cards panel uses the importer's ETA when available. Older runtimes download the cards alone. Show 26 estimates the time left from the observed picture download pace when the importer reports `import: pictures N/M`. Without a total it shows elapsed time.
+
+Pausing and resuming Show 26 downloads is a follow-up that needs a restart-safe cache in its importer. Downloading cards while a game runs is a possible follow-up for each game whose local server can support it.
 
 ## Package setup
 

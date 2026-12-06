@@ -18,9 +18,11 @@ namespace pvp::friend_match
     struct hooks
     {
         const games::game_descriptor* game{};
-        // Why the tile cannot take part now ("play", "cards", "setupBusy", "verify", "runtime",
+        // Why the tile cannot take part now ("play", "setupBusy", "verify", "runtime",
         // "setup", "runtimeNotReady"), or nullptr.
         std::function<const char*()> block;
+        std::function<const char*()> pause_cards;
+        std::function<void()> end_match;
         // Starts Play with the head-to-head option; false when the tile is busy.
         std::function<bool(show23::versus_launch)> start_play;
         std::function<void(const std::filesystem::path& result)> stop_play;

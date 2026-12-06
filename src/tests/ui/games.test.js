@@ -274,12 +274,65 @@ test('games: Verify Files results stay with their tile', async () => {
 });
 
 test('games: closing asks first when any tile is playing', async () => {
-    const view = open({ 'get-fixture-play': { phase: 'playing' } });
+    const view = open({ 'get-close-work': { play: true } });
     await view.clock.advance(0);
     view.window.requestLauncherClose();
     await view.clock.advance(0);
     assert.equal(view.messages.length, 1, 'a confirmation');
     assert.equal(view.sent('close').length, 0);
+});
+
+test('games: closing lists the work it will stop', async () => {
+    const work = { cards: true, setup: true, verify: true };
+    const view = open({ 'get-close-work': work });
+    await view.clock.advance(0);
+    view.window.requestLauncherClose();
+    await view.clock.advance(0);
+    assert.equal(view.messages.length, 1);
+    const message = JSON.stringify(view.messages[0]);
+    assert.match(message, /continue.*next time/i);
+    assert.match(message, /set up.*again/i);
+    assert.match(message, /verify.*again/i);
+    assert.equal(view.sent('close').length, 0);
+});
+
+test('games: confirming a close sends the confirmed command', async () => {
+    const view = open({ 'get-close-work': { cards: true } });
+    view.window.showMessageBox = async () => 1;
+    await view.clock.advance(0);
+    await view.window.requestLauncherClose();
+    assert.equal(view.sent('close').length, 1);
+    assert.equal(view.sent('close')[0].payload.confirmed, true);
+});
+
+test('games: Show 26 explains how to restart its card download after closing', async () => {
+    const view = open({ 'get-close-work': { previewCards: true } });
+    await view.clock.advance(0);
+    await view.window.requestLauncherClose();
+    assert.match(JSON.stringify(view.messages[0]), /MLB The Show 26.*Start it again from Cards/i);
+    assert.equal(view.sent('close').length, 0);
+});
+
+test('games: the card download tile shows progress and Play remains available', async () => {
+    let card = { supported: true, busy: true, page: 7, total: 20 };
+    const play = session();
+    const view = open({
+        'get-settings': { playerName: 'Player', offline: false },
+        'get-show23': { ...ready('Q:\\Fixture\\Show23'), runtimeInUse: true, cardImporting: true },
+        'get-card-import': () => card,
+        'get-play': play.status,
+        'play-show23': () => {
+            card = { supported: true, paused: true };
+            return play.start();
+        }
+    });
+    await view.clock.advance(0);
+    assert.match(view.id('show23').querySelector('.nav-card-status').textContent, /Cards: page 7 of 20/i);
+    assert.equal(view.id('play').disabled, false);
+    view.id('play').click();
+    await view.clock.advance(250);
+    assert.equal(play.started, 1);
+    assert.match(view.id('show23').querySelector('.nav-card-status').textContent, /Cards paused while playing/i);
 });
 
 test('games: without a games list the launcher shows the Show 23 tile alone', async () => {

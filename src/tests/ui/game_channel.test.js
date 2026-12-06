@@ -142,12 +142,175 @@ test('game channel: offline mode and errors are reported, and every string exist
     assert.match(view.id('game-channel-status-show23').textContent, /Offline mode is on/);
     const i18n = view.window.LauncherI18n;
     const keys = ['name', 'follow', 'installed', 'notSetUp', 'checking', 'upToDate', 'available', 'download',
-                  'downloading', 'ready', 'unpublished', 'offline', 'error', 'busy', 'mb', 'kb'];
+                  'downloading', 'ready', 'unpublished', 'offline', 'error', 'busy', 'mb', 'kb',
+                  'homeDownload', 'homeOffer', 'homeCached', 'homeOffline', 'homeRetry', 'homeZip', 'homeCanceled',
+                  'installing', 'installFailed', 'checkFailed'];
     for (const language of ['en', 'fr', 'es', 'ru']) {
         i18n.setLanguage(language);
         for (const key of keys) assert.notEqual(i18n.t('gameChannel.' + key), 'gameChannel.' + key, `${language} ${key}`);
         assert.match(i18n.t('gameChannel.ready', { version: '0.2.10' }), new RegExp(i18n.t('runtimeChange.update')), language);
     }
+});
+
+function missingRuntime(replies = {}) {
+    const version = '0.1.2-beta.1';
+    const show24 = {
+        key: 'show24', displayName: 'MLB The Show 24', features: { runtimeChannel: true },
+        commands: { status: 'get-show24', setup: 'setup-show24', setupStatus: 'get-show24-setup' }
+    };
+    const missing = { ready: false, setUp: true, runtimeUnavailable: true, folder: 'Q:/Fixture/Show24' };
+    let phase = 'idle';
+    let ready = false;
+    let canceled = false;
+    const status = () => channel({
+        game: 'show24', installed: ready ? version : '', bundled: '', channel: 'beta', phase,
+        latest: phase === 'idle' ? '' : version, missing: 5 * 1024 * 1024,
+        busy: phase === 'downloading' || phase === 'installing', done: 2, total: 5, canceled
+    });
+    const view = open({
+        'get-games': [show24],
+        'get-show24': () => ready ? { ...missing, ready: true, runtimeUnavailable: false } : missing,
+        'check-game-channel': () => { phase = 'available'; return true; },
+        'get-game-channel': status,
+        'download-game-channel': () => { phase = 'downloading'; return true; },
+        'cancel-game-channel': () => { phase = 'available'; canceled = true; return true; },
+        ...replies
+    });
+    const finish = () => { phase = 'up-to-date'; ready = true; };
+    return { ...view, version, missing, status, finish, setPhase: reply => { phase = reply; } };
+}
+
+test('Home runtime download automatically checks the selected channel, installs on click and enables Play', async () => {
+    const view = missingRuntime();
+    await view.clock.advance(0);
+    assert.equal(view.sent('check-game-channel').length, 1);
+    assert.equal(view.sent('download-game-channel').length, 0);
+    assert.equal(view.id('play').disabled, true);
+    assert.match(view.id('home-runtime-action').textContent, /Download engine and server 0\.1\.2-beta\.1 · 5\.0 MB/);
+    view.id('home-runtime-action').click();
+    await view.clock.advance(0);
+    const request = view.sent('download-game-channel')[0].payload;
+    assert.equal(request.version, view.version);
+    assert.equal(request.activate, true);
+    assert.equal(view.id('home-runtime-progress').getAttribute('value'), '2');
+    assert.match(view.id('home-runtime-progress-label').textContent, /40%/);
+    view.setPhase('installing');
+    await view.clock.advance(400);
+    assert.match(view.id('home-runtime-status').textContent, /Installing/);
+    assert.equal(view.id('home-runtime-cancel').hidden, true);
+    view.finish();
+    await view.clock.advance(400);
+    assert.equal(view.id('play').disabled, false);
+    assert.equal(view.id('home-runtime-download').hidden, true);
+});
+
+test('Home runtime download can be canceled and the same version remains available', async () => {
+    const view = missingRuntime();
+    await view.clock.advance(0);
+    view.id('home-runtime-action').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('home-runtime-cancel').hidden, false);
+    view.id('home-runtime-cancel').click();
+    await view.clock.advance(400);
+    assert.equal(view.sent('cancel-game-channel')[0].payload.game, 'show24');
+    assert.match(view.id('home-runtime-status').textContent, /Download canceled/);
+    assert.equal(view.id('home-runtime-action').disabled, false);
+    assert.equal(view.id('play').disabled, true);
+});
+
+test('Home runtime download refreshes Play if the completed offer was replaced by a different channel', async () => {
+    const view = missingRuntime();
+    await view.clock.advance(0);
+    view.id('home-runtime-action').click();
+    await view.clock.advance(0);
+    view.finish();
+    view.setPhase('idle');
+    await view.clock.advance(400);
+    assert.equal(view.id('play').disabled, false);
+    assert.equal(view.id('home-runtime-download').hidden, true);
+});
+
+test('Home runtime download tells offline players to connect and sends no request', async () => {
+    const view = missingRuntime({ 'get-settings': { offline: true, language: 'en' } });
+    await view.clock.advance(0);
+    assert.equal(view.id('home-runtime-action').hidden, true);
+    assert.match(view.id('game-source-notice').textContent, /Connect to the internet/);
+    assert.equal(view.sent('check-game-channel').length, 0);
+    assert.equal(view.sent('download-game-channel').length, 0);
+});
+
+test('Home runtime download retries a failed check without downloading', async () => {
+    const view = missingRuntime();
+    let attempts = 0;
+    view.backend['check-game-channel'] = () => {
+        view.setPhase(++attempts === 1 ? 'error' : 'available');
+        return true;
+    };
+    view.backend['get-game-channel'] = () => {
+        const status = view.status();
+        return status.phase === 'error' ? { ...status, latest: '', error: 'fixture check error' } : status;
+    };
+    await view.clock.advance(0);
+    assert.match(view.id('home-runtime-status').textContent, /fixture check error/);
+    assert.equal(view.id('home-runtime-action').textContent, 'Retry');
+    view.id('home-runtime-action').click();
+    await view.clock.advance(0);
+    assert.equal(attempts, 2);
+    assert.match(view.id('home-runtime-action').textContent, /Download engine and server/);
+    assert.equal(view.sent('download-game-channel').length, 0);
+});
+
+test('Home runtime download retries a failed download with the same selected offer', async () => {
+    const view = missingRuntime();
+    let attempts = 0;
+    view.backend['download-game-channel'] = () => {
+        view.setPhase(++attempts === 1 ? 'error' : 'downloading');
+        return true;
+    };
+    view.backend['get-game-channel'] = () => {
+        const status = view.status();
+        return status.phase === 'error' ? { ...status, error: 'fixture download error', downloadAssets: [{}] } : status;
+    };
+    await view.clock.advance(0);
+    view.id('home-runtime-action').click();
+    await view.clock.advance(0);
+    assert.match(view.id('home-runtime-status').textContent, /fixture download error/);
+    view.id('home-runtime-action').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('check-game-channel').length, 1);
+    assert.equal(view.sent('download-game-channel').length, 2);
+    assert.equal(view.sent('download-game-channel')[1].payload.version, view.version);
+    view.finish();
+    await view.clock.advance(400);
+    assert.equal(view.id('play').disabled, false);
+});
+
+test('Set up with no runtime returns to the download panel and the ZIP link opens Settings', async () => {
+    const view = missingRuntime();
+    let setup = false;
+    const folders = ['Q:/Fixture/Show24 base', 'Q:/Fixture/Show24'];
+    view.backend['browse-folder'] = () => folders.shift();
+    view.backend['get-show24'] = () => setup ? view.missing : {};
+    view.backend['setup-show24'] = () => ({ busy: true });
+    view.backend['get-show24-setup'] = () => {
+        setup = true;
+        return { busy: false, stages: { finish: { state: 'done', findings: [] } } };
+    };
+    await view.clock.advance(0);
+    view.id('setup-open').click();
+    view.id('base-choose').click();
+    await view.clock.advance(0);
+    view.id('install-folder').click();
+    await view.clock.advance(0);
+    view.id('setup-continue').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('setup').hidden, true);
+    assert.equal(view.id('home-runtime-download').hidden, false);
+    assert.equal(view.sent('check-game-channel').length, 1);
+    assert.equal(view.sent('download-game-channel').length, 0);
+    view.id('home-runtime-zip').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('settings-page').hidden, false);
 });
 
 test('game channel: activating a downloaded set updates the installed release and the combined version row', async () => {
