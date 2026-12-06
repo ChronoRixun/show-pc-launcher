@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.2
 
 - MLB The Show 24 mod packs can replace rosters with a supporting engine and local server.
 - The Mods page warns when a roster pack for MLB The Show 23 or 24 leaves out a file the game uses.
