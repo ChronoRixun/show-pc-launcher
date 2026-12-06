@@ -568,6 +568,10 @@ def show24_game_folder(root, update):
     for name in SHOW24_DIRECTORIES:
         write(root / name / "asset.bin", name.encode("ascii"))
         directories.append(len(name))
+        if name == "FRONTEND" and not update:
+            roster = b"Synthetic stock roster\n"
+            write(root / name / "STATS/ROSTER.DAT", roster)
+            directories[-1] += len(roster)
     reference = {"executable": {"size": len(eboot), "sha256": hashlib.sha256(eboot).hexdigest()},
                  "directories": directories}
     if not update:
@@ -2252,7 +2256,7 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
                LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}", LAUNCHER_FIXTURE_SERVER_HOST="127.0.0.24",
                LAUNCHER_FIXTURE_SHOW24_REFERENCE=str(reference_file),
                # A development variable of the port: the launcher must not hand it to the server.
-               SHOW24_BASE=str(root / "not the install"))
+               SHOW24_BASE=str(root / "not the install"), BB_MODS_MANIFEST=str(root / "stale overlay.txt"))
     skip = {"manifests/runtime.lock"}
     show23_before = tree_digest(show23_install, skip)
     shots = {}
@@ -2385,6 +2389,8 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
         automatic = mod.parent / "Automatic Translation"
         write(automatic / "pack.json", b'{"name":"Automatic Translation"}')
         write(automatic / "ps4/UI/FRONTEND/FRONTEND.LANG_EN", b"fixture translation")
+        roster = mod.parent / "Default Roster"
+        write(roster / "pack.json", b'{"redirects":[{"path":"FRONTEND/STATS/ROSTER.DAT","source":"CROSS/asset.bin"}]}')
         no_op = mod.parent / "Empty Pack"
         write(no_op / "pack.json", b'{"files":[]}')
         write(no_op / "PS4/unused.bin", b"explicit empty list takes precedence")
@@ -2395,6 +2401,7 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
         by_name = {pack["name"]: pack for pack in packs["mods"]}
         assert by_name[mod.name]["enabled"] and not by_name[mod.name].get("error"), packs
         expect(by_name[automatic.name]["autoMapped"], 1)
+        expect(by_name[roster.name]["rosterWarning"], True)
         expect(by_name[no_op.name]["noOp"], True)
         assert not by_name[no_op.name].get("error"), packs
         expect(by_name[missing.name]["missingDestinations"], ["UI/FRONTEND/FRONTEND.LANG_EN"])
@@ -2412,6 +2419,7 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
             page(f"{panel}.textContent.includes('1 file mapped automatically') && "
                  f"{panel}.textContent.includes('This pack doesn’t replace any game files.')")
             page(f"{panel}.textContent.includes('does not match a file in this game')")
+            page(f"{panel}.textContent.includes('Replace both ROSTER.DAT and ROSTER_LIVE.DAT.')")
             if capture:
                 capture(launcher, "show24-mods-" + ("supporting-engine" if supported else "old-engine"))
             launcher.evaluate("document.getElementById('show24').click()")
@@ -2424,6 +2432,8 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
         expect(legacy["phase"], "playing")
         legacy_trace = json.loads(engine_log.read_bytes())
         assert "BB_MODS_MANIFEST" not in legacy_trace["environment"], legacy_trace
+        legacy_server = json.loads(server_log.read_bytes())
+        expect(legacy_server["environment"], {"SHOW24_BUILD": "0100", "BB_MODS_MANIFEST": ""})
         assert not list(mod.parent.glob(".overlay-*.txt"))
         expect(launcher.command("stop-show24-play"), True)
         launcher.wait_command("get-show24-play", lambda state: state["phase"] == "idle")
@@ -2458,7 +2468,8 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
         expect(overlay.parent, install / "data/mods")
         overlay_bytes = overlay.read_bytes()
         expect(overlay_bytes, b"BBMODS1\nF\tps4/UI/FRONTEND/FRONTEND.LANG_EN\t"
-               b"Automatic Translation/ps4/UI/FRONTEND/FRONTEND.LANG_EN\nR\tPS4/asset.bin\tCROSS/asset.bin\n"
+               b"Automatic Translation/ps4/UI/FRONTEND/FRONTEND.LANG_EN\n"
+               b"R\tFRONTEND/STATS/ROSTER.DAT\tCROSS/asset.bin\nR\tPS4/asset.bin\tCROSS/asset.bin\n"
                b"F\tUI/FRONTEND/FRONTEND.LANG_EN\tNew File/new.bin\n")
         expect((playing["modsSkipped"], playing["modName"], playing["modNoOp"]), (1, no_op.name, True))
         page("document.getElementById('play-mods-skipped').textContent.includes("
@@ -2467,7 +2478,7 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
         assert not {"BB_FPS_LIMIT", "BB_UPNP", "BB_IME_TEXT"} & environment.keys(), environment
         expect(server["argv"], ["run", "--install", str(install)])
         expect(server["host"], "127.0.0.24")
-        expect(server["environment"], {"SHOW24_BUILD": "0100"})
+        expect(server["environment"], {"SHOW24_BUILD": "0100", "BB_MODS_MANIFEST": environment["BB_MODS_MANIFEST"]})
         assert listening("127.0.0.24", first) and listening("127.0.0.24", second)
         assert not listening(LOOPBACK, first) and not listening(LOOPBACK, second)
         page(show24_shown + " && document.getElementById('game-state').textContent.startsWith('Playing')")
@@ -2509,7 +2520,7 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
             "record": record, "waiting": waiting, "channel": channel, "verify": verified, "plan": plan,
             "trace": trace, "server": server, "show23": show23_state, "stopped": stopped, "screenshots": shots,
             "artScreenshot": str(art_shot),
-            "visibleOrForegroundWindows": windows, "legacyTrace": legacy_trace,
+            "visibleOrForegroundWindows": windows, "legacyTrace": legacy_trace, "legacyServer": legacy_server,
             "modManifest": overlay_bytes.decode("utf-8")}
 
 
@@ -2536,9 +2547,12 @@ def show23_mod_overlay(work, exe, env, name, packager):
     mods = install / "data/mods"
     write(base / "PS4/uniform.bin", b"original")
     write(base / "CROSS/away.bin", b"redirect")
+    write(base / "FRONTEND/STATS/ROSTER.DAT", b"Synthetic stock roster")
+    write(base / "FRONTEND/STATS/ROSTER_MTO.DAT", b"Synthetic roster redirect")
     write(mods / "Translation/pack.json", b'{"files":[{"path":"PS4/uniform.bin","source":"uniform.txt"}]}')
     write(mods / "Translation/uniform.txt", b"replacement")
-    write(mods / "Uniform/pack.json", b'{"redirects":[{"path":"PS4/uniform.bin","source":"CROSS/away.bin"}]}')
+    write(mods / "Uniform/pack.json", b'{"redirects":[{"path":"PS4/uniform.bin","source":"CROSS/away.bin"},'
+          b'{"path":"FRONTEND/STATS/ROSTER.DAT","source":"FRONTEND/STATS/ROSTER_MTO.DAT"}]}')
     broken = mods / "Broken/pack.json"
     invalid = (b'{"redirects":[{"path":"PS4/valid.bin","source":"CROSS/away.bin"},'
                b'{"path":"PS4/invalid.bin","source":"CROSS/missing.bin"}]}')
@@ -2565,7 +2579,9 @@ def show23_mod_overlay(work, exe, env, name, packager):
             expect(fingerprint()["digest"], included["digest"])
             write(broken, invalid)
         with session(instance, port, exe, env) as launcher:
-            expect(launcher.command("get-mods", {"game": "show23"})["supported"], capable)
+            listed = launcher.command("get-mods", {"game": "show23"})
+            expect(listed["supported"], capable)
+            expect(next(row for row in listed["mods"] if row["name"] == "Uniform")["rosterWarning"], True)
             launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
             launcher.evaluate("document.getElementById('show23').click()")
             expect(launcher.command("play-show23", {"playerName": "Fixture_Player"}), True)
@@ -2578,7 +2594,8 @@ def show23_mod_overlay(work, exe, env, name, packager):
                 manifest = Path(trace["environment"]["BB_MODS_MANIFEST"])
                 expect(manifest.parent, mods)
                 expect(manifest.read_bytes(), b"BBMODS1\nF\tPS4/uniform.bin\tTranslation/uniform.txt\n"
-                       b"R\tPS4/uniform.bin\tCROSS/away.bin\n")
+                       b"R\tPS4/uniform.bin\tCROSS/away.bin\n"
+                       b"R\tFRONTEND/STATS/ROSTER.DAT\tFRONTEND/STATS/ROSTER_MTO.DAT\n")
                 expect((playing["modsSkipped"], playing["modName"]), (1, "Broken"))
                 assert "missing.bin" in playing["modReason"], playing
             else:

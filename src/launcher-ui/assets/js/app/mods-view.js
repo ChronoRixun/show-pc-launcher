@@ -50,7 +50,7 @@
         return '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-' + name + '"></use></svg>';
     }
 
-    function rowHTML(mod, index, count) {
+    function rowHTML(gameId, mod, index, count) {
         const title = mod.title || mod.name;
         const focus = action => 'data-focus="' + escapeHtml('mod-' + mod.name + '-' + action) + '"';
         const details = [
@@ -70,6 +70,7 @@
         if (more > 0) notices.push(t('mods.missingDestinationMore', { count: more }));
         if (missing.length) notices.push(t('mods.missingDestinationHint'));
         if (mod.noOp) notices.push(t('mods.noOp'));
+        if (mod.enabled && mod.rosterWarning) notices.push(t(`mods.rosterWarning.${gameId}`));
         return `
             <div class="mod content-pack${mod.enabled ? '' : ' off'}" role="row" data-name="${escapeHtml(mod.name)}">
                 <div class="mod-order" role="cell"><span>${index + 1}</span></div>
@@ -187,7 +188,7 @@
                     <span role="columnheader">${escapeHtml(t('mods.columnOn'))}</span>
                     <span role="columnheader">${escapeHtml(t('mods.columnOrder'))}</span><span role="columnheader" aria-label="${escapeHtml(t('mods.remove'))}"></span>
                 </div>
-                ${mods.map((mod, i) => rowHTML(mod, i, mods.length)).join('')}
+                ${mods.map((mod, i) => rowHTML(gameId, mod, i, mods.length)).join('')}
             </div>
             ${needsUpdate ? '' : '<p class="small faint mods-note">' + escapeHtml(t('mods.orderNote')) + '</p>'}`;
     }

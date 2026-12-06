@@ -363,6 +363,35 @@ test('show24: Mods shows automatic mapping counts and no-op notices in all langu
     }
 });
 
+test('Mods shows each game’s roster warning on enabled packs in all languages', async () => {
+    const view = open({ 'get-mods': { installed: true, supported: true, mods: [
+        { name: 'One roster', enabled: true, files: 1, rosterWarning: true },
+        { name: 'Disabled roster', enabled: false, files: 1, rosterWarning: true },
+        { name: 'Both rosters', enabled: true, files: 2 }
+    ] } });
+    await view.clock.advance(0);
+    view.id('show24').click();
+    await view.clock.advance(0);
+    view.id('mods').click();
+    await view.clock.advance(0);
+    const notices = [
+        ['en', /Exhibition and new Franchises/, /when you load the Live Roster/],
+        ['fr', /matchs d’exhibition.*nouvelles franchises/, /chargez l’effectif en direct/],
+        ['es', /partidos de exhibición.*franquicias nuevas/, /cargas la plantilla en vivo/],
+        ['ru', /выставочные матчи.*новые франшизы/i, /загрузке актуального состава/]
+    ];
+    for (const [language, show23Notice, show24Notice] of notices) {
+        view.window.LauncherI18n.setLanguage(language);
+        for (const [game, notice] of [['show23', show23Notice], ['show24', show24Notice]]) {
+            await view.window.ModsView.render(game);
+            const panel = view.id(`${game}-mods-panel`);
+            assert.match(panel.querySelector('[data-name="One roster"]').textContent, notice);
+            assert.doesNotMatch(panel.querySelector('[data-name="Disabled roster"]').textContent, notice);
+            assert.doesNotMatch(panel.querySelector('[data-name="Both rosters"]').textContent, notice);
+        }
+    }
+});
+
 test('show24: Set up offers unpacked folders only, and Show 23 keeps its package choice', async () => {
     const view = open({ 'setup-show24': { busy: true }, 'get-show24-setup': { busy: true, stages: {} } });
     await view.clock.advance(0);

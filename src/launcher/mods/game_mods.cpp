@@ -223,7 +223,9 @@ namespace game_mods
                        const std::filesystem::path& source_root, path_names& destinations,
                        std::vector<overlay_entry>& entries, std::string& error)
         {
-            const auto destination = relative_path(path);
+            std::string normalized(path);
+            std::ranges::replace(normalized, '\\', '/');
+            const auto destination = relative_path(normalized);
             const auto target = relative_path(source);
             if (!destination || !target)
             {
@@ -232,7 +234,7 @@ namespace game_mods
             }
             if (!destinations.emplace(destination->native()).second)
             {
-                error = std::format("The pack defines '{}' more than once.", path);
+                error = std::format("The pack defines '{}' more than once.", normalized);
                 return false;
             }
             if (!source_root.empty())
@@ -244,7 +246,7 @@ namespace game_mods
                     return false;
                 }
             }
-            entries.push_back({kind, std::string(path), std::string(source)});
+            entries.push_back({kind, std::move(normalized), std::string(source)});
             return true;
         }
 
@@ -379,13 +381,28 @@ namespace game_mods
             return file.present && file.error == paths::path_error::none && !file.directory;
         }
 
-        mod_info describe(const std::filesystem::path& folder, const order_entry& entry, const std::filesystem::path& base)
+        bool warn_about_rosters(std::string_view game, const std::vector<overlay_entry>& entries)
+        {
+            if (game != "show23" && game != "show24") return false;
+            bool has_default = false;
+            bool has_live = false;
+            for (const auto& mapping : entries)
+            {
+                const auto destination = lower(mapping.path);
+                has_default |= destination == "frontend/stats/roster.dat";
+                has_live |= destination == "frontend/stats/roster_live.dat";
+            }
+            return game == "show23" ? has_default && !has_live : has_default != has_live;
+        }
+
+        mod_info describe(const std::filesystem::path& folder, const order_entry& entry, const std::filesystem::path& base,
+                          std::string_view game = {})
         {
             mod_info info{entry.name, entry.enabled};
             std::vector<overlay_entry> entries;
-            if (!read_pack(folder / utils::string::utf8_to_path(entry.name), base, info, entries) ||
-                base.empty() || info.auto_mapped || info.no_op)
-                return info;
+            if (!read_pack(folder / utils::string::utf8_to_path(entry.name), base, info, entries)) return info;
+            info.roster_warning = info.enabled && warn_about_rosters(game, entries);
+            if (base.empty() || info.auto_mapped || info.no_op) return info;
             for (const auto& mapping : entries)
             {
                 if (mapping.kind != 'F' || base_has_file(base / utils::string::utf8_to_path(mapping.path))) continue;
@@ -447,7 +464,7 @@ namespace game_mods
         return game_dir / L"data" / L"mods";
     }
 
-    std::vector<mod_info> list(const std::filesystem::path& game_dir, const std::filesystem::path& base)
+    std::vector<mod_info> list(const std::filesystem::path& game_dir, const std::filesystem::path& base, std::string_view game)
     {
         std::lock_guard lock(mutex_);
         const auto folder = mods_folder(game_dir);
@@ -459,7 +476,7 @@ namespace game_mods
 
         for (const auto& entry : reconcile(folder))
         {
-            mods.push_back(describe(folder, entry, base));
+            mods.push_back(describe(folder, entry, base, game));
         }
         return mods;
     }

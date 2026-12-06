@@ -671,6 +671,10 @@
                 "missingDestination": "“{{path}}” does not match a file in this game.",
                 "missingDestinationMore": "Other missing paths: {{count}}",
                 "missingDestinationHint": "Paths start at the game folder, for example PS4/...",
+                "rosterWarning": {
+                    "show23": "This pack replaces ROSTER.DAT, which has no visible effect in MLB The Show 23. Exhibition and new Franchises with Current Rosters use ROSTER_LIVE.DAT.",
+                    "show24": "MLB The Show 24 shows rosters from ROSTER.DAT, even when you load the Live Roster. Replace both ROSTER.DAT and ROSTER_LIVE.DAT."
+                },
                 "pickZip": "Choose a mod ZIP",
                 "zipFilter": "ZIP archives",
                 "installing": "Installing {{name}}…",
@@ -1711,6 +1715,10 @@
                 "missingDestination": "« {{path}} » ne correspond à aucun fichier du jeu.",
                 "missingDestinationMore": "Autres chemins introuvables : {{count}}",
                 "missingDestinationHint": "Les chemins partent du dossier du jeu, par exemple PS4/...",
+                "rosterWarning": {
+                    "show23": "Ce pack remplace ROSTER.DAT, ce qui n’a aucun effet visible dans MLB The Show 23. Les matchs d’exhibition et les nouvelles franchises avec les effectifs actuels utilisent ROSTER_LIVE.DAT.",
+                    "show24": "MLB The Show 24 affiche les effectifs de ROSTER.DAT, même quand vous chargez l’effectif en direct. Remplacez ROSTER.DAT et ROSTER_LIVE.DAT."
+                },
                 "installFailed": "Impossible d’installer le mod.",
                 "installed": "{{name}} a été installé.",
                 "installing": "Installation de {{name}}…",
@@ -2616,6 +2624,10 @@
                 "missingDestination": "«{{path}}» no coincide con ningún archivo del juego.",
                 "missingDestinationMore": "Otras rutas que no se encontraron: {{count}}",
                 "missingDestinationHint": "Las rutas parten de la carpeta del juego, por ejemplo PS4/...",
+                "rosterWarning": {
+                    "show23": "Este paquete reemplaza ROSTER.DAT, lo que no tiene ningún efecto visible en MLB The Show 23. Los partidos de exhibición y las franquicias nuevas con las plantillas actuales usan ROSTER_LIVE.DAT.",
+                    "show24": "MLB The Show 24 muestra las plantillas de ROSTER.DAT, incluso cuando cargas la plantilla en vivo. Reemplaza tanto ROSTER.DAT como ROSTER_LIVE.DAT."
+                },
                 "installFailed": "No se pudo instalar el mod.",
                 "installed": "Se instaló {{name}}.",
                 "installing": "Instalando {{name}}…",
@@ -3447,6 +3459,10 @@
                 "missingDestination": "Путь «{{path}}» не соответствует ни одному файлу игры.",
                 "missingDestinationMore": "Других отсутствующих путей: {{count}}",
                 "missingDestinationHint": "Пути задаются от папки игры, например PS4/...",
+                "rosterWarning": {
+                    "show23": "Этот набор заменяет ROSTER.DAT, но это не даёт видимого эффекта в MLB The Show 23. Выставочные матчи и новые франшизы с текущими составами используют ROSTER_LIVE.DAT.",
+                    "show24": "MLB The Show 24 показывает составы из ROSTER.DAT даже при загрузке актуального состава. Замените оба файла: ROSTER.DAT и ROSTER_LIVE.DAT."
+                },
                 "installFailed": "Не удалось установить мод.",
                 "installed": "Установлен мод {{name}}.",
                 "installing": "Установка {{name}}…",

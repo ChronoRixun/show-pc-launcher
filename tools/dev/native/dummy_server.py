@@ -114,7 +114,7 @@ def main():
             # What the launcher passed: the command line and the game variables of the environment.
             record = {"argv": sys.argv[1:], "host": host, "ports": ports,
                       "environment": {key: value for key, value in os.environ.items()
-                                      if key.upper().startswith(("SHOW23_", "SHOW24_"))}}
+                                      if key.upper().startswith(("SHOW23_", "SHOW24_")) or key == "BB_MODS_MANIFEST"}}
             Path(output).write_text(json.dumps(record), encoding="utf-8")
         serve(host, ports)
     else:

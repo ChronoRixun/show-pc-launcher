@@ -191,7 +191,8 @@ namespace show23::input_paths
         return directory;
     }
 
-    bool atomically_write(const location& parent, const fs::path& name, const std::string& text)
+    bool atomically_write(const location& parent, const fs::path& name, const std::string& text,
+                          const write_policy policy)
     {
         if (!parent.directory || parent.error != path_error::none) return false;
         const auto path = parent.path / name;
@@ -215,10 +216,17 @@ namespace show23::input_paths
             const auto size = static_cast<DWORD>(offsetof(FILE_RENAME_INFO, FileName) + (destination.size() + 1) * sizeof(wchar_t));
             auto storage = std::make_unique<char[]>(size);
             auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(storage.get());
-            rename->ReplaceIfExists = TRUE;
+            rename->ReplaceIfExists = policy != write_policy::create_only;
             rename->RootDirectory = nullptr;
             rename->FileNameLength = static_cast<DWORD>(destination.size() * sizeof(wchar_t));
             std::memcpy(rename->FileName, destination.data(), rename->FileNameLength);
+            if (policy == write_policy::replace_empty)
+            {
+                // Recheck after staging the default. Opening for read also detects an active writer.
+                const auto existing = inspect(path, false, true);
+                if (existing.error != path_error::none || !existing.present || existing.directory ||
+                    existing.links > 1 || existing.length != 0) return false;
+            }
             return SetFileInformationByHandle(file.get(), FileRenameInfo, rename, size) != FALSE;
         }()) return true;
         FILE_DISPOSITION_INFO remove{TRUE};

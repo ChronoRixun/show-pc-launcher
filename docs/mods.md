@@ -51,7 +51,8 @@ including the `PS4/` prefix. If all file entries miss and there are no
 redirects, the page also shows the notice that the pack replaces nothing.
 Play still passes those entries to the engine so packs can add new files.
 
-Use forward slashes and relative paths. Each path is limited to 480 UTF-8
+Use relative paths with forward slashes. The launcher also accepts backslashes
+in destination paths and converts them to forward slashes. Each path is limited to 480 UTF-8
 bytes, including the installed pack name for a file source. Absolute paths,
 parent components, Windows device names, links and case-insensitive duplicate
 destinations within one pack are refused. A pack may contain up to 32,768 files
@@ -73,13 +74,18 @@ keeps its existing Match data format for legacy engines.
 
 ## Rosters
 
+Put only files you authored in a roster pack. To reuse an original roster,
+ship a `pack.json` redirect to the player's own copy. When you change or
+remove a pack, the game downloads a fresh roster on the next Play. Friend
+Match compares the effective rosters, so both players need the same roster
+packs. Renaming a player can replace his face scan with a generic face, as
+seen in Show 24.
+
+### MLB The Show 23
+
 Show 23 roster packs can replace `FRONTEND/STATS/ROSTER_LIVE.DAT`,
 `FRONTEND/STATS/ROSTER.DAT` or `FRONTEND/STATS/ROSTER_MTO.DAT` through the
-existing `files` and `redirects` entries. Put only files you authored in the
-pack. To reuse an original roster, ship a `pack.json` redirect to the player's
-own copy. Restart Play after changing the enabled packs. A supporting local
-server supplies the new roster when its contents change and restores stock
-after the pack is disabled.
+existing `files` and `redirects` entries.
 
 An invalid or stale startup manifest uses stock. If an overlay source later
 disappears, becomes unsafe or hides a roster behind a directory, the server
@@ -110,6 +116,23 @@ because the team logos are separate artwork. The local server's log,
 `data\logs\server-console-*` in the game folder, shows a line like
 `content LIVE_ROSTERS: <source> -> ...` when it serves a roster from a pack.
 
+### MLB The Show 24
+
+Replace both `FRONTEND/STATS/ROSTER.DAT` (Default) and
+`FRONTEND/STATS/ROSTER_LIVE.DAT` (Live). The game reads the Default file
+for the visible lineup, even when you load the Live Roster. A pack that
+replaces only the Live file downloads but leaves the lineup stock.
+
+To check a pack, start Play, then choose
+**Settings > File Management > Load > Rosters > Live Roster**. Check the
+lineup under **Create > Roster Control > Lineups**.
+
+This was verified on game version 1.00. The local server also serves
+`FRONTEND/STATS/ROSTER_MTO.DAT` and the injury roster file. Their effects
+in-game are unverified. Show 24 roster packs need launcher 1.6.2 together with
+Show 24 engine and server version 0.1.6-beta.3 or newer. Earlier launchers
+use stock rosters in Show 24.
+
 ## Runtime sets
 
 In the release's schema 1 `set.json` for either game, publish these top-level
@@ -131,16 +154,16 @@ launcher writes `"mod_overlay_v1": true` into the assembled
 emulator part manifest and keeps it with that runtime through install,
 repair and restore.
 
-For a nonempty overlay, Play gives the engine and, in Show 23, the local
-server the same absolute path to the pinned manifest in `BB_MODS_MANIFEST`.
+For a nonempty overlay, Play gives the engine and the local server in Show 23
+and Show 24 the same absolute path to the pinned manifest in `BB_MODS_MANIFEST`.
 The engine reads the UTF-8 text
 header `BBMODS1` followed by tab-separated `F` (pack file) or `R` (base
 redirect) records with destination and source fields. An invalid manifest
 is rejected as a whole with a diagnostic and the engine reads stock files.
 If an individual source goes missing during use, that read falls back to the
 stock file. With no overlay, Play leaves the variable unset for the engine
-and sets it to an empty value for the Show 23 server, which serves stock.
-Older Show 23 servers ignore the variable. The existing
+and sets it to an empty value for the local server in both games, which
+serves stock. Older servers ignore the variable. The existing
 `mod-overlay-v1` engine capability controls whether Play writes an overlay.
 With a legacy engine, packs stay in the list and the Mods page directs
 players to **Settings > Updates** for an engine and server update.

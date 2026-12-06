@@ -7,6 +7,7 @@
 #include "show23/play_session.hpp"
 #include "test.hpp"
 
+#include <WS2tcpip.h>
 #include <utils/finally.hpp>
 #include <utils/string.hpp>
 #include <utils/test_instance.hpp>
@@ -27,12 +28,12 @@ namespace
         SOCKET socket_ = INVALID_SOCKET;
         std::uint16_t port{};
 
-        bool open(std::uint16_t desired = 0)
+        bool open(std::uint16_t desired = 0, std::uint32_t host = htonl(INADDR_LOOPBACK))
         {
             socket_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
             sockaddr_in address{};
             address.sin_family = AF_INET;
-            address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            address.sin_addr.s_addr = host;
             address.sin_port = htons(desired);
             int size = sizeof(address);
             if (socket_ == INVALID_SOCKET || bind(socket_, reinterpret_cast<const sockaddr*>(&address), size) != 0 ||
@@ -55,9 +56,12 @@ namespace
 
     const auto cache_key = "v1-" + std::string(64, 'a') + "-" + std::string(16, 'b');
 
-    fs::path fixture_cache(const fs::path& install)
+    std::uint32_t loopback(const games::game_descriptor& game)
     {
-        return install / "data/engine-cache/CUSA35521" / cache_key;
+        in_addr address{};
+        if (inet_pton(AF_INET, game.server_host, &address) != 1)
+            throw std::runtime_error("Could not read fixture loopback address");
+        return address.s_addr;
     }
 
     std::wstring environment(const wchar_t* name)
@@ -104,12 +108,13 @@ namespace
 
     struct play_fixture
     {
+        const games::game_descriptor& game;
         fs::path root;
         play_request request;
         play_options options;
         WSADATA network{};
 
-        play_fixture()
+        explicit play_fixture(const games::game_descriptor& game = games::show23) : game(game)
         {
             static unsigned serial{};
             root = fs::current_path() / "build" / ("play fixture " + std::to_string(GetCurrentProcessId()) +
@@ -139,7 +144,8 @@ namespace
             const auto choose_ports = [&]
             {
                 local_listener first, second;
-                if (!first.open() || !second.open()) throw std::runtime_error("Could not reserve fixture ports");
+                const auto host = loopback(game);
+                if (!first.open(0, host) || !second.open(0, host)) throw std::runtime_error("Could not reserve fixture ports");
                 return std::array{first.port, second.port};
             };
             options.ports = choose_ports();
@@ -156,7 +162,8 @@ namespace
         void modes(std::string_view server, std::string_view engine, std::string_view prepare = "success")
         {
             const auto p1 = std::to_string(options.ports[0]), p2 = std::to_string(options.ports[1]);
-            write(request.install / "test-modes", std::string(server) + "\n" + std::string(engine) + "\n" + p1 + "\n" + p2 + "\n" + std::string(prepare));
+            write(request.install / "test-modes", std::string(server) + "\n" + std::string(engine) + "\n" + p1 + "\n" + p2 +
+                "\n" + std::string(prepare) + "\n" + game.key);
         }
 
         fs::path profile() const { return request.install / "data/profiles/default"; }
@@ -217,12 +224,15 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
     const auto profile = install / "data/profiles/default";
     const auto native = profile / "engine";
     const auto base = install.parent_path() / "base path";
-    const auto cache = fixture_cache(install);
     const auto expected_ca = profile / "server/ca.pem";
     const auto is = [&](std::size_t n, std::wstring_view expected) { return std::wstring_view(args[n]) == expected; };
-    std::string server_mode, engine_mode, prepare_mode;
+    std::string server_mode, engine_mode, prepare_mode, game_key;
     std::uint16_t port_a{}, port_b{};
-    if (!(std::ifstream(install / "test-modes") >> server_mode >> engine_mode >> port_a >> port_b >> prepare_mode)) return 92;
+    if (!(std::ifstream(install / "test-modes") >> server_mode >> engine_mode >> port_a >> port_b >> prepare_mode >> game_key))
+        return 92;
+    const bool show24 = game_key == "show24";
+    const auto& game = show24 ? games::show24 : games::show23;
+    const auto cache = install / game.engine_cache / cache_key;
 
     if (prepare)
     {
@@ -240,7 +250,8 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
     if (engine)
     {
         if (!is(2, L"--content-profile") || !is(4, L"--app0") || !is(6, L"--user") || !is(8, L"--timeout") ||
-            !is(9, L"0") || !is(10, L"--show23-local-ca") || !fs::equivalent(cwd, image.parent_path()) ||
+            !is(9, L"0") || !is(10, show24 ? L"--local-service-ca" : L"--show23-local-ca") ||
+            !fs::equivalent(cwd, image.parent_path()) ||
             !fs::equivalent(fs::path(args[1]), cache / "boot-linked.bin") ||
             !fs::equivalent(fs::path(args[3]), cache / "content.bin") || !fs::equivalent(fs::path(args[5]), base) ||
             !fs::equivalent(fs::path(args[7]), native / "user") || !fs::equivalent(fs::path(args[11]), expected_ca))
@@ -248,7 +259,7 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
         if (environment(L"SystemDrive").empty() || environment(L"SystemRoot").empty() ||
             environment(L"BB_FULLSCREEN") != (engine_mode == "windowed" ? L"0" : L"1") ||
             environment(L"BB_WINDOW_SIZE") != L"1280x720" || environment(L"BB_USER_NAME") != L"Local Batter" ||
-            environment(L"BB_PRESENT_MODE") != L"Mailbox" || environment(L"BB_READBACK_TARGETS") != L"256x512" ||
+            (!show24 && environment(L"BB_PRESENT_MODE") != L"Mailbox") || environment(L"BB_READBACK_TARGETS") != L"256x512" ||
             fs::path(environment(L"BB_CONFIG")) != native / "bbport.ini" ||
             fs::path(environment(L"BB_INPUT_CONFIG")) != native / "input.ini" ||
             fs::path(environment(L"BB_GPU_USER_DIR")) != native / "user") return 96;
@@ -273,6 +284,8 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
         return 0;
     }
     if (!is(2, L"run")) return 93;
+    if (show24 && (environment(L"SHOW24_BUILD") != L"0100" || !environment(L"SHOW24_ROSTER_FIXTURE").empty()))
+        return 96;
     write(profile / "server-pid", std::to_string(GetCurrentProcessId()));
     record_manifest_environment(profile / "server-overlay");
     if (server_mode == "exit") { std::fputs("Fixture startup failed\n", stderr); return 17; }
@@ -280,7 +293,8 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
     WSADATA network{};
     if (WSAStartup(MAKEWORD(2, 2), &network)) return 94;
     local_listener first, second;
-    if (!first.open(port_a) || !second.open(port_b)) return 95;
+    const auto host = loopback(game);
+    if (!first.open(port_a, host) || !second.open(port_b, host)) return 95;
     Sleep(INFINITE);
     return 0;
 }
@@ -428,6 +442,49 @@ TEST(play_clears_an_inherited_overlay_when_no_packs_apply)
     CHECK(!fs::exists(f.mods()));
 }
 
+TEST(show24_play_shares_the_pinned_overlay_until_the_server_stops_after_the_engine)
+{
+    play_fixture f(games::show24);
+    f.modes("listen", "success");
+    f.enable_overlay();
+    fs::path manifest;
+    f.options.phase = [&](auto phase)
+    {
+        if (phase != play_phase::stopping) return;
+        CHECK(f.terminated("engine-pid"));
+        CHECK(f.pid("server-pid") && !f.terminated("server-pid"));
+        manifest = f.check_pinned_manifest();
+        CHECK(manifest.is_absolute());
+        const auto expected = "BB_MODS_MANIFEST=" + utils::string::convert(manifest.native());
+        CHECK(read(f.profile() / "engine-overlay") == expected);
+        CHECK(read(f.profile() / "server-overlay") == expected);
+    };
+    const auto result = games::show24.play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    CHECK(f.terminated("server-pid") && f.terminated("engine-pid"));
+    CHECK(!manifest.empty() && !fs::exists(manifest));
+}
+
+TEST(show24_play_clears_an_inherited_overlay_and_filters_show24_variables)
+{
+    play_fixture f(games::show24);
+    f.modes("listen", "success");
+    const auto previous_overlay = environment(L"BB_MODS_MANIFEST");
+    const auto previous_show24 = environment(L"SHOW24_ROSTER_FIXTURE");
+    const auto restore = utils::finally([&]
+    {
+        SetEnvironmentVariableW(L"BB_MODS_MANIFEST", previous_overlay.empty() ? nullptr : previous_overlay.c_str());
+        SetEnvironmentVariableW(L"SHOW24_ROSTER_FIXTURE", previous_show24.empty() ? nullptr : previous_show24.c_str());
+    });
+    CHECK(SetEnvironmentVariableW(L"BB_MODS_MANIFEST", L"C:\\stale-overlay.txt"));
+    CHECK(SetEnvironmentVariableW(L"SHOW24_ROSTER_FIXTURE", L"must not reach the server"));
+    const auto result = games::show24.play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    CHECK(read(f.profile() / "server-overlay") == "BB_MODS_MANIFEST=");
+    CHECK(read(f.profile() / "engine-overlay") == "absent");
+    CHECK(!fs::exists(f.mods()));
+}
+
 TEST(play_removes_the_overlay_after_a_server_launch_failure)
 {
     play_fixture f;
@@ -488,6 +545,52 @@ TEST(play_preserves_legacy_files_and_existing_engine_settings)
         std::ifstream(path) >> value;
         CHECK(value == expected);
     }
+}
+
+TEST(play_reseeds_empty_engine_settings_and_preserves_nonempty_settings)
+{
+    for (const auto* empty_name : {"input.ini", "bbport.ini"})
+    {
+        play_fixture f;
+        f.modes("listen", "success");
+        const auto engine_profile = f.profile() / "engine";
+        const auto* custom_name = std::string_view(empty_name) == "input.ini" ? "bbport.ini" : "input.ini";
+        constexpr std::string_view custom = "# user settings\r\n\r\n";
+        write(engine_profile / empty_name, "");
+        write(engine_profile / custom_name, custom);
+        const auto result = run_play(f.request, f.options);
+        CHECK(result.message == std::string_view("finished"));
+        CHECK(read(engine_profile / empty_name) == read(f.request.engine / empty_name));
+        CHECK(read(engine_profile / custom_name) == custom);
+    }
+}
+
+TEST(play_keeps_an_empty_engine_config_if_its_default_is_missing)
+{
+    play_fixture f;
+    f.modes("listen", "success");
+    const auto engine_profile = f.profile() / "engine";
+    write(engine_profile / "input.ini", "");
+    fs::remove(f.request.engine / "input.ini");
+    const auto result = run_play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    CHECK(fs::is_regular_file(engine_profile / "input.ini") && fs::file_size(engine_profile / "input.ini") == 0);
+    CHECK(read(engine_profile / "bbport.ini") == "default config");
+}
+
+TEST(play_keeps_an_empty_engine_config_that_is_in_use)
+{
+    play_fixture f;
+    f.modes("listen", "success");
+    const auto input = f.profile() / "engine/input.ini";
+    write(input, "");
+    const input_paths::handle locked(CreateFileW(input.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
+        nullptr, OPEN_EXISTING, 0, nullptr));
+    CHECK(locked);
+    const auto result = run_play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    LARGE_INTEGER size{};
+    CHECK(GetFileSizeEx(locked.get(), &size) && size.QuadPart == 0);
 }
 
 TEST(play_reports_preparation_errors_without_starting_the_server)

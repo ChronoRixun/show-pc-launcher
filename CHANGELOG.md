@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- MLB The Show 24 mod packs can replace rosters with a supporting engine and local server.
+- The Mods page warns when a roster pack for MLB The Show 23 or 24 leaves out a file the game uses.
+- An empty `input.ini` or `bbport.ini` no longer stops Play.
+
 ## 1.6.1
 
 - MLB The Show 23 mod packs can also replace rosters with a supporting engine and local server.

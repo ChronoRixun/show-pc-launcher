@@ -112,7 +112,7 @@ namespace commands::mod_commands
             {
                 response.AddMember("supported", parts::supports_mod_overlay(parts::read_runtime(*path)), allocator);
                 response.AddMember("folder", make_string(utils::string::path_to_utf8(game_mods::mods_folder(*path)), allocator), allocator);
-                for (const auto& mod : game_mods::list(*path, game_base(*config, *path)))
+                for (const auto& mod : game_mods::list(*path, game_base(*config, *path), config->descriptor.key))
                 {
                     rapidjson::Value item(rapidjson::kObjectType);
                     item.AddMember("name", make_string(mod.name, allocator), allocator);
@@ -121,6 +121,7 @@ namespace commands::mod_commands
                     item.AddMember("size", mod.size, allocator);
                     if (mod.auto_mapped) item.AddMember("autoMapped", mod.auto_mapped, allocator);
                     if (mod.no_op) item.AddMember("noOp", true, allocator);
+                    if (mod.roster_warning) item.AddMember("rosterWarning", true, allocator);
                     if (mod.missing_destination_count)
                     {
                         rapidjson::Value missing(rapidjson::kArrayType);

@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Content packs live under <install>/data/mods. Each pack has a pack.json file and
@@ -28,6 +29,7 @@ namespace game_mods
         bool no_op{};
         std::uint32_t missing_destination_count{};
         std::vector<std::string> missing_destinations;
+        bool roster_warning{};
     };
 
     struct skipped_pack
@@ -48,7 +50,8 @@ namespace game_mods
 
     // The game's mods in load order. Folders the load order doesn't list yet (e.g. copied in by
     // hand) are appended as enabled; entries whose folder is gone are dropped.
-    std::vector<mod_info> list(const std::filesystem::path& game_dir, const std::filesystem::path& base = {});
+    std::vector<mod_info> list(const std::filesystem::path& game_dir, const std::filesystem::path& base = {},
+                               std::string_view game = {});
 
     bool set_enabled(const std::filesystem::path& game_dir, const std::string& name, bool enabled, std::string& error,
                      const std::filesystem::path& base = {});

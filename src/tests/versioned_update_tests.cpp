@@ -423,6 +423,54 @@ TEST(mod_loader_warns_about_missing_explicit_destinations_without_dropping_entri
     CHECK(selected && selected->manifest.find("F\tPS4/d\tAll/file.bin\n") != std::string::npos);
 }
 
+TEST(mod_loader_warns_about_enabled_roster_packs_per_game_without_dropping_entries)
+{
+    update_fixture fixture;
+    const auto install = fixture.root / "install";
+    const auto base = fixture.root / "base";
+    fixture.write("base/FRONTEND/STATS/ROSTER.DAT", "default");
+    fixture.write("base/FRONTEND/STATS/ROSTER_LIVE.DAT", "live");
+    fixture.write("base/FRONTEND/STATS/ROSTER_MTO.DAT", "mto");
+    const auto add = [&](std::string_view name, std::string_view json)
+    {
+        const auto prefix = "install/data/mods/" + std::string(name) + '/';
+        fixture.write(prefix + "pack.json", json);
+    };
+    add("Automatic Default", "{}");
+    fixture.write("install/data/mods/Automatic Default/Frontend/Stats/Roster.Dat", "pack payload");
+    add("Both", R"({"files":[{"path":"FRONTEND/STATS/ROSTER.DAT","source":"file.bin"}],
+        "redirects":[{"path":"frontend/stats/roster_live.dat","source":"FRONTEND/STATS/ROSTER_MTO.DAT"}]})");
+    fixture.write("install/data/mods/Both/file.bin", "pack payload");
+    add("Default Redirect", R"({"redirects":[{"path":"frontend\\stats\\roster.dat",
+        "source":"FRONTEND/STATS/ROSTER_MTO.DAT"}]})");
+    add("Disabled", R"({"redirects":[{"path":"FRONTEND/STATS/ROSTER.DAT","source":"FRONTEND/STATS/ROSTER_MTO.DAT"}]})");
+    add("Live Redirect", R"({"redirects":[{"path":"FRONTEND/STATS/ROSTER_LIVE.DAT",
+        "source":"FRONTEND/STATS/ROSTER_MTO.DAT"}]})");
+    add("Other Paths", R"({"redirects":[
+        {"path":"FRONTEND/STATS/ROSTER_MTO.DAT","source":"FRONTEND/STATS/ROSTER_MTO.DAT"},
+        {"path":"PS4/FRONTEND/STATS/ROSTER.DAT","source":"FRONTEND/STATS/ROSTER_MTO.DAT"}]})");
+
+    std::string error;
+    CHECK(game_mods::set_enabled(install, "Disabled", false, error, base));
+    constexpr std::array names{"Automatic Default", "Both", "Default Redirect", "Disabled", "Live Redirect", "Other Paths"};
+    const auto check = [&](std::string_view game, const std::array<bool, names.size()>& warnings)
+    {
+        const auto packs = game_mods::list(install, base, game);
+        CHECK(packs.size() == names.size());
+        for (std::size_t i = 0; i < (std::min)(packs.size(), names.size()); ++i)
+        {
+            CHECK(packs[i].name == names[i]);
+            CHECK(packs[i].error.empty());
+            CHECK(packs[i].roster_warning == warnings[i]);
+        }
+    };
+    check("show23", {true, false, true, false, false, false});
+    check("show24", {true, false, true, false, true, false});
+    const auto selected = game_mods::build_overlay(install, base, error);
+    CHECK(selected && selected->skipped.empty() && selected->packs.size() == names.size() - 1);
+    CHECK(selected && selected->manifest.find("R\tfrontend/stats/roster.dat\tFRONTEND/STATS/ROSTER_MTO.DAT\n") != std::string::npos);
+}
+
 TEST(mod_loader_rejects_invalid_imports_and_skips_invalid_packs_at_play)
 {
     update_fixture fixture;

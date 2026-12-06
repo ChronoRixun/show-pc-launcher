@@ -12,6 +12,7 @@
 namespace show23::input_paths
 {
     enum class path_error { none, missing, reparse, access, not_directory };
+    enum class write_policy { replace, create_only, replace_empty };
 
     class handle
     {
@@ -47,7 +48,8 @@ namespace show23::input_paths
     std::optional<fs::path> relative_child(const fs::path& root, const fs::path& relative);
     std::optional<std::string> sha256(const location& file);
     location ensure_directory(const fs::path& path);
-    bool atomically_write(const location& parent, const fs::path& name, const std::string& text);
+    bool atomically_write(const location& parent, const fs::path& name, const std::string& text,
+                          write_policy policy = write_policy::replace);
     bool fixed_drive(const fs::path& path);
     location inspect(const fs::path& path, bool allow_missing = false, bool read_file = false);
     bool contains(const fs::path& directory, const fs::path& path);

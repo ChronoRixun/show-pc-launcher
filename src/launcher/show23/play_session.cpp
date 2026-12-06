@@ -157,13 +157,23 @@ namespace show23
 
         bool seed_config(const fs::path& package, const location& profile, const fs::path& name)
         {
-            const auto current = inspect(profile.path / name, true);
-            if (current.error != path_error::none || current.directory) return false;
-            if (current.present) return current.length != 0;
+            bool present{};
+            {
+                const auto current = inspect(profile.path / name, true);
+                if (current.error != path_error::none || current.directory) return false;
+                if (current.length != 0) return true;
+                present = current.present;
+            }
             const auto source = inspect(package / name, false, true);
-            if (!plain_file(source) || !source.length || source.length > 1024 * 1024) return false;
-            std::string bytes(static_cast<std::size_t>(source.length), '\0');
-            return read_at(source.pins.back().get(), 0, bytes) && atomically_write(profile, name, bytes);
+            if (plain_file(source) && source.length && source.length <= 1024 * 1024)
+            {
+                std::string bytes(static_cast<std::size_t>(source.length), '\0');
+                const auto policy = present ? write_policy::replace_empty : write_policy::create_only;
+                if (read_at(source.pins.back().get(), 0, bytes) && atomically_write(profile, name, bytes, policy))
+                    return true;
+            }
+            // An existing empty file is usable. If the file was missing, accept a file created meanwhile.
+            return present || plain_file(inspect(profile.path / name));
         }
     }
 
@@ -310,7 +320,7 @@ namespace show23
                     L"--install", request.install.native()};
             std::vector<environment_entry> environment;
             for (const auto& [name, value] : game.server_environment) environment.emplace_back(name, value);
-            if (!prepare && &game == &games::show23)
+            if (!prepare && (&game == &games::show23 || &game == &games::show24))
                 environment.emplace_back(manifest_variable, manifest.native());
             return output && child.start(python.path, script.path.parent_path(), args, input.get(), output.get(), true,
                 environment, game.server_ignored_prefix ? game.server_ignored_prefix : L"");
