@@ -153,17 +153,22 @@
         }
     }
 
-    // A refused orphan recovery names its journal and backup: journal[-restore]:<journal>|<backup>.
+    // A refused orphan recovery names its journal, its backup and any pending publish record:
+    // journal[-restore]:<journal>|<backup>[|<publish>].
     function rosterJournal(code) {
-        const match = /^(journal|journal-restore):([^|]*)\|(.*)$/s.exec(String(code ?? ''));
-        return match ? { journal: match[2], backup: match[3], restore: match[1] === 'journal-restore' && !!match[3] } : null;
+        const match = /^(journal|journal-restore):([^|]*)\|([^|]*)(?:\|(.*))?$/s.exec(String(code ?? ''));
+        return match ? {
+            journal: match[2], backup: match[3], publish: match[4] || '',
+            restore: match[1] === 'journal-restore' && !!match[3] && !match[4]
+        } : null;
     }
 
     function rosterErrorMessage(code) {
         const journal = rosterJournal(code);
         if (journal) {
-            const key = !journal.backup ? 'journalDamaged' : journal.restore ? 'journalRestore' : 'journal';
-            return ['rosters.errors.' + key, { journal: journal.journal, backup: journal.backup }];
+            const key = !journal.backup ? 'journalDamaged' : journal.restore ? 'journalRestore' :
+                journal.publish ? 'journalPublish' : 'journal';
+            return ['rosters.errors.' + key, { journal: journal.journal, backup: journal.backup, publish: journal.publish }];
         }
         const separator = String(code).indexOf(':');
         if (separator > 0) {

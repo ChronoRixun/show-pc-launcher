@@ -582,9 +582,10 @@ namespace roster_saves
             return value.size() == 24 && value.find_first_not_of("0123456789abcdef") == value.npos;
         }
 
-        // NTFS and ReFS keep a directory's file index across a rename. FAT32 and exFAT give a
-        // moved folder a new one, so there (and on any file system not known to keep it) the
-        // recorded identities are ignored and the journal's unique nonce names decide.
+        // Only NTFS keeps a directory's file index unique and unchanged across a rename. FAT32
+        // and exFAT give a moved folder a new one, and ReFS (including Dev Drive) does not
+        // guarantee either, so there (and on any other file system) the recorded identities
+        // are ignored and the journal's unique nonce names decide.
         bool stable_identities(const fs::path& root)
         {
             std::wstring name;
@@ -598,8 +599,7 @@ namespace roster_saves
                         buffer.data(), static_cast<DWORD>(buffer.size()))) return false;
                 name = buffer.data();
             }
-            return std::ranges::any_of(std::array{L"NTFS", L"ReFS"}, [&](const wchar_t* known)
-                { return CompareStringOrdinal(name.c_str(), -1, known, -1, TRUE) == CSTR_EQUAL; });
+            return CompareStringOrdinal(name.c_str(), -1, L"NTFS", -1, TRUE) == CSTR_EQUAL;
         }
 
         // Written and flushed BEFORE quarantine. The names are bounded components, and the
@@ -821,18 +821,22 @@ namespace roster_saves
             return folder.error == paths::path_error::none ? folder.path : root;
         }
 
-        // A refused orphan recovery names its journal and backup. "journal-restore" also
-        // offers the way out; an unreadable journal leaves the backup name empty.
+        // A refused orphan recovery names its journal and backup, and a pending publish record
+        // when there is one (it also rules out the way out). "journal-restore" offers the way
+        // out; an unreadable journal leaves the backup name empty.
         std::string describe_journal(const fs::path& root)
         {
             const auto folder = journal_folder(root);
             const auto journal = folder / ".roster-orphan";
             if (!paths::inspect(journal, true).present) return "recovery";
+            const auto publish = paths::inspect(folder / ".roster-publish", true);
+            const auto pending = publish.present || publish.error != paths::path_error::none
+                ? "|" + utils::string::path_to_utf8(folder / ".roster-publish") : std::string{};
             const auto text = utils::string::path_to_utf8(journal) + "|";
             orphan_record r;
-            if (!read_orphan(folder, r).empty()) return "journal:" + text;
+            if (!read_orphan(folder, r).empty()) return "journal:" + text + pending;
             return (restore_plan(folder, r) == restore_step::none ? "journal:" : "journal-restore:") + text +
-                utils::string::path_to_utf8(folder / r.backup);
+                utils::string::path_to_utf8(folder / r.backup) + pending;
         }
 
         // Pending journal and publish records are left alone while the game runs.

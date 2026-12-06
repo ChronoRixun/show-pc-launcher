@@ -126,6 +126,10 @@ namespace
         {
             return utils::string::path_to_utf8(show23::input_paths::inspect(f.target).path / backup.filename());
         }
+        std::string publish_name() const
+        {
+            return utils::string::path_to_utf8(show23::input_paths::inspect(f.target).path / ".roster-publish");
+        }
     };
 
     // Simulates a volume whose folder identities change when a folder moves (FAT32/exFAT):
@@ -247,8 +251,10 @@ TEST(roster_save_orphan_recovery_stops_without_changes_on_conflict)
         fs::rename(crash.original, crash.backup);
         write(crash.original / "param.bin", param("external replacement"));
         if (durable) write(crash.f.target / ".roster-publish", std::string("0123456789abcdef ") + first + " " + first + " 1");
-        // The refusal names the journal and the backup; the payload is present, so no way out is offered.
-        CHECK(rosters::list(crash.f.target).error == "journal:" + crash.journal() + "|" + crash.backup_name());
+        // The refusal names the journal, the backup and a pending publish record; the payload is
+        // present, so no way out is offered.
+        CHECK(rosters::list(crash.f.target).error == "journal:" + crash.journal() + "|" + crash.backup_name() +
+            (durable ? "|" + crash.publish_name() : ""));
         CHECK(rosters::restore_backup({crash.f.target, {}}, crash.journal(), false) == "recovery");
         CHECK(read(crash.original / "param.bin") == param("external replacement"));
         CHECK(read(crash.backup / "param.bin") == param("old orphan"));
@@ -1194,8 +1200,9 @@ TEST(roster_save_reads_valid_enumerated_metadata_name_on_case_sensitive_director
 
 TEST(roster_save_orphan_replacement_completes_when_folder_ids_change_on_move)
 {
-    // FAT32 and exFAT give a moved folder a new identity; unknown file systems are treated alike.
-    for (const auto volume : {L"FAT32", L"exFAT", L"UDF"})
+    // FAT32 and exFAT give a moved folder a new identity; ReFS (including Dev Drive) does not
+    // guarantee a stable one, and unknown file systems are treated alike.
+    for (const auto volume : {L"FAT32", L"exFAT", L"ReFS", L"UDF"})
     {
         fixture f;
         const moving_ids ids(volume);
@@ -1289,6 +1296,22 @@ TEST(roster_save_refused_orphan_recovery_names_journal_and_backup_and_restores_t
         CHECK(read(crash.original / "param.bin") == param("external"));
         CHECK(read(crash.backup / "param.bin") == param("old orphan"));
         CHECK(read(crash.f.target / ".roster-orphan") == crash.record);
+    }
+    for (const auto mode : recovery_modes)
+    {
+        // A pending publish record rules out the way out; the refusal names it too.
+        orphan_crash crash;
+        const auto ids = recovery_mode(mode);
+        fs::rename(crash.original, crash.backup);
+        fs::remove_all(crash.stage / first);
+        const auto record = std::string("0123456789abcdef ") + first + " " + first + " 1";
+        write(crash.f.target / ".roster-publish", record);
+        CHECK(rosters::list(crash.f.target).error == "journal:" + crash.journal() + "|" + crash.backup_name() + "|" +
+            crash.publish_name());
+        CHECK(rosters::restore_backup({crash.f.target, {}}, crash.journal(), false) == "recovery");
+        CHECK(read(crash.f.target / ".roster-publish") == record);
+        CHECK(read(crash.f.target / ".roster-orphan") == crash.record);
+        CHECK(read(crash.backup / "param.bin") == param("old orphan"));
     }
     {
         // A damaged journal is named, with no backup and no way out.

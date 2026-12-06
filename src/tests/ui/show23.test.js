@@ -1825,7 +1825,7 @@ test('Roster recovery messages name the journal and backup in English, French, S
         assert.ok(section.textContent.includes(rosterJournalPath), language);
         assert.ok(section.textContent.includes(rosterBackupPath), language);
         assert.equal(view.panel.querySelector('.roster-restore').textContent, button);
-        for (const key of ['journal', 'journalRestore', 'journalDamaged'])
+        for (const key of ['journal', 'journalRestore', 'journalPublish', 'journalDamaged'])
             assert.notEqual(view.window.LauncherI18n.t('rosters.errors.' + key), 'rosters.errors.' + key, language + key);
         for (const key of ['restoreTitle', 'restoreBody', 'restored', 'backupKept'])
             assert.notEqual(view.window.LauncherI18n.t('rosters.' + key), 'rosters.' + key, language + key);
@@ -1843,4 +1843,22 @@ test('A roster metadata backup the Recycle Bin refused is reported as a notice',
     assert.ok(notice.textContent.includes(rosterBackupPath), notice.textContent);
     assert.match(notice.textContent, /Recycle Bin, so it was kept/);
     assert.equal(view.panel.querySelector('.roster-saves .error-text'), null);
+});
+
+test('A refused roster recovery names a pending publish record in every language', async () => {
+    const publish = 'Q:\\Fixture\\saves\\.roster-publish';
+    const view = await openRosters({
+        'get-mods': { installed: true, supported: true, mods: [], rosterSaves: {
+            installed: true, running: false, saves: [],
+            error: 'journal:' + rosterJournalPath + '|' + rosterBackupPath + '|' + publish
+        } }
+    });
+    for (const [language, word] of [['en', 'publish record'], ['fr', 'publication'], ['es', 'publicación'], ['ru', 'публикации']]) {
+        view.window.LauncherI18n.setLanguage(language);
+        await view.window.ModsView.render('show23');
+        const text = view.panel.querySelector('.roster-saves').textContent;
+        for (const name of [rosterJournalPath, rosterBackupPath, publish, word]) assert.ok(text.includes(name), language + ' ' + name);
+        assert.equal(view.panel.querySelector('.roster-restore'), null);
+    }
+    view.window.LauncherI18n.setLanguage('en');
 });

@@ -191,11 +191,13 @@ instead of overwriting or merging saves.
 Replacing **Incomplete** metadata keeps the old metadata as a backup until the new
 pair is in place, then moves it to the Recycle Bin. If Windows refuses, the backup
 stays in the save folder and the list names it. If an interrupted replacement
-can be neither finished nor undone, the list names its journal file and backup folder.
+can be neither finished nor undone, the list names its journal file, backup folder
+and any pending publish record.
 When the new save is gone, **Restore backup and discard journal** asks for
 confirmation, returns the backup to its original name and deletes the journal;
-nothing else changes. On FAT32 and exFAT drives, folder IDs change when a folder
-moves, so recovery relies on the unique names of these folders.
+nothing else changes. Only NTFS keeps folder IDs stable when a folder moves; on
+FAT32, exFAT and ReFS drives (including Dev Drive), recovery relies on the unique
+names of these folders.
 
 Tested with saves made in the PC version only. Saves from a real PS4 or other
 emulators are untested. Keep shared saves and game content out of this repository.
