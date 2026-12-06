@@ -99,18 +99,22 @@
         return `<button class="btn btn-ghost content-packs-open" type="button">${withIcon ? icon('folder') : ''}${escapeHtml(t('mods.openFolder'))}</button>`;
     }
 
-    function rosterRow(save) {
+    function rosterRow(save, data) {
         const name = escapeHtml(save.name);
+        const focusName = name + (data.singleActive && !save.active ? '-inactive' : '');
         const date = save.mtime ? new Date(save.mtime * 1000).toLocaleDateString(
             window.LauncherI18n?.getLanguage(), { year: 'numeric', month: 'short', day: 'numeric' }) : '';
         const button = (action, key) => '<button type="button" class="btn btn-ghost roster-' + action +
-            '" data-roster-action="' + action + '" data-focus="roster-' + name + '-' + action + '">' + escapeHtml(t(key)) + '</button>';
-        const info = [save.incomplete ? t('rosters.incomplete') : '', date, formatSize(save.size)];
-        return '<li class="roster-row" data-roster-name="' + name + '">' +
+            '" data-roster-action="' + action + '" data-focus="roster-' + focusName + '-' + action + '">' + escapeHtml(t(key)) + '</button>';
+        const info = [save.incomplete ? t('rosters.incomplete') : '',
+            data.singleActive ? t(save.active ? 'rosters.active' : 'rosters.inactive') : '', date, formatSize(save.size)];
+        return '<li class="roster-row" data-roster-name="' + name + '" data-roster-inactive="' + (data.singleActive && !save.active) + '">' +
             '<div class="mod-info"><strong>' + escapeHtml(save.title) + '</strong>' +
             '<div class="mod-meta">' + escapeHtml(info.filter(Boolean).join(' · ')) + '</div></div>' +
             '<div class="actions" role="group" aria-label="' + escapeHtml(save.title) + '">' +
             (save.incomplete ? '' : button('open', 'mods.openFolder') + button('export', 'rosters.export')) +
+            (data.singleActive && !save.incomplete && (!save.active || data.multipleActive) ? button('activate', 'rosters.makeActive') : '') +
+            (data.singleActive && save.active && !save.incomplete ? button('park', 'rosters.park') : '') +
             button('remove', 'mods.remove') + '</div></li>';
     }
 
@@ -132,12 +136,13 @@
                 icon('plus') + escapeHtml(t('rosters.install')) + '</button>' : '') + '</div>' +
             '<p>' + escapeHtml(t('rosters.about')) + '</p>' +
             '<p class="small">' + escapeHtml(t('rosters.load')) + ' ' + escapeHtml(t('rosters.reload')) +
-            ' ' + escapeHtml(t('rosters.refresh')) + ' ' + escapeHtml(t('rosters.confirm')) +
-            ' ' + escapeHtml(t('rosters.live')) + '</p>' +
+            (data.singleActive ? '' : ' ' + escapeHtml(t('rosters.refresh')) + ' ' + escapeHtml(t('rosters.confirm'))) +
+            ' ' + escapeHtml(t('rosters.live')) + ' ' + escapeHtml(t(data.singleActive ? 'rosters.loadActive' : 'rosters.pick')) + '</p>' +
+            (data.multipleActive ? '<p class="small">' + escapeHtml(t('rosters.multiple')) + '</p>' : '') +
             (data.error ? '<p class="small error-text">' + escapeHtml(rosterError(data.error)) + '</p>' : '') +
             '<div class="status-line roster-status' + (status?.error ? ' error-text' : '') + '" role="status"' +
             (status ? '>' + escapeHtml(status.messages.map(([key, vars]) => t(key, vars)).join(' ')) : ' hidden>') + '</div>' +
-            (data.saves.length ? '<ul class="roster-list">' + data.saves.map(rosterRow).join('') + '</ul>' :
+            (data.saves.length ? '<ul class="roster-list">' + data.saves.map(save => rosterRow(save, data)).join('') + '</ul>' :
                 '<p class="small">' + escapeHtml(t(ready ? 'rosters.empty' : 'mods.setUpFirst')) + '</p>') + '</section>';
         if (focused) {
             const control = Array.from(area.querySelectorAll('[data-focus]')).find(el => el.dataset.focus === focused);
@@ -183,6 +188,13 @@
             rosterStatus(gameId, [['rosters.installing']]);
             const result = await rosterJob('install-roster-save', payload);
             if (!result || result.error) return rosterStatus(gameId, [[rosterErrorKey(result?.error)]], true);
+            if (result.needsChoice) {
+                const choice = await window.showMessageBox(t('rosters.install'), t('rosters.activeOffer'),
+                    [{ label: t('common.cancel'), cancel: true }, t('rosters.activateNew'), t('rosters.keepActive')]);
+                if (choice !== 1 && choice !== 2) return rosterStatus(gameId, null);
+                payload.activation = choice === 1 ? 'active' : 'inactive';
+                continue;
+            }
             if (!result.clashes?.length) {
                 const skipped = result.skipped || [];
                 const messages = [['rosters.summary', { installed: result.installed, renamed: result.renamed, skipped: skipped.length }]];
@@ -209,6 +221,7 @@
         if (!control && !install) return;
         const name = control?.closest('[data-roster-name]').dataset.rosterName;
         const payload = { game: gameId, name };
+        if (s.data?.rosterSaves?.singleActive) payload.inactive = control?.closest('[data-roster-name]').dataset.rosterInactive === 'true';
         s.rosterBusy = true;
         try {
             if (install) return await installRoster(gameId);
@@ -230,9 +243,19 @@
                     else rosterStatus(gameId, [[rosterErrorKey(result?.error)]], true);
                     break;
                 }
+                case 'activate':
+                case 'park': {
+                    if (s.data.rosterSaves.running) return rosterStatus(gameId, [['rosters.errors.playing']], true);
+                    const result = await rosterJob(control.dataset.rosterAction === 'activate' ? 'make-roster-active' : 'park-roster-save', payload);
+                    if (!result?.success) rosterStatus(gameId, [[rosterErrorKey(result?.error)]], true);
+                    else rosterStatus(gameId, null);
+                    await load(gameId);
+                    break;
+                }
                 case 'remove': {
                     if (s.data.rosterSaves.running) return rosterStatus(gameId, [['rosters.errors.playing']], true);
-                    const title = s.data.rosterSaves.saves.find(save => save.name === name)?.title || name;
+                    const title = s.data.rosterSaves.saves.find(save => save.name === name &&
+                        (!s.data.rosterSaves.singleActive || !save.active === payload.inactive))?.title || name;
                     const choice = await window.showMessageBox(t('rosters.removeTitle'), t('rosters.removeBody', { title }),
                         [{ label: t('common.cancel'), cancel: true }, { label: t('mods.remove'), danger: true }]);
                     if (choice !== 1) return;

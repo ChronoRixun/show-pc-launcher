@@ -1530,6 +1530,7 @@ test('Roster load guidance explains silent success and Live Roster in every lang
 async function openRosters(overrides = {}) {
     const view = open({
         'get-games': [
+            { key: 'show20', displayName: 'MLB The Show 20', features: { mods: true }, commands: { status: 'get-show20' } },
             { key: 'show23', displayName: 'MLB The Show 23', features: { mods: true }, commands: { status: 'get-show23' } },
             { key: 'show24', displayName: 'MLB The Show 24', features: { mods: true }, commands: { status: 'get-show24' } }
         ],
@@ -1552,11 +1553,11 @@ async function openRosters(overrides = {}) {
 test('Roster saves are shown only for tiles with the roster save descriptor', async () => {
     const view = await openRosters();
     assert.match(view.panel.querySelector('.roster-saves').textContent, /Fixture Lineup.*1\.0 KB/s);
-    view.id('show24').click();
+    view.id('show20').click();
     await view.clock.advance(0);
     view.id('mods').click();
     await view.clock.advance(0);
-    assert.equal(view.id('show24-mods-panel').querySelector('.roster-saves'), null);
+    assert.equal(view.id('show20-mods-panel').querySelector('.roster-saves'), null);
 });
 
 test('A roster-only tile can open Roster saves without mod packs', async () => {
@@ -1597,6 +1598,71 @@ test('Roster clash offers cancellation or a new copy and displays the batch summ
     assert.match(view.panel.querySelector('.roster-status').textContent, /Installed 2.*renamed 1.*skipped 1/is);
     assert.match(view.panel.querySelector('.roster-status').textContent, /uppercase/i);
     assert.match(view.panel.querySelector('.roster-status').textContent, /could not move/i);
+});
+
+async function openSingleActive(overrides = {}) {
+    const view = await openRosters({
+        'get-mods': { installed: true, supported: true, mods: [], rosterSaves: {
+            installed: true, running: false, singleActive: true, saves: [
+                { name: rosterSlot, title: 'Current fixture', active: true, size: 1 },
+                { name: 'ROST1111111111111111', title: 'Parked fixture', active: false, size: 2 }
+            ] } }, ...overrides
+    });
+    view.id('show24').click();
+    await view.clock.advance(0);
+    view.id('mods').click();
+    await view.clock.advance(0);
+    return { ...view, panel: view.id('show24-mods-panel') };
+}
+
+test('Show24 roster rows show Active and Inactive and Make active sends the selected slot', async () => {
+    const view = await openSingleActive({ 'make-roster-active': { success: true } });
+    const rows = view.panel.querySelectorAll('.roster-row');
+    assert.match(rows[0].textContent, /Active/);
+    assert.match(rows[1].textContent, /Inactive/);
+    rows[1].querySelector('.roster-activate').click();
+    await view.clock.advance(0);
+    const request = view.requests.find(item => item.command === 'make-roster-active');
+    assert.equal(request.payload.game, 'show24');
+    assert.equal(request.payload.name, 'ROST1111111111111111');
+});
+
+test('Show24 install offers activate or keep current and preserves the choice through a clash', async () => {
+    const view = await openSingleActive({
+        'install-roster-save': (_, payload) => !payload.activation ? { needsChoice: true } :
+            !payload.approvedClashes ? { clashes: [rosterSlot] } : { installed: 1, renamed: 1 }
+    });
+    view.panel.querySelector('.roster-install').click();
+    await view.clock.advance(0);
+    view.id('message-box').querySelectorAll('button')[1].click();
+    await view.clock.advance(0);
+    const box = view.id('message-box');
+    assert.match(box.textContent, /Make it active/);
+    assert.match(box.textContent, /Keep the current one active/);
+    box.querySelectorAll('button')[2].click();
+    await view.clock.advance(0);
+    box.querySelectorAll('button')[1].click();
+    await view.clock.advance(0);
+    const request = view.requests.filter(item => item.command === 'install-roster-save').at(-1);
+    assert.equal(request.payload.activation, 'inactive');
+    assert.deepEqual(Array.from(request.payload.approvedClashes), [rosterSlot]);
+});
+
+test('Show24 blocks Make active during Play and inactive export identifies its folder', async () => {
+    const view = await openSingleActive({
+        'get-mods': { installed: true, supported: true, mods: [], rosterSaves: {
+            running: true, singleActive: true, saves: [{ name: rosterSlot, title: 'Inactive fixture', active: false }]
+        } },
+        'browse-roster-export': { success: true, path: 'Q:\\Fixture\\save.zip' },
+        'export-roster-save': { success: true }
+    });
+    view.panel.querySelector('.roster-activate').click();
+    await view.clock.advance(0);
+    assert.match(view.panel.querySelector('.roster-status').textContent, /Close the game/);
+    assert.ok(!view.requests.some(item => item.command === 'make-roster-active'));
+    view.panel.querySelector('.roster-export').click();
+    await view.clock.advance(0);
+    assert.equal(view.requests.find(item => item.command === 'export-roster-save').payload.inactive, true);
 });
 
 test('Roster removal reports when Play blocks it', async () => {

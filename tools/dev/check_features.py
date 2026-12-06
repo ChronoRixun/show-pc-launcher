@@ -2564,6 +2564,7 @@ def show23_roster_saves(work, exe, env, name):
         expect([tile["key"] for tile in tiles if tile["features"].get("rosterSaves")], ["show23", "show24"])
         expect(launcher.command("get-mods", game)["rosterSaves"]["saves"], [])
         expect("rosterSaves" in launcher.command("get-mods", {"game": "show20"}), False)
+        expect(launcher.command("get-mods", {"game": "show24"})["rosterSaves"]["singleActive"], True)
         imported = roster_command(launcher, "install-roster-save", {**game, "path": str(source), "kind": "folder"})
         expect(imported["installed"], 1)
         saves = launcher.command("get-mods", game)["rosterSaves"]["saves"]
@@ -2576,7 +2577,78 @@ def show23_roster_saves(work, exe, env, name):
         expect(launcher.command("get-mods", game)["rosterSaves"]["saves"], [])
         expect((target / slot).exists(), False)
         expect((target / f"{slot}.sce_sys").exists(), False)
+        stage = target / ".roster-remove-0123456789abcdef"
+        write(stage / slot / "payload", payload)
+        with (install / "manifests/runtime.lock").open("r+b"):
+            during_play = launcher.command("get-mods", game)["rosterSaves"]
+            expect(during_play["running"], True)
+            expect(during_play["saves"], [])
+            blocked = roster_command(launcher, "install-roster-save", {**game, "path": str(source), "kind": "folder"})
+            expect(blocked["error"], "playing")
+            expect((target / slot).exists(), False)
+        expect(len(launcher.command("get-mods", game)["rosterSaves"]["saves"]), 1)
+        expect(roster_command(launcher, "remove-roster-save", {**game, "name": slot})["success"], True)
     return {"installed": imported["installed"], "listed": len(saves), "exportBytes": len(payload), "removed": True}
+
+
+def show24_roster_saves(work, exe, env, name):
+    instance = f"{name}-s24roster"
+    data = exe.parent / f"{brand.ROOT}-test-{instance}"
+    install = work / "show24-roster-install"
+    install.mkdir()
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", json.dumps({"show24-install": str(install)}).encode())
+    first, second = "ROST0123456789ABCDEF", "ROST1111111111111111"
+    source, other = work / "s24-source", work / "s24-other"
+    active = install / "data/profiles/default/engine/user/savedata/1/CUSA43942"
+    inactive = install / "data/profiles/default/engine/roster-saves-inactive/CUSA43942"
+    write(source / first / "SAVE_000.dat", b"Synthetic first")
+    write(source / f"{first}.sce_sys/param.bin", b"Synthetic first metadata")
+    write(other / second / "SAVE_000.dat", b"Synthetic second")
+    write(other / f"{second}.sce_sys/param.bin", b"Synthetic second metadata")
+    port, _, _ = available_ports()
+    game = {"game": "show24"}
+    with session(instance, port, exe, env) as launcher:
+        def rows():
+            return launcher.command("get-mods", game)["rosterSaves"]
+        expect(rows()["singleActive"], True)
+        expect(roster_command(launcher, "install-roster-save", {**game, "path": str(source), "kind": "folder"})["installed"], 1)
+        expect(rows()["saves"][0]["active"], True)
+        offer = roster_command(launcher, "install-roster-save", {**game, "path": str(other), "kind": "folder"})
+        expect(offer["needsChoice"], True)
+        expect((active / second).exists(), False)
+        expect(roster_command(launcher, "install-roster-save", {**game, "path": str(other), "kind": "folder", "activation": "inactive"})["installed"], 1)
+        expect([(row["name"], row["active"]) for row in rows()["saves"]], [(first, True), (second, False)])
+        expect((inactive / second / "SAVE_000.dat").read_bytes(), b"Synthetic second")
+        # Holding the same shared lease as Play exercises the native command guard without a game.
+        with (install / "manifests/runtime.lock").open("r+b"):
+            expect(rows()["running"], True)
+            for command in ("make-roster-active", "park-roster-save", "remove-roster-save"):
+                expect(roster_command(launcher, command, {**game, "name": second, "inactive": True})["error"], "playing")
+            expect(roster_command(launcher, "install-roster-save", {**game, "path": str(source), "kind": "folder", "activation": "active"})["error"], "playing")
+            clash = roster_command(launcher, "install-roster-save", {**game, "path": str(source), "kind": "folder", "activation": "inactive"})
+            expect(clash["clashes"], [first])
+            copied = roster_command(launcher, "install-roster-save", {**game, "path": str(source), "kind": "folder", "activation": "inactive", "approvedClashes": [first]})
+            expect((copied["installed"], copied["renamed"]), (1, 1))
+        expect(roster_command(launcher, "make-roster-active", {**game, "name": second})["success"], True)
+        expect((active / second / "SAVE_000.dat").read_bytes(), b"Synthetic second")
+        expect((inactive / first / "SAVE_000.dat").read_bytes(), b"Synthetic first")
+        for name_, parked in ((first, True), (second, False)):
+            output = work / f"{name_}-show24.zip"
+            expect(roster_command(launcher, "export-roster-save", {**game, "name": name_, "inactive": parked, "path": str(output)})["success"], True)
+            with ZipFile(output) as archive:
+                expect(archive.read(f"{name_}/SAVE_000.dat"), b"Synthetic first" if parked else b"Synthetic second")
+        # A manual extra save is reported; choosing one parks every other active slot.
+        manual = "ROST2222222222222222"
+        write(active / manual / "SAVE_000.dat", b"Synthetic manual")
+        expect(rows()["multipleActive"], True)
+        expect(roster_command(launcher, "make-roster-active", {**game, "name": second})["success"], True)
+        expect(rows().get("multipleActive", False), False)
+        for row in rows()["saves"]:
+            expect(roster_command(launcher, "remove-roster-save", {**game, "name": row["name"], "inactive": not row["active"]})["success"], True)
+        expect(rows()["saves"], [])
+    return {"activeInactive": True, "swap": True, "bothExports": True, "runningBlocked": True, "inactiveInstallDuringPlay": True, "multipleActive": True, "removed": True}
 
 
 def show23_mod_overlay(work, exe, env, name, packager):
@@ -4619,6 +4691,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
     report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
     report.check("show23-roster-saves", lambda: show23_roster_saves(work, exe, env, name))
+    report.check("show24-roster-saves", lambda: show24_roster_saves(work, exe, env, name))
     report.check("show20-card-import", lambda: show20_card_import(work, exe, env, name))
     report.check("show20-ratings-queue", lambda: show20_ratings_queue(work, exe, env, name))
     report.check("home-runtime-download", lambda: home_runtime_download(work, exe, env, name))

@@ -1,4 +1,5 @@
 #include "std_include.hpp"
+#include "mods/roster_saves.hpp"
 #include <WinSock2.h>
 #include "play_session.hpp"
 #include "child_process.hpp"
@@ -274,6 +275,11 @@ namespace show23
         if (engine_profile.error != path_error::none || !engine_profile.directory ||
             !seed_config(package, engine_profile, "bbport.ini") || !seed_config(package, engine_profile, "input.ini"))
             return {"engineProfile"};
+        if (game.roster_saves && game.roster_saves->single_active)
+        {
+            const auto recovered = roster_saves::list(roster_saves::folders(request.install, game));
+            if (!recovered.error.empty()) return {"rosterRecovery"};
+        }
         const auto user = ensure_directory(engine_profile.path / "user");
         if (user.error != path_error::none || !user.directory) return {"engineProfile"};
 

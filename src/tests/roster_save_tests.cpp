@@ -2,6 +2,7 @@
 #include "test.hpp"
 #include "games/game.hpp"
 #include "mods/roster_saves.hpp"
+#include "show23/input_paths.hpp"
 #include "updater/part_store.hpp"
 
 #include <miniz.h>
@@ -26,18 +27,18 @@ namespace
         fs::path zip = work / "rosters.zip";
 
         fixture() { fs::create_directories(work); }
-        ~fixture() { std::error_code ignored; fs::remove_all(work, ignored); }
+        ~fixture() { std::error_code ignored; fs::remove_all(show23::input_paths::extended(work), ignored); }
     };
 
     void write(const fs::path& path, std::string_view bytes)
     {
-        fs::create_directories(path.parent_path());
-        CHECK(static_cast<bool>(std::ofstream(path, std::ios::binary) << bytes));
+        fs::create_directories(show23::input_paths::extended(path.parent_path()));
+        CHECK(static_cast<bool>(std::ofstream(fs::path(show23::input_paths::extended(path)), std::ios::binary) << bytes));
     }
 
     std::string read(const fs::path& path)
     {
-        std::ifstream file(path, std::ios::binary);
+        std::ifstream file(fs::path(show23::input_paths::extended(path)), std::ios::binary);
         return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     }
 
@@ -370,4 +371,253 @@ TEST(show24_roster_save_install_list_export_and_remove)
     CHECK(read(f.work / "roundtrip" / first / "SAVE_000.dat") == "Synthetic Show24 lineup");
     CHECK(rosters::remove(target, first, false).empty());
     CHECK(rosters::list(target).saves.empty());
+}
+
+TEST(show24_roster_library_keeps_one_active_and_exports_both_states)
+{
+    fixture f;
+    const auto store = rosters::folders(f.work, games::show24);
+    CHECK(store.active == f.work / "data/profiles/default/engine/user/savedata/1/CUSA43942");
+    CHECK(store.inactive == f.work / "data/profiles/default/engine/roster-saves-inactive/CUSA43942");
+    CHECK(games::show23.roster_saves && !games::show23.roster_saves->single_active);
+    write(f.source / first / "SAVE_000.dat", "one");
+    write(f.source / meta / "param.bin", "first metadata");
+    CHECK(rosters::install(store, f.source, false).installed == 1);
+    CHECK(read(store.active / first / "SAVE_000.dat") == "one");
+    const auto source2 = f.work / "second-source";
+    write(source2 / second / "SAVE_000.dat", "two");
+    write(source2 / (std::string(second) + ".sce_sys") / "param.bin", "second metadata");
+    CHECK(rosters::install(store, source2, false).needs_choice);
+    CHECK(!fs::exists(store.inactive / second));
+    CHECK(rosters::install(store, source2, false, {}, rosters::install_mode::inactive).installed == 1);
+    CHECK(rosters::list(store).saves.size() == 2);
+    CHECK(rosters::export_zip(store, second, true, f.zip).empty());
+    CHECK(rosters::make_active(store, second, false).empty());
+    CHECK(read(store.active / second / "SAVE_000.dat") == "two");
+    CHECK(read(store.inactive / first / "SAVE_000.dat") == "one");
+    CHECK(!fs::exists(store.active / first) && !fs::exists(store.active / meta));
+    CHECK(rosters::export_zip(store, second, false, f.work / "active.zip").empty());
+    CHECK(rosters::remove(store, first, true, false).empty());
+    CHECK(rosters::remove(store, second, false, false).empty());
+    CHECK(rosters::list(store).saves.empty());
+}
+
+TEST(show24_roster_library_checks_clashes_in_both_folders_and_blocks_running_changes)
+{
+    fixture f;
+    const auto store = rosters::folders(f.work, games::show24);
+    write(f.source / first / "payload", "one");
+    CHECK(rosters::install(store, f.source, false).installed == 1);
+    const auto offer = rosters::install(store, f.source, false, {}, rosters::install_mode::inactive, true);
+    CHECK(offer.clashes == std::vector<std::string>{first});
+    const auto copy = rosters::install(store, f.source, false, offer.clashes, rosters::install_mode::inactive, true);
+    CHECK(copy.installed == 1 && copy.renamed == 1);
+    const auto all = rosters::list(store, true);
+    CHECK(all.saves.size() == 2);
+    const auto inactive = std::ranges::find_if(all.saves, [](const auto& row) { return !row.active; });
+    CHECK(inactive != all.saves.end());
+    if (inactive == all.saves.end()) return;
+    CHECK(rosters::make_active(store, inactive->name, true) == "playing");
+    CHECK(rosters::park(store, first, true) == "playing");
+    CHECK(rosters::remove(store, inactive->name, true, true) == "playing");
+    CHECK(rosters::install(store, f.source, false, {}, rosters::install_mode::active, true).error == "playing");
+    CHECK(rosters::park(store, first, false).empty());
+    CHECK(rosters::list(store).saves.size() == 2);
+    CHECK(rosters::install(store, f.source, false, {}, rosters::install_mode::inactive).clashes == std::vector<std::string>{first});
+    CHECK(rosters::list(store).saves.size() == 2);
+}
+
+TEST(show24_roster_library_resolves_several_manually_active_saves)
+{
+    fixture f;
+    const auto store = rosters::folders(f.work, games::show24);
+    write(store.active / first / "payload", "one");
+    write(store.active / second / "payload", "two");
+    CHECK(rosters::list(store).multiple_active);
+    CHECK(rosters::make_active(store, second, false).empty());
+    const auto after = rosters::list(store);
+    CHECK(after.saves.size() == 2 && !after.multiple_active);
+    CHECK(read(store.active / second / "payload") == "two");
+    CHECK(read(store.inactive / first / "payload") == "one");
+}
+
+TEST(show24_roster_library_recovers_each_park_and_publish_move)
+{
+    for (const char direction : {'P', 'A'}) for (unsigned step = 0; step <= 2; ++step)
+    {
+        fixture f;
+        const auto store = rosters::folders(f.work, games::show24);
+        const auto source = direction == 'A' ? store.inactive : store.active;
+        const auto target = direction == 'A' ? store.active : store.inactive;
+        write(source / first / "payload", "complete payload");
+        write(source / meta / "param.bin", "matching metadata");
+        fs::create_directories(target);
+        write(store.inactive / ".roster-transfer", std::string(1, direction) + "1 " + first);
+        if (step >= 1) fs::rename(source / (direction == 'A' ? meta : first), target / (direction == 'A' ? meta : first));
+        if (step >= 2) fs::rename(source / (direction == 'A' ? first : meta), target / (direction == 'A' ? first : meta));
+        const auto recovered = rosters::list(store);
+        CHECK(recovered.error.empty() && recovered.saves.size() == 1);
+        CHECK(read(target / first / "payload") == "complete payload");
+        CHECK(read(target / meta / "param.bin") == "matching metadata");
+        CHECK(!fs::exists(source / first) && !fs::exists(source / meta));
+        CHECK(!fs::exists(store.inactive / ".roster-transfer"));
+        CHECK(rosters::list(store).saves.size() == 1);
+    }
+}
+
+TEST(show24_roster_library_recovers_each_make_active_swap_boundary)
+{
+    for (unsigned step = 0; step <= 6; ++step)
+    {
+        fixture f;
+        const auto store = rosters::folders(f.work, games::show24);
+        const auto second_meta = std::string(second) + ".sce_sys";
+        write(store.active / first / "payload", "old");
+        write(store.active / meta / "param.bin", "old metadata");
+        write(store.inactive / second / "payload", "new");
+        write(store.inactive / second_meta / "param.bin", "new metadata");
+        write(store.inactive / ".roster-choice", std::string("A0 ") + second);
+        if (step >= 1) write(store.inactive / ".roster-transfer", std::string("P1 ") + first);
+        if (step >= 2) fs::rename(store.active / first, store.inactive / first);
+        if (step >= 3) fs::rename(store.active / meta, store.inactive / meta);
+        if (step >= 4) { fs::remove(store.inactive / ".roster-transfer"); write(store.inactive / ".roster-transfer", std::string("A1 ") + second); }
+        if (step >= 5) fs::rename(store.inactive / second_meta, store.active / second_meta);
+        if (step >= 6) fs::rename(store.inactive / second, store.active / second);
+        const auto after = rosters::list(store);
+        CHECK(after.error.empty() && after.saves.size() == 2 && !after.multiple_active);
+        CHECK(read(store.active / second / "payload") == "new");
+        CHECK(read(store.active / second_meta / "param.bin") == "new metadata");
+        CHECK(read(store.inactive / first / "payload") == "old");
+        CHECK(read(store.inactive / meta / "param.bin") == "old metadata");
+        CHECK(!fs::exists(store.active / first) && !fs::exists(store.inactive / second));
+        CHECK(!fs::exists(store.inactive / ".roster-choice") && !fs::exists(store.inactive / ".roster-transfer"));
+    }
+}
+
+TEST(show24_roster_library_refuses_unsafe_or_conflicting_recovery_records)
+{
+    fixture f;
+    const auto store = rosters::folders(f.work, games::show24);
+    write(store.active / first / "payload", "original");
+    write(store.inactive / first / "payload", "manual duplicate");
+    write(store.inactive / ".roster-transfer", std::string("P0 ") + first);
+    CHECK(!rosters::list(store).error.empty());
+    CHECK(read(store.active / first / "payload") == "original");
+    CHECK(read(store.inactive / first / "payload") == "manual duplicate");
+    write(store.inactive / ".roster-transfer", "A0 ../../outside");
+    CHECK(rosters::list(store).error == "recovery");
+    CHECK(read(store.active / first / "payload") == "original");
+}
+
+TEST(show24_roster_library_recovers_each_install_as_active_publish_move)
+{
+    for (unsigned step = 0; step <= 2; ++step)
+    {
+        fixture f;
+        const auto store = rosters::folders(f.work, games::show24);
+        const auto stage = store.inactive / ".roster-0123456789abcdef";
+        const auto second_meta = std::string(second) + ".sce_sys";
+        write(store.active / first / "payload", "old active");
+        write(stage / second / "payload", "incoming");
+        write(stage / second_meta / "param.bin", "incoming metadata");
+        write(store.inactive / ".roster-publish", std::string("0123456789abcdef ") + second + " " + second + " 3");
+        if (step >= 1) fs::rename(stage / second_meta, store.inactive / second_meta);
+        if (step >= 2) fs::rename(stage / second, store.inactive / second);
+        const auto after = rosters::list(store);
+        CHECK(after.error.empty() && after.saves.size() == 2 && !after.multiple_active);
+        CHECK(read(store.active / second / "payload") == "incoming");
+        CHECK(read(store.active / second_meta / "param.bin") == "incoming metadata");
+        CHECK(read(store.inactive / first / "payload") == "old active");
+        CHECK(!fs::exists(store.inactive / second) && !fs::exists(store.active / first));
+        CHECK(!fs::exists(stage) && !fs::exists(store.inactive / ".roster-publish"));
+    }
+}
+
+TEST(show24_roster_library_defers_active_recovery_while_playing)
+{
+    fixture f;
+    const auto store = rosters::folders(f.work, games::show24);
+    write(store.active / first / "payload", "playing");
+    write(store.inactive / ".roster-transfer", std::string("P0 ") + first);
+    CHECK(rosters::list(store, true).error == "playing");
+    CHECK(read(store.active / first / "payload") == "playing");
+    CHECK(rosters::list(store).error.empty());
+    CHECK(read(store.inactive / first / "payload") == "playing");
+}
+
+TEST(roster_save_recycle_refusal_restores_both_folders)
+{
+    fixture f;
+    write(f.target / first / "payload", "keep payload");
+    write(f.target / meta / "param.bin", "keep metadata");
+    // The payload can move, but the pinned metadata directory cannot. The whole pair must return.
+    const auto pinned = show23::input_paths::inspect(f.target / meta);
+    CHECK(pinned.directory);
+    CHECK(rosters::remove(f.target, first, false) == "recycle");
+    CHECK(read(f.target / first / "payload") == "keep payload");
+    CHECK(read(f.target / meta / "param.bin") == "keep metadata");
+    CHECK(std::distance(fs::directory_iterator(f.target), fs::directory_iterator{}) == 2);
+}
+
+TEST(roster_save_recovers_each_interrupted_recycle_staging_move)
+{
+    for (unsigned step = 0; step <= 2; ++step)
+    {
+        fixture f;
+        const auto stage = f.target / ".roster-remove-0123456789abcdef";
+        write(f.target / first / "payload", "keep payload");
+        write(f.target / meta / "param.bin", "keep metadata");
+        fs::create_directory(stage);
+        if (step >= 1) fs::rename(f.target / first, stage / first);
+        if (step >= 2) fs::rename(f.target / meta, stage / meta);
+        const auto restored = rosters::list(f.target);
+        CHECK(restored.error.empty() && restored.saves.size() == 1);
+        CHECK(read(f.target / first / "payload") == "keep payload");
+        CHECK(read(f.target / meta / "param.bin") == "keep metadata");
+        CHECK(!fs::exists(stage));
+    }
+}
+
+TEST(show24_roster_long_paths_rename_and_recycle_refusal_preserves_the_pair)
+{
+    fixture f;
+    const auto store = rosters::folders(f.work / std::string(100, 'x'), games::show24);
+    write(store.active / first / "payload", "long payload");
+    write(store.active / meta / "param.bin", "long metadata");
+    CHECK(rosters::park(store, first, false).empty());
+    CHECK(rosters::make_active(store, first, false).empty());
+    CHECK(rosters::remove(store, first, false, false) == "recycle");
+    CHECK(read(store.active / first / "payload") == "long payload");
+    CHECK(read(store.active / meta / "param.bin") == "long metadata");
+    CHECK(!fs::exists(store.inactive / first) && !fs::exists(store.inactive / meta));
+}
+
+TEST(show23_roster_removal_recovery_waits_until_play_stops)
+{
+    fixture f;
+    const auto store = rosters::folders(f.work, games::show23);
+    const auto stage = store.active / ".roster-remove-0123456789abcdef";
+    write(stage / first / "payload", "pending removal");
+    write(f.source / second / "payload", "incoming");
+    CHECK(rosters::list(store, true).saves.empty());
+    CHECK(!fs::exists(store.active / first));
+    CHECK(rosters::install(store, f.source, false, {}, rosters::install_mode::automatic, true).error == "playing");
+    CHECK(!fs::exists(store.active / first) && !fs::exists(store.active / second));
+    CHECK(rosters::list(store).saves.size() == 1);
+    CHECK(read(store.active / first / "payload") == "pending removal");
+}
+
+TEST(show24_activation_recovers_pending_removal_before_parking_the_active_set)
+{
+    fixture f;
+    const auto store = rosters::folders(f.work, games::show24);
+    const auto stage = store.active / ".roster-remove-0123456789abcdef";
+    write(stage / first / "payload", "old active");
+    write(store.inactive / second / "payload", "chosen");
+    CHECK(rosters::make_active(store, second, false).empty());
+    const auto after = rosters::list(store);
+    CHECK(after.error.empty() && after.saves.size() == 2 && !after.multiple_active);
+    CHECK(read(store.active / second / "payload") == "chosen");
+    CHECK(read(store.inactive / first / "payload") == "old active");
+    CHECK(!fs::exists(store.active / first));
 }

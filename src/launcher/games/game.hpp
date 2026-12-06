@@ -64,6 +64,7 @@ namespace games
     struct roster_save_layout
     {
         const char* user_relative_path;
+        bool single_active{};
     };
 
     struct game_descriptor

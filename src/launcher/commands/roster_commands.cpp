@@ -44,6 +44,7 @@ namespace commands::roster_commands
         {
             std::string game;
             fs::path install, root;
+            roster_saves::library store;
         };
 
         std::optional<location> get_location(const command_context& ctx, const rapidjson::Value& request)
@@ -53,7 +54,19 @@ namespace commands::roster_commands
             const auto install = config->descriptor.install_folder();
             const auto directory = install ? paths::inspect(*install) : paths::location{};
             if (!directory.directory || directory.error != paths::path_error::none) return std::nullopt;
-            return location{config->get_game_key(), directory.path, roster_saves::folder(directory.path, config->descriptor)};
+            return location{config->get_game_key(), directory.path, roster_saves::folder(directory.path, config->descriptor),
+                roster_saves::folders(directory.path, config->descriptor)};
+        }
+
+        bool inactive_request(const rapidjson::Value& request)
+        {
+            const auto value = request.FindMember("inactive");
+            return value != request.MemberEnd() && value->value.IsBool() && value->value.GetBool();
+        }
+
+        fs::path selected_root(const location& location, const rapidjson::Value& request)
+        {
+            return inactive_request(request) && !location.store.inactive.empty() ? location.store.inactive : location.root;
         }
 
         struct job
@@ -117,11 +130,20 @@ namespace commands::roster_commands
         rapidjson::Value listing(rapidjson::kObjectType);
         rapidjson::Value saves(rapidjson::kArrayType);
         listing.AddMember("installed", location.has_value(), a);
-        listing.AddMember("running", play_active_for(game->get_game_key()), a);
+        if (game->descriptor.roster_saves->single_active) listing.AddMember("singleActive", true, a);
+        bool running = play_active_for(game->get_game_key());
+        std::optional<parts::runtime_lease> idle;
         if (location)
         {
-            const auto result = roster_saves::list(location->root);
+            idle.emplace(location->install, true);
+            running |= !*idle;
+        }
+        listing.AddMember("running", running, a);
+        if (location)
+        {
+            const auto result = roster_saves::list(location->store, running);
             if (!result.error.empty()) add(listing, "error", result.error, a);
+            if (result.multiple_active) listing.AddMember("multipleActive", true, a);
             for (const auto& save : result.saves)
             {
                 rapidjson::Value row(rapidjson::kObjectType);
@@ -130,6 +152,7 @@ namespace commands::roster_commands
                 row.AddMember("mtime", save.mtime, a);
                 row.AddMember("size", save.size, a);
                 if (save.incomplete) row.AddMember("incomplete", true, a);
+                if (!location->store.inactive.empty()) row.AddMember("active", save.active, a);
                 saves.PushBack(row, a);
             }
         }
@@ -164,15 +187,25 @@ namespace commands::roster_commands
                 for (const auto& name : clashes->value.GetArray())
                     if (name.IsString()) approved.emplace_back(name.GetString(), name.GetStringLength());
             }
-            start_job(location->game, response, [root = location->root, source, kind, approved = std::move(approved)](auto& result)
+            const auto activation = string(request, "activation");
+            if (!activation.empty() && activation != "active" && activation != "inactive") return finish(response, "source");
+            const auto mode = activation == "active" ? roster_saves::install_mode::active :
+                activation == "inactive" ? roster_saves::install_mode::inactive : roster_saves::install_mode::automatic;
+            start_job(location->game, response, [location = *location, source, kind, mode, approved = std::move(approved)](auto& result)
             {
-                const auto installed = roster_saves::install(root, source, kind == "zip", approved);
+                std::optional<parts::runtime_lease> idle;
+                bool running = play_active_for(location.game);
+                idle.emplace(location.install, true);
+                if (!*idle && !idle->busy()) return finish(result, "target");
+                running |= idle->busy();
+                const auto installed = roster_saves::install(location.store, source, kind == "zip", approved, mode, running);
                 finish(result, installed.error);
                 auto& a = result.GetAllocator();
                 rapidjson::Value clashes(rapidjson::kArrayType);
                 for (const auto& name : installed.clashes) clashes.PushBack(rapidjson::Value(name, a), a);
                 result.AddMember("clashes", clashes, a);
                 result.AddMember("installed", installed.installed, a);
+                if (installed.needs_choice) result.AddMember("needsChoice", true, a);
                 result.AddMember("renamed", installed.renamed, a);
                 result.AddMember("normalized", installed.normalized, a);
                 rapidjson::Value skipped(rapidjson::kArrayType);
@@ -206,7 +239,7 @@ namespace commands::roster_commands
         {
             const auto location = get_location(ctx, request);
             if (!location) return finish(response, "setup");
-            const auto path = roster_saves::payload_folder(location->root, string(request, "name"));
+            const auto path = roster_saves::payload_folder(selected_root(*location, request), string(request, "name"));
             if (path.empty()) return finish(response, "missing");
             if (utils::test_instance::active()) return finish(response, {});
             const auto directory = paths::inspect(path);
@@ -221,7 +254,7 @@ namespace commands::roster_commands
             finish(response, {});
             const auto location = get_location(ctx, request);
             if (!location) return finish(response, "setup");
-            const auto path = roster_saves::payload_folder(location->root, string(request, "name"));
+            const auto path = roster_saves::payload_folder(selected_root(*location, request), string(request, "name"));
             if (path.empty()) return finish(response, "missing");
             if (utils::test_instance::active()) return;
             try
@@ -240,11 +273,30 @@ namespace commands::roster_commands
             if (!location) return finish(response, "setup");
             const auto name = string(request, "name");
             const auto destination = utils::string::utf8_to_path(string(request, "path"));
-            start_job(location->game, response, [root = location->root, name, destination](auto& result)
+            start_job(location->game, response, [store = location->store, name, destination, inactive = inactive_request(request)](auto& result)
             {
-                finish(result, roster_saves::export_zip(root, name, destination));
+                finish(result, roster_saves::export_zip(store, name, inactive, destination));
             });
         });
+
+        for (const bool park : {false, true})
+        {
+            ui.add_command(park ? "park-roster-save" : "make-roster-active", [&ctx, park](const rapidjson::Value& request, rapidjson::Document& response)
+            {
+                const auto location = get_location(ctx, request);
+                if (!location) return finish(response, "setup");
+                if (play_active_for(location->game)) return finish(response, "playing");
+                const auto name = string(request, "name");
+                start_job(location->game, response, [location = *location, name, park](auto& result)
+                {
+                    const parts::runtime_lease idle(location.install, true);
+                    if (idle.busy() || play_active_for(location.game)) return finish(result, "playing");
+                    if (!idle) return finish(result, "target");
+                    finish(result, park ? roster_saves::park(location.store, name, false) :
+                        roster_saves::make_active(location.store, name, false));
+                });
+            });
+        }
 
         ui.add_command("remove-roster-save", [&ctx](const rapidjson::Value& request, rapidjson::Document& response)
         {
@@ -252,13 +304,13 @@ namespace commands::roster_commands
             if (!location) return finish(response, "setup");
             if (play_active_for(location->game)) return finish(response, "playing");
             const auto name = string(request, "name");
-            start_job(location->game, response, [location = *location, name](auto& result)
+            start_job(location->game, response, [location = *location, name, inactive = inactive_request(request)](auto& result)
             {
                 // The lease also covers a command-line Play from another launcher instance.
                 const parts::runtime_lease idle(location.install, true);
                 if (idle.busy() || play_active_for(location.game)) return finish(result, "playing");
                 if (!idle) return finish(result, "recycle");
-                finish(result, roster_saves::remove(location.root, name, false));
+                finish(result, roster_saves::remove(location.store, name, inactive, false));
             });
         });
     }

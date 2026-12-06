@@ -139,46 +139,125 @@ use stock rosters in Show 24.
 
 In MLB The Show 23 and 24, a roster save holds the teams and players you saved
 with the in-game roster editor. Open **Mods > Roster saves** and choose
-**Install roster save…** to import a ZIP or a folder containing one or
-more roster save folders. Keep each optional matching
-`ROST….sce_sys` folder with its `ROST…` folder to carry over the name and
-icon. If a slot already exists, **Install as a new copy** keeps both saves.
+**Install roster save…** to import a ZIP or folder containing one or more saves.
+Keep each optional matching `ROST….sce_sys` folder with its `ROST…` folder
+so the title and icon travel with the save. A name clash offers **Install as a
+new copy**, which preserves the existing save and gives the incoming pair a new slot.
 
-Use **Export…** to make a ZIP another player can install directly.
-**Open folder** shows the save files. **Remove** moves the save and its
-metadata to the Windows Recycle Bin. Close the game before removing a save.
-If an interrupted install leaves only metadata, the row is marked
-**Incomplete** and you can remove it or install the save again.
+- **Show 23:** keep several saves installed and pick one from the list in
+  **Saved Rosters**. The list uses the titles from the saves. This chooser needs
+  Show 23 engine 0.2.15 or newer. Show 23 has no inactive folder.
+- **Show 24:** only the **Active** save is visible to the game. Other saves are
+  **Inactive**. Choose **Make active** to park the current save and activate the
+  selected one, or **Make inactive** to park a save. With no active save, an
+  import becomes active. Otherwise, installation offers **Make it active** or
+  **Keep the current one active**. For a batch, the first imported save becomes
+  active and the others stay inactive. If saves were copied in manually and
+  several are active, the list says so; choose **Make active** on one to park
+  the others.
 
-In game, go to **Settings > File Management > Load > Rosters > Saved Rosters**
-and load the roster. Load it again each session. You can install while the
-game is running. Reopen **Saved Rosters** to refresh the list. No confirmation
-appears after loading: check a team’s lineup to see that it worked. Loading the
-Live Roster afterwards replaces it with the stock roster.
+Use **Export…** on either an active or inactive save to make an installable ZIP.
+**Open folder** shows its files. **Remove** asks for confirmation and moves the
+payload and metadata together to the Windows Recycle Bin. If Windows refuses,
+the pair is restored and an error explains how to remove it manually. Very long
+paths can exceed the Windows Shell’s Recycle Bin limits. Close the game before removing
+any save or changing Show 24's active save. Show 23 imports and explicitly inactive
+Show 24 imports remain available while playing. When Show 24 is running, choose
+**Keep the current one active** to import without changing the game’s save.
 
-Tested with saves made in the PC version only. Saves from a real PS4 or
-other emulators are untested.
+In game, go to **Settings > File Management > Load > Rosters > Saved Rosters**.
+Show 23 lets you pick a save. Show 24 loads the active save without a chooser.
+No confirmation appears: check a team’s lineup to see that it worked. Load the
+roster again each session. Loading the Live Roster afterwards replaces it with
+the stock roster. Reopen **Saved Rosters** to refresh Show 23's list.
+
+Show 23 saves are under `data/profiles/default/engine/user/savedata/1/CUSA35521`.
+Show 24's active save is under `data/profiles/default/engine/user/savedata/1/CUSA43942`;
+inactive pairs are under `data/profiles/default/engine/roster-saves-inactive/CUSA43942`,
+outside the game's savedata. The launcher finishes interrupted moves when listing
+Show 24 saves or before Play. Stale import staging is cleaned on the next import.
+Metadata without a payload is marked **Incomplete** and can be removed or safely
+replaced by reinstalling the same slot. Conflicting external edits are reported
+instead of overwriting or merging saves.
+
+Tested with saves made in the PC version only. Saves from a real PS4 or other
+emulators are untested. Keep shared saves and game content out of this repository.
 
 ### Français
 
-Dans MLB The Show 23 et 24, installez et partagez les sauvegardes depuis
-**Mods > Sauvegardes d’effectifs**. Chargez l’effectif dans **Effectifs sauvegardés**
-à chaque session. Aucune confirmation ne s’affiche : vérifiez la composition
-d’une équipe. Charger ensuite l’effectif en direct le remplace par l’effectif d’origine.
+Dans MLB The Show 23 et 24, utilisez **Mods > Sauvegardes d’effectifs** pour
+installer, exporter ou supprimer une sauvegarde avec sa confirmation.
+**Show 23** conserve plusieurs sauvegardes : choisissez-en une dans la liste
+**Effectifs sauvegardés** (moteur 0.2.15 ou ultérieur). Les titres permettent
+de les reconnaître. Il n’y a pas de dossier inactif.
+**Show 24** charge uniquement l’effectif **Actif**, sans liste de choix.
+Les sauvegardes **Inactives** sont rangées hors du dossier du jeu. **Activer**
+met l’effectif actuel de côté ; **Désactiver** le rend inactif. À l’installation,
+choisissez **Activer ce nouvel effectif** ou **Garder l’effectif actuel actif**.
+Sans effectif actif, le nouvel import est activé. Pour un lot, seul le premier
+est activé. Si plusieurs sont actifs après une copie manuelle, activez-en un
+pour mettre les autres de côté. Exportation et suppression fonctionnent dans les
+deux états ; la suppression utilise la Corbeille. Si Windows refuse, les deux
+dossiers sont conservés ; ouvrez le dossier pour supprimer la sauvegarde manuellement.
+Les chemins très longs peuvent dépasser les limites de la Corbeille Windows. Fermez le jeu avant de changer
+l’effectif actif ou de supprimer une sauvegarde. L’import inactif reste possible
+pendant le jeu. Une collision de nom permet de conserver une nouvelle copie.
+
+Rechargez l’effectif dans **Effectifs sauvegardés** à chaque session.
+Aucune confirmation ne s’affiche : vérifiez la composition d’une équipe.
+Charger ensuite l’effectif en direct le remplace par l’effectif d’origine.
+Rouvrez la liste de Show 23 pour l’actualiser. Les déplacements interrompus sont
+récupérés ; une sauvegarde incomplète peut être réinstallée ou supprimée.
 
 ### Español
 
-En MLB The Show 23 y 24, instala y comparte las plantillas desde
-**Mods > Plantillas guardadas**. Carga la plantilla desde **Plantillas guardadas**
-en cada sesión. No aparece ninguna confirmación: comprueba la alineación
-de un equipo. Cargar después la plantilla en vivo la sustituye por la plantilla original.
+En MLB The Show 23 y 24, usa **Mods > Plantillas guardadas** para instalar,
+exportar o eliminar una plantilla con confirmación. **Show 23** conserva varias:
+elígela por su título en la lista de **Plantillas guardadas** (motor 0.2.15 o
+posterior). No usa una carpeta de plantillas inactivas.
+**Show 24** carga solo la plantilla **Activa**, sin selector. Las **Inactivas**
+se guardan fuera de la carpeta de partidas del juego. **Activar** guarda la
+actual aparte; **Desactivar** la vuelve inactiva. Al instalar, elige **Activar
+esta plantilla** o **Mantener activa la actual**. Si no hay ninguna activa,
+se activa la importada. En un lote, solo se activa la primera. Si una copia
+manual deja varias activas, activa una para guardar las demás aparte.
+Puedes exportar o eliminar ambos estados; eliminar usa la Papelera de reciclaje.
+Si Windows lo rechaza, se conservan ambas carpetas; abre la carpeta para eliminar
+la plantilla manualmente. Las rutas muy largas pueden superar los límites de la Papelera.
+Cierra el juego antes de cambiar la activa o eliminar una plantilla. Puedes
+importar una inactiva mientras juegas. Ante un nombre repetido, puedes instalar
+una copia nueva sin sobrescribir la anterior.
+
+Carga la plantilla desde **Plantillas guardadas** en cada sesión. No aparece
+ninguna confirmación: comprueba la alineación de un equipo. Cargar después la
+plantilla en vivo la sustituye por la plantilla original. Vuelve a abrir la lista
+de Show 23 para actualizarla. Los traslados interrumpidos se recuperan; puedes
+reinstalar o eliminar una plantilla incompleta.
 
 ### Русский
 
-В MLB The Show 23 и 24 устанавливайте сохранения и делитесь ими через
-**Моды > Сохранённые составы**. Загружайте состав через **Сохранённые составы**
-в каждом сеансе. Подтверждение не появляется: проверьте состав команды.
-Последующая загрузка актуального состава заменяет его исходным составом.
+В MLB The Show 23 и 24 используйте **Моды > Сохранённые составы** для установки,
+экспорта и удаления с подтверждением. **Show 23** хранит несколько сохранений:
+выбирайте нужное по названию из списка **Сохранённые составы** (движок 0.2.15
+или новее). Отдельной папки неактивных сохранений нет.
+**Show 24** загружает только **Активный** состав без выбора. **Неактивные**
+сохранения хранятся вне игровой папки сохранений. **Сделать активным** переносит
+текущий состав отдельно; **Сделать неактивным** убирает его из игры. При установке
+выберите **Активировать новый состав** или **Оставить текущий активным**.
+Если активного нет, импортируемый станет активным. При импорте нескольких
+активируется только первое сохранение. Если ручное копирование оставило несколько
+активных, активируйте одно, чтобы перенести остальные отдельно. Экспорт и удаление
+работают в обоих состояниях; удаление перемещает файлы в Корзину. Если Windows
+отказывает, обе папки сохраняются; откройте папку для удаления вручную. Очень
+длинные пути могут превышать ограничения Корзины Windows. Закройте игру
+перед сменой активного состава или удалением. Импорт неактивного доступен во время
+игры. При совпадении имени можно установить новую копию без замены старой.
+
+Загружайте состав через **Сохранённые составы** в каждом сеансе. Подтверждение
+не появляется: проверьте состав команды. Последующая загрузка актуального состава
+заменяет его исходным составом. Для обновления списка Show 23 откройте его заново.
+Прерванные переносы восстанавливаются; неполное сохранение можно переустановить
+или удалить.
 
 ## Runtime sets
 
