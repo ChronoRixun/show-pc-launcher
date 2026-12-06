@@ -120,6 +120,9 @@ svg { flex: none; }
 .nav-game-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .nav-card-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font: 400 11px/1.1 var(--font-ui); }
 .nav-card-status[hidden] { display: none; }
+.nav-update-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); font: 500 11px/1.1 var(--font-ui); }
+.nav-update-status.is-launcher { color: var(--warning-text); }
+.nav-update-status[hidden] { display: none; }
 .nav-game .nav-thumb { flex-shrink: 0; }
 .nav-state { margin-left: auto; }
 .nav-thumb-blank {
@@ -225,6 +228,9 @@ svg { flex: none; }
 .pill.warn { background: var(--warning-soft); color: var(--warning-text); }
 .pill.bad { background: var(--danger-soft); color: var(--danger-text); }
 .pill.accent { background: var(--accent-soft); color: var(--accent); }
+.pill svg.icon { width: 13px; height: 13px; }
+#game-update-badge { margin-left: 8px; }
+#game-update-badge.warn { background: var(--warning-soft); color: var(--warning-text); }
 .tag {
   display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px;
   font: 600 10px/1 var(--font-display); letter-spacing: 0.14em; text-transform: uppercase;

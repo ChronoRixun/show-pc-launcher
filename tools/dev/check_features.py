@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import launcher_brand as brand  # noqa: E402
 from update_e2e_game import feed as game_feed  # noqa: E402
 from update_e2e_game import RUNTIME_SET  # noqa: E402
+from update_e2e_game import GAME_REPO  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/tests/fixtures"))
 import show23_028_install  # noqa: E402
 
@@ -3668,6 +3669,135 @@ def home_runtime_download(work, exe, env, name):
             "active": active["ready"], "zipRequests": [path for path in requests if path.endswith(".zip")]}
 
 
+def game_update_notice(work, exe, env, name, packager):
+    """The start-up update check and Update and play (docs/game-channel.md#update-notice), against the
+    fixture game feed: (a) a newer Show 23 set shows Update available on the tile and Home, and Play's
+    Update and play downloads it, switches to it and starts the stand-in engine from the new version;
+    (b) a set that needs a newer launcher says Update the launcher first, Play this version plays the
+    installed runtime, and a second start reuses the stored result without asking the feed."""
+    results = {}
+    cases = {"newer": ("0.2.10", "1.1.0"), "launcher": ("0.2.11", "99.0.0")}
+    for case, (version, minimum) in cases.items():
+        instance = f"{name}-upd-{case}"
+        data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+        root = work / f"update-notice-{case}"
+        install = playable_show23_install(show23_028_install.write_install(root, packager, "0.2.8"))
+        shutil.copytree(CEF, data / "data/cef/release")
+        shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+        write(data / "user/properties.json", (json.dumps(
+            {"show23-install": str(install), "show23-player-name": "Fixture_Player"}, indent=2) + "\n").encode())
+        draft = root / "draft"
+        stage_bundle(draft, version)
+        source = SimpleNamespace(repo=GAME_REPO,
+                                 sets={version: RUNTIME_SET["build"](draft, version, "show23", minimum)}, tampered={})
+        trace_file = root / "engine.json"
+        cdp, first, second = available_ports()
+        case_env = dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(trace_file), LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}",
+                        LAUNCHER_FIXTURE_UPDATE_NOTICE="1")
+        listing = f"/repos/{source.repo}/releases?per_page=30"
+
+        def shown(launcher, expression, timeout=90):
+            try:
+                return launcher.wait_command("get-games", lambda _: launcher.evaluate(
+                    "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"), timeout=timeout)
+            except TimeoutError as error:
+                raise AssertionError((expression, launcher.command("get-game-channel", {"game": "show23"}),
+                                      launcher.command("get-show23"), launcher.evaluate(
+                    "JSON.stringify({badge: document.getElementById('game-update-badge').outerHTML, "
+                    "bar: document.getElementById('game-update-bar').textContent, "
+                    "box: document.getElementById('message-box').textContent})"))) from error
+
+        def prompt(launcher):
+            shown(launcher, "$('message-box').classList.contains('visible')")
+            return json.loads(launcher.evaluate("""JSON.stringify({
+                title: document.getElementById('message-box-title').textContent,
+                body: document.getElementById('message-box-content').textContent,
+                buttons: [...document.querySelectorAll('#message-box .mb-buttons button')].map(b => b.textContent)})"""))
+
+        def choose(launcher, label):
+            launcher.evaluate("[...document.querySelectorAll('#message-box .mb-buttons button')]"
+                              f".find(b => b.textContent === {json.dumps(label)}).click()")
+
+        def playing(launcher):
+            state = launcher.wait_command("get-play", lambda s: (s["phase"] == "playing" and trace_file.exists()) or
+                                          s.get("result") not in (None, "stopped"), timeout=120)
+            expect(state["phase"], "playing")
+            return state, json.loads(trace_file.read_bytes())
+
+        def stop(launcher):
+            expect(launcher.command("stop-play"), True)
+            stopped = launcher.wait_command("get-play", lambda s: s["phase"] == "idle", timeout=30)
+            expect(stopped["result"], "stopped")
+            trace_file.unlink()
+
+        badge = "Update available · " + version if case == "newer" else "Update the launcher first"
+        with game_feed(source, zip_chunk_delay=0.02) as (feed, requests):
+            run_env = dict(case_env, LAUNCHER_FIXTURE_PORT=str(feed))
+            with session(instance, cdp, exe, run_env) as launcher:
+                launcher.wait_command("get-show23", lambda s: s["ready"] and not s["checkingRuntime"])
+                shown(launcher, f"!$('game-update-badge').hidden && $('game-update-badge-text').textContent === {json.dumps(badge)}"
+                      f" && $('show23').querySelector('.nav-update-status').textContent === "
+                      f"{json.dumps(badge.split(' · ')[0])}")
+                channel = launcher.command("get-game-channel", {"game": "show23"})
+                notice = channel["update"]
+                expect((notice["kind"], notice["version"], notice["due"]),
+                       ("available" if case == "newer" else "needsLauncher", version, False))
+                if case == "launcher":
+                    expect((notice["minLauncher"], channel["needsLauncher"], channel["needsVersion"]), (minimum, minimum, version))
+                assert requests.count(listing) == 1, requests
+                assert not any(path.endswith(".zip") for path in requests), "nothing is downloaded in the background"
+                stored = json.loads((data / "user/properties.json").read_bytes())
+                expect(json.loads(stored["show23-update-check"])["version"], version)
+
+                launcher.evaluate("document.getElementById('play').click()")
+                asked = prompt(launcher)
+                if case == "newer":
+                    expect(asked["title"], "Update available")
+                    assert asked["body"].startswith(f"MLB The Show 23 {version} is available (about "), asked
+                    expect(asked["buttons"], ["Update and play", "Play this version", "Cancel"])
+                    choose(launcher, "Update and play")
+                    shown(launcher, "!$('game-update-bar').hidden && /Downloading MLB The Show 23/.test($('game-update-text').textContent)"
+                          " || $('game-update-text').textContent.startsWith('Installing') || "
+                          "$('game-update-text').textContent.startsWith('Starting')")
+                    state, trace = playing(launcher)
+                    expect((install / "manifests/runtime.txt").read_text().strip(), version)
+                    assert Path(trace["argv"][0]).parent.parent.name == version, trace["argv"][0]
+                    previous = launcher.command("get-show23")["runtimeRollbackVersion"]
+                    expect(previous, "0.2.8")
+                    shown(launcher, "$('game-update-badge').hidden && $('game-update-bar').hidden")
+                else:
+                    expect(asked["body"], f"MLB The Show 23 {version} needs launcher {minimum} or newer. "
+                           "Update the launcher first, or play the version you have.")
+                    expect(asked["buttons"], ["Update launcher", "Play this version", "Cancel"])
+                    choose(launcher, "Play this version")
+                    state, trace = playing(launcher)
+                    expect((install / "manifests/runtime.txt").read_text().strip(), "0.2.8")
+                    assert Path(trace["argv"][0]).parent.parent.name == "0.2.8", trace["argv"][0]
+                windows = visible_windows(launcher.pid) + visible_windows(trace["pid"])
+                assert not windows, windows
+                stop(launcher)
+                zips = [path.rsplit("/", 1)[1] for path in requests if path.endswith(".zip")]
+                if case == "launcher":
+                    assert not zips, zips
+                    # Play this version keeps the notice.
+                    shown(launcher, f"$('game-update-badge-text').textContent === {json.dumps(badge)}")
+            result = {"notice": notice, "prompt": asked, "trace": trace["argv"][0], "zipRequests": zips,
+                      "runtime": (install / "manifests/runtime.txt").read_text().strip()}
+            if case == "launcher":
+                # A second start within 6 hours shows the stored result and asks the feed nothing.
+                before = len(requests)
+                with session(instance, available_ports()[0], exe, run_env) as launcher:
+                    launcher.wait_command("get-show23", lambda s: s["ready"] and not s["checkingRuntime"])
+                    shown(launcher, f"$('game-update-badge-text').textContent === {json.dumps(badge)}")
+                    expect(launcher.command("get-game-channel", {"game": "show23"})["update"]["due"], False)
+                    time.sleep(2)
+                    asked = [path for path in requests[before:] if source.repo in path]
+                    assert not asked, asked
+                result["secondStartGameRequests"] = len([path for path in requests[before:] if source.repo in path])
+            results[case] = result
+    return results
+
+
 def show24_card_import(work, exe, env, name, *, capture=None):
     """Install two synthetic Show 24 sets and exercise Cards without starting the game."""
     instance = f"{name}-s24cards"
@@ -4698,6 +4828,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show20-card-import", lambda: show20_card_import(work, exe, env, name))
     report.check("show20-ratings-queue", lambda: show20_ratings_queue(work, exe, env, name))
     report.check("home-runtime-download", lambda: home_runtime_download(work, exe, env, name))
+    report.check("game-update-notice", lambda: game_update_notice(work, exe, env, name, packager))
     report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
     release_download_checks(report, work, exe, env, name)
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))

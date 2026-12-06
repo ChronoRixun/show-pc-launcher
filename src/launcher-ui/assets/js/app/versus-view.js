@@ -217,18 +217,25 @@
         }
     }
 
-    function host() {
+    // Both players need the same version: main.js offers a game update first, as Play does.
+    async function updateFirst() {
+        return !window.beforeGamePlay || await window.beforeGamePlay(view.game);
+    }
+
+    async function host() {
         const text = String($('versus-port').value || '').trim();
         const port = /^\d{4,5}$/.test(text) ? Number(text) : NaN;
         if (!(port >= 1024 && port <= 65535)) {
             view.localError = 'port';
             render();
-            return Promise.resolve(null);
+            return null;
         }
+        if (!await updateFirst()) return null;
         return act('host-versus', { port });
     }
 
-    function join() {
+    async function join() {
+        if (!await updateFirst()) return null;
         return act('join-versus', { target: String($('versus-target').value || '') });
     }
 

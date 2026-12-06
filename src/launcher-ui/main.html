@@ -87,12 +87,20 @@
                     <button type="button" class="btn btn-sm btn-outline-accent" id="launcher-update-action"></button>
                     <button type="button" class="icon-btn" id="launcher-update-dismiss" data-i18n-aria="launcherUpdate.later" aria-label="Later"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-close"></use></svg></button>
                 </div>
+                <div class="update-bar" id="game-update-bar" hidden>
+                    <svg class="lead" aria-hidden="true" viewBox="0 0 24 24"><use id="game-update-icon" href="#icon-download"></use></svg>
+                    <span class="grow" id="game-update-text" role="status"></span>
+                    <div class="progress" id="game-update-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-i18n-aria="gameUpdate.title" aria-label="Update available" hidden><i id="game-update-fill"></i></div>
+                    <button type="button" class="btn btn-sm btn-outline-accent" id="game-update-cancel" data-i18n="common.cancel" hidden>Cancel</button>
+                    <button type="button" class="icon-btn" id="game-update-dismiss" data-i18n-aria="launcherUpdate.later" aria-label="Dismiss" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-close"></use></svg></button>
+                </div>
                 <section id="game-page" class="page-section">
                     <header id="home-hero" class="hero is-unset">
                         <img class="hero-card" id="hero-card" src="./assets/img/show23-card.png" srcset="./assets/img/show23-card-2x.png 2x" width="150" height="225" alt="" draggable="false">
                         <div class="hero-card hero-card-blank" id="hero-card-blank" aria-hidden="true" hidden></div>
                         <div class="hero-info">
                             <span class="pill warn" id="game-pill" role="status"><i class="dot warn" id="game-state-dot" aria-hidden="true"></i><span id="game-state">Not set up</span></span>
+                            <span class="pill accent" id="game-update-badge" role="status" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-download"></use></svg><span id="game-update-badge-text"></span></span>
                             <h1 class="hero-title" id="hero-title">MLB The Show 23</h1>
                             <div class="hero-meta" id="game-meta"></div>
                             <div class="actions" id="home-actions">

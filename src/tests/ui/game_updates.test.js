@@ -1,0 +1,443 @@
+const assert = require('node:assert/strict');
+const { page, test } = require('./harness');
+
+// Update notices on the tiles and "Update and play" (docs/game-channel.md#update-notice), against a
+// fake backend that keeps one game channel's state the way game_channel_commands.cpp reports it.
+
+const show23 = {
+    key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521', state: 'setUp',
+    art: { card: 'show23-card.png', banner: 'show23-banner.png' },
+    features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: true, versions: true, matchData: true, versus: true },
+    commands: {
+        status: 'get-show23', setup: 'setup-show23', setupStatus: 'get-setup-inputs', cancelSetup: 'cancel-setup',
+        play: 'play-show23', playStatus: 'get-play', stopPlay: 'stop-play', verify: 'verify-show23',
+        verifyStatus: 'get-verify', repair: 'repair-runtime', changeRuntime: 'change-runtime', runtimeStatus: 'get-runtime-repair'
+    }
+};
+const show24 = {
+    key: 'show24', displayName: 'MLB The Show 24', titleId: 'CUSA43942', playableVersion: '1.00', state: 'setUp',
+    art: { card: 'show24-card.png', banner: 'show23-banner.png', thumb: 'show24-thumb.png' },
+    features: { cardImport: true, mods: true, unlockAllCards: true, versions: false, versus: false, runtimeChannel: true },
+    commands: {
+        status: 'get-show24', setup: 'setup-show24', setupStatus: 'get-show24-setup', cancelSetup: 'cancel-show24-setup',
+        play: 'play-show24', playStatus: 'get-show24-play', stopPlay: 'stop-show24-play', verify: 'verify-show24',
+        verifyStatus: 'get-show24-verify', repair: 'repair-show24-runtime', changeRuntime: 'change-show24-runtime',
+        runtimeStatus: 'get-show24-runtime-repair'
+    }
+};
+const show26 = {
+    key: 'show26', displayName: 'MLB The Show 26', titleId: 'PPSA30630', playableVersion: '01.018.000', state: 'setUp',
+    features: { preview: true, versus: false, runtimeChannel: true },
+    commands: {
+        status: 'get-show26', setup: 'setup-show26', setupStatus: 'get-show26-setup', cancelSetup: 'cancel-show26-setup',
+        play: 'play-show26', playStatus: 'get-show26-play', stopPlay: 'stop-show26-play',
+        verify: 'verify-show26', verifyStatus: 'get-show26-verify',
+        cards: 'fetch-show26-cards', cardsStatus: 'get-show26-cards', cancelCards: 'cancel-show26-cards'
+    }
+};
+const idleVersus = { supported: true, capability: 1, checking: false, blocked: '', playPhase: 'idle', phase: 'idle', role: '',
+    error: '', errorPart: '', protocol: 2, port: 3450, fingerprint: '', addresses: [], outcome: '', playResult: '' };
+
+// One game's channel: `notice` is what the last check left ("available", "ready", "needsLauncher" or
+// ""), `live` whether this session holds the offer (else Update and play checks again first).
+function channelModel(game, options = {}) {
+    const model = {
+        game, active: '0.2.9', offered: '0.2.10', minLauncher: '', notice: 'available', live: false, due: false,
+        downloaded: false, activated: false, downloading: 0, cancelRequested: false, canceled: false,
+        downloadError: '', activationError: '', size: 3 * 1024 * 1024, checks: [], ...options
+    };
+    model.info = () => {
+        const busy = model.downloading > 0;
+        const phase = busy ? 'downloading' : model.downloadError ? 'error' : model.activated ? 'up-to-date' :
+            model.downloaded ? 'ready' : model.live ? 'available' : 'idle';
+        const kind = model.activated ? '' : model.downloaded ? 'ready' : model.notice;
+        return {
+            game, setting: '', channel: 'stable', installed: model.activated ? model.offered : model.active, bundled: model.active,
+            phase, busy, canceled: model.canceled, latest: model.live || model.downloaded ? model.offered : '',
+            missing: model.downloaded ? 0 : model.size, done: busy ? model.size / 2 : 0, total: busy ? model.size : 0, speed: 0,
+            error: model.downloadError, checkedAt: 0, needsLauncher: model.live && model.minLauncher ? model.minLauncher : '',
+            update: { kind, version: kind ? model.offered : '', size: model.size, minLauncher: kind === 'needsLauncher' ? model.minLauncher : '',
+                due: model.due, checkedAt: 1 }
+        };
+    };
+    return model;
+}
+
+function open({ games = [show23], channels = {}, settings = {}, status = {}, replies = {}, choices = [], launcher } = {}) {
+    const requests = [];
+    const models = Object.fromEntries(games.map(game => [game.key, channels[game.key] || channelModel(game.key, { notice: '' })]));
+    const runtime = { busy: false, success: true, error: '' };
+    const backend = {
+        'get-settings': { playerName: 'Player', language: 'en', offline: false, channel: 'stable', ...settings },
+        'get-launcher-update': launcher || { enabled: false },
+        'get-games': games,
+        'get-play': { phase: 'idle' },
+        'get-show24-play': { phase: 'idle' },
+        'get-show26-play': { phase: 'idle' },
+        'play-show23': true,
+        'play-show24': true,
+        'play-show26': true,
+        'get-versus': idleVersus,
+        'host-versus': { started: true },
+        'join-versus': { started: true },
+        'get-game-channel': ({ game }) => models[game]?.info() ?? {},
+        'check-game-channel': ({ game, background }) => {
+            const model = models[game];
+            model.checks.push(background ? 'background' : 'forced');
+            if (background && !model.due) return false;
+            model.due = false;
+            model.live = true;
+            model.notice = model.minLauncher ? 'needsLauncher' : 'available';
+            return true;
+        },
+        'download-game-channel': ({ game, version }) => {
+            const model = models[game];
+            if (!model.live || version !== model.offered) return false;
+            model.downloading = 2;
+            return true;
+        },
+        'cancel-game-channel': ({ game }) => {
+            models[game].cancelRequested = true;
+            return true;
+        },
+        'change-runtime': ({ operation, version }) => operation === 'update' && version === models.show23.offered &&
+            models.show23.downloaded,
+        'change-show24-runtime': ({ operation, version }) => operation === 'update' && version === models.show24.offered,
+        'get-runtime-repair': () => {
+            const model = models.show23;
+            if (model.activationError) return { busy: false, success: false, error: model.activationError };
+            model.activated = true;
+            return runtime;
+        },
+        'get-show24-runtime-repair': () => {
+            models.show24.activated = true;
+            return runtime;
+        },
+        'update-show26-package': ({ version }) => {
+            models.show26.activated = version === models.show26.offered;
+            return models.show26.activated;
+        },
+        ...replies
+    };
+    const statusOf = key => {
+        const model = models[key];
+        return { ready: true, setUp: true, version: '1.00', folder: 'Q:\\Fixture\\' + key,
+            runtimeUpdateVersion: model.downloaded && !model.activated ? model.offered : '', ...(status[key] || {}) };
+    };
+    const view = page({
+        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/mods-view.js', 'app/launcher-update.js',
+            'app/match-data-view.js', 'app/versus-view.js', 'app/game-channel-view.js', 'app/main.js'],
+        backend: { handle(command, payload) {
+            requests.push({ command, payload });
+            // A download runs for two status reads, then lands (or stops when cancelled).
+            if (command === 'get-game-channel') {
+                const model = models[payload.game];
+                if (model?.downloading > 0 && --model.downloading === 0) {
+                    if (model.cancelRequested) model.canceled = true;
+                    else if (!model.downloadError) model.downloaded = true;
+                }
+            }
+            if (command in backend) {
+                const reply = backend[command];
+                return typeof reply === 'function' ? reply(payload ?? {}, requests) : reply;
+            }
+            const game = games.find(item => item.commands.status === command);
+            return game ? statusOf(game.key) : null;
+        } }
+    });
+    const prompts = [];
+    view.window.showMessageBox = async (title, body, buttons) => {
+        const labels = buttons.map(button => typeof button === 'string' ? button : button.label);
+        prompts.push({ title, body, labels: [...labels] });
+        const choice = choices.shift();
+        return typeof choice === 'string' ? labels.indexOf(choice) : choice ?? labels.length - 1;
+    };
+    const id = name => view.document.getElementById(name);
+    const sent = command => requests.filter(item => item.command === command);
+    return { ...view, requests, models, prompts, choices, id, sent };
+}
+
+function order(view, commands) {
+    return view.requests.map(item => item.command).filter(command => commands.includes(command));
+}
+
+test('game updates: the tile and Home say Update available with the version, or Update the launcher first', async () => {
+    const view = open({
+        games: [show23, show24],
+        channels: {
+            show23: channelModel('show23'),
+            show24: channelModel('show24', { notice: 'needsLauncher', offered: '0.1.7', minLauncher: '9.0.0' })
+        }
+    });
+    await view.clock.advance(0);
+    const line = key => view.id(key).querySelector('.nav-update-status');
+    assert.equal(line('show23').hidden, false);
+    assert.equal(line('show23').textContent, 'Update available');
+    assert.equal(line('show23').getAttribute('title'), 'Update available · 0.2.10');
+    assert.equal(view.id('game-update-badge').hidden, false);
+    assert.equal(view.id('game-update-badge-text').textContent, 'Update available · 0.2.10');
+    assert.equal(line('show24').textContent, 'Update the launcher first');
+    assert.equal(line('show24').classList.contains('is-launcher'), true);
+    view.id('show24').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('game-update-badge-text').textContent, 'Update the launcher first');
+    assert.equal(view.id('game-update-badge').classList.contains('warn'), true);
+});
+
+test('game updates: a downloaded set is offered only when the runtime check can switch to it', async () => {
+    const view = open({ channels: { show23: channelModel('show23', { notice: 'ready', downloaded: true }) } });
+    await view.clock.advance(0);
+    assert.equal(view.id('game-update-badge-text').textContent, 'Update available · 0.2.10');
+    const blocked = open({
+        channels: { show23: channelModel('show23', { notice: 'ready', downloaded: true }) },
+        status: { show23: { runtimeUpdateVersion: '' } }
+    });
+    await blocked.clock.advance(0);
+    assert.equal(blocked.id('game-update-badge').hidden, true);
+    assert.equal(blocked.id('show23').querySelector('.nav-update-status').hidden, true);
+});
+
+test('game updates: no badge offline, while the game runs, before it can be played or when it is newest', async () => {
+    for (const [label, options] of [
+        ['offline', { settings: { offline: true } }],
+        ['offline from the next start', { settings: { offlineSaved: true } }],
+        ['running', { status: { show23: { runtimeInUse: true } }, replies: { 'get-play': { phase: 'playing' } } }],
+        ['not playable', { status: { show23: { ready: false, runtimeUnavailable: true } } }],
+        ['newest', { channels: { show23: channelModel('show23', { notice: '' }) } }]
+    ]) {
+        const view = open({ channels: { show23: channelModel('show23') }, ...options });
+        await view.clock.advance(0);
+        assert.equal(view.id('game-update-badge').hidden, true, label);
+        assert.equal(view.id('show23').querySelector('.nav-update-status')?.hidden ?? true, true, label);
+    }
+});
+
+test('game updates: the start-up check asks each set-up game in turn, only when due, and never offline', async () => {
+    const games = [show23, show24];
+    const channels = {
+        show23: channelModel('show23', { notice: '', due: true }),
+        show24: channelModel('show24', { notice: '', due: false })
+    };
+    const view = open({ games, channels, launcher: { enabled: true, state: 'up-to-date' },
+        replies: { 'check-launcher-update': { enabled: true, state: 'up-to-date' } } });
+    await view.clock.advance(5000);
+    const checks = view.sent('check-game-channel').map(item => JSON.stringify(item.payload));
+    assert.deepEqual(checks, [JSON.stringify({ game: 'show23', background: true })], 'only the game whose result is due');
+    const sequence = order(view, ['check-launcher-update', 'check-game-channel']);
+    assert.deepEqual(sequence, ['check-launcher-update', 'check-game-channel'], 'after the launcher check');
+    assert.equal(view.sent('download-game-channel').length, 0, 'never downloads in the background');
+    assert.equal(view.id('game-update-badge-text').textContent, 'Update available · 0.2.10');
+
+    const offline = open({ games, settings: { offline: true },
+        channels: { show23: channelModel('show23', { due: true }), show24: channelModel('show24', { due: true }) } });
+    await offline.clock.advance(5000);
+    assert.equal(offline.sent('check-game-channel').length, 0);
+    const notReady = open({ games, status: { show24: { ready: false, setUp: false } },
+        channels: { show23: channelModel('show23', { due: true }), show24: channelModel('show24', { due: true }) } });
+    await notReady.clock.advance(5000);
+    assert.deepEqual(notReady.sent('check-game-channel').map(item => item.payload.game), ['show23']);
+});
+
+test('game updates: Play this version plays now and keeps the badge; Cancel and Esc do nothing', async () => {
+    const view = open({ channels: { show23: channelModel('show23') }, choices: ['Play this version'] });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(1000);
+    assert.equal(view.prompts.length, 1);
+    const [prompt] = view.prompts;
+    assert.equal(prompt.title, 'Update available');
+    assert.equal(prompt.body, 'MLB The Show 23 0.2.10 is available (about 3.0 MB). Update now, or play the version you have.');
+    assert.equal(JSON.stringify(prompt.labels), JSON.stringify(['Update and play', 'Play this version', 'Cancel']));
+    assert.equal(view.sent('play-show23').length, 1);
+    assert.equal(view.sent('download-game-channel').length + view.sent('change-runtime').length, 0);
+    assert.equal(view.id('game-update-badge').hidden, false);
+
+    const cancel = open({ channels: { show23: channelModel('show23') }, choices: ['Cancel'] });
+    await cancel.clock.advance(0);
+    cancel.id('play').click();
+    await cancel.clock.advance(1000);
+    assert.equal(cancel.sent('play-show23').length + cancel.sent('download-game-channel').length, 0);
+    assert.equal(cancel.id('play').disabled, false);
+    assert.equal(cancel.id('game-update-bar').hidden, true);
+});
+
+test('game updates: Update and play checks, downloads, switches, checks the runtime, then plays', async () => {
+    const view = open({ channels: { show23: channelModel('show23') }, choices: ['Update and play'] });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(0);
+    await view.clock.until(() => view.sent('download-game-channel').length, 5000, 'the download');
+    assert.equal(view.id('game-update-bar').hidden, false);
+    await view.clock.until(() => view.sent('play-show23').length, 20000, 'Play');
+    assert.deepEqual(order(view, ['check-game-channel', 'download-game-channel', 'change-runtime', 'play-show23']),
+        ['check-game-channel', 'download-game-channel', 'change-runtime', 'play-show23']);
+    assert.equal(JSON.stringify(view.sent('check-game-channel').at(-1).payload), JSON.stringify({ game: 'show23' }));
+    assert.equal(JSON.stringify(view.sent('change-runtime').at(-1).payload), JSON.stringify({ operation: 'update', version: '0.2.10' }));
+    assert.equal(view.prompts.length, 1, 'the click is the confirmation: no Settings question');
+    // The runtime check ran after the switch and before Play.
+    const lastStatus = view.requests.map(item => item.command).lastIndexOf('get-show23', view.requests.findIndex(item => item.command === 'play-show23'));
+    assert.ok(lastStatus > view.requests.findIndex(item => item.command === 'get-runtime-repair'));
+    await view.clock.advance(1000);
+    assert.equal(view.id('game-update-bar').hidden, true);
+    assert.equal(view.id('game-update-badge').hidden, true);
+});
+
+test('game updates: progress shows percent and the steps, and a downloaded set skips the download', async () => {
+    const view = open({ channels: { show23: channelModel('show23', { live: true }) }, choices: ['Update and play'] });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.until(() => view.sent('download-game-channel').length, 5000, 'the download');
+    await view.clock.until(() => /Downloading MLB The Show 23 0\.2\.10… 50%/.test(view.id('game-update-text').textContent), 5000, 'progress');
+    assert.equal(view.id('game-update-progress').hidden, false);
+    assert.equal(view.id('game-update-cancel').hidden, false);
+    assert.equal(view.sent('check-game-channel').length, 0, 'the offer of this session is used');
+    await view.clock.until(() => view.sent('play-show23').length, 20000, 'Play');
+
+    const ready = open({ channels: { show23: channelModel('show23', { notice: 'ready', downloaded: true }) }, choices: ['Update and play'] });
+    await ready.clock.advance(0);
+    ready.id('play').click();
+    await ready.clock.until(() => ready.sent('play-show23').length, 20000, 'Play');
+    assert.equal(ready.prompts[0].body, 'MLB The Show 23 0.2.10 is downloaded and ready. Update now, or play the version you have.');
+    assert.equal(ready.sent('download-game-channel').length, 0);
+    assert.equal(ready.sent('change-runtime').length, 1);
+});
+
+test('game updates: Cancel during the download activates nothing and keeps Play and the badge', async () => {
+    const view = open({ channels: { show23: channelModel('show23', { live: true }) }, choices: ['Update and play'] });
+    view.models.show23.downloading = 0;
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.until(() => !view.id('game-update-cancel').hidden, 5000, 'Cancel');
+    view.id('game-update-cancel').click();
+    await view.clock.advance(5000);
+    assert.equal(view.sent('cancel-game-channel').length, 1);
+    assert.equal(view.sent('change-runtime').length + view.sent('play-show23').length, 0);
+    assert.equal(view.id('game-update-text').textContent, 'Update cancelled. Your current version is still installed.');
+    assert.equal(view.id('game-update-dismiss').hidden, false);
+    assert.equal(view.id('play').disabled, false);
+    assert.equal(view.id('game-update-badge').hidden, false);
+    view.id('game-update-dismiss').click();
+    assert.equal(view.id('game-update-bar').hidden, true);
+});
+
+test('game updates: a failed download or switch says why and offers Play this version and Try again', async () => {
+    const failed = open({ channels: { show23: channelModel('show23', { live: true, downloadError: 'Could not download show23-emulator-0.2.10.zip.' }) },
+        choices: ['Update and play', 'Play this version'] });
+    await failed.clock.advance(0);
+    failed.id('play').click();
+    await failed.clock.until(() => failed.sent('play-show23').length, 20000, 'Play this version');
+    assert.equal(failed.prompts[1].body,
+        'The update didn\'t finish: Could not download show23-emulator-0.2.10.zip. Your current version is still installed.');
+    assert.equal(JSON.stringify(failed.prompts[1].labels), JSON.stringify(['Play this version', 'Try again', 'Cancel']));
+    assert.equal(failed.sent('change-runtime').length, 0);
+
+    const switchFails = open({ channels: { show23: channelModel('show23', { live: true, activationError: 'The runtime could not be staged.' }) },
+        choices: ['Update and play', 'Try again', 'Cancel'] });
+    await switchFails.clock.advance(0);
+    switchFails.id('play').click();
+    await switchFails.clock.until(() => switchFails.prompts.length === 3, 30000, 'the second failure');
+    await switchFails.clock.advance(1000);
+    assert.match(switchFails.prompts[1].body, /^The update didn't finish: The runtime could not be staged\. Your current version/);
+    assert.equal(switchFails.sent('change-runtime').length, 2, 'Try again switches again');
+    assert.equal(switchFails.sent('play-show23').length, 0, 'Play does not start after a failed switch');
+    assert.equal(switchFails.id('play').disabled, false);
+    assert.equal(switchFails.id('game-update-bar').hidden, true);
+});
+
+test('game updates: a set for a newer launcher offers Update launcher or Play this version', async () => {
+    const choices = ['Update launcher'];
+    const view = open({
+        channels: { show23: channelModel('show23', { notice: 'needsLauncher', minLauncher: '9.0.0' }) },
+        launcher: { enabled: true, state: 'available', latest: '9.0.0', current: '1.6.4', canInstall: true, size: 1048576 },
+        replies: { 'check-launcher-update': { enabled: true, state: 'available', latest: '9.0.0', current: '1.6.4', canInstall: true } },
+        choices
+    });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(1000);
+    assert.equal(view.prompts[0].body,
+        'MLB The Show 23 0.2.10 needs launcher 9.0.0 or newer. Update the launcher first, or play the version you have.');
+    assert.equal(JSON.stringify(view.prompts[0].labels), JSON.stringify(['Update launcher', 'Play this version', 'Cancel']));
+    assert.equal(view.prompts[1].title, 'Update the launcher', 'the existing launcher update asks next');
+    assert.equal(view.sent('play-show23').length + view.sent('download-game-channel').length, 0);
+
+    view.choices.push('Play this version');
+    view.id('play').click();
+    await view.clock.advance(1000);
+    assert.equal(view.sent('play-show23').length, 1);
+});
+
+test('game updates: no prompt during Verify, a card download or when nothing is newer', async () => {
+    for (const [label, options] of [
+        ['card download', { replies: { 'get-card-import': { supported: true, busy: true, total: 4, page: 1 } } }],
+        ['verify', { replies: { 'verify-show23': true, 'get-verify': { busy: true } }, verify: true }],
+        ['newest', { channels: { show23: channelModel('show23', { notice: '' }) } }]
+    ]) {
+        const view = open({ channels: { show23: channelModel('show23') }, choices: ['Update and play'], ...options });
+        await view.clock.advance(0);
+        if (options.verify) {
+            view.id('verify').click();
+            await view.clock.advance(0);
+        }
+        view.id('play').click();
+        await view.clock.advance(1000);
+        assert.equal(view.prompts.length, 0, label);
+        assert.equal(view.sent('play-show23').length, 1, label);
+        assert.equal(view.sent('download-game-channel').length, 0, label);
+    }
+});
+
+test('game updates: Friend Match Host and Join ask first; Cancel hosts nothing', async () => {
+    const view = open({ channels: { show23: channelModel('show23') }, choices: ['Cancel', 'Play this version'] });
+    await view.clock.advance(0);
+    view.id('versus-open').click();
+    await view.clock.advance(0);
+    view.id('versus-port').value = '3450';
+    view.id('versus-host').click();
+    await view.clock.advance(1000);
+    assert.equal(view.prompts.length, 1);
+    assert.equal(view.sent('host-versus').length, 0);
+    view.id('versus-target').value = 'ABCD-EFGH';
+    view.id('versus-join').click();
+    await view.clock.advance(1000);
+    assert.equal(view.prompts.length, 2);
+    assert.equal(view.sent('join-versus').length, 1);
+});
+
+test('game updates: Show 26 names the large download and switches with its own command', async () => {
+    const model = channelModel('show26', { offered: '0.1.11', size: 1.8 * 1024 ** 3, live: true });
+    const view = open({ games: [show26], channels: { show26: model }, choices: ['Update and play'] });
+    await view.clock.advance(0);
+    assert.equal(view.id('game-update-badge-text').textContent, 'Update available · 0.1.11');
+    view.id('play').click();
+    await view.clock.until(() => view.sent('play-show26').length, 20000, 'Play');
+    assert.equal(view.prompts[0].body, 'MLB The Show 26 0.1.11 is available (about 1.8 GB). Update now, or play the version you have. ' +
+        'This is a large download.');
+    assert.deepEqual(order(view, ['download-game-channel', 'update-show26-package', 'play-show26']),
+        ['download-game-channel', 'update-show26-package', 'play-show26']);
+    assert.equal(JSON.stringify(view.sent('update-show26-package')[0].payload), JSON.stringify({ version: '0.1.11' }));
+});
+
+test('game updates: every string exists in all four languages', async () => {
+    const view = open();
+    await view.clock.advance(0);
+    const i18n = view.window.LauncherI18n;
+    const keys = ['badge', 'badgeLauncher', 'title', 'body', 'bodyReady', 'bodyLauncher', 'size', 'large', 'updateAndPlay',
+        'playThis', 'updateLauncher', 'tryAgain', 'checking', 'downloading', 'installing', 'starting', 'failed', 'cancelled',
+        'reasonApply', 'reasonLauncher', 'reasonBusy', 'reasonInUse', 'reasonUnknown'];
+    const english = {};
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        i18n.setLanguage(language);
+        for (const key of keys) {
+            const text = i18n.t('gameUpdate.' + key, { game: 'G', version: 'V', size: 'S', launcher: 'L', percent: 5, reason: 'R' });
+            assert.notEqual(text, 'gameUpdate.' + key, `${language} ${key}`);
+            assert.doesNotMatch(text, /\{\{/, `${language} ${key}`);
+            if (language === 'en') english[key] = text;
+            else if (!['tryAgain'].includes(key)) assert.notEqual(text, english[key], `${language} ${key} is translated`);
+        }
+        for (const [key, values] of [['body', ['G', 'V', 'S']], ['bodyLauncher', ['G', 'V', 'L']], ['failed', ['R']]]) {
+            const text = i18n.t('gameUpdate.' + key, { game: 'G', version: 'V', size: 'S', launcher: 'L', reason: 'R' });
+            for (const value of values) assert.ok(text.includes(value), `${language} ${key} keeps ${value}`);
+        }
+    }
+});

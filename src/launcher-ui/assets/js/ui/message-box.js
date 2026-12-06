@@ -35,7 +35,7 @@ function constructMessageBox(title, message, buttons) {
             specs.forEach((spec, index) => {
                 const button = document.createElement("button");
                 button.type = 'button';
-                button.className = spec.danger ? 'btn btn-danger' : spec.cancel ? 'btn btn-secondary' : 'btn btn-primary';
+                button.className = spec.danger ? 'btn btn-danger' : spec.cancel || spec.secondary ? 'btn btn-secondary' : 'btn btn-primary';
                 button.textContent = spec.label;
                 if (spec.danger) button.classList.add('is-danger');
                 if (spec.cancel && destructive) button.setAttribute("data-autofocus", "");

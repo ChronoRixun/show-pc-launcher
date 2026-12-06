@@ -348,13 +348,24 @@
         await followGame(key);
     }
 
-    async function followGame(key) {
+    async function followGame(key, each) {
         for (;;) {
             const busy = await refresh(key);
             render();
-            if (!busy) return;
+            each?.(state.channels[key]);
+            if (!busy) return state.channels[key];
             await sleep(POLL_MS);
         }
+    }
+
+    // The start-up check (docs/game-channel.md#update-notice): the backend asks the feed only when its
+    // last result for the game's channel is missing or 6 hours old, and never offline.
+    async function backgroundCheck(key) {
+        await refresh(key);
+        render();
+        if (!state.channels[key]?.update?.due) return state.channels[key];
+        if (!await run('check-game-channel', { game: key, background: true })) return state.channels[key];
+        return followGame(key);
     }
 
     async function fetchSet(key, files, offeredVersion, activate = false) {
@@ -404,5 +415,5 @@
 
     const ready = init();
     window.GameChannelView = { render, check, checkGame, fetchSet, line, size, refresh: follow, reread, launcherChannel, ready,
-        info: key => state.channels[key] };
+        followGame, backgroundCheck, info: key => state.channels[key] };
 })();
