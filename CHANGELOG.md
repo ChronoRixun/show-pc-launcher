@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.3
 
 - Card downloads pause for Play and Friend Match and continue when the session ends or when you next open the launcher online. The game list shows download progress.
 - The launcher asks before closing during a card download, Set up or Verify Files.
