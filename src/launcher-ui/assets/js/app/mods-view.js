@@ -132,7 +132,8 @@
                 icon('plus') + escapeHtml(t('rosters.install')) + '</button>' : '') + '</div>' +
             '<p>' + escapeHtml(t('rosters.about')) + '</p>' +
             '<p class="small">' + escapeHtml(t('rosters.load')) + ' ' + escapeHtml(t('rosters.reload')) +
-            ' ' + escapeHtml(t('rosters.refresh')) + '</p>' +
+            ' ' + escapeHtml(t('rosters.refresh')) + ' ' + escapeHtml(t('rosters.confirm')) +
+            ' ' + escapeHtml(t('rosters.live')) + '</p>' +
             (data.error ? '<p class="small error-text">' + escapeHtml(rosterError(data.error)) + '</p>' : '') +
             '<div class="status-line roster-status' + (status?.error ? ' error-text' : '') + '" role="status"' +
             (status ? '>' + escapeHtml(status.messages.map(([key, vars]) => t(key, vars)).join(' ')) : ' hidden>') + '</div>' +

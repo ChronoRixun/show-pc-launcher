@@ -306,7 +306,7 @@ TEST(roster_save_target_is_available_only_to_a_game_with_the_descriptor)
 {
     fixture f;
     CHECK(rosters::folder(f.work, games::show23) == f.work / "data/profiles/default/engine/user/savedata/1/CUSA35521");
-    CHECK(rosters::folder(f.work, games::show24).empty());
+    CHECK(rosters::folder(f.work, games::show20).empty());
     CHECK(rosters::folder(f.work, games::show20).empty());
 }
 
@@ -348,4 +348,26 @@ TEST(roster_save_recycles_metadata_without_a_payload)
     CHECK(fs::exists(f.target / meta));
     CHECK(rosters::remove(f.target, first, false).empty());
     CHECK(fs::is_empty(f.target));
+}
+
+TEST(show24_roster_save_install_list_export_and_remove)
+{
+    fixture f;
+    const auto target = rosters::folder(f.work, games::show24);
+    CHECK(target == f.work / "data/profiles/default/engine/user/savedata/1/CUSA43942");
+    if (target.empty()) return;
+    write(f.source / first / "SAVE_000.dat", "Synthetic Show24 lineup");
+    std::string param(1328, '\0');
+    param.replace(0, 14, "Fixture Show24");
+    write(f.source / meta / "param.bin", param);
+    CHECK(rosters::install(target, f.source, false).installed == 1);
+    const auto listing = rosters::list(target);
+    CHECK(listing.error.empty() && listing.saves.size() == 1);
+    if (listing.saves.empty()) return;
+    CHECK(listing.saves[0].title == "Fixture Show24");
+    CHECK(rosters::export_zip(target, first, f.zip).empty());
+    CHECK(rosters::install(f.work / "roundtrip", f.zip, true).installed == 1);
+    CHECK(read(f.work / "roundtrip" / first / "SAVE_000.dat") == "Synthetic Show24 lineup");
+    CHECK(rosters::remove(target, first, false).empty());
+    CHECK(rosters::list(target).saves.empty());
 }

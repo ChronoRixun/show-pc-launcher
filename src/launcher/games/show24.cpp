@@ -95,5 +95,6 @@ namespace games
         .verify = ::show24::verify,
         .play = ::show24::play,
         .build_launch_plan = ::show24::build_launch_plan,
+        .roster_saves = roster_save_layout{"savedata/1/CUSA43942"},
     };
 }

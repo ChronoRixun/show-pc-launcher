@@ -1511,6 +1511,22 @@ test('mod folder buttons send game and pack identifiers to the native command', 
 
 const rosterSlot = 'ROST0123456789ABCDEF';
 
+test('Roster load guidance explains silent success and Live Roster in every language', async () => {
+    const view = await openRosters();
+    for (const [language, silent, stock] of [
+        ['en', 'No confirmation appears', 'stock roster'],
+        ['fr', 'Aucune confirmation', 'effectif d’origine'],
+        ['es', 'No aparece ninguna confirmación', 'plantilla original'],
+        ['ru', 'Подтверждение не появляется', 'исходным составом']
+    ]) {
+        view.window.LauncherI18n.setLanguage(language);
+        await view.window.ModsView.render('show23');
+        const text = view.panel.querySelector('.roster-saves').textContent;
+        assert.ok(text.includes(silent), text);
+        assert.ok(text.includes(stock), text);
+    }
+});
+
 async function openRosters(overrides = {}) {
     const view = open({
         'get-games': [

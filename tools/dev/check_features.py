@@ -2561,9 +2561,9 @@ def show23_roster_saves(work, exe, env, name):
     game = {"game": "show23"}
     with session(instance, port, exe, env) as launcher:
         tiles = launcher.command("get-games")
-        expect([tile["key"] for tile in tiles if tile["features"].get("rosterSaves")], ["show23"])
+        expect([tile["key"] for tile in tiles if tile["features"].get("rosterSaves")], ["show23", "show24"])
         expect(launcher.command("get-mods", game)["rosterSaves"]["saves"], [])
-        expect("rosterSaves" in launcher.command("get-mods", {"game": "show24"}), False)
+        expect("rosterSaves" in launcher.command("get-mods", {"game": "show20"}), False)
         imported = roster_command(launcher, "install-roster-save", {**game, "path": str(source), "kind": "folder"})
         expect(imported["installed"], 1)
         saves = launcher.command("get-mods", game)["rosterSaves"]["saves"]

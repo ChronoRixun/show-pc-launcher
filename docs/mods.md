@@ -137,7 +137,7 @@ use stock rosters in Show 24.
 
 ## Sharing rosters
 
-In MLB The Show 23, a roster save holds the teams and players you saved
+In MLB The Show 23 and 24, a roster save holds the teams and players you saved
 with the in-game roster editor. Open **Mods > Roster saves** and choose
 **Install roster save…** to import a ZIP or a folder containing one or
 more roster save folders. Keep each optional matching
@@ -152,10 +152,33 @@ If an interrupted install leaves only metadata, the row is marked
 
 In game, go to **Settings > File Management > Load > Rosters > Saved Rosters**
 and load the roster. Load it again each session. You can install while the
-game is running. Reopen **Saved Rosters** to refresh the list.
+game is running. Reopen **Saved Rosters** to refresh the list. No confirmation
+appears after loading: check a team’s lineup to see that it worked. Loading the
+Live Roster afterwards replaces it with the stock roster.
 
 Tested with saves made in the PC version only. Saves from a real PS4 or
 other emulators are untested.
+
+### Français
+
+Dans MLB The Show 23 et 24, installez et partagez les sauvegardes depuis
+**Mods > Sauvegardes d’effectifs**. Chargez l’effectif dans **Effectifs sauvegardés**
+à chaque session. Aucune confirmation ne s’affiche : vérifiez la composition
+d’une équipe. Charger ensuite l’effectif en direct le remplace par l’effectif d’origine.
+
+### Español
+
+En MLB The Show 23 y 24, instala y comparte las plantillas desde
+**Mods > Plantillas guardadas**. Carga la plantilla desde **Plantillas guardadas**
+en cada sesión. No aparece ninguna confirmación: comprueba la alineación
+de un equipo. Cargar después la plantilla en vivo la sustituye por la plantilla original.
+
+### Русский
+
+В MLB The Show 23 и 24 устанавливайте сохранения и делитесь ими через
+**Моды > Сохранённые составы**. Загружайте состав через **Сохранённые составы**
+в каждом сеансе. Подтверждение не появляется: проверьте состав команды.
+Последующая загрузка актуального состава заменяет его исходным составом.
 
 ## Runtime sets
 
