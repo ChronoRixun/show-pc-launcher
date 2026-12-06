@@ -81,5 +81,6 @@ namespace games
         .verify = ::show23::verify_recorded_game,
         .play = ::show23::run_play,
         .build_launch_plan = ::show23::build_launch_plan,
+        .roster_saves = roster_save_layout{"savedata/1/CUSA35521"},
     };
 }

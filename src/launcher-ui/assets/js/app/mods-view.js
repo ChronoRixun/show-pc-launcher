@@ -1,4 +1,4 @@
-// Lists and manages local content packs in data/mods.
+// Manages local content packs and shared roster saves.
 (function () {
     'use strict';
 
@@ -24,7 +24,7 @@
 
     function getState(gameId) {
         if (!state[gameId]) {
-            state[gameId] = { data: null, request: 0, importing: null };
+            state[gameId] = { data: null, request: 0, importing: null, rosterBusy: false, rosterStatus: null };
         }
         return state[gameId];
     }
@@ -99,13 +99,162 @@
         return `<button class="btn btn-ghost content-packs-open" type="button">${withIcon ? icon('folder') : ''}${escapeHtml(t('mods.openFolder'))}</button>`;
     }
 
+    function rosterRow(save) {
+        const name = escapeHtml(save.name);
+        const date = save.mtime ? new Date(save.mtime * 1000).toLocaleDateString(
+            window.LauncherI18n?.getLanguage(), { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+        const button = (action, key) => '<button type="button" class="btn btn-ghost roster-' + action +
+            '" data-roster-action="' + action + '" data-focus="roster-' + name + '-' + action + '">' + escapeHtml(t(key)) + '</button>';
+        return '<li class="roster-row" data-roster-name="' + name + '">' +
+            '<div class="mod-info"><strong>' + escapeHtml(save.title) + '</strong>' +
+            '<div class="mod-meta">' + escapeHtml([date, formatSize(save.size)].filter(Boolean).join(' · ')) + '</div></div>' +
+            '<div class="actions" role="group" aria-label="' + escapeHtml(save.title) + '">' +
+            button('open', 'mods.openFolder') + button('export', 'rosters.export') + button('remove', 'mods.remove') + '</div></li>';
+    }
+
+    function renderRosters(gameId) {
+        const area = panel(gameId)?.querySelector('.roster-area');
+        if (!area) return;
+        const s = getState(gameId);
+        const data = s.data?.rosterSaves;
+        if (!data) {
+            area.textContent = '';
+            return;
+        }
+        const focused = area.contains(document.activeElement) ? document.activeElement.dataset.focus : '';
+        const ready = data.installed ?? s.data.installed;
+        const status = s.rosterStatus;
+        area.innerHTML = '<section class="roster-saves" aria-label="' + escapeHtml(t('rosters.title')) + '">' +
+            '<div class="roster-heading"><h2>' + escapeHtml(t('rosters.title')) + '</h2>' +
+            (ready ? '<button class="btn btn-secondary roster-install" type="button" data-focus="roster-install">' +
+                icon('plus') + escapeHtml(t('rosters.install')) + '</button>' : '') + '</div>' +
+            '<p>' + escapeHtml(t('rosters.about')) + '</p>' +
+            '<p class="small">' + escapeHtml(t('rosters.load')) + ' ' + escapeHtml(t('rosters.reload')) +
+            ' ' + escapeHtml(t('rosters.refresh')) + '</p>' +
+            (data.error ? '<p class="small error-text">' + escapeHtml(rosterError(data.error)) + '</p>' : '') +
+            '<div class="status-line roster-status' + (status?.error ? ' error-text' : '') + '" role="status"' +
+            (status ? '>' + escapeHtml(status.messages.map(([key, vars]) => t(key, vars)).join(' ')) : ' hidden>') + '</div>' +
+            (data.saves.length ? '<ul class="roster-list">' + data.saves.map(rosterRow).join('') + '</ul>' :
+                '<p class="small">' + escapeHtml(t(ready ? 'rosters.empty' : 'mods.setUpFirst')) + '</p>') + '</section>';
+        if (focused) {
+            const control = Array.from(area.querySelectorAll('[data-focus]')).find(el => el.dataset.focus === focused);
+            (control || area.querySelector('.roster-install'))?.focus();
+        }
+    }
+
+    function rosterErrorKey(code) {
+        const key = 'rosters.errors.' + code;
+        return t(key) === key ? 'rosters.errors.failed' : key;
+    }
+
+    function rosterError(code) {
+        return t(rosterErrorKey(code));
+    }
+
+    function rosterStatus(gameId, messages, error = false) {
+        getState(gameId).rosterStatus = messages ? { messages, error } : null;
+        renderRosters(gameId);
+    }
+
+    async function rosterJob(command, payload) {
+        let result = await run(command, payload);
+        while (result?.pending) {
+            const id = result.pending;
+            await new Promise(resolve => setTimeout(resolve, 150));
+            result = await run('get-roster-job', { game: payload.game, id });
+        }
+        return result;
+    }
+
+    async function installRoster(gameId) {
+        const choice = await window.showMessageBox(t('rosters.install'), t('rosters.chooseSource'),
+            [{ label: t('common.cancel'), cancel: true }, t('rosters.zip'), t('rosters.folder')]);
+        if (choice !== 1 && choice !== 2) return;
+        const kind = choice === 1 ? 'zip' : 'folder';
+        const path = kind === 'zip'
+            ? await run('browse-file', { title: t('rosters.install'), filters: [{ name: t('mods.zipFilter'), pattern: '*.zip' }] })
+            : await run('browse-folder', {});
+        if (!path) return;
+        const payload = { game: gameId, kind, path };
+        for (;;) {
+            rosterStatus(gameId, [['rosters.installing']]);
+            const result = await rosterJob('install-roster-save', payload);
+            if (!result || result.error) return rosterStatus(gameId, [[rosterErrorKey(result?.error)]], true);
+            if (!result.clashes?.length) {
+                const skipped = result.skipped || [];
+                const messages = [['rosters.summary', { installed: result.installed, renamed: result.renamed, skipped: skipped.length }]];
+                if (result.normalized) messages.push(['rosters.normalized', { count: result.normalized }]);
+                for (const item of skipped) messages.push(['rosters.skipReason', { name: item.name, reason: rosterError(item.reason) }]);
+                rosterStatus(gameId, messages, skipped.length > 0);
+                return load(gameId);
+            }
+            rosterStatus(gameId, null);
+            const names = result.clashes.slice(0, 5).join(', ');
+            const more = result.clashes.length > 5 ? ' ' + t('rosters.more', { count: result.clashes.length - 5 }) : '';
+            const copy = await window.showMessageBox(t('rosters.clash'), t('rosters.clashBody', { names: names + more }),
+                [{ label: t('common.cancel'), cancel: true }, t('rosters.copy')]);
+            if (copy !== 1) return;
+            payload.approvedClashes = result.clashes;
+        }
+    }
+
+    async function rosterClick(gameId, event) {
+        const s = getState(gameId);
+        if (s.rosterBusy) return;
+        const control = event.target.closest('[data-roster-action]');
+        const install = event.target.closest('.roster-install');
+        if (!control && !install) return;
+        const name = control?.closest('[data-roster-name]').dataset.rosterName;
+        const payload = { game: gameId, name };
+        s.rosterBusy = true;
+        try {
+            if (install) return await installRoster(gameId);
+            switch (control.dataset.rosterAction) {
+                case 'open': {
+                    const result = await run('open-roster-folder', payload);
+                    if (!result?.success) rosterStatus(gameId, [[rosterErrorKey(result?.error)]], true);
+                    break;
+                }
+                case 'export': {
+                    const selected = await run('browse-roster-export', {
+                        ...payload, title: t('rosters.export'), filter: t('mods.zipFilter')
+                    });
+                    if (!selected?.success) return rosterStatus(gameId, [[rosterErrorKey(selected?.error)]], true);
+                    if (!selected.path) return;
+                    rosterStatus(gameId, [['rosters.exporting']]);
+                    const result = await rosterJob('export-roster-save', { ...payload, path: selected.path });
+                    if (result?.success) rosterStatus(gameId, [['rosters.exported']]);
+                    else rosterStatus(gameId, [[rosterErrorKey(result?.error)]], true);
+                    break;
+                }
+                case 'remove': {
+                    if (s.data.rosterSaves.running) return rosterStatus(gameId, [['rosters.errors.playing']], true);
+                    const title = s.data.rosterSaves.saves.find(save => save.name === name)?.title || name;
+                    const choice = await window.showMessageBox(t('rosters.removeTitle'), t('rosters.removeBody', { title }),
+                        [{ label: t('common.cancel'), cancel: true }, { label: t('mods.remove'), danger: true }]);
+                    if (choice !== 1) return;
+                    const result = await rosterJob('remove-roster-save', payload);
+                    if (result?.success) rosterStatus(gameId, [['rosters.removed', { title }]]);
+                    else rosterStatus(gameId, [[rosterErrorKey(result?.error)]], true);
+                    await load(gameId);
+                    break;
+                }
+            }
+        } catch {
+            rosterStatus(gameId, [['rosters.errors.failed']], true);
+        } finally {
+            s.rosterBusy = false;
+        }
+    }
+
     function render(gameId) {
         const host = panel(gameId);
         if (!host) return;
         const s = getState(gameId);
         if (!host.querySelector('.content-packs-body')) {
             host.innerHTML = '<div class="status-line content-packs-status" role="status" hidden></div>' +
-                '<div class="content-packs-body">' + escapeHtml(t('mods.loading')) + '</div>';
+                '<div class="content-packs-body">' + escapeHtml(t('mods.loading')) + '</div><div class="roster-area"></div>';
+            host.querySelector('.roster-area').addEventListener('click', event => rosterClick(gameId, event));
             const body = host.querySelector('.content-packs-body');
             body.addEventListener('click', event => {
                 const target = event.target;
@@ -147,6 +296,7 @@
         const host = panel(gameId);
         const body = host?.querySelector('.content-packs-body');
         if (!body) return;
+        renderRosters(gameId);
         const data = getState(gameId).data;
         const mods = data?.mods || [];
         const needsUpdate = data?.installed && !data.supported;
@@ -157,6 +307,8 @@
             count.textContent = String(mods.length);
             count.hidden = !mods.length;
         }
+        body.hidden = data?.modPacks === false;
+        if (body.hidden) return;
 
         if (!data?.installed || !mods.length) {
             const art = '<svg class="empty-art" viewBox="0 0 88 88" aria-hidden="true">' +

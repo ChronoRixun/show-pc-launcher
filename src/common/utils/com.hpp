@@ -16,6 +16,7 @@ namespace utils::com
     bool select_folder(std::string& out_folder, const std::string& title = "Select a Folder", const std::string& selected_folder = {});
     bool select_file(std::string& out_file, const std::string& title = "Select a File", const std::vector<file_filter>& filters = {}, const std::string& selected_folder = {});
     std::vector<std::string> select_files(const std::string& title, const std::vector<file_filter>& filters);
+    std::string select_zip_destination(const std::string& title, const std::string& filter, const std::string& filename);
 
     std::filesystem::path get_desktop_path();
     std::filesystem::path get_downloads_path();

@@ -13,6 +13,7 @@
 #include <utils/logger.hpp>
 #include "pvp/friend_match.hpp"
 #include "mod_commands.hpp"
+#include "roster_commands.hpp"
 #include "support_commands.hpp"
 #include "ui_commands.hpp"
 #include "cef/cef_ui.hpp"
@@ -1305,6 +1306,7 @@ namespace commands
             rapidjson::Value features(rapidjson::kObjectType);
             features.AddMember("cardImport", descriptor.card_import, a);
             features.AddMember("mods", descriptor.mods, a);
+            if (descriptor.roster_saves) features.AddMember("rosterSaves", true, a);
             features.AddMember("unlockAllCards", descriptor.unlock_all_cards, a);
             features.AddMember("removeCopy", show23, a);
             // Set up offers a game package (.pkg) besides an unpacked folder.
@@ -1362,6 +1364,13 @@ namespace commands
         return std::nullopt;
     }
 
+    std::optional<game_entry> command_context::get_roster_game_from_request(const rapidjson::Value& value) const
+    {
+        const auto it = sessions().find(string(value, "game"));
+        if (it != sessions().end() && it->second.descriptor.roster_saves) return game_entry{it->second.descriptor};
+        return std::nullopt;
+    }
+
     bool game_session::play_active() const
     {
         return play_status.load() != show23::play_phase::idle;
@@ -1370,6 +1379,12 @@ namespace commands
     bool play_active()
     {
         return show26_preview::playing() || std::ranges::any_of(sessions(), [](const auto& entry) { return entry.second.play_active(); });
+    }
+
+    bool play_active_for(const std::string& game)
+    {
+        const auto session = sessions().find(game);
+        return session != sessions().end() && session->second.play_active();
     }
     bool card_import_active()
     {
@@ -1451,6 +1466,7 @@ namespace commands
         show26_preview::stop();
         pvp::friend_match::stop_workers();
         migration_commands::stop_workers();
+        roster_commands::stop_worker();
         for (auto& [key, session] : sessions()) session.stop_workers();
         match_commands::stop_workers();
         game_channel_commands::stop_workers();
@@ -1461,6 +1477,7 @@ namespace commands
         static command_context context;
         ui_commands::register_commands(ui, context);
         mod_commands::register_commands(ui, context);
+        roster_commands::register_commands(ui, context);
         support_commands::register_commands(ui, context);
         match_commands::register_commands(ui);
         register_settings(ui);

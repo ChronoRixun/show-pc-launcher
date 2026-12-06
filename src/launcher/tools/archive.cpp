@@ -88,9 +88,9 @@ namespace archive
     {
         if (file_) return false;
         std::error_code error;
-        const auto size = fs::file_size(source, error);
-        if (error) return false;
         const auto path = source.is_absolute() ? show23::input_paths::extended(source) : source.native();
+        const auto size = fs::file_size(path, error);
+        if (error) return false;
         file_ = _wfsopen(path.c_str(), L"rb", _SH_DENYWR);
         if (!file_) return false;
         opened_ = mz_zip_reader_init_cfile(&zip_, file_, size, 0);
@@ -113,6 +113,7 @@ namespace archive
         name.pop_back();
         if (name.find('\0') != name.npos) return std::nullopt;
         const auto unix_type = (info.m_external_attr >> 16) & 0170000u;
+        if (info.m_external_attr & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE | 8)) return std::nullopt;
         if ((info.m_version_made_by >> 8) == 3 && unix_type != 0 &&
             unix_type != (info.m_is_directory ? 0040000u : 0100000u)) return std::nullopt;
         if (plain_files_only)
@@ -122,7 +123,7 @@ namespace archive
             const auto central_offset = zip_.m_central_directory_file_ofs + info.m_central_dir_ofs;
             if (info.m_is_directory || info.m_is_encrypted || (info.m_method != 0 && info.m_method != 8) ||
                 (unix_type && unix_type != 0100000u) ||
-                (info.m_external_attr & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE | FILE_ATTRIBUTE_DIRECTORY | 8)) ||
+                (info.m_external_attr & FILE_ATTRIBUTE_DIRECTORY) ||
                 mz_zip_read_archive_data(&zip_, central_offset, central.data(), central.size()) != central.size() ||
                 mz_zip_read_archive_data(&zip_, info.m_local_header_ofs, local.data(), local.size()) != local.size() ||
                 zip_u16(central.data() + 34) ||

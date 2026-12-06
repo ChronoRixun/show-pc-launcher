@@ -95,6 +95,7 @@ namespace games
         game.setup_mutex = "fixture-game-setup";
         game.runtime_repo = "ChronoRixun/show-pc-fixture-runtime";
         game.card_import = game.unlock_all_cards = game.mods = game.manual_commands = game.versus = false;
+        game.roster_saves.reset();
         game.code_prefix = "";
         game.install_folder = fixture_install;
         game.inspect = inspect_fixture;

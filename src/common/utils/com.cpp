@@ -163,6 +163,30 @@ namespace utils::com
         return show_open_dialog(title, {}, FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM | FOS_ALLOWMULTISELECT, filters);
     }
 
+    std::string select_zip_destination(const std::string& title, const std::string& filter, const std::string& filename)
+    {
+        CComPtr<IFileSaveDialog> dialog;
+        FILEOPENDIALOGOPTIONS options{};
+        const auto wide_filter = string::convert(filter);
+        const COMDLG_FILTERSPEC spec{wide_filter.c_str(), L"*.zip"};
+        if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))) ||
+            FAILED(dialog->GetOptions(&options)) ||
+            FAILED(dialog->SetOptions((options | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR) & ~FOS_OVERWRITEPROMPT)) ||
+            FAILED(dialog->SetFileTypes(1, &spec)) || FAILED(dialog->SetDefaultExtension(L"zip")) ||
+            FAILED(dialog->SetTitle(string::convert(title).c_str())) ||
+            FAILED(dialog->SetFileName(string::convert(filename).c_str())))
+            throw std::runtime_error("Failed to create save dialog");
+
+        const auto status = dialog->Show(nullptr);
+        if (status == HRESULT_FROM_WIN32(ERROR_CANCELLED)) return {};
+        CComPtr<IShellItem> item;
+        PWSTR path = nullptr;
+        if (FAILED(status) || FAILED(dialog->GetResult(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
+            throw std::runtime_error("Failed to get save destination");
+        const auto free = finally([&] { CoTaskMemFree(path); });
+        return string::convert(std::wstring(path));
+    }
+
     namespace
     {
         std::filesystem::path get_known_folder_path(const KNOWNFOLDERID& folder_id)

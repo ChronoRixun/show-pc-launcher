@@ -2534,6 +2534,51 @@ def declare_fixture_overlay(install):
     write(path, json.dumps(manifest).encode("ascii"))
 
 
+def roster_command(launcher, command, payload):
+    result = launcher.command(command, payload)
+    if result.get("pending"):
+        return launcher.wait_command("get-roster-job", lambda reply: not reply.get("pending"),
+                                     {"game": payload["game"], "id": result["pending"]})
+    return result
+
+
+def show23_roster_saves(work, exe, env, name):
+    instance = f"{name}-s23roster"
+    data = exe.parent / f"{brand.ROOT}-test-{instance}"
+    install = work / "roster-install"
+    install.mkdir()
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", json.dumps({"show23-install": str(install)}).encode())
+    slot = "ROST0123456789ABCDEF"
+    payload = "Synthetic lineup".encode()
+    source = work / "shared"
+    target = install / "data/profiles/default/engine/user/savedata/1/CUSA35521"
+    exported = work / "fixture-roster.zip"
+    write(source / slot / "payload", payload)
+    write(source / f"{slot}.sce_sys/icon0.png", b"Synthetic icon")
+    port, _, _ = available_ports()
+    game = {"game": "show23"}
+    with session(instance, port, exe, env) as launcher:
+        tiles = launcher.command("get-games")
+        expect([tile["key"] for tile in tiles if tile["features"].get("rosterSaves")], ["show23"])
+        expect(launcher.command("get-mods", game)["rosterSaves"]["saves"], [])
+        expect("rosterSaves" in launcher.command("get-mods", {"game": "show24"}), False)
+        imported = roster_command(launcher, "install-roster-save", {**game, "path": str(source), "kind": "folder"})
+        expect(imported["installed"], 1)
+        saves = launcher.command("get-mods", game)["rosterSaves"]["saves"]
+        expect([(row["name"], row["title"], row["size"]) for row in saves], [(slot, slot, len(payload) + 14)])
+        expect(roster_command(launcher, "export-roster-save", {**game, "name": slot, "path": str(exported)})["success"], True)
+        with ZipFile(exported) as archive:
+            expect(archive.read(f"{slot}/payload"), payload)
+            expect(archive.read(f"{slot}.sce_sys/icon0.png"), b"Synthetic icon")
+        expect(roster_command(launcher, "remove-roster-save", {**game, "name": slot}), {"success": True})
+        expect(launcher.command("get-mods", game)["rosterSaves"]["saves"], [])
+        expect((target / slot).exists(), False)
+        expect((target / f"{slot}.sce_sys").exists(), False)
+    return {"installed": imported["installed"], "listed": len(saves), "exportBytes": len(payload), "removed": True}
+
+
 def show23_mod_overlay(work, exe, env, name, packager):
     """Play the same enabled packs against both kinds of Show 23 runtime."""
     instance = f"{name}-s23mods"
@@ -2589,6 +2634,13 @@ def show23_mod_overlay(work, exe, env, name, packager):
             playing = launcher.wait_command("get-play", lambda state:
                 (state["phase"] == "playing" and trace_file.exists()) or state.get("result") not in (None, "stopped"))
             expect(playing["phase"], "playing")
+            if capable:
+                slot = "ROST1234567890ABCDEF"
+                source = root / "shared"
+                write(source / slot / "payload", b"Synthetic lineup during Play")
+                request = {"game": "show23", "name": slot}
+                expect(roster_command(launcher, "install-roster-save", {**request, "path": str(source), "kind": "folder"})["installed"], 1)
+                expect(launcher.command("remove-roster-save", request)["error"], "playing")
             trace = json.loads(trace_file.read_bytes())
             assert not visible_windows(trace["pid"]), trace
             if capable:
@@ -4534,7 +4586,8 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
                 expect(cards["blocked"], "offline")
                 expect(launcher.command("start-card-import"), "offline")
                 mods = launcher.command("get-mods", {"game": "show23"})
-                expect(mods, {"installed": False, "running": False, "mods": []})
+                expect(mods, {"installed": False, "running": False, "mods": [],
+                              "rosterSaves": {"installed": False, "running": False, "saves": []}})
                 expect(launcher.command("browse-file"), None)
                 expect(launcher.command("browse-folder"), None)
                 expect(launcher.command("copy-to-clipboard", {"text": "Fixture diagnostics"}), {"success": False})
@@ -4565,6 +4618,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("settings-channel-follow", lambda: settings_channel_follow(work, exe, env, name, packager))
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
     report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
+    report.check("show23-roster-saves", lambda: show23_roster_saves(work, exe, env, name))
     report.check("show20-card-import", lambda: show20_card_import(work, exe, env, name))
     report.check("show20-ratings-queue", lambda: show20_ratings_queue(work, exe, env, name))
     report.check("home-runtime-download", lambda: home_runtime_download(work, exe, env, name))

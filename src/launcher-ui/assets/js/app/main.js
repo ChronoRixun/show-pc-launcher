@@ -282,7 +282,7 @@
         $('setup-back').textContent = desc.displayName;
         $('mods-back').textContent = desc.displayName;
         $('versus-back').textContent = desc.displayName;
-        $('mods').hidden = !desc.features.mods;
+        $('mods').hidden = !(desc.features.mods || desc.features.rosterSaves);
         $('match-data-open').dataset.game = desc.key;
         window.VersusView?.tile(desc, state.settings.playerName).catch(console.error);
         status('game-status', tile.gameStatus);

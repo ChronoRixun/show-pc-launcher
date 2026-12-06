@@ -61,6 +61,11 @@ namespace games
         const show23::folder_reference& folder;
     };
 
+    struct roster_save_layout
+    {
+        const char* user_relative_path;
+    };
+
     struct game_descriptor
     {
         const char* key;
@@ -122,6 +127,7 @@ namespace games
         const char* server_credentials = "ca.pem";
         std::vector<std::wstring> (*build_server_arguments)(const show23::play_request&,
             const std::filesystem::path&, std::uint16_t, bool) = nullptr;
+        std::optional<roster_save_layout> roster_saves{};
     };
 
     extern const game_descriptor show23;

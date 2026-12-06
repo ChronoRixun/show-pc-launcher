@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "mod_commands.hpp"
+#include "roster_commands.hpp"
 #include "cef/cef_ui.hpp"
 #include "mods/game_mods.hpp"
 #include "games/game.hpp"
@@ -139,6 +140,7 @@ namespace commands::mod_commands
                 }
             }
             response.AddMember("mods", mods, allocator);
+            roster_commands::add_listing(ctx, value, response);
         });
 
         cef_ui.add_command("set-mod-enabled", [&ctx](const rapidjson::Value& value, rapidjson::Document& response)

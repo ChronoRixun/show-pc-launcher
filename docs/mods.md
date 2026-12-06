@@ -1,5 +1,27 @@
 # Mod packs for MLB The Show 23 and 24
 
+## Sharing rosters
+
+In MLB The Show 23, a roster save holds the teams and players you saved
+with the in-game roster editor. Open **Mods > Roster saves** and choose
+**Install roster save…** to import a ZIP or a folder containing one or
+more roster save folders. Keep each optional matching
+`ROST….sce_sys` folder with its `ROST…` folder to carry over the name and
+icon. If a slot already exists, **Install as a new copy** keeps both saves.
+
+Use **Export…** to make a ZIP another player can install directly.
+**Open folder** shows the save files. **Remove** moves the save and its
+metadata to the Windows Recycle Bin. Close the game before removing a save.
+
+In game, go to **Settings > File Management > Load > Rosters > Saved Rosters**
+and load the roster. Load it again each session. You can install while the
+game is running. Reopen **Saved Rosters** to refresh the list.
+
+Tested with saves made in the PC version only. Saves from a real PS4 or
+other emulators are untested.
+
+## Mod pack layout
+
 Put `pack.json` at the root of the pack folder or ZIP. A ZIP may also contain
 one top-level wrapper folder. The metadata fields `name`, `version`, `author` and
 `description` are optional.

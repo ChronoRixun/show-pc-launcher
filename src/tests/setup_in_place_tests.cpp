@@ -1,4 +1,5 @@
 #include "std_include.hpp"
+#include "mods/roster_saves.hpp"
 #include "test.hpp"
 #include "input_fixtures.hpp"
 #include "commands/folder_actions.hpp"
@@ -9,6 +10,7 @@
 
 #include <atomic>
 #include <fstream>
+#include <utils/finally.hpp>
 #include <winioctl.h>
 
 namespace
@@ -144,6 +146,23 @@ namespace
         return dest && DeviceIoControl(dest.get(), FSCTL_SET_REPARSE_POINT, buffer.data(),
             static_cast<DWORD>(buffer.size()), nullptr, 0, &used, nullptr);
     }
+}
+
+TEST(roster_save_rejects_a_nested_reparse_point_in_a_folder_source)
+{
+    fixture f;
+    const auto& root = f.root;
+    const auto source = root / "source";
+    const auto payload = source / "ROST0123456789ABCDEF";
+    const auto outside = root / "outside";
+    fs::create_directories(payload);
+    fs::create_directory(outside);
+    const auto link = payload / "linked";
+    CHECK(junction(link, outside));
+    const auto unlink = utils::finally([&] { RemoveDirectoryW(link.c_str()); });
+    const auto target = root / "target";
+    CHECK(roster_saves::install(target, source, false).error == "unsafe");
+    CHECK(!fs::exists(target));
 }
 
 TEST(portable_switch_refuses_source_and_destination_junctions_before_copy)

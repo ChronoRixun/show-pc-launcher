@@ -21,9 +21,11 @@ namespace commands
     struct command_context
     {
         std::optional<game_entry> get_game_config_from_request(const rapidjson::Value& value) const;
+        std::optional<game_entry> get_roster_game_from_request(const rapidjson::Value& value) const;
     };
 
     bool play_active();
+    bool play_active_for(const std::string& game);
     bool card_import_active();
     struct close_work
     {

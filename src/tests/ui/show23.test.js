@@ -1509,6 +1509,106 @@ test('mod folder buttons send game and pack identifiers to the native command', 
     ]);
 });
 
+const rosterSlot = 'ROST0123456789ABCDEF';
+
+async function openRosters(overrides = {}) {
+    const view = open({
+        'get-games': [
+            { key: 'show23', displayName: 'MLB The Show 23', features: { mods: true }, commands: { status: 'get-show23' } },
+            { key: 'show24', displayName: 'MLB The Show 24', features: { mods: true }, commands: { status: 'get-show24' } }
+        ],
+        'get-mods': (_, { game }) => ({
+            installed: true, supported: true, mods: [],
+            ...(game === 'show23' ? { rosterSaves: { running: false, saves: [
+                { name: rosterSlot, title: 'Fixture Lineup', mtime: 1700000000, size: 1024 }
+            ] } } : {})
+        }),
+        'browse-file': 'Q:\\Fixture\\Roster.zip',
+        ...overrides
+    }, ['ui/message-box.js']);
+    await view.clock.advance(0);
+    view.id('mods').click();
+    await view.clock.advance(0);
+    const panel = view.id('show23-mods-panel');
+    return { ...view, panel };
+}
+
+test('Roster saves are shown only for tiles with the roster save descriptor', async () => {
+    const view = await openRosters();
+    assert.match(view.panel.querySelector('.roster-saves').textContent, /Fixture Lineup.*1\.0 KB/s);
+    view.id('show24').click();
+    await view.clock.advance(0);
+    view.id('mods').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('show24-mods-panel').querySelector('.roster-saves'), null);
+});
+
+test('A roster-only tile can open Roster saves without mod packs', async () => {
+    const view = await openRosters({
+        'get-games': [{ key: 'show23', features: { mods: false, rosterSaves: true } }],
+        'get-mods': { modPacks: false, mods: [], rosterSaves: { installed: true, saves: [] } }
+    });
+    assert.equal(view.id('mods').hidden, false);
+    assert.equal(view.panel.querySelector('.content-packs-body').hidden, true);
+    assert.match(view.panel.querySelector('.roster-install').textContent, /Install roster save/);
+});
+
+test('Roster clash offers cancellation or a new copy and displays the batch summary', async () => {
+    const view = await openRosters({
+        'install-roster-save': (_, payload) => payload.approvedClashes
+            ? { installed: 2, renamed: 1, normalized: 1, skipped: [{ name: rosterSlot, reason: 'publish' }] }
+            : { clashes: [rosterSlot] }
+    });
+    const chooseZip = async () => {
+        view.panel.querySelector('.roster-install').click();
+        await view.clock.advance(0);
+        view.id('message-box').querySelectorAll('button')[1].click();
+        await view.clock.advance(0);
+    };
+    await chooseZip();
+    const box = view.id('message-box');
+    assert.match(box.textContent, new RegExp(rosterSlot));
+    box.querySelectorAll('button')[0].click();
+    await view.clock.advance(0);
+    const installs = () => view.requests.filter(item => item.command === 'install-roster-save');
+    assert.equal(installs().length, 1);
+    await chooseZip();
+    const copy = box.querySelectorAll('button')[1];
+    assert.equal(copy.textContent, 'Install as a new copy');
+    copy.click();
+    await view.clock.advance(0);
+    assert.deepEqual(Array.from(installs().at(-1).payload.approvedClashes), [rosterSlot]);
+    assert.match(view.panel.querySelector('.roster-status').textContent, /Installed 2.*renamed 1.*skipped 1/is);
+    assert.match(view.panel.querySelector('.roster-status').textContent, /uppercase/i);
+    assert.match(view.panel.querySelector('.roster-status').textContent, /could not move/i);
+});
+
+test('Roster removal reports when Play blocks it', async () => {
+    const view = await openRosters({ 'remove-roster-save': { error: 'playing' } });
+    view.panel.querySelector('.roster-remove').click();
+    await view.clock.advance(0);
+    const box = view.id('message-box');
+    assert.match(box.textContent, /Recycle Bin/);
+    box.querySelectorAll('button')[1].click();
+    await view.clock.advance(0);
+    assert.match(view.panel.querySelector('.roster-status').textContent, /close the game.*removing/i);
+});
+
+test('Roster instructions are available in English, French, Spanish and Russian', async () => {
+    const view = await openRosters();
+    for (const [language, title, load, repeat, refresh] of [
+        ['en', 'Roster saves', 'File Management', 'each session', 'reopen Saved Rosters'],
+        ['fr', 'Sauvegardes d’effectifs', 'Gestion des fichiers', 'chaque session', 'rouvrez Effectifs sauvegardés'],
+        ['es', 'Plantillas guardadas', 'Gestión de archivos', 'cada sesión', 'vuelve a abrir Plantillas guardadas'],
+        ['ru', 'Сохранённые составы', 'Управление файлами', 'в каждом сеансе', 'снова откройте Сохранённые составы']
+    ]) {
+        view.window.LauncherI18n.setLanguage(language);
+        await view.window.ModsView.render('show23');
+        const section = view.panel.querySelector('.roster-saves');
+        for (const text of [title, load, repeat, refresh]) assert.ok(section.textContent.includes(text), text);
+    }
+});
+
 test('Home explains a confirmed fallback when a version record could not be written', async () => {
     const view = open({ 'get-startup': { notices: 'fallback-write\n' } });
     await view.clock.advance(0);
