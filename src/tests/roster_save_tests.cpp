@@ -86,6 +86,206 @@ namespace
 
 }
 
+namespace
+{
+    std::string directory_id(const fs::path& path)
+    {
+        const auto folder = show23::input_paths::inspect(path);
+        BY_HANDLE_FILE_INFORMATION info{};
+        CHECK(folder.directory && GetFileInformationByHandle(folder.pins.back().get(), &info));
+        return std::format("{:08x}{:08x}{:08x}", info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow);
+    }
+
+    struct orphan_crash
+    {
+        fixture f;
+        fs::path stage = f.target / ".roster-0123456789abcdef";
+        fs::path backup = f.target / (std::string(".roster-orphan-0123456789abcdef-") + first);
+        fs::path original = f.target / "rost0123456789abcdef.SCE_SYS";
+        std::string record;
+        orphan_crash()
+        {
+            write(original / "param.bin", param("old orphan"));
+            write(stage / first / "SAVE_000.dat", "new payload");
+            write(stage / meta / "param.bin", param("new title"));
+            record = std::string("P 0123456789abcdef ") + first + " " + first + " " + original.filename().string() +
+                " " + backup.filename().string() + " " + directory_id(original) + " " + directory_id(stage / first) +
+                " " + directory_id(stage / meta);
+            write(f.target / ".roster-orphan", record);
+        }
+    };
+}
+
+TEST(roster_save_recovers_orphan_at_each_crash_boundary)
+{
+    // Snapshots after marker, quarantine, metadata publish, payload publish, and backup retirement.
+    for (unsigned step = 0; step != 5; ++step)
+    {
+        orphan_crash crash;
+        if (step >= 1) fs::rename(crash.original, crash.backup);
+        if (step >= 2) fs::rename(crash.stage / meta, crash.f.target / meta);
+        if (step >= 3) fs::rename(crash.stage / first, crash.f.target / first);
+        if (step >= 4)
+        {
+            crash.record[0] = 'C';
+            write(crash.f.target / ".roster-orphan", crash.record);
+            fs::remove_all(crash.backup);
+        }
+        const auto listed = rosters::list(crash.f.target);
+        CHECK(listed.error.empty());
+        CHECK(!fs::exists(crash.f.target / ".roster-orphan"));
+        CHECK(!fs::exists(crash.backup));
+        CHECK(read((step < 3 ? crash.original : crash.f.target / meta) / "param.bin") ==
+            param(step < 3 ? "old orphan" : "new title"));
+        CHECK(fs::exists(crash.f.target / first) == (step >= 3));
+        CHECK(rosters::list(crash.f.target).error.empty()); // Repeated recovery is harmless.
+    }
+}
+
+TEST(roster_save_recovers_orphan_with_durable_publish_in_progress)
+{
+    for (unsigned step = 0; step != 3; ++step)
+    {
+        orphan_crash crash;
+        fs::rename(crash.original, crash.backup);
+        write(crash.f.target / ".roster-publish", std::string("0123456789abcdef ") + first + " " + first + " 1");
+        if (step >= 1) fs::rename(crash.stage / meta, crash.f.target / meta);
+        if (step >= 2) fs::rename(crash.stage / first, crash.f.target / first);
+        CHECK(rosters::list(crash.f.target).error.empty());
+        CHECK(read(crash.f.target / first / "SAVE_000.dat") == "new payload");
+        CHECK(read(crash.f.target / meta / "param.bin") == param("new title"));
+        CHECK(!fs::exists(crash.backup) && !fs::exists(crash.f.target / ".roster-orphan"));
+        CHECK(!fs::exists(crash.f.target / ".roster-publish"));
+    }
+}
+
+TEST(roster_save_orphan_recovery_stops_without_changes_on_conflict)
+{
+    for (const bool durable : {false, true})
+    {
+        orphan_crash crash;
+        fs::rename(crash.original, crash.backup);
+        write(crash.original / "param.bin", param("external replacement"));
+        if (durable) write(crash.f.target / ".roster-publish", std::string("0123456789abcdef ") + first + " " + first + " 1");
+        CHECK(rosters::list(crash.f.target).error == "recovery");
+        CHECK(read(crash.original / "param.bin") == param("external replacement"));
+        CHECK(read(crash.backup / "param.bin") == param("old orphan"));
+        CHECK(read(crash.f.target / ".roster-orphan") == crash.record);
+        CHECK(read(crash.stage / first / "SAVE_000.dat") == "new payload");
+        CHECK(!fs::exists(crash.f.target / first));
+    }
+}
+
+TEST(roster_save_invalid_inventory_never_uses_metadata_title_or_time)
+{
+    fixture f;
+    write(f.target / first / "SAVE_000.dat", "synthetic");
+    write(f.target / first / "unexpected", "synthetic");
+    auto bytes = param("unvalidated title");
+    const std::int64_t timestamp = 1234567890;
+    std::memcpy(bytes.data() + 1288, &timestamp, sizeof(timestamp));
+    write(f.target / meta / "param.bin", bytes);
+    const auto listed = rosters::list(f.target);
+    CHECK(listed.saves.size() == 1);
+    if (listed.saves.empty()) return;
+    CHECK(listed.saves[0].invalid && listed.saves[0].title == first);
+    CHECK(listed.saves[0].mtime != timestamp);
+}
+
+TEST(roster_save_recycles_deep_and_unexpected_members)
+{
+    fixture f;
+    write(f.target / first / "a/b/c/d/e/extra", "synthetic");
+    write(f.target / meta / "unexpected", "synthetic");
+    CHECK(rosters::remove(f.target, first, false).empty());
+    CHECK(!fs::exists(f.target / first) && !fs::exists(f.target / meta));
+}
+
+TEST(roster_save_recycle_refuses_links_and_excess_entries)
+{
+    fixture f;
+    write(f.target / first / "a/b/c/d/extra", "synthetic");
+    const auto linked = f.target / first / "a/b/c/d/link";
+    CHECK(CreateHardLinkW(linked.c_str(), (f.target / first / "a/b/c/d/extra").c_str(), nullptr));
+    CHECK(rosters::remove(f.target, first, false) == "unsafe");
+    CHECK(fs::exists(linked));
+    fs::remove(linked);
+    for (unsigned i = 0; i < 10001; ++i)
+        CHECK(CreateDirectoryW(show23::input_paths::extended(f.target / first / std::to_string(i)).c_str(), nullptr));
+    CHECK(rosters::remove(f.target, first, false) == "recycle");
+    CHECK(fs::exists(f.target / first / "10000"));
+}
+
+TEST(show24_roster_recycles_invalid_inactive_save_without_touching_memory)
+{
+    fixture f;
+    const rosters::library store{f.work / "active", f.work / "inactive"};
+    write(store.inactive / first / "a/b/c/d/unexpected", "synthetic");
+    write(store.inactive / meta / "extra", "synthetic");
+    write(store.inactive.parent_path() / "CUSA43942.memory/untouched", "synthetic memory");
+    CHECK(rosters::remove(store, first, true, false).empty());
+    CHECK(!fs::exists(store.inactive / first) && !fs::exists(store.inactive / meta));
+    CHECK(read(store.inactive.parent_path() / "CUSA43942.memory/untouched") == "synthetic memory");
+    CHECK(rosters::remove(store, "CUSA43942.memory", true, false) == "missing");
+}
+
+TEST(roster_save_rejects_local_zip_size_and_name_disagreement)
+{
+    fixture f;
+    for (const bool size : {true, false})
+    {
+        zip_file(f.zip, {{std::string(first) + "/SAVE_000.dat", "synthetic"}});
+        auto bytes = read(f.zip);
+        if (size) bytes[18] = 100;
+        else bytes[30] = 'X';
+        write(f.zip, bytes);
+        const auto result = rosters::install(f.target, f.zip, true);
+        CHECK(result.installed == 0 && result.skipped.size() == 1);
+        if (!result.skipped.empty()) CHECK(result.skipped[0].reason == "zip");
+        CHECK(!fs::exists(f.target / first));
+    }
+}
+
+TEST(roster_save_rejects_deflate_stream_beyond_declared_compressed_size)
+{
+    fixture f;
+    padded_deflate_zip(f.zip, 40000);
+    auto bytes = read(f.zip);
+    const auto central = bytes.find("PK\x01\x02");
+    const std::uint32_t short_size = 10;
+    std::memcpy(bytes.data() + 18, &short_size, 4);
+    std::memcpy(bytes.data() + central + 20, &short_size, 4);
+    write(f.zip, bytes);
+    const auto result = rosters::install(f.target, f.zip, true);
+    CHECK(result.installed == 0 && result.skipped.size() == 1);
+    if (!result.skipped.empty()) CHECK(result.skipped[0].reason == "zip");
+    CHECK(!fs::exists(f.target / first));
+}
+
+TEST(roster_save_accepts_local_zip64_sizes_and_streaming_placeholders)
+{
+    fixture f;
+    for (const bool placeholder : {false, true})
+    {
+        zip_file(f.zip, {{std::string(first) + "/SAVE_000.dat", "synthetic"}});
+        auto bytes = read(f.zip);
+        const auto central = bytes.find("PK\x01\x02") + 20;
+        const auto data = 30 + std::string(first).size() + std::string("/SAVE_000.dat").size();
+        std::string extra(20, '\0');
+        extra[0] = 1; extra[2] = 16;
+        extra[4] = extra[12] = placeholder ? 0 : 9;
+        bytes[28] = 20;
+        std::fill(bytes.begin() + 18, bytes.begin() + 26, char(-1));
+        bytes.insert(data, extra);
+        const auto offset = static_cast<std::uint32_t>(central);
+        std::memcpy(bytes.data() + bytes.size() - 6, &offset, 4);
+        write(f.zip, bytes);
+        const auto target = f.work / (placeholder ? "streaming" : "sized");
+        CHECK(rosters::install(target, f.zip, true).installed == 1);
+        CHECK(read(target / first / "SAVE_000.dat") == "synthetic");
+    }
+}
+
 TEST(roster_save_rejects_an_oversized_zip_before_indexing)
 {
     fixture f;
@@ -888,4 +1088,24 @@ TEST(roster_save_case_sensitive_folder_cannot_export_duplicate_canonical_files)
     CHECK(listed.saves.size() == 1 && listed.saves.front().invalid);
     CHECK(rosters::export_zip(f.source, first, f.zip).starts_with("unexpected:"));
     CHECK(!fs::exists(f.zip));
+}
+
+TEST(roster_save_reads_valid_enumerated_metadata_name_on_case_sensitive_directory)
+{
+    fixture f;
+    write(f.target / first / "SAVE_000.dat", "synthetic");
+    fs::create_directories(f.target / meta);
+    show23::input_paths::handle directory(CreateFileW((f.target / meta).c_str(), FILE_WRITE_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+    DWORD flags = 1;
+    if (!SetFileInformationByHandle(directory.get(), static_cast<FILE_INFO_BY_HANDLE_CLASS>(23), &flags, sizeof(flags)))
+    {
+        std::printf("  SKIP  case-sensitive directories unavailable (%lu)\n", GetLastError());
+        return;
+    }
+    write(f.target / meta / "Param.BIN", param("enumerated title"));
+    const auto listed = rosters::list(f.target);
+    CHECK(listed.saves.size() == 1);
+    if (!listed.saves.empty()) CHECK(!listed.saves[0].invalid && listed.saves[0].title == "enumerated title");
 }

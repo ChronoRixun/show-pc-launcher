@@ -163,6 +163,8 @@ TEST(roster_save_rejects_a_nested_reparse_point_in_a_folder_source)
     const auto target = root / "target";
     CHECK(roster_saves::install(target, source, false).error == "unsafe");
     CHECK(!fs::exists(target));
+    CHECK(roster_saves::remove(source, "ROST0123456789ABCDEF", false) == "unsafe");
+    CHECK(fs::exists(link) && fs::exists(outside));
 }
 
 TEST(portable_switch_refuses_source_and_destination_junctions_before_copy)

@@ -10,6 +10,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <sstream>
 #include <utils/finally.hpp>
 #include <utils/string.hpp>
 #include <versions/records.hpp>
@@ -146,6 +147,35 @@ namespace roster_saves
                 }
                 if (nodes.size() > entries_per_import) return "limits";
                 entries.push_back({item->relative, item->size, item->directory, index, item->compressed_size});
+            }
+            return {};
+        }
+
+        // Removal accepts old or invalid save inventories. Only Shell path limits and
+        // filesystem safety apply; an iterative walk bounds both entries and live handles.
+        std::string check_recycle_tree(const fs::path& folder, const fs::path& staged, unsigned& count)
+        {
+            std::vector<fs::path> pending{fs::path{}};
+            while (!pending.empty())
+            {
+                const auto relative = std::move(pending.back());
+                pending.pop_back();
+                if ((folder / relative).native().size() >= MAX_PATH ||
+                    (staged / relative).native().size() >= MAX_PATH) return "recycle";
+                const auto directory = paths::inspect(folder / relative);
+                if (directory.error != paths::path_error::none || !directory.directory) return "unsafe";
+                std::error_code ec;
+                for (fs::directory_iterator it(paths::extended(directory.path), ec), end; !ec && it != end; it.increment(ec))
+                {
+                    if (++count > 10000) return "recycle";
+                    const auto child = relative / it->path().filename();
+                    if ((folder / child).native().size() >= MAX_PATH ||
+                        (staged / child).native().size() >= MAX_PATH) return "recycle";
+                    const auto item = paths::inspect(folder / child);
+                    if (item.error != paths::path_error::none || (!item.directory && item.links != 1)) return "unsafe";
+                    if (item.directory) pending.push_back(child);
+                }
+                if (ec) return "read";
             }
             return {};
         }
@@ -468,6 +498,137 @@ namespace roster_saves
             return "publish";
         }
 
+        // Empty means absent; an unsafe path never matches a recorded directory identity.
+        std::string directory_identity(const fs::path& path)
+        {
+            const auto folder = paths::inspect(path, true);
+            if (folder.error != paths::path_error::none) return "unsafe";
+            if (!folder.present) return {};
+            BY_HANDLE_FILE_INFORMATION info{};
+            if (!folder.directory || !GetFileInformationByHandle(folder.pins.back().get(), &info)) return "unsafe";
+            return std::format("{:08x}{:08x}{:08x}", info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow);
+        }
+
+        bool valid_identity(std::string_view value)
+        {
+            return value.size() == 24 && value.find_first_not_of("0123456789abcdef") == value.npos;
+        }
+
+        // Written and flushed BEFORE quarantine. The names are bounded components, and the
+        // identities distinguish our old/new directories from a conflicting external edit.
+        bool record_orphan(const fs::path& root, const fs::path& stage, const fs::path& original,
+                           const fs::path& backup, const std::string& input, const std::string& output, bool metadata)
+        {
+            const auto old = directory_identity(original), payload = directory_identity(stage / input);
+            const auto meta = metadata ? directory_identity(stage / (input + ".sce_sys")) : "-";
+            if (!valid_identity(old) || !valid_identity(payload) || (metadata && !valid_identity(meta))) return false;
+            const auto nonce = utils::string::path_to_utf8(stage.filename()).substr(staging_prefix.size());
+            return paths::atomically_write(paths::inspect(root), ".roster-orphan",
+                "P " + nonce + " " + input + " " + output + " " + utils::string::path_to_utf8(original.filename()) +
+                " " + utils::string::path_to_utf8(backup.filename()) + " " + old + " " + payload + " " + meta,
+                paths::write_policy::create_only);
+        }
+
+        std::string recover_transactions(const fs::path& root)
+        {
+            std::string text;
+            {
+                const auto marker = paths::inspect(root / ".roster-orphan", true, true);
+                if (marker.error != paths::path_error::none) return "recovery";
+                if (!marker.present) return recover_publish(root);
+                if (marker.directory || marker.links != 1 || marker.length > 512) return "recovery";
+                text.resize(static_cast<size_t>(marker.length));
+                if (!paths::read_at(marker.pins.back().get(), 0, text)) return "recovery";
+            }
+            std::string state, nonce, input, output, original, backup, old_id, payload_id, meta_id, extra;
+            std::istringstream fields(text);
+            if (!(fields >> state >> nonce >> input >> output >> original >> backup >> old_id >> payload_id >> meta_id) ||
+                (fields >> extra) || (state != "P" && state != "C") || !text.starts_with(state + " ") || nonce.size() != 16 ||
+                nonce.find_first_not_of("0123456789abcdef") != nonce.npos) return "recovery";
+            const auto in = parse_slot(input), out = parse_slot(output), old = parse_slot(original);
+            if (!in || in->metadata || in->name != input || !out || out->metadata || out->name != output ||
+                !old || !old->metadata || old->name != output ||
+                backup != ".roster-orphan-" + nonce + "-" + output || !valid_identity(old_id) ||
+                !valid_identity(payload_id) || (meta_id != "-" && !valid_identity(meta_id))) return "recovery";
+            const auto stage = root / (std::string(staging_prefix) + nonce);
+            const auto from_payload = stage / input, to_payload = root / output;
+            const auto from_meta = stage / (input + ".sce_sys"), to_meta = root / (output + ".sce_sys");
+            const auto source_payload = directory_identity(from_payload), target_payload = directory_identity(to_payload);
+            const auto source_meta = directory_identity(from_meta), target_meta = directory_identity(to_meta);
+            const auto old_place = directory_identity(root / original), saved = directory_identity(root / backup);
+            const bool committed = target_payload == payload_id;
+            const bool has_meta = meta_id != "-";
+            // Check ALL destinations before the first mutation, including both spellings on
+            // case-sensitive directories. Recovery never merges or overwrites an unknown tree.
+            if ((!saved.empty() && saved != old_id) ||
+                (!old_place.empty() && old_place != old_id && (!has_meta || old_place != meta_id)) ||
+                (!target_meta.empty() && target_meta != old_id && (!has_meta || target_meta != meta_id)) ||
+                (!source_meta.empty() && (!has_meta || source_meta != meta_id)) ||
+                (!target_payload.empty() && !committed) ||
+                (!source_payload.empty() && source_payload != payload_id) ||
+                (committed && !source_payload.empty()) || (state == "C" && !committed) ||
+                (!saved.empty() && (old_place == old_id || target_meta == old_id))) return "recovery";
+            if (has_meta && ((source_meta == meta_id) == (target_meta == meta_id))) return "recovery";
+            if (committed && (old_place == old_id || target_meta == old_id ||
+                (has_meta && target_meta != meta_id))) return "recovery";
+
+            // A durable publish may have been interrupted between its two moves. Validate
+            // its record against this one before allowing the forward recovery to mutate.
+            bool publishing{};
+            {
+                const auto marker = paths::inspect(root / ".roster-publish", true, true);
+                if (marker.error != paths::path_error::none) return "recovery";
+                publishing = marker.present;
+                if (publishing)
+                {
+                    std::array<char, 60> record{};
+                    const auto prefix = nonce + " " + input + " " + output + " ";
+                    if (marker.directory || marker.links != 1 || marker.length != record.size() ||
+                        !paths::read_at(marker.pins.back().get(), 0, record) ||
+                        std::string_view(record.data(), 59) != prefix || record[59] < '0' || record[59] > '3' ||
+                        ((record[59] - '0') & 1) != int(has_meta) || old_place == old_id || target_meta == old_id ||
+                        (!committed && (saved != old_id || source_payload != payload_id))) return "recovery";
+                    if ((record[59] - '0') & 2)
+                    {
+                        const auto choice = paths::inspect(root / ".roster-choice", true, true);
+                        std::array<char, 23> bytes{};
+                        if (choice.error != paths::path_error::none || (choice.present &&
+                            (choice.directory || choice.links != 1 || choice.length != bytes.size() ||
+                             !paths::read_at(choice.pins.back().get(), 0, bytes) ||
+                             std::string_view(bytes.data(), bytes.size()) != "A0 " + output))) return "recovery";
+                    }
+                }
+            }
+            if (publishing)
+            {
+                if (auto error = recover_publish(root); !error.empty()) return error;
+                return recover_transactions(root);
+            }
+            if (committed)
+            {
+                if (state != "C")
+                {
+                    text[0] = 'C';
+                    if (!paths::atomically_write(paths::inspect(root), ".roster-orphan", text)) return "recovery";
+                }
+                // Retiring is idempotent: a crash during deletion leaves the same directory
+                // identity, or an absent backup. Keep the marker until retirement completes.
+                if (!saved.empty())
+                {
+                    std::error_code ec;
+                    fs::remove_all(paths::extended(root / backup), ec);
+                    if (ec) return "recovery";
+                }
+            }
+            else
+            {
+                if (source_payload != payload_id || (saved.empty() && old_place != old_id)) return "recovery";
+                if (has_meta && target_meta == meta_id && !move_new(to_meta, from_meta)) return "recovery";
+                if (!saved.empty() && !move_new(root / backup, root / original)) return "recovery";
+            }
+            return DeleteFileW(paths::extended(root / ".roster-orphan").c_str()) ? "" : "recovery";
+        }
+
         std::int64_t folder_time(const paths::location& folder)
         {
             FILETIME modified{};
@@ -601,6 +762,8 @@ namespace roster_saves
         {
             lock = lock_rosters(root);
             if (!lock) return {{}, "busy"};
+            result.error = recover_transactions(root);
+            if (!result.error.empty()) return result;
             result.error = recover_removals(root);
             if (!result.error.empty()) return result;
         }
@@ -630,14 +793,15 @@ namespace roster_saves
             inventory validated;
             if (error.empty()) error = plan(members, validated, save.size);
             save.invalid = !error.empty();
-            if (!incomplete && !slot.metadata.empty())
+            if (!save.invalid && !incomplete && !slot.metadata.empty())
             {
-                const auto metadata_dir = paths::inspect(slot.metadata);
-                if (metadata_dir.directory && metadata_dir.error == paths::path_error::none)
+                for (const auto& item : validated.at(name).entries)
                 {
-                    const auto param = paths::inspect(metadata_dir.path / "param.bin", false, true);
+                    if (item.input.directory || item.input.size != 1328 || item.output.filename() != "param.bin") continue;
+                    // Use the enumerated spelling, then read only through its checked handle.
+                    const auto param = paths::inspect(directory.path / item.input.relative, false, true);
                     std::array<char, 1328> bytes{};
-                    if (param.error == paths::path_error::none && param.links == 1 &&
+                    if (param.error == paths::path_error::none && !param.directory && param.links == 1 &&
                         param.length == bytes.size() && paths::read_at(param.pins.back().get(), 0, bytes))
                     {
                         const auto details = parse_param({bytes.data(), bytes.size()});
@@ -702,9 +866,9 @@ namespace roster_saves
             return result;
         }
         const auto target = paths::ensure_directory(destination.path);
-        if (target.error == paths::path_error::none && target.directory && durable)
+        if (target.error == paths::path_error::none && target.directory)
         {
-            result.error = recover_publish(target.path);
+            result.error = recover_transactions(target.path);
             if (!result.error.empty()) return result;
         }
         if (target.error != paths::path_error::none || !target.directory || !clear_staging(target.path))
@@ -745,7 +909,8 @@ namespace roster_saves
         const auto cleanup = utils::finally([&]
         {
             std::error_code ignored;
-            if (!durable || !paths::inspect(target.path / ".roster-publish", true).present)
+            if (!paths::inspect(target.path / ".roster-publish", true).present &&
+                !paths::inspect(target.path / ".roster-orphan", true).present)
                 fs::remove_all(paths::extended(stage), ignored);
         });
         const auto staged = paths::inspect(stage);
@@ -788,7 +953,7 @@ namespace roster_saves
                 { return copy_entry(staged.path, input.path, item, is_zip ? &zip : nullptr, cancelled); }))
             {
                 if (cancelled && cancelled()) { result.error = "cancelled"; return result; }
-                result.skipped.push_back({name, "copy"});
+                result.skipped.push_back({name, is_zip ? "zip" : "copy"});
                 continue;
             }
             if (cancelled && cancelled()) { result.error = "cancelled"; return result; }
@@ -798,19 +963,9 @@ namespace roster_saves
                 result.skipped.push_back({name, "changed"});
                 continue;
             }
-            // Keep the backup outside disposable staging, including if rollback itself fails.
-            fs::path orphan_original;
+            // The journal survives both an interrupted publish and interrupted recovery.
             const auto orphan_backup = target.path / (".roster-orphan-" + request + "-" + output);
-            bool committed = false;
-            const auto restore_orphan = utils::finally([&]
-            {
-                if (orphan_original.empty()) return;
-                if (committed) { std::error_code ec; fs::remove_all(paths::extended(orphan_backup), ec); }
-                else if (!durable || !paths::inspect(target.path / ".roster-publish", true).present)
-                    move_new(orphan_backup, orphan_original);
-                // A durable transaction may have published one half already. Keep its backup
-                // beside staging for recovery rather than pairing old metadata with new data.
-            });
+            bool orphan_recorded{};
             const auto existing = current->find(output);
             if (existing != current->end())
             {
@@ -825,20 +980,32 @@ namespace roster_saves
                     const auto orphan = paths::inspect(slot.metadata);
                     return orphan.directory && orphan.error == paths::path_error::none;
                 }();
-                if (!safe || !move_new(slot.metadata, orphan_backup))
+                if (!safe || !record_orphan(target.path, staged.path, slot.metadata, orphan_backup, name, output, save.metadata))
+                {
+                    result.skipped.push_back({name, "recovery"});
+                    break;
+                }
+                orphan_recorded = true;
+                if (!move_new(slot.metadata, orphan_backup))
                 {
                     result.skipped.push_back({name, "publish"});
-                    continue;
+                    if (auto error = recover_transactions(target.path); !error.empty()) result.error = error;
+                    break;
                 }
-                orphan_original = slot.metadata;
             }
             if (auto error = publish(staged.path, target.path, name, output, save.metadata, durable, activate_first && result.installed == 0); !error.empty())
             {
                 result.skipped.push_back({name, std::move(error)});
-                if (durable) break;
+                if (orphan_recorded && !paths::inspect(target.path / ".roster-publish", true).present)
+                    result.error = recover_transactions(target.path);
+                if (durable || orphan_recorded) break;
                 continue;
             }
-            committed = true;
+            if (orphan_recorded)
+            {
+                result.error = recover_transactions(target.path);
+                if (!result.error.empty()) break;
+            }
             slots->try_emplace(output);
             ++result.installed;
             result.installed_names.push_back(output);
@@ -890,6 +1057,7 @@ namespace roster_saves
         if (directory.error != paths::path_error::none || !directory.directory) return "missing";
         const auto lock = lock_rosters(directory.path);
         if (!lock) return "busy";
+        if (auto error = recover_transactions(directory.path); !error.empty()) return error;
         if (auto error = recover_removals(directory.path); !error.empty()) return error;
         const auto selected = select(directory, name, true);
         if (!selected) return "missing";
@@ -897,15 +1065,11 @@ namespace roster_saves
         const auto nonce = versions::request_id();
         if (nonce.empty()) return "recycle";
         const auto stage = directory.path / (".roster-remove-" + nonce);
+        unsigned count{};
         for (const auto& folder : folders)
         {
             if (folder.empty()) continue;
-            std::vector<entry> entries;
-            if (auto error = collect_folder(folder, {}, entries); !error.empty()) return error;
-            // The Shell recycle operation still has MAX_PATH limits, even though our renames do not.
-            if ((stage / folder.filename()).native().size() >= MAX_PATH) return "recycle";
-            for (const auto& entry : entries)
-                if ((stage / folder.filename() / entry.relative).native().size() >= MAX_PATH) return "recycle";
+            if (auto error = check_recycle_tree(folder, stage / folder.filename(), count); !error.empty()) return error;
         }
 
         const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -1006,9 +1170,10 @@ namespace roster_saves
             const auto active_lock = lock_rosters(store.active);
             const auto inactive_lock = lock_rosters(store.inactive);
             if (!active_lock || !inactive_lock) return "busy";
+            if (auto error = recover_transactions(store.active); !error.empty()) return error;
+            if (auto error = recover_transactions(store.inactive); !error.empty()) return error;
             if (auto error = recover_removals(store.active, playing); !error.empty()) return error;
             if (auto error = recover_removals(store.inactive); !error.empty()) return error;
-            if (auto error = recover_publish(store.inactive); !error.empty()) return error;
             if (!clear_staging(store.inactive)) return "recovery";
             bool transfer_exists{}, choice_exists{};
             const auto pending = read_move(store.inactive / ".roster-transfer", transfer_exists);

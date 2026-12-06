@@ -132,6 +132,53 @@ namespace archive
                 zip_u16(extra.data()) == 1 && zip_u16(extra.data() + 2) == size - 4;
         }
 
+        std::optional<std::uint64_t> checked_data_start(FILE* file, const mz_zip_archive_file_stat& info,
+                                                       std::string_view name, std::uint64_t archive_size)
+        {
+            std::array<unsigned char, 30> local{};
+            if (info.m_local_header_ofs > archive_size || local.size() > archive_size - info.m_local_header_ofs ||
+                !read_zip(file, info.m_local_header_ofs, local) || zip_u32(local.data()) != 0x04034b50 ||
+                zip_u16(local.data() + 6) != info.m_bit_flag || zip_u16(local.data() + 8) != info.m_method ||
+                zip_u16(local.data() + 26) != name.size()) return std::nullopt;
+            const auto variable_start = info.m_local_header_ofs + local.size();
+            const auto variable_size = name.size() + zip_u16(local.data() + 28);
+            if (variable_size > archive_size - variable_start) return std::nullopt;
+            std::vector<unsigned char> variable(variable_size);
+            if (!read_zip(file, variable_start, variable) ||
+                std::memcmp(variable.data(), name.data(), name.size()) != 0) return std::nullopt;
+            std::uint64_t compressed = zip_u32(local.data() + 18), expanded = zip_u32(local.data() + 22);
+            const bool need_compressed = compressed == UINT32_MAX, need_expanded = expanded == UINT32_MAX;
+            if (need_compressed || need_expanded)
+            {
+                bool found{};
+                for (auto offset = name.size(); offset + 4 <= variable.size();)
+                {
+                    const auto id = zip_u16(variable.data() + offset), size = zip_u16(variable.data() + offset + 2);
+                    offset += 4;
+                    if (size > variable.size() - offset) return std::nullopt;
+                    if (id == 1)
+                    {
+                        if (found || size < 8u * (unsigned(need_expanded) + unsigned(need_compressed))) return std::nullopt;
+                        found = true;
+                        if (need_expanded) expanded = zip_u64(variable.data() + offset);
+                        if (need_compressed) compressed = zip_u64(variable.data() + offset + (need_expanded ? 8 : 0));
+                    }
+                    offset += size;
+                }
+                if (!found) return std::nullopt;
+            }
+            // Streaming writers leave zero sizes/CRC in the local header and use a data
+            // descriptor. Nonzero declarations still have to match the central directory.
+            const bool descriptor = (info.m_bit_flag & 8) != 0;
+            if ((!descriptor || compressed) && compressed != info.m_comp_size) return std::nullopt;
+            if ((!descriptor || expanded) && expanded != info.m_uncomp_size) return std::nullopt;
+            const auto crc = zip_u32(local.data() + 14);
+            if ((!descriptor || crc) && crc != info.m_crc32) return std::nullopt;
+            const auto start = variable_start + variable_size;
+            if (info.m_comp_size > archive_size - start) return std::nullopt;
+            return start;
+        }
+
         bool space_for(const fs::path& directory, const std::uint64_t bytes, const std::uint64_t reserve)
         {
             const auto free = paths::free_space(directory);
@@ -238,14 +285,38 @@ namespace archive
     bool zip_reader::extract(const mz_uint index, const mz_file_write_func callback, void* state,
                              const std::function<bool()>& cancelled)
     {
+        if (cancelled && cancelled()) return false;
+        mz_zip_archive_file_stat info{};
+        const auto item = entry(index);
+        if (!item || !mz_zip_reader_file_stat(&zip_, index, &info)) return false;
+        const auto data_start = checked_data_start(file_, info, item->name, zip_.m_archive_size);
+        if (!data_start) return false;
         // Check while consuming compressed input, even when deflate produces no output.
-        struct reader { mz_file_read_func read; void* opaque; const std::function<bool()>& cancelled; };
-        reader input{zip_.m_pRead, zip_.m_pIO_opaque, cancelled};
+        // Enforce both the byte range and cumulative work independently of miniz. Header
+        // rereads get a bounded allowance; payload reads cannot pass the declared extent.
+        struct reader
+        {
+            mz_file_read_func read;
+            void* opaque;
+            const std::function<bool()>& cancelled;
+            std::uint64_t header, start, compressed, consumed{}, header_remaining;
+        };
+        reader input{zip_.m_pRead, zip_.m_pIO_opaque, cancelled, info.m_local_header_ofs, *data_start,
+            info.m_comp_size, 0, *data_start - info.m_local_header_ofs + (64ull << 10)};
         const auto restore = utils::finally([&] { zip_.m_pRead = input.read; zip_.m_pIO_opaque = input.opaque; });
         zip_.m_pIO_opaque = &input;
         zip_.m_pRead = [](void* opaque, mz_uint64 offset, void* data, size_t size) -> size_t
         {
             auto& input = *static_cast<reader*>(opaque);
+            if (offset < input.header) return 0;
+            const auto header_bytes = offset < input.start ? (std::min)(std::uint64_t(size), input.start - offset) : 0;
+            const auto payload_bytes = size - header_bytes;
+            const auto payload_offset = offset < input.start ? 0 : offset - input.start;
+            if (header_bytes > input.header_remaining || payload_offset > input.compressed ||
+                payload_bytes > input.compressed - payload_offset ||
+                payload_bytes > input.compressed - input.consumed) return 0;
+            input.header_remaining -= header_bytes;
+            input.consumed += payload_bytes;
             size_t done{};
             while (done < size)
             {
