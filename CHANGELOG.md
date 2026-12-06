@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.5
+
+- When a game has an update, its tile and Home show "Update available". Play, Host and Join offer "Update and play", which downloads, installs and checks the update and then starts the game, or "Play this version".
+- When an update needs a newer launcher, the tile says so and the prompt offers to update the launcher first.
+- If a new version fails its check after installing, the launcher puts the previous version back. After Restore previous, the launcher stops offering the version you left until a newer one is published.
+- MLB The Show 20 sets can include the April, May and Topps content modules.
+
 ## 1.6.4
 
 - Install, export and remove roster saves from the MLB The Show 23 and 24 Mods pages.
