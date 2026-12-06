@@ -82,7 +82,7 @@ test('Show 20 with ratings capability confirms both steps and uses the supplied 
     view.id('import-cards').click();
     await view.clock.advance(0);
     const box = view.id('message-box');
-    assert.match(box.querySelector('.mb-content').textContent, /about 30 minutes for the cards.*about 40 minutes for the Live ratings/i);
+    assert.match(box.querySelector('.mb-content').textContent, /about 20 minutes for the cards.*about 25 to 30 minutes for the Live ratings/i);
     view.setCards({ supported: true, ratings: true, busy: true, step: 'cards', page: 8, total: 360, etaSeconds: 91 });
     box.querySelectorAll('button')[1].click();
     await view.clock.advance(0);
@@ -90,15 +90,36 @@ test('Show 20 with ratings capability confirms both steps and uses the supplied 
     assert.match(view.id('cards-ratings-text').textContent, /after the cards/i);
     assert.match(view.id('cards-progress-text').textContent, /Page 8 of 360 · about 2 min left/);
     view.setCards({ supported: true, ratings: true, busy: true, step: 'ratings', page: 360, total: 360,
-        ratingsPage: 27, ratingsTotal: 470, ratingsEtaSeconds: 931 });
+        ratingsPage: 27, ratingsTotal: 464, ratingsEtaSeconds: 931 });
     await view.clock.advance(250);
     assert.equal(view.id('cards-ratings').getAttribute('value'), '27');
-    assert.equal(view.id('cards-ratings').getAttribute('max'), '470');
-    assert.match(view.id('cards-ratings-text').textContent, /Live ratings: page 27 of 470 · about 16 min left/);
-    assert.match(view.id('show20').querySelector('.nav-card-status').textContent, /Live ratings: page 27 of 470/);
+    assert.equal(view.id('cards-ratings').getAttribute('max'), '464');
+    assert.match(view.id('cards-ratings-text').textContent, /Live ratings: page 27 of 464 · about 16 min left/);
+    assert.match(view.id('show20').querySelector('.nav-card-status').textContent, /Live ratings: page 27 of 464/);
     view.setCards({ supported: true, ratings: true, step: 'ratings', result: 'network' });
     await view.clock.advance(250);
     assert.match(view.id('cards-result').textContent, /Live ratings.*connection failed/i);
+    assert.match(view.id('cards-result').textContent, /next download continues where it left off/i);
+});
+
+test('Show 20 estimates from network pages with null ETA after cached replay', async () => {
+    const progress = page => ({ supported: true, ratings: true, busy: true, step: 'ratings',
+        ratingsPage: page, ratingsTotal: 464, ratingsEtaSeconds: null, ratingsReusedPages: 27 });
+    const view = open(progress(25));
+    await view.clock.advance(0);
+    await view.clock.advance(1000);
+    view.setCards(progress(26));
+    await view.clock.advance(250);
+    assert.match(view.id('cards-ratings-text').textContent, /Estimating time left/);
+    view.setCards(progress(27));
+    await view.clock.advance(250);
+    view.setCards(progress(28));
+    await view.clock.advance(250);
+    assert.match(view.id('cards-ratings-text').textContent, /Estimating time left/);
+    await view.clock.advance(2000);
+    view.setCards(progress(29));
+    await view.clock.advance(250);
+    assert.match(view.id('cards-ratings-text').textContent, /about 17 min left/);
 });
 
 test('Show 20 displays the installed runtime immediately after Set up', async () => {

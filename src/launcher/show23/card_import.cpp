@@ -66,22 +66,23 @@ namespace show23
             doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(body.data(), body.size());
             if (doc.HasParseError() || !doc.IsObject()) return false;
             const auto name = doc.FindMember("step"), done = doc.FindMember("done"), total = doc.FindMember("total");
+            const auto failed = doc.FindMember("failed"), elapsed = doc.FindMember("elapsed_s"), eta = doc.FindMember("eta_s");
             if (name == doc.MemberEnd() || !name->value.IsString() ||
                 std::string_view(name->value.GetString(), name->value.GetStringLength()) !=
                     (step == card_step::cards ? "cards" : "ratings") ||
                 done == doc.MemberEnd() || !done->value.IsUint() || total == doc.MemberEnd() ||
-                !total->value.IsUint() || !total->value.GetUint() || done->value.GetUint() > total->value.GetUint())
+                !total->value.IsUint() || !total->value.GetUint() || done->value.GetUint() > total->value.GetUint() ||
+                failed == doc.MemberEnd() || !failed->value.IsUint() ||
+                failed->value.GetUint() > total->value.GetUint() - done->value.GetUint() ||
+                elapsed == doc.MemberEnd() || !elapsed->value.IsUint64() ||
+                eta == doc.MemberEnd() || (!eta->value.IsNull() && !eta->value.IsUint()))
                 return false;
-            progress.page = done->value.GetUint();
+            // The legacy page line counts processed pages, including those with no valid record.
+            progress.page = done->value.GetUint() + failed->value.GetUint();
             progress.total = total->value.GetUint();
             progress.done = false;
             progress.eta_seconds.reset();
-            const auto eta = doc.FindMember("eta_s");
-            if (eta != doc.MemberEnd() && eta->value.IsNumber())
-            {
-                const auto seconds = eta->value.GetDouble();
-                if (seconds >= 0 && seconds <= 7 * 24 * 60 * 60) progress.eta_seconds = seconds;
-            }
+            if (eta->value.IsUint()) progress.eta_seconds = eta->value.GetUint();
             return true;
         }
     }
@@ -198,10 +199,22 @@ namespace show23
         constexpr std::string_view json_prefix = "progress: ";
         if (line.starts_with(json_prefix)) return parse_page_json(line.substr(json_prefix.size()), progress, step);
         constexpr std::string_view page_prefix = "import: page ";
+        constexpr std::string_view reused_prefix = "import: reused ";
+        constexpr std::string_view reused_suffix = " pages from an earlier import";
         constexpr std::string_view done_prefix = "import: done ";
         const std::string_view done_suffix = step == card_step::cards ? " cards" : " ratings";
         constexpr std::string_view pictures_prefix = "import: pictures ";
-        if (step == card_step::cards && line.starts_with(page_prefix))
+        if (!progress.total && line.size() > reused_prefix.size() + reused_suffix.size() &&
+            line.starts_with(reused_prefix) && line.ends_with(reused_suffix))
+        {
+            line.remove_prefix(reused_prefix.size());
+            line.remove_suffix(reused_suffix.size());
+            unsigned reused{};
+            if (!number(line, reused)) return false;
+            progress.reused_pages = reused;
+            return true;
+        }
+        if (line.starts_with(page_prefix))
         {
             line.remove_prefix(page_prefix.size());
             const auto slash = line.find('/');

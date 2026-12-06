@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 from zipfile import ZipFile
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
@@ -86,6 +87,44 @@ def check_show20_card_manifest(staging, engine, stage):
     assert any(row["path"] == "card_import.py" and row["sha256"] == hashlib.sha256(script).hexdigest()
                for row in manifest["files"])
     print("Show 20 server stages 0.1.0 without the importer and requires and lists it for 0.1.1")
+    return new
+
+
+def check_set_capabilities(staging, runtime):
+    command = [sys.executable, "-B", str(REPO / "tools/package-runtime.py"), "--runtime", str(runtime),
+               "--version", "0.1.2", "--game", "show20"]
+    destination = staging / "capable-set"
+    result = subprocess.run([*command, "--out", str(destination), "--min-launcher", "1.5.0",
+                             "--capability", "ratings-import-v1", "--capability", "a" * 64],
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    manifest = json.loads((destination / "set.json").read_bytes())
+    assert manifest["capabilities"] == ["ratings-import-v1", "a" * 64], manifest
+    assert manifest["min_launcher"] == "1.5.0", manifest
+
+    build = runpy.run_path(str(REPO / "tools/package-runtime.py"))["build"]
+    overlay = json.loads(build(runtime, "0.1.2", "show24", "1.5.0", mod_overlay=True,
+                               capabilities=["future-feature"])["set.json"])
+    assert set(overlay["capabilities"]) == {"future-feature", "mod-overlay-v1"}
+    legacy = json.loads(build(runtime, "0.1.2", "show20", "1.0.0")["set.json"])
+    assert "capabilities" not in legacy
+    for names, minimum, overlay_flag in (
+        (["ratings-import-v1"], "1.4.9", False),
+        (["ratings-import-v1"], "1.5.0-beta.1", False),
+        (["ratings-import-v1"] * 2, "1.5.0", False),
+        (["mod-overlay-v1"], "1.5.0", True),
+        ([""], "1.5.0", False),
+        (["Uppercase"], "1.5.0", False),
+        (["with_underscore"], "1.5.0", False),
+        (["a" * 65], "1.5.0", False),
+    ):
+        try:
+            build(runtime, "0.1.2", "show24", minimum, mod_overlay=overlay_flag, capabilities=names)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"Accepted capabilities {names!r} at {minimum}, mod overlay {overlay_flag}")
+    print("Runtime set capability flags, compatibility floor, and uniqueness match the launcher schema")
 
 
 def main():
@@ -104,7 +143,7 @@ def main():
             check("portable-paths.txt", ("\n".join(paths) + "\n").encode())
             check("portable-inventory.txt", archive.read(f"{ARCHIVE}/{brand.ROOT}/versions/{TAG}/version.txt"))
         print(f"{len(paths)} package paths and the sealed inventory match the golden files")
-        check_show20_card_manifest(root, engine, packager["stage_runtime"])
+        check_set_capabilities(root, check_show20_card_manifest(root, engine, packager["stage_runtime"]))
 
 
 if __name__ == "__main__":

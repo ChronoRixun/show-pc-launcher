@@ -320,12 +320,14 @@ namespace commands
             if (card_target != install) return;
             response.AddMember("page", card_progress.page, a);
             response.AddMember("total", card_progress.total, a);
+            if (card_progress.reused_pages) response.AddMember("reusedPages", card_progress.reused_pages, a);
             if (card_progress.eta_seconds) response.AddMember("etaSeconds", *card_progress.eta_seconds, a);
             if (ratings)
             {
                 response.AddMember("step", rapidjson::StringRef(card_step_ == show23::card_step::ratings ? "ratings" : "cards"), a);
                 response.AddMember("ratingsPage", ratings_progress.page, a);
                 response.AddMember("ratingsTotal", ratings_progress.total, a);
+                if (ratings_progress.reused_pages) response.AddMember("ratingsReusedPages", ratings_progress.reused_pages, a);
                 if (ratings_progress.eta_seconds) response.AddMember("ratingsEtaSeconds", *ratings_progress.eta_seconds, a);
             }
             if (card_progress.counted)

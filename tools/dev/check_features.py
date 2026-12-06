@@ -3329,9 +3329,10 @@ def show20_card_import(work, exe, env, name, *, capture=None, staged_sets=None):
         notice = confirm_card_download(launcher, "import-cards", "about 30 minutes")
         assert "continues where it left off" in notice, notice
         progress = launcher.wait_command("get-card-import", lambda state: state.get("page", 0) >= 101, game)
-        expect(progress["total"], 380)
+        expect(progress["total"], 360)
+        expect(progress["reusedPages"], 100)
         assert "pictureTotal" not in progress
-        shown("/Page 10[12] of 380 · about [0-9]+ min left/.test($('cards-progress-text').textContent) && "
+        shown("/Page 10[12] of 360 · about [0-9]+ min left/.test($('cards-progress-text').textContent) && "
               "$('cards-pictures-row').hidden && !$('cancel-card-import').hidden")
         expect(launcher.command("verify-show20"), False)
         expect(launcher.command("setup-show20", {"kind": "folder"})["stages"]["check"]["findings"][0]["id"], "check.busy")
@@ -3347,14 +3348,19 @@ def show20_card_import(work, exe, env, name, *, capture=None, staged_sets=None):
         write(mode, b"network")
         confirm_card_download(launcher, "import-cards", "about 30 minutes")
         failed = launcher.wait_command("get-card-import", lambda state: state.get("result") == "network", game)
-        assert "import: network error: fixture" in Path(failed["log"]).read_text(encoding="utf-8"), failed
-        shown("!$('import-cards').disabled && $('cards-result').textContent.includes('connection failed')")
+        failed_log = Path(failed["log"]).read_text(encoding="utf-8")
+        assert failed["wanted"] and "date" not in failed, failed
+        assert "import: 100 of 360 cards pages done, run again to get the rest" in failed_log
+        assert failed_log.strip().endswith("import: done 100 cards")
+        shown("!$('import-cards').disabled && $('cards-result').textContent.includes('connection failed') && "
+              "$('cards-result').textContent.includes('continues where it left off')")
 
         write(mode, b"complete")
         confirm_card_download(launcher, "import-cards", "about 30 minutes")
         completed = launcher.wait_command("get-card-import", lambda state: state.get("result") == "complete", game)
         manifest = json.loads((install / "data/import-cache" / completed["date"] / "manifest.json").read_bytes())
         expect(completed["cards"], 3800)
+        expect((manifest["cards_by_version"]["1.00"], manifest["missing"]), (3800, 1))
         expect(completed["finished"], manifest["finished_utc"])
         shown("$('cards-status').textContent.includes('3,800') && !$('import-cards').disabled")
         expect(confirm_card_download(launcher, "import-cards"), "")
@@ -3379,10 +3385,7 @@ def show20_ratings_queue(work, exe, env, name):
     draft = root / "draft"
     version = "0.1.2"
     stage_bundle(draft, version, "show20", server_script=server, card_importer=importer)
-    assets = RUNTIME_SET["build"](draft, version, "show20", "1.6.1")
-    descriptor = json.loads(assets["set.json"])
-    descriptor["capabilities"] = ["ratings-import-v1"]
-    assets["set.json"] = json.dumps(descriptor).encode()
+    assets = RUNTIME_SET["build"](draft, version, "show20", "1.5.0", capabilities=["ratings-import-v1"])
     source = SimpleNamespace(repo="ChronoRixun/show20-pc", sets={version: assets}, tampered={})
     request = data / "user/show20-card-download"
     mode = install / "fixture-ratings-mode.txt"
@@ -3418,20 +3421,36 @@ def show20_ratings_queue(work, exe, env, name):
             shown(launcher, "$('hero-title').textContent === 'MLB The Show 20' && !$('import-cards').disabled")
             write(install / "fixture-card-mode.txt", b"complete")
             write(mode, b"no-record")
-            notice = confirm_card_download(launcher, "import-cards", "about 30 minutes for the cards")
-            assert "about 40 minutes for the Live ratings" in notice
+            notice = confirm_card_download(launcher, "import-cards", "about 20 minutes for the cards")
+            assert "about 25 to 30 minutes for the Live ratings" in notice
             failed = launcher.wait_command("get-card-import", lambda s: s.get("result") == "failed", game)
             assert failed["step"] == "ratings" and not failed["ratingsReady"], failed
             assert request.read_bytes().startswith(b"ratings\n")
             shown(launcher, "!$('import-cards').disabled && $('cards-result').textContent.includes('Live ratings')")
+            write(mode, b"network")
+            confirm_card_download(launcher, "import-cards", "about 20 minutes for the cards")
+            network = launcher.wait_command("get-card-import", lambda s: s.get("result") == "network", game)
+            assert network["wanted"] and network["step"] == "ratings" and not network["ratingsReady"], network
+            expect(network["ratingsPage"], 28)
+            assert "ratingsEtaSeconds" not in network
+            gap_log = Path(network["log"]).read_text(encoding="utf-8")
+            assert "import: 27 of 464 ratings pages done, run again to get the rest" in gap_log
+            assert gap_log.strip().endswith("import: done 27 ratings")
+            assert request.read_bytes().startswith(b"ratings\n")
+            shown(launcher, "$('cards-result').textContent.includes('continues where it left off')")
             write(mode, b"pause")
-            confirm_card_download(launcher, "import-cards", "about 30 minutes for the cards")
-            progress = launcher.wait_command("get-card-import", lambda s: s.get("ratingsPage") == 27, game)
+            confirm_card_download(launcher, "import-cards", "about 20 minutes for the cards")
+            replay = launcher.wait_command("get-card-import", lambda s: s.get("ratingsPage") == 27, game)
+            expect(replay["ratingsReusedPages"], 27)
+            assert "ratingsEtaSeconds" not in replay
+            shown(launcher, "$('cards-ratings-text').textContent.includes('page 27 of 464 · Estimating time left')")
+            write(install / "fixture-next-rating.txt", b"continue")
+            progress = launcher.wait_command("get-card-import", lambda s: s.get("ratingsPage") == 28, game)
             expect((progress["cards"], progress["step"], progress["ratingsTotal"], progress["ratingsEtaSeconds"]),
-                   (3800, "ratings", 470, 931))
+                   (3800, "ratings", 464, 931))
             assert request.read_text(encoding="utf-8").startswith("ratings\n")
             shown(launcher, "!$('cards-ratings-row').hidden && "
-                  "$('cards-ratings-text').textContent.includes('Live ratings: page 27 of 470 · about 16 min left')")
+                  "$('cards-ratings-text').textContent.includes('Live ratings: page 28 of 464 · about 16 min left')")
             paused_log = max((install / "data/logs").glob("ratings-import-*.log"),
                              key=lambda path: path.stat().st_mtime_ns)
             child = int(re.search(r"fixture: importer (\d+)", paused_log.read_text(encoding="utf-8"))[1])
@@ -3460,12 +3479,18 @@ def show20_ratings_queue(work, exe, env, name):
             complete = launcher.wait_command("get-card-import", lambda s: s.get("result") == "complete", game, timeout=45)
             assert complete["ratingsReady"] and complete["step"] == "ratings", complete
             log = Path(complete["log"])
-            assert "import: reused 27 ratings pages" in log.read_text(encoding="utf-8")
+            output = log.read_text(encoding="utf-8")
+            assert "import: reused 28 pages from an earlier import" in output
+            assert output.strip().endswith("import: done 463 ratings")
+            rated_manifest, = list((install / "data/import-cache/ratings").glob("*/manifest.json"))
+            ratings = json.loads(rated_manifest.read_bytes())
+            expect((ratings["ratings"], ratings["missing"], ratings["partial"]), (463, 1, True))
             assert not request.read_bytes()
             expect(len(list((install / "data/logs").glob("card-import-*.log"))), 1)
             expect(len(list((install / "data/logs").glob("ratings-import-*.log"))), before + 1)
             assert not visible_windows(launcher.pid)
     return {"legacy": "0.1.1", "capability": "ratings-import-v1", "missingCompletionRecord": failed["result"],
+            "networkStepWanted": network["wanted"], "archiveGapsOnSuccess": ratings["missing"],
             "pausedAt": progress["ratingsPage"], "stoppedImporter": child, "offlineBlocked": state["blocked"],
             "cardsRuns": 1, "resumedLog": str(log)}
 

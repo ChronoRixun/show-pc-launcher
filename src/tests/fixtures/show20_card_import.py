@@ -9,43 +9,75 @@ import sys
 import time
 
 
-def progress(step, done, total, eta):
-    print("progress: " + json.dumps({"step": step, "done": done, "total": total, "failed": 0,
-                                     "eta_s": eta, "elapsed_s": done}), flush=True)
+def progress(step, done, total, eta, failed=0):
+    print(f"import: page {done + failed}/{total}", flush=True)
+    print("progress: " + json.dumps({"step": step, "done": done, "total": total, "failed": failed,
+                                     "eta_s": eta, "elapsed_s": done}, separators=(",", ":")), flush=True)
 
 
-def publish_manifest(install, count_field, count, *, ratings=False):
+def replay(step, count, total):
+    if count:
+        print(f"import: reused {count} pages from an earlier import", flush=True)
+    for page in range(1, count + 1):
+        progress(step, page, total, None)
+
+
+def finish(install, step, done, total, count, *, code=0, write_record=True):
+    if done < total:
+        print(f"import: {done} of {total} {step} pages done, run again to get the rest", flush=True)
+    if code == 0 and write_record:
+        publish_manifest(install, step, count, total - done, total)
+    print(f"import: done {count} {step}", flush=True)
+    return code
+
+
+def publish_manifest(install, step, count, missing, total):
     finished = datetime.now(timezone.utc)
     day = finished.date().isoformat()
     cache = install / "data/import-cache"
-    folder = cache / "ratings" / day if ratings else cache / day
+    folder = cache / "ratings" / day if step == "ratings" else cache / day
     folder.mkdir(parents=True, exist_ok=True)
     temporary = folder / "manifest.tmp"
-    temporary.write_text(json.dumps({"complete": True, count_field: count, "date": day,
-                                     "finished_utc": finished.isoformat()}), encoding="utf-8")
+    manifest = {"complete": True, step: count, "date": day, "finished_utc": finished.isoformat(),
+                "missing": missing, "records": count, "pages": total, "partial": bool(missing),
+                "records_file": "fixture-records.json", "source": "fixture"}
+    if step == "cards":
+        manifest["cards_by_version"] = {"1.00": count, "1.08": count}
+    temporary.write_text(json.dumps(manifest), encoding="utf-8")
     os.replace(temporary, folder / "manifest.json")
 
 
 def import_ratings(install):
     mode = (install / "fixture-ratings-mode.txt").read_text().strip()
     print(f"fixture: importer {os.getpid()}", flush=True)
-    saved = install / "data/import-cache/ratings/pages.txt"
+    total = 464
+    if mode == "no-record":
+        return finish(install, "ratings", total, total, total, write_record=False)
+    saved = install / "data/import-cache/showzone-live-pages/fixture-count.txt"
     saved.parent.mkdir(parents=True, exist_ok=True)
-    if saved.is_file():
-        print(f"import: reused {saved.read_text()} ratings pages", flush=True)
-    else:
-        saved.write_text("27")
-    progress("ratings", 27, 470, 931)
+    cached = int(saved.read_text()) if saved.is_file() else 0
+    replay("ratings", cached, total)
+    for page in range(cached + 1, 28):
+        progress("ratings", page, total, 931)
+    done = max(cached, 27)
+    temporary = saved.with_suffix(".tmp")
+    temporary.write_text(str(done))
+    os.replace(temporary, saved)
     if mode == "pause":
+        while not (install / "fixture-next-rating.txt").is_file():
+            time.sleep(0.05)
+        temporary.write_text(str(done + 1))
+        os.replace(temporary, saved)
+        progress("ratings", done + 1, total, 931)
         time.sleep(60)
     if mode == "network":
-        return 2
-    assert mode in {"complete", "no-record"}
-    progress("ratings", 470, 470, 0)
-    if mode == "complete":
-        publish_manifest(install, "ratings", 1700, ratings=True)
-    print("import: done 1700 ratings", flush=True)
-    return 0
+        progress("ratings", done, total, None, failed=1)
+        return finish(install, "ratings", done, total, done, code=2)
+    assert mode == "complete"
+    for page in range(done + 1, total):
+        progress("ratings", page, total, total - page)
+    progress("ratings", total - 1, total, 0, failed=1)
+    return finish(install, "ratings", total - 1, total, total - 1)
 
 
 def main():
@@ -53,35 +85,31 @@ def main():
     assert not sys.stdin.read(1)
     assert sys.argv[2] == "--install"
     install = Path(sys.argv[3])
+    assert sys.argv[4:] in ([], ["--pictures"])
     if sys.argv[1] == "import-ratings":
-        assert len(sys.argv) == 4
         return import_ratings(install)
-    assert sys.argv[1] == "import-cards" and sys.argv[4:] == ["--pictures"]
+    assert sys.argv[1] == "import-cards"
     mode = (install / "fixture-card-mode.txt").read_text().strip()
-    print("import: reused 100 pages from an earlier import", flush=True)
-    for page in range(1, 101):
-        print(f"import: page {page}/380", flush=True)
-        progress("cards", page, 380, (380 - page) * 5)
+    total = 360
+    replay("cards", 100, total)
     if mode == "cancel":
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
                                  creationflags=subprocess.CREATE_NO_WINDOW)
         print(f"fixture: child {child.pid}", flush=True)
         time.sleep(1)
-        print("import: page 101/380", flush=True)
-        progress("cards", 101, 380, 1395)
+        progress("cards", 101, total, 1295)
         time.sleep(1)
-        print("import: page 102/380", flush=True)
-        progress("cards", 102, 380, 1390)
+        progress("cards", 102, total, 1290)
         time.sleep(60)
     if mode == "network":
         print("import: network error: fixture", file=sys.stderr, flush=True)
-        return 2
+        progress("cards", 100, total, None, failed=1)
+        return finish(install, "cards", 100, total, 100, code=2)
     assert mode == "complete"
-    print("import: page 380/380", flush=True)
-    progress("cards", 380, 380, 0)
-    publish_manifest(install, "cards", 3800)
-    print("import: done 3800 cards", flush=True)
-    return 0
+    for page in range(101, total):
+        progress("cards", page, total, total - page)
+    progress("cards", total - 1, total, 0, failed=1)
+    return finish(install, "cards", total - 1, total, 3800)
 
 
 if __name__ == "__main__":

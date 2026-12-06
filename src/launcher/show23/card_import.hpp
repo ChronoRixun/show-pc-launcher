@@ -50,6 +50,7 @@ namespace show23
     {
         unsigned page{};
         unsigned total{};
+        unsigned reused_pages{};
         unsigned cards{};
         // After the pages the importer downloads the missing card pictures. One that says how many
         // ("import: pictures N/M") sets counted; an older importer prints nothing until it is done.
@@ -57,7 +58,7 @@ namespace show23
         unsigned picture_total{};
         bool counted{};
         bool done{};
-        std::optional<double> eta_seconds;
+        std::optional<unsigned> eta_seconds;
     };
 
     bool parse_card_progress(std::string_view line, card_progress& progress, card_step step = card_step::cards);

@@ -22,6 +22,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 PARTS = {"emulator": "emulator", "server": "server", "profile": "tools/profile"}
 VERSION = re.compile(r"(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-[0-9a-z]+(?:\.[0-9a-z]+)*)?", re.ASCII)
+CAPABILITY = re.compile(r"[a-z0-9-]{1,64}", re.ASCII)
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 
 
@@ -86,17 +87,20 @@ def part_zip(files):
     return buffer.getvalue()
 
 
-def build(runtime, version, game, min_launcher, previous=None, *, mod_overlay=False):
+def build(runtime, version, game, min_launcher, previous=None, *, mod_overlay=False, capabilities=()):
     """The set's files: {asset name: bytes}, set.json and SHA256SUMS.txt included."""
     check_version(version)
     check_version(min_launcher)
-    if mod_overlay:
-        if game not in ("show23", "show24"):
-            raise ValueError("--mod-overlay applies to Show 23 and Show 24.")
+    capabilities = [*capabilities, "mod-overlay-v1"] if mod_overlay else list(capabilities)
+    if capabilities:
+        if any(not CAPABILITY.fullmatch(name) for name in capabilities) or len(set(capabilities)) != len(capabilities):
+            raise ValueError("Capabilities must be unique lowercase identifiers of 1 to 64 letters, digits or hyphens.")
+        if "mod-overlay-v1" in capabilities and game not in ("show23", "show24"):
+            raise ValueError("mod-overlay-v1 applies to Show 23 and Show 24.")
         core, _, prerelease = min_launcher.partition("-")
         minimum = tuple(map(int, core.split(".")))
         if minimum < (1, 5, 0) or (minimum == (1, 5, 0) and prerelease):
-            raise ValueError("--mod-overlay needs --min-launcher 1.5.0 or later.")
+            raise ValueError("Capabilities need --min-launcher 1.5.0 or later.")
     earlier = {}
     if previous is not None:
         listed = json.loads(previous.read_bytes())
@@ -119,8 +123,8 @@ def build(runtime, version, game, min_launcher, previous=None, *, mod_overlay=Fa
     channel = "beta" if "-" in version else "stable"
     manifest = {"schema": 1, "game": game, "version": version, "channel": channel,
                 "min_launcher": min_launcher, "parts": entries}
-    if mod_overlay:
-        manifest["capabilities"] = ["mod-overlay-v1"]
+    if capabilities:
+        manifest["capabilities"] = capabilities
     assets["set.json"] = (json.dumps(manifest, indent=2) + "\n").encode("ascii")
     assets["SHA256SUMS.txt"] = "".join(f"{digest(data)}  {name}\n" for name, data in sorted(assets.items())).encode("ascii")
     return assets
@@ -134,13 +138,15 @@ def main():
     parser.add_argument("--min-launcher", help="Oldest launcher that may install the set (default: --version)")
     parser.add_argument("--previous", type=Path, help="set.json of the set this one follows")
     parser.add_argument("--mod-overlay", action="store_true", help="Declare BBMODS1 support in the emulator")
+    parser.add_argument("--capability", action="append", default=[], metavar="NAME", help="Declare a set capability (repeatable)")
     parser.add_argument("--out", type=Path, required=True, help="New folder for the release assets")
     args = parser.parse_args()
     try:
         if args.out.exists():
             raise ValueError(f"Choose a new output folder: {args.out}")
         assets = build(args.runtime.resolve(), args.version, args.game, args.min_launcher or args.version,
-                       args.previous.resolve() if args.previous else None, mod_overlay=args.mod_overlay)
+                       args.previous.resolve() if args.previous else None, mod_overlay=args.mod_overlay,
+                       capabilities=args.capability)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         stage = args.out.parent / (".runtime-set-" + uuid4().hex)
         stage.mkdir()

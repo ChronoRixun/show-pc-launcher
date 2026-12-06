@@ -659,6 +659,7 @@
                 complete: 'downloadComplete' }[result] || result;
             message = t('cards.stepResult', { step, result: t('cards.' + detail, { path: card.log || '' }) });
         }
+        if (result === 'networkShow20') message += ' ' + t('cards.resumes');
         status('cards-result', message);
     }
 
@@ -692,7 +693,7 @@
             bar.setAttribute('value', String(card.ratingsPage));
         }
         const progress = { busy: shown && card.step === 'ratings', page: card.ratingsPage, total: card.ratingsTotal,
-            etaSeconds: card.ratingsEtaSeconds, canceling: card.canceling };
+            etaSeconds: card.ratingsEtaSeconds, reusedPages: card.ratingsReusedPages, canceling: card.canceling };
         const left = pageTimeLeft(tile, progress, 'ratingsRate');
         const text = t(progress.busy ? progress.total ? 'cards.ratingsProgress' : 'cards.ratingsPreparing' :
             'cards.ratingsWaiting', progress);
@@ -760,11 +761,15 @@
             (!tile.cards.ratings || tile.cards.ratingsReady === true);
     }
 
-    // Cached pages may replay in one poll. Start weighing the pace once single pages take real time.
+    // Skip known cached pages and sample page transitions that take real time.
     function pageTimeLeft(tile, card, rateKey) {
         if (!card.busy || !card.total || card.page >= card.total || card.counted || card.canceling) {
             tile[rateKey] = null;
             return '';
+        }
+        if (card.page <= (card.reusedPages ?? 0)) {
+            tile[rateKey] = null;
+            return t('cards.estimating');
         }
         const now = Date.now();
         const previous = tile[rateKey];

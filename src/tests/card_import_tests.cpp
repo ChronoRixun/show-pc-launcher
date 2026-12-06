@@ -49,21 +49,27 @@ TEST(card_import_reads_bounded_json_only_for_the_active_step)
 {
     card_progress progress;
     using enum card_step;
-    CHECK(parse_card_progress(R"(progress: {"step":"ratings","done":7,"total":470,"failed":1,"elapsed_s":6.3,"eta_s":200.5,"extra":{"path":"ignored"}})", progress, ratings));
-    CHECK(progress.page == 7 && progress.total == 470 && progress.eta_seconds == 200.5);
+    CHECK(!parse_card_progress("import: reused pages from an earlier import", progress, ratings));
+    CHECK(parse_card_progress("import: reused 6 pages from an earlier import", progress, ratings));
+    CHECK(progress.reused_pages == 6);
+    CHECK(parse_card_progress("import: page 8/464", progress, ratings));
+    CHECK(parse_card_progress(R"(progress: {"step":"ratings","done":7,"total":464,"failed":1,"elapsed_s":6,"eta_s":200,"extra":{"path":"ignored"}})", progress, ratings));
+    CHECK(progress.page == 8 && progress.total == 464 && progress.eta_seconds == 200);
     for (const auto line : {
-        R"(progress: {"step":"ratings","done":8,"total":470)",
-        R"(progress: {"step":"future","done":8,"total":470})",
-        R"(progress: {"step":"cards","done":8,"total":470})",
-        R"(progress: {"step":"ratings","done":-8,"total":470})",
-        R"(progress: {"step":"ratings","done":471,"total":470})",
-        "import: page 8/470", "import: done 42 cards"})
+        R"(progress: {"step":"ratings","done":9,"total":464)",
+        R"(progress: {"step":"future","done":9,"total":464,"failed":0,"elapsed_s":8,"eta_s":null})",
+        R"(progress: {"step":"cards","done":9,"total":464,"failed":0,"elapsed_s":8,"eta_s":null})",
+        R"(progress: {"step":"ratings","done":-9,"total":464,"failed":0,"elapsed_s":8,"eta_s":null})",
+        R"(progress: {"step":"ratings","done":463,"total":464,"failed":2,"elapsed_s":8,"eta_s":null})",
+        R"(progress: {"step":"ratings","done":9,"total":464,"failed":0,"elapsed_s":8,"eta_s":0.5})",
+        R"(progress: {"step":"ratings","done":9,"total":464,"failed":0,"elapsed_s":8,"eta_s":"unavailable"})",
+        "import: done 42 cards", "import: 8 of 464 ratings pages done, run again to get the rest"})
         CHECK(!parse_card_progress(line, progress, ratings));
-    const auto oversized = "progress: {\"step\":\"ratings\",\"done\":8,\"total\":470,\"extra\":\"" +
+    const auto oversized = "progress: {\"step\":\"ratings\",\"done\":9,\"total\":464,\"failed\":0,\"elapsed_s\":8,\"eta_s\":null,\"extra\":\"" +
         std::string(512, 'x') + "\"}";
     CHECK(!parse_card_progress(oversized, progress, ratings));
-    CHECK(progress.page == 7);
-    CHECK(parse_card_progress(R"(progress: {"step":"ratings","done":8,"total":470,"eta_s":"unavailable"})", progress, ratings));
+    CHECK(progress.page == 8);
+    CHECK(parse_card_progress(R"(progress: {"step":"ratings","done":7,"total":464,"failed":1,"elapsed_s":8,"eta_s":null})", progress, ratings));
     CHECK(progress.page == 8 && !progress.eta_seconds && !progress.done);
     CHECK(parse_card_progress("import: done 42 ratings", progress, ratings));
     CHECK(progress.done);
@@ -167,14 +173,27 @@ TEST(card_import_ignores_the_ratings_cache_and_uses_its_own_completion_record)
     const auto root = fs::absolute("build") / ("ratings-cache-fixture-" + std::to_string(GetCurrentProcessId()));
     const auto ratings = root / "data/import-cache/ratings/2026-12-05";
     fs::create_directories(ratings);
+    const auto cache = root / "data/import-cache";
+    for (const auto* name : {"cards-progress.json", "ratings-progress.json"})
+        std::ofstream(cache / name) << R"({"done":3,"total":464,"eta_s":null})";
+    for (const auto* name : {"showzone-pages", "showzone-live-pages"})
+    {
+        fs::create_directories(cache / name);
+        std::ofstream(cache / name / "manifest.json") << R"({"complete":true,"cards":8,"date":"2026-12-05"})";
+    }
     const auto manifest = ratings / "manifest.json";
     std::ofstream(manifest) << R"({"complete":false,"date":"2026-12-05","ratings":4,"finished_utc":"2026-12-05T01:00:00Z"})";
     CHECK(!ratings_import_complete(root));
     std::ofstream(manifest) << R"({"complete":true,"date":"2026-12-04","ratings":4,"finished_utc":"2026-12-05T01:00:00Z"})";
     CHECK(!ratings_import_complete(root));
-    std::ofstream(manifest) << R"({"complete":true,"date":"2026-12-05","ratings":4,"finished_utc":"2026-12-05T01:00:00Z","cards":17,"extra":true})";
+    std::ofstream(manifest) << R"({"complete":true,"date":"2026-12-05","ratings":4,"finished_utc":"2026-12-05T01:00:00Z","missing":1,"records":4,"pages":5,"partial":true,"records_file":"ratings.json","source":"fixture"})";
     CHECK(ratings_import_complete(root));
     CHECK(!read_card_status(root, games::show20));
+    const auto cards = cache / "2026-12-05";
+    fs::create_directories(cards);
+    std::ofstream(cards / "manifest.json") << R"({"complete":true,"date":"2026-12-05","cards":9,"cards_by_version":{"1.00":9,"1.08":10},"missing":1})";
+    const auto status = read_card_status(root, games::show20);
+    CHECK(status && status->cards == 9);
     std::error_code ignored;
     fs::remove_all(root, ignored);
 }
