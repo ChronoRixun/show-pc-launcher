@@ -773,8 +773,15 @@ namespace commands
             if (!install || runtime_target != install || !versioned_start::unlocked() || play_active() ||
                 importing_cards || setup_busy || verify.busy || runtime_worker_busy ||
                 game_channel_commands::busy(descriptor.key) || shared_install_block()) return false;
-            if (action ? target != (*action == parts::runtime_change::update ? runtime_status.update_version :
-                runtime_status.rollback_version) : !runtime_status.repairable) return false;
+            // Restore selects the runtime the status offers; after an update whose new runtime fails its
+            // check, also the one it replaced (runtimeUndoVersion), which undoes that update.
+            const auto restorable = [&]
+            {
+                return target == runtime_status.rollback_version ||
+                    (!runtime_status.ready && !runtime_status.undo_version.empty() && target == runtime_status.undo_version);
+            };
+            if (action ? (*action == parts::runtime_change::update ? target != runtime_status.update_version : !restorable()) :
+                !runtime_status.repairable) return false;
             repair_busy = runtime_worker_busy = true;
             repair_success = false;
             repair_error.clear();
@@ -784,6 +791,7 @@ namespace commands
                 {
                     std::string error;
                     parts::runtime_check checked;
+                    const auto left = game_channel::release_of(install);
                     try
                     {
                         const auto version = launcher_update::running_version();
@@ -792,6 +800,9 @@ namespace commands
                         error = action ? parts::change_runtime(bundle, install, version, {descriptor.server_files, descriptor.server_script}, *action, target) :
                             parts::repair_bundled_runtime(bundle, install, version, {descriptor.server_files, descriptor.server_script});
                         checked = inspect_play_runtime(install, descriptor);
+                        if (action && error.empty())
+                            game_channel_commands::record_runtime_change(descriptor.key,
+                                *action == parts::runtime_change::rollback, left);
                     }
                     catch (...) { error = "Could not change the runtime."; }
                     std::lock_guard completed(verify.mutex);

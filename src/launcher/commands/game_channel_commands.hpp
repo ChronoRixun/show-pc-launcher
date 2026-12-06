@@ -44,4 +44,8 @@ namespace commands::game_channel_commands
     // The outcome of a completed check: a set offered (`version`), a set that needs a newer launcher,
     // nothing published (empty version), or an error (`remember` false: no entry, so the next start asks again).
     void store_notice(std::string_view game, bool remember, const update_notice::entry& value);
+    // A completed runtime change: Restore records the version left (no notice for it from then on), an
+    // update clears that record.
+    void record_runtime_change(std::string_view game, bool restored, std::string_view left);
+    std::string declined_version(std::string_view game);
 }

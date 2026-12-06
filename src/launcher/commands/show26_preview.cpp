@@ -100,6 +100,8 @@ namespace commands::show26_preview
         std::string channel_error;
         // The newest release needs a newer launcher: its version and min_launcher.
         std::string needs_version, needs_launcher;
+        // The version a running Restore leaves (recorded as declined when it succeeds).
+        std::string restore_left;
         downloaded_zip::result channel_import_error{};
         bool unpublished{};
         std::string render_fingerprint;
@@ -1339,6 +1341,10 @@ namespace commands::show26_preview
                     channel_error = completed.message == "cancelled" ? "" : completed.message;
                     channel_import_error = completed.import_error;
                 }
+                // The update notice leaves alone a version the player went back from (docs/game-channel.md#update-notice).
+                if ((operation == task::update || operation == task::restore) && completed.message.empty() &&
+                    !stop_token.stop_requested())
+                    game_channel_commands::record_runtime_change(show26::key, operation == task::restore, restore_left);
                 if (operation == task::cards)
                     cards_result = completed.cards_complete ? "complete" : stop_token.stop_requested() ? "canceled" : "failed";
                 if (operation == task::check && !completed.message.empty()) channel_error = completed.message;
@@ -1653,6 +1659,7 @@ namespace commands::show26_preview
         }
         if (action == "restore")
         {
+            if (state.valid && !restore.empty() && version == restore) restore_left = state.trial ? state.trial.version : installed_version;
             response.SetBool(state.valid && !restore.empty() && version == restore &&
                 begin(task::restore, {}, {}, {}, false, version));
             return;
@@ -1774,8 +1781,16 @@ namespace commands::show26_preview
             notice_version = usable->version;
             notice_needs = usable->needs_launcher;
         }
+        const auto refused = game_channel_commands::declined_version(show26::key);
+        if (update_notice::declined(notice_version, refused))
+        {
+            kind.clear();
+            notice_version.clear();
+            notice_size = 0;
+        }
         rapidjson::Value notice(rapidjson::kObjectType);
         add_text(notice, "kind", kind, a);
+        add_text(notice, "declined", refused, a);
         add_text(notice, "version", notice_version, a);
         notice.AddMember("size", notice_size, a);
         add_text(notice, "minLauncher", notice_needs, a);

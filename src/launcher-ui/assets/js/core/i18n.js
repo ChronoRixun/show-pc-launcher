@@ -916,7 +916,10 @@
                 "reasonLauncher": "it needs launcher {{launcher}} or newer",
                 "reasonBusy": "the game is busy",
                 "reasonInUse": "the game files are in use",
-                "reasonUnknown": "something went wrong"
+                "reasonUnknown": "something went wrong",
+                "restoring": "Undoing the update…",
+                "undone": "{{game}} {{version}} didn't pass its check ({{reason}}), so the update was undone. {{previous}} is back and ready to play.",
+                "broken": "{{game}} {{version}} is installed but didn't pass its check: {{reason}}. Use Repair runtime on the game page, or Restore previous in Settings > Updates."
             },
             "settings": {
                 "learnMore": "Learn more",
@@ -1786,7 +1789,10 @@
                 "reasonLauncher": "elle nécessite le lanceur {{launcher}} ou plus récent",
                 "reasonBusy": "le jeu est occupé",
                 "reasonInUse": "les fichiers du jeu sont en cours d’utilisation",
-                "reasonUnknown": "une erreur inattendue s’est produite"
+                "reasonUnknown": "une erreur inattendue s’est produite",
+                "restoring": "Annulation de la mise à jour…",
+                "undone": "{{game}} {{version}} n’a pas réussi sa vérification ({{reason}}) : la mise à jour a été annulée. {{previous}} est de retour et prêt à jouer.",
+                "broken": "{{game}} {{version}} est installé mais n’a pas réussi sa vérification : {{reason}}. Utilisez Réparer sur la page du jeu, ou Restaurer la version précédente dans Paramètres > Mises à jour."
             },
             "settings": {
                 "learnMore": "En savoir plus",
@@ -2828,7 +2834,10 @@
                 "reasonLauncher": "necesita el lanzador {{launcher}} o posterior",
                 "reasonBusy": "el juego está ocupado",
                 "reasonInUse": "los archivos del juego están en uso",
-                "reasonUnknown": "algo salió mal"
+                "reasonUnknown": "algo salió mal",
+                "restoring": "Deshaciendo la actualización…",
+                "undone": "{{game}} {{version}} no superó su comprobación ({{reason}}), así que se deshizo la actualización. {{previous}} ha vuelto y está listo para jugar.",
+                "broken": "{{game}} {{version}} está instalado pero no superó su comprobación: {{reason}}. Usa Reparar en la página del juego o Restaurar la versión anterior en Ajustes > Actualizaciones."
             },
             "settings": {
                 "learnMore": "Más información",
@@ -3787,7 +3796,10 @@
                 "reasonLauncher": "нужен лаунчер {{launcher}} или новее",
                 "reasonBusy": "игра занята",
                 "reasonInUse": "файлы игры используются",
-                "reasonUnknown": "произошла ошибка"
+                "reasonUnknown": "произошла ошибка",
+                "restoring": "Отмена обновления…",
+                "undone": "{{game}} {{version}} не прошла проверку ({{reason}}), поэтому обновление отменено. Версия {{previous}} снова установлена и готова к игре.",
+                "broken": "{{game}} {{version}} установлена, но не прошла проверку: {{reason}}. Используйте восстановление на странице игры или верните предыдущую версию в разделе «Настройки» > «Обновления»."
             },
             "settings": {
                 "learnMore": "Подробнее",

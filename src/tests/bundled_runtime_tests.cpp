@@ -116,6 +116,26 @@ TEST(runtime_update_commits_a_verified_slot_and_preserves_the_previous_one)
     CHECK(read(old.install / "manifests/runtime.txt") == "0.2.0\n");
 }
 
+TEST(runtime_update_whose_new_runtime_fails_its_check_can_be_undone)
+{
+    fixture old("0.2.0"), next("0.2.1");
+    CHECK(parts::stage_bundled_runtime(old.bundle, old.install, old.version, show23_server));
+    // Damage without an earlier runtime: nothing to undo, only Repair.
+    write(old.install / "runtime/0.2.0/emulator/bb-probe.exe", "damaged");
+    CHECK(parts::inspect_bundled_runtime(old.bundle, old.install, old.version, show23_server).undo_version.empty());
+    write(old.install / "runtime/0.2.0/emulator/bb-probe.exe", "abc");
+    CHECK(parts::inspect_bundled_runtime(old.bundle, old.install, old.version, show23_server).ready);
+    CHECK(parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::update).empty());
+    write(old.install / "runtime/0.2.1/emulator/bb-probe.exe", "damaged");
+    const auto failed = parts::inspect_bundled_runtime(next.bundle, old.install, next.version, show23_server);
+    CHECK(!failed.ready && failed.rollback_version.empty() && failed.undo_version == old.version);
+    CHECK(parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::rollback,
+                                old.version).empty());
+    CHECK(read(old.install / "manifests/runtime.txt") == "0.2.0\n");
+    const auto restored = parts::inspect_bundled_runtime(next.bundle, old.install, next.version, show23_server);
+    CHECK(restored.ready && restored.undo_version.empty());
+}
+
 TEST(runtime_preserves_ratings_capability_across_staging_repair_and_restore)
 {
     fixture old("0.1.1"), capable("0.1.2"), next("0.1.3");

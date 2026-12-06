@@ -57,7 +57,7 @@ function channelModel(game, options = {}) {
             missing: model.downloaded ? 0 : model.size, done: busy ? model.size / 2 : 0, total: busy ? model.size : 0, speed: 0,
             error: model.downloadError, checkedAt: 0, needsLauncher: model.live && model.minLauncher ? model.minLauncher : '',
             update: { kind, version: kind ? model.offered : '', size: model.size, minLauncher: kind === 'needsLauncher' ? model.minLauncher : '',
-                due: model.due, checkedAt: 1 }
+                due: model.due, checkedAt: 1, declined: model.declined || '' }
         };
     };
     return model;
@@ -100,12 +100,26 @@ function open({ games = [show23], channels = {}, settings = {}, status = {}, rep
             models[game].cancelRequested = true;
             return true;
         },
-        'change-runtime': ({ operation, version }) => operation === 'update' && version === models.show23.offered &&
-            models.show23.downloaded,
+        'change-runtime': ({ operation, version }) => {
+            const model = models.show23;
+            if (operation === 'rollback') {
+                model.rollingBack = model.brokenRuntime && model.undoable && version === model.active;
+                return model.rollingBack;
+            }
+            return operation === 'update' && version === model.offered && model.downloaded;
+        },
         'change-show24-runtime': ({ operation, version }) => operation === 'update' && version === models.show24.offered,
         'get-runtime-repair': () => {
             const model = models.show23;
             if (model.activationError) return { busy: false, success: false, error: model.activationError };
+            if (model.rollingBack) {
+                model.rollingBack = false;
+                model.activated = false;
+                model.rolledBack = true;
+                model.notice = '';
+                model.declined = model.offered;
+                return runtime;
+            }
             model.activated = true;
             return runtime;
         },
@@ -121,8 +135,11 @@ function open({ games = [show23], channels = {}, settings = {}, status = {}, rep
     };
     const statusOf = key => {
         const model = models[key];
-        return { ready: true, setUp: true, version: '1.00', folder: 'Q:\\Fixture\\' + key,
-            runtimeUpdateVersion: model.downloaded && !model.activated ? model.offered : '', ...(status[key] || {}) };
+        const failing = model.activated && model.brokenRuntime;
+        return { ready: !failing, setUp: true, version: '1.00', folder: 'Q:\\Fixture\\' + key,
+            runtimeUpdateVersion: model.downloaded && !model.activated && !model.rolledBack ? model.offered : '',
+            ...(failing ? { runtimeError: 'The engine files do not match their manifest.',
+                runtimeUndoVersion: model.undoable ? model.active : '' } : {}), ...(status[key] || {}) };
     };
     const view = page({
         scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/mods-view.js', 'app/launcher-update.js',
@@ -148,7 +165,7 @@ function open({ games = [show23], channels = {}, settings = {}, status = {}, rep
     const prompts = [];
     view.window.showMessageBox = async (title, body, buttons) => {
         const labels = buttons.map(button => typeof button === 'string' ? button : button.label);
-        prompts.push({ title, body, labels: [...labels] });
+        prompts.push({ title, body, labels: [...labels], focus: buttons.findIndex(button => button && button.focus) });
         const choice = choices.shift();
         return typeof choice === 'string' ? labels.indexOf(choice) : choice ?? labels.length - 1;
     };
@@ -440,4 +457,155 @@ test('game updates: every string exists in all four languages', async () => {
             for (const value of values) assert.ok(text.includes(value), `${language} ${key} keeps ${value}`);
         }
     }
+});
+
+test('game updates: after Restore previous the restored-from version is not offered, and a newer one starts on Play this version', async () => {
+    // The backend leaves out a declined version (update_notice::classify); the page shows nothing for it.
+    const restored = open({ channels: { show23: channelModel('show23', { notice: '', declined: '0.2.10' }) }, choices: ['Update and play'] });
+    await restored.clock.advance(0);
+    assert.equal(restored.id('game-update-badge').hidden, true);
+    restored.id('play').click();
+    await restored.clock.advance(1000);
+    assert.equal(restored.prompts.length, 0);
+    assert.equal(restored.sent('play-show23').length, 1);
+
+    const newer = open({ channels: { show23: channelModel('show23', { offered: '0.2.11', declined: '0.2.10' }) },
+        choices: ['Cancel'] });
+    await newer.clock.advance(0);
+    newer.id('play').click();
+    await newer.clock.advance(1000);
+    assert.equal(newer.prompts.length, 1);
+    assert.equal(newer.prompts[0].labels[newer.prompts[0].focus], 'Play this version');
+    // Without a Restore, nothing is focused by the prompt (the dialog's own default).
+    const plain = open({ channels: { show23: channelModel('show23') }, choices: ['Cancel'] });
+    await plain.clock.advance(0);
+    plain.id('play').click();
+    await plain.clock.advance(1000);
+    assert.equal(plain.prompts[0].focus, -1);
+});
+
+test('game updates: the dialog puts the default focus on the button it is asked to', async () => {
+    const view = page({ scripts: ['core/i18n.js', 'ui/message-box.js'], backend: { handle: () => null } });
+    view.window.showMessageBox('Update available', 'Body', ['Update and play', { label: 'Play this version', secondary: true, focus: true },
+        { label: 'Cancel', cancel: true }]);
+    await view.clock.advance(0);
+    const buttons = view.document.querySelectorAll('#message-box .mb-buttons button');
+    assert.deepEqual(buttons.map(button => button.hasAttribute('data-autofocus')), [false, true, false]);
+    assert.equal(buttons[1].className, 'btn btn-secondary');
+});
+
+test('game updates: Update launcher from the prompt leaves Restart now usable once the prompt closes', async () => {
+    let launcherState = { enabled: true, state: 'available', latest: '9.0.0', current: '1.6.4', canInstall: true, size: 1048576 };
+    const view = open({
+        channels: { show23: channelModel('show23', { notice: 'needsLauncher', minLauncher: '9.0.0' }) },
+        launcher: () => launcherState,
+        replies: {
+            'check-launcher-update': () => launcherState,
+            'start-launcher-update': () => {
+                launcherState = { ...launcherState, state: 'ready', readyVersion: '9.0.0' };
+                return true;
+            }
+        },
+        choices: ['Update launcher', 'Update']
+    });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.until(() => view.sent('start-launcher-update').length, 10000, 'the launcher update');
+    await view.clock.advance(3000);
+    assert.equal(view.id('launcher-update-bar').hidden, false);
+    assert.equal(view.id('launcher-update-action').textContent, 'Restart now');
+    assert.equal(view.id('launcher-update-action').disabled, false);
+});
+
+test('game updates: Show 26 applies a downloaded set even when its last check failed', async () => {
+    const model = channelModel('show26', { offered: '0.1.11', notice: 'ready' });
+    const errored = () => ({ ...model.info(), phase: model.activated ? 'pending' : 'error', error: model.activated ? '' :
+        'Could not download set.json.', multipart: true, hasRun: true, installed: model.activated ? '0.1.11' : '0.1.10',
+        bundled: '0.1.11', latest: model.activated ? '0.1.11' : '0.1.10' });
+    const view = open({ games: [show26], channels: { show26: model }, choices: ['Update and play'],
+        replies: { 'get-game-channel': errored } });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.until(() => view.sent('play-show26').length, 20000, 'Play');
+    assert.equal(view.prompts[0].body, 'MLB The Show 26 0.1.11 is downloaded and ready. Update now, or play the version you have.');
+    assert.equal(JSON.stringify(view.sent('update-show26-package')[0].payload), JSON.stringify({ version: '0.1.11' }));
+    assert.equal(view.sent('download-game-channel').length, 0);
+});
+
+test('game updates: a new runtime that fails its check is undone and the previous version plays', async () => {
+    const view = open({ channels: { show23: channelModel('show23', { live: true, brokenRuntime: true, undoable: true }) },
+        choices: ['Update and play', 'Play this version'] });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.until(() => view.sent('play-show23').length, 30000, 'Play this version');
+    assert.deepEqual(view.sent('change-runtime').map(item => item.payload.operation), ['update', 'rollback']);
+    assert.equal(view.sent('change-runtime')[1].payload.version, '0.2.9');
+    assert.equal(view.prompts[1].body, 'MLB The Show 23 0.2.10 didn\'t pass its check (The engine files do not match their manifest), ' +
+        'so the update was undone. 0.2.9 is back and ready to play.');
+    assert.equal(view.prompts[1].labels[view.prompts[1].focus], 'Play this version');
+    assert.equal(view.id('game-update-badge').hidden, true, 'the undone version is not offered again');
+
+    const stuck = open({ channels: { show23: channelModel('show23', { live: true, brokenRuntime: true, undoable: false }) },
+        choices: ['Update and play'] });
+    await stuck.clock.advance(0);
+    stuck.id('play').click();
+    await stuck.clock.until(() => stuck.prompts.length === 2, 30000, 'the message');
+    await stuck.clock.advance(1000);
+    assert.match(stuck.prompts[1].body, /^MLB The Show 23 0\.2\.10 is installed but didn't pass its check: The engine files do not match/);
+    assert.match(stuck.prompts[1].body, /Restore previous in Settings > Updates\.$/);
+    assert.equal(stuck.sent('play-show23').length, 0, 'never plays a runtime that failed its check');
+    assert.equal(stuck.sent('change-runtime').length, 1);
+});
+
+test('game updates: Host and Join ask the feed again at most every 10 minutes, and never offline', async () => {
+    const view = open({ channels: { show23: channelModel('show23', { notice: '' }) }, choices: ['Cancel', 'Cancel', 'Cancel'] });
+    await view.clock.advance(0);
+    view.id('versus-open').click();
+    await view.clock.advance(0);
+    view.id('versus-port').value = '3450';
+    view.id('versus-host').click();
+    await view.clock.advance(2000);
+    assert.deepEqual(view.models.show23.checks, ['forced']);
+    assert.equal(view.prompts.length, 1, 'the check found a newer version, so Host asks');
+    assert.equal(view.sent('host-versus').length, 0);
+    view.id('versus-target').value = 'ABCD-EFGH';
+    view.id('versus-join').click();
+    await view.clock.advance(2000);
+    assert.deepEqual(view.models.show23.checks, ['forced'], 'within 10 minutes the last check stands');
+    await view.clock.advance(10 * 60 * 1000);
+    view.id('versus-join').click();
+    await view.clock.advance(2000);
+    assert.deepEqual(view.models.show23.checks, ['forced', 'forced']);
+
+    const failing = open({ channels: { show23: channelModel('show23', { notice: '' }) }, replies: { 'check-game-channel': () => false } });
+    await failing.clock.advance(0);
+    failing.id('versus-open').click();
+    await failing.clock.advance(0);
+    failing.id('versus-port').value = '3450';
+    failing.id('versus-host').click();
+    await failing.clock.advance(2000);
+    assert.equal(failing.prompts.length, 0);
+    assert.equal(failing.sent('host-versus').length, 1, 'a failed check lets the match go ahead');
+
+    const offline = open({ settings: { offline: true }, channels: { show23: channelModel('show23', { notice: '' }) } });
+    await offline.clock.advance(0);
+    offline.id('versus-open').click();
+    await offline.clock.advance(0);
+    offline.id('versus-port').value = '3450';
+    offline.id('versus-host').click();
+    await offline.clock.advance(2000);
+    assert.equal(offline.sent('check-game-channel').length, 0);
+});
+
+test('game updates: Verify Files and the card download wait while an update runs', async () => {
+    const view = open({ channels: { show23: channelModel('show23', { live: true }) }, choices: ['Update and play'],
+        replies: { 'get-card-import': { supported: true, busy: false } } });
+    await view.clock.advance(0);
+    assert.equal(view.id('verify').disabled, false);
+    view.id('play').click();
+    await view.clock.until(() => view.sent('download-game-channel').length, 5000, 'the download');
+    await view.clock.advance(0);
+    assert.equal(view.id('verify').disabled, true);
+    assert.equal(view.id('import-cards').disabled, true);
+    await view.clock.until(() => view.sent('play-show23').length, 20000, 'Play');
 });

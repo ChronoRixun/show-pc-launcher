@@ -919,6 +919,159 @@ def show26_render_update(work, exe, env, name, *, capture=None):
     return evidence
 
 
+def show26_update_and_play(work, exe, env, name, release=None):
+    """Update and play for Show 26 (docs/game-channel.md#update-notice). Synthetic: a set-up 0.1.8 run and
+    a newer 0.1.9 set built from the runnable stand-ins; the start-up check shows the notice, Play's Update
+    and play downloads the parts, switches with update-show26-package, and Play confirms the trial.
+    With `release` (a folder holding a published set.json and its part ZIPs, read only), that real set
+    is then served the same way: check, download, verification and assembly of the real parts, then the
+    switch with the real package tools against the synthetic app0 folder. The page's Play request is
+    recorded and refused there, so the real game engine never starts."""
+    first, second = "0.1.8", "0.1.9"
+    old, _ = show26_part_feed(first, b"old fixture runtime", runnable=True)
+    updated, parts = show26_part_feed(second, b"new fixture runtime", runnable=True)
+    game = {"game": "show26"}
+    root = work / "show26-update"
+    dump = root / "app0"
+    write(dump / "eboot.bin", b"synthetic executable")
+    write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
+    control = root / "play-mode.txt"
+    control.write_text("ready")
+    instance = name + "-s26-upd"
+    data = exe.parent / f"{brand.ROOT}-test-{instance}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    install = data / "data/games/show26"
+    fixture = SimpleNamespace(repo=old.repo, sets=dict(old.sets), tampered={})
+    evidence = {}
+
+    def journal():
+        path = install / "launcher-selection.json"
+        return json.loads(path.read_bytes()) if path.exists() else {}
+
+    def shown(launcher, expression, timeout=120):
+        try:
+            return launcher.wait_command("get-games", lambda _: launcher.evaluate(
+                "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"), timeout=timeout)
+        except TimeoutError as error:
+            raise AssertionError((expression, launcher.command("get-game-channel", game), journal(), launcher.evaluate(
+                "JSON.stringify({badge: document.getElementById('game-update-badge-text').textContent, "
+                "bar: document.getElementById('game-update-text').textContent, "
+                "box: document.getElementById('message-box').textContent})"))) from error
+
+    def prompt(launcher):
+        shown(launcher, "$('message-box').classList.contains('visible')", timeout=900)
+        return json.loads(launcher.evaluate("""JSON.stringify({
+            body: document.getElementById('message-box-content').textContent,
+            buttons: [...document.querySelectorAll('#message-box .mb-buttons button')].map(b => b.textContent),
+            focus: [...document.querySelectorAll('#message-box .mb-buttons button')].findIndex(b => b.hasAttribute('data-autofocus'))})"""))
+
+    def choose(launcher, label):
+        launcher.evaluate("[...document.querySelectorAll('#message-box .mb-buttons button')]"
+                          f".find(b => b.textContent === {json.dumps(label)}).click()")
+
+    def six_hours_later():
+        # The last check's result is kept for 6 hours; drop it so the next start asks the feed.
+        path = data / "user/properties.json"
+        stored = json.loads(path.read_bytes())
+        assert stored.pop("show26-update-check", None), stored
+        path.write_bytes((json.dumps(stored, indent=4) + "\n").encode("ascii"))
+
+    run_env = dict(env, LAUNCHER_FIXTURE_SHOW26_PLAY=str(control), LAUNCHER_FIXTURE_UPDATE_NOTICE="1")
+    with game_feed(fixture, tag_prefix="") as (port, requests):
+        run_env["LAUNCHER_FIXTURE_PORT"] = str(port)
+        # A set-up, confirmed 0.1.8 run.
+        with session(instance, available_ports()[0], exe, run_env) as launcher:
+            expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
+            expect(launcher.command("check-game-channel", game), True)
+            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available", game)
+            expect(launcher.command("download-game-channel", {**game, "version": first}), True)
+            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "ready", game)
+            expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": first})["busy"], True)
+            result = launcher.wait_command("get-show26-setup", lambda value: not value["busy"], timeout=120)
+            assert result["succeeded"], result
+            expect(launcher.command("play-show26", {"mode": "online"}), True)
+            expect(launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle", timeout=60)["message"], "")
+            expect(journal()["current"]["version"], first)
+
+        # 0.1.9 is published: the next start shows it, and Play updates and plays.
+        fixture.sets.update(updated.sets)
+        six_hours_later()
+        with session(instance, available_ports()[0], exe, run_env) as launcher:
+            launcher.wait_command("get-show26", lambda value: value.get("ready"), timeout=60)
+            launcher.evaluate("document.querySelector('#game-list [data-game=show26]').click()")
+            shown(launcher, f"!$('game-update-badge').hidden && $('game-update-badge-text').textContent === "
+                            f"{json.dumps('Update available · ' + second)}")
+            notice = launcher.command("get-game-channel", game)["update"]
+            expect((notice["kind"], notice["version"], notice["due"]), ("available", second, False))
+            launcher.evaluate("document.getElementById('play').click()")
+            asked = prompt(launcher)
+            assert asked["body"].startswith(f"MLB The Show 26 {second} is available (about "), asked
+            assert asked["body"].endswith("This is a large download."), asked
+            expect(asked["buttons"], ["Update and play", "Play this version", "Cancel"])
+            choose(launcher, "Update and play")
+            launcher.wait_command("get-show26-play", lambda _: journal().get("current", {}).get("version") == second and
+                                  not journal().get("trial"), timeout=180)
+            launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle", timeout=60)
+            shown(launcher, "$('game-update-badge').hidden && $('game-update-bar').hidden")
+            downloaded = [path.rsplit("/", 1)[-1] for path in requests if f"/v{second}/" in path and path.endswith(".zip")]
+            evidence["synthetic"] = {"prompt": asked, "notice": notice, "downloaded": downloaded,
+                                     "current": journal()["current"]["version"],
+                                     "played": json.loads((install / "run/play-args.json").read_bytes())}
+            assert not visible_windows(launcher.pid)
+
+        if release is None:
+            return evidence
+        # The published set, served over loopback exactly as GitHub would list it.
+        index = json.loads((release / "set.json").read_bytes())
+        version = index["version"]
+        assets = {"set.json": (release / "set.json").read_bytes()}
+        for part in index["parts"]:
+            payload = (release / part["name"]).read_bytes()
+            assert len(payload) == part["size"] and hashlib.sha256(payload).hexdigest() == part["sha256"], part["name"]
+            assets[part["name"]] = payload
+        fixture.sets[version] = assets
+        six_hours_later()
+        with session(instance, available_ports()[0], exe, run_env) as launcher:
+            launcher.wait_command("get-show26", lambda value: value.get("ready"), timeout=60)
+            launcher.evaluate("document.querySelector('#game-list [data-game=show26]').click()")
+            shown(launcher, f"$('game-update-badge-text').textContent === {json.dumps('Update available · ' + version)}")
+            notice = launcher.command("get-game-channel", game)["update"]
+            # The page may ask for Play, but the real engine does not start here.
+            launcher.evaluate("""(() => { const send = window.executeCommand; window.__playRequests = [];
+                window.executeCommand = (command, data) => command === 'play-show26' ?
+                    (window.__playRequests.push(data), Promise.resolve(false)) : send(command, data); })()""")
+            launcher.evaluate("document.getElementById('play').click()")
+            asked = prompt(launcher)
+            assert asked["body"].endswith("This is a large download."), asked
+            choose(launcher, "Update and play")
+            # Either the switch finishes (the trial waits for Play) or the real tools refuse the synthetic folder.
+            outcome = launcher.wait_command("get-game-channel", lambda _: launcher.evaluate(
+                "window.__playRequests.length > 0 || document.getElementById('message-box').classList.contains('visible')"),
+                game, timeout=1800)
+            requested = json.loads(launcher.evaluate("JSON.stringify(window.__playRequests)"))
+            failure = None if requested else prompt(launcher)
+            if failure:
+                choose(launcher, "Cancel")
+            channel = launcher.wait_command("get-game-channel", lambda value: not value["busy"], game, timeout=120)
+            assembled = data / "packages/show26-sets" / version
+            real = {"version": version, "notice": notice, "prompt": asked, "playRequests": requested,
+                    "failure": failure, "channel": {key: channel.get(key) for key in ("phase", "installed", "bundled", "error")},
+                    "journal": journal(), "assembled": assembled.is_dir(),
+                    "downloaded": [path.rsplit("/", 1)[-1] for path in requests if f"/v{version}/" in path and path.endswith(".zip")],
+                    "windows": visible_windows(launcher.pid)}
+            # A large part may be fetched in more than one ranged request.
+            expect(sorted(set(real["downloaded"])), sorted(part["name"] for part in index["parts"]))
+            assert real["assembled"], real
+            if requested:
+                expect(journal()["trial"]["version"], version)
+            else:
+                expect((journal()["current"]["version"], journal().get("trial")), (second, None))
+            assert not real["windows"], real["windows"]
+            evidence["real"] = real
+    return evidence
+
+
 def show26_downloaded_zip(work, exe, env, name):
     version = "0.1.97"
     fixture, parts = show26_part_feed(version, b"runtime")
@@ -3674,9 +3827,11 @@ def game_update_notice(work, exe, env, name, packager):
     fixture game feed: (a) a newer Show 23 set shows Update available on the tile and Home, and Play's
     Update and play downloads it, switches to it and starts the stand-in engine from the new version;
     (b) a set that needs a newer launcher says Update the launcher first, Play this version plays the
-    installed runtime, and a second start reuses the stored result without asking the feed."""
+    installed runtime, and a second start reuses the stored result without asking the feed; (c) after an
+    update from Settings (not played, so the older server may still run) and Restore previous, the version
+    left is not offered again and Play plays the restored runtime without asking."""
     results = {}
-    cases = {"newer": ("0.2.10", "1.1.0"), "launcher": ("0.2.11", "99.0.0")}
+    cases = {"newer": ("0.2.10", "1.1.0"), "launcher": ("0.2.11", "99.0.0"), "restore": ("0.2.10", "1.1.0")}
     for case, (version, minimum) in cases.items():
         instance = f"{name}-upd-{case}"
         data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
@@ -3730,7 +3885,7 @@ def game_update_notice(work, exe, env, name, packager):
             expect(stopped["result"], "stopped")
             trace_file.unlink()
 
-        badge = "Update available · " + version if case == "newer" else "Update the launcher first"
+        badge = "Update the launcher first" if case == "launcher" else "Update available · " + version
         with game_feed(source, zip_chunk_delay=0.02) as (feed, requests):
             run_env = dict(case_env, LAUNCHER_FIXTURE_PORT=str(feed))
             with session(instance, cdp, exe, run_env) as launcher:
@@ -3741,7 +3896,7 @@ def game_update_notice(work, exe, env, name, packager):
                 channel = launcher.command("get-game-channel", {"game": "show23"})
                 notice = channel["update"]
                 expect((notice["kind"], notice["version"], notice["due"]),
-                       ("available" if case == "newer" else "needsLauncher", version, False))
+                       ("needsLauncher" if case == "launcher" else "available", version, False))
                 if case == "launcher":
                     expect((notice["minLauncher"], channel["needsLauncher"], channel["needsVersion"]), (minimum, minimum, version))
                 assert requests.count(listing) == 1, requests
@@ -3749,6 +3904,45 @@ def game_update_notice(work, exe, env, name, packager):
                 stored = json.loads((data / "user/properties.json").read_bytes())
                 expect(json.loads(stored["show23-update-check"])["version"], version)
 
+                if case == "restore":
+                    # Update from Settings (download, then Update engine and server) without playing.
+                    expect(launcher.command("download-game-channel", {"game": "show23", "version": version}), True)
+                    launcher.wait_command("get-game-channel", lambda c: c["phase"] == "ready" and not c["busy"],
+                                          {"game": "show23"}, timeout=120)
+                    launcher.evaluate("document.getElementById('settings').click()")
+                    shown(launcher, "!$('settings-update-runtime').hidden && !$('settings-update-runtime').disabled", timeout=120)
+                    launcher.evaluate("document.getElementById('settings-update-runtime').click()")
+                    shown(launcher, "$('message-box').classList.contains('visible')")
+                    launcher.evaluate("document.querySelector('#message-box .mb-buttons .btn-primary').click()")
+                    updated = launcher.wait_command("get-runtime-repair", lambda s: not s["busy"] and
+                        (install / "manifests/runtime.txt").read_text().strip() == version, timeout=60)
+                    assert updated["success"], updated
+                    # Restore previous: the version left is not offered again, and Play plays without asking.
+                    launcher.wait_command("get-show23", lambda s: s["runtimeRollbackVersion"] == "0.2.8" and not s["checkingRuntime"],
+                                          timeout=120)
+                    shown(launcher, "!$('settings-rollback-runtime').hidden && !$('settings-rollback-runtime').disabled")
+                    launcher.evaluate("document.getElementById('settings-rollback-runtime').click()")
+                    shown(launcher, "$('message-box').classList.contains('visible')")
+                    launcher.evaluate("document.querySelector('#message-box .mb-buttons .btn-primary').click()")
+                    restore = launcher.wait_command("get-runtime-repair", lambda s: not s["busy"] and
+                        (install / "manifests/runtime.txt").read_text().strip() == "0.2.8", timeout=60)
+                    assert restore["success"], restore
+                    launcher.evaluate("document.getElementById('show23').click()")
+                    launcher.wait_command("get-show23", lambda s: s["ready"] and not s["checkingRuntime"])
+                    after = launcher.command("get-game-channel", {"game": "show23"})["update"]
+                    expect((after["kind"], after["declined"]), ("", version))
+                    shown(launcher, "$('game-update-badge').hidden && !$('play').disabled")
+                    launcher.evaluate("document.getElementById('play').click()")
+                    state, trace = playing(launcher)
+                    assert not launcher.evaluate("document.getElementById('message-box').classList.contains('visible')")
+                    assert Path(trace["argv"][0]).parent.parent.name == "0.2.8", trace["argv"][0]
+                    windows = visible_windows(launcher.pid) + visible_windows(trace["pid"])
+                    assert not windows, windows
+                    stop(launcher)
+                    results[case] = {"notice": notice, "afterRestore": after, "trace": trace["argv"][0],
+                                     "zipRequests": [path.rsplit("/", 1)[1] for path in requests if path.endswith(".zip")],
+                                     "runtime": (install / "manifests/runtime.txt").read_text().strip()}
+                    continue
                 launcher.evaluate("document.getElementById('play').click()")
                 asked = prompt(launcher)
                 if case == "newer":
@@ -4601,7 +4795,7 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
 
 
 def run(out, packager, multipart=None, multipart_only=False, downloads_only=False, mods_only=False, cards_only=False,
-        show20_staged_sets=None):
+        show20_staged_sets=None, show26_release=None):
     work = out / f"run-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     name = work.name
@@ -4834,6 +5028,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))
     report.check("show26-card-import", lambda: show26_card_import(work, exe, env, name))
     report.check("show26-render-update", lambda: show26_render_update(work, exe, env, name))
+    report.check("show26-update-and-play", lambda: show26_update_and_play(work, exe, env, name, show26_release))
     report.check("show26-shader-cache-inputs", lambda: show26_shader_cache_inputs(work))
     if multipart:
         show26_multipart_checks(report, work, exe, env, name, multipart)
@@ -4887,6 +5082,8 @@ def main():
     parser.add_argument("--downloads-only", action="store_true", help="Run only release download and resume checks")
     parser.add_argument("--mods-only", action="store_true", help="Run only the Show 23 and 24 runtime checks for mods")
     parser.add_argument("--cards-only", action="store_true", help="Run only card import checks, without Play")
+    parser.add_argument("--show26-release", type=Path,
+                        help="Also serve this read-only folder's published Show 26 set.json and parts to Update and play")
     parser.add_argument("--show20-staged-sets", type=Path,
                         help="With --cards-only, verify and activate a read-only staged Show 20 set over loopback")
     args = parser.parse_args()
@@ -4918,7 +5115,8 @@ def main():
                                 mods_packager=args.show23_packager.resolve() if args.mods_capture else None,
                                 confirmation_packager=args.show23_packager.resolve() if args.card_confirmation_capture else None)
     return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None,
-               args.show26_multipart_only, args.downloads_only, args.mods_only, args.cards_only, args.show20_staged_sets)
+               args.show26_multipart_only, args.downloads_only, args.mods_only, args.cards_only, args.show20_staged_sets,
+               args.show26_release.resolve() if args.show26_release else None)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,17 @@ namespace update_notice
         return std::string(game) + "-update-check";
     }
 
+    std::string declined_key(const std::string_view game)
+    {
+        return std::string(game) + "-update-declined";
+    }
+
+    bool declined(const std::string_view version, const std::string_view declined)
+    {
+        return !version.empty() && parts::is_version(declined) && parts::is_version(version) &&
+            release_channel::compare(version, declined) <= 0;
+    }
+
     std::string serialize(const entry& value)
     {
         rapidjson::StringBuffer buffer;
@@ -90,6 +101,29 @@ namespace update_notice
         if (!cached->needs_launcher.empty() && !running_launcher.empty() && !needs_newer_launcher(*cached, running_launcher))
             return true;
         return cached->checked_at > now_ms || now_ms - cached->checked_at >= recheck_after_ms;
+    }
+
+    std::string held(const std::string_view newest, const std::string_view active)
+    {
+        if (active.empty()) return std::string(newest);
+        return std::string(newest.empty() || release_channel::compare(active, newest) > 0 ? active : newest);
+    }
+
+    notice classify(const std::optional<entry>& usable, const local& here)
+    {
+        if (here.active.empty()) return {};
+        const auto have = held(here.newest, here.active);
+        const auto offered = [&](const std::string_view version)
+        {
+            return !version.empty() && release_channel::compare(version, have) > 0 && !declined(version, here.declined);
+        };
+        const bool waiting = usable && !usable->needs_launcher.empty();
+        const bool outgrown = waiting && !needs_newer_launcher(*usable, here.running_launcher);
+        if (usable && !waiting && offered(usable->version)) return {"available", usable->version, {}, usable->size};
+        if (!here.newest.empty() && release_channel::compare(here.newest, here.active) > 0 && !declined(here.newest, here.declined))
+            return {"ready", std::string(here.newest), {}, 0};
+        if (waiting && !outgrown && offered(usable->version)) return {"needsLauncher", usable->version, usable->needs_launcher, 0};
+        return {};
     }
 
     std::int64_t now_ms()

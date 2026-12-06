@@ -388,13 +388,14 @@
         status('unlock-all-cards-status', supportsCards && tile.unlockSaveFailed ? t('settings.saveError') : '');
         $('show26-cards-panel').hidden = !previewCards;
         $('show26-fetch-cards').disabled = !ready || active || !!previewBusy || locked
-            || !!tile.cards.busy || !!state.settings.offline || !!state.settings.offlineSaved;
+            || !!tile.cards.busy || !!state.settings.offline || !!state.settings.offlineSaved || !!tile.gameUpdate;
         if (tile.mods) $('mods').setAttribute('title', t('game.modsOn', tile.mods));
         else $('mods').removeAttribute('title');
         if (previewCards) paintPreviewCards(tile);
         $('stop-play').hidden = !active;
         $('stop-play').disabled = phase === 'stopping';
-        $('verify').disabled = !!locked || !!previewBusy || active || !!game.checkingRuntime || !!tile.cards.busy || tile.verifying;
+        $('verify').disabled = !!locked || !!previewBusy || active || !!game.checkingRuntime || !!tile.cards.busy || tile.verifying ||
+            !!tile.gameUpdate;
         $('remove-game-copy').hidden = !features.removeCopy || !game.installedCopy || active || !!tile.cards.busy;
         $('play').classList.toggle('btn-primary', canPlay);
         $('play').classList.toggle('btn-secondary', !canPlay);
@@ -642,7 +643,7 @@
         const card = tile.cards;
         const blocked = state.settings.offline || state.settings.offlineSaved ? 'offline' :
             tile.startingPlay || phaseActive(tile) ? 'playing' :
-            tile.setupBusy || tile.verifying || tile.repairing ? 'busy' :
+            tile.setupBusy || tile.verifying || tile.repairing || tile.gameUpdate ? 'busy' :
             card.blocked || (!tile.game.ready ? 'setup' : '');
         const imported = card.date && Number.isSafeInteger(card.cards);
         const locale = window.LauncherI18n.getLanguage();
@@ -2057,6 +2058,7 @@
     // ---- game updates (docs/game-channel.md#update-notice) ----
 
     const offlineNow = () => !!(state.settings.offline || state.settings.offlineSaved || window.IS_OFFLINE);
+    const MATCH_CHECK_MS = 10 * 60 * 1000;
 
     // The update a tile offers: the last check of its channel (get-game-channel's update) against what
     // this PC has now. None offline, while the game runs, or before its runtime can be played (Set up and
@@ -2167,7 +2169,10 @@
             paintHome();
             if (preview) {
                 const info = await view.followGame(key);
-                const target = info.phase === 'ready' ? info.latest : '';
+                // A downloaded set can be applied even when the last check failed (the phase then says error):
+                // the notice still names it, and update-show26-package accepts only a downloaded newer set.
+                const target = info.phase === 'ready' ? info.latest :
+                    info.multipart && info.update?.kind === 'ready' && info.update.version === info.bundled ? info.bundled : '';
                 if (!target) return fail(t('gameUpdate.reasonApply'));
                 work.version = target;
                 paintUpdateBar();
@@ -2177,12 +2182,17 @@
                 await gameState(tile);
                 if (!tile.game.ready) return fail(t('gameUpdate.reasonUnknown'));
             } else {
-                // The runtime check names the downloaded runtime once it has looked at it.
+                // The runtime check names the downloaded runtime once it has looked at it (gameState waits
+                // while it checks); a status read just before that check began is asked again a few times.
                 let target = '';
-                for (let attempt = 0; attempt < 20 && !target; attempt++) {
-                    if (attempt) await sleep(250);
+                const deadline = Date.now() + 120000;
+                for (let quiet = 0; !target && quiet < 8 && Date.now() < deadline;) {
                     await gameState(tile);
                     target = tile.game.runtimeUpdateVersion || '';
+                    if (!target && !tile.game.checkingRuntime) {
+                        quiet++;
+                        await sleep(250);
+                    }
                 }
                 if (!target) return fail(t('gameUpdate.reasonApply'));
                 work.version = target;
@@ -2197,9 +2207,31 @@
                 }
                 if (!result?.success)
                     return fail(result?.error === 'in-use' ? t('gameUpdate.reasonInUse') : result?.error || t('gameUpdate.reasonUnknown'));
-                // Play starts only on a runtime the check passes.
+                // Play starts only on a runtime the check passes. One that does not is undone: Restore
+                // selects the runtime it replaced (runtimeUndoVersion), which the update kept.
                 await gameState(tile);
-                if (!tile.game.ready) return fail(tile.game.runtimeError || t('gameUpdate.reasonUnknown'));
+                if (!tile.game.ready) {
+                    const reason = tile.game.runtimeError || t('gameUpdate.reasonUnknown');
+                    const previous = tile.game.runtimeUndoVersion || '';
+                    if (previous) {
+                        work.stage = 'restoring';
+                        paintUpdateBar();
+                        if (await run(commands.changeRuntime, { operation: 'rollback', version: previous })) {
+                            let undone;
+                            for (;;) {
+                                undone = await run(commands.runtimeStatus);
+                                if (!undone?.busy) break;
+                                await sleep(250);
+                            }
+                            await gameState(tile);
+                            await refreshParts();
+                            await view.followGame(key);
+                            if (undone?.success && tile.game.ready) return { result: 'undone', reason, version: target, previous };
+                        }
+                    }
+                    await refreshParts();
+                    return { result: 'broken', reason, version: target };
+                }
                 await refreshParts();
             }
             await view.followGame(key);
@@ -2232,7 +2264,9 @@
         const game = tile.desc.displayName;
         const title = t('gameUpdate.title');
         const cancel = { label: t('common.cancel'), cancel: true };
-        const playThis = { label: t('gameUpdate.playThis'), secondary: true };
+        // After the player went back from an update, the prompt starts on Play this version.
+        const restored = !!info?.update?.declined;
+        const playThis = { label: t('gameUpdate.playThis'), secondary: true, focus: restored };
         if (update.kind === 'needsLauncher') {
             const choice = await window.showMessageBox(title, t('gameUpdate.bodyLauncher',
                 { game, version: update.version, launcher: update.launcher }), [t('gameUpdate.updateLauncher'), playThis, cancel]);
@@ -2256,6 +2290,17 @@
             }
             paintHome();
             const reason = String(outcome.reason || t('gameUpdate.reasonUnknown')).trim().replace(/[.。]+$/, '');
+            if (outcome.result === 'undone') {
+                const next = await window.showMessageBox(title, t('gameUpdate.undone',
+                    { game, version: outcome.version, previous: outcome.previous, reason }),
+                    [{ label: t('gameUpdate.playThis'), focus: true }, cancel]);
+                return next === 0 ? 'play' : '';
+            }
+            if (outcome.result === 'broken') {
+                await window.showMessageBox(title, t('gameUpdate.broken', { game, version: outcome.version, reason }),
+                    [{ label: t('common.ok'), cancel: true }]);
+                return '';
+            }
             const next = await window.showMessageBox(title, t('gameUpdate.failed', { reason }),
                 [t('gameUpdate.playThis'), { label: t('gameUpdate.tryAgain'), secondary: true }, cancel]);
             if (next !== 1) return next === 0 ? 'play' : '';
@@ -2271,11 +2316,24 @@
         tile.startingPlay = true;
         paintHome();
         try {
+            // The other player may have updated since the last check: ask the feed again, at most every
+            // 10 minutes per game. A failed check shows nothing and the match goes ahead.
+            const view = window.GameChannelView;
+            const now = Date.now();
+            if (view?.info(key) && tile.game.ready && !offlineNow() && !tiles().some(owner => owner.gameUpdate) &&
+                !(tile.matchCheckedAt !== undefined && now - tile.matchCheckedAt < MATCH_CHECK_MS)) {
+                tile.matchCheckedAt = now;
+                try {
+                    if (await run('check-game-channel', { game: key })) await view.followGame(key);
+                } catch (error) { console.error(error); }
+            }
             return await offerUpdate(tile) === 'play';
         } finally {
             tile.startingPlay = false;
             tile.gameUpdate = null;
             paintHome();
+            // Restart now (a launcher update started from the prompt) waits for Play to settle.
+            window.LauncherUpdate?.render();
         }
     }
 
@@ -2380,6 +2438,8 @@
             tile.startingPlay = false;
             tile.gameUpdate = null;
             paintHome();
+            // Restart now (a launcher update started from the prompt) waits for Play to settle.
+            window.LauncherUpdate?.render();
         }
     }
 

@@ -38,7 +38,7 @@ function constructMessageBox(title, message, buttons) {
                 button.className = spec.danger ? 'btn btn-danger' : spec.cancel || spec.secondary ? 'btn btn-secondary' : 'btn btn-primary';
                 button.textContent = spec.label;
                 if (spec.danger) button.classList.add('is-danger');
-                if (spec.cancel && destructive) button.setAttribute("data-autofocus", "");
+                if ((spec.cancel && destructive) || spec.focus) button.setAttribute("data-autofocus", "");
                 if (index === escapeIndex) button.setAttribute('data-escape', '');
                 button.addEventListener('click', resolveInternal.bind(this, index));
                 buttonElement.appendChild(button);

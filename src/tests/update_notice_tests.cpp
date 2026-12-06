@@ -110,3 +110,61 @@ TEST(update_notice_asks_again_once_the_launcher_a_set_needed_is_running)
     CHECK(update_notice::should_check(waiting, channel::stable, start + hour, false, false, "1.7.0"));
     CHECK(!update_notice::should_check(waiting, channel::stable, start + hour, true, false, "1.7.0"));
 }
+
+TEST(update_notice_leaves_alone_a_version_the_player_restored_away_from)
+{
+    CHECK(update_notice::declined_key("show23") == "show23-update-declined");
+    CHECK(update_notice::declined("0.2.10", "0.2.10"));
+    CHECK(update_notice::declined("0.2.9", "0.2.10"));
+    // A newer version is offered again.
+    CHECK(!update_notice::declined("0.2.11", "0.2.10"));
+    CHECK(!update_notice::declined("0.2.11-beta.1", "0.2.10"));
+    // Nothing recorded, or damaged.
+    CHECK(!update_notice::declined("0.2.10", ""));
+    CHECK(!update_notice::declined("0.2.10", "junk"));
+    CHECK(!update_notice::declined("", "0.2.10"));
+}
+
+TEST(update_notice_compares_the_offer_with_the_newest_runtime_this_pc_has)
+{
+    using update_notice::classify;
+    const std::optional<update_notice::entry> offer = update_notice::entry{channel::stable, "0.2.10", "", 4096, start};
+    CHECK(update_notice::held("0.2.9", "0.2.8") == "0.2.9");
+    CHECK(update_notice::held("0.2.9", "0.2.11") == "0.2.11");
+    CHECK(update_notice::held("", "0.2.8") == "0.2.8");
+    CHECK(update_notice::held("0.2.9", "") == "0.2.9");
+    // A newer set than anything here.
+    auto found = classify(offer, {"0.2.8", "0.2.9", "1.6.4", ""});
+    CHECK(found.kind == "available" && found.version == "0.2.10" && found.size == 4096);
+    // The active runtime is already at or above the channel's version (set up by another tool, or a
+    // newer channel before): no false "Update available".
+    CHECK(classify(offer, {"0.2.10", "0.2.9", "1.6.4", ""}).kind.empty());
+    CHECK(classify(offer, {"0.2.11", "", "1.6.4", ""}).kind.empty());
+    // Downloaded and not active.
+    found = classify(offer, {"0.2.8", "0.2.10", "1.6.4", ""});
+    CHECK(found.kind == "ready" && found.version == "0.2.10");
+    // Not set up yet: nothing (Home's first download covers it).
+    CHECK(classify(offer, {"", "0.2.10", "1.6.4", ""}).kind.empty());
+    CHECK(classify(std::nullopt, {"0.2.8", "0.2.8", "1.6.4", ""}).kind.empty());
+}
+
+TEST(update_notice_says_nothing_about_a_version_restored_away_from_until_a_newer_one)
+{
+    using update_notice::classify;
+    // After Restore previous from 0.2.10 to 0.2.8: the downloaded 0.2.10 is not offered again.
+    const std::optional<update_notice::entry> same = update_notice::entry{channel::stable, "0.2.10", "", 0, start};
+    CHECK(classify(same, {"0.2.8", "0.2.10", "1.6.4", "0.2.10"}).kind.empty());
+    CHECK(classify(std::nullopt, {"0.2.8", "0.2.10", "1.6.4", "0.2.10"}).kind.empty());
+    // A newer set is offered again.
+    const std::optional<update_notice::entry> newer = update_notice::entry{channel::stable, "0.2.11", "", 7, start};
+    const auto found = classify(newer, {"0.2.8", "0.2.10", "1.6.4", "0.2.10"});
+    CHECK(found.kind == "available" && found.version == "0.2.11");
+    // An update made since (the record is cleared): offered as before.
+    CHECK(classify(same, {"0.2.8", "0.2.10", "1.6.4", ""}).kind == "ready");
+    // A declined downloaded set does not hide a newer one that needs a newer launcher.
+    const std::optional<update_notice::entry> waiting = update_notice::entry{channel::stable, "0.2.11", "9.0.0", 0, start};
+    const auto blocked = classify(waiting, {"0.2.8", "0.2.10", "1.6.4", "0.2.10"});
+    CHECK(blocked.kind == "needsLauncher" && blocked.version == "0.2.11" && blocked.min_launcher == "9.0.0");
+    // Once the launcher is new enough the waiting set is not shown as needing it.
+    CHECK(classify(waiting, {"0.2.8", "0.2.8", "9.0.0", ""}).kind.empty());
+}

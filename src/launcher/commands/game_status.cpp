@@ -30,6 +30,8 @@ namespace commands
             response.AddMember("runtimeUpdateVersion", json(current->update_version), a);
             response.AddMember("runtimeRollbackVersion", json(current->rollback_version), a);
             response.AddMember("runtimeRollbackBlocked", current->rollback_blocked, a);
+            if (!current->ready && !current->undo_version.empty())
+                response.AddMember("runtimeUndoVersion", json(current->undo_version), a);
             if (!current->ready && !current->fresh)
                 response.AddMember("runtimeError", json(current->message), a);
         }

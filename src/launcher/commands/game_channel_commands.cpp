@@ -79,7 +79,9 @@ namespace commands::game_channel_commands
             const auto install = install_of(state);
             const auto active = install.empty() ? std::string{} : game_channel::release_of(install);
             const auto newest = game_channel::release_of(game_channel::select_bundle(*state.hooks.game, state.hooks.launcher_bundle()));
-            if (newest.empty() || release_channel::compare(offered, newest) > 0) return "available";
+            // What this PC already has: the newest bundle or set, or a newer active runtime.
+            const auto have = update_notice::held(newest, active);
+            if (have.empty() || release_channel::compare(offered, have) > 0) return "available";
             if (!active.empty() && release_channel::compare(newest, active) > 0) return "ready";
             return "up-to-date";
         }
@@ -183,34 +185,20 @@ namespace commands::game_channel_commands
             const auto offline = offline_mode();
             const auto cached = load_notice(game.key);
             const auto usable = cached && cached->channel == selected ? cached : std::nullopt;
-            // A set that needed a newer launcher is asked for again once the launcher has been updated.
-            const auto outgrown = usable && !usable->needs_launcher.empty() &&
-                !update_notice::needs_newer_launcher(*usable, launcher_update::running_version());
-            std::string kind, version, needs;
-            std::uint64_t size{};
-            if (!offline && !install.empty() && !active.empty())
+            // The player went back from this version with Restore: no notice until a newer one appears.
+            const auto refused = declined_version(game.key);
+            update_notice::notice found;
+            if (!offline && !install.empty())
             {
                 const auto newest = game_channel::release_of(game_channel::select_bundle(game, state.hooks.launcher_bundle()));
-                if (usable && !outgrown && usable->needs_launcher.empty() && !usable->version.empty() &&
-                    (newest.empty() || release_channel::compare(usable->version, newest) > 0))
-                {
-                    kind = "available";
-                    version = usable->version;
-                    size = state.offer && state.offer->set.version == version ? state.missing : usable->size;
-                }
-                else if (!newest.empty() && release_channel::compare(newest, active) > 0)
-                {
-                    kind = "ready";
-                    version = newest;
-                }
-                else if (usable && !outgrown && !usable->needs_launcher.empty() &&
-                         (newest.empty() || release_channel::compare(usable->version, newest) > 0))
-                {
-                    kind = "needsLauncher";
-                    version = usable->version;
-                    needs = usable->needs_launcher;
-                }
+                const auto running = launcher_update::running_version();
+                found = update_notice::classify(usable, {active, newest, running, refused});
+                if (found.kind == "available" && state.offer && state.offer->set.version == found.version) found.size = state.missing;
             }
+            const auto& kind = found.kind;
+            const auto& version = found.version;
+            const auto& needs = found.min_launcher;
+            const auto size = found.size;
             const auto due = !install.empty() && notice_due(cached, selected);
             const auto json = [&a](const std::string& text)
             {
@@ -221,6 +209,7 @@ namespace commands::game_channel_commands
             notice.AddMember("version", json(version), a);
             notice.AddMember("size", size, a);
             notice.AddMember("minLauncher", json(needs), a);
+            notice.AddMember("declined", json(refused), a);
             notice.AddMember("due", due, a);
             notice.AddMember("checkedAt", usable ? usable->checked_at : 0, a);
             response.AddMember("update", notice, a);
@@ -512,6 +501,17 @@ namespace commands::game_channel_commands
     {
         return !offline_mode() && background_checks_allowed() && update_notice::should_check(cached, selected,
             update_notice::now_ms(), false, false, launcher_update::running_version());
+    }
+
+    void record_runtime_change(const std::string_view game, const bool restored, const std::string_view left)
+    {
+        utils::properties::store(update_notice::declined_key(game),
+            restored && parts::is_version(left) ? std::string(left) : std::string{});
+    }
+
+    std::string declined_version(const std::string_view game)
+    {
+        return utils::properties::load(update_notice::declined_key(game)).value_or("");
     }
 
     void store_notice(const std::string_view game, const bool remember, const update_notice::entry& value)

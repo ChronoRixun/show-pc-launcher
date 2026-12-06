@@ -40,6 +40,9 @@ namespace parts
         std::string update_version;
         std::string rollback_version;
         bool rollback_blocked{};
+        // The active runtime failed its check and the runtime it replaced can be restored: what undoes an
+        // update whose new runtime does not pass (change_runtime's rollback accepts it).
+        std::string undo_version;
     };
 
     enum class runtime_change { update, rollback };

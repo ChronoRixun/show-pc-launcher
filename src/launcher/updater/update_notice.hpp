@@ -26,6 +26,11 @@ namespace update_notice
 
     // The settings key of a game's entry: "<game>-update-check".
     std::string key(std::string_view game);
+    // The settings key of the version a player went back from with Restore: "<game>-update-declined".
+    // The notice leaves that version (and older ones) alone until a newer one appears or an update is made.
+    std::string declined_key(std::string_view game);
+    // Whether `version` is one the player went back from (`declined` or older).
+    bool declined(std::string_view version, std::string_view declined);
 
     std::string serialize(const entry& value);
     // Strict: a damaged or unknown entry reads as none, so the next start checks again.
@@ -39,6 +44,30 @@ namespace update_notice
                       bool offline, bool forced, std::string_view running_launcher = {});
     // The cached set needs a newer launcher than `running_launcher`.
     bool needs_newer_launcher(const entry& cached, std::string_view running_launcher);
+
+    // The higher of the newest bundle or assembled set and the active runtime: what this PC already has.
+    std::string held(std::string_view newest, std::string_view active);
+
+    struct local
+    {
+        std::string_view active;           // the install's active runtime ("" before one is installed)
+        std::string_view newest;           // the newest launcher bundle or assembled set ("" for none)
+        std::string_view running_launcher;
+        std::string_view declined;         // the version the player went back from with Restore
+    };
+
+    struct notice
+    {
+        std::string kind;    // "available", "ready", "needsLauncher" or "" (none)
+        std::string version;
+        std::string min_launcher;
+        std::uint64_t size{};
+    };
+
+    // What the tile says, from the last check on the game's channel (`usable`, if any) and what this
+    // PC has: a newer set to download, a downloaded runtime newer than the active one, or a newer set
+    // that needs a newer launcher, in that order. A declined version (or older) is never offered.
+    notice classify(const std::optional<entry>& usable, const local& here);
 
     std::int64_t now_ms();
 }

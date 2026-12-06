@@ -599,6 +599,22 @@ namespace parts
         });
     }
 
+    namespace
+    {
+        // The runtime the active one replaced, when Restore may select it (empty otherwise).
+        std::string restorable_runtime(const fs::path& install, const installed_runtime& active, std::string_view launcher_version,
+                                       const server_layout required, bool& blocked)
+        {
+            blocked = false;
+            const auto previous = previous_runtime(install, active.root.filename().string());
+            if (previous.empty()) return {};
+            const auto retained = read_runtime(install, previous);
+            if (!complete_layout(retained, required)) return {};
+            blocked = !server_state_error(install, retained.manifests[index(id::server)]->version).empty();
+            return !blocked && frozen_source(retained, launcher_version, required) && exact_runtime_files(retained) ? previous : std::string{};
+        }
+    }
+
     runtime_check inspect_bundled_runtime(const fs::path& bundle, const fs::path& install, std::string_view launcher_version,
                                           const server_layout required)
     {
@@ -611,23 +627,26 @@ namespace parts
             if (newer_bundle(active, source) && separate_roots(bundle, install) && frozen_source(source, launcher_version, required) &&
                 server_state_error(install, source.manifests[index(id::server)]->version).empty())
                 status.update_version = source.root.filename().string();
-            const auto previous = previous_runtime(install, active.root.filename().string());
-            if (!previous.empty())
-            {
-                const auto retained = read_runtime(install, previous);
-                if (complete_layout(retained, required))
-                {
-                    status.rollback_blocked = !server_state_error(install, retained.manifests[index(id::server)]->version).empty();
-                    if (!status.rollback_blocked && frozen_source(retained, launcher_version, required) && exact_runtime_files(retained))
-                        status.rollback_version = previous;
-                }
-            }
+            status.rollback_version = restorable_runtime(install, active, launcher_version, required, status.rollback_blocked);
             return status;
         }
+        // A failed check of a runtime with a restorable predecessor can be undone.
+        std::string undo;
+        if (complete_layout(active, required))
+        {
+            bool blocked{};
+            undo = restorable_runtime(install, active, launcher_version, required, blocked);
+        }
+        const auto failed = [&undo](runtime_check status)
+        {
+            status.undo_version = undo;
+            return status;
+        };
         const auto source = read_runtime(bundle);
-        if (!separate_roots(bundle, install) || !frozen_source(source, launcher_version, required)) return {false, false, false, verification};
+        if (!separate_roots(bundle, install) || !frozen_source(source, launcher_version, required))
+            return failed({false, false, false, verification});
         const auto server_version = source.manifests[index(id::server)]->version;
-        if (const auto error = server_state_error(install, server_version); !error.empty()) return {false, false, false, error};
+        if (const auto error = server_state_error(install, server_version); !error.empty()) return failed({false, false, false, error});
         const auto release = source.root.filename().string();
         if (runtime_selection_missing(install))
         {
@@ -636,7 +655,7 @@ namespace parts
             return {false, false, false, "The bundled runtime needs a fresh install folder."};
         }
         const auto error = repair_error(install, source, active, release, launcher_version);
-        return {false, false, error.empty() || error == "in-use", verification};
+        return failed({false, false, error.empty() || error == "in-use", verification});
     }
 
     bool stage_bundled_runtime(const fs::path& bundle, const fs::path& install, std::string_view launcher_version,
