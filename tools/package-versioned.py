@@ -19,6 +19,8 @@ BRAND = dict(re.findall(r'^#define LAUNCHER_BRAND_(\w+) "([^"]+)"$',
 EXE = BRAND["SLOT_EXE"]
 MARKERS = ("LAUNCHER_FIXTURE_PORT", "LAUNCHER_UPDATE_FIXTURE", "show-pc-update-fixture-",
            "fixture-mode", "fixture-before-image")
+# Compiled only into a rehearsal build with test hooks (src/launcher/test_hooks/test_env.cpp).
+TEST_HOOKS_MARKER = "LAUNCHER_TEST_HOOKS_BUILD"
 PARTS = {"emulator": "emulator", "server": "server", "profile": "tools/profile"}
 # The bundled Show 23 runtime has its own version line (docs/game-channel.md). It is always given
 # explicitly and never taken from the launcher version: an install's server floor follows it.
@@ -75,6 +77,8 @@ def verify_build(exe, release):
     image = exe.read_bytes()
     if image[:2] != b"MZ":
         raise ValueError(f"Expected a Windows executable: {exe.name}")
+    if TEST_HOOKS_MARKER.encode() in image or TEST_HOOKS_MARKER.encode("utf-16-le") in image:
+        raise ValueError(f"A test-hooks (rehearsal) build cannot be packaged for release: {exe.name}")
     for marker in MARKERS:
         if marker.encode() in image or marker.encode("utf-16-le") in image:
             raise ValueError(f"Update fixture executable cannot be packaged: {exe.name}")

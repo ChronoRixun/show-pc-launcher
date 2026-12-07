@@ -120,6 +120,12 @@ namespace show24::online
         if (utils::test_instance::active() && fixture_variable("LAUNCHER_FIXTURE_SHOW24_PVP_SERVICE"))
             return utils::properties::load(property_keys::OFFLINE_MODE) != "true";
 #endif
+#ifdef LAUNCHER_BUILD_TEST_HOOKS
+        // A rehearsal test instance is offline for the launcher's own release checks only (main.cpp adds
+        // the flag); online play follows the saved Offline mode and the network.
+        if (utils::test_instance::active())
+            return utils::properties::load(property_keys::OFFLINE_MODE) != "true" && network_available();
+#endif
         return !launcher_offline && network_available();
     }
 

@@ -63,6 +63,7 @@ namespace show24::online
     // Online play can be used: the launcher is not offline (launcher_offline: the -offline flag or the
     // saved Offline mode) and the PC has a network. A test instance is always offline; with the fixture
     // service override it counts only the saved Offline mode and needs no network (the fake is loopback).
+    // In a test-hooks (rehearsal) build a test instance counts the saved Offline mode and the network.
     bool connected(bool launcher_offline);
 
     // The variables Play adds to the server's environment with the switch on (and to friend-runtime-env).

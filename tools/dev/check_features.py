@@ -2693,6 +2693,71 @@ LATER_BETA_VARIABLES = ("SHOW24_PVP_DD_RANKED", "SHOW24_PVP_DD_EVENTS", "SHOW24_
                         "SHOW24_PVP_DD_BR", "SHOW24_PVP_BR_FILE")
 
 
+TEST_HOOKS_MARKER = b"LAUNCHER_TEST_HOOKS_BUILD"
+
+
+def test_env_hooks(work, exe, env, name):
+    """--test-env: in a test-hooks build, an allowlisted engine variable reaches the stand-in engine, the
+    launcher log lists only its name, nothing reaches the server, and a file with another name stops the
+    launcher at start with the reason. In any other build the option is unknown and changes nothing."""
+    image = exe.read_bytes()
+    hooks = TEST_HOOKS_MARKER in image or TEST_HOOKS_MARKER.decode().encode("utf-16-le") in image
+    instance = f"{name}-hooks"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "test-env"
+    install = data / "fixture-install"  # the fixture game always installs there
+    engine_log, server_log = root / "engine.json", root / "server.json"
+    pad = root / "pad script.txt"
+    write(pad, b"fixture pad\n")
+    env_file = root / "test env.txt"
+    write(env_file, f"BB_AUDIO=none\r\nBB_PAD_FILE={pad}\r\n".encode("utf-8"))
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    stage_bundle(data / "fixture-bundle")
+    port, first, second = available_ports()
+    env = dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine_log), LAUNCHER_FIXTURE_SERVER_OUTPUT=str(server_log),
+               LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}", LAUNCHER_FIXTURE_MULTI_PROCESS="1",
+               BB_AUDIO="inherited", BB_PAD_FILE="inherited")
+    with session(instance, port, exe, env, flags=("--test-env", str(env_file))) as launcher:
+        expect(launcher.command("setup-fixture", {"kind": "folder", "install": str(install)}), {"busy": True})
+        setup_state = launcher.wait_command("get-fixture-setup", lambda state: not state["busy"])
+        assert setup_state["stages"]["finish"]["state"] == "done", setup_state
+        launcher.wait_command("get-fixture", lambda state: not state["checkingRuntime"] and state["ready"])
+        expect(launcher.command("play-fixture", {"playerName": "Fixture_Player"}), True)
+        launcher.wait_command("get-fixture-play", lambda state: (state["phase"] == "playing" and engine_log.exists())
+                              or "result" in state)
+        trace = json.loads(engine_log.read_bytes())
+        server = json.loads(server_log.read_bytes())
+        expect(launcher.command("stop-fixture-play"), True)
+        launcher.wait_command("get-fixture-play", lambda state: state["phase"] == "idle")
+    engine_vars = {key: trace["environment"].get(key) for key in ("BB_AUDIO", "BB_PAD_FILE")}
+    log_file = data / "data/logs/show-pc.log"  # written only when the launcher logs something
+    log = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else ""
+    if not hooks:
+        # Unknown to this build: the engine keeps the launcher's own environment (the launcher drops
+        # the BB_ variables it inherited, as before).
+        expect(engine_vars, {"BB_AUDIO": None, "BB_PAD_FILE": None})
+        assert "test-env" not in log, log
+        return {"hooks": False, "engine": engine_vars}
+    expect(engine_vars, {"BB_AUDIO": "none", "BB_PAD_FILE": str(pad)})
+    assert "BB_AUDIO" not in json.dumps(server["environment"]), server
+    lines = [line for line in log.splitlines() if "--test-env" in line]
+    assert lines and all(line.rstrip().endswith("BB_AUDIO, BB_PAD_FILE") for line in lines), lines
+    assert str(pad) not in log, log
+
+    # A name outside the allowlist: the launcher refuses at start and says why.
+    refused_instance = f"{name}-hooksbad"
+    refused_data = exe.parent / f"{brand.ROOT}-test-{refused_instance.lower()}"
+    bad_file = root / "server env.txt"
+    write(bad_file, b"BB_AUDIO=none\nSHOW24_PVP_SERVICE=127.0.0.1:1\n")
+    result = subprocess.run([exe, "-portable", "-test-instance", refused_instance, "--test-env", str(bad_file)],
+                            env=env, capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+    message = (refused_data / "test-error.txt").read_text(encoding="utf-8", errors="replace")
+    expect(result.returncode, 1)
+    assert "SHOW24_PVP_SERVICE is not an allowed engine variable" in message, message
+    return {"hooks": True, "engine": engine_vars, "log": lines, "refused": message}
+
+
 def declare_fixture_online(install, enabled=True):
     """Mark the installed server part the way the set assembler marks a pvp-online-v1 set (or unmark it)."""
     version = (install / "manifests/runtime.txt").read_text().strip()
@@ -5238,6 +5303,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("settings-channel-follow", lambda: settings_channel_follow(work, exe, env, name, packager))
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
     show24_online_checks(report, work, exe, env, name)
+    report.check("test-env-hooks", lambda: test_env_hooks(work, exe, env, name))
     report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
     report.check("show23-roster-saves", lambda: show23_roster_saves(work, exe, env, name))
     report.check("show24-roster-saves", lambda: show24_roster_saves(work, exe, env, name))

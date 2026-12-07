@@ -83,7 +83,9 @@ int wmain(int argc, wchar_t **argv)
         /* The Show 24 engine's run.py settings. */
         L"BB_EXE", L"BB_LOADEXEC_FILE", L"BB_IME_TEXT",
         /* Show 24 online play: the account friend-runtime-env printed. */
-        L"BB_LOCAL_ACCOUNT_ID"
+        L"BB_LOCAL_ACCOUNT_ID",
+        /* Rehearsal test hooks (--test-env). */
+        L"BB_PAD_FILE", L"BB_AUDIO", L"BB_FRAME_DUMP_TRIGGER", L"BB_DUMP_DIR"
     };
     // The runtime's capability query: one line on stdout, nothing started.
     if (argc == 2 && !wcscmp(argv[1], L"--show23-capabilities"))

@@ -57,6 +57,10 @@ namespace cef
             char value[4]{};
             separate = GetEnvironmentVariableA("LAUNCHER_FIXTURE_MULTI_PROCESS", value, sizeof(value)) == 1 && value[0] == '1';
 #endif
+#ifdef LAUNCHER_BUILD_TEST_HOOKS
+            // A rehearsal test instance plays real games from the page: keep the page in its own processes.
+            separate = true;
+#endif
             if (!separate)
             {
                 command_line->AppendSwitch("single-process");

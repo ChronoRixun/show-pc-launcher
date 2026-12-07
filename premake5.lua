@@ -41,6 +41,11 @@ newoption {
 }
 
 newoption {
+    trigger = "test-hooks",
+    description = "Rehearsal-only test hooks (--test-env in test instances). Never for a release package."
+}
+
+newoption {
     trigger = "hide-show24-tile",
     description = "List the MLB The Show 24 tile only in test instances (by default every build lists it)."
 }
@@ -52,6 +57,9 @@ newoption {
 
 if _OPTIONS["update-fixture"] then
     assert(os.getenv("LAUNCHER_BUILD_UPDATE_FIXTURE") == "1", "Explicit fixture build approval is required.")
+end
+if _OPTIONS["test-hooks"] then
+    assert(os.getenv("LAUNCHER_BUILD_TEST_HOOKS") == "1", "Explicit test-hooks build approval is required.")
 end
 
 local function git_value(command)
@@ -183,6 +191,7 @@ dependencies.imports()
 
 project "show-pc"
 if _OPTIONS["update-fixture"] then defines {"LAUNCHER_UPDATE_FIXTURE"} end
+if _OPTIONS["test-hooks"] then defines {"LAUNCHER_BUILD_TEST_HOOKS"} end
 if _OPTIONS["hide-show24-tile"] then defines {"LAUNCHER_HIDE_SHOW24_TILE"} end
 if _OPTIONS["hide-show20-tile"] then defines {"LAUNCHER_HIDE_SHOW20_TILE"} end
 kind "WindowedApp"
@@ -247,11 +256,12 @@ filter {}
 project "show-pc-tests"
 dependson {"show-pc-bootstrap"}
 if _OPTIONS["update-fixture"] then defines {"LAUNCHER_UPDATE_FIXTURE"} end
+if _OPTIONS["test-hooks"] then defines {"LAUNCHER_BUILD_TEST_HOOKS"} end
 kind "ConsoleApp"
 language "C++"
 files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp", "./src/launcher/versioned_start.cpp",
        "./src/launcher/games/show23.cpp", "./src/launcher/games/dry_run.cpp", "./src/launcher/games/fixture.cpp",
-       "./src/launcher/games/show24.cpp", "./src/launcher/games/show24/show24.cpp", "./src/launcher/games/show24/online.cpp", "./src/launcher/games/show26.cpp",
+       "./src/launcher/games/show24.cpp", "./src/launcher/games/show24/show24.cpp", "./src/launcher/games/show24/online.cpp", "./src/launcher/test_hooks/test_env.cpp", "./src/launcher/games/show26.cpp",
        "./src/launcher/games/show26_card_progress.cpp",
        "./src/launcher/games/show26_install.cpp",
        "./src/launcher/games/show20.cpp", "./src/launcher/games/show20/show20.cpp",

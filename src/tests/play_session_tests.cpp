@@ -6,6 +6,7 @@
 #include "show23/card_import.hpp"
 #include "show23/play_session.hpp"
 #include "games/show24/online.hpp"
+#include "test_hooks/test_env.hpp"
 #include "test.hpp"
 
 #include <WS2tcpip.h>
@@ -298,6 +299,7 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
         record_manifest_environment(profile / "engine-overlay");
         write(profile / "engine-online", utils::string::convert(environment(L"BB_LOCAL_ACCOUNT_ID") + L"|" +
             environment(L"BB_USER_NAME")));
+        write(profile / "engine-hooks", utils::string::convert(environment(L"BB_AUDIO") + L"|" + environment(L"BB_PAD_FILE")));
         if (engine_mode == "hang") Sleep(INFINITE);
         if (engine_mode == "bad")
         {
@@ -325,6 +327,7 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
         environment(L"SHOW24_PVP_DD_CASUAL") + L"|" + environment(L"SHOW24_PVP_DD_FRIEND") + L"|" +
         environment(L"SHOW24_PVP_NAME") + L"|" + environment(L"SHOW24_PVP_DD_RANKED")));
     if (stop_option) write(profile / "server-stop-file", utils::string::convert(stop_file.native()));
+    write(profile / "server-hooks", utils::string::convert(environment(L"BB_AUDIO") + L"|" + environment(L"BB_PAD_FILE")));
     if (show24 && (environment(L"SHOW24_BUILD") != L"0100" || !environment(L"SHOW24_ROSTER_FIXTURE").empty()))
         return 96;
     write(profile / "server-pid", std::to_string(GetCurrentProcessId()));
@@ -901,3 +904,18 @@ TEST(show24_online_setup_times_out)
     CHECK(f.terminated("online-pid"));
     CHECK(!f.pid("prepare-pid") && !f.pid("server-pid") && !f.pid("engine-pid"));
 }
+
+#ifdef LAUNCHER_BUILD_TEST_HOOKS
+TEST(test_hooks_reach_the_engine_and_never_the_server)
+{
+    play_fixture f(games::show24);
+    f.modes("listen", "success");
+    write(f.root / "test env.txt", "BB_AUDIO=none\nBB_PAD_FILE=pad script.txt\n");
+    test_hooks::load({L"--test-env", (f.root / "test env.txt").native()}, true);
+    const auto reset = utils::finally([] { test_hooks::load({}, false); });
+    const auto result = games::show24.play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    CHECK(read(f.profile() / "engine-hooks") == "none|pad script.txt");
+    CHECK(read(f.profile() / "server-hooks") == "|");
+}
+#endif

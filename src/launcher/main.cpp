@@ -14,6 +14,7 @@
 #include "updater/game_channel.hpp"
 #include "updater/part_store.hpp"
 #include "updater/release_source.hpp"
+#include "test_hooks/test_env.hpp"
 #include "show23/game_record.hpp"
 #include <versions/records.hpp>
 #include <versions/update_fixture.hpp>
@@ -28,6 +29,7 @@
 #include <utils/properties.hpp>
 #include <utils/property_keys.hpp>
 #include <utils/io.hpp>
+#include <utils/logger.hpp>
 #include <utils/nt.hpp>
 #include <utils/test_instance.hpp>
 
@@ -545,6 +547,10 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
             run_watchdog();
             return run_subprocess(lib, utils::properties::get_appdata_path());
         }
+#ifdef LAUNCHER_BUILD_TEST_HOOKS
+        // Rehearsal builds only: --test-env <file> in a -portable -test-instance launcher.
+        test_hooks::load(test);
+#endif
 
         if (versioned && !utils::flags::has_flag("-bootstrap"))
         {
@@ -564,6 +570,11 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
         set_working_directory();
         const auto path = utils::properties::get_appdata_path();
         enable_dpi_awareness();
+#ifdef LAUNCHER_BUILD_TEST_HOOKS
+        // The log opens in the data folder: list the names --test-env merges, never their values.
+        utils::logger::write("{}: --test-env merges into the engine environment: {}", std::string_view(test_hooks::marker),
+            test_hooks::names().empty() ? std::string("nothing") : test_hooks::names());
+#endif
 
 #if defined(DEBUG)
         if (!test)

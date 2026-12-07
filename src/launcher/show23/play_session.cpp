@@ -7,11 +7,13 @@
 #include "updater/part_store.hpp"
 #include "mods/game_mods.hpp"
 #include "games/show24/online.hpp"
+#include "test_hooks/test_env.hpp"
 
 #include <WS2tcpip.h>
 #include <iphlpapi.h>
 #include <utils/string.hpp>
 #include <utils/finally.hpp>
+#include <utils/logger.hpp>
 #include <utils/named_mutex.hpp>
 #include <utils/test_instance.hpp>
 
@@ -565,6 +567,14 @@ namespace show23
             set_variable(plan.environment, L"BB_LOCAL_ACCOUNT_ID", utils::string::convert(online_values->account_id));
             set_variable(plan.environment, L"BB_USER_NAME", utils::string::convert(online_values->user_name));
         }
+#ifdef LAUNCHER_BUILD_TEST_HOOKS
+        // Rehearsal builds: the engine variables of --test-env (names only in the log).
+        if (const auto& extra = test_hooks::engine_variables(); !extra.empty())
+        {
+            for (const auto& [name, value] : extra) set_variable(plan.environment, name, value);
+            utils::logger::write("{}: engine environment from --test-env: {}", std::string_view(test_hooks::marker), test_hooks::names());
+        }
+#endif
         {
             const auto output = open_log(engine_log, inherit);
             if (!output || !engine.start(plan.executable, plan.directory, plan.arguments, input.get(), output.get(),

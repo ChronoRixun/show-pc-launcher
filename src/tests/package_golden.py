@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import sys
 from zipfile import ZipFile
@@ -127,6 +128,34 @@ def check_set_capabilities(staging, runtime):
     print("Runtime set capability flags, compatibility floor, and uniqueness match the launcher schema")
 
 
+def check_test_hooks_refused(root, package, engine, server):
+    """A rehearsal build with test hooks carries LAUNCHER_TEST_HOOKS_BUILD: the packager and the release
+    script refuse it (as ASCII or UTF-16 text, in either executable)."""
+    marker = "LAUNCHER_TEST_HOOKS_BUILD"
+    shutil.copyfile(REPO / "tools/package-release.ps1", root / "tools/package-release.ps1")
+    write(root, "src/common/brand.hpp", (REPO / "src/common/brand.hpp").read_bytes())
+    for name in (brand.ENTRY, brand.BOOTSTRAP_BUILD):
+        exe = root / "build/bin/x64/Release" / name
+        original = exe.read_bytes()
+        for encoded in (marker.encode(), marker.encode("utf-16-le")):
+            exe.write_bytes(original + encoded)
+            try:
+                package(TAG, "0.2.0", engine, server, root / "refused", runtime=TAG)
+            except ValueError as error:
+                assert "test-hooks" in str(error), error
+            else:
+                raise AssertionError(f"The packager accepted a test-hooks {name}")
+            assert not (root / "refused" / (ARCHIVE + ".zip")).exists()
+            result = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                                     str(root / "tools/package-release.ps1"), "-Version", TAG, "-RuntimeVersion", TAG,
+                                     "-EnginePackage", str(engine), "-ServerFolder", str(server),
+                                     "-OutDir", str(root / "refused")],
+                                    capture_output=True, text=True, check=False)
+            assert result.returncode != 0 and "test-hooks (rehearsal) build" in result.stdout + result.stderr, result
+        exe.write_bytes(original)
+    print("The packager and package-release.ps1 refuse a test-hooks build")
+
+
 def main():
     packager = runpy.run_path(str(REPO / "tools/package-versioned.py"))
     package = packager["package"]
@@ -144,6 +173,7 @@ def main():
             check("portable-inventory.txt", archive.read(f"{ARCHIVE}/{brand.ROOT}/versions/{TAG}/version.txt"))
         print(f"{len(paths)} package paths and the sealed inventory match the golden files")
         check_set_capabilities(root, check_show20_card_manifest(root, engine, packager["stage_runtime"]))
+        check_test_hooks_refused(root, package, engine, server)
 
 
 if __name__ == "__main__":
