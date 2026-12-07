@@ -3909,6 +3909,10 @@ def game_update_notice(work, exe, env, name, packager):
                     expect(launcher.command("download-game-channel", {"game": "show23", "version": version}), True)
                     launcher.wait_command("get-game-channel", lambda c: c["phase"] == "ready" and not c["busy"],
                                           {"game": "show23"}, timeout=120)
+                    # The page's own download announces a ready set, and the tile then reads its status again
+                    # (which offers the downloaded runtime); the command above does not, so announce it here.
+                    launcher.evaluate("document.dispatchEvent(new CustomEvent('game-runtime-ready', "
+                                      "{detail: {game: 'show23'}}))")
                     launcher.evaluate("document.getElementById('settings').click()")
                     shown(launcher, "!$('settings-update-runtime').hidden && !$('settings-update-runtime').disabled", timeout=120)
                     launcher.evaluate("document.getElementById('settings-update-runtime').click()")
