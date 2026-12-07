@@ -28,21 +28,20 @@ namespace
     struct local_listener
     {
         SOCKET socket_ = INVALID_SOCKET;
-        std::uint16_t port{};
 
-        bool open(std::uint16_t desired = 0, std::uint32_t host = htonl(INADDR_LOOPBACK))
+        bool open(std::uint16_t port, std::uint32_t host = htonl(INADDR_LOOPBACK))
         {
             socket_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+            if (socket_ == INVALID_SOCKET) return false;
+            const BOOL exclusive = TRUE;
             sockaddr_in address{};
             address.sin_family = AF_INET;
             address.sin_addr.s_addr = host;
-            address.sin_port = htons(desired);
-            int size = sizeof(address);
-            if (socket_ == INVALID_SOCKET || bind(socket_, reinterpret_cast<const sockaddr*>(&address), size) != 0 ||
-                listen(socket_, SOMAXCONN) != 0 ||
-                getsockname(socket_, reinterpret_cast<sockaddr*>(&address), &size) != 0) return false;
-            port = ntohs(address.sin_port);
-            return true;
+            address.sin_port = htons(port);
+            return setsockopt(socket_, SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
+                              reinterpret_cast<const char*>(&exclusive), sizeof(exclusive)) == 0 &&
+                bind(socket_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0 &&
+                listen(socket_, SOMAXCONN) == 0;
         }
 
         ~local_listener() { if (socket_ != INVALID_SOCKET) closesocket(socket_); }
@@ -64,6 +63,30 @@ namespace
         if (inet_pton(AF_INET, game.server_host, &address) != 1)
             throw std::runtime_error("Could not read fixture loopback address");
         return address.s_addr;
+    }
+
+    std::uint16_t claim_fixture_port(std::uint32_t host, input_paths::handle& claim)
+    {
+        // Bind(0) uses the same pool as client connections. Play needs the probe socket closed
+        // for its own port check, and preparation runs before the fake server can bind.
+        constexpr unsigned first = 20000, count = 8192; // Below the default Windows dynamic range.
+        static unsigned next = GetCurrentProcessId() % count;
+        for (unsigned attempt = 0; attempt < count; ++attempt)
+        {
+            const auto port = static_cast<std::uint16_t>(first + next);
+            next = (next + 1) % count;
+            // Keep other native test processes off this port until the fixture has finished.
+            const auto name = L"Local\\ShowPC.NativePlayFixture.Port." + std::to_wstring(port);
+            input_paths::handle reservation(CreateMutexW(nullptr, FALSE, name.c_str()));
+            const auto error = GetLastError();
+            if (!reservation) throw std::runtime_error("Could not claim a Play fixture port");
+            if (error == ERROR_ALREADY_EXISTS) continue;
+            local_listener probe;
+            if (!probe.open(port, host)) continue;
+            claim = std::move(reservation);
+            return port;
+        }
+        throw std::runtime_error("Could not find an available Play fixture port");
     }
 
     std::wstring environment(const wchar_t* name)
@@ -115,6 +138,7 @@ namespace
         play_request request;
         play_options options;
         WSADATA network{};
+        std::array<input_paths::handle, 2> port_claims;
 
         explicit play_fixture(const games::game_descriptor& game = games::show23) : game(game)
         {
@@ -143,14 +167,17 @@ namespace
             fs::copy_file(path, request.python);
             fs::copy_file(path, request.engine / "bb-probe.exe");
             if (WSAStartup(MAKEWORD(2, 2), &network)) throw std::runtime_error("Could not initialize fixture sockets");
-            const auto choose_ports = [&]
+            try
             {
-                local_listener first, second;
                 const auto host = loopback(game);
-                if (!first.open(0, host) || !second.open(0, host)) throw std::runtime_error("Could not reserve fixture ports");
-                return std::array{first.port, second.port};
-            };
-            options.ports = choose_ports();
+                for (std::size_t i = 0; i < options.ports.size(); ++i)
+                    options.ports[i] = claim_fixture_port(host, port_claims[i]);
+            }
+            catch (...)
+            {
+                WSACleanup();
+                throw;
+            }
             options.ready_timeout = std::chrono::seconds(3);
         }
 
@@ -341,7 +368,12 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
     if (WSAStartup(MAKEWORD(2, 2), &network)) return 94;
     local_listener first, second;
     const auto host = loopback(game);
-    if (!first.open(port_a, host) || !second.open(port_b, host)) return 95;
+    if (!first.open(port_a, host) || !second.open(port_b, host))
+    {
+        std::fprintf(stderr, "Fixture could not listen on ports %u and %u (Winsock %d)\n",
+            static_cast<unsigned>(port_a), static_cast<unsigned>(port_b), WSAGetLastError());
+        return 95;
+    }
     // "stop-file": exit 0 once the stop file appears; "ignore-stop": never exit by itself.
     if (server_mode == "stop-file" && !stop_file.empty())
     {
