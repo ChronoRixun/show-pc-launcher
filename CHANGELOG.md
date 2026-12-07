@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+
+- MLB The Show 24 online play (beta). With Show 24 game files that support it, the game page has a **Play online** switch for the Diamond Dynasty friend challenge, Online Rated and DD Casual against other players, from the game's own menus. Your launcher player name is your online name. Both players need the same Show 24 game files release and the same roster mods.
+- After an online game, Stop and closing the launcher wait for the local server to save the match result and show "Saving your match result...". The launcher closes itself when it is done.
+- If an online match stops responding, the Show 24 page says so. Press Stop to leave; nothing is recorded.
+
 ## 1.6.5
 
 - When a game has an update, its tile and Home show "Update available". Play, Host and Join offer "Update and play", which downloads, installs and checks the update and then starts the game, or "Play this version".
