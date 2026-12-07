@@ -13,6 +13,7 @@
 #include <utils/test_instance.hpp>
 
 #include <charconv>
+#include <condition_variable>
 #include <cstddef>
 
 #pragma comment(lib, "iphlpapi.lib")
@@ -199,10 +200,73 @@ namespace show24::online
         return std::nullopt;
     }
 
-    std::optional<abandoned_match> get_match_status(const std::uint16_t web_port)
+    std::optional<abandoned_match> get_match_status(const std::uint16_t web_port, const std::stop_token stop)
     {
         const auto body = utils::http::get_loopback_data(games::show24.server_host, web_port, "/__pvp/match",
-                                                         match_body_limit, 2);
+                                                         match_body_limit, 2, stop);
         return body ? parse_match_status(*body) : std::nullopt;
+    }
+
+    void match_poller::start(const std::uint16_t web_port)
+    {
+        {
+            std::lock_guard lock(mutex_);
+            active_ = true;
+            cached_.reset();
+        }
+        try
+        {
+            worker_ = std::jthread([this, web_port](std::stop_token stop)
+            {
+                try { poll(web_port, stop); }
+                catch (...)
+                {
+                    std::lock_guard lock(mutex_);
+                    cached_.reset();
+                }
+            });
+        }
+        catch (const std::system_error&) {} // Keep Play available if a status worker cannot start.
+    }
+
+    void match_poller::cancel()
+    {
+        worker_.request_stop();
+        std::lock_guard lock(mutex_);
+        active_ = false;
+        cached_.reset();
+    }
+
+    void match_poller::join()
+    {
+        if (worker_.joinable()) worker_.join();
+    }
+
+    bool match_poller::active() const
+    {
+        std::lock_guard lock(mutex_);
+        return active_;
+    }
+
+    std::optional<abandoned_match> match_poller::cached() const
+    {
+        std::lock_guard lock(mutex_);
+        return cached_;
+    }
+
+    void match_poller::poll(const std::uint16_t web_port, const std::stop_token stop)
+    {
+        std::condition_variable_any wait;
+        std::unique_lock lock(mutex_);
+        while (!stop.stop_requested())
+        {
+            const auto next = std::chrono::steady_clock::now() + std::chrono::seconds(6);
+            lock.unlock();
+            const auto match = get_match_status(web_port, stop);
+            lock.lock();
+            if (stop.stop_requested()) break;
+            cached_ = match;
+            wait.wait_until(lock, stop, next, [] { return false; });
+        }
     }
 }

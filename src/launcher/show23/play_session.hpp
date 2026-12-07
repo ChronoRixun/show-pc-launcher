@@ -8,6 +8,8 @@
 #include <chrono>
 #include <functional>
 
+namespace show24::online { class match_poller; }
+
 namespace show23
 {
     // saving: a server with a stop file is still finishing after about a second (a match result).
@@ -69,8 +71,8 @@ namespace show23
         std::chrono::milliseconds activity_wait{std::chrono::seconds(5)};
         std::function<bool()> stop;
         std::function<void(play_phase)> phase;
-        // The bound web port of an online Show 24 session, after the engine starts.
-        std::function<void(std::uint16_t)> online_web_port;
+        // The owning launcher session's match cache and worker, used only for online Show 24.
+        show24::online::match_poller* online_match{};
         // With a stop file: how long the server may take to exit after the file appears (olserver.py
         // LAUNCHER_STOP_WAIT), and how long friend-runtime-env may take.
         std::chrono::milliseconds server_stop_wait{std::chrono::seconds(75)};

@@ -48,6 +48,21 @@ namespace
         ~local_listener() { if (socket_ != INVALID_SOCKET) closesocket(socket_); }
     };
 
+    std::string read_http_request(const SOCKET client)
+    {
+        constexpr DWORD receive_timeout = 500;
+        setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&receive_timeout), sizeof(receive_timeout));
+        char bytes[512]{};
+        std::string request;
+        while (request.find("\r\n\r\n") == request.npos && request.size() < sizeof(bytes))
+        {
+            const auto count = recv(client, bytes, sizeof(bytes), 0);
+            if (count <= 0) return {};
+            request.append(bytes, count);
+        }
+        return request;
+    }
+
     void write(const fs::path& path, std::string_view text)
     {
         fs::create_directories(path.parent_path());
@@ -123,6 +138,39 @@ namespace
     {
         std::ifstream stream(path, std::ios::binary);
         return {std::istreambuf_iterator<char>(stream), {}};
+    }
+
+    int serve_match_fixture(const SOCKET listener, const fs::path& profile, const fs::path& stop_file)
+    {
+        bool replied{};
+        SOCKET hanging = INVALID_SOCKET;
+        const auto close_hanging = utils::finally([&] { if (hanging != INVALID_SOCKET) closesocket(hanging); });
+        while (!fs::exists(stop_file))
+        {
+            fd_set pending;
+            FD_ZERO(&pending);
+            FD_SET(listener, &pending);
+            timeval tick{0, 20000};
+            if (select(0, &pending, nullptr, nullptr, &tick) != 1) continue;
+            auto client = accept(listener, nullptr, nullptr);
+            if (client == INVALID_SOCKET) continue;
+            const auto close = utils::finally([&] { if (client != INVALID_SOCKET) closesocket(client); });
+            if (!read_http_request(client).starts_with("GET /__pvp/match HTTP/")) continue;
+            if (replied)
+            {
+                if (hanging != INVALID_SOCKET) return 97;
+                hanging = std::exchange(client, INVALID_SOCKET);
+                write(profile / "match-hanging", "yes");
+                continue;
+            }
+            const std::string_view body = R"({"state":"abandoned","mode":"dd_casual","since":10})";
+            const auto response = std::format("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.size(), body);
+            const auto bytes = static_cast<int>(response.size());
+            if (send(client, response.data(), bytes, 0) != bytes) return 98;
+            replied = true;
+        }
+        write(profile / "server-stopped-by-file", "yes");
+        return 0;
     }
 
     bool blocked_by_pin(const fs::path& path, DWORD access)
@@ -375,6 +423,8 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
             static_cast<unsigned>(port_a), static_cast<unsigned>(port_b), WSAGetLastError());
         return 95;
     }
+    if (server_mode == "match-poll" && !stop_file.empty())
+        return serve_match_fixture(second.socket_, profile, stop_file);
     // "stop-file": exit 0 once the stop file appears; "ignore-stop": never exit by itself.
     if (server_mode == "stop-file" && !stop_file.empty())
     {
@@ -423,17 +473,14 @@ TEST(show24_online_match_http_limits_and_timeout)
             const auto client = accept(listener.socket_, nullptr, nullptr);
             if (client == INVALID_SOCKET) return std::string{};
             const auto close = utils::finally([&] { closesocket(client); });
-            constexpr DWORD receive_timeout = 5000;
-            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&receive_timeout), sizeof(receive_timeout));
-            char bytes[512]{};
-            std::string request;
-            while (request.find("\r\n\r\n") == request.npos && request.size() < sizeof(bytes))
+            const auto request = read_http_request(client);
+            if (reply.empty())
             {
-                const auto count = recv(client, bytes, sizeof(bytes), 0);
-                if (count <= 0) return std::string{};
-                request.append(bytes, count);
+                constexpr DWORD receive_timeout = 5000;
+                setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&receive_timeout), sizeof(receive_timeout));
+                char byte{};
+                recv(client, &byte, 1, 0); // stall until the timed-out GET disconnects
             }
-            if (reply.empty()) recv(client, bytes, sizeof(bytes), 0); // stall until the timed-out GET disconnects
             else send(client, reply.data(), static_cast<int>(reply.size()), 0);
             return request;
         });
@@ -913,6 +960,40 @@ TEST(show24_online_play_passes_the_account_and_stops_the_server_through_its_file
     CHECK(read(f.profile() / "server-stopped-by-file") == "yes");
     CHECK(f.terminated("server-pid") && f.terminated("engine-pid"));
     CHECK(!fs::exists(f.request.server_stop_file));
+}
+
+TEST(show24_online_match_poller_caches_and_cancels_with_play)
+{
+    play_fixture f(games::show24);
+    f.modes("match-poll", "hang");
+    online_on(f, "ok");
+    show24::online::match_poller poller;
+    f.options.online_match = &poller;
+    std::atomic_bool stopping{};
+    f.options.stop = [&] { return stopping.load(); };
+    std::optional<DWORD> server_code;
+    f.options.server_ended = [&](auto code) { server_code = code; };
+
+    CHECK(!poller.active() && !poller.cached());
+    auto playing = std::async(std::launch::async, [&] { return games::show24.play(f.request, f.options); });
+    const auto stop = utils::finally([&] { stopping = true; });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(12);
+    const auto hanging = f.profile() / "match-hanging";
+    while (!fs::exists(hanging) && playing.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready &&
+           std::chrono::steady_clock::now() < deadline) Sleep(20);
+    CHECK(fs::exists(hanging));
+
+    const auto before_read = std::chrono::steady_clock::now();
+    const auto cached = poller.cached();
+    CHECK(std::chrono::steady_clock::now() - before_read < std::chrono::milliseconds(300));
+    CHECK(poller.active() && cached && cached->mode == "dd_casual" && cached->since == 10);
+    const auto before_stop = std::chrono::steady_clock::now();
+    stopping = true;
+    const auto result = playing.get();
+    CHECK(std::chrono::steady_clock::now() - before_stop < std::chrono::milliseconds(1500));
+    CHECK(result.message == std::string_view("stopped"));
+    CHECK(server_code == DWORD{0} && read(f.profile() / "server-stopped-by-file") == "yes");
+    CHECK(!poller.active() && !poller.cached());
 }
 
 TEST(show24_online_stop_creates_the_file_and_terminates_only_after_the_wait)

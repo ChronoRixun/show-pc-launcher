@@ -19,10 +19,10 @@ namespace utils::http
 {
     std::optional<std::string> get_loopback_data(const char* host, const std::uint16_t port,
                                                const std::string_view path, const std::size_t limit,
-                                               const long timeout_seconds)
+                                               const long timeout_seconds, const std::stop_token stop)
     {
         in_addr address{};
-        if (!port || !path.starts_with('/') || !host ||
+        if (stop.stop_requested() || !port || !path.starts_with('/') || !host ||
             inet_pton(AF_INET, host, &address) != 1 || (ntohl(address.s_addr) >> 24) != 127)
             return std::nullopt;
         auto* curl = curl_easy_init();
@@ -48,12 +48,30 @@ namespace utils::http
             curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write) != CURLE_OK ||
             curl_easy_setopt(curl, CURLOPT_WRITEDATA, &remaining) != CURLE_OK)
             return std::nullopt;
-        long status{};
-        if (curl_easy_perform(curl) != CURLE_OK ||
-            curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status) != CURLE_OK || status != 200)
-            return std::nullopt;
-        body.resize(limit - remaining.size());
-        return body;
+        auto* multi = curl_multi_init();
+        if (!multi) return std::nullopt;
+        const auto cleanup_multi = finally([&] { curl_multi_cleanup(multi); });
+        if (curl_multi_add_handle(multi, curl) != CURLM_OK) return std::nullopt;
+        const auto remove = finally([&] { curl_multi_remove_handle(multi, curl); });
+        while (!stop.stop_requested())
+        {
+            int running{};
+            if (curl_multi_perform(multi, &running) != CURLM_OK) break;
+            if (!running)
+            {
+                int messages{};
+                const auto* done = curl_multi_info_read(multi, &messages);
+                long status{};
+                if (!done || done->msg != CURLMSG_DONE || done->data.result != CURLE_OK ||
+                    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status) != CURLE_OK || status != 200)
+                    break;
+                body.resize(limit - remaining.size());
+                return body;
+            }
+            // Recheck cancellation even if the server sends nothing.
+            if (curl_multi_poll(multi, nullptr, 0, 50, nullptr) != CURLM_OK) break;
+        }
+        return std::nullopt;
     }
 
 #ifdef LAUNCHER_UPDATE_FIXTURE

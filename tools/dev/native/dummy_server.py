@@ -28,18 +28,30 @@ def serve(host, ports, stop_file=None):
         print("Ready", *ports, flush=True)
         if stop_file and os.path.exists(stop_file):
             os.remove(stop_file)  # a stop file left from an earlier run does not stop this one
+        stop_deadline = None
         while True:
-            if stop_file and os.path.exists(stop_file):
+            if stop_deadline is None and stop_file and os.path.exists(stop_file):
                 linger = float(os.environ.get("LAUNCHER_FIXTURE_SERVER_STOP_SECONDS", "0"))
                 if linger < 0:
                     while True:  # never stops by itself: the launcher must terminate it after its wait
                         time.sleep(1)
-                time.sleep(linger)
+                stop_deadline = time.monotonic() + linger
+            if stop_deadline is not None and time.monotonic() >= stop_deadline:
                 output = os.environ.get("LAUNCHER_FIXTURE_SERVER_OUTPUT")
                 if output:
                     Path(output + ".stopped").write_text(json.dumps({"stopFile": stop_file}), encoding="utf-8")
                 return 0
             for key, _ in selector.select(0.1):
+                if key.data == "hung match":
+                    data = b""
+                    with contextlib.suppress(ConnectionResetError):
+                        data = key.fileobj.recv(4096)
+                    if not data:
+                        selector.unregister(key.fileobj)
+                        key.fileobj.close()
+                        with Path(match_file + ".disconnects").open("ab") as log:
+                            log.write(b"disconnected\n")
+                    continue
                 connection, _ = key.fileobj.accept()
                 with connection:
                     connection.settimeout(0.25)
@@ -48,12 +60,22 @@ def serve(host, ports, stop_file=None):
                         if match_port:
                             with connection.makefile("rb") as request:
                                 line = request.readline(4096)
+                                if line.startswith(b"GET /__pvp/match HTTP/"):
+                                    while request.readline(4096) not in (b"", b"\r\n"):
+                                        pass
                         else:
                             line = connection.recv(4096)
                         if match_port and line.startswith(b"GET /__pvp/match HTTP/"):
                             with Path(match_file + ".requests").open("ab") as requests:
                                 requests.write(b"GET /__pvp/match\n")
                             body = Path(match_file).read_bytes()
+                            if body == b"hang":
+                                # Keep this connection open while the server continues checking its stop file.
+                                hanging = stack.enter_context(connection.dup())
+                                selector.register(hanging, selectors.EVENT_READ, "hung match")
+                                with Path(match_file + ".hangs").open("ab") as log:
+                                    log.write(b"hanging\n")
+                                continue
                             headers = ("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
                                        f"Cache-Control: no-store\r\nContent-Length: {len(body)}\r\n"
                                        "Connection: close\r\n\r\n")

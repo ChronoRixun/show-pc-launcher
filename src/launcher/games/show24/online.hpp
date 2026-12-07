@@ -4,9 +4,11 @@
 
 #include <chrono>
 #include <filesystem>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 // Show 24 online play (PvP Beta 1): the friend challenge, Online Rated and DD Casual from the game's own
@@ -86,5 +88,25 @@ namespace show24::online
         std::uint64_t since;
     };
     std::optional<abandoned_match> parse_match_status(std::string_view body);
-    std::optional<abandoned_match> get_match_status(std::uint16_t web_port);
+    std::optional<abandoned_match> get_match_status(std::uint16_t web_port, std::stop_token stop = {});
+
+    class match_poller
+    {
+    public:
+        // Play owns the worker. Cancel before stopping the processes and join once they have stopped.
+        void start(std::uint16_t web_port);
+        void cancel();
+        void join();
+
+        bool active() const;
+        std::optional<abandoned_match> cached() const;
+
+    private:
+        void poll(std::uint16_t web_port, std::stop_token stop);
+
+        mutable std::mutex mutex_;
+        bool active_{};
+        std::optional<abandoned_match> cached_;
+        std::jthread worker_;
+    };
 }

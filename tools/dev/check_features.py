@@ -2807,6 +2807,8 @@ def show24_online(work, exe, env, name):
     online_mode = root / "online-mode.txt"
     match_file = root / "match.json"
     match_requests = Path(str(match_file) + ".requests")
+    match_hangs = Path(str(match_file) + ".hangs")
+    match_disconnects = Path(str(match_file) + ".disconnects")
     match_banner = "document.getElementById('show24-abandoned-match')"
     abandoned_text = "Your online game stopped responding. Press Stop to leave; nothing is recorded."
     write(online_mode, b"ok")
@@ -2865,6 +2867,21 @@ def show24_online(work, exe, env, name):
         expect(launcher.evaluate(match_banner + ".hidden"), True)
         assert not match_requests.exists(), match_requests
         return 0
+
+    def wait_match_count(path, count, timeout=10):
+        start = time.monotonic()
+        while not path.exists() or len(path.read_bytes().splitlines()) < count:
+            if time.monotonic() - start >= timeout:
+                raise AssertionError(f"Timed out waiting for {count} entries in {path.name}")
+            time.sleep(0.02)
+
+    def fast_command(launcher, name, check):
+        start = time.monotonic()
+        value = launcher.command(name)
+        elapsed = time.monotonic() - start
+        assert elapsed < 0.3, f"{name} took {elapsed * 1000:.0f} ms with the match request hung"
+        check(value)
+        return round(elapsed * 1000, 1)
 
     # A test-hooks (rehearsal) build also takes --test-env: its one server variable, the innings, reaches
     # the server with online play only.
@@ -2981,6 +2998,14 @@ def show24_online(work, exe, env, name):
         expect(launcher.command("get-show24-play")["online"], True)
         page(launcher, match_banner + ".hidden")
         launcher.wait_command("get-show24-play", lambda _: match_requests.exists())
+        write(match_file, b"hang")
+        # A command issued while the fake hangs must still return, even when the banner polls too.
+        launcher.evaluate("void window.executeCommand('get-show24-match').catch(console.error)")
+        wait_match_count(match_hangs, 1)
+        match_ms = fast_command(launcher, "get-show24-match", lambda value: expect(value, {"state": "none"}))
+        games_ms = fast_command(launcher, "get-games",
+                                lambda value: expect(any(game["key"] == "show24" for game in value), True))
+        assert not match_disconnects.exists(), "The first hung request already ended"
         write(match_file, b'{"state":"abandoned","mode":"dd_casual","since":1765100000,'
                           b'"message":"Fixture server message","label":"Fixture label","match":"ab12cd34"}')
         page(launcher, f"!{match_banner}.hidden && {match_banner}.textContent === {json.dumps(abandoned_text)}")
@@ -2990,8 +3015,18 @@ def show24_online(work, exe, env, name):
         page(launcher, match_banner + ".hidden")
         write(match_file, json.dumps(match_status).encode("ascii"))
         page(launcher, "!" + match_banner + ".hidden")
+        write(match_file, b"hang")
+        wait_match_count(match_hangs, 2)
+        wait_match_count(match_disconnects, 1)
+        expect(len(match_disconnects.read_bytes().splitlines()), 1)
         # Stop: after about a second the page says the server is saving and Play stays unavailable.
-        expect(launcher.command("stop-show24-play"), True)
+        stop_start = time.monotonic()
+        stop_ms = fast_command(launcher, "stop-show24-play", lambda value: expect(value, True))
+        while not stop_file.exists() and time.monotonic() - stop_start < 0.7:
+            time.sleep(0.02)
+        assert stop_file.exists(), "The stop file was delayed by the hung match request"
+        stop_file_ms = round((time.monotonic() - stop_start) * 1000, 1)
+        wait_match_count(match_disconnects, 2, timeout=0.7)
         page(launcher, match_banner + ".hidden")
         expect(launcher.command("get-show24-match"), {"state": "none"})
         launcher.wait_command("get-show24-play", lambda state: state["phase"] == "saving", timeout=20)
@@ -3006,21 +3041,23 @@ def show24_online(work, exe, env, name):
                (0, None, str(stop_file)))
         expect(json.loads(stopped_marker.read_bytes()), {"stopFile": str(stop_file)})
         assert not stop_file.exists(), stop_file
-        write(match_file, b'{"state":"none"}')
+        write(match_file, b"hang")
         clear()
 
-        # Closing the launcher while it plays: the usual confirmation, then the window stays open with the
-        # saving status while the server settles, and the launcher closes itself once it has exited.
+        # Confirm closing with a request hung. The launcher cancels it, shows saving, then closes.
         engine, server = play(launcher)
         stop_file = Path(server["argv"][3].split("=", 1)[1])
+        wait_match_count(match_hangs, 3)
         launcher.evaluate("void window.requestLauncherClose()")
         page(launcher, "!!document.querySelector('#message-box.visible')")
         expect(launcher.evaluate("document.querySelector('#message-box.visible .mb-content')?.textContent || ''"),
                "Closing stops the game and local server.")
+        expect(len(match_disconnects.read_bytes().splitlines()), 2)
         launcher.evaluate("""(() => {
             const buttons = [...document.querySelectorAll('#message-box.visible button')];
             buttons.find(button => button.textContent === 'Stop and close').click();
         })()""")
+        wait_match_count(match_disconnects, 3, timeout=0.7)
         closing = page(launcher, "document.getElementById('play-saving').textContent.includes("
                        "'The launcher closes when this is done.')", timeout=20)
         assert launcher.process.poll() is None, "The launcher closed before the server finished"
@@ -3031,7 +3068,9 @@ def show24_online(work, exe, env, name):
         results["show24-online-on"] = {"server": variables, "engine": {
             key: engine["environment"][key] for key in ("BB_LOCAL_ACCOUNT_ID", "BB_USER_NAME")}, "closed": True,
             "match": {"status": match_status, "banner": abandoned_text, "clearedOnNone": True, "clearedOnStop": True,
-                      "requests": len(match_requests.read_bytes().splitlines())}}
+                      "requests": len(match_requests.read_bytes().splitlines()), "recoveredAfterTimeout": True,
+                      "hungMatchMs": match_ms, "hungGamesMs": games_ms, "hungStopMs": stop_ms,
+                      "stopFileMs": stop_file_ms, "cancelledOnClose": True}}
     return results
 
 

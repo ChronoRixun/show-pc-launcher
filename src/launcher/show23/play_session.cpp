@@ -516,6 +516,7 @@ namespace show23
             if (!plain_file(mod_manifest)) return {"modPack", 0, "Could not open the mod manifest."};
         }
         child_process server, engine;
+        auto* const match = request.online ? options.online_match : nullptr;
         // A server with a stop file that has come up is stopped through the file: it may be settling a
         // finished online game. Before it listens there is nothing to settle, so it is stopped at once.
         bool server_listening{}, server_started{};
@@ -544,11 +545,17 @@ namespace show23
             try { if (!stop_file.empty()) DeleteFileW(extended(stop_file).c_str()); }
             catch (...) {}
         };
+        const auto stop_processes = [&]
+        {
+            if (match) match->cancel();
+            engine.stop();
+            stop_server();
+        };
         // Wait for both process trees before releasing the pin and deleting the manifest.
         const auto stop_children = utils::finally([&]
         {
-            engine.stop();
-            stop_server();
+            stop_processes();
+            if (match) match->join();
         });
         phase(play_phase::server);
         // A stop file left from an earlier session must not stop this one (the server removes it too).
@@ -587,6 +594,7 @@ namespace show23
         }
         if (stopped()) return {"stopped"};
 
+        if (match) match->start(options.ports.back());
         const auto engine_log = logs.path / ("engine-" + suffix);
         // An engine whose preparation wrote the game's trophy set gets it (Show 24); Show 23's plan ignores it.
         const auto trophies = inspect(cache / "trophy" / "trophies.txt", false, true);
@@ -614,15 +622,13 @@ namespace show23
                 utils::test_instance::active(), plan.environment, plan.ignored_environment_prefix))
                 return {"engineLaunch"};
         }
-        if (request.online && options.online_web_port) options.online_web_port(options.ports.back());
         phase(play_phase::playing);
         while (engine.running() && server.running() && !stopped()) Sleep(50);
         const auto engine_running = engine.running();
         const auto code = engine.exit_code();
         const auto server_code = server.exit_code().value_or(0);
         phase(play_phase::stopping);
-        engine.stop();
-        stop_server();
+        stop_processes();
         if (stopped()) return {"stopped"};
         if (engine_running && !code) return {"serverExit", server_code, tail(server_log)};
         if (!code) return {"engineLaunch"};
