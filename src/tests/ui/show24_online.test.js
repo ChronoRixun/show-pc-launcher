@@ -293,3 +293,40 @@ test('show24 online: closing during the save keeps the window, closes after it, 
     await later.clock.advance(1000);
     assert.deepEqual(closes, ['{"confirmed":true}', '{"confirmed":true}']);
 });
+
+for (const force of [true, false]) {
+    test(`show24 online: after 90 seconds the close prompt can ${force ? 'force close' : 'keep waiting'}`, async () => {
+        let working = true;
+        const closes = [];
+        const view = open({
+            'get-close-work': () => ({ play: working }),
+            'close': (_requests, payload) => {
+                closes.push(JSON.stringify(payload));
+                return !payload.force && working ? { pending: true } : null;
+            }
+        });
+        const boxes = [];
+        view.window.showMessageBox = async title => {
+            boxes.push(title);
+            return boxes.length === 1 || force ? 1 : 0;
+        };
+        await show(view);
+        await view.window.requestLauncherClose();
+        await view.clock.advance(89999);
+        assert.deepEqual(boxes, ['Stop playing and close?']);
+        assert.deepEqual(closes, ['{"confirmed":true}']);
+
+        await view.clock.advance(1);
+        assert.deepEqual(boxes, ['Stop playing and close?', 'Close now?']);
+        if (force) {
+            assert.deepEqual(closes, ['{"confirmed":true}', '{"confirmed":true,"force":true}']);
+        } else {
+            await view.clock.advance(90000);
+            assert.equal(boxes.length, 2);
+            assert.deepEqual(closes, ['{"confirmed":true}']);
+            working = false;
+            await view.clock.advance(250);
+            assert.deepEqual(closes, ['{"confirmed":true}', '{"confirmed":true}']);
+        }
+    });
+}

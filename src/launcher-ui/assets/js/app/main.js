@@ -2444,7 +2444,7 @@
 
     // Play is ending (a server may be saving a match result): keep the window, show the status on the
     // playing tile, and close once Play has ended.
-    async function closeAfterPlay() {
+    async function closeAfterPlay(deadline) {
         if (state.closePending) return;
         state.closePending = true;
         const owner = tiles().find(tile => tile.play?.phase && tile.play.phase !== 'idle') ||
@@ -2455,7 +2455,14 @@
         paintHome();
         do {
             await sleep(250);
-        } while ((await run('get-close-work') || {}).play);
+            if (!(await run('get-close-work'))?.play) break;
+            if (deadline && Date.now() >= deadline) {
+                deadline = 0;
+                requestLauncherClose().catch(console.error);
+            }
+        } while (state.closePending);
+        if (!state.closePending) return;
+        state.closePending = false;
         await run('close', { confirmed: true });
     }
 
@@ -2468,7 +2475,10 @@
                 // Asked again while the server saves: close now and cut the save short, or keep waiting.
                 const choice = await window.showMessageBox(t('play.closeNowTitle'), t('play.closeNowBody'),
                     [{ label: t('common.cancel'), cancel: true }, t('play.closeNow')]);
-                if (choice === 1) await run('close', { confirmed: true, force: true });
+                if (choice === 1 && state.closePending) {
+                    state.closePending = false;
+                    await run('close', { confirmed: true, force: true });
+                }
                 return;
             }
             const work = await run('get-close-work') || {};
@@ -2480,8 +2490,10 @@
                 const choice = await window.showMessageBox(t(playOnly ? 'play.closeTitle' : 'cards.closeTitle'), lines.join(' '),
                     [{ label: t('common.cancel'), cancel: true }, t('play.stopClose')]);
                 if (choice !== 1) return;
-                if ((await run('close', { confirmed: true }))?.pending) closeAfterPlay().catch(console.error);
-            } else if ((await run('close'))?.pending) closeAfterPlay().catch(console.error);
+            }
+            const deadline = Date.now() + 90000;
+            if ((await run('close', lines.length ? { confirmed: true } : undefined))?.pending)
+                closeAfterPlay(deadline).catch(console.error);
         } finally { state.confirmingClose = false; }
     }
 

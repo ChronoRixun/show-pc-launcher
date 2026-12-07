@@ -1183,6 +1183,7 @@ namespace commands
                 return true;
             }
             play_stop = false;
+            cut_stops = false;
             server_stop_timed_out = false;
             server_ended = false;
             server_exit_code.reset();
