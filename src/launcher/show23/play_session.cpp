@@ -614,6 +614,7 @@ namespace show23
                 utils::test_instance::active(), plan.environment, plan.ignored_environment_prefix))
                 return {"engineLaunch"};
         }
+        if (request.online && options.online_web_port) options.online_web_port(options.ports.back());
         phase(play_phase::playing);
         while (engine.running() && server.running() && !stopped()) Sleep(50);
         const auto engine_running = engine.running();

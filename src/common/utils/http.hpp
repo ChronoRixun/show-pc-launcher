@@ -4,6 +4,8 @@
 #include <optional>
 #include <future>
 #include <functional>
+#include <cstdint>
+#include <string_view>
 #include <unordered_map>
 #include <curl/curl.h>
 
@@ -22,6 +24,10 @@ namespace utils::http
     };
 
     using headers = std::unordered_map<std::string, std::string>;
+
+    // One bounded GET to a numeric IPv4 loopback address, with no proxy or redirects.
+    std::optional<std::string> get_loopback_data(const char* host, std::uint16_t port, std::string_view path,
+                                               std::size_t limit, long timeout_seconds);
 
     std::optional<result> get_data(const std::string& url, const std::string& fields = {},
         const headers& headers = {}, const std::function<bool(size_t, size_t, size_t)>& callback = {}, int timeout = 0, uint32_t retries = 5);

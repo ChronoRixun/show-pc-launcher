@@ -64,6 +64,35 @@ TEST(show24_online_parses_friend_runtime_env_strictly)
     CHECK(!parse_runtime_env("BB_LOCAL_ACCOUNT_ID=5\nBB_USER_NAME=ab\n", "ab"));
 }
 
+TEST(show24_online_parses_abandoned_match_status)
+{
+    for (const std::string_view mode : {"online_rated", "dd_casual", "dd_friend", "ranked_seasons",
+                                        "events", "battle_royale"})
+    {
+        const auto body = std::format(R"({{"state":"abandoned","mode":"{}","since":1765100000,"label":"fixture","message":"fixture","match":"ab12cd34"}})", mode);
+        const auto match = parse_match_status(body);
+        CHECK(match && match->mode == mode && match->since == 1765100000);
+    }
+    const std::string good = R"({"state":"abandoned","mode":"events","since":0})";
+    CHECK(parse_match_status(good + std::string(4096 - good.size(), ' ')));
+    CHECK(!parse_match_status(good + std::string(4097 - good.size(), ' ')));
+    CHECK(!parse_match_status(good + '\0' + "junk"));
+    for (const auto* body : {
+        "", "{}", R"({"state":"none"})", "[]", R"({"state":"abandoned")", R"({"state":false})",
+        R"({"state":"finished","mode":"events","since":1})",
+        R"({"state":"abandoned","mode":"wrong","since":1})",
+        R"({"state":"abandoned","mode":"events\u0000","since":1})",
+        R"({"state":"abandoned","mode":"events","since":"1"})",
+        R"({"state":"abandoned","mode":"events","since":-1})",
+        R"({"state":"abandoned","mode":"events","since":1.0})",
+        R"({"state":"abandoned","mode":"events","since":18446744073709551616})",
+        R"({"state":"abandoned","mode":"events"})",
+        R"({"state":"abandoned","mode":"events","since":1,"state":"none"})",
+        R"({"state":"abandoned","mode":"events","mode":"events","since":1})",
+        R"({"state":"abandoned","mode":"events","since":1,"since":2})"})
+        CHECK(!parse_match_status(body));
+}
+
 TEST(show24_online_names_follow_the_server_rule)
 {
     for (const auto* name : {"Abc", "Local_Batter", "a-b", "123", "_x-", "ABCDEFGHIJKLMNOP"}) CHECK(valid_name(name));

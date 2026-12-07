@@ -15,6 +15,7 @@
 #include <utils/test_instance.hpp>
 #include <atomic>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <thread>
 #include <utility>
@@ -396,6 +397,61 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
     }
     Sleep(INFINITE);
     return 0;
+}
+
+TEST(show24_online_match_http_limits_and_timeout)
+{
+    WSADATA data{};
+    CHECK(WSAStartup(MAKEWORD(2, 2), &data) == 0);
+    const auto cleanup = utils::finally([] { WSACleanup(); });
+    const std::string good = R"({"state":"abandoned","mode":"dd_casual","since":10})";
+
+    const auto roundtrip = [](std::string reply)
+    {
+        local_listener listener;
+        CHECK(listener.open(0, loopback(games::show24)));
+        sockaddr_in address{};
+        int length = sizeof(address);
+        CHECK(getsockname(listener.socket_, reinterpret_cast<sockaddr*>(&address), &length) == 0);
+        auto served = std::async(std::launch::async, [&listener, reply = std::move(reply)]
+        {
+            fd_set pending;
+            FD_ZERO(&pending);
+            FD_SET(listener.socket_, &pending);
+            timeval ready{5, 0};
+            if (select(0, &pending, nullptr, nullptr, &ready) != 1) return std::string{};
+            const auto client = accept(listener.socket_, nullptr, nullptr);
+            if (client == INVALID_SOCKET) return std::string{};
+            const auto close = utils::finally([&] { closesocket(client); });
+            constexpr DWORD receive_timeout = 5000;
+            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&receive_timeout), sizeof(receive_timeout));
+            char bytes[512]{};
+            std::string request;
+            while (request.find("\r\n\r\n") == request.npos && request.size() < sizeof(bytes))
+            {
+                const auto count = recv(client, bytes, sizeof(bytes), 0);
+                if (count <= 0) return std::string{};
+                request.append(bytes, count);
+            }
+            if (reply.empty()) recv(client, bytes, sizeof(bytes), 0); // stall until the timed-out GET disconnects
+            else send(client, reply.data(), static_cast<int>(reply.size()), 0);
+            return request;
+        });
+        const auto start = std::chrono::steady_clock::now();
+        const auto status = show24::online::get_match_status(ntohs(address.sin_port));
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        CHECK(served.get().starts_with("GET /__pvp/match HTTP/"));
+        return std::pair{status, elapsed};
+    };
+    const auto response = [](std::string_view body)
+    {
+        return std::format("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.size(), body);
+    };
+    CHECK(roundtrip(response(good + std::string(4096 - good.size(), ' '))).first);
+    CHECK(!roundtrip(response(good + std::string(4097 - good.size(), ' '))).first);
+    CHECK(!roundtrip("HTTP/1.1 302 Found\r\nLocation: /other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").first);
+    const auto [timed_out, elapsed] = roundtrip({});
+    CHECK(!timed_out && elapsed >= std::chrono::milliseconds(1500) && elapsed < std::chrono::seconds(5));
 }
 
 TEST(play_generates_the_ca_uses_exact_arguments_and_stops_server_after_success)

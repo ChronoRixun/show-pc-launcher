@@ -18,7 +18,7 @@ const show24 = {
 const ready = { ready: true, setUp: true, version: '1.00', folder: 'Q:\\Show24' };
 const LANGUAGES = ['en', 'fr', 'es', 'ru'];
 const KEYS = ['online.title', 'online.switch', 'online.help', 'online.name', 'online.nameHelp', 'online.needsOnline',
-    'online.nextPlay', 'online.needsName', 'play.onlineName', 'play.onlineLaunch', 'play.onlineTimeout',
+    'online.nextPlay', 'online.needsName', 'online.abandonedMatch', 'play.onlineName', 'play.onlineLaunch', 'play.onlineTimeout',
     'play.onlineExit', 'play.onlineOutput'];
 
 function open(overrides = {}) {
@@ -107,6 +107,70 @@ test('show24 online: the switch cannot change while Show 24 plays', async () => 
     await view.clock.advance(0);
     assert.equal(view.id('online-play').disabled, true);
     assert.equal(view.id('online-status').textContent, 'Changes apply the next time you Play.');
+});
+
+test('show24 online: the match banner follows the server and Play in all four languages', async () => {
+    const texts = [];
+    for (const language of LANGUAGES) {
+        let playing = false;
+        let match = { state: 'none' };
+        const view = open({
+            'get-settings': { playerName: 'Local_Batter', language, channel: 'stable' },
+            'get-show24': { ...ready, online: { offered: true, enabled: true, connected: true } },
+            'play-show24': () => { playing = true; return true; },
+            'get-show24-play': () => playing ? { phase: 'playing', online: true } : { phase: 'idle', online: false },
+            'get-show24-match': () => match
+        });
+        await show(view);
+        const banner = view.id('show24-abandoned-match');
+        assert.equal(banner.hidden, true);
+        assert.equal(view.sent('get-show24-match').length, 0);
+        view.id('play').click();
+        await view.clock.advance(0);
+        assert.equal(view.sent('get-show24-match').length, 1);
+        assert.equal(banner.hidden, true);
+        match = { state: 'abandoned', mode: 'dd_casual', since: 1, message: 'Fixture server message' };
+        await view.clock.advance(5900);
+        assert.equal(view.sent('get-show24-match').length, 1);
+        await view.clock.advance(100);
+        assert.equal(banner.hidden, false);
+        assert.equal(banner.textContent, view.window.LauncherI18n.t('online.abandonedMatch'));
+        assert.equal(view.id('stop-play').disabled, false);
+        texts.push(banner.textContent);
+        match = { state: 'none' };
+        await view.clock.advance(6000);
+        assert.equal(banner.hidden, true);
+        match = { state: 'abandoned', mode: 'dd_casual', since: 1 };
+        await view.clock.advance(6000);
+        assert.equal(banner.hidden, false);
+        playing = false;
+        await view.clock.advance(250);
+        assert.equal(banner.hidden, true);
+        assert.equal(banner.textContent, '');
+        await view.clock.advance(6000);
+        assert.equal(view.sent('get-show24-match').length, 4);
+    }
+    assert.equal(new Set(texts).size, LANGUAGES.length);
+    assert.equal(texts[0], 'Your online game stopped responding. Press Stop to leave; nothing is recorded.');
+});
+
+test('show24 online: offline Play and sets without the capability never poll for a match', async () => {
+    for (const online of [
+        { offered: false }, { offered: true, enabled: false, connected: true },
+        { offered: true, enabled: true, connected: false }
+    ]) {
+        const view = open({
+            'get-show24': { ...ready, online },
+            'play-show24': true,
+            'get-show24-play': { phase: 'playing', online: false }
+        });
+        await show(view);
+        view.id('play').click();
+        await view.clock.advance(13000);
+        assert.equal(view.id('stop-play').hidden, false);
+        assert.equal(view.id('show24-abandoned-match').hidden, true);
+        assert.equal(view.sent('get-show24-match').length, 0);
+    }
 });
 
 test('show24 online: a failed save is reported and the saved state is kept', async () => {

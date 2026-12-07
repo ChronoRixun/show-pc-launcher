@@ -84,6 +84,7 @@ With an MLB The Show 24 engine and server release that supports online play, the
 - **Pairing:** the local server pairs players through the project's own pairing service at `showpc.aethyrion.org`. No ports need to be opened.
 - **Offline:** in Offline mode or without a network, Play starts the game without online play and keeps the switch as it is.
 - If the local server cannot set up online play, Play stops before the game starts and names the reason. Turn off **Play online** to play offline.
+- When a supported local server marks an online game as abandoned, the launcher shows a notice beside **Stop**. Press **Stop** to leave the game. The server records no result for that match.
 - When the game closes or you press **Stop**, the launcher asks the local server to finish. It waits up to 75 seconds, so a result from an online game is recorded first. If that takes more than a second, Home shows **Saving your match result…** and Play stays unavailable until it ends. If the server does not finish in time, the launcher stops it and says so.
 - Closing the launcher during that wait keeps its window open with the same status. It closes by itself when the server has finished. Closing again asks whether to close at once, which may lose the result.
 
@@ -225,7 +226,7 @@ On the developer test page, head-to-head uses a direct connection to the other p
 
 The public head-to-head beta pairs players and relays match data through `showpc.aethyrion.org`, with no ports to open on either player's PC.
 
-With **Play online** on, the MLB The Show 24 local server contacts the same pairing service at `showpc.aethyrion.org:10030`. It checks the service's certificate against a fixed fingerprint. It sends the online name, a player ID made for that service, and the match data needed to pair players and record results. The launcher contacts nothing for online play. With the switch off, the local server does not contact the pairing service.
+With **Play online** on, the MLB The Show 24 local server contacts the same pairing service at `showpc.aethyrion.org:10030`. It checks the service's certificate against a fixed fingerprint. It sends the online name, a player ID made for that service, and the match data needed to pair players and record results. During online Play, the launcher checks abandoned-match status over loopback with the local server. With the switch off, the local server does not contact the pairing service.
 
 The embedded interface uses `http://show-pc.invalid/` internally. CEF serves that origin from local files and native commands. The default browser and Windows handle their own networking, including certificate validation. Play starts the game's local server on this PC (MLB The Show 23 on 127.0.0.1, MLB The Show 24 on 127.0.0.24) and the game talks only to it. Use `-offline` at startup or enable **Offline mode** in Settings and restart to disable the launcher's release contacts and the card import.
 

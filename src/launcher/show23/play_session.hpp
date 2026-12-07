@@ -69,6 +69,8 @@ namespace show23
         std::chrono::milliseconds activity_wait{std::chrono::seconds(5)};
         std::function<bool()> stop;
         std::function<void(play_phase)> phase;
+        // The bound web port of an online Show 24 session, after the engine starts.
+        std::function<void(std::uint16_t)> online_web_port;
         // With a stop file: how long the server may take to exit after the file appears (olserver.py
         // LAUNCHER_STOP_WAIT), and how long friend-runtime-env may take.
         std::chrono::milliseconds server_stop_wait{std::chrono::seconds(75)};

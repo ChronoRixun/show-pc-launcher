@@ -134,6 +134,7 @@ namespace commands
             bool server_ended{};
             std::optional<DWORD> server_exit_code;
             std::string server_stop_file;
+            std::uint16_t online_web_port{}; // under verify.mutex
             show23::fs::path active_versus_result;
             show23::play_result last_play;
             std::vector<game_mods::skipped_pack> skipped_mods;
@@ -173,6 +174,7 @@ namespace commands
             void verify_runtime_for(const show23::fs::path& install);
             bool start_runtime_change(std::optional<parts::runtime_change> action, std::string target);
             bool play_active() const;
+            std::uint16_t active_online_port() const;
             // Starts Play, or names why not (a play.busy... key of the page) in refused.
             bool start_play(const std::string& requested_name, std::optional<show23::versus_launch> versus,
                             const char** refused = nullptr);
@@ -1031,6 +1033,24 @@ namespace commands
                 response.SetBool(show24::online::store_enabled(wanted));
             });
 
+            if (&descriptor == &games::show24) ui.add_command("get-show24-match", [this](const auto&, rapidjson::Document& response)
+            {
+                response.SetObject();
+                auto& a = response.GetAllocator();
+                auto& state = response.AddMember("state", "none", a)["state"];
+                std::unique_lock lock(verify.mutex);
+                const auto port = active_online_port();
+                if (!port) return;
+                const auto session = server_stop_file;
+                lock.unlock();
+                const auto match = show24::online::get_match_status(port);
+                lock.lock();
+                if (!match || active_online_port() != port || server_stop_file != session) return;
+                state.SetString("abandoned");
+                response.AddMember("mode", rapidjson::StringRef(match->mode.data(), match->mode.size()), a);
+                response.AddMember("since", match->since, a);
+            });
+
             ui.add_command(command.play, [this](const auto& value, rapidjson::Document& response)
             {
                 const char* refused{};
@@ -1044,6 +1064,7 @@ namespace commands
                 response.SetObject();
                 auto& a = response.GetAllocator();
                 response.AddMember("phase", rapidjson::StringRef(show23::phase_name(play_status.load())), a);
+                if (&descriptor == &games::show24) response.AddMember("online", active_online_port() != 0, a);
                 if (last_play.message) response.AddMember("result", rapidjson::StringRef(last_play.message), a);
                 response.AddMember("code", last_play.number, a);
                 response.AddMember("log", json(last_play.log, a), a);
@@ -1159,6 +1180,12 @@ namespace commands
             return nullptr;
         }
 
+        // Caller holds verify.mutex. Play sets the port only after launching with the online variables.
+        std::uint16_t game_session::active_online_port() const
+        {
+            return play_status == show23::play_phase::playing && !play_stop && !shutting_down ? online_web_port : 0;
+        }
+
         bool game_session::start_play(const std::string& requested_name, std::optional<show23::versus_launch> versus,
                                       const char** refused)
         {
@@ -1188,6 +1215,7 @@ namespace commands
             server_ended = false;
             server_exit_code.reset();
             server_stop_file.clear();
+            online_web_port = 0;
             active_versus_result = versus ? versus->result : show23::fs::path{};
             last_play = {};
             skipped_mods.clear();
@@ -1253,6 +1281,11 @@ namespace commands
                                     const auto supports_mods = descriptor.mods && parts::supports_mod_overlay(runtime);
                                     show23::play_options options;
                                     options.ports = descriptor.ports;
+                                    options.online_web_port = [this](std::uint16_t port)
+                                    {
+                                        std::lock_guard lock(verify.mutex);
+                                        online_web_port = port;
+                                    };
                                     options.server_stop_wait = show24::online::stop_wait;
                                     options.online_timeout = show24::online::runtime_env_timeout;
                                     options.stop = [this] { return play_stop.load(); };

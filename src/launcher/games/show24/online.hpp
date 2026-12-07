@@ -79,4 +79,12 @@ namespace show24::online
     // friend-runtime-env's standard output: exactly the lines BB_LOCAL_ACCOUNT_ID=<decimal> and
     // BB_USER_NAME=<expected name>, once each, with LF or CRLF endings. Anything else is refused.
     std::optional<runtime_values> parse_runtime_env(std::string_view output, std::string_view expected_name);
+
+    struct abandoned_match
+    {
+        std::string_view mode; // one of the fixed names in the server contract
+        std::uint64_t since;
+    };
+    std::optional<abandoned_match> parse_match_status(std::string_view body);
+    std::optional<abandoned_match> get_match_status(std::uint16_t web_port);
 }

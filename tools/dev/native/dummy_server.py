@@ -15,6 +15,7 @@ import time
 def serve(host, ports, stop_file=None):
     """Listen until killed, or until stop_file appears (run --stop-file): then write <output>.stopped
     and exit 0, as olserver.py does after an orderly stop."""
+    match_file = os.environ.get("LAUNCHER_FIXTURE_MATCH_FILE")
     with contextlib.ExitStack() as stack:
         selector = stack.enter_context(selectors.DefaultSelector())
         for port in ports:
@@ -43,7 +44,21 @@ def serve(host, ports, stop_file=None):
                 with connection:
                     connection.settimeout(0.25)
                     with contextlib.suppress(OSError):
-                        if connection.recv(4096):
+                        match_port = match_file and key.fileobj.getsockname()[1] == ports[1]
+                        if match_port:
+                            with connection.makefile("rb") as request:
+                                line = request.readline(4096)
+                        else:
+                            line = connection.recv(4096)
+                        if match_port and line.startswith(b"GET /__pvp/match HTTP/"):
+                            with Path(match_file + ".requests").open("ab") as requests:
+                                requests.write(b"GET /__pvp/match\n")
+                            body = Path(match_file).read_bytes()
+                            headers = ("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                                       f"Cache-Control: no-store\r\nContent-Length: {len(body)}\r\n"
+                                       "Connection: close\r\n\r\n")
+                            connection.sendall(headers.encode("ascii") + body)
+                        elif line:
                             connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n"
                                                b"Connection: close\r\n\r\nready")
 

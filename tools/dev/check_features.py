@@ -2805,7 +2805,12 @@ def show24_online(work, exe, env, name):
     engine_log, server_log, online_log = root / "engine.json", root / "server.json", root / "online.json"
     stopped_marker = Path(str(server_log) + ".stopped")
     online_mode = root / "online-mode.txt"
+    match_file = root / "match.json"
+    match_requests = Path(str(match_file) + ".requests")
+    match_banner = "document.getElementById('show24-abandoned-match')"
+    abandoned_text = "Your online game stopped responding. Press Stop to leave; nothing is recorded."
     write(online_mode, b"ok")
+    write(match_file, b'{"state":"none"}')
     port, first, second = available_ports()
     service_port = available_ports()[0]  # nothing listens there: the fake server never connects
     service = f"127.0.0.1:{service_port}"
@@ -2814,6 +2819,7 @@ def show24_online(work, exe, env, name):
                LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}", LAUNCHER_FIXTURE_SERVER_HOST="127.0.0.24",
                LAUNCHER_FIXTURE_SHOW24_REFERENCE=str(reference_file), LAUNCHER_FIXTURE_ONLINE_OUTPUT=str(online_log),
                LAUNCHER_FIXTURE_ONLINE_MODE_FILE=str(online_mode),
+               LAUNCHER_FIXTURE_MATCH_FILE=str(match_file),
                LAUNCHER_FIXTURE_SHOW24_PVP_SERVICE=service, LAUNCHER_FIXTURE_SHOW24_PVP_PIN=pin,
                # Inherited game variables never reach the server, whatever the switch says.
                SHOW24_PVP_DD_RANKED="1", SHOW24_PVP_SERVICE="198.51.100.1:1",
@@ -2851,6 +2857,15 @@ def show24_online(work, exe, env, name):
     def game_variables(record):
         return {key: value for key, value in record["environment"].items() if key != "BB_MODS_MANIFEST"}
 
+    def no_match_polling(launcher):
+        expect(launcher.command("get-show24-play")["online"], False)
+        expect(launcher.command("get-show24-match"), {"state": "none"})
+        time.sleep(7)  # allow a full poll interval while the page follows Play
+        expect(launcher.command("get-show24-play")["phase"], "playing")
+        expect(launcher.evaluate(match_banner + ".hidden"), True)
+        assert not match_requests.exists(), match_requests
+        return 0
+
     # A test-hooks (rehearsal) build also takes --test-env: its one server variable, the innings, reaches
     # the server with online play only.
     image = exe.read_bytes()
@@ -2885,9 +2900,10 @@ def show24_online(work, exe, env, name):
         assert "--show24-pvp" not in engine["argv"], engine["argv"]
         expect(engine["environment"]["BB_USER_NAME"], player)
         assert not online_log.exists()
+        polls = no_match_polling(launcher)
         expect(stop(launcher)["result"], "stopped")
         assert not stopped_marker.exists(), "A server without the capability is stopped as before"
-        results["show24-online-gated"] = {"status": status["online"], "server": server["argv"]}
+        results["show24-online-gated"] = {"status": status["online"], "server": server["argv"], "matchRequests": polls}
         clear()
 
         # (b) A pvp-online-v1 set with the switch off: only --stop-file, and the stop goes through the file.
@@ -2914,10 +2930,11 @@ def show24_online(work, exe, env, name):
         assert "BB_LOCAL_ACCOUNT_ID" not in engine["environment"], engine
         assert "--show24-pvp" not in engine["argv"], engine["argv"]
         assert not online_log.exists()
+        polls = no_match_polling(launcher)
         expect(stop(launcher)["result"], "stopped")
         expect(json.loads(stopped_marker.read_bytes()), {"stopFile": str(stop_file)})
         assert not stop_file.exists(), stop_file
-        results["show24-online-off"] = {"status": status["online"], "server": server["argv"]}
+        results["show24-online-off"] = {"status": status["online"], "server": server["argv"], "matchRequests": polls}
         clear()
 
         # (d) The switch on and friend-runtime-env fails: Play refuses with the reason, nothing starts.
@@ -2961,8 +2978,22 @@ def show24_online(work, exe, env, name):
         page(launcher, "document.getElementById('online-play').disabled && "
              "document.getElementById('online-status').textContent === 'Changes apply the next time you Play.'")
         expect(launcher.command("get-show24")["online"]["enabled"], True)
+        expect(launcher.command("get-show24-play")["online"], True)
+        page(launcher, match_banner + ".hidden")
+        launcher.wait_command("get-show24-play", lambda _: match_requests.exists())
+        write(match_file, b'{"state":"abandoned","mode":"dd_casual","since":1765100000,'
+                          b'"message":"Fixture server message","label":"Fixture label","match":"ab12cd34"}')
+        page(launcher, f"!{match_banner}.hidden && {match_banner}.textContent === {json.dumps(abandoned_text)}")
+        match_status = {"state": "abandoned", "mode": "dd_casual", "since": 1765100000}
+        expect(launcher.command("get-show24-match"), match_status)
+        write(match_file, b'{"state":"none"}')
+        page(launcher, match_banner + ".hidden")
+        write(match_file, json.dumps(match_status).encode("ascii"))
+        page(launcher, "!" + match_banner + ".hidden")
         # Stop: after about a second the page says the server is saving and Play stays unavailable.
         expect(launcher.command("stop-show24-play"), True)
+        page(launcher, match_banner + ".hidden")
+        expect(launcher.command("get-show24-match"), {"state": "none"})
         launcher.wait_command("get-show24-play", lambda state: state["phase"] == "saving", timeout=20)
         page(launcher, "document.getElementById('stop-play').textContent === 'Saving your match result…' && "
              "document.getElementById('stop-play').disabled && document.getElementById('play').hidden && "
@@ -2975,6 +3006,7 @@ def show24_online(work, exe, env, name):
                (0, None, str(stop_file)))
         expect(json.loads(stopped_marker.read_bytes()), {"stopFile": str(stop_file)})
         assert not stop_file.exists(), stop_file
+        write(match_file, b'{"state":"none"}')
         clear()
 
         # Closing the launcher while it plays: the usual confirmation, then the window stays open with the
@@ -2997,7 +3029,9 @@ def show24_online(work, exe, env, name):
         launcher.process.wait(timeout=90)
         expect(json.loads(stopped_marker.read_bytes()), {"stopFile": str(stop_file)})
         results["show24-online-on"] = {"server": variables, "engine": {
-            key: engine["environment"][key] for key in ("BB_LOCAL_ACCOUNT_ID", "BB_USER_NAME")}, "closed": True}
+            key: engine["environment"][key] for key in ("BB_LOCAL_ACCOUNT_ID", "BB_USER_NAME")}, "closed": True,
+            "match": {"status": match_status, "banner": abandoned_text, "clearedOnNone": True, "clearedOnStop": True,
+                      "requests": len(match_requests.read_bytes().splitlines())}}
     return results
 
 

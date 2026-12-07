@@ -1,3 +1,5 @@
+#include <WinSock2.h>
+#include <WS2tcpip.h>
 #include "http.hpp"
 #include <algorithm>
 #include <chrono>
@@ -6,6 +8,8 @@
 #include <string_view>
 #include <charconv>
 #include <cstdlib>
+#include <cstring>
+#include <span>
 #include "finally.hpp"
 #include "test_instance.hpp"
 
@@ -13,6 +17,45 @@
 
 namespace utils::http
 {
+    std::optional<std::string> get_loopback_data(const char* host, const std::uint16_t port,
+                                               const std::string_view path, const std::size_t limit,
+                                               const long timeout_seconds)
+    {
+        in_addr address{};
+        if (!port || !path.starts_with('/') || !host ||
+            inet_pton(AF_INET, host, &address) != 1 || (ntohl(address.s_addr) >> 24) != 127)
+            return std::nullopt;
+        auto* curl = curl_easy_init();
+        if (!curl) return std::nullopt;
+        const auto cleanup = finally([&] { curl_easy_cleanup(curl); });
+        const auto url = "http://" + std::string(host) + ":" + std::to_string(port) + std::string(path);
+        std::string body(limit, '\0');
+        std::span<char> remaining(body);
+        const auto write = +[](char* bytes, std::size_t size, std::size_t count, void* context) -> std::size_t
+        {
+            auto& space = *static_cast<std::span<char>*>(context);
+            const auto length = size * count;
+            if (length > space.size()) return 0;
+            std::memcpy(space.data(), bytes, length);
+            space = space.subspan(length);
+            return length;
+        };
+        if (curl_easy_setopt(curl, CURLOPT_URL, url.c_str()) != CURLE_OK ||
+            curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http") != CURLE_OK ||
+            curl_easy_setopt(curl, CURLOPT_PROXY, "") != CURLE_OK ||
+            curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L) != CURLE_OK ||
+            curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeout_seconds) != CURLE_OK ||
+            curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write) != CURLE_OK ||
+            curl_easy_setopt(curl, CURLOPT_WRITEDATA, &remaining) != CURLE_OK)
+            return std::nullopt;
+        long status{};
+        if (curl_easy_perform(curl) != CURLE_OK ||
+            curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status) != CURLE_OK || status != 200)
+            return std::nullopt;
+        body.resize(limit - remaining.size());
+        return body;
+    }
+
 #ifdef LAUNCHER_UPDATE_FIXTURE
     std::string fixture_origin()
     {

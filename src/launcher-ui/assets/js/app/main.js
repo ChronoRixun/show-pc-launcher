@@ -400,6 +400,7 @@
         $('stop-play').textContent = t(saving ? 'play.saving' : 'play.stop');
         status('play-saving', saving ? [t('play.savingHelp'), state.closePending && t('play.closingAfterSave')]
             .filter(Boolean).join(' ') : '');
+        paintShow24Match(tile);
         $('verify').disabled = !!locked || !!previewBusy || active || !!game.checkingRuntime || !!tile.cards.busy || tile.verifying ||
             !!tile.gameUpdate;
         $('remove-game-copy').hidden = !features.removeCopy || !game.installedCopy || active || !!tile.cards.busy;
@@ -2426,12 +2427,40 @@
         status('player-name-warning', tile.nameSaveFailed ? t('playerName.saveFailed') : replacedNameNotice());
     }
 
+    function playingShow24Online(tile) {
+        return tile.desc.key === 'show24' && tile.play.phase === 'playing' && tile.play.online === true;
+    }
+
+    function paintShow24Match(tile) {
+        const banner = $('show24-abandoned-match');
+        const text = playingShow24Online(tile) && tile.show24Match?.abandoned ? t('online.abandonedMatch') : '';
+        if (banner.textContent !== text) status('show24-abandoned-match', text);
+    }
+
+    async function followShow24Match(tile, match) {
+        while (tile.show24Match === match) {
+            const reply = await run('get-show24-match').catch(() => null);
+            if (tile.show24Match !== match) return;
+            match.abandoned = reply?.state === 'abandoned';
+            if (isCurrent(tile)) paintShow24Match(tile);
+            await sleep(6000);
+        }
+    }
+
     async function followPlay(tile) {
         if (tile.followingPlay) return;
         tile.followingPlay = true;
         try {
             do {
                 tile.play = await run(tile.desc.commands.playStatus) || {};
+                if (playingShow24Online(tile)) {
+                    if (!tile.show24Match) {
+                        tile.show24Match = { abandoned: false };
+                        followShow24Match(tile, tile.show24Match).catch(console.error);
+                    }
+                } else {
+                    tile.show24Match = null;
+                }
                 paintHome();
                 if (isCurrent(tile)) renderPlayResult();
                 if (!tile.play.phase || tile.play.phase === 'idle') break;
@@ -2439,7 +2468,11 @@
             } while (true);
             await gameState(tile);
             await Promise.all([refreshParts(), window.GameChannelView?.reread()]);
-        } finally { tile.followingPlay = false; }
+        } finally {
+            tile.show24Match = null;
+            if (isCurrent(tile)) paintShow24Match(tile);
+            tile.followingPlay = false;
+        }
     }
 
     // Play is ending (a server may be saving a match result): keep the window, show the status on the

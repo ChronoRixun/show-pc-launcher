@@ -4,7 +4,9 @@
 #include <iphlpapi.h>
 
 #include "online.hpp"
+#include "games/game.hpp"
 
+#include <utils/http.hpp>
 #include <utils/properties.hpp>
 #include <utils/property_keys.hpp>
 #include <utils/string.hpp>
@@ -19,6 +21,8 @@ namespace show24::online
 {
     namespace
     {
+        constexpr std::size_t match_body_limit = 4096;
+
         bool name_character(const char ch)
         {
             return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
@@ -164,5 +168,41 @@ namespace show24::online
         }
         if (!account || !user) return std::nullopt;
         return runtime_values{std::move(*account), std::move(*user)};
+    }
+
+    std::optional<abandoned_match> parse_match_status(const std::string_view body)
+    {
+        if (body.empty() || body.size() > match_body_limit || body.find('\0') != body.npos) return std::nullopt;
+        rapidjson::Document doc;
+        doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(body.data(), body.size());
+        if (doc.HasParseError() || !doc.IsObject()) return std::nullopt;
+
+        const rapidjson::Value *state{}, *mode{}, *since{};
+        for (auto field = doc.MemberBegin(); field != doc.MemberEnd(); ++field)
+        {
+            const std::string_view key(field->name.GetString(), field->name.GetStringLength());
+            auto* target = key == "state" ? &state : key == "mode" ? &mode : key == "since" ? &since : nullptr;
+            if (!target) continue;
+            if (*target) return std::nullopt;
+            *target = &field->value;
+        }
+        const auto equals = [](const rapidjson::Value* value, std::string_view expected)
+        {
+            return value && value->IsString() &&
+                std::string_view(value->GetString(), value->GetStringLength()) == expected;
+        };
+        if (!equals(state, "abandoned") || !since || !since->IsUint64()) return std::nullopt;
+
+        for (const std::string_view allowed : {"online_rated", "dd_casual", "dd_friend", "ranked_seasons",
+                                                "events", "battle_royale"})
+            if (equals(mode, allowed)) return abandoned_match{allowed, since->GetUint64()};
+        return std::nullopt;
+    }
+
+    std::optional<abandoned_match> get_match_status(const std::uint16_t web_port)
+    {
+        const auto body = utils::http::get_loopback_data(games::show24.server_host, web_port, "/__pvp/match",
+                                                         match_body_limit, 2);
+        return body ? parse_match_status(*body) : std::nullopt;
     }
 }

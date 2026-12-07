@@ -413,7 +413,8 @@
                 "nameHelp": "Other players see this name. It is also your player name in Settings.",
                 "needsOnline": "Online play needs the launcher online (Offline mode off) and a network connection. Until then, Play starts the game without online play.",
                 "nextPlay": "Changes apply the next time you Play.",
-                "needsName": "Save an online name to play online."
+                "needsName": "Save an online name to play online.",
+                "abandonedMatch": "Your online game stopped responding. Press Stop to leave; nothing is recorded."
             },
             "play": {
                 "saving": "Saving your match result…",
@@ -1490,7 +1491,8 @@
                 "nameHelp": "Les autres joueurs voient ce nom. C’est aussi votre nom de joueur dans les Paramètres.",
                 "needsOnline": "Le jeu en ligne nécessite que le lanceur soit en ligne (mode hors ligne désactivé) et une connexion réseau. D’ici là, Jouer lance le jeu sans le jeu en ligne.",
                 "nextPlay": "Les changements s’appliquent au prochain lancement du jeu.",
-                "needsName": "Enregistrez un nom en ligne pour jouer en ligne."
+                "needsName": "Enregistrez un nom en ligne pour jouer en ligne.",
+                "abandonedMatch": "Votre partie en ligne ne répond plus. Cliquez sur « Arrêter » pour la quitter. Aucun résultat n’est enregistré."
             },
             "play": {
                 "saving": "Enregistrement du résultat du match…",
@@ -2557,7 +2559,8 @@
                 "nameHelp": "Los demás jugadores ven este nombre. También es tu nombre de jugador en Ajustes.",
                 "needsOnline": "El juego en línea necesita el launcher en línea (Modo sin conexión desactivado) y una conexión de red. Mientras tanto, Jugar inicia el juego sin juego en línea.",
                 "nextPlay": "Los cambios se aplican la próxima vez que inicies el juego.",
-                "needsName": "Guarda un nombre en línea para jugar en línea."
+                "needsName": "Guarda un nombre en línea para jugar en línea.",
+                "abandonedMatch": "Tu partida en línea dejó de responder. Pulsa « Detener » para salir. No se registra ningún resultado."
             },
             "play": {
                 "saving": "Guardando el resultado del partido…",
@@ -3624,7 +3627,8 @@
                 "nameHelp": "Это имя видят другие игроки. Это же ваше имя игрока в Настройках.",
                 "needsOnline": "Для игры по сети лаунчер должен быть в сети (автономный режим выключен) и нужно подключение к сети. До тех пор кнопка «Играть» запускает игру без игры по сети.",
                 "nextPlay": "Изменения вступят в силу при следующем запуске игры.",
-                "needsName": "Сохраните сетевое имя, чтобы играть по сети."
+                "needsName": "Сохраните сетевое имя, чтобы играть по сети.",
+                "abandonedMatch": "Сетевая игра перестала отвечать. Нажмите «Остановить», чтобы выйти. Результат не записывается."
             },
             "play": {
                 "saving": "Сохранение результата матча…",
