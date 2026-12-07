@@ -1,0 +1,162 @@
+#include "std_include.hpp"
+#include <WinSock2.h>
+#include <Windows.h>
+#include <iphlpapi.h>
+
+#include "online.hpp"
+
+#include <utils/properties.hpp>
+#include <utils/property_keys.hpp>
+#include <utils/string.hpp>
+#include <utils/test_instance.hpp>
+
+#include <charconv>
+#include <cstddef>
+
+#pragma comment(lib, "iphlpapi.lib")
+
+namespace show24::online
+{
+    namespace
+    {
+        bool name_character(const char ch)
+        {
+            return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+        }
+
+        bool decimal_account(const std::string_view text)
+        {
+            if (text.empty() || text.size() > 20 || text.front() == '0') return false;
+            if (!std::ranges::all_of(text, [](const char ch) { return ch >= '0' && ch <= '9'; })) return false;
+            std::uint64_t value{};
+            const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+            return parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size() && value;
+        }
+
+#ifdef LAUNCHER_UPDATE_FIXTURE
+        std::optional<std::string> fixture_variable(const char* name)
+        {
+            char value[256]{};
+            const auto length = GetEnvironmentVariableA(name, value, sizeof(value));
+            if (!length || length >= sizeof(value)) return std::nullopt;
+            return std::string(value, length);
+        }
+#endif
+    }
+
+    std::optional<service> active_service()
+    {
+#ifdef LAUNCHER_UPDATE_FIXTURE
+        if (utils::test_instance::active())
+        {
+            const auto address = fixture_variable("LAUNCHER_FIXTURE_SHOW24_PVP_SERVICE");
+            const auto pin = fixture_variable("LAUNCHER_FIXTURE_SHOW24_PVP_PIN");
+            if (address || pin)
+            {
+                // A feature check's loopback fake; nothing else is accepted as an override.
+                if (!address || !pin || !address->starts_with("127.") || pin->size() != 64 ||
+                    pin->find_first_not_of("0123456789abcdef") != std::string::npos) return std::nullopt;
+                return service{*address, *pin};
+            }
+        }
+#endif
+        return service{std::string(default_service), std::string(default_tls_pin)};
+    }
+
+    bool valid_name(const std::string_view name)
+    {
+        return name.size() >= 3 && name.size() <= 16 && std::ranges::all_of(name, name_character);
+    }
+
+    choice choose(const bool capable, const bool enabled, const bool connected)
+    {
+        return {capable, capable && enabled && connected};
+    }
+
+    bool enabled()
+    {
+        return utils::properties::load(property_keys::SHOW24_PLAY_ONLINE) == "true";
+    }
+
+    bool store_enabled(const bool value)
+    {
+        const auto text = value ? "true" : "false";
+        utils::properties::store(property_keys::SHOW24_PLAY_ONLINE, text);
+        return utils::properties::load(property_keys::SHOW24_PLAY_ONLINE) == text;
+    }
+
+    bool network_available()
+    {
+        ULONG size = 16 * 1024;
+        std::vector<std::byte> buffer;
+        for (int attempt = 0; attempt < 4; ++attempt)
+        {
+            buffer.resize(size);
+            const auto result = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST |
+                GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_SKIP_FRIENDLY_NAME, nullptr,
+                reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data()), &size);
+            if (result == ERROR_BUFFER_OVERFLOW && size <= 4 * 1024 * 1024) continue;
+            if (result != NO_ERROR) return false;
+            for (auto adapter = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data()); adapter; adapter = adapter->Next)
+            {
+                if (adapter->OperStatus != IfOperStatusUp || adapter->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+                for (auto unicast = adapter->FirstUnicastAddress; unicast; unicast = unicast->Next)
+                {
+                    const auto* raw = unicast->Address.lpSockaddr;
+                    if (!raw || raw->sa_family != AF_INET) continue;
+                    const auto value = ntohl(reinterpret_cast<const sockaddr_in*>(raw)->sin_addr.s_addr);
+                    if ((value >> 24) == 127 || (value >> 16) == 0xa9fe || !value) continue;
+                    return true;
+                }
+            }
+            return false;
+        }
+        return false;
+    }
+
+    bool connected(const bool launcher_offline)
+    {
+#ifdef LAUNCHER_UPDATE_FIXTURE
+        if (utils::test_instance::active() && fixture_variable("LAUNCHER_FIXTURE_SHOW24_PVP_SERVICE"))
+            return utils::properties::load(property_keys::OFFLINE_MODE) != "true";
+#endif
+        return !launcher_offline && network_available();
+    }
+
+    std::vector<show23::environment_entry> server_variables(const service& pairing, const fs::path& engine,
+                                                            const std::string_view name)
+    {
+        const auto wide = [](std::string_view text) { return utils::string::convert(std::string(text)); };
+        return {
+            {L"SHOW24_PVP_SERVICE", wide(pairing.address)},
+            {L"SHOW24_PVP_TLS_PIN", wide(pairing.tls_pin)},
+            {L"SHOW24_PVP_ENGINE", engine.native()},
+            {L"SHOW24_PVP_DD_CASUAL", L"1"},
+            {L"SHOW24_PVP_DD_FRIEND", L"1"},
+            {L"SHOW24_PVP_NAME", wide(name)},
+        };
+    }
+
+    std::optional<runtime_values> parse_runtime_env(std::string_view output, const std::string_view expected_name)
+    {
+        if (output.size() > 1024) return std::nullopt;
+        std::optional<std::string> account, user;
+        while (!output.empty())
+        {
+            const auto end = output.find('\n');
+            if (end == output.npos) return std::nullopt; // every line ends with a newline (print)
+            auto line = output.substr(0, end);
+            output.remove_prefix(end + 1);
+            if (line.ends_with('\r')) line.remove_suffix(1);
+            const auto equals = line.find('=');
+            if (equals == line.npos) return std::nullopt;
+            const auto key = line.substr(0, equals);
+            const auto value = line.substr(equals + 1);
+            if (key == "BB_LOCAL_ACCOUNT_ID" && !account && decimal_account(value)) account = std::string(value);
+            else if (key == "BB_USER_NAME" && !user && valid_name(value) && value == expected_name) user = std::string(value);
+            else return std::nullopt;
+        }
+        if (!account || !user) return std::nullopt;
+        return runtime_values{std::move(*account), std::move(*user)};
+    }
+}

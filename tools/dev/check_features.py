@@ -2688,6 +2688,222 @@ def declare_fixture_overlay(install):
     write(path, json.dumps(manifest).encode("ascii"))
 
 
+SHOW24_ONLINE_CASES = ("show24-online-gated", "show24-online-off", "show24-online-env-fails", "show24-online-on")
+LATER_BETA_VARIABLES = ("SHOW24_PVP_DD_RANKED", "SHOW24_PVP_DD_EVENTS", "SHOW24_PVP_EVENTS_FILE", "SHOW24_PVP_EVENT",
+                        "SHOW24_PVP_DD_BR", "SHOW24_PVP_BR_FILE")
+
+
+def declare_fixture_online(install, enabled=True):
+    """Mark the installed server part the way the set assembler marks a pvp-online-v1 set (or unmark it)."""
+    version = (install / "manifests/runtime.txt").read_text().strip()
+    path = install / "manifests" / version / "server.json"
+    manifest = json.loads(path.read_bytes())
+    if enabled:
+        manifest["pvp_online_v1"] = True
+    else:
+        manifest.pop("pvp_online_v1", None)
+    write(path, json.dumps(manifest).encode("ascii"))
+
+
+def show24_online(work, exe, env, name):
+    """Show 24 online play against a loopback fake service: (c) a set without pvp-online-v1 offers no switch
+    and plays exactly as before; (b) a capable set with the switch off adds only --stop-file and is stopped
+    through that file; (d) a failing friend-runtime-env refuses Play before anything starts; (a) the switch
+    on gives the server the online variables and the engine the account and name; Stop and closing the
+    launcher stop the server through the file (exit 0, no terminate)."""
+    instance = f"{name}-s24online"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "show24-online"
+    game = root / "Show 24 game"
+    references = {"base": show24_game_folder(game / "base", False),
+                  "update": show24_game_folder(game / "update", True)}
+    reference_file = root / "references.json"
+    write(reference_file, json.dumps(references).encode("ascii"))
+    install = root / "Show 24 install"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    player = "Online_Fixture"
+    write(data / "user/properties.json", json.dumps({"show23-player-name": player}).encode())
+    engine_log, server_log, online_log = root / "engine.json", root / "server.json", root / "online.json"
+    stopped_marker = Path(str(server_log) + ".stopped")
+    online_mode = root / "online-mode.txt"
+    write(online_mode, b"ok")
+    port, first, second = available_ports()
+    service_port = available_ports()[0]  # nothing listens there: the fake server never connects
+    service = f"127.0.0.1:{service_port}"
+    pin = "ab" * 32
+    env = dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine_log), LAUNCHER_FIXTURE_SERVER_OUTPUT=str(server_log),
+               LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}", LAUNCHER_FIXTURE_SERVER_HOST="127.0.0.24",
+               LAUNCHER_FIXTURE_SHOW24_REFERENCE=str(reference_file), LAUNCHER_FIXTURE_ONLINE_OUTPUT=str(online_log),
+               LAUNCHER_FIXTURE_ONLINE_MODE_FILE=str(online_mode),
+               LAUNCHER_FIXTURE_SHOW24_PVP_SERVICE=service, LAUNCHER_FIXTURE_SHOW24_PVP_PIN=pin,
+               # Inherited game variables never reach the server, whatever the switch says.
+               SHOW24_PVP_DD_RANKED="1", SHOW24_PVP_SERVICE="198.51.100.1:1")
+    results = {}
+    show24_shown = "document.getElementById('hero-title').textContent === 'MLB The Show 24'"
+
+    def clear():
+        for path in (engine_log, server_log, online_log, stopped_marker):
+            path.unlink(missing_ok=True)
+
+    def page(launcher, expression, timeout=20):
+        return launcher.wait_command("get-games", lambda _: launcher.evaluate(expression), timeout=timeout)
+
+    def open_tile(launcher):
+        launcher.evaluate("document.getElementById('show24').click()")
+        page(launcher, show24_shown + " && !document.getElementById('play').disabled")
+
+    def play(launcher):
+        # A result left from the session before (stopped, or the refusal of case d) is not this Play's.
+        earlier = (None, "stopped", launcher.command("get-show24-play").get("result"))
+        page(launcher, "!document.getElementById('play').hidden && !document.getElementById('play').disabled")
+        launcher.evaluate("document.getElementById('play').click()")
+        state = launcher.wait_command("get-show24-play", lambda state: (
+            state["phase"] == "playing" and engine_log.exists() and server_log.exists()) or
+            state.get("result") not in earlier)
+        assert state["phase"] == "playing", state
+        return json.loads(engine_log.read_bytes()), json.loads(server_log.read_bytes())
+
+    def stop(launcher):
+        expect(launcher.command("stop-show24-play"), True)
+        return launcher.wait_command("get-show24-play", lambda state: state["phase"] == "idle", timeout=90)
+
+    def game_variables(record):
+        return {key: value for key, value in record["environment"].items() if key != "BB_MODS_MANIFEST"}
+
+    with session(instance, port, exe, env) as launcher:
+        expect(launcher.command("setup-show24", {"kind": "folder", "base": str(game / "base"),
+                                                 "update": str(game / "update"), "install": str(install)}), {"busy": True})
+        setup_state = launcher.wait_command("get-show24-setup", lambda state: not state["busy"])
+        assert setup_state["stages"]["finish"]["state"] == "done", setup_state
+        stage_bundle(data / "show24-bundle", game="show24")
+        expect(launcher.command("verify-show24"), True)
+        launcher.wait_command("get-show24-verify", lambda state: not state["busy"])
+        # The runtime is installed by the first Play.
+        launcher.wait_command("get-show24", lambda state: not state["checkingRuntime"] and
+                              (state["ready"] or state["runtimeFresh"]))
+
+        # (c) A set without the capability: no switch, and Play exactly as before.
+        status = launcher.command("get-show24")
+        expect(status["online"], {"offered": False})
+        open_tile(launcher)
+        expect(launcher.evaluate("document.getElementById('online-panel').hidden"), True)
+        engine, server = play(launcher)
+        expect(server["argv"], ["run", "--install", str(install)])
+        expect(game_variables(server), {"SHOW24_BUILD": "0100"})
+        assert "BB_LOCAL_ACCOUNT_ID" not in engine["environment"], engine
+        expect(engine["environment"]["BB_USER_NAME"], player)
+        assert not online_log.exists()
+        expect(stop(launcher)["result"], "stopped")
+        assert not stopped_marker.exists(), "A server without the capability is stopped as before"
+        results["show24-online-gated"] = {"status": status["online"], "server": server["argv"]}
+        clear()
+
+        # (b) A pvp-online-v1 set with the switch off: only --stop-file, and the stop goes through the file.
+        declare_fixture_online(install)
+        status = launcher.wait_command("get-show24", lambda state: state["online"]["offered"])
+        expect(status["online"], {"offered": True, "enabled": False, "connected": True})
+        open_tile(launcher)
+        page(launcher, "!document.getElementById('online-panel').hidden && "
+             "!document.getElementById('online-play').checked && !document.getElementById('online-play').disabled")
+        expect(launcher.evaluate("document.getElementById('online-name').value"), player)
+        panel = launcher.evaluate("document.getElementById('online-panel').textContent")
+        assert "Play online" in panel and "DD friend challenge, Online Rated and DD Casual" in panel, panel
+        assert not any(word in panel for word in ("Ranked", "Events", "Battle Royale")), panel
+        launcher.evaluate("document.getElementById('online-panel').scrollIntoView()")
+        launcher.screenshot(work / "show24-online-panel.png")
+        engine, server = play(launcher)
+        expect(server["argv"][:3], ["run", "--install", str(install)])
+        expect(len(server["argv"]), 4)
+        stop_option = server["argv"][3]
+        assert stop_option.startswith("--stop-file="), server
+        stop_file = Path(stop_option.split("=", 1)[1])
+        expect(stop_file.parent, data / "data/run")
+        expect(game_variables(server), {"SHOW24_BUILD": "0100"})
+        assert "BB_LOCAL_ACCOUNT_ID" not in engine["environment"], engine
+        assert not online_log.exists()
+        expect(stop(launcher)["result"], "stopped")
+        expect(json.loads(stopped_marker.read_bytes()), {"stopFile": str(stop_file)})
+        assert not stop_file.exists(), stop_file
+        results["show24-online-off"] = {"status": status["online"], "server": server["argv"]}
+        clear()
+
+        # (d) The switch on and friend-runtime-env fails: Play refuses with the reason, nothing starts.
+        page(launcher, "!document.getElementById('online-play').disabled && !document.getElementById('play').disabled")
+        launcher.evaluate("document.getElementById('online-play').click()")
+        launcher.wait_command("get-show24", lambda state: state["online"]["enabled"])
+        page(launcher, "document.getElementById('online-play').checked && document.getElementById('online-status').hidden")
+        write(online_mode, b"fail")
+        page(launcher, "!document.getElementById('play').disabled")
+        launcher.evaluate("document.getElementById('play').click()")
+        refused = launcher.wait_command("get-show24-play", lambda state: state["phase"] == "idle" and
+                                        state.get("result") not in (None, "stopped"))
+        expect((refused["result"], refused["code"]), ("onlineExit", 1))
+        assert "fixture friend key unreadable" in refused["log"], refused
+        assert not engine_log.exists() and not server_log.exists(), "Nothing may start"
+        expect(json.loads(online_log.read_bytes())["argv"], ["friend-runtime-env", "--install", str(install)])
+        page(launcher, "document.getElementById('play-result-text').textContent.includes('Turn off “Play online”')")
+        results["show24-online-env-fails"] = {"result": refused["result"], "code": refused["code"],
+                                              "message": launcher.evaluate("document.getElementById('play-result-text').textContent")}
+        clear()
+
+        # (a) The switch on: the online variables, the account and name, a busy switch, Stop through the file.
+        write(online_mode, b"ok")
+        engine, server = play(launcher)
+        query = json.loads(online_log.read_bytes())
+        expect(query["argv"], ["friend-runtime-env", "--install", str(install)])
+        expect(query["flags"], 1)  # python -B
+        variables = game_variables(server)
+        expect(variables, {"SHOW24_BUILD": "0100", "SHOW24_PVP_SERVICE": service, "SHOW24_PVP_TLS_PIN": pin,
+                           "SHOW24_PVP_ENGINE": engine["argv"][0], "SHOW24_PVP_DD_CASUAL": "1",
+                           "SHOW24_PVP_DD_FRIEND": "1", "SHOW24_PVP_NAME": player})
+        expect(Path(engine["argv"][0]).name, "bb-probe.exe")
+        assert not set(LATER_BETA_VARIABLES) & set(server["environment"]), server
+        expect(game_variables(query), variables)
+        expect((engine["environment"]["BB_LOCAL_ACCOUNT_ID"], engine["environment"]["BB_USER_NAME"]), ("1234567", player))
+        stop_file = Path(server["argv"][3].split("=", 1)[1])
+        expect(launcher.command("set-show24-online", {"enabled": False}), False)
+        page(launcher, "document.getElementById('online-play').disabled && "
+             "document.getElementById('online-status').textContent === 'Changes apply the next time you Play.'")
+        expect(launcher.command("get-show24")["online"]["enabled"], True)
+        expect(stop(launcher)["result"], "stopped")
+        expect(json.loads(stopped_marker.read_bytes()), {"stopFile": str(stop_file)})
+        assert not stop_file.exists(), stop_file
+        clear()
+
+        # Closing the launcher while it plays also stops the server through the file.
+        engine, server = play(launcher)
+        stop_file = Path(server["argv"][3].split("=", 1)[1])
+        with contextlib.suppress(Exception):
+            launcher.command("close", {"confirmed": True})
+        launcher.process.wait(timeout=90)
+        expect(json.loads(stopped_marker.read_bytes()), {"stopFile": str(stop_file)})
+        results["show24-online-on"] = {"server": variables, "engine": {
+            key: engine["environment"][key] for key in ("BB_LOCAL_ACCOUNT_ID", "BB_USER_NAME")}, "closed": True}
+    return results
+
+
+def show24_online_checks(report, work, exe, env, name):
+    outcome = {}
+
+    def run_all():
+        try:
+            outcome.update(show24_online(work, exe, env, name))
+        except Exception as error:
+            outcome["error"] = error
+        return outcome
+
+    def case(label):
+        if not outcome:
+            run_all()
+        if label in outcome:
+            return outcome[label]
+        raise outcome.get("error") or AssertionError(f"{label} did not run")
+
+    for label in SHOW24_ONLINE_CASES:
+        report.check(label, lambda label=label: case(label))
+
+
 def roster_command(launcher, command, payload):
     result = launcher.command(command, payload)
     if result.get("pending"):
@@ -4823,6 +5039,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
         elif mods_only:
             report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
             report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
+            show24_online_checks(report, work, exe, env, name)
             report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
             report.check("friend-match", lambda: friend_match(work, exe, env, name, packager))
         elif downloads_only:
@@ -5020,6 +5237,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("settings-per-game", lambda: settings_per_game(work, exe, env, name, packager))
     report.check("settings-channel-follow", lambda: settings_channel_follow(work, exe, env, name, packager))
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
+    show24_online_checks(report, work, exe, env, name)
     report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
     report.check("show23-roster-saves", lambda: show23_roster_saves(work, exe, env, name))
     report.check("show24-roster-saves", lambda: show24_roster_saves(work, exe, env, name))

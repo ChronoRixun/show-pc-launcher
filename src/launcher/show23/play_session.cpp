@@ -6,6 +6,7 @@
 #include "card_import.hpp"
 #include "updater/part_store.hpp"
 #include "mods/game_mods.hpp"
+#include "games/show24/online.hpp"
 
 #include <WS2tcpip.h>
 #include <iphlpapi.h>
@@ -176,6 +177,69 @@ namespace show23
             // An existing empty file is usable. If the file was missing, accept a file created meanwhile.
             return present || plain_file(inspect(profile.path / name));
         }
+
+        // The last lines of a child's diagnostics, printable and at most 20 lines.
+        std::string last_lines(std::string text)
+        {
+            while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+            std::size_t lines{};
+            for (std::size_t pos = text.size(); pos > 0; --pos)
+                if (text[pos - 1] == '\n' && ++lines == 20) { text.erase(0, pos); break; }
+            std::erase_if(text, [](unsigned char c) { return (c < 32 && c != '\n' && c != '\r' && c != '\t') || c >= 127; });
+            return text;
+        }
+
+        struct pipe_pair
+        {
+            handle read, write;
+
+            bool open(SECURITY_ATTRIBUTES& inherit)
+            {
+                HANDLE reader{}, writer{};
+                if (!CreatePipe(&reader, &writer, &inherit, 0)) return false;
+                read = handle(reader);
+                write = handle(writer);
+                return SetHandleInformation(reader, HANDLE_FLAG_INHERIT, 0) != FALSE;
+            }
+
+            // Appends what is waiting; false once more than `limit` bytes arrived.
+            bool drain(std::string& into, std::size_t limit) const
+            {
+                for (;;)
+                {
+                    DWORD waiting{};
+                    if (!PeekNamedPipe(read.get(), nullptr, 0, nullptr, &waiting, nullptr) || !waiting) return true;
+                    char buffer[512];
+                    DWORD got{};
+                    if (!ReadFile(read.get(), buffer, (std::min)(waiting, DWORD{sizeof(buffer)}), &got, nullptr) || !got)
+                        return true;
+                    into.append(buffer, got);
+                    if (into.size() > limit) return false;
+                }
+            }
+        };
+
+        void set_variable(std::vector<environment_entry>& environment, const std::wstring& name, const std::wstring& value)
+        {
+            std::erase_if(environment, [&](const auto& entry)
+            {
+                return CompareStringOrdinal(entry.first.c_str(), -1, name.c_str(), -1, TRUE) == CSTR_EQUAL;
+            });
+            environment.emplace_back(name, value);
+        }
+    }
+
+    bool stop_server_with_file(const child_process& server, const fs::path& stop_file, const std::chrono::milliseconds wait)
+    {
+        if (!server.running()) return true;
+        {
+            const handle file(CreateFileW(extended(stop_file).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                                          nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+            if (!file) return false;
+        }
+        const auto end = clock::now() + wait;
+        while (server.running() && clock::now() < end) Sleep(50);
+        return !server.running();
     }
 
     launch_plan build_launch_plan(const play_request& request, const launch_paths& paths)
@@ -269,6 +333,59 @@ namespace show23
         const handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                       &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
         if (!input) return {"logs"};
+
+        // The environment of `run` and friend-runtime-env: the game's variables, Show 24's online variables
+        // and the mod manifest (empty when no pack applies or for friend-runtime-env, so an inherited one
+        // never reaches the server).
+        constexpr auto manifest_variable = L"BB_MODS_MANIFEST";
+        const auto server_environment = [&](bool with_manifest, const fs::path& manifest)
+        {
+            std::vector<environment_entry> environment;
+            for (const auto& [name, value] : game.server_environment) environment.emplace_back(name, value);
+            if (request.online)
+                for (const auto& entry : request.online->server_variables) set_variable(environment, entry.first, entry.second);
+            if (with_manifest && (&game == &games::show23 || &game == &games::show24))
+                environment.emplace_back(manifest_variable, manifest.native());
+            return environment;
+        };
+
+        // Online play: the runtime's account and name, from the same server with the same arguments and
+        // variables, read on every Play and never kept. Nothing has started when it fails.
+        std::optional<show24::online::runtime_values> online_values;
+        if (request.online)
+        {
+            pipe_pair out, err;
+            if (!out.open(inherit) || !err.open(inherit)) return {"onlineLaunch"};
+            child_process query;
+            const std::array args{std::wstring(L"-B"), script.path.native(), std::wstring(L"friend-runtime-env"),
+                std::wstring(L"--install"), request.install.native()};
+            const auto environment = server_environment(true, {});
+            if (!query.start(python.path, script.path.parent_path(), args, input.get(), out.write.get(), err.write.get(),
+                true, environment, game.server_ignored_prefix ? game.server_ignored_prefix : L""))
+                return {"onlineLaunch"};
+            out.write = {};
+            err.write = {};
+            std::string output, errors;
+            bool fits = true;
+            const auto end = clock::now() + options.online_timeout;
+            for (;;)
+            {
+                const auto running = query.running();
+                fits = out.drain(output, 4096) && err.drain(errors, 64 * 1024) && fits;
+                if (!running || !fits || stopped() || clock::now() >= end) break;
+                Sleep(20);
+            }
+            const auto code = query.exit_code();
+            query.stop();
+            if (stopped()) return {"stopped"};
+            if (!fits) return {"onlineOutput", 0, last_lines(std::move(errors))};
+            if (!code) return {"onlineTimeout"};
+            if (*code) return {"onlineExit", *code, last_lines(std::move(errors))};
+            online_values = show24::online::parse_runtime_env(output, request.online->name);
+            if (!online_values) return {"onlineOutput", 0, last_lines(std::move(errors))};
+        }
+        if (stopped()) return {"stopped"};
+
         const auto suffix = log_suffix();
         const auto package = exe.path.parent_path();
         const auto engine_profile = ensure_directory(profile.path / "engine");
@@ -315,19 +432,20 @@ namespace show23
             return {"prepareOutput", 0, tail(prepare_log)};
         if (stopped()) return {"stopped"};
 
-        constexpr auto manifest_variable = L"BB_MODS_MANIFEST";
         const auto run_server = [&](child_process& child, bool prepare, const fs::path& log,
                                     const fs::path& manifest = {})
         {
             const auto output = open_log(log, inherit);
-            const auto args = game.build_server_arguments
+            auto args = game.build_server_arguments
                 ? game.build_server_arguments(request, server_data.path, options.ports.front(), prepare)
                 : std::vector<std::wstring>{script.path.native(), prepare ? L"gen-certs" : L"run",
                     L"--install", request.install.native()};
+            if (!prepare && !request.server_stop_file.empty())
+                args.push_back(L"--stop-file=" + request.server_stop_file.native());
+            // gen-certs gets the game's own variables only, as before online play.
             std::vector<environment_entry> environment;
-            for (const auto& [name, value] : game.server_environment) environment.emplace_back(name, value);
-            if (!prepare && (&game == &games::show23 || &game == &games::show24))
-                environment.emplace_back(manifest_variable, manifest.native());
+            if (prepare) for (const auto& [name, value] : game.server_environment) environment.emplace_back(name, value);
+            else environment = server_environment(true, manifest);
             return output && child.start(python.path, script.path.parent_path(), args, input.get(), output.get(), true,
                 environment, game.server_ignored_prefix ? game.server_ignored_prefix : L"");
         };
@@ -376,19 +494,41 @@ namespace show23
             if (!plain_file(mod_manifest)) return {"modPack", 0, "Could not open the mod manifest."};
         }
         child_process server, engine;
+        // A server with a stop file that has come up is stopped through the file: it may be settling a
+        // finished online game. Before it listens there is nothing to settle, so it is stopped at once.
+        bool server_listening{};
+        const auto stop_server = [&]() noexcept
+        {
+            const auto& stop_file = request.server_stop_file;
+            try
+            {
+                if (!stop_file.empty() && server_listening && server.running())
+                    stop_server_with_file(server, stop_file, options.server_stop_wait);
+            }
+            catch (...) {}
+            server.stop();
+            try { if (!stop_file.empty()) DeleteFileW(extended(stop_file).c_str()); }
+            catch (...) {}
+        };
         // Wait for both process trees before releasing the pin and deleting the manifest.
         const auto stop_children = utils::finally([&]
         {
             engine.stop();
-            server.stop();
+            stop_server();
         });
         phase(play_phase::server);
+        // A stop file left from an earlier session must not stop this one (the server removes it too).
+        if (!request.server_stop_file.empty()) DeleteFileW(extended(request.server_stop_file).c_str());
         if (!run_server(server, false, server_log, mod_manifest.path)) return {"serverLaunch"};
         const auto deadline = clock::now() + options.ready_timeout;
         while (!stopped() && server.running() && clock::now() < deadline)
         {
             if (owns_listeners(server.id(), host, options.ports) &&
-                std::ranges::all_of(options.ports, [host](auto port) { return !port || connected(host, port); })) break;
+                std::ranges::all_of(options.ports, [host](auto port) { return !port || connected(host, port); }))
+            {
+                server_listening = true;
+                break;
+            }
             Sleep(100);
         }
         if (stopped()) return {"stopped"};
@@ -398,7 +538,7 @@ namespace show23
             server.stop();
             return {"serverExit", code, tail(server_log)};
         }
-        if (clock::now() >= deadline)
+        if (!server_listening)
         {
             server.stop();
             return {"serverTimeout", 0, tail(server_log)};
@@ -407,7 +547,7 @@ namespace show23
         const auto certificate = inspect(ca, false, true);
         if (!plain_file(certificate) || !certificate.length)
         {
-            server.stop();
+            stop_server();
             return {"certificate", 0, tail(server_log)};
         }
         if (stopped()) return {"stopped"};
@@ -420,6 +560,11 @@ namespace show23
             plain_file(trophies) ? trophies.path.parent_path() : fs::path{}, options.ports.front()});
         if (!mod_manifest.path.empty())
             plan.environment.emplace_back(manifest_variable, mod_manifest.path.native());
+        if (online_values)
+        {
+            set_variable(plan.environment, L"BB_LOCAL_ACCOUNT_ID", utils::string::convert(online_values->account_id));
+            set_variable(plan.environment, L"BB_USER_NAME", utils::string::convert(online_values->user_name));
+        }
         {
             const auto output = open_log(engine_log, inherit);
             if (!output || !engine.start(plan.executable, plan.directory, plan.arguments, input.get(), output.get(),
@@ -433,7 +578,7 @@ namespace show23
         const auto server_code = server.exit_code().value_or(0);
         phase(play_phase::stopping);
         engine.stop();
-        server.stop();
+        stop_server();
         if (stopped()) return {"stopped"};
         if (engine_running && !code) return {"serverExit", server_code, tail(server_log)};
         if (!code) return {"engineLaunch"};

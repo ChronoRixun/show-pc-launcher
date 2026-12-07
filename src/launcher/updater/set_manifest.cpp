@@ -97,6 +97,7 @@ namespace set_manifest
             }
             result.mod_overlay = listed.contains("mod-overlay-v1");
             result.ratings_import = result.game == "show20" && listed.contains("ratings-import-v1");
+            result.pvp_online = result.game == "show24" && listed.contains("pvp-online-v1");
         }
         const auto& packages = doc["parts"];
         if (!packages.IsArray() || packages.Size() != runtime_parts.size())
@@ -171,6 +172,11 @@ namespace set_manifest
         if (part == parts::id::server && set.ratings_import)
         {
             writer.Key("ratings_import_v1");
+            writer.Bool(true);
+        }
+        if (part == parts::id::server && set.pvp_online)
+        {
+            writer.Key("pvp_online_v1");
             writer.Bool(true);
         }
         writer.Key("files");

@@ -33,6 +33,7 @@ namespace set_manifest
         std::array<package, runtime_parts.size()> packages; // emulator, server, profile
         bool mod_overlay{};
         bool ratings_import{};
+        bool pvp_online{}; // Show 24 only: pvp-online-v1
     };
 
     std::optional<manifest> parse(std::string_view json, std::string& error);

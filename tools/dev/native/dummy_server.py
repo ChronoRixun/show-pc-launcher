@@ -1,4 +1,4 @@
-"""Stand-in for preparation and the local server's gen-certs, run and import-cards commands."""
+"""Stand-in for preparation and the local server's gen-certs, run, import-cards and friend-runtime-env commands."""
 
 import argparse
 import contextlib
@@ -12,7 +12,9 @@ import socket
 import time
 
 
-def serve(host, ports):
+def serve(host, ports, stop_file=None):
+    """Listen until killed, or until stop_file appears (run --stop-file): then write <output>.stopped
+    and exit 0, as olserver.py does after an orderly stop."""
     with contextlib.ExitStack() as stack:
         selector = stack.enter_context(selectors.DefaultSelector())
         for port in ports:
@@ -23,8 +25,20 @@ def serve(host, ports):
             listener.listen()
             selector.register(listener, selectors.EVENT_READ)
         print("Ready", *ports, flush=True)
+        if stop_file and os.path.exists(stop_file):
+            os.remove(stop_file)  # a stop file left from an earlier run does not stop this one
         while True:
-            for key, _ in selector.select():
+            if stop_file and os.path.exists(stop_file):
+                linger = float(os.environ.get("LAUNCHER_FIXTURE_SERVER_STOP_SECONDS", "0"))
+                if linger < 0:
+                    while True:  # never stops by itself: the launcher must terminate it after its wait
+                        time.sleep(1)
+                time.sleep(linger)
+                output = os.environ.get("LAUNCHER_FIXTURE_SERVER_OUTPUT")
+                if output:
+                    Path(output + ".stopped").write_text(json.dumps({"stopFile": stop_file}), encoding="utf-8")
+                return 0
+            for key, _ in selector.select(0.1):
                 connection, _ = key.fileobj.accept()
                 with connection:
                     connection.settimeout(0.25)
@@ -85,12 +99,33 @@ def import_cards(install):
     return 0
 
 
+def friend_runtime_env(install):
+    """What olserver.py friend-runtime-env prints for the switch on. LAUNCHER_FIXTURE_ONLINE_OUTPUT records
+    the command line and the game variables; a file named by LAUNCHER_FIXTURE_ONLINE_MODE_FILE that says
+    "fail" makes it exit as the server does when it cannot configure the friend account."""
+    output = os.environ.get("LAUNCHER_FIXTURE_ONLINE_OUTPUT")
+    if output:
+        record = {"argv": sys.argv[1:], "flags": sys.flags.dont_write_bytecode,
+                  "environment": {key: value for key, value in os.environ.items()
+                                  if key.upper().startswith(("SHOW23_", "SHOW24_")) or key == "BB_MODS_MANIFEST"}}
+        Path(output).write_text(json.dumps(record), encoding="utf-8")
+    mode = os.environ.get("LAUNCHER_FIXTURE_ONLINE_MODE_FILE")
+    if mode and Path(mode).read_text(encoding="ascii").strip() == "fail":
+        sys.exit("cannot configure the friend runtime: fixture friend key unreadable")
+    if not os.environ.get("SHOW24_PVP_SERVICE") or not (install / "data/games/CUSA43942/game.json").is_file():
+        sys.exit("cannot configure the friend runtime: friend play needs SHOW24_PVP_SERVICE")
+    print("BB_LOCAL_ACCOUNT_ID=1234567")
+    print(f"BB_USER_NAME={os.environ.get('SHOW24_PVP_NAME', 'ScoutLocal')}")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", nargs="?", default="run")
     parser.add_argument("--install", type=Path)
     parser.add_argument("--launcher-result", type=Path)
     parser.add_argument("--pictures", action="store_true")
+    parser.add_argument("--stop-file")
     args = parser.parse_args()
     if args.launcher_result:
         key = "v1-" + "0" * 64 + "-" + "0" * 16
@@ -111,6 +146,8 @@ def main():
                     or os.environ.get("SHOW24_BUILD") != "0100" or "SHOW24_BASE" in os.environ):
                 sys.exit("import: expected the Show 24 install, build and --pictures")
         sys.exit(import_cards(args.install))
+    elif args.action == "friend-runtime-env" and args.install:
+        sys.exit(friend_runtime_env(args.install))
     elif args.action == "gen-certs" and args.install:
         (args.install / "data/profiles/default/server/ca.pem").write_bytes(b"Synthetic fixture CA\n")
     elif args.action == "run":
@@ -128,7 +165,7 @@ def main():
                       "environment": {key: value for key, value in os.environ.items()
                                       if key.upper().startswith(("SHOW23_", "SHOW24_")) or key == "BB_MODS_MANIFEST"}}
             Path(output).write_text(json.dumps(record), encoding="utf-8")
-        serve(host, ports)
+        sys.exit(serve(host, ports, args.stop_file))
     else:
         parser.error("Expected gen-certs --install <path>, import-cards --install <path> or run.")
 

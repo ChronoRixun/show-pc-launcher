@@ -95,7 +95,7 @@ namespace show23
             LPPROC_THREAD_ATTRIBUTE_LIST list{};
             ~process_attributes() { if (list) DeleteProcThreadAttributeList(list); }
 
-            bool init(std::array<HANDLE, 2>& inherited)
+            bool init(std::span<HANDLE> inherited)
             {
                 SIZE_T size{};
                 InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
@@ -104,7 +104,7 @@ namespace show23
                 if (!InitializeProcThreadAttributeList(ptr, 1, 0, &size)) return false;
                 list = ptr;
                 return UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited.data(),
-                                                 sizeof(inherited), nullptr, nullptr) != FALSE;
+                                                 inherited.size_bytes(), nullptr, nullptr) != FALSE;
             }
         };
     }
@@ -129,6 +129,13 @@ namespace show23
         const std::span<const std::wstring> arguments, HANDLE input, HANDLE output, bool console_hidden,
         std::span<const environment_entry> overrides, std::wstring_view ignored_prefix)
     {
+        return start(executable, directory, arguments, input, output, output, console_hidden, overrides, ignored_prefix);
+    }
+
+    bool child_process::start(const fs::path& executable, const fs::path& directory,
+        const std::span<const std::wstring> arguments, HANDLE input, HANDLE output, HANDLE error, bool console_hidden,
+        std::span<const environment_entry> overrides, std::wstring_view ignored_prefix)
+    {
         if (process_ || job_) return false;
         handle job(CreateJobObjectW(nullptr, nullptr));
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
@@ -139,10 +146,11 @@ namespace show23
         startup.StartupInfo.cb = sizeof(startup);
         startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         startup.StartupInfo.hStdInput = input;
-        startup.StartupInfo.hStdOutput = startup.StartupInfo.hStdError = output;
-        std::array inherited_handles{output, input};
+        startup.StartupInfo.hStdOutput = output;
+        startup.StartupInfo.hStdError = error;
+        std::array inherited_handles{output, input, error};
         process_attributes attributes;
-        if (!attributes.init(inherited_handles)) return false;
+        if (!attributes.init(std::span(inherited_handles).first(error == output ? 2 : 3))) return false;
         startup.lpAttributeList = attributes.list;
         auto command = quote_process_argument(executable.native());
         for (const auto& argument : arguments)

@@ -386,6 +386,7 @@
             tile.unlockAllCardsAvailable !== true || active || tile.startingPlay || !!game.runtimeInUse ||
             !!tile.cards.busy || tile.startingCards || tile.repairing;
         status('unlock-all-cards-status', supportsCards && tile.unlockSaveFailed ? t('settings.saveError') : '');
+        paintOnline(tile, active);
         $('show26-cards-panel').hidden = !previewCards;
         $('show26-fetch-cards').disabled = !ready || active || !!previewBusy || locked
             || !!tile.cards.busy || !!state.settings.offline || !!state.settings.offlineSaved || !!tile.gameUpdate;
@@ -432,6 +433,25 @@
             }
             meta.appendChild(field);
         });
+    }
+
+    // MLB The Show 24 "Play online": offered only when the game's engine and server set supports online
+    // play (pvp-online-v1); hidden otherwise. The switch applies at the next Play.
+    function paintOnline(tile, active) {
+        const online = tile.game.online;
+        const panel = $('online-panel');
+        panel.hidden = !online?.offered;
+        if (panel.hidden) return;
+        const toggle = $('online-play');
+        if (!tile.savingOnline) toggle.checked = online.enabled === true;
+        toggle.disabled = active || !!tile.startingPlay || !!tile.savingOnline;
+        const name = state.settings.playerName;
+        status('online-status', tile.onlineSaveFailed ? t('settings.saveError') :
+            !online.connected ? t('online.needsOnline') :
+            active ? t('online.nextPlay') :
+            online.enabled && !name ? t('online.needsName') : '');
+        const input = $('online-name');
+        if (document.activeElement !== input) input.value = name || '';
     }
 
     function paintRuntimeActions(owner, locked, busy) {
@@ -2023,6 +2043,31 @@
                 tile.savingUnlockAllCards = false;
                 paintHome();
             }
+        });
+        bind('online-play', 'change', async () => {
+            const toggle = $('online-play');
+            const tile = cur();
+            const enabled = toggle.checked;
+            tile.savingOnline = true;
+            toggle.disabled = true;
+            try {
+                tile.onlineSaveFailed = await run('set-show24-online', { enabled }) !== true;
+                if (!tile.onlineSaveFailed && tile.game.online) tile.game.online = { ...tile.game.online, enabled };
+            } finally {
+                tile.savingOnline = false;
+                paintHome();
+            }
+        });
+        bind('online-name', 'input', () => checkNameWhileTyping($('online-name'), 'online-name-status'));
+        bind('save-online-name', 'click', async () => {
+            const name = validatedName($('online-name'), 'online-name-status');
+            if (!name) return;
+            $('save-online-name').disabled = true;
+            try {
+                const saved = await persistPlayerName(name);
+                status('online-name-status', t(saved ? 'playerName.saved' : 'settings.saveError'));
+                paintHome();
+            } finally { $('save-online-name').disabled = false; }
         });
         bind('offline', 'change', async () => {
             const enable = $('offline').checked;

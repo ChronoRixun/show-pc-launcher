@@ -139,6 +139,12 @@ namespace parts
         return runtime.error.empty() && server && server->ratings_import;
     }
 
+    bool supports_pvp_online(const installed_runtime& runtime)
+    {
+        const auto& server = runtime.manifests[index(id::server)];
+        return runtime.error.empty() && server && server->pvp_online;
+    }
+
     fs::path component_folder(const installed_runtime& runtime, const id part)
     {
         if (part == id::profile) return runtime.root / "tools" / "profile";

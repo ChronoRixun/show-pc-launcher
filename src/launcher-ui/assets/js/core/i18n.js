@@ -405,7 +405,22 @@
                 "saved": "Player name saved.",
                 "saveFailed": "The name could not be saved in launcher settings. You can try saving it again in Settings."
             },
+            "online": {
+                "title": "Online play",
+                "switch": "Play online",
+                "help": "Play the DD friend challenge, Online Rated and DD Casual against other players from the game’s own menus. Both players need the same game files release; roster mods must match to play together.",
+                "name": "Online name",
+                "nameHelp": "Other players see this name. It is also your player name in Settings.",
+                "needsOnline": "Online play needs the launcher online (Offline mode off) and a network connection. Until then, Play starts the game without online play.",
+                "nextPlay": "Changes apply the next time you Play.",
+                "needsName": "Save an online name to play online."
+            },
             "play": {
+                "onlineName": "Online play needs a valid player name. Save one, or turn off “Play online” to play offline.",
+                "onlineLaunch": "Could not start the local server to set up online play. Turn off “Play online” to play offline.",
+                "onlineTimeout": "The local server did not finish setting up online play within 30 seconds. Turn off “Play online” to play offline.",
+                "onlineExit": "The local server could not set up online play (exit code {{code}}). Its message is below. Turn off “Play online” to play offline.",
+                "onlineOutput": "The local server’s answer for online play could not be used. Turn off “Play online” to play offline.",
                 "oldLauncher": "The show23-pc launcher is running and uses this install. Close it, then press Play again.",
                 "busyCards": "Wait for the special-card import to finish, then press Play again.",
                 "busyVerify": "Wait for Verify Files to finish, then press Play again.",
@@ -1460,7 +1475,22 @@
                 "saved": "Nom du joueur enregistré.",
                 "saveFailed": "Le nom n’a pas pu être enregistré dans les paramètres du lanceur. Vous pouvez réessayer dans les paramètres."
             },
+            "online": {
+                "title": "Jeu en ligne",
+                "switch": "Jouer en ligne",
+                "help": "Jouez au défi entre amis DD, à Online Rated et à DD Casual contre d’autres joueurs depuis les menus du jeu. Les deux joueurs doivent avoir la même version des fichiers du jeu ; les mods d’effectifs doivent être identiques pour jouer ensemble.",
+                "name": "Nom en ligne",
+                "nameHelp": "Les autres joueurs voient ce nom. C’est aussi votre nom de joueur dans les Paramètres.",
+                "needsOnline": "Le jeu en ligne nécessite que le lanceur soit en ligne (mode hors ligne désactivé) et une connexion réseau. D’ici là, Jouer lance le jeu sans le jeu en ligne.",
+                "nextPlay": "Les changements s’appliquent au prochain lancement du jeu.",
+                "needsName": "Enregistrez un nom en ligne pour jouer en ligne."
+            },
             "play": {
+                "onlineName": "Le jeu en ligne nécessite un nom de joueur valide. Enregistrez-en un, ou désactivez « Jouer en ligne » pour jouer hors ligne.",
+                "onlineLaunch": "Impossible de démarrer le serveur local pour préparer le jeu en ligne. Désactivez « Jouer en ligne » pour jouer hors ligne.",
+                "onlineTimeout": "Le serveur local n’a pas fini de préparer le jeu en ligne en 30 secondes. Désactivez « Jouer en ligne » pour jouer hors ligne.",
+                "onlineExit": "Le serveur local n’a pas pu préparer le jeu en ligne (code {{code}}). Son message figure ci-dessous. Désactivez « Jouer en ligne » pour jouer hors ligne.",
+                "onlineOutput": "La réponse du serveur local pour le jeu en ligne est inutilisable. Désactivez « Jouer en ligne » pour jouer hors ligne.",
                 "oldLauncher": "Le lanceur show23-pc est ouvert et utilise cette installation. Fermez-le, puis appuyez de nouveau sur Jouer.",
                 "busyCards": "Attendez la fin de l’importation des cartes spéciales, puis appuyez de nouveau sur Jouer.",
                 "busyVerify": "Attendez la fin de la vérification des fichiers, puis appuyez de nouveau sur Jouer.",
@@ -2505,7 +2535,22 @@
                 "saved": "Nombre del jugador guardado.",
                 "saveFailed": "No se pudo guardar el nombre en la configuración del iniciador. Puedes volver a intentarlo en Configuración."
             },
+            "online": {
+                "title": "Juego en línea",
+                "switch": "Jugar en línea",
+                "help": "Juega el desafío entre amigos de DD, Online Rated y DD Casual contra otros jugadores desde los menús del propio juego. Ambos jugadores necesitan la misma versión de los archivos del juego; los mods de plantilla deben coincidir para jugar juntos.",
+                "name": "Nombre en línea",
+                "nameHelp": "Los demás jugadores ven este nombre. También es tu nombre de jugador en Ajustes.",
+                "needsOnline": "El juego en línea necesita el launcher en línea (Modo sin conexión desactivado) y una conexión de red. Mientras tanto, Jugar inicia el juego sin juego en línea.",
+                "nextPlay": "Los cambios se aplican la próxima vez que inicies el juego.",
+                "needsName": "Guarda un nombre en línea para jugar en línea."
+            },
             "play": {
+                "onlineName": "El juego en línea necesita un nombre de jugador válido. Guarda uno o desactiva «Jugar en línea» para jugar sin conexión.",
+                "onlineLaunch": "No se pudo iniciar el servidor local para preparar el juego en línea. Desactiva «Jugar en línea» para jugar sin conexión.",
+                "onlineTimeout": "El servidor local no terminó de preparar el juego en línea en 30 segundos. Desactiva «Jugar en línea» para jugar sin conexión.",
+                "onlineExit": "El servidor local no pudo preparar el juego en línea (código {{code}}). Su mensaje aparece abajo. Desactiva «Jugar en línea» para jugar sin conexión.",
+                "onlineOutput": "No se pudo usar la respuesta del servidor local para el juego en línea. Desactiva «Jugar en línea» para jugar sin conexión.",
                 "oldLauncher": "El lanzador show23-pc está abierto y usa esta instalación. Ciérralo y vuelve a pulsar Jugar.",
                 "busyCards": "Espera a que termine la importación de cartas especiales y vuelve a pulsar Jugar.",
                 "busyVerify": "Espera a que termine la verificación de archivos y vuelve a pulsar Jugar.",
@@ -3550,7 +3595,22 @@
                 "saved": "Имя игрока сохранено.",
                 "saveFailed": "Не удалось сохранить имя в настройках программы запуска. Попробуйте ещё раз в настройках."
             },
+            "online": {
+                "title": "Игра по сети",
+                "switch": "Играть по сети",
+                "help": "Играйте в вызов друга DD, Online Rated и DD Casual против других игроков из меню самой игры. Обоим игрокам нужен один и тот же выпуск игровых файлов; моды составов должны совпадать, чтобы играть вместе.",
+                "name": "Сетевое имя",
+                "nameHelp": "Это имя видят другие игроки. Это же ваше имя игрока в Настройках.",
+                "needsOnline": "Для игры по сети лаунчер должен быть в сети (автономный режим выключен) и нужно подключение к сети. До тех пор кнопка «Играть» запускает игру без игры по сети.",
+                "nextPlay": "Изменения вступят в силу при следующем запуске игры.",
+                "needsName": "Сохраните сетевое имя, чтобы играть по сети."
+            },
             "play": {
+                "onlineName": "Для игры по сети нужно допустимое имя игрока. Сохраните его или выключите «Играть по сети», чтобы играть без сети.",
+                "onlineLaunch": "Не удалось запустить локальный сервер для подготовки игры по сети. Выключите «Играть по сети», чтобы играть без сети.",
+                "onlineTimeout": "Локальный сервер не завершил подготовку игры по сети за 30 секунд. Выключите «Играть по сети», чтобы играть без сети.",
+                "onlineExit": "Локальный сервер не смог подготовить игру по сети (код {{code}}). Его сообщение приведено ниже. Выключите «Играть по сети», чтобы играть без сети.",
+                "onlineOutput": "Ответ локального сервера для игры по сети не удалось использовать. Выключите «Играть по сети», чтобы играть без сети.",
                 "oldLauncher": "Лаунчер show23-pc запущен и использует эту установку. Закройте его и снова нажмите «Играть».",
                 "busyCards": "Дождитесь окончания импорта особых карт и снова нажмите «Играть».",
                 "busyVerify": "Дождитесь окончания проверки файлов и снова нажмите «Играть».",

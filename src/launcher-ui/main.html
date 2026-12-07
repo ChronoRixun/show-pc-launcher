@@ -223,6 +223,29 @@
                             </div>
                             <p class="status-line" id="unlock-all-cards-status" role="status" hidden></p>
                         </section>
+                        <section class="panel online-panel" id="online-panel" aria-labelledby="online-title" hidden>
+                            <h2 class="section-h" id="online-title" data-i18n="online.title">Online play</h2>
+                            <div class="set-row">
+                                <div>
+                                    <label for="online-play" data-i18n="online.switch">Play online</label>
+                                    <span class="set-help" id="online-help" data-i18n="online.help">Play the DD friend challenge, Online Rated and DD Casual against other players from the game’s own menus. Both players need the same game files release; roster mods must match to play together.</span>
+                                </div>
+                                <input class="switch" type="checkbox" id="online-play" role="switch" aria-describedby="online-help online-status">
+                            </div>
+                            <p class="status-line" id="online-status" role="status" hidden></p>
+                            <div class="set-row online-name-row">
+                                <div>
+                                    <label for="online-name" data-i18n="online.name">Online name</label>
+                                    <p id="online-name-help" class="set-help" data-i18n="online.nameHelp">Other players see this name. It is also your player name in Settings.</p>
+                                    <p id="online-name-rules" class="set-help" data-i18n="playerName.rules">Start with a letter (A–Z). Use 3 to 16 letters, digits, hyphens or underscores in total.</p>
+                                    <p id="online-name-status" class="set-help" role="status" hidden></p>
+                                </div>
+                                <div class="row settings-inputs">
+                                    <input id="online-name" class="path" type="text" autocomplete="off" aria-describedby="online-name-help online-name-rules online-name-status">
+                                    <button id="save-online-name" type="button" class="btn btn-secondary" data-i18n="playerName.save">Save</button>
+                                </div>
+                            </div>
+                        </section>
                         <div class="scorebug" id="scorebug">
                             <div class="sb-lead"><div class="sb-label" data-i18n="nav.caption">Game</div><div class="sb-val" id="scorebug-game"></div></div>
                             <div class="sb-cell"><div class="sb-label" id="scorebug-runtime-label"></div><div class="sb-val" id="scorebug-runtime"></div></div>

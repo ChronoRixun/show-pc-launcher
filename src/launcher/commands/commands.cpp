@@ -9,6 +9,7 @@
 #include "migration_commands.hpp"
 #include "migration/import.hpp"
 #include "games/show23/fingerprint.hpp"
+#include "games/show24/online.hpp"
 #include "mods/game_mods.hpp"
 #include <utils/logger.hpp>
 #include "pvp/friend_match.hpp"
@@ -853,6 +854,20 @@ namespace commands
                     response.AddMember("runtimeUnavailable", true, response.GetAllocator());
                 if (const auto blocked = shared_install_block())
                     response.AddMember("sharedInstallBlock", rapidjson::StringRef(blocked), response.GetAllocator());
+                if (&descriptor == &games::show24)
+                {
+                    // The "Play online" switch: offered only for a set with pvp-online-v1.
+                    auto& a = response.GetAllocator();
+                    rapidjson::Value online(rapidjson::kObjectType);
+                    const auto offered = set_up && parts::supports_pvp_online(parts::read_runtime(*install));
+                    online.AddMember("offered", offered, a);
+                    if (offered)
+                    {
+                        online.AddMember("enabled", show24::online::enabled(), a);
+                        online.AddMember("connected", show24::online::connected(game_channel_commands::offline_mode()), a);
+                    }
+                    response.AddMember("online", online, a);
+                }
             });
 
             ui.add_command(command.repair, [this](const auto&, rapidjson::Document& response)
@@ -994,6 +1009,20 @@ namespace commands
                 response.SetBool(removed);
             });
 
+            if (&descriptor == &games::show24) ui.add_command("set-show24-online", [this](const rapidjson::Value& value, rapidjson::Document& response)
+            {
+                // The switch applies at the next Play: it does not change while Show 24 plays.
+                const auto valid = value.IsObject() && value.HasMember("enabled") && value["enabled"].IsBool();
+                const auto wanted = valid && value["enabled"].GetBool();
+                std::lock_guard lock(verify.mutex);
+                if (!valid || shutting_down || play_active())
+                {
+                    response.SetBool(false);
+                    return;
+                }
+                response.SetBool(show24::online::store_enabled(wanted));
+            });
+
             ui.add_command(command.play, [this](const auto& value, rapidjson::Document& response)
             {
                 const char* refused{};
@@ -1091,6 +1120,29 @@ namespace commands
             });
         }
 
+        // Show 24 on a set with pvp-online-v1: the server always stops through a file in the launcher's
+        // own run folder; with the switch on, the launcher online and a network, Play also gets the online
+        // variables. Returns why Play cannot start (a play.* key of the page), or nullptr.
+        const char* choose_online(show23::play_request& request, const parts::installed_runtime& runtime,
+                                  const show23::fs::path& engine_executable)
+        {
+            const auto connected = [] { return show24::online::connected(game_channel_commands::offline_mode()); };
+            const auto capable = parts::supports_pvp_online(runtime);
+            const auto enabled = capable && show24::online::enabled();
+            const auto pick = show24::online::choose(capable, enabled, enabled && connected());
+            if (!pick.stop_file) return nullptr;
+            const auto run = show23::input_paths::ensure_directory(utils::properties::get_appdata_path() / "data" / "run");
+            if (run.error != show23::input_paths::path_error::none || !run.directory) return "paths";
+            request.server_stop_file = run.path / std::format("show24-server-stop-{}-{}.txt", GetCurrentProcessId(), GetTickCount64());
+            if (!pick.online) return nullptr;
+            if (!show24::online::valid_name(request.player_name)) return "onlineName";
+            const auto pairing = show24::online::active_service();
+            if (!pairing) return "onlineLaunch";
+            request.online = show23::online_launch{
+                show24::online::server_variables(*pairing, engine_executable, request.player_name), request.player_name};
+            return nullptr;
+        }
+
         bool game_session::start_play(const std::string& requested_name, std::optional<show23::versus_launch> versus,
                                       const char** refused)
         {
@@ -1174,16 +1226,22 @@ namespace commands
                                         utils::properties::load(property_keys::FULLSCREEN) == "true", name,
                                         saved_resolution(), runtime.manifests[parts::index(parts::id::server)]->version};
                                     request.versus = versus;
+                                    const char* online_refusal = nullptr;
+                                    if (&descriptor == &games::show24)
+                                        online_refusal = choose_online(request, runtime, engine / descriptor.engine_executable);
                                     const auto supports_mods = descriptor.mods && parts::supports_mod_overlay(runtime);
                                     show23::play_options options;
                                     options.ports = descriptor.ports;
+                                    options.server_stop_wait = show24::online::stop_wait;
+                                    options.online_timeout = show24::online::runtime_env_timeout;
                                     options.stop = [this] { return play_stop.load(); };
                                     options.phase = [this](auto phase)
                                     {
                                         if (!play_stop.load()) play_status = phase;
                                     };
                                     // The checking phase prevents a new import from starting during selection.
-                                    if ((supports_mods || versus) && mod_commands::import_active(descriptor.key))
+                                    if (online_refusal) outcome = {online_refusal};
+                                    else if ((supports_mods || versus) && mod_commands::import_active(descriptor.key))
                                         outcome = {"busyMods"};
                                     else
                                     {

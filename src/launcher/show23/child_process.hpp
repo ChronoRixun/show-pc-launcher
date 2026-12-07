@@ -16,6 +16,10 @@ namespace show23
         bool start(const fs::path& executable, const fs::path& directory, std::span<const std::wstring> arguments,
                    HANDLE input, HANDLE output, bool console_hidden,
                    std::span<const environment_entry> overrides = {}, std::wstring_view ignored_prefix = {});
+        // As start, with standard error on its own handle (both handles inheritable).
+        bool start(const fs::path& executable, const fs::path& directory, std::span<const std::wstring> arguments,
+                   HANDLE input, HANDLE output, HANDLE error, bool console_hidden,
+                   std::span<const environment_entry> overrides = {}, std::wstring_view ignored_prefix = {});
         bool running() const;
         DWORD id() const;
         std::optional<DWORD> exit_code() const;

@@ -20,4 +20,6 @@ namespace property_keys
     constexpr auto SHOW26_RENDER_SIZE = "show26-render-size";
     constexpr auto FULLSCREEN = "show23-fullscreen";
     constexpr auto INSTALL = "show23-install";
+    // The Show 24 "Play online" switch (games/show24/online.hpp); off unless "true".
+    constexpr auto SHOW24_PLAY_ONLINE = "show24-play-online";
 }

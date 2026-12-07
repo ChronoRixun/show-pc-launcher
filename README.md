@@ -75,6 +75,17 @@ The MLB The Show 24 tile works like the MLB The Show 23 one, with these differen
 - **Cards** offers **Download special cards** and **Unlock all cards** with Show 24 server part 0.1.1 or newer. Install the engine and server update to enable both controls. The download imports the catalogue and missing pictures from `mlb24.theshow.com` and is disabled in Offline mode. Stop Play before changing the unlock switch. It applies on the next Play, and turning it off restores your regular lineup.
 - Each tile has its own install folder, progress and **Verify Files**. Starting one game leaves the other tile as it was.
 
+#### Show 24 online play (beta)
+
+With an MLB The Show 24 engine and server release that supports online play, the game page shows an **Online play** panel. Turn on **Play online** to play the Diamond Dynasty friend challenge, Online Rated and DD Casual against other players from the game's own menus. The switch is off by default and applies at the next **Play**. It cannot be changed while the game runs.
+
+- **Online name:** other players see this name. It is the same player name as in **Settings > Game** and follows the same rules. Play asks for a name if none is saved.
+- **Same files:** both players need the same engine and server release and the same game version. Roster mods must match too, otherwise the players never see each other.
+- **Pairing:** the local server pairs players through the project's own pairing service at `showpc.aethyrion.org`. No ports need to be opened.
+- **Offline:** in Offline mode or without a network, Play starts the game without online play and keeps the switch as it is.
+- If the local server cannot set up online play, Play stops before the game starts and names the reason. Turn off **Play online** to play offline.
+- When the game closes or you press **Stop**, the launcher asks the local server to finish. It waits up to 75 seconds, so a result from an online game is recorded first.
+
 ### MLB The Show 26
 
 Choose **Set up**, select your PS5 app0 folder, and choose **Continue**. The launcher downloads, verifies and prepares the package in its data folder. In offline mode, setup can use a package already prepared for setup by the launcher. You can also open **Use a package folder you already have** and choose an extracted package you trust.
@@ -210,6 +221,8 @@ Release ZIPs of 32 MiB or larger use four parallel connections by default when t
 On the developer test page, head-to-head uses a direct connection to the other player's PC at the address the joiner typed or pasted and on the chosen port (3450 by default). The launchers exchange the match data parts (versions, hashes and counts, no paths), the player name and the launcher version. The game engines then talk to each other directly.
 
 The public head-to-head beta pairs players and relays match data through `showpc.aethyrion.org`, with no ports to open on either player's PC.
+
+With **Play online** on, the MLB The Show 24 local server contacts the same pairing service at `showpc.aethyrion.org:10030`. It checks the service's certificate against a fixed fingerprint. It sends the online name, a player ID made for that service, and the match data needed to pair players and record results. The launcher contacts nothing for online play. With the switch off, the local server does not contact the pairing service.
 
 The embedded interface uses `http://show-pc.invalid/` internally. CEF serves that origin from local files and native commands. The default browser and Windows handle their own networking, including certificate validation. Play starts the game's local server on this PC (MLB The Show 23 on 127.0.0.1, MLB The Show 24 on 127.0.0.24) and the game talks only to it. Use `-offline` at startup or enable **Offline mode** in Settings and restart to disable the launcher's release contacts and the card import.
 

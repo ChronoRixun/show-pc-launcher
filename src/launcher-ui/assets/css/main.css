@@ -618,6 +618,8 @@ svg.icon { width: 16px; height: 16px; }
 .cards-download > p, .cards-progress-row { margin: 0 0 12px; }
 .cards-panel .actions { margin-top: 14px; }
 .cards-panel .set-row { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); padding-bottom: 0; }
+.home-details > .online-panel { margin-top: 16px; }
+.online-panel .online-name-row { margin-top: 4px; }
 .migration-card { margin-bottom: 16px; overflow-wrap: anywhere; }
 .migration-card > p { margin: 0 0 10px; }
 .migration-card .actions { margin-top: 12px; }

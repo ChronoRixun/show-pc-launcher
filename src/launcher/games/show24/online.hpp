@@ -1,0 +1,81 @@
+#pragma once
+
+#include "show23/child_process.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// Show 24 online play (PvP Beta 1): the friend challenge, Online Rated and DD Casual from the game's own
+// menus. The "Play online" switch is offered for a runtime set that declares pvp-online-v1. With the
+// switch on, Play gives the local server the pairing service and this player's name, asks it for the
+// runtime's account variables (olserver.py friend-runtime-env) and passes them to the engine. A server
+// of such a set is always started with --stop-file and stopped through that file.
+namespace show24::online
+{
+    namespace fs = std::filesystem;
+
+    // The set capability (docs/game-channel.md). The assembler records it in the server part manifest.
+    inline constexpr std::string_view capability = "pvp-online-v1";
+
+    // Beta 1: the project's own pairing service and the SHA-256 of its certificate. Kept here only.
+    inline constexpr std::string_view default_service = "showpc.aethyrion.org:10030";
+    inline constexpr std::string_view default_tls_pin = "73536ba3d7d95956eb19dc840d49a143b299b441883de596cae022cb2f111973";
+
+    // After creating the stop file, Play waits this long for the server to exit before terminating it
+    // (olserver.py LAUNCHER_STOP_WAIT: an orderly stop takes at most 65 s).
+    inline constexpr std::chrono::seconds stop_wait{75};
+    // How long friend-runtime-env may take.
+    inline constexpr std::chrono::seconds runtime_env_timeout{30};
+
+    struct service
+    {
+        std::string address; // host:port
+        std::string tls_pin;
+    };
+
+    // The Beta 1 defaults. Only a test instance of a fixture build may name another service
+    // (LAUNCHER_FIXTURE_SHOW24_PVP_SERVICE and LAUNCHER_FIXTURE_SHOW24_PVP_PIN, both or neither);
+    // other builds read nothing from the environment. nullopt for an unusable override.
+    std::optional<service> active_service();
+
+    // The server's rule for SHOW24_PVP_NAME: 3 to 16 ASCII letters, digits, '_' or '-'.
+    bool valid_name(std::string_view name);
+
+    // What one Play does. capable: the active set declares pvp-online-v1. enabled: the saved switch.
+    // connected: the launcher is not in Offline mode and the PC has a network.
+    struct choice
+    {
+        bool stop_file{}; // start the server with --stop-file and stop it through the file
+        bool online{};    // PvP variables and friend-runtime-env
+    };
+    choice choose(bool capable, bool enabled, bool connected);
+
+    // The saved switch (property show24-play-online); off unless saved as on.
+    bool enabled();
+    bool store_enabled(bool value);
+
+    // An adapter that is up has a usable IPv4 address (not loopback or link-local).
+    bool network_available();
+    // Online play can be used: the launcher is not offline (launcher_offline: the -offline flag or the
+    // saved Offline mode) and the PC has a network. A test instance is always offline; with the fixture
+    // service override it counts only the saved Offline mode and needs no network (the fake is loopback).
+    bool connected(bool launcher_offline);
+
+    // The variables Play adds to the server's environment with the switch on (and to friend-runtime-env).
+    // Never any of the later-Beta switches (DD Ranked, Events, Battle Royale).
+    std::vector<show23::environment_entry> server_variables(const service& pairing, const fs::path& engine,
+                                                            std::string_view name);
+
+    struct runtime_values
+    {
+        std::string account_id; // BB_LOCAL_ACCOUNT_ID
+        std::string user_name;  // BB_USER_NAME
+    };
+    // friend-runtime-env's standard output: exactly the lines BB_LOCAL_ACCOUNT_ID=<decimal> and
+    // BB_USER_NAME=<expected name>, once each, with LF or CRLF endings. Anything else is refused.
+    std::optional<runtime_values> parse_runtime_env(std::string_view output, std::string_view expected_name);
+}

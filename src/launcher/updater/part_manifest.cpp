@@ -2,6 +2,8 @@
 #include "part_manifest.hpp"
 
 #include <initializer_list>
+#include <span>
+#include <vector>
 #include <sstream>
 #include <unordered_set>
 
@@ -13,7 +15,7 @@ namespace parts
         constexpr std::size_t maximum_manifest = 256 * 1024;
         constexpr rapidjson::SizeType maximum_files = 2048;
 
-        bool object_has_keys(const rapidjson::Value& object, const values keys)
+        bool object_has_keys(const rapidjson::Value& object, const std::span<const std::string_view> keys)
         {
             if (!object.IsObject() || object.MemberCount() != keys.size()) return false;
             for (const auto key : keys)
@@ -26,6 +28,11 @@ namespace parts
                 if (count != 1) return false;
             }
             return true;
+        }
+
+        bool object_has_keys(const rapidjson::Value& object, const values keys)
+        {
+            return object_has_keys(object, std::span(keys.begin(), keys.size()));
         }
 
         std::string_view field(const rapidjson::Value& value)
@@ -110,11 +117,12 @@ namespace parts
             return invalid("Expected a schema 1 part manifest with unique, known fields.");
         const auto overlay = doc.FindMember("mod_overlay_v1");
         const auto ratings = doc.FindMember("ratings_import_v1");
-        const auto known_fields = overlay != doc.MemberEnd()
-            ? object_has_keys(doc, {"schema", "part", "version", "channel", "min_launcher", "files", "compatibility", "mod_overlay_v1"})
-            : ratings != doc.MemberEnd()
-            ? object_has_keys(doc, {"schema", "part", "version", "channel", "min_launcher", "files", "compatibility", "ratings_import_v1"})
-            : object_has_keys(doc, {"schema", "part", "version", "channel", "min_launcher", "files", "compatibility"});
+        const auto online = doc.FindMember("pvp_online_v1");
+        std::vector<std::string_view> keys{"schema", "part", "version", "channel", "min_launcher", "files", "compatibility"};
+        if (overlay != doc.MemberEnd()) keys.emplace_back("mod_overlay_v1");
+        if (ratings != doc.MemberEnd()) keys.emplace_back("ratings_import_v1");
+        if (online != doc.MemberEnd()) keys.emplace_back("pvp_online_v1");
+        const auto known_fields = object_has_keys(doc, keys);
         if (!known_fields ||
             !doc["schema"].IsUint() || doc["schema"].GetUint() != 1)
             return invalid("Expected a schema 1 part manifest with unique, known fields.");
@@ -144,6 +152,12 @@ namespace parts
             if (*part != id::server || !ratings->value.IsBool())
                 return invalid("Only the server manifest can declare ratings import support.");
             result.ratings_import = ratings->value.GetBool();
+        }
+        if (online != doc.MemberEnd())
+        {
+            if (*part != id::server || !online->value.IsBool())
+                return invalid("Only the server manifest can declare online play support.");
+            result.pvp_online = online->value.GetBool();
         }
         const auto& files = doc["files"];
         if (!files.IsArray() || files.Empty() || files.Size() > maximum_files)

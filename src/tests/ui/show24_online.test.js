@@ -1,0 +1,212 @@
+const assert = require('node:assert/strict');
+const { page, test } = require('./harness');
+
+// MLB The Show 24 "Play online" (PvP Beta 1): the switch on the game page, gated by the set's
+// pvp-online-v1 capability, the online name, and the Play refusals when the online setup fails.
+const show24 = {
+    key: 'show24', displayName: 'MLB The Show 24', titleId: 'CUSA43942', playableVersion: '1.00', state: 'setUp',
+    art: { card: 'show24-card.png', banner: 'show23-banner.png', thumb: 'show24-thumb.png' },
+    features: { cardImport: true, mods: true, unlockAllCards: true, removeCopy: false, versions: false, matchData: false,
+        versus: false, setupPackages: false, runtimeChannel: true },
+    commands: {
+        status: 'get-show24', setup: 'setup-show24', setupStatus: 'get-show24-setup', cancelSetup: 'cancel-show24-setup',
+        play: 'play-show24', playStatus: 'get-show24-play', stopPlay: 'stop-show24-play', verify: 'verify-show24',
+        verifyStatus: 'get-show24-verify', repair: 'repair-show24-runtime', changeRuntime: 'change-show24-runtime',
+        runtimeStatus: 'get-show24-runtime-repair'
+    }
+};
+const ready = { ready: true, setUp: true, version: '1.00', folder: 'Q:\\Show24' };
+const LANGUAGES = ['en', 'fr', 'es', 'ru'];
+const KEYS = ['online.title', 'online.switch', 'online.help', 'online.name', 'online.nameHelp', 'online.needsOnline',
+    'online.nextPlay', 'online.needsName', 'play.onlineName', 'play.onlineLaunch', 'play.onlineTimeout',
+    'play.onlineExit', 'play.onlineOutput'];
+
+function open(overrides = {}) {
+    const requests = [];
+    const replies = {
+        'get-settings': { playerName: 'Local_Batter', language: 'en', channel: 'stable' },
+        'get-launcher-update': { enabled: false },
+        'get-games': [show24],
+        'get-show24': { ...ready, online: { offered: true, enabled: false, connected: true } },
+        'get-show24-play': { phase: 'idle' },
+        ...overrides
+    };
+    const view = page({
+        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/mods-view.js', 'app/launcher-update.js', 'app/game-channel-view.js', 'app/main.js'],
+        backend: { handle(command, payload) {
+            requests.push({ command, payload });
+            const reply = replies[command];
+            return typeof reply === 'function' ? reply(requests, payload) : (reply ?? null);
+        } }
+    });
+    const id = name => view.document.getElementById(name);
+    const sent = command => requests.filter(item => item.command === command);
+    return { ...view, requests, id, sent, replies };
+}
+
+async function show(view) {
+    await view.clock.advance(0);
+    view.id('show24').click();
+    await view.clock.advance(0);
+}
+
+test('show24 online: a set without pvp-online-v1 hides the switch', async () => {
+    for (const online of [{ offered: false }, undefined]) {
+        const view = open({ 'get-show24': { ...ready, online } });
+        await show(view);
+        assert.equal(view.id('online-panel').hidden, true);
+        assert.equal(view.id('play').disabled, false);
+    }
+});
+
+test('show24 online: the switch is off by default, saves, and says nothing of later modes', async () => {
+    let enabled = false;
+    const view = open({
+        'get-show24': () => ({ ...ready, online: { offered: true, enabled, connected: true } }),
+        'set-show24-online': (_requests, payload) => { enabled = payload.enabled; return true; }
+    });
+    await show(view);
+    const toggle = view.id('online-play');
+    assert.equal(view.id('online-panel').hidden, false);
+    assert.equal(toggle.checked, false);
+    assert.equal(toggle.disabled, false);
+    assert.equal(view.id('online-status').hidden, true);
+    assert.equal(view.id('online-name').value, 'Local_Batter');
+    const text = view.id('online-panel').textContent;
+    assert.match(text, /Play online/);
+    assert.match(text, /DD friend challenge, Online Rated and DD Casual/);
+    assert.match(text, /same game files release; roster mods must match/);
+    for (const later of [/Ranked/, /Events/i, /Battle Royale/i]) assert.doesNotMatch(text, later);
+    toggle.checked = true;
+    toggle.dispatchEvent(new view.window.Event('change', { bubbles: true }));
+    await view.clock.advance(0);
+    assert.equal(JSON.stringify(view.sent('set-show24-online').map(item => item.payload)), '[{"enabled":true}]');
+    assert.equal(toggle.checked, true);
+    assert.equal(toggle.disabled, false);
+    assert.equal(view.id('online-status').hidden, true);
+});
+
+test('show24 online: offline or without a network the switch keeps its setting and says why', async () => {
+    const view = open({ 'get-show24': { ...ready, online: { offered: true, enabled: true, connected: false } } });
+    await show(view);
+    assert.equal(view.id('online-play').checked, true);
+    assert.equal(view.id('online-play').disabled, false);
+    assert.equal(view.id('online-status').textContent,
+        'Online play needs the launcher online (Offline mode off) and a network connection. Until then, Play starts the game without online play.');
+    assert.equal(view.id('play').disabled, false);
+});
+
+test('show24 online: the switch cannot change while Show 24 plays', async () => {
+    const view = open({
+        'get-show24': { ...ready, online: { offered: true, enabled: true, connected: true } },
+        'get-show24-play': { phase: 'playing' },
+        'play-show24': true
+    });
+    await show(view);
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('online-play').disabled, true);
+    assert.equal(view.id('online-status').textContent, 'Changes apply the next time you Play.');
+});
+
+test('show24 online: a failed save is reported and the saved state is kept', async () => {
+    const view = open({ 'set-show24-online': false });
+    await show(view);
+    const toggle = view.id('online-play');
+    toggle.checked = true;
+    toggle.dispatchEvent(new view.window.Event('change', { bubbles: true }));
+    await view.clock.advance(0);
+    assert.equal(toggle.checked, false);
+    assert.equal(view.id('online-status').hidden, false);
+});
+
+test('show24 online: no name asks for one before Play, and the field validates and saves it', async () => {
+    let settings = { language: 'en', channel: 'stable', playerName: '' };
+    const view = open({
+        'get-settings': () => settings,
+        'get-show24': { ...ready, online: { offered: true, enabled: true, connected: true } },
+        'suggest-player-name': 'Owner',
+        'save-setting': (_requests, payload) => {
+            if (payload.key !== 'playerName') return false;
+            settings = { ...settings, playerName: payload.value };
+            return true;
+        },
+        'play-show24': true
+    });
+    await show(view);
+    assert.equal(view.id('online-status').textContent, 'Save an online name to play online.');
+    assert.equal(view.id('online-name').value, '');
+    // The field refuses what the server would refuse, while typing and on save.
+    view.id('online-name').value = 'Bad Name';
+    view.id('online-name').dispatchEvent(new view.window.Event('input', { bubbles: true }));
+    assert.match(view.id('online-name-status').textContent, /space/);
+    view.id('save-online-name').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('save-setting').length, 0);
+    view.id('online-name').value = 'ab';
+    view.id('save-online-name').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('save-setting').length, 0);
+    // Play first asks for a name, as for any game without one.
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('player-name-dialog').hidden, false);
+    view.id('first-player-name').value = 'Online_Batter';
+    view.id('save-player-name-play').click();
+    await view.clock.advance(0);
+    assert.equal(JSON.stringify(view.sent('play-show24').map(item => item.payload)), '[{"playerName":"Online_Batter"}]');
+    assert.equal(view.id('online-name').value, 'Online_Batter');
+    view.id('online-name').value = 'Second-Name';
+    view.id('save-online-name').click();
+    await view.clock.advance(0);
+    assert.equal(JSON.stringify(view.sent('save-setting').at(-1).payload), '{"key":"playerName","value":"Second-Name"}');
+    assert.equal(view.id('online-name-status').textContent, 'Player name saved.');
+    assert.equal(view.id('player-name').value, 'Second-Name');
+});
+
+test('show24 online: a failed online setup names the reason and how to play offline', async () => {
+    for (const [result, code, expected] of [
+        ['onlineExit', 1, /could not set up online play \(exit code 1\)/],
+        ['onlineTimeout', 0, /within 30 seconds/],
+        ['onlineOutput', 0, /could not be used/],
+        ['onlineLaunch', 0, /Could not start the local server/],
+        ['onlineName', 0, /valid player name/]
+    ]) {
+        let phase = 'checking';
+        const view = open({
+            'play-show24': true,
+            'get-show24-play': () => {
+                const reply = phase === 'idle' ? { phase, result, code, log: code ? 'cannot configure the friend runtime' : '' } : { phase };
+                phase = 'idle';
+                return reply;
+            }
+        });
+        await show(view);
+        view.id('play').click();
+        await view.clock.advance(1000);
+        const message = view.id('play-result-text').textContent;
+        assert.match(message, expected);
+        assert.match(message, /turn off “Play online” to play offline/i);
+        if (code) assert.equal(view.id('play-result-log').textContent, 'cannot configure the friend runtime');
+    }
+});
+
+test('show24 online: every string exists in all four languages', async () => {
+    const view = open();
+    await show(view);
+    const i18n = view.window.LauncherI18n;
+    const seen = {};
+    for (const language of LANGUAGES) {
+        i18n.setLanguage(language);
+        for (const key of KEYS) {
+            const text = i18n.t(key, { code: 1 });
+            assert.notEqual(text, key, `${language} ${key}`);
+            (seen[key] ||= new Set()).add(text);
+            assert.doesNotMatch(text, /Ranked|Battle Royale/, `${language} ${key}`);
+        }
+        i18n.applyStaticTranslations();
+        assert.equal(view.id('online-play').labels?.[0]?.textContent ?? view.document.querySelector('label[for="online-play"]').textContent,
+            i18n.t('online.switch'));
+    }
+    for (const key of KEYS) assert.equal(seen[key].size, 4, key);
+});

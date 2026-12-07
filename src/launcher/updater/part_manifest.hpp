@@ -36,6 +36,8 @@ namespace parts
         std::array<std::string, all.size()> compatibility;
         bool mod_overlay{};
         bool ratings_import{};
+        // The server part of a Show 24 set with the pvp-online-v1 capability (pvp_online_v1).
+        bool pvp_online{};
     };
 
     using install_set = std::array<std::optional<manifest>, all.size()>;

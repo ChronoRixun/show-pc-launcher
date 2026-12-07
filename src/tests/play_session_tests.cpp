@@ -5,6 +5,7 @@
 #include "games/game.hpp"
 #include "show23/card_import.hpp"
 #include "show23/play_session.hpp"
+#include "games/show24/online.hpp"
 #include "test.hpp"
 
 #include <WS2tcpip.h>
@@ -217,10 +218,15 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
     const bool engine = image.filename() == "bb-probe.exe";
     if (!python && !engine) return std::nullopt;
     const bool prepare = python && args.size() == 9;
-    if ((python && !prepare && args.size() != 5) || (engine && args.size() != 12)) return 90;
+    // Show 24 online play: "python -B olserver.py friend-runtime-env --install <install>".
+    const bool online_query = python && args.size() == 6 && std::wstring_view(args[1]) == L"-B";
+    // A server of a pvp-online-v1 set: "run --install <install> --stop-file=<path>".
+    const bool stop_option = python && args.size() == 6 && !online_query;
+    if ((python && !prepare && !online_query && !stop_option && args.size() != 5) || (engine && args.size() != 12)) return 90;
 
     const auto cwd = fs::current_path();
-    const auto install = python ? fs::path(args[prepare ? 6 : 4]) : image.parent_path().parent_path() / "install path";
+    const auto install = python ? fs::path(args[prepare ? 6 : online_query ? 5 : 4]) :
+        image.parent_path().parent_path() / "install path";
     const auto profile = install / "data/profiles/default";
     const auto native = profile / "engine";
     const auto base = install.parent_path() / "base path";
@@ -247,6 +253,30 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
         write(args[8], prepare_mode == "invalid" ? "..\\outside" : cache_key);
         return 0;
     }
+    if (online_query)
+    {
+        if (!is(3, L"friend-runtime-env") || !is(4, L"--install") || !fs::equivalent(cwd, image.parent_path()) ||
+            !fs::equivalent(fs::path(args[2]), cwd / "olserver.py")) return 91;
+        std::string mode;
+        std::ifstream(install / "online-mode") >> mode;
+        write(profile / "online-pid", std::to_string(GetCurrentProcessId()));
+        write(profile / "online-env", utils::string::convert(environment(L"SHOW24_PVP_SERVICE") + L"|" +
+            environment(L"SHOW24_PVP_NAME") + L"|" + environment(L"SHOW24_PVP_DD_FRIEND") + L"|" +
+            environment(L"SHOW24_BUILD") + L"|" + environment(L"BB_MODS_MANIFEST") + L"|" +
+            environment(L"SHOW24_PVP_DD_RANKED")));
+        const auto name = utils::string::convert(environment(L"SHOW24_PVP_NAME"));
+        if (mode == "hang") Sleep(INFINITE);
+        if (mode == "fail") { std::fputs("cannot configure the friend runtime: fixture key unreadable\n", stderr); return 1; }
+        if (mode == "bad-number") std::printf("BB_LOCAL_ACCOUNT_ID=12x4\nBB_USER_NAME=%s\n", name.c_str());
+        else if (mode == "missing") std::printf("BB_LOCAL_ACCOUNT_ID=1234567\n");
+        else if (mode == "extra") std::printf("BB_LOCAL_ACCOUNT_ID=1234567\nBB_USER_NAME=%s\nBB_OTHER=1\n", name.c_str());
+        else
+        {
+            std::fputs("a warning on standard error is ignored\n", stderr);
+            std::printf("BB_LOCAL_ACCOUNT_ID=1234567\nBB_USER_NAME=%s\n", name.c_str());
+        }
+        return 0;
+    }
     if (engine)
     {
         if (!is(2, L"--content-profile") || !is(4, L"--app0") || !is(6, L"--user") || !is(8, L"--timeout") ||
@@ -258,13 +288,16 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
             return 91;
         if (environment(L"SystemDrive").empty() || environment(L"SystemRoot").empty() ||
             environment(L"BB_FULLSCREEN") != (engine_mode == "windowed" ? L"0" : L"1") ||
-            environment(L"BB_WINDOW_SIZE") != L"1280x720" || environment(L"BB_USER_NAME") != L"Local Batter" ||
+            environment(L"BB_WINDOW_SIZE") != L"1280x720" ||
+            (environment(L"BB_USER_NAME") != L"Local Batter" && environment(L"BB_USER_NAME") != L"Local_Batter") ||
             (!show24 && environment(L"BB_PRESENT_MODE") != L"Mailbox") || environment(L"BB_READBACK_TARGETS") != L"256x512" ||
             fs::path(environment(L"BB_CONFIG")) != native / "bbport.ini" ||
             fs::path(environment(L"BB_INPUT_CONFIG")) != native / "input.ini" ||
             fs::path(environment(L"BB_GPU_USER_DIR")) != native / "user") return 96;
         write(profile / "engine-pid", std::to_string(GetCurrentProcessId()));
         record_manifest_environment(profile / "engine-overlay");
+        write(profile / "engine-online", utils::string::convert(environment(L"BB_LOCAL_ACCOUNT_ID") + L"|" +
+            environment(L"BB_USER_NAME")));
         if (engine_mode == "hang") Sleep(INFINITE);
         if (engine_mode == "bad")
         {
@@ -284,6 +317,14 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
         return 0;
     }
     if (!is(2, L"run")) return 93;
+    const auto stop_prefix = std::wstring_view(L"--stop-file=");
+    if (stop_option && !std::wstring_view(args[5]).starts_with(stop_prefix)) return 93;
+    const auto stop_file = stop_option ? fs::path(std::wstring_view(args[5]).substr(stop_prefix.size())) : fs::path{};
+    write(profile / "server-env", utils::string::convert(environment(L"SHOW24_PVP_SERVICE") + L"|" +
+        environment(L"SHOW24_PVP_TLS_PIN") + L"|" + environment(L"SHOW24_PVP_ENGINE") + L"|" +
+        environment(L"SHOW24_PVP_DD_CASUAL") + L"|" + environment(L"SHOW24_PVP_DD_FRIEND") + L"|" +
+        environment(L"SHOW24_PVP_NAME") + L"|" + environment(L"SHOW24_PVP_DD_RANKED")));
+    if (stop_option) write(profile / "server-stop-file", utils::string::convert(stop_file.native()));
     if (show24 && (environment(L"SHOW24_BUILD") != L"0100" || !environment(L"SHOW24_ROSTER_FIXTURE").empty()))
         return 96;
     write(profile / "server-pid", std::to_string(GetCurrentProcessId()));
@@ -295,6 +336,18 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
     local_listener first, second;
     const auto host = loopback(game);
     if (!first.open(port_a, host) || !second.open(port_b, host)) return 95;
+    // "stop-file": exit 0 once the stop file appears; "ignore-stop": never exit by itself.
+    if (server_mode == "stop-file" && !stop_file.empty())
+    {
+        while (!fs::exists(stop_file)) Sleep(20);
+        write(profile / "server-stopped-by-file", "yes");
+        return 0;
+    }
+    if (server_mode == "ignore-stop" && !stop_file.empty())
+    {
+        while (!fs::exists(stop_file)) Sleep(20);
+        write(profile / "server-saw-stop-file", "yes");
+    }
     Sleep(INFINITE);
     return 0;
 }
@@ -704,4 +757,147 @@ TEST(play_waits_for_a_finishing_activity_and_names_one_that_keeps_running)
     stage = 2;
     program.join();
     CHECK(!f.pid("server-pid") || f.terminated("server-pid"));
+}
+
+namespace
+{
+    constexpr auto online_name = "Local_Batter";
+    const auto online_pin = std::string(64, 'c');
+
+    // A pvp-online-v1 set: the server stops through a file; with the switch on, the online variables too.
+    void capable_set(play_fixture& f)
+    {
+        f.request.server_stop_file = f.root / "run folder" / "server stop.txt";
+        fs::create_directories(f.request.server_stop_file.parent_path());
+        f.options.server_stop_wait = std::chrono::seconds(10);
+    }
+
+    void online_on(play_fixture& f, std::string_view mode)
+    {
+        capable_set(f);
+        f.request.player_name = online_name;
+        write(f.request.install / "online-mode", mode);
+        f.request.online = online_launch{show24::online::server_variables({"127.0.0.1:9", online_pin},
+            f.request.engine / "bb-probe.exe", online_name), online_name};
+        f.options.online_timeout = std::chrono::seconds(5);
+    }
+
+    // An inherited later-Beta switch must reach neither the server nor friend-runtime-env.
+    struct inherited_ranked
+    {
+        std::wstring previous = environment(L"SHOW24_PVP_DD_RANKED");
+        inherited_ranked() { SetEnvironmentVariableW(L"SHOW24_PVP_DD_RANKED", L"1"); }
+        ~inherited_ranked() { SetEnvironmentVariableW(L"SHOW24_PVP_DD_RANKED", previous.empty() ? nullptr : previous.c_str()); }
+    };
+}
+
+TEST(show24_online_play_passes_the_account_and_stops_the_server_through_its_file)
+{
+    play_fixture f(games::show24);
+    f.modes("stop-file", "success");
+    online_on(f, "ok");
+    const inherited_ranked ranked;
+    const auto result = games::show24.play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    // friend-runtime-env ran with the server's variables, before the server.
+    CHECK(read(f.profile() / "online-env") == "127.0.0.1:9|Local_Batter|1|0100||");
+    CHECK(f.terminated("online-pid"));
+    const auto engine = utils::string::convert((f.request.engine / "bb-probe.exe").native());
+    CHECK(read(f.profile() / "server-env") == "127.0.0.1:9|" + online_pin + "|" + engine + "|1|1|Local_Batter|");
+    CHECK(read(f.profile() / "engine-online") == "1234567|Local_Batter");
+    // The game exited by itself: the server stopped through the file (exit 0), and the file is gone.
+    CHECK(read(f.profile() / "server-stop-file") == utils::string::convert(f.request.server_stop_file.native()));
+    CHECK(read(f.profile() / "server-stopped-by-file") == "yes");
+    CHECK(f.terminated("server-pid") && f.terminated("engine-pid"));
+    CHECK(!fs::exists(f.request.server_stop_file));
+}
+
+TEST(show24_online_stop_creates_the_file_and_terminates_only_after_the_wait)
+{
+    play_fixture f(games::show24);
+    f.modes("ignore-stop", "hang");
+    online_on(f, "ok");
+    f.options.server_stop_wait = std::chrono::milliseconds(1500);
+    const auto limit = GetTickCount64() + 10000;
+    f.options.stop = [&] { return fs::exists(f.profile() / "engine-online") || GetTickCount64() >= limit; };
+    ULONGLONG stopping{};
+    f.options.phase = [&](auto phase) { if (phase == play_phase::stopping) stopping = GetTickCount64(); };
+    const auto result = games::show24.play(f.request, f.options);
+    const auto waited = GetTickCount64() - stopping;
+    CHECK(result.message == std::string_view("stopped"));
+    CHECK(read(f.profile() / "server-saw-stop-file") == "yes");
+    CHECK(!fs::exists(f.profile() / "server-stopped-by-file"));
+    CHECK(stopping && waited >= 1400);
+    CHECK(f.terminated("server-pid") && f.terminated("engine-pid"));
+    CHECK(!fs::exists(f.request.server_stop_file));
+}
+
+TEST(show24_online_stop_exits_within_the_wait_without_terminating)
+{
+    play_fixture f(games::show24);
+    f.modes("stop-file", "hang");
+    online_on(f, "ok");
+    const auto limit = GetTickCount64() + 10000;
+    f.options.stop = [&] { return fs::exists(f.profile() / "engine-online") || GetTickCount64() >= limit; };
+    ULONGLONG stopping{};
+    f.options.phase = [&](auto phase) { if (phase == play_phase::stopping) stopping = GetTickCount64(); };
+    const auto result = games::show24.play(f.request, f.options);
+    CHECK(result.message == std::string_view("stopped"));
+    CHECK(read(f.profile() / "server-stopped-by-file") == "yes");
+    CHECK(stopping && GetTickCount64() - stopping < 8000);
+    CHECK(f.terminated("server-pid"));
+}
+
+TEST(show24_capable_set_with_the_switch_off_adds_only_the_stop_file)
+{
+    play_fixture f(games::show24);
+    f.modes("stop-file", "success");
+    capable_set(f);
+    const inherited_ranked ranked;
+    const auto result = games::show24.play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    CHECK(!f.pid("online-pid"));
+    CHECK(read(f.profile() / "server-env") == "||||||");
+    CHECK(read(f.profile() / "engine-online") == "|Local Batter");
+    CHECK(read(f.profile() / "server-stopped-by-file") == "yes");
+}
+
+TEST(show24_set_without_the_capability_starts_the_server_as_before)
+{
+    play_fixture f(games::show24);
+    f.modes("listen", "success");
+    const auto result = games::show24.play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    CHECK(!fs::exists(f.profile() / "server-stop-file"));
+    CHECK(read(f.profile() / "server-env") == "||||||");
+    CHECK(!f.pid("online-pid"));
+}
+
+TEST(show24_online_setup_failures_refuse_play_before_anything_starts)
+{
+    for (const auto& [mode, expected] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
+        {"fail", "onlineExit"}, {"bad-number", "onlineOutput"}, {"missing", "onlineOutput"}, {"extra", "onlineOutput"}})
+    {
+        play_fixture f(games::show24);
+        f.modes("stop-file", "success");
+        online_on(f, mode);
+        const auto result = games::show24.play(f.request, f.options);
+        CHECK(result.message == expected);
+        if (mode == "fail") CHECK(result.number == 1 && result.log.find("fixture key unreadable") != std::string::npos);
+        CHECK(f.pid("online-pid") && f.terminated("online-pid"));
+        CHECK(!f.pid("prepare-pid") && !f.pid("server-pid") && !f.pid("engine-pid"));
+        CHECK(!fs::exists(f.ca()));
+    }
+}
+
+TEST(show24_online_setup_times_out)
+{
+    play_fixture f(games::show24);
+    f.modes("stop-file", "success");
+    online_on(f, "hang");
+    f.options.online_timeout = std::chrono::seconds(1);
+    const auto result = games::show24.play(f.request, f.options);
+    CHECK(result.message == std::string_view("onlineTimeout"));
+    CHECK(f.terminated("online-pid"));
+    CHECK(!f.pid("prepare-pid") && !f.pid("server-pid") && !f.pid("engine-pid"));
 }
