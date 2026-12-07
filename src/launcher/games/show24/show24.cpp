@@ -208,6 +208,9 @@ namespace show24
             L"--app0", paths.base.native(), L"--user", paths.user.native(), L"--timeout", L"0"};
         if (!paths.trophies.empty()) arguments.insert(arguments.end(), {L"--trophies", paths.trophies.native()});
         arguments.insert(arguments.end(), {L"--local-service-ca", paths.certificate.native()});
+        // Online play: the engine installs its session and relay hooks (it needs --app0, the local service
+        // and CUSA43942 01.00, which Play always gives it).
+        if (request.online) arguments.emplace_back(L"--show24-pvp");
         std::vector<environment_entry> environment{
             {L"BB_CONFIG", (paths.engine_profile / "bbport.ini").native()},
             {L"BB_INPUT_CONFIG", (paths.engine_profile / "input.ini").native()},

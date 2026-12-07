@@ -223,7 +223,8 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
     const bool online_query = python && args.size() == 6 && std::wstring_view(args[1]) == L"-B";
     // A server of a pvp-online-v1 set: "run --install <install> --stop-file=<path>".
     const bool stop_option = python && args.size() == 6 && !online_query;
-    if ((python && !prepare && !online_query && !stop_option && args.size() != 5) || (engine && args.size() != 12)) return 90;
+    if ((python && !prepare && !online_query && !stop_option && args.size() != 5) || (engine && args.size() != 12 && !(args.size() == 13 && std::wstring_view(args[12]) == L"--show24-pvp")))
+        return 90;
 
     const auto cwd = fs::current_path();
     const auto install = python ? fs::path(args[prepare ? 6 : online_query ? 5 : 4]) :
@@ -300,6 +301,7 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
         write(profile / "engine-online", utils::string::convert(environment(L"BB_LOCAL_ACCOUNT_ID") + L"|" +
             environment(L"BB_USER_NAME")));
         write(profile / "engine-hooks", utils::string::convert(environment(L"BB_AUDIO") + L"|" + environment(L"BB_PAD_FILE")));
+        write(profile / "engine-pvp-argument", args.size() == 13 ? "yes" : "no");
         if (engine_mode == "hang") Sleep(INFINITE);
         if (engine_mode == "bad")
         {
@@ -327,7 +329,8 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
         environment(L"SHOW24_PVP_DD_CASUAL") + L"|" + environment(L"SHOW24_PVP_DD_FRIEND") + L"|" +
         environment(L"SHOW24_PVP_NAME") + L"|" + environment(L"SHOW24_PVP_DD_RANKED")));
     if (stop_option) write(profile / "server-stop-file", utils::string::convert(stop_file.native()));
-    write(profile / "server-hooks", utils::string::convert(environment(L"BB_AUDIO") + L"|" + environment(L"BB_PAD_FILE")));
+    write(profile / "server-hooks", utils::string::convert(environment(L"BB_AUDIO") + L"|" + environment(L"BB_PAD_FILE") + L"|" +
+        environment(L"SHOW24_PVP_INNINGS")));
     if (show24 && (environment(L"SHOW24_BUILD") != L"0100" || !environment(L"SHOW24_ROSTER_FIXTURE").empty()))
         return 96;
     write(profile / "server-pid", std::to_string(GetCurrentProcessId()));
@@ -816,6 +819,7 @@ TEST(show24_online_play_passes_the_account_and_stops_the_server_through_its_file
     const auto engine = utils::string::convert((f.request.engine / "bb-probe.exe").native());
     CHECK(read(f.profile() / "server-env") == "127.0.0.1:9|" + online_pin + "|" + engine + "|1|1|Local_Batter|");
     CHECK(read(f.profile() / "engine-online") == "1234567|Local_Batter");
+    CHECK(read(f.profile() / "engine-pvp-argument") == "yes");
     // The game exited by itself: the server stopped through the file (exit 0), and the file is gone.
     CHECK(read(f.profile() / "server-stop-file") == utils::string::convert(f.request.server_stop_file.native()));
     CHECK(read(f.profile() / "server-stopped-by-file") == "yes");
@@ -839,6 +843,9 @@ TEST(show24_online_stop_creates_the_file_and_terminates_only_after_the_wait)
     };
     bool timed_out{};
     f.options.server_stop_timed_out = [&] { timed_out = true; };
+    int ended{};
+    std::optional<DWORD> ended_code{DWORD{7}};
+    f.options.server_ended = [&](std::optional<DWORD> value) { ++ended; ended_code = value; };
     const auto result = games::show24.play(f.request, f.options);
     const auto waited = GetTickCount64() - stopping;
     CHECK(result.message == std::string_view("stopped"));
@@ -848,6 +855,7 @@ TEST(show24_online_stop_creates_the_file_and_terminates_only_after_the_wait)
     // The status shows after about a second; the wait's end is reported.
     CHECK(saving && saving - stopping >= 900 && saving - stopping < 1400);
     CHECK(timed_out);
+    CHECK(ended == 1 && !ended_code);
     CHECK(f.terminated("server-pid") && f.terminated("engine-pid"));
     CHECK(!fs::exists(f.request.server_stop_file));
 }
@@ -879,6 +887,7 @@ TEST(show24_capable_set_with_the_switch_off_adds_only_the_stop_file)
     CHECK(!f.pid("online-pid"));
     CHECK(read(f.profile() / "server-env") == "||||||");
     CHECK(read(f.profile() / "engine-online") == "|Local Batter");
+    CHECK(read(f.profile() / "engine-pvp-argument") == "no");
     CHECK(read(f.profile() / "server-stopped-by-file") == "yes");
 }
 
@@ -890,6 +899,7 @@ TEST(show24_set_without_the_capability_starts_the_server_as_before)
     CHECK(result.message == std::string_view("finished"));
     CHECK(!fs::exists(f.profile() / "server-stop-file"));
     CHECK(read(f.profile() / "server-env") == "||||||");
+    CHECK(read(f.profile() / "engine-pvp-argument") == "no");
     CHECK(!f.pid("online-pid"));
 }
 
@@ -933,7 +943,7 @@ TEST(test_hooks_reach_the_engine_and_never_the_server)
     const auto result = games::show24.play(f.request, f.options);
     CHECK(result.message == std::string_view("finished"));
     CHECK(read(f.profile() / "engine-hooks") == "none|pad script.txt");
-    CHECK(read(f.profile() / "server-hooks") == "|");
+    CHECK(read(f.profile() / "server-hooks") == "||");
 }
 #endif
 
@@ -946,11 +956,15 @@ TEST(show24_online_slow_stop_shows_saving_and_exits_without_terminating)
     f.options.phase = [&](auto phase) { phases.push_back(phase); };
     bool timed_out{};
     f.options.server_stop_timed_out = [&] { timed_out = true; };
+    int ended{};
+    std::optional<DWORD> code;
+    f.options.server_ended = [&](std::optional<DWORD> value) { ++ended; code = value; };
     const auto result = games::show24.play(f.request, f.options);
     CHECK(result.message == std::string_view("finished"));
     CHECK(read(f.profile() / "server-stopped-by-file") == "yes");
     CHECK(std::ranges::find(phases, play_phase::saving) != phases.end());
     CHECK(!timed_out);
+    CHECK(ended == 1 && code == DWORD{0});
 }
 
 TEST(show24_online_quick_stop_does_not_show_saving)
@@ -986,3 +1000,23 @@ TEST(show24_online_closing_now_cuts_the_wait_short)
     CHECK(GetTickCount64() - started < 15000);
     CHECK(f.terminated("server-pid"));
 }
+
+#ifdef LAUNCHER_BUILD_TEST_HOOKS
+TEST(test_hooks_innings_reach_the_server_only_with_online_play)
+{
+    for (const bool online : {true, false})
+    {
+        play_fixture f(games::show24);
+        f.modes("stop-file", "success");
+        if (online) online_on(f, "ok");
+        else capable_set(f);
+        write(f.root / "test env.txt", "SHOW24_PVP_INNINGS=3\nBB_AUDIO=none\n");
+        test_hooks::load({L"--test-env", (f.root / "test env.txt").native()}, true);
+        const auto reset = utils::finally([] { test_hooks::load({}, false); });
+        const auto result = games::show24.play(f.request, f.options);
+        CHECK(result.message == std::string_view("finished"));
+        CHECK(read(f.profile() / "server-hooks") == (online ? "||3" : "||"));
+        CHECK(read(f.profile() / "engine-hooks") == "none|");
+    }
+}
+#endif

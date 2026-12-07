@@ -359,7 +359,13 @@ namespace show23
             std::vector<environment_entry> environment;
             for (const auto& [name, value] : game.server_environment) environment.emplace_back(name, value);
             if (request.online)
+            {
                 for (const auto& entry : request.online->server_variables) set_variable(environment, entry.first, entry.second);
+#ifdef LAUNCHER_BUILD_TEST_HOOKS
+                // Rehearsal builds: the server variable of --test-env, with online play only.
+                for (const auto& [name, value] : test_hooks::server_variables()) set_variable(environment, name, value);
+#endif
+            }
             if (with_manifest && (&game == &games::show23 || &game == &games::show24))
                 environment.emplace_back(manifest_variable, manifest.native());
             return environment;
@@ -512,10 +518,18 @@ namespace show23
         child_process server, engine;
         // A server with a stop file that has come up is stopped through the file: it may be settling a
         // finished online game. Before it listens there is nothing to settle, so it is stopped at once.
-        bool server_listening{};
+        bool server_listening{}, server_started{};
+        std::optional<DWORD> ended_code;
         const auto stop_server = [&]() noexcept
         {
             const auto& stop_file = request.server_stop_file;
+            const auto report = utils::finally([&]
+            {
+                if (!server_started) return;
+                server_started = false;
+                // After stop() the server has exited (exit code) or the launcher ended it.
+                if (options.server_ended) try { options.server_ended(ended_code); } catch (...) {}
+            });
             try
             {
                 if (!stop_file.empty() && server_listening && server.running() &&
@@ -525,6 +539,7 @@ namespace show23
                     options.server_stop_timed_out();
             }
             catch (...) {}
+            ended_code = server.exit_code();
             server.stop();
             try { if (!stop_file.empty()) DeleteFileW(extended(stop_file).c_str()); }
             catch (...) {}
@@ -539,6 +554,7 @@ namespace show23
         // A stop file left from an earlier session must not stop this one (the server removes it too).
         if (!request.server_stop_file.empty()) DeleteFileW(extended(request.server_stop_file).c_str());
         if (!run_server(server, false, server_log, mod_manifest.path)) return {"serverLaunch"};
+        server_started = true;
         const auto deadline = clock::now() + options.ready_timeout;
         while (!stopped() && server.running() && clock::now() < deadline)
         {
@@ -554,12 +570,12 @@ namespace show23
         if (!server.running())
         {
             const auto code = server.exit_code().value_or(0);
-            server.stop();
+            stop_server();
             return {"serverExit", code, tail(server_log)};
         }
         if (!server_listening)
         {
-            server.stop();
+            stop_server();
             return {"serverTimeout", 0, tail(server_log)};
         }
 

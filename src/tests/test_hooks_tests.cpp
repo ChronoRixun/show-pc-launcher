@@ -130,4 +130,26 @@ TEST(test_hooks_load_only_in_a_test_instance_and_from_a_regular_file)
     CHECK(refusal({L"--test-env", server.path.native()}, true).find("SHOW24_PVP_SERVICE") != std::string::npos);
     CHECK(test_hooks::engine_variables().empty());
 }
+
+TEST(test_hooks_accept_the_innings_for_the_server_only)
+{
+    const auto good = test_hooks::parse("SHOW24_PVP_INNINGS=3\nBB_AUDIO=none\n");
+    CHECK(good.error.empty() && good.entries.size() == 2);
+    for (const auto* value : {"1", "9"})
+        CHECK(test_hooks::parse(std::string("SHOW24_PVP_INNINGS=") + value + "\n").error.empty());
+    for (const auto* value : {"0", "10", "x", "3.0", " 3", "-1", "03", ""})
+        CHECK(!test_hooks::parse(std::string("SHOW24_PVP_INNINGS=") + value + "\n").error.empty());
+    CHECK(test_hooks::parse("SHOW24_PVP_INNINGS=10\n").error.find("whole number from 1 to 9") != std::string::npos);
+    // Only that one server name: the other online switches stay refused.
+    CHECK(!test_hooks::parse("SHOW24_PVP_DD_RANKED=1\n").error.empty());
+    const env_file file("SHOW24_PVP_INNINGS=3\nBB_AUDIO=none\n");
+    CHECK(refusal({L"--test-env", file.path.native()}, true).empty());
+    const show23::environment_entry innings{L"SHOW24_PVP_INNINGS", L"3"}, audio{L"BB_AUDIO", L"none"};
+    CHECK(test_hooks::server_variables().size() == 1 && test_hooks::server_variables()[0] == innings);
+    CHECK(test_hooks::engine_variables().size() == 1 && test_hooks::engine_variables()[0] == audio);
+    CHECK(test_hooks::names() == "BB_AUDIO");
+    const env_file bad("SHOW24_PVP_INNINGS=0\n");
+    CHECK(refusal({L"--test-env", bad.path.native()}, true).find("1 to 9") != std::string::npos);
+    CHECK(test_hooks::server_variables().empty() && test_hooks::engine_variables().empty());
+}
 #endif

@@ -574,6 +574,9 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
         // The log opens in the data folder: list the names --test-env merges, never their values.
         utils::logger::write("{}: --test-env merges into the engine environment: {}", std::string_view(test_hooks::marker),
             test_hooks::names().empty() ? std::string("nothing") : test_hooks::names());
+        if (!test_hooks::server_variables().empty())
+            utils::logger::write("{}: --test-env gives the server with online play: SHOW24_PVP_INNINGS",
+                std::string_view(test_hooks::marker));
 #endif
 
 #if defined(DEBUG)

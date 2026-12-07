@@ -24,6 +24,12 @@ namespace test_hooks
             return value;
         }
 
+        std::vector<show23::environment_entry>& accepted_server()
+        {
+            static std::vector<show23::environment_entry> value;
+            return value;
+        }
+
         std::string& accepted_names()
         {
             static std::string value;
@@ -67,7 +73,8 @@ namespace test_hooks
             if (equals == line.npos) return fail(number, "expected NAME=VALUE");
             const auto name = line.substr(0, equals);
             const auto value = line.substr(equals + 1);
-            if (std::ranges::find(engine_allowlist, name) == engine_allowlist.end())
+            const auto server = name == server_innings;
+            if (!server && std::ranges::find(engine_allowlist, name) == engine_allowlist.end())
                 return fail(number, std::string(name.substr(0, 64)) + " is not an allowed engine variable");
             if (std::ranges::any_of(result.entries, [&](const auto& entry) { return entry.first == name; }))
                 return fail(number, std::string(name) + " is set twice");
@@ -75,6 +82,8 @@ namespace test_hooks
                 return fail(number, std::string(name) + " needs a value of 1 to 1024 bytes");
             if (std::ranges::any_of(value, [](const unsigned char ch) { return ch < 0x20 || ch == 0x7f; }))
                 return fail(number, std::string(name) + " has a control character in its value");
+            if (server && (value.size() != 1 || value.front() < '1' || value.front() > '9'))
+                return fail(number, std::string(name) + " must be a whole number from 1 to 9");
             result.entries.emplace_back(std::string(name), std::string(value));
         }
         return result;
@@ -83,6 +92,7 @@ namespace test_hooks
     void load(const std::vector<std::wstring>& arguments, const bool test_instance)
     {
         accepted().clear();
+        accepted_server().clear();
         accepted_names().clear();
         std::optional<std::wstring> requested;
         for (std::size_t i = 0; i < arguments.size(); ++i)
@@ -110,7 +120,9 @@ namespace test_hooks
 
         for (const auto& [name, value] : result.entries)
         {
-            accepted().emplace_back(utils::string::convert(name), utils::string::convert(value));
+            (name == server_innings ? accepted_server() : accepted())
+                .emplace_back(utils::string::convert(name), utils::string::convert(value));
+            if (name == server_innings) continue; // listed separately: it goes to the server
             if (!accepted_names().empty()) accepted_names() += ", ";
             accepted_names() += name;
         }
@@ -130,6 +142,11 @@ namespace test_hooks
     const std::vector<show23::environment_entry>& engine_variables()
     {
         return accepted();
+    }
+
+    const std::vector<show23::environment_entry>& server_variables()
+    {
+        return accepted_server();
     }
 
     std::string names()

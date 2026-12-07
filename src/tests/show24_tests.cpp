@@ -170,6 +170,14 @@ TEST(show24_launch_plan_matches_the_port_play_script)
     with_trophies.insert(with_trophies.end() - 2, {L"--trophies", paths.trophies.native()});
     CHECK(show24::build_launch_plan(request, paths).arguments == with_trophies);
 
+    // Online play: the engine also gets --show24-pvp, last; without it, never.
+    auto online = request;
+    online.online = show23::online_launch{{}, "Local_Player"};
+    auto with_pvp = with_trophies;
+    with_pvp.emplace_back(L"--show24-pvp");
+    CHECK(show24::build_launch_plan(online, paths).arguments == with_pvp);
+    CHECK(std::ranges::count(show24::build_launch_plan(request, paths).arguments, std::wstring(L"--show24-pvp")) == 0);
+
     auto defaults = request;
     defaults.fullscreen = false;
     defaults.player_name.clear();

@@ -77,6 +77,8 @@ namespace show23
         std::function<bool()> stop_now;
         // Called when the wait passed and the server had to be stopped.
         std::function<void()> server_stop_timed_out;
+        // Called once a started server has ended: its exit code, or nullopt when the launcher ended it.
+        std::function<void(std::optional<DWORD>)> server_ended;
     };
 
     // Paths already resolved by the Play session before starting the engine.

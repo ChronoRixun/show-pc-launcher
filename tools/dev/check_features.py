@@ -2755,7 +2755,20 @@ def test_env_hooks(work, exe, env, name):
     message = (refused_data / "test-error.txt").read_text(encoding="utf-8", errors="replace")
     expect(result.returncode, 1)
     assert "SHOW24_PVP_SERVICE is not an allowed engine variable" in message, message
-    return {"hooks": True, "engine": engine_vars, "log": lines, "refused": message}
+    # The one server variable takes a whole number of innings from 1 to 9; anything else stops the start.
+    innings = {}
+    for value in ("0", "10", "x"):
+        bad_innings = root / f"innings {value}.txt"
+        write(bad_innings, f"SHOW24_PVP_INNINGS={value}\n".encode("ascii"))
+        bad_instance = f"{name}-inn{value}"
+        bad_data = exe.parent / f"{brand.ROOT}-test-{bad_instance.lower()}"
+        run = subprocess.run([exe, "-portable", "-test-instance", bad_instance, "--test-env", str(bad_innings)],
+                             env=env, capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+        text = (bad_data / "test-error.txt").read_text(encoding="utf-8", errors="replace")
+        expect(run.returncode, 1)
+        assert "SHOW24_PVP_INNINGS must be a whole number from 1 to 9" in text, text
+        innings[value] = text
+    return {"hooks": True, "engine": engine_vars, "log": lines, "refused": message, "innings": innings}
 
 
 def declare_fixture_online(install, enabled=True):
@@ -2838,7 +2851,17 @@ def show24_online(work, exe, env, name):
     def game_variables(record):
         return {key: value for key, value in record["environment"].items() if key != "BB_MODS_MANIFEST"}
 
-    with session(instance, port, exe, env) as launcher:
+    # A test-hooks (rehearsal) build also takes --test-env: its one server variable, the innings, reaches
+    # the server with online play only.
+    image = exe.read_bytes()
+    hooks = TEST_HOOKS_MARKER in image or TEST_HOOKS_MARKER.decode().encode("utf-16-le") in image
+    flags = ()
+    if hooks:
+        innings_file = root / "test env.txt"
+        write(innings_file, b"SHOW24_PVP_INNINGS=3\n")
+        flags = ("--test-env", str(innings_file))
+    innings = {"SHOW24_PVP_INNINGS": "3"} if hooks else {}
+    with session(instance, port, exe, env, flags=flags) as launcher:
         expect(launcher.command("setup-show24", {"kind": "folder", "base": str(game / "base"),
                                                  "update": str(game / "update"), "install": str(install)}), {"busy": True})
         setup_state = launcher.wait_command("get-show24-setup", lambda state: not state["busy"])
@@ -2859,6 +2882,7 @@ def show24_online(work, exe, env, name):
         expect(server["argv"], ["run", "--install", str(install)])
         expect(game_variables(server), {"SHOW24_BUILD": "0100"})
         assert "BB_LOCAL_ACCOUNT_ID" not in engine["environment"], engine
+        assert "--show24-pvp" not in engine["argv"], engine["argv"]
         expect(engine["environment"]["BB_USER_NAME"], player)
         assert not online_log.exists()
         expect(stop(launcher)["result"], "stopped")
@@ -2888,6 +2912,7 @@ def show24_online(work, exe, env, name):
         expect(stop_file.parent, data / "data/run")
         expect(game_variables(server), {"SHOW24_BUILD": "0100"})
         assert "BB_LOCAL_ACCOUNT_ID" not in engine["environment"], engine
+        assert "--show24-pvp" not in engine["argv"], engine["argv"]
         assert not online_log.exists()
         expect(stop(launcher)["result"], "stopped")
         expect(json.loads(stopped_marker.read_bytes()), {"stopFile": str(stop_file)})
@@ -2923,7 +2948,10 @@ def show24_online(work, exe, env, name):
         variables = game_variables(server)
         expect(variables, {"SHOW24_BUILD": "0100", "SHOW24_PVP_SERVICE": service, "SHOW24_PVP_TLS_PIN": pin,
                            "SHOW24_PVP_ENGINE": engine["argv"][0], "SHOW24_PVP_DD_CASUAL": "1",
-                           "SHOW24_PVP_DD_FRIEND": "1", "SHOW24_PVP_NAME": player})
+                           "SHOW24_PVP_DD_FRIEND": "1", "SHOW24_PVP_NAME": player, **innings})
+        # Online play: the engine also gets --show24-pvp (its session and relay hooks), last.
+        expect(engine["argv"][-3:], ["--local-service-ca", str(install / "data/profiles/default/server/ca.pem"),
+                                     "--show24-pvp"])
         expect(Path(engine["argv"][0]).name, "bb-probe.exe")
         assert not set(LATER_BETA_VARIABLES) & set(server["environment"]), server
         expect(game_variables(query), variables)
@@ -2942,6 +2970,9 @@ def show24_online(work, exe, env, name):
         launcher.screenshot(work / "show24-online-saving.png")
         ended = launcher.wait_command("get-show24-play", lambda state: state["phase"] == "idle", timeout=90)
         expect((ended["result"], ended.get("serverStopTimedOut")), ("stopped", None))
+        # Internal status: the server's exit code and the stop file in use.
+        expect((ended.get("serverExitCode"), ended.get("serverTerminated"), ended.get("serverStopFile")),
+               (0, None, str(stop_file)))
         expect(json.loads(stopped_marker.read_bytes()), {"stopFile": str(stop_file)})
         assert not stop_file.exists(), stop_file
         clear()

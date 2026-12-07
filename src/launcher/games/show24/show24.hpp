@@ -41,6 +41,7 @@ namespace show24
 
     // The engine command line, as tools/play.sh in the Show 24 port starts it through run.py:
     // boot-linked.bin --content-profile content.bin --app0 <base> --user <user> --timeout 0
-    // [--trophies <dir>] --local-service-ca <ca.pem>, with run.py's engine settings.
+    // [--trophies <dir>] --local-service-ca <ca.pem> [--show24-pvp, with online play], with run.py's
+    // engine settings.
     show23::launch_plan build_launch_plan(const show23::play_request& request, const show23::launch_paths& paths);
 }

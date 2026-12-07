@@ -130,6 +130,10 @@ namespace commands
             std::atomic_bool play_stop{};
             // The last Play's server did not finish within its stop wait and was stopped.
             std::atomic_bool server_stop_timed_out{};
+            // For the play status (no UI): how the last Play's server ended and its stop file. Under verify.mutex.
+            bool server_ended{};
+            std::optional<DWORD> server_exit_code;
+            std::string server_stop_file;
             show23::fs::path active_versus_result;
             show23::play_result last_play;
             std::vector<game_mods::skipped_pack> skipped_mods;
@@ -1044,6 +1048,13 @@ namespace commands
                 response.AddMember("code", last_play.number, a);
                 response.AddMember("log", json(last_play.log, a), a);
                 if (server_stop_timed_out.load()) response.AddMember("serverStopTimedOut", true, a);
+                // Internal (the rehearsal kit reads it): how the server ended, and the stop file of a pvp-online-v1 set.
+                if (server_ended)
+                {
+                    if (server_exit_code) response.AddMember("serverExitCode", static_cast<unsigned>(*server_exit_code), a);
+                    else response.AddMember("serverTerminated", true, a);
+                }
+                if (!server_stop_file.empty()) response.AddMember("serverStopFile", json(server_stop_file, a), a);
                 if (!skipped_mods.empty())
                 {
                     const auto& first = skipped_mods.front();
@@ -1173,6 +1184,9 @@ namespace commands
             }
             play_stop = false;
             server_stop_timed_out = false;
+            server_ended = false;
+            server_exit_code.reset();
+            server_stop_file.clear();
             active_versus_result = versus ? versus->result : show23::fs::path{};
             last_play = {};
             skipped_mods.clear();
@@ -1243,6 +1257,17 @@ namespace commands
                                     options.stop = [this] { return play_stop.load(); };
                                     options.stop_now = [] { return cut_stops.load(); };
                                     options.server_stop_timed_out = [this] { server_stop_timed_out = true; };
+                                    options.server_ended = [this](std::optional<DWORD> code)
+                                    {
+                                        std::lock_guard lock(verify.mutex);
+                                        server_ended = true;
+                                        server_exit_code = code;
+                                    };
+                                    if (!request.server_stop_file.empty())
+                                    {
+                                        std::lock_guard lock(verify.mutex);
+                                        server_stop_file = utils::string::path_to_utf8(request.server_stop_file);
+                                    }
                                     options.phase = [this](auto phase)
                                     {
                                         // A stop the player asked for still shows the server saving.
