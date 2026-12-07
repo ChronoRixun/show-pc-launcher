@@ -394,7 +394,12 @@
         else $('mods').removeAttribute('title');
         if (previewCards) paintPreviewCards(tile);
         $('stop-play').hidden = !active;
-        $('stop-play').disabled = phase === 'stopping';
+        // A server with a stop file may take up to 75 s to save a match result: say so after a second.
+        const saving = phase === 'saving';
+        $('stop-play').disabled = phase === 'stopping' || saving;
+        $('stop-play').textContent = t(saving ? 'play.saving' : 'play.stop');
+        status('play-saving', saving ? [t('play.savingHelp'), state.closePending && t('play.closingAfterSave')]
+            .filter(Boolean).join(' ') : '');
         $('verify').disabled = !!locked || !!previewBusy || active || !!game.checkingRuntime || !!tile.cards.busy || tile.verifying ||
             !!tile.gameUpdate;
         $('remove-game-copy').hidden = !features.removeCopy || !game.installedCopy || active || !!tile.cards.busy;
@@ -2408,8 +2413,10 @@
     function renderPlayResult() {
         const tile = cur();
         const current = tile.play;
-        const message = current.message || (current.result === 'runtimeInUse' ? t('runtimeRepair.inUse') :
+        const result = current.message || (current.result === 'runtimeInUse' ? t('runtimeRepair.inUse') :
             current.result ? t('play.' + current.result, { code: current.code, port: current.code }) : '');
+        // After the stop wait the server had to be stopped: say so plainly.
+        const message = [result, current.serverStopTimedOut && t('play.serverStopTimedOut')].filter(Boolean).join(' ');
         status('play-result-text', message);
         status('play-result-log', current.log);
         $('play-result').hidden = !message;
@@ -2435,11 +2442,35 @@
         } finally { tile.followingPlay = false; }
     }
 
+    // Play is ending (a server may be saving a match result): keep the window, show the status on the
+    // playing tile, and close once Play has ended.
+    async function closeAfterPlay() {
+        if (state.closePending) return;
+        state.closePending = true;
+        const owner = tiles().find(tile => tile.play?.phase && tile.play.phase !== 'idle') ||
+            tiles().find(tile => tile.followingPlay);
+        if (owner && !isCurrent(owner)) await selectGame(owner.desc.key);
+        else if (owner && state.page !== 'game') showPage('game');
+        if (owner) followPlay(owner).catch(console.error);
+        paintHome();
+        do {
+            await sleep(250);
+        } while ((await run('get-close-work') || {}).play);
+        await run('close', { confirmed: true });
+    }
+
     async function requestLauncherClose() {
         if (state.finishNamePrompt) { state.finishNamePrompt(true); return; }
         if (state.confirmingClose) return;
         state.confirmingClose = true;
         try {
+            if (state.closePending) {
+                // Asked again while the server saves: close now and cut the save short, or keep waiting.
+                const choice = await window.showMessageBox(t('play.closeNowTitle'), t('play.closeNowBody'),
+                    [{ label: t('common.cancel'), cancel: true }, t('play.closeNow')]);
+                if (choice === 1) await run('close', { confirmed: true, force: true });
+                return;
+            }
             const work = await run('get-close-work') || {};
             const playOnly = work.play && !work.cards && !work.setup && !work.verify && !work.previewCards;
             const lines = [work.play && t('play.closeBody'), work.cards && t('cards.closeBody'),
@@ -2449,8 +2480,8 @@
                 const choice = await window.showMessageBox(t(playOnly ? 'play.closeTitle' : 'cards.closeTitle'), lines.join(' '),
                     [{ label: t('common.cancel'), cancel: true }, t('play.stopClose')]);
                 if (choice !== 1) return;
-                await run('close', { confirmed: true });
-            } else await run('close');
+                if ((await run('close', { confirmed: true }))?.pending) closeAfterPlay().catch(console.error);
+            } else if ((await run('close'))?.pending) closeAfterPlay().catch(console.error);
         } finally { state.confirmingClose = false; }
     }
 

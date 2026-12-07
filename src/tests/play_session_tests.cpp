@@ -346,6 +346,14 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
         write(profile / "server-stopped-by-file", "yes");
         return 0;
     }
+    if (server_mode == "slow-stop" && !stop_file.empty())
+    {
+        // Settles a match result for two seconds after the stop file, then exits.
+        while (!fs::exists(stop_file)) Sleep(20);
+        Sleep(2000);
+        write(profile / "server-stopped-by-file", "yes");
+        return 0;
+    }
     if (server_mode == "ignore-stop" && !stop_file.empty())
     {
         while (!fs::exists(stop_file)) Sleep(20);
@@ -823,14 +831,23 @@ TEST(show24_online_stop_creates_the_file_and_terminates_only_after_the_wait)
     f.options.server_stop_wait = std::chrono::milliseconds(1500);
     const auto limit = GetTickCount64() + 10000;
     f.options.stop = [&] { return fs::exists(f.profile() / "engine-online") || GetTickCount64() >= limit; };
-    ULONGLONG stopping{};
-    f.options.phase = [&](auto phase) { if (phase == play_phase::stopping) stopping = GetTickCount64(); };
+    ULONGLONG stopping{}, saving{};
+    f.options.phase = [&](auto phase)
+    {
+        if (phase == play_phase::stopping) stopping = GetTickCount64();
+        if (phase == play_phase::saving) saving = GetTickCount64();
+    };
+    bool timed_out{};
+    f.options.server_stop_timed_out = [&] { timed_out = true; };
     const auto result = games::show24.play(f.request, f.options);
     const auto waited = GetTickCount64() - stopping;
     CHECK(result.message == std::string_view("stopped"));
     CHECK(read(f.profile() / "server-saw-stop-file") == "yes");
     CHECK(!fs::exists(f.profile() / "server-stopped-by-file"));
     CHECK(stopping && waited >= 1400);
+    // The status shows after about a second; the wait's end is reported.
+    CHECK(saving && saving - stopping >= 900 && saving - stopping < 1400);
+    CHECK(timed_out);
     CHECK(f.terminated("server-pid") && f.terminated("engine-pid"));
     CHECK(!fs::exists(f.request.server_stop_file));
 }
@@ -919,3 +936,53 @@ TEST(test_hooks_reach_the_engine_and_never_the_server)
     CHECK(read(f.profile() / "server-hooks") == "|");
 }
 #endif
+
+TEST(show24_online_slow_stop_shows_saving_and_exits_without_terminating)
+{
+    play_fixture f(games::show24);
+    f.modes("slow-stop", "success");
+    online_on(f, "ok");
+    std::vector<play_phase> phases;
+    f.options.phase = [&](auto phase) { phases.push_back(phase); };
+    bool timed_out{};
+    f.options.server_stop_timed_out = [&] { timed_out = true; };
+    const auto result = games::show24.play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    CHECK(read(f.profile() / "server-stopped-by-file") == "yes");
+    CHECK(std::ranges::find(phases, play_phase::saving) != phases.end());
+    CHECK(!timed_out);
+}
+
+TEST(show24_online_quick_stop_does_not_show_saving)
+{
+    play_fixture f(games::show24);
+    f.modes("stop-file", "success");
+    online_on(f, "ok");
+    std::vector<play_phase> phases;
+    f.options.phase = [&](auto phase) { phases.push_back(phase); };
+    const auto result = games::show24.play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    CHECK(std::ranges::find(phases, play_phase::saving) == phases.end());
+}
+
+TEST(show24_online_closing_now_cuts_the_wait_short)
+{
+    play_fixture f(games::show24);
+    f.modes("ignore-stop", "hang");
+    online_on(f, "ok");
+    f.options.server_stop_wait = std::chrono::seconds(30);
+    const auto limit = GetTickCount64() + 10000;
+    f.options.stop = [&] { return fs::exists(f.profile() / "engine-online") || GetTickCount64() >= limit; };
+    std::atomic_bool saving{};
+    f.options.phase = [&](auto phase) { if (phase == play_phase::saving) saving = true; };
+    // The player closes again while the server saves: the wait ends at once and is not a timeout.
+    f.options.stop_now = [&] { return saving.load(); };
+    bool timed_out{};
+    f.options.server_stop_timed_out = [&] { timed_out = true; };
+    const auto started = GetTickCount64();
+    const auto result = games::show24.play(f.request, f.options);
+    CHECK(result.message == std::string_view("stopped"));
+    CHECK(saving && !timed_out);
+    CHECK(GetTickCount64() - started < 15000);
+    CHECK(f.terminated("server-pid"));
+}

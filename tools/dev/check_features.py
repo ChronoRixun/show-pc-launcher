@@ -2803,7 +2803,9 @@ def show24_online(work, exe, env, name):
                LAUNCHER_FIXTURE_ONLINE_MODE_FILE=str(online_mode),
                LAUNCHER_FIXTURE_SHOW24_PVP_SERVICE=service, LAUNCHER_FIXTURE_SHOW24_PVP_PIN=pin,
                # Inherited game variables never reach the server, whatever the switch says.
-               SHOW24_PVP_DD_RANKED="1", SHOW24_PVP_SERVICE="198.51.100.1:1")
+               SHOW24_PVP_DD_RANKED="1", SHOW24_PVP_SERVICE="198.51.100.1:1",
+               # The fake server settles for 5 s after its stop file, as a server finishing a match result.
+               LAUNCHER_FIXTURE_SERVER_STOP_SECONDS="5")
     results = {}
     show24_shown = "document.getElementById('hero-title').textContent === 'MLB The Show 24'"
 
@@ -2931,16 +2933,36 @@ def show24_online(work, exe, env, name):
         page(launcher, "document.getElementById('online-play').disabled && "
              "document.getElementById('online-status').textContent === 'Changes apply the next time you Play.'")
         expect(launcher.command("get-show24")["online"]["enabled"], True)
-        expect(stop(launcher)["result"], "stopped")
+        # Stop: after about a second the page says the server is saving and Play stays unavailable.
+        expect(launcher.command("stop-show24-play"), True)
+        launcher.wait_command("get-show24-play", lambda state: state["phase"] == "saving", timeout=20)
+        page(launcher, "document.getElementById('stop-play').textContent === 'Saving your match result…' && "
+             "document.getElementById('stop-play').disabled && document.getElementById('play').hidden && "
+             "document.getElementById('play-saving').textContent.includes('finishing the last online game')")
+        launcher.screenshot(work / "show24-online-saving.png")
+        ended = launcher.wait_command("get-show24-play", lambda state: state["phase"] == "idle", timeout=90)
+        expect((ended["result"], ended.get("serverStopTimedOut")), ("stopped", None))
         expect(json.loads(stopped_marker.read_bytes()), {"stopFile": str(stop_file)})
         assert not stop_file.exists(), stop_file
         clear()
 
-        # Closing the launcher while it plays also stops the server through the file.
+        # Closing the launcher while it plays: the usual confirmation, then the window stays open with the
+        # saving status while the server settles, and the launcher closes itself once it has exited.
         engine, server = play(launcher)
         stop_file = Path(server["argv"][3].split("=", 1)[1])
-        with contextlib.suppress(Exception):
-            launcher.command("close", {"confirmed": True})
+        launcher.evaluate("void window.requestLauncherClose()")
+        page(launcher, "!!document.querySelector('#message-box.visible')")
+        expect(launcher.evaluate("document.querySelector('#message-box.visible .mb-content')?.textContent || ''"),
+               "Closing stops the game and local server.")
+        launcher.evaluate("""(() => {
+            const buttons = [...document.querySelectorAll('#message-box.visible button')];
+            buttons.find(button => button.textContent === 'Stop and close').click();
+        })()""")
+        closing = page(launcher, "document.getElementById('play-saving').textContent.includes("
+                       "'The launcher closes when this is done.')", timeout=20)
+        assert launcher.process.poll() is None, "The launcher closed before the server finished"
+        launcher.screenshot(work / "show24-online-closing.png")
+        expect(launcher.command("get-show24-play")["phase"], "saving")
         launcher.process.wait(timeout=90)
         expect(json.loads(stopped_marker.read_bytes()), {"stopFile": str(stop_file)})
         results["show24-online-on"] = {"server": variables, "engine": {

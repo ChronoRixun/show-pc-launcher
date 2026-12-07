@@ -84,7 +84,8 @@ With an MLB The Show 24 engine and server release that supports online play, the
 - **Pairing:** the local server pairs players through the project's own pairing service at `showpc.aethyrion.org`. No ports need to be opened.
 - **Offline:** in Offline mode or without a network, Play starts the game without online play and keeps the switch as it is.
 - If the local server cannot set up online play, Play stops before the game starts and names the reason. Turn off **Play online** to play offline.
-- When the game closes or you press **Stop**, the launcher asks the local server to finish. It waits up to 75 seconds, so a result from an online game is recorded first.
+- When the game closes or you press **Stop**, the launcher asks the local server to finish. It waits up to 75 seconds, so a result from an online game is recorded first. If that takes more than a second, Home shows **Saving your match result…** and Play stays unavailable until it ends. If the server does not finish in time, the launcher stops it and says so.
+- Closing the launcher during that wait keeps its window open with the same status. It closes by itself when the server has finished. Closing again asks whether to close at once, which may lose the result.
 
 ### MLB The Show 26
 

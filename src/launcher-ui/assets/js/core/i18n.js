@@ -416,6 +416,13 @@
                 "needsName": "Save an online name to play online."
             },
             "play": {
+                "saving": "Saving your match result…",
+                "savingHelp": "The local server is finishing the last online game. Play is available again when it’s done (at most 75 seconds).",
+                "closingAfterSave": "The launcher closes when this is done.",
+                "serverStopTimedOut": "The local server didn’t finish in time and was stopped.",
+                "closeNowTitle": "Close now?",
+                "closeNowBody": "The local server is still saving your match result. Closing now stops it, and the result may not be saved.",
+                "closeNow": "Close now",
                 "onlineName": "Online play needs a valid player name. Save one, or turn off “Play online” to play offline.",
                 "onlineLaunch": "Could not start the local server to set up online play. Turn off “Play online” to play offline.",
                 "onlineTimeout": "The local server did not finish setting up online play within 30 seconds. Turn off “Play online” to play offline.",
@@ -1486,6 +1493,13 @@
                 "needsName": "Enregistrez un nom en ligne pour jouer en ligne."
             },
             "play": {
+                "saving": "Enregistrement du résultat du match…",
+                "savingHelp": "Le serveur local termine la dernière partie en ligne. Jouer redevient disponible ensuite (75 secondes au plus).",
+                "closingAfterSave": "Le lanceur se fermera ensuite.",
+                "serverStopTimedOut": "Le serveur local n’a pas terminé à temps et a été arrêté.",
+                "closeNowTitle": "Fermer maintenant ?",
+                "closeNowBody": "Le serveur local enregistre encore le résultat du match. Fermer maintenant l’arrête, et le résultat risque de ne pas être enregistré.",
+                "closeNow": "Fermer maintenant",
                 "onlineName": "Le jeu en ligne nécessite un nom de joueur valide. Enregistrez-en un, ou désactivez « Jouer en ligne » pour jouer hors ligne.",
                 "onlineLaunch": "Impossible de démarrer le serveur local pour préparer le jeu en ligne. Désactivez « Jouer en ligne » pour jouer hors ligne.",
                 "onlineTimeout": "Le serveur local n’a pas fini de préparer le jeu en ligne en 30 secondes. Désactivez « Jouer en ligne » pour jouer hors ligne.",
@@ -2546,6 +2560,13 @@
                 "needsName": "Guarda un nombre en línea para jugar en línea."
             },
             "play": {
+                "saving": "Guardando el resultado del partido…",
+                "savingHelp": "El servidor local está terminando la última partida en línea. Jugar vuelve a estar disponible cuando termine (75 segundos como máximo).",
+                "closingAfterSave": "El launcher se cerrará cuando termine.",
+                "serverStopTimedOut": "El servidor local no terminó a tiempo y se detuvo.",
+                "closeNowTitle": "¿Cerrar ahora?",
+                "closeNowBody": "El servidor local aún está guardando el resultado del partido. Si cierras ahora, se detiene y es posible que el resultado no se guarde.",
+                "closeNow": "Cerrar ahora",
                 "onlineName": "El juego en línea necesita un nombre de jugador válido. Guarda uno o desactiva «Jugar en línea» para jugar sin conexión.",
                 "onlineLaunch": "No se pudo iniciar el servidor local para preparar el juego en línea. Desactiva «Jugar en línea» para jugar sin conexión.",
                 "onlineTimeout": "El servidor local no terminó de preparar el juego en línea en 30 segundos. Desactiva «Jugar en línea» para jugar sin conexión.",
@@ -3606,6 +3627,13 @@
                 "needsName": "Сохраните сетевое имя, чтобы играть по сети."
             },
             "play": {
+                "saving": "Сохранение результата матча…",
+                "savingHelp": "Локальный сервер завершает последнюю сетевую игру. Кнопка «Играть» снова станет доступна после этого (не более 75 секунд).",
+                "closingAfterSave": "Лаунчер закроется после этого.",
+                "serverStopTimedOut": "Локальный сервер не успел завершить работу и был остановлен.",
+                "closeNowTitle": "Закрыть сейчас?",
+                "closeNowBody": "Локальный сервер ещё сохраняет результат матча. Если закрыть сейчас, он будет остановлен, и результат может не сохраниться.",
+                "closeNow": "Закрыть сейчас",
                 "onlineName": "Для игры по сети нужно допустимое имя игрока. Сохраните его или выключите «Играть по сети», чтобы играть без сети.",
                 "onlineLaunch": "Не удалось запустить локальный сервер для подготовки игры по сети. Выключите «Играть по сети», чтобы играть без сети.",
                 "onlineTimeout": "Локальный сервер не завершил подготовку игры по сети за 30 секунд. Выключите «Играть по сети», чтобы играть без сети.",

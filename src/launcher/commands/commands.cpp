@@ -100,6 +100,8 @@ namespace commands
             "get-fixture-verify", "repair-fixture-runtime", "change-fixture-runtime", "get-fixture-runtime-repair"};
 
         std::atomic_bool shutting_down{};
+        // The player closed the launcher again while a server was saving: stop it now.
+        std::atomic_bool cut_stops{};
 
         std::filesystem::path card_request_file(const games::game_descriptor& game)
         {
@@ -126,6 +128,8 @@ namespace commands
             std::jthread setup_worker;
             std::atomic<show23::play_phase> play_status{show23::play_phase::idle};
             std::atomic_bool play_stop{};
+            // The last Play's server did not finish within its stop wait and was stopped.
+            std::atomic_bool server_stop_timed_out{};
             show23::fs::path active_versus_result;
             show23::play_result last_play;
             std::vector<game_mods::skipped_pack> skipped_mods;
@@ -1039,6 +1043,7 @@ namespace commands
                 if (last_play.message) response.AddMember("result", rapidjson::StringRef(last_play.message), a);
                 response.AddMember("code", last_play.number, a);
                 response.AddMember("log", json(last_play.log, a), a);
+                if (server_stop_timed_out.load()) response.AddMember("serverStopTimedOut", true, a);
                 if (!skipped_mods.empty())
                 {
                     const auto& first = skipped_mods.front();
@@ -1167,6 +1172,7 @@ namespace commands
                 return true;
             }
             play_stop = false;
+            server_stop_timed_out = false;
             active_versus_result = versus ? versus->result : show23::fs::path{};
             last_play = {};
             skipped_mods.clear();
@@ -1235,9 +1241,12 @@ namespace commands
                                     options.server_stop_wait = show24::online::stop_wait;
                                     options.online_timeout = show24::online::runtime_env_timeout;
                                     options.stop = [this] { return play_stop.load(); };
+                                    options.stop_now = [] { return cut_stops.load(); };
+                                    options.server_stop_timed_out = [this] { server_stop_timed_out = true; };
                                     options.phase = [this](auto phase)
                                     {
-                                        if (!play_stop.load()) play_status = phase;
+                                        // A stop the player asked for still shows the server saving.
+                                        if (!play_stop.load() || phase == show23::play_phase::saving) play_status = phase;
                                     };
                                     // The checking phase prevents a new import from starting during selection.
                                     if (online_refusal) outcome = {online_refusal};
@@ -1443,6 +1452,16 @@ namespace commands
     bool game_session::play_active() const
     {
         return play_status.load() != show23::play_phase::idle;
+    }
+
+    bool sessions_play_active()
+    {
+        return std::ranges::any_of(sessions(), [](const auto& entry) { return entry.second.play_active(); });
+    }
+
+    void cut_server_stops()
+    {
+        cut_stops = true;
     }
 
     bool play_active()

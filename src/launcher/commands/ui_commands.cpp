@@ -81,15 +81,27 @@ namespace commands::ui_commands
             open_directory(show23::input_paths::inspect(utils::properties::get_appdata_path() / "data" / "logs"));
         });
 
-        cef_ui.add_command("close", [&cef_ui](const auto& request, auto&)
+        cef_ui.add_command("close", [&cef_ui](const auto& request, rapidjson::Document& response)
         {
-            if (commands::active_close_work() && (!request.IsObject() || !request.HasMember("confirmed") ||
-                !request["confirmed"].IsTrue()))
+            const auto flag = [&](const char* name)
+            {
+                return request.IsObject() && request.HasMember(name) && request[name].IsTrue();
+            };
+            if (commands::active_close_work() && !flag("confirmed"))
             {
                 cef_ui.execute_javascript("window.requestLauncherClose?.()");
                 return;
             }
             commands::begin_shutdown();
+            if (flag("force")) commands::cut_server_stops();
+            else if (commands::sessions_play_active())
+            {
+                // Play is ending (a server may be saving a match result): the window stays open, and the
+                // page closes the launcher once Play has ended.
+                response.SetObject();
+                response.AddMember("pending", true, response.GetAllocator());
+                return;
+            }
             // Mark closing first so the teardown resize doesn't overwrite the saved placement.
             if (auto* const window = cef_ui.get_window())
             {

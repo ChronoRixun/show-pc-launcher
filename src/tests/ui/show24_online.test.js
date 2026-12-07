@@ -210,3 +210,86 @@ test('show24 online: every string exists in all four languages', async () => {
     }
     for (const key of KEYS) assert.equal(seen[key].size, 4, key);
 });
+
+test('show24 online: a slow server stop shows the saving status and keeps Play unavailable', async () => {
+    let play = { phase: 'saving' };
+    const view = open({ 'get-show24-play': () => play, 'play-show24': true });
+    await show(view);
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('play').hidden, true);
+    assert.equal(view.id('stop-play').hidden, false);
+    assert.equal(view.id('stop-play').disabled, true);
+    assert.equal(view.id('stop-play').textContent, 'Saving your match result…');
+    assert.equal(view.id('game-state').textContent, 'Saving your match result…');
+    assert.match(view.id('play-saving').textContent, /finishing the last online game/);
+    assert.doesNotMatch(view.id('play-saving').textContent, /launcher closes/);
+    // The wait passed and the server was stopped: said plainly afterwards.
+    play = { phase: 'idle', result: 'stopped', code: 0, log: '', serverStopTimedOut: true };
+    await view.clock.advance(1000);
+    assert.equal(view.id('play-saving').hidden, true);
+    assert.equal(view.id('stop-play').hidden, true);
+    assert.equal(view.id('play-result-text').textContent,
+        'Play stopped. The local server didn’t finish in time and was stopped.');
+    for (const language of ['fr', 'es', 'ru']) {
+        view.window.LauncherI18n.setLanguage(language);
+        for (const key of ['saving', 'savingHelp', 'closingAfterSave', 'serverStopTimedOut', 'closeNowTitle', 'closeNowBody', 'closeNow'])
+            assert.notEqual(view.window.LauncherI18n.t('play.' + key), 'play.' + key, `${language} ${key}`);
+    }
+});
+
+test('show24 online: closing during the save keeps the window, closes after it, and asks once to cut it short', async () => {
+    let play = { phase: 'playing' };
+    let working = true;
+    const closes = [];
+    const view = open({
+        'get-show24-play': () => play,
+        'play-show24': true,
+        'get-close-work': () => ({ play: working }),
+        'close': (_requests, payload) => {
+            closes.push(JSON.stringify(payload));
+            return payload?.confirmed && !payload.force && working ? { pending: true } : null;
+        }
+    });
+    const boxes = [];
+    view.window.showMessageBox = async (title, body) => { boxes.push(title + ' | ' + body); return 1; };
+    await show(view);
+    view.id('play').click();
+    await view.clock.advance(0);
+    // Close: the usual Play confirmation, then the window stays while the server saves.
+    play = { phase: 'saving' };
+    await view.window.requestLauncherClose();
+    await view.clock.advance(500);
+    assert.equal(boxes.length, 1);
+    assert.match(boxes[0], /^Stop playing and close\?/);
+    assert.deepEqual(closes, ['{"confirmed":true}']);
+    assert.match(view.id('play-saving').textContent, /The launcher closes when this is done\./);
+    // Closing again during the wait asks once whether to close now.
+    await view.window.requestLauncherClose();
+    await view.clock.advance(0);
+    assert.equal(boxes.length, 2);
+    assert.match(boxes[1], /^Close now\? \| The local server is still saving your match result/);
+    assert.equal(closes.at(-1), '{"confirmed":true,"force":true}');
+    // Without that choice, the launcher closes itself when Play has ended.
+    closes.length = 0;
+    const later = open({
+        'get-show24-play': () => play,
+        'play-show24': true,
+        'get-close-work': () => ({ play: working }),
+        'close': (_requests, payload) => {
+            closes.push(JSON.stringify(payload));
+            return payload?.confirmed && working ? { pending: true } : null;
+        }
+    });
+    later.window.showMessageBox = async () => 1;
+    working = true;
+    play = { phase: 'saving' };
+    await show(later);
+    await later.window.requestLauncherClose();
+    await later.clock.advance(1000);
+    assert.deepEqual(closes, ['{"confirmed":true}']);
+    working = false;
+    play = { phase: 'idle', result: 'stopped', code: 0, log: '' };
+    await later.clock.advance(1000);
+    assert.deepEqual(closes, ['{"confirmed":true}', '{"confirmed":true}']);
+});

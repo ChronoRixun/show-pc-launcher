@@ -10,7 +10,8 @@
 
 namespace show23
 {
-    enum class play_phase { idle, checking, preparing, certificates, server, playing, stopping };
+    // saving: a server with a stop file is still finishing after about a second (a match result).
+    enum class play_phase { idle, checking, preparing, certificates, server, playing, stopping, saving };
 
     struct play_result
     {
@@ -72,6 +73,10 @@ namespace show23
         // LAUNCHER_STOP_WAIT), and how long friend-runtime-env may take.
         std::chrono::milliseconds server_stop_wait{std::chrono::seconds(75)};
         std::chrono::milliseconds online_timeout{std::chrono::seconds(30)};
+        // Cuts that wait short (the player closes the launcher anyway): the server is stopped at once.
+        std::function<bool()> stop_now;
+        // Called when the wait passed and the server had to be stopped.
+        std::function<void()> server_stop_timed_out;
     };
 
     // Paths already resolved by the Play session before starting the engine.
@@ -91,9 +96,11 @@ namespace show23
     };
 
     launch_plan build_launch_plan(const play_request& request, const launch_paths& paths);
-    // Creates stop_file and waits up to `wait` for the server to exit; true when it did. The caller then
-    // stops (terminates) what is left.
-    bool stop_server_with_file(const child_process& server, const fs::path& stop_file, std::chrono::milliseconds wait);
+    enum class server_stop { exited, timed_out, cut, no_file };
+    // Creates stop_file and waits up to `wait` for the server to exit. `slow` is called once if it is still
+    // running after about a second; `cut` ends the wait early. The caller then stops (terminates) what is left.
+    server_stop stop_server_with_file(const child_process& server, const fs::path& stop_file, std::chrono::milliseconds wait,
+                                      const std::function<void()>& slow = {}, const std::function<bool()>& cut = {});
     bool local_server_ports_available(const games::game_descriptor& game = games::show23);
     const char* phase_name(play_phase phase);
     play_result run_play(const play_request& request, const play_options& options);

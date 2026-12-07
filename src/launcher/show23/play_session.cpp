@@ -231,17 +231,31 @@ namespace show23
         }
     }
 
-    bool stop_server_with_file(const child_process& server, const fs::path& stop_file, const std::chrono::milliseconds wait)
+    server_stop stop_server_with_file(const child_process& server, const fs::path& stop_file,
+                                      const std::chrono::milliseconds wait, const std::function<void()>& slow,
+                                      const std::function<bool()>& cut)
     {
-        if (!server.running()) return true;
+        if (!server.running()) return server_stop::exited;
         {
             const handle file(CreateFileW(extended(stop_file).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE,
                                           nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
-            if (!file) return false;
+            if (!file) return server_stop::no_file;
         }
-        const auto end = clock::now() + wait;
-        while (server.running() && clock::now() < end) Sleep(50);
-        return !server.running();
+        const auto start = clock::now();
+        bool reported{};
+        while (server.running())
+        {
+            if (cut && cut()) return server_stop::cut;
+            const auto now = clock::now();
+            if (now - start >= wait) return server_stop::timed_out;
+            if (!reported && now - start >= std::chrono::seconds(1))
+            {
+                reported = true;
+                if (slow) slow();
+            }
+            Sleep(50);
+        }
+        return server_stop::exited;
     }
 
     launch_plan build_launch_plan(const play_request& request, const launch_paths& paths)
@@ -305,7 +319,7 @@ namespace show23
 
     const char* phase_name(play_phase phase)
     {
-        return std::array{"idle", "checking", "preparing", "certificates", "server", "playing", "stopping"}[static_cast<std::size_t>(phase)];
+        return std::array{"idle", "checking", "preparing", "certificates", "server", "playing", "stopping", "saving"}[static_cast<std::size_t>(phase)];
     }
 
     static play_result run_game(const games::game_descriptor& game, const play_request& request, const play_options& options)
@@ -504,8 +518,11 @@ namespace show23
             const auto& stop_file = request.server_stop_file;
             try
             {
-                if (!stop_file.empty() && server_listening && server.running())
-                    stop_server_with_file(server, stop_file, options.server_stop_wait);
+                if (!stop_file.empty() && server_listening && server.running() &&
+                    stop_server_with_file(server, stop_file, options.server_stop_wait,
+                        [&] { phase(play_phase::saving); }, options.stop_now) == server_stop::timed_out &&
+                    options.server_stop_timed_out)
+                    options.server_stop_timed_out();
             }
             catch (...) {}
             server.stop();

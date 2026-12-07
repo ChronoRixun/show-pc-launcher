@@ -34,6 +34,11 @@ namespace commands
     };
     close_work active_close_work();
     void begin_shutdown();
+    // A game tile's Play is still running or ending (its server may be saving a match result for up to
+    // 75 seconds). The window stays open until it has ended.
+    bool sessions_play_active();
+    // Ends every server stop wait now (the player chose to close anyway).
+    void cut_server_stops();
     bool restart_launcher(std::string& error);
     void stop_workers();
     void register_all_commands(cef::cef_ui& cef_ui);
