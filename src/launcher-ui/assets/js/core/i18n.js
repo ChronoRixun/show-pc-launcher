@@ -343,7 +343,6 @@
                 "firstShow20": "The first card download can take about 30 minutes.",
                 "firstShow20Ratings": "The first download can take about 20 minutes for the cards and about 25 to 30 minutes for the Live ratings.",
                 "paused": "Cards paused while playing",
-                "tilePage": "Cards: page {{page}} of {{total}}",
                 "ratings": "Live ratings",
                 "ratingsProgress": "Live ratings: page {{page}} of {{total}}",
                 "ratingsPreparing": "Preparing Live ratings…",
@@ -648,7 +647,15 @@
                 "caption": "Game",
                 "games": "Games",
                 "launcher": "Launcher",
-                "launcherVersion": "Launcher {{version}}"
+                "launcherVersion": "Launcher {{version}}",
+                "updateAvailable": "Update available",
+                "updateLauncher": "Update launcher",
+                "cardsPaused": "Cards paused",
+                "cardsPreparing": "Preparing import…",
+                "cardsProgress": "Cards: {{page}}/{{total}}",
+                "cardPictures": "Card art: {{done}}/{{total}}",
+                "ratingsPreparing": "Preparing Live ratings…",
+                "ratingsProgress": "Live ratings: {{page}}/{{total}}"
             },
             "common": {
                 "clear": "Clear",
@@ -1421,7 +1428,6 @@
                 "firstShow20": "Le premier téléchargement des cartes peut prendre environ 30 minutes.",
                 "firstShow20Ratings": "Le premier téléchargement peut prendre environ 20 minutes pour les cartes et 25 à 30 minutes pour les notes en direct.",
                 "paused": "Téléchargement des cartes en pause pendant la partie",
-                "tilePage": "Cartes : page {{page}} sur {{total}}",
                 "ratings": "Notes en direct",
                 "ratingsProgress": "Notes en direct : page {{page}} sur {{total}}",
                 "ratingsPreparing": "Préparation des notes en direct…",
@@ -1725,7 +1731,15 @@
                 "caption": "Jeu",
                 "games": "Jeux",
                 "launcher": "Lanceur",
-                "launcherVersion": "Lanceur {{version}}"
+                "launcherVersion": "Lanceur {{version}}",
+                "updateAvailable": "Mise à jour disponible",
+                "updateLauncher": "Mettre à jour le lanceur",
+                "cardsPaused": "Cartes en pause",
+                "cardsPreparing": "Import des cartes…",
+                "cardsProgress": "Cartes : {{page}}/{{total}}",
+                "cardPictures": "Images : {{done}}/{{total}}",
+                "ratingsPreparing": "Préparation des notes…",
+                "ratingsProgress": "Notes : {{page}}/{{total}}"
             },
             "common": {
                 "ok": "OK",
@@ -2489,7 +2503,6 @@
                 "firstShow20": "La primera descarga de cartas puede tardar unos 30 minutos.",
                 "firstShow20Ratings": "La primera descarga puede tardar unos 20 minutos para las cartas y entre 25 y 30 minutos para las valoraciones en directo.",
                 "paused": "Descarga de cartas en pausa durante la partida",
-                "tilePage": "Cartas: página {{page}} de {{total}}",
                 "ratings": "Valoraciones en directo",
                 "ratingsProgress": "Valoraciones en directo: página {{page}} de {{total}}",
                 "ratingsPreparing": "Preparando las valoraciones en directo…",
@@ -2793,7 +2806,15 @@
                 "caption": "Juego",
                 "games": "Juegos",
                 "launcher": "Lanzador",
-                "launcherVersion": "Lanzador {{version}}"
+                "launcherVersion": "Lanzador {{version}}",
+                "updateAvailable": "Hay actualización",
+                "updateLauncher": "Actualiza el lanzador",
+                "cardsPaused": "Cartas en pausa",
+                "cardsPreparing": "Preparando cartas…",
+                "cardsProgress": "Cartas: {{page}}/{{total}}",
+                "cardPictures": "Imágenes: {{done}}/{{total}}",
+                "ratingsPreparing": "Leyendo valoraciones…",
+                "ratingsProgress": "Valoraciones: {{page}}/{{total}}"
             },
             "common": {
                 "ok": "OK",
@@ -3557,7 +3578,6 @@
                 "firstShow20": "Первая загрузка карточек может занять около 30 минут.",
                 "firstShow20Ratings": "Первая загрузка карточек может занять около 20 минут, а загрузка актуальных рейтингов — примерно 25–30 минут.",
                 "paused": "Загрузка карточек приостановлена на время игры",
-                "tilePage": "Карточки: страница {{page}} из {{total}}",
                 "ratings": "Актуальные рейтинги",
                 "ratingsProgress": "Актуальные рейтинги: страница {{page}} из {{total}}",
                 "ratingsPreparing": "Подготовка актуальных рейтингов…",
@@ -3778,7 +3798,15 @@
                 "caption": "Игра",
                 "games": "Игры",
                 "launcher": "Лаунчер",
-                "launcherVersion": "Лаунчер {{version}}"
+                "launcherVersion": "Лаунчер {{version}}",
+                "updateAvailable": "Доступно обновление",
+                "updateLauncher": "Обновите лаунчер",
+                "cardsPaused": "Карточки на паузе",
+                "cardsPreparing": "Подготовка импорта…",
+                "cardsProgress": "Карточки: {{page}}/{{total}}",
+                "cardPictures": "Фото карт: {{done}}/{{total}}",
+                "ratingsPreparing": "Рейтинги: подготовка",
+                "ratingsProgress": "Рейтинги: {{page}}/{{total}}"
             },
             "common": {
                 "ok": "ОК",

@@ -178,7 +178,7 @@ function order(view, commands) {
     return view.requests.map(item => item.command).filter(command => commands.includes(command));
 }
 
-test('game updates: the tile and Home say Update available with the version, or Update the launcher first', async () => {
+test('game updates: sidebar labels use their own copy and Home keeps the full badge', async () => {
     const view = open({
         games: [show23, show24],
         channels: {
@@ -193,7 +193,8 @@ test('game updates: the tile and Home say Update available with the version, or 
     assert.equal(line('show23').getAttribute('title'), 'Update available · 0.2.10');
     assert.equal(view.id('game-update-badge').hidden, false);
     assert.equal(view.id('game-update-badge-text').textContent, 'Update available · 0.2.10');
-    assert.equal(line('show24').textContent, 'Update the launcher first');
+    assert.equal(line('show24').textContent, 'Update launcher');
+    assert.equal(line('show24').getAttribute('title'), 'Update launcher · 0.1.7');
     assert.equal(line('show24').classList.contains('is-launcher'), true);
     view.id('show24').click();
     await view.clock.advance(0);
@@ -204,6 +205,7 @@ test('game updates: the tile and Home say Update available with the version, or 
 test('game updates: a downloaded set is offered only when the runtime check can switch to it', async () => {
     const view = open({ channels: { show23: channelModel('show23', { notice: 'ready', downloaded: true }) } });
     await view.clock.advance(0);
+    assert.equal(view.id('show23').querySelector('.nav-update-status').textContent, 'Update available');
     assert.equal(view.id('game-update-badge-text').textContent, 'Update available · 0.2.10');
     const blocked = open({
         channels: { show23: channelModel('show23', { notice: 'ready', downloaded: true }) },
@@ -212,6 +214,23 @@ test('game updates: a downloaded set is offered only when the runtime check can 
     await blocked.clock.advance(0);
     assert.equal(blocked.id('game-update-badge').hidden, true);
     assert.equal(blocked.id('show23').querySelector('.nav-update-status').hidden, true);
+});
+
+test('game updates: Spanish uses shorter sidebar copy for both update notices', async () => {
+    const view = open({
+        games: [show23, show24], settings: { language: 'es' },
+        channels: {
+            show23: channelModel('show23'),
+            show24: channelModel('show24', { notice: 'needsLauncher', offered: '0.1.7', minLauncher: '9.0.0' })
+        }
+    });
+    await view.clock.advance(0);
+    assert.equal(view.id('show23').querySelector('.nav-update-status').textContent, 'Hay actualización');
+    assert.equal(view.id('game-update-badge-text').textContent, 'Actualización disponible · 0.2.10');
+    assert.equal(view.id('show24').querySelector('.nav-update-status').textContent, 'Actualiza el lanzador');
+    view.id('show24').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('game-update-badge-text').textContent, 'Actualiza primero el lanzador');
 });
 
 test('game updates: no badge offline, while the game runs, before it can be played or when it is newest', async () => {

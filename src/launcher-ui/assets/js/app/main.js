@@ -212,12 +212,12 @@
             if (dot) dot.className = 'dot nav-state ' + summary.tone;
             if (line) {
                 const card = tile.cards;
-                const text = card.paused ? t('cards.paused') : !card.busy ? '' :
-                    card.step === 'ratings' ? (card.ratingsTotal ? t('cards.ratingsProgress', {
+                const text = card.paused ? t('nav.cardsPaused') : !card.busy ? '' :
+                    card.step === 'ratings' ? (card.ratingsTotal ? t('nav.ratingsProgress', {
                         page: card.ratingsPage, total: card.ratingsTotal
-                    }) : t('cards.ratingsPreparing')) :
-                    card.pictureTotal > 0 ? t('cards.pictures', { done: card.pictures, total: card.pictureTotal }) :
-                    card.total ? t('cards.tilePage', card) : t('cards.preparing');
+                    }) : t('nav.ratingsPreparing')) :
+                    card.pictureTotal > 0 ? t('nav.cardPictures', { done: card.pictures, total: card.pictureTotal }) :
+                    card.total ? t('nav.cardsProgress', card) : t('nav.cardsPreparing');
                 line.textContent = text;
                 line.hidden = !text;
                 if (text) line.setAttribute('title', text);
@@ -227,7 +227,7 @@
             const badge = button && button.querySelector('.nav-update-status');
             if (badge) {
                 const update = gameUpdate(tile);
-                const text = update ? t(update.kind === 'needsLauncher' ? 'gameUpdate.badgeLauncher' : 'gameUpdate.badge') : '';
+                const text = update ? t(update.kind === 'needsLauncher' ? 'nav.updateLauncher' : 'nav.updateAvailable') : '';
                 if (badge.textContent !== text) badge.textContent = text;
                 badge.hidden = !text;
                 badge.classList.toggle('is-launcher', update?.kind === 'needsLauncher');

@@ -3837,7 +3837,7 @@ def show23_play_after_cards(work, exe, env, name, packager):
         play = launcher.wait_command("get-play", lambda s: s["phase"] == "playing", timeout=60)
         paused = launcher.command("get-card-import")
         assert paused["paused"] and not paused["busy"] and not running(importer), paused
-        shown("$('show23').querySelector('.nav-card-status').textContent === 'Cards paused while playing'")
+        shown("$('show23').querySelector('.nav-card-status').textContent === 'Cards paused'")
         cached = int((install / "data/import-cache/fixture-pages").read_text())
         write(plan, b'{"resumePages": true}')
         expect(launcher.command("stop-play"), True)
@@ -4373,13 +4373,14 @@ def game_update_notice(work, exe, env, name, packager):
             trace_file.unlink()
 
         badge = "Update the launcher first" if case == "launcher" else "Update available · " + version
+        sidebar = "Update launcher" if case == "launcher" else "Update available"
         with game_feed(source, zip_chunk_delay=0.02) as (feed, requests):
             run_env = dict(case_env, LAUNCHER_FIXTURE_PORT=str(feed))
             with session(instance, cdp, exe, run_env) as launcher:
                 launcher.wait_command("get-show23", lambda s: s["ready"] and not s["checkingRuntime"])
                 shown(launcher, f"!$('game-update-badge').hidden && $('game-update-badge-text').textContent === {json.dumps(badge)}"
                       f" && $('show23').querySelector('.nav-update-status').textContent === "
-                      f"{json.dumps(badge.split(' · ')[0])}")
+                      f"{json.dumps(sidebar)}")
                 channel = launcher.command("get-game-channel", {"game": "show23"})
                 notice = channel["update"]
                 expect((notice["kind"], notice["version"], notice["due"]),

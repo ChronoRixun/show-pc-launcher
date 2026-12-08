@@ -95,7 +95,7 @@ test('Show 20 with ratings capability confirms both steps and uses the supplied 
     assert.equal(view.id('cards-ratings').getAttribute('value'), '27');
     assert.equal(view.id('cards-ratings').getAttribute('max'), '464');
     assert.match(view.id('cards-ratings-text').textContent, /Live ratings: page 27 of 464 · about 16 min left/);
-    assert.match(view.id('show20').querySelector('.nav-card-status').textContent, /Live ratings: page 27 of 464/);
+    assert.equal(view.id('show20').querySelector('.nav-card-status').textContent, 'Live ratings: 27/464');
     view.setCards({ supported: true, ratings: true, step: 'ratings', result: 'network' });
     await view.clock.advance(250);
     assert.match(view.id('cards-result').textContent, /Live ratings.*connection failed/i);

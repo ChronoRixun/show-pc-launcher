@@ -327,12 +327,12 @@ test('games: the card download tile shows progress and Play remains available', 
         }
     });
     await view.clock.advance(0);
-    assert.match(view.id('show23').querySelector('.nav-card-status').textContent, /Cards: page 7 of 20/i);
+    assert.equal(view.id('show23').querySelector('.nav-card-status').textContent, 'Cards: 7/20');
     assert.equal(view.id('play').disabled, false);
     view.id('play').click();
     await view.clock.advance(250);
     assert.equal(play.started, 1);
-    assert.match(view.id('show23').querySelector('.nav-card-status').textContent, /Cards paused while playing/i);
+    assert.equal(view.id('show23').querySelector('.nav-card-status').textContent, 'Cards paused');
 });
 
 test('games: without a games list the launcher shows the Show 23 tile alone', async () => {
