@@ -663,6 +663,8 @@ def show26_part_feed(version, payload, *, runnable=False):
     }
     if runnable:
         scripts = ROOT / "src/tests/fixtures"
+        members["server"].update({f"server/{name}.py": b"# Card fixture\n"
+                                  for name in ("card_import26", "card_art26", "card_art_runtime")})
         members["tools"].update({f"tools/{name}26.py": (scripts / f"show26_managed_{name}.py").read_bytes()
                                  for name in ("prepare", "play")})
         members["python"] = {path: data for path, data in show26_package_members({}, version).items()
@@ -1818,8 +1820,83 @@ for image in ('app.exe', 'app-online.exe'):
         expect(launcher.command("get-show26")["cardContent"], {"catalogue": True, "pictures": carried_pictures + 8})
         assert "fixture card download" in Path(failed["log"]).read_text(), failed
         assert capture or not visible_windows(launcher.pid)
-    return {"contractVersion": "0.1.6", "contractCards": 42, "silentVersion": "0.1.5", "silentPictureCounts": [8, 15],
-            "carriedPictures": carried_pictures, "existingPictureExcluded": True, "failureLog": failed["log"]}
+    evidence = {"contractVersion": "0.1.6", "contractCards": 42, "silentVersion": "0.1.5", "silentPictureCounts": [8, 15],
+                "carriedPictures": carried_pictures, "existingPictureExcluded": True, "failureLog": failed["log"]}
+    if not capture:
+        evidence["managed"] = show26_card_completion(exe, env, name, dump)
+    return evidence
+
+
+def show26_card_completion(exe, env, name, dump):
+    """Check both completion messages in a managed install through the live Cards panel."""
+    instance = name + "-s26cardrecord"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    version = "0.1.9"
+    fixture, _ = show26_part_feed(version, b"synthetic runtime", runnable=True)
+    game = {"game": "show26"}
+    button = "show26-fetch-cards"
+    status = "document.getElementById('show26-cards-status')"
+    control = dump.parent / "managed-card-play-mode.txt"
+    control.write_text("ready", encoding="ascii")
+    lines = []
+    layouts = {}
+    with game_feed(fixture, tag_prefix="") as (port, _), session(
+            instance, available_ports()[0], exe, dict(env, LAUNCHER_FIXTURE_PORT=str(port),
+                LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))) as launcher:
+        expect(launcher.command("check-game-channel", game), True)
+        launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available", game)
+        expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+        launcher.wait_command("get-game-channel", lambda value: value["phase"] == "ready", game)
+        expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
+        result = launcher.wait_command("get-show26-setup", lambda value: not value["busy"])
+        assert result["succeeded"], result
+        launcher.evaluate("document.getElementById('show26').click()")
+        launcher.evaluate("window.__cardsPage = true")
+        for changed, template in [(True, "Imported 3,633 cards on {} (1 picture)"),
+                                  (False, "Checked on {}: up to date")]:
+            before = datetime.now()
+            launcher.wait_command("get-show26", lambda _: not launcher.evaluate(
+                f"document.getElementById('{button}').disabled"))
+            notice = confirm_card_download(launcher, button)
+            expect(bool(notice), changed)
+            deadline = time.monotonic() + 12
+            while True:
+                line = launcher.evaluate(f"{status}.textContent")
+                dates = {f"{dt.day} {dt:%b %Y}" for dt in (before, datetime.now())}
+                if any(line == template.format(date) for date in dates):
+                    break
+                assert time.monotonic() < deadline, (line, template, sorted(dates), launcher.command("get-show26-cards"))
+                time.sleep(0.1)
+            lines.append(line)
+            report = launcher.command("get-show26")["cardContent"]["import"]
+            expect((report["cards"], report["changed"]), (3633, changed))
+            expect(launcher.evaluate("window.__cardsPage"), True)
+            if changed:
+                # Exercise a narrow panel in the fixture page, with no desktop resizing.
+                launcher.evaluate(f"{status}.parentElement.style.maxWidth = '210px'")
+                for language, prefix in (("en", "Imported "), ("fr", "3\u202f633 cartes importées "),
+                                         ("es", "Se importaron "), ("ru", "Импортировано карточек: ")):
+                    launcher.evaluate(f"""(() => {{ const el = document.getElementById('language');
+                        el.value = '{language}'; el.dispatchEvent(new Event('change')); }})()""")
+                    launcher.wait_command("get-show26", lambda _: launcher.evaluate(
+                        f"{status}.textContent.startsWith({json.dumps(prefix)})"))
+                    layout = json.loads(launcher.evaluate(f"""JSON.stringify((() => {{
+                        const line = {status};
+                        const range = document.createRange();
+                        range.selectNodeContents(line);
+                        return {{widest: Math.max(...Array.from(range.getClientRects(), row => row.width)),
+                                width: line.clientWidth, height: line.clientHeight, scrollHeight: line.scrollHeight}};
+                    }})())"""))
+                    assert 0 < layout["widest"] <= layout["width"], (language, layout)
+                    assert 0 < layout["scrollHeight"] <= layout["height"], (language, layout)
+                    layouts[language] = layout
+                launcher.evaluate("""(() => { const el = document.getElementById('language');
+                    el.value = 'en'; el.dispatchEvent(new Event('change')); })()""")
+                launcher.wait_command("get-show26", lambda _: launcher.evaluate(f"{status}.textContent.startsWith('Imported ')"))
+        assert not visible_windows(launcher.pid)
+    return {"lines": lines, "layouts": layouts}
 
 
 def show26_tile(work, exe, env, name, *, capture=None, capture_imports_only=False):

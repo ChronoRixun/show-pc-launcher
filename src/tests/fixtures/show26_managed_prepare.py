@@ -1,6 +1,7 @@
 """Stand-in package command for the launcher's managed-install feature check."""
 
 from contextlib import ExitStack
+from datetime import datetime, timezone
 import hashlib
 import json
 import msvcrt
@@ -132,10 +133,20 @@ def prepare():
         assert json.loads(selection.read_bytes())["input_key"] == key
         return
     if "--fetch-card-art" in flags:
-        assert json.loads(selection.read_bytes())["package"]["version"] == version
+        current = json.loads(selection.read_bytes())
+        assert current["package"]["version"] == version
         (cache / "card-art").mkdir(exist_ok=True)
         (cache / "card-art/card.webp").write_bytes(b"cached artwork")
-        print("import: done 1 cards", flush=True)
+        cards = cache / "cards"
+        cards.mkdir(exist_ok=True)
+        (cards / "items-mlb_card.json").write_bytes(b"[]")
+        write_json(cards / "manifest.json", {"fetched_utc": datetime.now(timezone.utc).isoformat(), "item_count": 3633})
+        current["art_key"] = "a" * 64
+        textures = cache / "textures" / current["art_key"]
+        textures.mkdir(parents=True, exist_ok=True)
+        (textures / "00000000000000000000000000000001.zip").write_bytes(b"cached texture")
+        write_json(selection, current)
+        print("import: done 3633 cards", flush=True)
         return
     assert "--update-in-place" in flags or "--carry-from" in flags
     cache_inputs, prepared = prepared_cache_inputs(dump, package, height)

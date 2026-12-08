@@ -35,26 +35,6 @@ namespace show23
                                                 std::chrono::day(day)}.ok() && year > 0;
         }
 
-        // "2026-11-29T00:12:38.417116+00:00" (Python's isoformat of a UTC time) on the folder's day.
-        bool utc_timestamp(std::string_view text, std::string_view day)
-        {
-            if (text.size() < 20 || text.size() > 40 || text.substr(0, 10) < day ||
-                !date_valid(text.substr(0, 10)) || text[10] != 'T' ||
-                text[13] != ':' || text[16] != ':') return false;
-            unsigned hour{}, minute{}, second{};
-            if (!number(text.substr(11, 2), hour) || !number(text.substr(14, 2), minute) ||
-                !number(text.substr(17, 2), second) || hour > 23 || minute > 59 || second > 60) return false;
-            auto rest = text.substr(19);
-            if (rest.starts_with('.'))
-            {
-                rest.remove_prefix(1);
-                const auto digits = rest.find_first_not_of("0123456789");
-                if (digits == 0 || digits == rest.npos) return false;
-                rest.remove_prefix(digits);
-            }
-            return rest == "+00:00" || rest == "Z";
-        }
-
         // Windows mutexes are recursive on one thread. Prevent accidental reentry as well: one activity of
         // this launcher at a time, named so a refusal can say which one runs.
         std::atomic<activity> activity_started{activity::none};
@@ -265,6 +245,25 @@ namespace show23
         return false;
     }
 
+    // Python's UTC isoformat uses +00:00 and can include fractional seconds.
+    bool valid_card_timestamp(std::string_view text)
+    {
+        if (text.size() < 20 || text.size() > 40 || !date_valid(text.substr(0, 10)) ||
+            text[10] != 'T' || text[13] != ':' || text[16] != ':') return false;
+        unsigned hour{}, minute{}, second{};
+        if (!number(text.substr(11, 2), hour) || !number(text.substr(14, 2), minute) ||
+            !number(text.substr(17, 2), second) || hour > 23 || minute > 59 || second > 59) return false;
+        auto rest = text.substr(19);
+        if (rest.starts_with('.'))
+        {
+            rest.remove_prefix(1);
+            const auto digits = rest.find_first_not_of("0123456789");
+            if (digits == 0 || digits == rest.npos) return false;
+            rest.remove_prefix(digits);
+        }
+        return rest == "+00:00" || rest == "Z";
+    }
+
     namespace
     {
     std::optional<card_status> read_completed_import(const fs::path& root, const char* count_field, bool require_finished)
@@ -298,7 +297,7 @@ namespace show23
             if (finish != doc.MemberEnd() && finish->value.IsString())
             {
                 const std::string_view text(finish->value.GetString(), finish->value.GetStringLength());
-                if (utc_timestamp(text, date)) finished = text;
+                if (valid_card_timestamp(text) && text.substr(0, 10) >= date) finished = text;
             }
             if (require_finished && finished.empty()) continue;
             newest = card_status{count->value.GetUint(), date, std::move(finished), cache.path / folder};

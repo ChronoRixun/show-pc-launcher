@@ -80,6 +80,7 @@ namespace show23
     };
 
     std::optional<card_status> read_card_status(const fs::path& install, const games::game_descriptor& game = games::show23);
+    bool valid_card_timestamp(std::string_view utc);
     bool ratings_import_complete(const fs::path& install);
 
     struct card_import_result

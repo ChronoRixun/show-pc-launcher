@@ -245,6 +245,100 @@ TEST(show26_reads_only_the_selected_managed_texture_generation)
     CHECK(show26::read_managed_card_content(fixture.root).pictures == 0);
 }
 
+TEST(show26_records_changed_and_unchanged_card_runs_with_their_completion_time)
+{
+    using namespace std::chrono;
+    preview_fixture fixture;
+    const auto record = fixture.root / "launcher-card-import.json";
+    const auto manifest = "import-cache/cards/manifest.json";
+    const std::string key(64, 'a');
+    const auto textures = "import-cache/textures/" + key;
+    const auto read = [&] { return show26::read_managed_card_content(fixture.root); };
+    std::filesystem::create_directories(fixture.root / "import-cache/cards");
+    std::filesystem::create_directories(fixture.root / textures);
+    fixture.put("selection.json", std::format(R"({{"art_key":"{}"}})", key));
+    const auto empty = read();
+    CHECK(!empty.imported);
+    fixture.put("import-cache/cards/items-mlb_card.json", "[]");
+    fixture.put(manifest, R"({"fetched_utc":"2026-12-07T11:00:00+00:00","item_count":42})");
+    fixture.put(textures + "/abcdef1234567890abcdef1234567890.zip", "texture");
+    const auto first = sys_days{2026y / December / 7} + 15h;
+    CHECK(show26::write_card_import(record, empty, read(), first));
+    const auto imported = read();
+    CHECK(imported.imported && imported.imported->cards == 42 && imported.pictures == 1);
+    CHECK(imported.imported && imported.imported->changed == true &&
+        imported.imported->finished == "2026-12-07T15:00:00Z");
+
+    fixture.put(manifest, R"({"fetched_utc":"2026-12-08T10:00:00Z","item_count":42})");
+    const auto other_day = read();
+    CHECK(other_day.imported && !other_day.imported->changed.has_value());
+    CHECK(show26::write_card_import(record, imported, other_day, first + 24h));
+    const auto checked = read();
+    CHECK(checked.imported && checked.imported->changed == false &&
+        checked.imported->finished == "2026-12-08T15:00:00Z");
+
+    fixture.put(textures + "/1234567890abcdef1234567890abcdef.zip", "second texture");
+    CHECK(show26::write_card_import(record, checked, read(), first + 25h));
+    const auto more_pictures = read();
+    CHECK(more_pictures.imported && more_pictures.imported->changed == true && more_pictures.pictures == 2);
+}
+
+TEST(show26_uses_a_valid_importer_manifest_for_existing_cards)
+{
+    preview_fixture fixture;
+    std::filesystem::create_directories(fixture.root / "import-cache/cards");
+    fixture.put("import-cache/cards/items-mlb_card.json", "[]");
+    fixture.put("import-cache/cards/manifest.json", R"({"fetched_utc":"2024-02-29T20:30:01.123456+00:00","item_count":42})");
+    const auto content = show26::read_managed_card_content(fixture.root);
+    CHECK(content.catalogue && content.imported && content.imported->cards == 42);
+    CHECK(content.imported && !content.imported->changed.has_value() &&
+        content.imported->finished == "2024-02-29T20:30:01.123456+00:00");
+}
+
+TEST(show26_reads_a_legacy_package_manifest_and_keeps_its_completion_record_outside_the_package)
+{
+    using namespace std::chrono;
+    preview_fixture fixture;
+    const auto package = fixture.root / "package";
+    const auto run = package / "out/launcher-legacy";
+    const auto record = fixture.root / "legacy-import.json";
+    const auto read = [&] { return show26::read_card_content(package, run, record); };
+    const std::string cards = "package/server/content/PPSA30630/cards";
+    std::filesystem::create_directories(fixture.root / cards);
+    fixture.put(cards + "/items-mlb_card.json", "[]");
+    fixture.put(cards + "/manifest.json", R"({"fetched_utc":"2026-12-07T10:30:01Z","item_count":42})");
+    const auto fallback = read();
+    CHECK(fallback.imported && fallback.imported->cards == 42 && !fallback.imported->changed.has_value());
+    CHECK(show26::write_card_import(record, fallback, fallback, sys_days{2026y / December / 7} + 15h));
+    const auto checked = read();
+    CHECK(checked.imported && checked.imported->changed == false &&
+        checked.imported->finished == "2026-12-07T15:00:00Z");
+    CHECK(!std::filesystem::exists(package / record.filename()));
+}
+
+TEST(show26_keeps_card_readiness_but_refuses_malformed_importer_manifests)
+{
+    preview_fixture fixture;
+    const auto manifest = "import-cache/cards/manifest.json";
+    std::filesystem::create_directories(fixture.root / "import-cache/cards");
+    fixture.put("import-cache/cards/items-mlb_card.json", "[]");
+    for (const auto invalid : {
+        R"({"fetched_utc":"2026-02-29T20:30:01Z","item_count":42})",
+        R"({"fetched_utc":"2026-12-07T24:30:01Z","item_count":42})",
+        R"({"fetched_utc":"2026-12-07T20:30:01","item_count":42})",
+        R"({"fetched_utc":"2026-12-07T20:30:01Z","item_count":-1})",
+        R"({"fetched_utc":"2026-12-07T20:30:01Z","item_count":999999999})",
+        R"({"fetched_utc":"2026-12-07T20:30:01Z","item_count":42.5})"})
+    {
+        fixture.put(manifest, invalid);
+        const auto content = show26::read_managed_card_content(fixture.root);
+        CHECK(content.catalogue && !content.imported);
+    }
+    fixture.put(manifest, R"({"fetched_utc":"2026-12-07T20:30:01Z","item_count":42})" + std::string(64 * 1024, ' '));
+    const auto oversize = show26::read_managed_card_content(fixture.root);
+    CHECK(oversize.catalogue && !oversize.imported);
+}
+
 TEST(show26_refuses_a_multipart_inventory_over_the_contract_limit)
 {
     preview_fixture fixture;

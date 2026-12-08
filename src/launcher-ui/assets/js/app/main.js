@@ -664,6 +664,17 @@
         paintHome();
     }
 
+    function cardImportDate(card, locale) {
+        if (!card?.date || !Number.isSafeInteger(card.cards)) return '';
+        // Display the local day for a known finish time, or the cache's UTC day.
+        const finished = typeof card.finished === 'string' &&
+            new Date(card.finished.replace(/(\.\d{3})\d+/, '$1'));
+        const local = finished && Number.isFinite(+finished);
+        const date = local ? finished : new Date(card.date + 'T00:00:00Z');
+        return Number.isFinite(+date) ? new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale,
+            { day: 'numeric', month: 'short', year: 'numeric', ...(local ? {} : { timeZone: 'UTC' }) }).format(date) : '';
+    }
+
     function paintCards() {
         const tile = cur();
         const card = tile.cards;
@@ -671,18 +682,11 @@
             tile.startingPlay || phaseActive(tile) ? 'playing' :
             tile.setupBusy || tile.verifying || tile.repairing || tile.gameUpdate ? 'busy' :
             card.blocked || (!tile.game.ready ? 'setup' : '');
-        const imported = card.date && Number.isSafeInteger(card.cards);
         const locale = window.LauncherI18n.getLanguage();
-        // The day the import finished on this PC's clock; the folder's date is the UTC day, used only when
-        // the import did not record its finish time.
-        const finished = imported && typeof card.finished === 'string' &&
-            new Date(card.finished.replace(/(\.\d{3})\d+/, '$1'));
-        const local = finished && Number.isFinite(+finished);
-        const date = local ? finished : imported && new Date(card.date + 'T00:00:00Z');
-        status('cards-status', imported && Number.isFinite(+date) ? t('cards.imported', {
+        const date = cardImportDate(card, locale);
+        status('cards-status', date ? t('cards.imported', {
             count: new Intl.NumberFormat(locale).format(card.cards),
-            date: new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale,
-                { day: 'numeric', month: 'short', year: 'numeric', ...(local ? {} : { timeZone: 'UTC' }) }).format(date)
+            date
         }) : t('cards.none'));
         const button = $('import-cards');
         button.disabled = !!(blocked || card.busy || card.paused || card.resuming || tile.startingCards);
@@ -751,9 +755,19 @@
         const locale = window.LauncherI18n.getLanguage();
         const number = new Intl.NumberFormat(locale);
         const pictures = content?.pictures || 0;
-        const installed = content?.catalogue && pictures > 0 ?
+        const imported = content?.import;
+        const date = cardImportDate(imported, locale);
+        let installed = content?.catalogue && pictures > 0 ?
             t(pictures === 1 ? 'show26.cardsReadyOne' : 'show26.cardsReadyCount', { count: number.format(pictures) }) :
             content?.catalogue || pictures > 0 ? t('show26.cardsPartial') : '';
+        if (date) {
+            if (imported.changed === false) installed = t('cards.checked', { date });
+            else {
+                installed = t('cards.imported', { count: number.format(imported.cards), date });
+                if (pictures > 0) installed += ' ' + t(pictures === 1 ? 'cards.importedPicture' : 'cards.importedPictures',
+                    { count: number.format(pictures) });
+            }
+        }
         status('show26-cards-status', card.busy || tile.startingCards ? '' : installed);
         const showElapsed = card.busy && Number.isSafeInteger(card.elapsedSeconds);
         let fallback = '';

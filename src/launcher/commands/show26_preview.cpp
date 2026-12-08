@@ -136,6 +136,19 @@ namespace commands::show26_preview
         fs::path install_root() { return persistent::root(data_root()); }
         std::string launcher_version() { return launcher_update::running_version(); }
 
+        fs::path legacy_card_import_record(const selection& selected)
+        {
+            return data_root() / "user" / ("show26-card-import-" + selected.run_id + ".json");
+        }
+
+        outcome card_fetch_finished(const fs::path& record, const show26::card_content& previous,
+            const show26::card_content& current, const std::string& log)
+        {
+            if (current.imported && !show26::write_card_import(record, previous, current))
+                return {"Show 26 finished downloading cards, but could not save the import status.", log};
+            return {{}, {}, {}, {}, true};
+        }
+
         show26::render_size saved_render_size()
         {
             return show26::parse_render_size(utils::properties::load(property_keys::SHOW26_RENDER_SIZE).value_or(""))
@@ -972,11 +985,13 @@ namespace commands::show26_preview
             }
             if (operation == task::cards)
             {
+                const auto previous = show26::read_managed_card_content(root);
                 auto args = prepare_args(dump.path, root, L"--fetch-card-art");
                 managed_render_flags(args, support, render, root);
                 const auto result = invoke(runtime, runtime.prepare, args, stop, operation, true);
                 if (!result.message.empty() || stop.stop_requested()) return result;
-                return {{}, {}, {}, {}, true};
+                return card_fetch_finished(show26::managed_card_import_record(root), previous,
+                    show26::read_managed_card_content(root), result.log);
             }
             std::vector<std::wstring> args{L"--run", run.native(), L"--import-cache", (root / "import-cache").native()};
             fs::path receipt;
@@ -1201,6 +1216,9 @@ namespace commands::show26_preview
             }
             const bool refresh_render = reopen && show26::prepared_render_size(selected.run()) != render &&
                 (operation == task::render || operation == task::play || operation == task::setup || operation == task::cards);
+            const auto previous_cards = operation == task::cards && reopen ?
+                show26::read_card_content(runtime.root, selected.run(), legacy_card_import_record(selected)) :
+                show26::card_content{};
             if (refresh_render)
             {
                 if (!runtime.carry_over)
@@ -1254,14 +1272,17 @@ namespace commands::show26_preview
                 if (operation == task::render) return {};
                 if (operation == task::cards)
                 {
+                    auto log = result.log;
                     if (refresh_render)
                     {
                         args = {dump.path.native(), run.native(), L"--fetch-card-art"};
                         append_render_flags(args, support, render, true);
                         const auto fetched = invoke(runtime, runtime.prepare, args, stop_token, operation, true);
                         if (!fetched.message.empty() || stop_token.stop_requested()) return fetched;
+                        log = fetched.log;
                     }
-                    return {{}, {}, {}, {}, true};
+                    const auto record = legacy_card_import_record(selected);
+                    return card_fetch_finished(record, previous_cards, show26::read_card_content(runtime.root, run, record), log);
                 }
                 if (operation == task::verify) return {"The Show 26 package and prepared files verified."};
             }
@@ -1492,10 +1513,20 @@ namespace commands::show26_preview
             if (ready && active != task::cards)
             {
                 const auto content = managed ? show26::read_managed_card_content(install) :
-                    show26::read_card_content(runtime.root, selected.run());
+                    show26::read_card_content(runtime.root, selected.run(), legacy_card_import_record(selected));
                 rapidjson::Value cards(rapidjson::kObjectType);
                 cards.AddMember("catalogue", content.catalogue, a);
                 cards.AddMember("pictures", content.pictures, a);
+                if (content.imported)
+                {
+                    const auto& stamp = *content.imported;
+                    rapidjson::Value imported(rapidjson::kObjectType);
+                    imported.AddMember("cards", stamp.cards, a);
+                    add_text(imported, "date", std::string_view(stamp.finished).substr(0, 10), a);
+                    add_text(imported, "finished", stamp.finished, a);
+                    if (stamp.changed.has_value()) imported.AddMember("changed", *stamp.changed, a);
+                    cards.AddMember("import", imported, a);
+                }
                 response.AddMember("cardContent", cards, a);
             }
             if (ready_marker && !ready)
