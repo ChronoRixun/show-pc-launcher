@@ -2864,6 +2864,9 @@ def show24_online(work, exe, env, name):
         expect(launcher.command("change-show24-runtime", {"operation": operation, "version": version}), True)
         changed = launcher.wait_command("get-show24-runtime-repair", lambda state: not state["busy"])
         assert changed["success"], changed
+        if operation == "rollback":
+            # The direct command bypasses the page's refresh after a runtime change.
+            launcher.evaluate("window.GameChannelView.refresh()")
 
     def game_variables(record):
         return {key: value for key, value in record["environment"].items() if key != "BB_MODS_MANIFEST"}
