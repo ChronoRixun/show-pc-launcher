@@ -4,6 +4,7 @@
 #include "games/game.hpp"
 
 #include <filesystem>
+#include <functional>
 
 namespace parts
 {
@@ -19,8 +20,11 @@ namespace parts
     class runtime_lease
     {
     public:
-        // Name an exclusive file change to allow a short wait on sharing violations and log the outcome.
-        runtime_lease(const std::filesystem::path& install, bool exclusive, std::string_view operation = {});
+        // Name a player action to allow a short wait on sharing violations and log the outcome. A named
+        // shared lease waits only for an exclusive holder; other shared holders never block it. The wait
+        // ends without the lease as soon as stop returns true.
+        runtime_lease(const std::filesystem::path& install, bool exclusive, std::string_view operation = {},
+                      const std::function<bool()>& stop = {});
         ~runtime_lease();
         runtime_lease(const runtime_lease&) = delete;
         runtime_lease& operator=(const runtime_lease&) = delete;

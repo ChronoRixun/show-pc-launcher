@@ -7,12 +7,14 @@
 #include "games/game.hpp"
 #include <Windows.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <future>
 #include <io.h>
 #include <iterator>
+#include <optional>
 #include <regex>
 #include <thread>
 #include <rapidjson/writer.h>
@@ -37,6 +39,36 @@ namespace
         std::ifstream file(path, std::ios::binary);
         if (!file) throw std::runtime_error("Could not read runtime fixture");
         return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    }
+
+    // Runs action with stdout sent to file and returns what it wrote. The logger also writes its
+    // lines to stdout when the test has no launcher data directory.
+    std::string capture_log(const fs::path& file, const std::function<void()>& action)
+    {
+        {
+            std::FILE* output{};
+            CHECK(_wfopen_s(&output, file.c_str(), L"wb") == 0);
+            if (!output) return "(not captured)";
+            const auto close = utils::finally([&] { std::fclose(output); });
+            const auto console = _fileno(stdout);
+            const auto saved = _dup(console);
+            CHECK(saved >= 0);
+            if (saved < 0) return "(not captured)";
+            const auto restore = utils::finally([&]
+            {
+                std::fflush(stdout);
+                _dup2(saved, console);
+                _close(saved);
+            });
+            std::fflush(stdout);
+            const auto redirected = _dup2(_fileno(output), console) == 0;
+            CHECK(redirected);
+            if (!redirected) return "(not captured)";
+            action();
+        }
+        auto log = read(file);
+        std::fputs(log.c_str(), stdout);
+        return log;
     }
 
     struct fixture
@@ -229,33 +261,107 @@ TEST(runtime_changes_retry_a_brief_exclusive_lease_and_report_a_persistent_one)
     write(damaged, "bad");
     with_brief_lease([&] { return parts::repair_bundled_runtime(old.bundle, old.install, old.version, show23_server); });
     CHECK(read(damaged) == "abc");
-    // The logger also writes this line to stdout when the test has no launcher data directory.
-    const auto captured = old.root / "lease.log";
-    {
-        std::FILE* output{};
-        CHECK(_wfopen_s(&output, captured.c_str(), L"wb") == 0);
-        if (!output) return;
-        const auto close = utils::finally([&] { std::fclose(output); });
-        const auto console = _fileno(stdout);
-        const auto saved = _dup(console);
-        CHECK(saved >= 0);
-        if (saved < 0) return;
-        const auto restore = utils::finally([&]
-        {
-            std::fflush(stdout);
-            _dup2(saved, console);
-            _close(saved);
-        });
-        std::fflush(stdout);
-        const auto redirected = _dup2(_fileno(output), console) == 0;
-        CHECK(redirected);
-        if (!redirected) return;
-        with_brief_lease(update);
-    }
+    const auto log = capture_log(old.root / "lease.log", [&] { with_brief_lease(update); });
     CHECK(read(marker) == "0.2.1\n");
-    const auto log = read(captured);
-    std::fputs(log.c_str(), stdout);
     CHECK(std::regex_match(log, std::regex(R"(runtime lease: update waited [0-9]+ ms \(acquired\)\r?\n)")));
+}
+
+TEST(named_shared_leases_wait_only_for_an_exclusive_holder)
+{
+    using namespace std::chrono;
+    const fixture f;
+    fs::create_directories(f.install / "manifests");
+    const auto started = [&](const auto& run) { const auto start = steady_clock::now(); run(); return steady_clock::now() - start; };
+
+    // A status probe holds the exclusive lease for about 500 ms while Play starts.
+    {
+        std::promise<bool> opened;
+        auto ready = opened.get_future();
+        std::jthread probe([&]
+        {
+            const parts::runtime_lease held(f.install, true);
+            opened.set_value(static_cast<bool>(held));
+            std::this_thread::sleep_for(milliseconds(500));
+        });
+        CHECK(ready.get());
+        bool acquired{};
+        nanoseconds waited{};
+        const auto log = capture_log(f.root / "play-brief.log", [&]
+        {
+            waited = started([&] { acquired = static_cast<bool>(parts::runtime_lease(f.install, false, "play")); });
+        });
+        CHECK(acquired);
+        CHECK(waited >= milliseconds(400) && waited < seconds(2));
+        CHECK(std::regex_match(log, std::regex(R"(runtime lease: play waited [0-9]+ ms \(acquired\)\r?\n)")));
+    }
+
+    // A holder that keeps it (a Repair or update in progress) is refused after the window.
+    {
+        const parts::runtime_lease repair(f.install, true);
+        CHECK(repair);
+        std::optional<parts::runtime_lease> play;
+        nanoseconds waited{};
+        const auto log = capture_log(f.root / "play-held.log", [&]
+        {
+            waited = started([&] { play.emplace(f.install, false, "play"); });
+        });
+        CHECK(!*play && play->busy());
+        CHECK(waited >= milliseconds(2900) && waited < seconds(5));
+        CHECK(std::regex_match(log, std::regex(R"(runtime lease: play waited [0-9]+ ms \(still in use\)\r?\n)")));
+    }
+
+    // A running game holds a shared lease for its whole session; another shared taker never waits on it,
+    // and a Repair still waits for it and is refused.
+    {
+        const parts::runtime_lease game(f.install, false);
+        CHECK(game);
+        bool acquired{};
+        nanoseconds waited{};
+        const auto log = capture_log(f.root / "play-shared.log", [&]
+        {
+            waited = started([&] { acquired = static_cast<bool>(parts::runtime_lease(f.install, false, "card import")); });
+        });
+        CHECK(acquired);
+        CHECK(waited < milliseconds(50));
+        CHECK(log.empty());
+        std::optional<parts::runtime_lease> repair;
+        waited = started([&] { repair.emplace(f.install, true, "repair"); });
+        CHECK(!*repair && repair->busy());
+        CHECK(waited >= milliseconds(2900));
+    }
+    CHECK(parts::runtime_lease(f.install, true));
+}
+
+TEST(a_stopped_play_ends_its_lease_wait_at_once)
+{
+    using namespace std::chrono;
+    const fixture f;
+    fs::create_directories(f.install / "manifests");
+    const parts::runtime_lease repair(f.install, true);
+    CHECK(repair);
+    std::atomic_bool stop{};
+    steady_clock::time_point stopped_at;
+    std::jthread player([&]
+    {
+        std::this_thread::sleep_for(milliseconds(200));
+        stopped_at = steady_clock::now();
+        stop = true;
+    });
+    std::optional<parts::runtime_lease> play;
+    steady_clock::time_point ended;
+    const auto log = capture_log(f.root / "play-stop.log", [&]
+    {
+        play.emplace(f.install, false, "play", [&] { return stop.load(); });
+        ended = steady_clock::now();
+    });
+    player.join();
+    CHECK(!*play);
+    CHECK(ended >= stopped_at && ended - stopped_at < milliseconds(100));
+    CHECK(std::regex_match(log, std::regex(R"(runtime lease: play waited [0-9]+ ms \(stopped\)\r?\n)")));
+    // Stop already pressed: no wait at all.
+    const auto start = steady_clock::now();
+    CHECK(!parts::runtime_lease(f.install, false, "play", [] { return true; }));
+    CHECK(steady_clock::now() - start < milliseconds(100));
 }
 
 TEST(runtime_update_retries_each_inactive_publication_state)

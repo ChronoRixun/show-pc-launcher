@@ -570,26 +570,31 @@ namespace parts
         }
     }
 
-    runtime_lease::runtime_lease(const fs::path& install, const bool exclusive, std::string_view operation)
+    runtime_lease::runtime_lease(const fs::path& install, const bool exclusive, std::string_view operation,
+                                 const std::function<bool()>& stop)
     {
         const auto start = std::chrono::steady_clock::now();
         handle_ = open_lease(install, exclusive, true, busy_);
-        if (!exclusive || operation.empty() || !busy_) return;
+        if (operation.empty() || !busy_) return;
 
-        // A status probe can hold the exclusive lease briefly, including in another launcher.
+        // A status probe can hold the exclusive lease briefly, including in another launcher. A shared open
+        // meets a sharing violation only while an exclusive holder exists, so it never waits on a running game.
         const auto deadline = start + std::chrono::seconds(3);
+        bool stopped{};
         while (busy_)
         {
             const auto now = std::chrono::steady_clock::now();
             if (now >= deadline) break;
+            if (stop && stop()) { stopped = true; break; }
             std::this_thread::sleep_until(std::min(deadline, now + std::chrono::milliseconds(50)));
+            if (stop && stop()) { stopped = true; break; }
             handle_ = open_lease(install, exclusive, true, busy_);
         }
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
         try
         {
             utils::logger::write("runtime lease: {} waited {} ms ({})", operation, elapsed.count(),
-                handle_ ? "acquired" : busy_ ? "still in use" : "failed");
+                handle_ ? "acquired" : stopped ? "stopped" : busy_ ? "still in use" : "failed");
         }
         catch (...) {} // Keep the lease result even if logging fails.
     }

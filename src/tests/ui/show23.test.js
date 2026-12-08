@@ -1677,6 +1677,26 @@ test('Roster removal reports when Play blocks it', async () => {
     assert.match(view.panel.querySelector('.roster-status').textContent, /close the game.*removing/i);
 });
 
+test('Roster removal names a folder path too long for the Recycle Bin in every language', async () => {
+    const view = await openRosters({ 'remove-roster-save': { error: 'pathTooLong' } });
+    for (const [language, text] of [
+        ['en', /path is too long for the Recycle Bin.*shorter folder/],
+        ['fr', /trop long pour la Corbeille.*plus court/],
+        ['es', /demasiado larga para la Papelera.*más corta/],
+        ['ru', /слишком длинный для Корзины.*более коротким/]
+    ]) {
+        view.window.LauncherI18n.setLanguage(language);
+        await view.window.ModsView.render('show23');
+        view.panel.querySelector('.roster-remove').click();
+        await view.clock.advance(0);
+        view.id('message-box').querySelectorAll('button')[1].click();
+        await view.clock.advance(0);
+        const status = view.panel.querySelector('.roster-status');
+        assert.match(status.textContent, text);
+        assert.ok(status.classList.contains('error-text'));
+    }
+});
+
 test('An incomplete roster offers only confirmed removal', async () => {
     const view = await openRosters({
         'get-mods': { installed: true, supported: true, mods: [], rosterSaves: { running: false, saves: [

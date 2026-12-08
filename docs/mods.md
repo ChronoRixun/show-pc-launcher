@@ -167,8 +167,11 @@ new copy**, which preserves the existing save and gives the incoming pair a new 
 Use **Export…** on either an active or inactive save to make an installable ZIP.
 **Open save folder** shows its files. **Remove** asks for confirmation and moves the
 payload and metadata together to the Windows Recycle Bin. If Windows refuses,
-the pair is restored and an error explains how to remove it manually. Very long
-paths can exceed the Windows Shell’s Recycle Bin limits. Close the game before removing
+the pair is restored and an error explains how to remove it manually. The Windows
+Shell’s Recycle Bin takes only paths shorter than 260 characters. Remove checks every
+path first, and a save whose path is too long keeps its files and gets its own error.
+For a normal save that happens from an install folder path of 128 characters for Show 24's
+inactive saves, and from 134 for active saves. Close the game before removing
 any save or changing Show 24's active save. Show 23 imports and explicitly inactive
 Show 24 imports remain available while playing. When Show 24 is running, choose
 **Keep the current one active** to import without changing the game’s save.

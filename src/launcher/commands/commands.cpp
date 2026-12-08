@@ -405,7 +405,7 @@ namespace commands
                     try
                     {
                         const auto canceled = [this] { return cancel_cards.load() || shutting_down.load(); };
-                        const parts::runtime_lease lease(install, false);
+                        const parts::runtime_lease lease(install, false, "card import", canceled);
                         const auto runtime = lease ? parts::read_runtime(install) : parts::installed_runtime{};
                         std::string message;
                         if (parts::verify_card_import_runtime(runtime, launcher_update::running_version(), message, descriptor, canceled))
@@ -1251,9 +1251,12 @@ namespace commands
                             }
                             else
                             {
-                                parts::runtime_lease lease(*install, false);
+                                // Taken once, before anything starts; Stop or closing ends its short wait.
+                                parts::runtime_lease lease(*install, false, "play",
+                                    [this] { return play_stop.load() || shutting_down.load(); });
                                 if (!lease)
                                 {
+                                    if (play_stop || shutting_down) throw std::runtime_error("Play was stopped.");
                                     outcome = {"runtimeInUse"};
                                     throw std::runtime_error("The runtime lease is unavailable.");
                                 }

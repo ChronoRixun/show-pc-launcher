@@ -155,6 +155,7 @@ namespace roster_saves
 
         // Removal accepts old or invalid save inventories. Only Shell path limits and
         // filesystem safety apply; an iterative walk bounds both entries and live handles.
+        // The Shell's Recycle Bin takes only paths shorter than MAX_PATH: a longer one is "pathTooLong".
         std::string check_recycle_tree(const fs::path& folder, const fs::path& staged, unsigned& count)
         {
             std::vector<fs::path> pending{fs::path{}};
@@ -163,7 +164,7 @@ namespace roster_saves
                 const auto relative = std::move(pending.back());
                 pending.pop_back();
                 if ((folder / relative).native().size() >= MAX_PATH ||
-                    (staged / relative).native().size() >= MAX_PATH) return "recycle";
+                    (staged / relative).native().size() >= MAX_PATH) return "pathTooLong";
                 const auto directory = paths::inspect(folder / relative);
                 if (directory.error != paths::path_error::none || !directory.directory) return "unsafe";
                 std::error_code ec;
@@ -172,7 +173,7 @@ namespace roster_saves
                     if (++count > 10000) return "recycle";
                     const auto child = relative / it->path().filename();
                     if ((folder / child).native().size() >= MAX_PATH ||
-                        (staged / child).native().size() >= MAX_PATH) return "recycle";
+                        (staged / child).native().size() >= MAX_PATH) return "pathTooLong";
                     const auto item = paths::inspect(folder / child);
                     if (item.error != paths::path_error::none || (!item.directory && item.links != 1)) return "unsafe";
                     if (item.directory) pending.push_back(child);

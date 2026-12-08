@@ -1106,10 +1106,46 @@ TEST(show24_roster_long_paths_rename_and_recycle_refusal_preserves_the_pair)
     write(store.active / meta / "param.bin", param("long metadata"));
     CHECK(rosters::park(store, first, false).empty());
     CHECK(rosters::make_active(store, first, false).empty());
-    CHECK(rosters::remove(store, first, false, false) == "recycle");
+    CHECK(rosters::remove(store, first, false, false) == "pathTooLong");
     CHECK(read(store.active / first / "SAVE_000.dat") == "long payload");
     CHECK(read(store.active / meta / "param.bin") == param("long metadata"));
     CHECK(!fs::exists(store.inactive / first) && !fs::exists(store.inactive / meta));
+}
+
+TEST(show24_roster_remove_names_a_path_too_long_for_the_recycle_bin)
+{
+    // An inactive save's deepest staged member is <install>\data\...\roster-saves-inactive\CUSA43942\
+    // .roster-remove-<16 hex>\<slot>.sce_sys\icon0.png: 132 characters past the install folder.
+    for (const std::size_t length : {128u, 127u})
+    {
+        fixture f;
+        const auto base = f.work.native().size() + 1;
+        CHECK(base < length);
+        if (base >= length) continue;
+        const auto install = f.work / std::wstring(length - base, L'p');
+        CHECK(install.native().size() == length);
+        const auto store = rosters::folders(install, games::show24);
+        write(store.inactive / first / "SAVE_000.dat", "kept payload");
+        write(store.inactive / meta / "param.bin", param("kept metadata"));
+        write(store.inactive / meta / "icon0.png", "kept icon");
+        const auto result = rosters::remove(store, first, true, false);
+        if (length == 128)
+        {
+            CHECK(result == "pathTooLong");
+            CHECK(read(store.inactive / first / "SAVE_000.dat") == "kept payload");
+            CHECK(read(store.inactive / meta / "param.bin") == param("kept metadata"));
+            CHECK(read(store.inactive / meta / "icon0.png") == "kept icon");
+            // Refused before the removal folder is made.
+            for (const auto& item : fs::directory_iterator(show23::input_paths::extended(store.inactive)))
+                CHECK(!item.path().filename().native().starts_with(L".roster-remove-"));
+        }
+        else
+        {
+            CHECK(result.empty());
+            CHECK(!fs::exists(show23::input_paths::extended(store.inactive / first)));
+            CHECK(!fs::exists(show23::input_paths::extended(store.inactive / meta)));
+        }
+    }
 }
 
 TEST(show23_roster_removal_recovery_waits_until_play_stops)
