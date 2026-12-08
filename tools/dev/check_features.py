@@ -27,6 +27,7 @@ from datetime import datetime
 from types import SimpleNamespace
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
+import feature_runs
 from launcher_cdp import LOOPBACK, session
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import launcher_brand as brand  # noqa: E402
@@ -5442,7 +5443,7 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
 
 
 def run(out, packager, multipart=None, multipart_only=False, downloads_only=False, mods_only=False, cards_only=False,
-        show20_staged_sets=None, show26_release=None):
+        show20_staged_sets=None, show26_release=None, keep_run=False):
     work = out / f"run-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     name = work.name
@@ -5473,7 +5474,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
             release_download_checks(report, work, exe, env, name)
         else:
             show26_multipart_checks(report, work, exe, env, name, multipart)
-        return report.finish()
+        return finish_run(report, work, keep_run)
     data = top / f"{brand.ROOT}-test-{name.lower()}"
     install = data / "fixture-install"
     engine_log = work / "engine.json"
@@ -5688,7 +5689,17 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("friend-match", lambda: friend_match(work, exe, env, name, packager))
     report.check("show23-play-after-cards", lambda: show23_play_after_cards(work, exe, env, name, packager))
     report.check("show23-card-pictures", lambda: show23_card_pictures(work, exe, env, name, packager))
-    return report.finish()
+    return finish_run(report, work, keep_run)
+
+
+def finish_run(report, work, keep_run):
+    status = report.finish()
+    if not keep_run:
+        # A full run is about 11 GB; keep only its evidence (all small evidence files when a line failed).
+        errors = feature_runs.keep_evidence(work, passed=status == 0)
+        print(f"Kept only the evidence in {work} (use --keep-run to keep everything).")
+        feature_runs.report_errors(errors)
+    return status
 
 
 def release_download_checks(report, work, exe, env, name):
@@ -5736,11 +5747,23 @@ def main():
                         help="Also serve this read-only folder's published Show 26 set.json and parts to Update and play")
     parser.add_argument("--show20-staged-sets", type=Path,
                         help="With --cards-only, verify and activate a read-only staged Show 20 set over loopback")
+    parser.add_argument("--keep-run", action="store_true",
+                        help="Keep this run's launcher copies and installs, and do not prune older runs (for debugging)")
+    parser.add_argument("--min-free-gb", type=float, default=feature_runs.MIN_FREE_BYTES / 1024 ** 3,
+                        help="Refuse to start with less free space than this on the output drive (default %(default)s)")
     args = parser.parse_args()
     global SCREENSHOTS
     SCREENSHOTS = args.screenshots.resolve() if args.screenshots else None
     out = args.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
+    if not args.keep_run:
+        removed, errors = feature_runs.prune_runs(out)
+        if removed:
+            print(f"Removed {len(removed)} older run folder(s), oldest first: {', '.join(removed)}", flush=True)
+        feature_runs.report_errors(errors)
+    if problem := feature_runs.free_space_problem(out, int(args.min_free_gb * 1024 ** 3)):
+        print(problem, file=sys.stderr)
+        return 2
     multipart = args.show26_fixtures
     if multipart and not (multipart / "feeds/initial.json").is_file():
         parser.error("--show26-fixtures must point to the package team's fixture-017")
@@ -5766,7 +5789,7 @@ def main():
                                 confirmation_packager=args.show23_packager.resolve() if args.card_confirmation_capture else None)
     return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None,
                args.show26_multipart_only, args.downloads_only, args.mods_only, args.cards_only, args.show20_staged_sets,
-               args.show26_release.resolve() if args.show26_release else None)
+               args.show26_release.resolve() if args.show26_release else None, args.keep_run)
 
 
 if __name__ == "__main__":
