@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.0
+
+- MLB The Show 24 online play adds Ranked Seasons, Events and Battle Royale, with Show 24 game files that support them. The same **Play online** switch turns them on; pick the mode in the game's own Diamond Dynasty menus.
+- After you play with these modes once, **Restore previous engine and server** can no longer go back to the earlier Show 24 Beta game files, because those cannot read your newer progress.
+- The game list shows shorter status text, so it fits in every language.
+- The MLB The Show 26 Cards panel shows when cards were last imported, or that a check found nothing new.
+- Support > Copy diagnostics reports custom Show 24 event or Battle Royale rule files, which put a player in a separate queue.
+- The launcher checks for game updates when you press Play, Host or Join, and every game page has a **Check for updates** button. At start-up it checks again once an hour has passed.
+- If GitHub can't be reached or is busy, the launcher keeps the last result and says so calmly instead of showing an error.
+- Play, Update and play, Update engine and server, and Restore no longer fail now and then with "the game files are in use".
+- Removing a roster save from a very deep game folder now says the folder path is too long, instead of a Recycle Bin error.
+
 ## 1.7.0
 
 - MLB The Show 24 online play (beta). With Show 24 game files that support it, the game page has a **Play online** switch for the Diamond Dynasty friend challenge, Online Rated and DD Casual against other players, from the game's own menus. Your launcher player name is your online name. Both players need the same Show 24 game files release and the same roster mods.
