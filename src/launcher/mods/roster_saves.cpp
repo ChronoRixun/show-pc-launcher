@@ -3,6 +3,7 @@
 
 #include "games/game.hpp"
 #include "tools/archive.hpp"
+#include "updater/part_store.hpp"
 
 #include <ShlObj.h>
 #include <array>
@@ -1427,6 +1428,15 @@ namespace roster_saves
         result.multiple_active = std::ranges::count_if(result.saves, [](const row& save) { return !save.incomplete; }) > 1;
         for (auto save : inactive.saves) { save.active = false; result.saves.push_back(std::move(save)); }
         return result;
+    }
+
+    install_listing list_for_install(const fs::path& install, const library& store, const bool playing)
+    {
+        // The Play worker may still be acquiring its shared runtime lease.
+        if (playing) return {list(store, true), true};
+        const parts::runtime_lease idle(install, true);
+        const bool running = !idle;
+        return {list(store, running), running};
     }
 
     std::string make_active(const library& store, std::string_view name, bool playing)

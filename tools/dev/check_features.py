@@ -4479,7 +4479,7 @@ def game_update_notice(work, exe, env, name, packager):
         def playing(launcher):
             state = launcher.wait_command("get-play", lambda s: (s["phase"] == "playing" and trace_file.exists()) or
                                           s.get("result") not in (None, "stopped"), timeout=120)
-            assert state["phase"] == "playing", state
+            assert state["phase"] == "playing", (state, launcher.command("get-game-channel", {"game": "show23"}))
             return state, json.loads(trace_file.read_bytes())
 
         def stop(launcher):

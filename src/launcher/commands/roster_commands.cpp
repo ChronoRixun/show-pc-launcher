@@ -133,16 +133,10 @@ namespace commands::roster_commands
         listing.AddMember("installed", location.has_value(), a);
         if (game->descriptor.roster_saves->single_active) listing.AddMember("singleActive", true, a);
         bool running = play_active_for(game->get_game_key());
-        std::optional<parts::runtime_lease> idle;
         if (location)
         {
-            idle.emplace(location->install, true);
-            running |= !*idle;
-        }
-        listing.AddMember("running", running, a);
-        if (location)
-        {
-            const auto result = roster_saves::list(location->store, running);
+            const auto [result, in_use] = roster_saves::list_for_install(location->install, location->store, running);
+            running = in_use;
             if (!result.error.empty()) add(listing, "error", result.error, a);
             if (!result.notice.empty()) add(listing, "notice", result.notice, a);
             if (result.multiple_active) listing.AddMember("multipleActive", true, a);
@@ -158,6 +152,7 @@ namespace commands::roster_commands
                 saves.PushBack(row, a);
             }
         }
+        listing.AddMember("running", running, a);
         listing.AddMember("saves", saves, a);
         response.AddMember("rosterSaves", listing, a);
     }

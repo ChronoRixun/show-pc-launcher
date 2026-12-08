@@ -69,6 +69,8 @@ namespace roster_saves
     enum class install_mode { automatic, active, inactive };
     library folders(const std::filesystem::path& install, const games::game_descriptor& game);
     listing list(const library& store, bool playing = false);
+    struct install_listing { listing rosters; bool running; };
+    install_listing list_for_install(const std::filesystem::path& install, const library& store, bool playing);
     import_result install(const library& store, const std::filesystem::path& source, bool is_zip,
                           std::span<const std::string> approved = {}, install_mode mode = install_mode::automatic,
                           bool playing = false, const std::function<bool()>& cancelled = {});

@@ -704,6 +704,27 @@ test('game updates: a failed check with no cached update lets Play proceed immed
     assert.equal(view.sent('play-show26').length, 1);
 });
 
+test('game updates: Play this version starts while Home is refreshing the rosters', async () => {
+    const model = channelModel('show23', { playAfter: 0 });
+    let checked = false;
+    let finishRosterCheck;
+    const rosterCheck = new Promise(resolve => { finishRosterCheck = resolve; });
+    const view = open({ channels: { show23: model }, choices: ['Play this version'], replies: {
+        'get-mods': () => rosterCheck,
+        'check-game-channel': () => { checked = true; return true; },
+        'get-game-channel': () => ({ ...model.info(), checkFailed: checked })
+    } });
+    await view.clock.advance(0);
+    assert.ok(view.sent('get-mods').length);
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.equal(checked, true);
+    assert.equal(view.prompts[0].title, 'Update available');
+    assert.equal(view.sent('play-show23').length, 1);
+    finishRosterCheck(null);
+    await view.clock.advance(0);
+});
+
 test('game updates: the Home check reports progress and results and is disabled offline or playing', async () => {
     const model = channelModel('show23', { notice: '' });
     let checking = false, finished = false;

@@ -826,6 +826,28 @@ TEST(roster_save_import_does_not_require_an_idle_runtime)
     CHECK(read(f.target / first / "SAVE_000.dat") == "fixture during Play");
 }
 
+TEST(roster_save_listing_does_not_take_the_runtime_lease_during_play_start)
+{
+    fixture f;
+    write(f.target / first / "SAVE_000.dat", "fixture");
+    const auto lock_file = f.work / "manifests/runtime.lock";
+    const rosters::library store{f.target, {}};
+
+    // Play is already marked active, but its worker has yet to take the shared runtime lease.
+    const auto during_start = rosters::list_for_install(f.work, store, true);
+    CHECK(during_start.running && during_start.rosters.saves.size() == 1);
+    CHECK(!fs::exists(lock_file));
+
+    const auto idle = rosters::list_for_install(f.work, store, false);
+    CHECK(!idle.running && idle.rosters.saves.size() == 1);
+    CHECK(fs::exists(lock_file));
+
+    const parts::runtime_lease other_launcher(f.work, false);
+    CHECK(other_launcher);
+    const auto shared = rosters::list_for_install(f.work, store, false);
+    CHECK(shared.running && shared.rosters.saves.size() == 1);
+}
+
 TEST(roster_save_recycles_the_payload_and_the_optional_metadata)
 {
     fixture f;
