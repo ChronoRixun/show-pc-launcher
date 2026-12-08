@@ -926,6 +926,12 @@
                 "mb": "{{size}} MB",
                 "kb": "{{size}} KB"
             },
+            "gameCheck": {
+                "action": "Check for updates",
+                "checking": "Checking…",
+                "current": "Up to date",
+                "unavailable": "Couldn’t check for updates right now. Try again later."
+            },
             "gameUpdate": {
                 "badge": "Update available",
                 "badgeLauncher": "Update the launcher first",
@@ -1831,6 +1837,12 @@
                 "busy": "Arrêtez la partie, l'installation et l'import de cartes avant de télécharger.",
                 "mb": "{{size}} Mo",
                 "kb": "{{size}} Ko"
+            },
+            "gameCheck": {
+                "action": "Rechercher des mises à jour",
+                "checking": "Recherche…",
+                "current": "À jour",
+                "unavailable": "Vérification indisponible. Réessayez plus tard."
             },
             "gameUpdate": {
                 "badge": "Mise à jour disponible",
@@ -2910,6 +2922,12 @@
                 "mb": "{{size}} MB",
                 "kb": "{{size}} KB"
             },
+            "gameCheck": {
+                "action": "Buscar actualizaciones",
+                "checking": "Buscando…",
+                "current": "Al día",
+                "unavailable": "No se pudo comprobar. Inténtalo más tarde."
+            },
             "gameUpdate": {
                 "badge": "Actualización disponible",
                 "badgeLauncher": "Actualiza primero el lanzador",
@@ -3904,6 +3922,12 @@
                 "busy": "Остановите игру, установку и импорт карт перед загрузкой.",
                 "mb": "{{size}} МБ",
                 "kb": "{{size}} КБ"
+            },
+            "gameCheck": {
+                "action": "Проверить обновления",
+                "checking": "Проверка…",
+                "current": "Актуально",
+                "unavailable": "Не удалось проверить обновления. Попробуйте позже."
             },
             "gameUpdate": {
                 "badge": "Доступно обновление",

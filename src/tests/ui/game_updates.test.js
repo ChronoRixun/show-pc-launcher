@@ -57,7 +57,7 @@ function channelModel(game, options = {}) {
             missing: model.downloaded ? 0 : model.size, done: busy ? model.size / 2 : 0, total: busy ? model.size : 0, speed: 0,
             error: model.downloadError, checkedAt: 0, needsLauncher: model.live && model.minLauncher ? model.minLauncher : '',
             update: { kind, version: kind ? model.offered : '', size: model.size, minLauncher: kind === 'needsLauncher' ? model.minLauncher : '',
-                due: model.due, checkedAt: 1, declined: model.declined || '' }
+                due: model.due, checkedAt: 1, playAfter: model.playAfter ?? Number.MAX_SAFE_INTEGER, declined: model.declined || '' }
         };
     };
     return model;
@@ -81,11 +81,12 @@ function open({ games = [show23], channels = {}, settings = {}, status = {}, rep
         'host-versus': { started: true },
         'join-versus': { started: true },
         'get-game-channel': ({ game }) => models[game]?.info() ?? {},
-        'check-game-channel': ({ game, background }) => {
+        'check-game-channel': ({ game, background, reason }) => {
             const model = models[game];
             model.checks.push(background ? 'background' : 'forced');
             if (background && !model.due) return false;
             model.due = false;
+            if (reason === 'play') model.playAfter = view.clock.now + 5 * 60 * 1000;
             model.live = true;
             model.notice = model.minLauncher ? 'needsLauncher' : 'available';
             return true;
@@ -605,27 +606,37 @@ test('game updates: a new runtime that fails its check is undone and the previou
     assert.equal(stuck.sent('change-runtime').length, 1);
 });
 
-test('game updates: Host and Join ask the feed again at most every 10 minutes, and never offline', async () => {
-    const view = open({ channels: { show23: channelModel('show23', { notice: '' }) }, choices: ['Cancel', 'Cancel', 'Cancel'] });
+test('game updates: Play, Host and Join share the five-minute gap, and never check offline', async () => {
+    const view = open({ channels: { show23: channelModel('show23', { notice: '', playAfter: 0 }) },
+        choices: ['Cancel', 'Cancel', 'Cancel', 'Cancel', 'Cancel'] });
     await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('check-game-channel').length, 1, 'Play checks when the result is old');
+    assert.equal(view.prompts[0].title, 'Update available');
+    assert.deepEqual(view.prompts[0].labels, ['Update and play', 'Play this version', 'Cancel']);
+    assert.equal(view.id('game-update-badge-text').textContent, 'Update available · 0.2.10');
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('check-game-channel').length, 1, 'Play reuses the fresh result');
     view.id('versus-open').click();
     await view.clock.advance(0);
     view.id('versus-port').value = '3450';
     view.id('versus-host').click();
     await view.clock.advance(2000);
     assert.deepEqual(view.models.show23.checks, ['forced']);
-    assert.equal(view.prompts.length, 1, 'the check found a newer version, so Host asks');
+    assert.equal(view.prompts.length, 3, 'Host offers the version found at Play');
     assert.equal(view.sent('host-versus').length, 0);
     view.id('versus-target').value = 'ABCD-EFGH';
     view.id('versus-join').click();
     await view.clock.advance(2000);
-    assert.deepEqual(view.models.show23.checks, ['forced'], 'within 10 minutes the last check stands');
-    await view.clock.advance(10 * 60 * 1000);
+    assert.deepEqual(view.models.show23.checks, ['forced'], 'within five minutes the last check stands');
+    await view.clock.advance(5 * 60 * 1000);
     view.id('versus-join').click();
     await view.clock.advance(2000);
     assert.deepEqual(view.models.show23.checks, ['forced', 'forced']);
 
-    const failing = open({ channels: { show23: channelModel('show23', { notice: '' }) }, replies: { 'check-game-channel': () => false } });
+    const failing = open({ channels: { show23: channelModel('show23', { notice: '', playAfter: 0 }) }, replies: { 'check-game-channel': () => false } });
     await failing.clock.advance(0);
     failing.id('versus-open').click();
     await failing.clock.advance(0);
@@ -635,7 +646,7 @@ test('game updates: Host and Join ask the feed again at most every 10 minutes, a
     assert.equal(failing.prompts.length, 0);
     assert.equal(failing.sent('host-versus').length, 1, 'a failed check lets the match go ahead');
 
-    const offline = open({ settings: { offline: true }, channels: { show23: channelModel('show23', { notice: '' }) } });
+    const offline = open({ settings: { offline: true }, channels: { show23: channelModel('show23', { notice: '', playAfter: 0 }) } });
     await offline.clock.advance(0);
     offline.id('versus-open').click();
     await offline.clock.advance(0);
@@ -643,6 +654,77 @@ test('game updates: Host and Join ask the feed again at most every 10 minutes, a
     offline.id('versus-host').click();
     await offline.clock.advance(2000);
     assert.equal(offline.sent('check-game-channel').length, 0);
+});
+
+test('game updates: a failed or unanswered check lets Play continue without a prompt', async () => {
+    for (const slow of [false, true]) {
+        const model = channelModel('show26', { playAfter: 0 });
+        let asked = false;
+        const view = open({ games: [show26], channels: { show26: model }, replies: {
+            'check-game-channel': () => { asked = true; return true; },
+            'get-game-channel': () => ({ ...model.info(), busy: asked && slow, checkFailed: asked && !slow })
+        } });
+        await view.clock.advance(0);
+        const start = view.clock.now;
+        view.id('play').click();
+        await view.clock.until(() => view.sent('play-show26').length, 5100, 'Play continues within five seconds');
+        assert.equal(asked, true);
+        assert.equal(view.prompts.length, 0);
+        assert.equal(view.id('game-update-badge-text').textContent, 'Update available · 0.2.10', 'keep the cached notice');
+        if (slow) assert.ok(view.clock.now - start >= 5000);
+    }
+});
+
+test('game updates: the Home check reports progress and results and is disabled offline or playing', async () => {
+    const model = channelModel('show23', { notice: '' });
+    let checking = false, finished = false;
+    const view = open({ channels: { show23: model }, replies: {
+        'check-game-channel': () => { checking = true; return true; },
+        'get-game-channel': () => ({ ...model.info(), busy: checking && !finished })
+    } });
+    await view.clock.advance(0);
+    const button = view.id('game-update-check');
+    assert.equal(button.textContent, 'Check for updates');
+    assert.equal(button.disabled, false);
+    button.click();
+    await view.clock.advance(0);
+    assert.equal(button.disabled, true);
+    assert.equal(button.textContent, 'Checking…');
+    finished = true;
+    await view.clock.advance(500);
+    assert.equal(button.disabled, false);
+    assert.equal(view.id('game-update-status').textContent, 'Up to date');
+    model.notice = 'available';
+    button.click();
+    await view.clock.advance(500);
+    assert.equal(view.id('game-update-status').textContent, '');
+    assert.equal(view.id('game-update-badge-text').textContent, 'Update available · 0.2.10');
+    assert.equal(view.id('show23').querySelector('.nav-update-status').textContent, 'Update available');
+    const offline = open({ settings: { offline: true } });
+    const playing = open({ replies: { 'get-play': { phase: 'playing' } } });
+    await offline.clock.advance(0);
+    assert.equal(offline.id('game-update-check').disabled, true);
+    await playing.clock.advance(0);
+    playing.id('play').click();
+    await playing.clock.advance(0);
+    assert.equal(playing.id('stop-play').hidden, false);
+    assert.equal(playing.id('game-update-check').disabled, true);
+});
+
+test('game updates: Home check copy is translated in every supported language', async () => {
+    const strings = {
+        en: ['Check for updates', 'Checking…', 'Up to date', 'Couldn’t check for updates right now. Try again later.'],
+        fr: ['Rechercher des mises à jour', 'Recherche…', 'À jour', 'Vérification indisponible. Réessayez plus tard.'],
+        es: ['Buscar actualizaciones', 'Buscando…', 'Al día', 'No se pudo comprobar. Inténtalo más tarde.'],
+        ru: ['Проверить обновления', 'Проверка…', 'Актуально', 'Не удалось проверить обновления. Попробуйте позже.']
+    };
+    for (const [language, expected] of Object.entries(strings)) {
+        const view = open({ settings: { language } });
+        await view.clock.advance(0);
+        assert.equal(view.id('game-update-check').textContent, expected[0]);
+        assert.deepEqual(['action', 'checking', 'current', 'unavailable'].map(key =>
+            view.window.LauncherI18n.t('gameCheck.' + key)), expected);
+    }
 });
 
 test('game updates: Verify Files and the card download wait while an update runs', async () => {

@@ -9,6 +9,7 @@
 #include "updater/launcher_update.hpp"
 
 #include <utils/flags.hpp>
+#include <utils/logger.hpp>
 #include <utils/properties.hpp>
 #include <utils/property_keys.hpp>
 #include <utils/test_instance.hpp>
@@ -32,6 +33,8 @@ namespace commands::game_channel_commands
             std::uint64_t missing{}, done{}, total{};
             double speed{};
             std::int64_t checked_at{};
+            update_notice::check_window checks;
+            bool check_failed{}, check_note{};
             std::optional<game_channel::offer> offer;
             // The newest set needs a newer launcher: its version and min_launcher.
             std::string needs_version, needs_launcher;
@@ -98,6 +101,7 @@ namespace commands::game_channel_commands
             state.offer.reset();
             state.latest.clear();
             state.error.clear();
+            state.check_failed = state.check_note = false;
             state.needs_version.clear();
             state.needs_launcher.clear();
             state.import_error = {};
@@ -132,46 +136,33 @@ namespace commands::game_channel_commands
             return false;
         }
 
-        void check(channel_state& state)
+        void check(channel_state& state, const release_channel::channel selected, const bool show_failure)
         {
             const auto& game = *state.hooks.game;
             const auto version = launcher_update::running_version();
-            const auto selected = game_channel::channel_for(game);
             auto result = game_channel::check(game, selected, version);
             const auto now = update_notice::now_ms();
-            update_notice::entry notice{selected, {}, {}, 0, now};
-            bool remember;
+            update_notice::entry notice{selected, result.found ? result.found->set.version : result.needs_version,
+                result.needs_launcher, result.found ? game_channel::missing_bytes(game_channel::packages_root(), result.found->set) : 0, now};
+            std::lock_guard lock(state.mutex);
+            state.check_failed = offline_mode() || !store_notice(game.key, notice, result.found.has_value(), result.unpublished);
+            state.check_note = state.check_failed && show_failure;
+            if (state.check_failed)
             {
-                std::lock_guard lock(state.mutex);
-                state.checked_channel = selected;
-                state.checked_at = now;
-                state.error = result.error;
-                state.import_error = {};
-                state.offer = std::move(result.found);
-                state.needs_version = std::move(result.needs_version);
-                state.needs_launcher = std::move(result.needs_launcher);
-                state.done = state.total = 0;
-                if (!state.offer)
-                {
-                    state.latest.clear();
-                    state.missing = 0;
-                    state.phase = utils::flags::has_flag("offline") ? "offline" : result.unpublished ? "unpublished" : "error";
-                    notice.version = state.needs_version;
-                    notice.needs_launcher = state.needs_launcher;
-                    // A network or rate-limit error leaves no entry: no notice, and the next start asks again.
-                    remember = result.unpublished || !state.needs_launcher.empty();
-                }
-                else
-                {
-                    state.latest = state.offer->set.version;
-                    state.missing = game_channel::missing_bytes(game_channel::packages_root(), state.offer->set);
-                    state.phase = phase_for(state, state.latest);
-                    notice.version = state.latest;
-                    notice.size = state.missing;
-                    remember = true;
-                }
+                utils::logger::write("{} update check: {}", game.key, result.error);
+                return;
             }
-            store_notice(game.key, remember, notice);
+            state.checked_channel = selected;
+            state.checked_at = now;
+            state.error = std::move(result.error);
+            state.import_error = {};
+            state.offer = std::move(result.found);
+            state.needs_version = std::move(result.needs_version);
+            state.needs_launcher = std::move(result.needs_launcher);
+            state.done = state.total = 0;
+            state.latest = state.offer ? notice.version : "";
+            state.missing = notice.size;
+            state.phase = state.offer ? phase_for(state, state.latest) : result.unpublished ? "unpublished" : "error";
         }
 
         // What the tile says about an update (docs/game-channel.md#update-notice): the last check's
@@ -212,6 +203,7 @@ namespace commands::game_channel_commands
             notice.AddMember("declined", json(refused), a);
             notice.AddMember("due", due, a);
             notice.AddMember("checkedAt", usable ? usable->checked_at : 0, a);
+            notice.AddMember("playAfter", state.checks.play_after(update_notice::now_ms(), usable), a);
             response.AddMember("update", notice, a);
         }
 
@@ -322,6 +314,8 @@ namespace commands::game_channel_commands
             response.AddMember("total", state->total, a);
             response.AddMember("speed", state->speed, a);
             response.AddMember("error", json(state->error), a);
+            response.AddMember("checkFailed", state->check_failed, a);
+            response.AddMember("checkNote", state->check_note, a);
             response.AddMember("checkedAt", state->checked_at, a);
             // Structured, so that the page need not read the English error: the set needs this launcher.
             response.AddMember("needsLauncher", json(state->needs_launcher), a);
@@ -351,31 +345,48 @@ namespace commands::game_channel_commands
         {
             if (string(value, "game") == "show26") return show26_preview::channel_command("check", value, response);
             auto* state = find(value);
-            if (!state || utils::flags::has_flag("offline"))
+            response.SetBool(false);
+            if (!state) return;
+            if (offline_mode())
             {
-                if (state)
-                {
-                    std::lock_guard lock(state->mutex);
-                    state->phase = "offline";
-                }
-                response.SetBool(false);
+                std::lock_guard lock(state->mutex);
+                if (!state->working) state->phase = "offline";
                 return;
             }
-            // The start-up check: only when the last result is missing, for another channel or 6 hours old.
-            if (value.HasMember("background") && value["background"].IsTrue() && (install_of(*state).empty() ||
-                !notice_due(load_notice(state->hooks.game->key), game_channel::channel_for(*state->hooks.game))))
-            {
-                response.SetBool(false);
-                return;
-            }
+            const auto reason = string(value, "reason");
+            const bool play = reason == "play";
+            const bool home = reason == "home";
+            const bool background = value.HasMember("background") && value["background"].IsTrue();
+            if ((play || home || background) && !state->hooks.idle()) return;
+            if (play && !background_checks_allowed()) return;
+            const auto& game = *state->hooks.game;
+            const auto selected = game_channel::channel_for(game);
+            const auto cached = load_notice(game.key);
+            if (background && (install_of(*state).empty() || !notice_due(cached, selected))) return;
             std::lock_guard lock(state->mutex);
             if (state->working)
             {
-                response.SetBool(true);
+                response.SetBool(state->phase != "downloading" && state->phase != "installing");
                 return;
             }
-            state->phase = "checking";
-            response.SetBool(start(*state, [state] { check(*state); }));
+            const auto now = update_notice::now_ms();
+            if ((play && state->checks.play_after(now, cached && cached->channel == selected ? cached : std::nullopt)) ||
+                (home && !state->checks.home_due(now))) return;
+            forget_other_channel(*state);
+            const bool show_failure = !play && !home && !background;
+            const auto started = start(*state, [state, selected, show_failure]
+            {
+                try { check(*state, selected, show_failure); }
+                catch (const std::exception& error)
+                {
+                    std::lock_guard lock(state->mutex);
+                    state->check_failed = true;
+                    state->check_note = show_failure;
+                    utils::logger::write("{} update check: {}", state->hooks.game->key, error.what());
+                }
+            });
+            if (started) state->checks.last_attempt = now;
+            response.SetBool(started);
         });
 
         ui.add_command("download-game-channel", [](const rapidjson::Value& value, rapidjson::Document& response)
@@ -514,8 +525,11 @@ namespace commands::game_channel_commands
         return utils::properties::load(update_notice::declined_key(game)).value_or("");
     }
 
-    void store_notice(const std::string_view game, const bool remember, const update_notice::entry& value)
+    bool store_notice(const std::string_view game, const update_notice::entry& value, const bool has_offer, const bool unpublished)
     {
-        utils::properties::store(update_notice::key(game), remember ? update_notice::serialize(value) : std::string{});
+        const auto replacement = update_notice::cache_write(value, has_offer, unpublished);
+        if (!replacement) return false;
+        utils::properties::store(update_notice::key(game), *replacement);
+        return true;
     }
 }

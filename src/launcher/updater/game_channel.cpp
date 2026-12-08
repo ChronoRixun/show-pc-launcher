@@ -119,7 +119,13 @@ namespace game_channel
                     body.append(bytes, size);
                     return true;
                 }, {}, 20, 0);
-            if (!result || result->code != CURLE_OK || result->response_code != 200) return std::nullopt;
+            if (!result) return std::nullopt;
+            if (result->code != CURLE_OK || result->response_code != 200)
+            {
+                utils::logger::write("runtime set manifest: HTTP {}, {}", result->response_code,
+                    curl_easy_strerror(result->code));
+                return std::nullopt;
+            }
             return body;
         }
 

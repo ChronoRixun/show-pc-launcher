@@ -50,7 +50,7 @@
             case 'offline': return t('gameChannel.offline');
             case 'error': return info.error === 'install-failed' ? t('gameChannel.installFailed') :
                 t('gameChannel.error', { error: info.error || '' });
-            default: return source || t(window.IS_OFFLINE ? 'gameChannel.offline' :
+            default: return info.checkNote ? t('gameCheck.unavailable') : source || t(window.IS_OFFLINE ? 'gameChannel.offline' :
                 installed ? 'settings.notChecked' : 'settings.noVersion');
         }
     }
@@ -348,6 +348,11 @@
         await followGame(key);
     }
 
+    async function checkGameQuiet(key, reason) {
+        if (!await run('check-game-channel', { game: key, reason })) return null;
+        return followGame(key);
+    }
+
     async function followGame(key, each) {
         for (;;) {
             const busy = await refresh(key);
@@ -359,7 +364,7 @@
     }
 
     // The start-up check (docs/game-channel.md#update-notice): the backend asks the feed only when its
-    // last result for the game's channel is missing or 6 hours old, and never offline.
+    // last result for the game's channel is missing or an hour old, and never offline.
     async function backgroundCheck(key) {
         await refresh(key);
         render();
@@ -415,5 +420,5 @@
 
     const ready = init();
     window.GameChannelView = { render, check, checkGame, fetchSet, line, size, refresh: follow, reread, launcherChannel, ready,
-        followGame, backgroundCheck, info: key => state.channels[key] };
+        followGame, checkGameQuiet, backgroundCheck, info: key => state.channels[key] };
 })();

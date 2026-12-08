@@ -10,6 +10,7 @@
 #include <utils/logger.hpp>
 #include <utils/properties.hpp>
 #include <utils/property_keys.hpp>
+#include <utils/test_instance.hpp>
 
 namespace release_source
 {
@@ -36,6 +37,10 @@ namespace release_source
 
         release_resolver::http_answer get(const std::string& url)
         {
+#ifdef LAUNCHER_UPDATE_FIXTURE
+            if (utils::test_instance::active() && utils::http::fixture_origin().empty())
+                return {false, "no loopback fixture configured"};
+#endif
             const utils::http::headers headers{
                 {"Accept", "application/vnd.github+json"},
                 {"User-Agent", brand::user_agent},

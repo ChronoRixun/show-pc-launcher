@@ -23,8 +23,7 @@
         page: 'game', settings: {}, parts: {}, games: [], tiles: {}, current: '',
         confirmingClose: false, location: 'installed', startup: {},
         checking: false, savingChannel: false, maximized: false, diagnostics: '',
-        // The start-up update check under way ({ key, promise }) and the update bar's closing message.
-        updateCheck: null, updateBar: null
+        updateBar: null
     };
 
     // Everything a game tile owns. Each tile keeps its own state while another one is shown.
@@ -36,7 +35,7 @@
             setupBusy: false, setupView: 'picker', setupReply: null, setupDetails: '', cancelRequested: false,
             startingCards: false, followingCards: false, repairing: false, watchingRepair: false,
             verifying: false, verifyFindings: [], gameStatus: '', results: { repair: '', update: '' },
-            gameUpdate: null
+            gameUpdate: null, checkingUpdate: false, updateStatus: ''
         };
     }
 
@@ -2123,7 +2122,7 @@
     // ---- game updates (docs/game-channel.md#update-notice) ----
 
     const offlineNow = () => !!(state.settings.offline || state.settings.offlineSaved || window.IS_OFFLINE);
-    const MATCH_CHECK_MS = 10 * 60 * 1000;
+    const PLAY_CHECK_WAIT_MS = 5000;
 
     // The update a tile offers: the last check of its channel (get-game-channel's update) against what
     // this PC has now. None offline, while the game runs, or before its runtime can be played (Set up and
@@ -2157,7 +2156,45 @@
         if ($('game-update-badge-text').textContent !== text) $('game-update-badge-text').textContent = text;
         if (update) badge.setAttribute('title', tile.desc.displayName + ' ' + update.version);
         else badge.removeAttribute('title');
+        const info = window.GameChannelView?.info(tile.desc.key);
+        const button = $('game-update-check');
+        $('game-update-controls').hidden = !info || !(tile.game.setUp || tile.game.ready);
+        const checking = tile.checkingUpdate || info?.phase === 'checking';
+        button.disabled = !tile.game.ready || offlineNow() || phaseActive(tile) || !!tile.game.runtimeInUse ||
+            tile.startingPlay || !!tile.gameUpdate || !!info?.busy || !!info?.blocked || checking;
+        button.textContent = t(checking ? 'gameCheck.checking' : 'gameCheck.action');
+        const note = $('game-update-status');
+        const result = tile.updateStatus && !update && !checking && !offlineNow() && !phaseActive(tile) ?
+            t(tile.updateStatus) : '';
+        if (note.textContent !== result) note.textContent = result;
+        note.hidden = !result;
         paintUpdateBar();
+    }
+
+    async function checkHomeUpdates() {
+        const tile = cur();
+        if ($('game-update-check').disabled) return;
+        tile.checkingUpdate = true;
+        tile.updateStatus = '';
+        paintUpdateBadge();
+        try {
+            const info = await window.GameChannelView.checkGameQuiet(tile.desc.key, 'home');
+            if (info && !gameUpdate(tile))
+                tile.updateStatus = info.checkFailed ? 'gameCheck.unavailable' : 'gameCheck.current';
+        } catch (_) {
+            tile.updateStatus = 'gameCheck.unavailable';
+        } finally {
+            tile.checkingUpdate = false;
+            if (isCurrent(tile)) paintUpdateBadge();
+        }
+        if (tile.updateStatus) {
+            const result = tile.updateStatus;
+            setTimeout(() => {
+                if (tile.updateStatus !== result || tile.checkingUpdate) return;
+                tile.updateStatus = '';
+                if (isCurrent(tile)) paintUpdateBadge();
+            }, 5000);
+        }
     }
 
     // The bar above every page while Update and play runs, then its closing message until dismissed.
@@ -2214,8 +2251,9 @@
                     info = await follow();
                     if (work.cancel) return { result: 'cancelled' };
                     if (info.needsLauncher) return fail(t('gameUpdate.reasonLauncher', { launcher: info.needsLauncher }));
+                    if (info.checkFailed) return fail(t('gameCheck.unavailable'));
                     if (info.phase !== 'available' && info.phase !== 'ready')
-                        return fail(info.error || t('gameChannel.checkFailed'));
+                        return fail(info.error || t('gameCheck.unavailable'));
                 }
                 if (info.phase === 'available') {
                     work.version = info.latest;
@@ -2319,13 +2357,32 @@
 
     // Play, Host and Join ask first when the tile offers an update. 'play': play now (updated or not);
     // '': the player closed the prompt or cancelled the update.
-    async function offerUpdate(tile) {
-        if (state.updateCheck?.key === tile.desc.key) await state.updateCheck.promise;
-        let update = gameUpdate(tile);
-        const info = window.GameChannelView?.info(tile.desc.key);
+    async function offerUpdate(tile, checkOnPlay = true) {
         // No prompt during Set up, Verify, the runtime check or a card download, nor while a download runs.
-        if (!update || tile.setupBusy || tile.verifying || tile.game.checkingRuntime || tile.cards.busy ||
-            tile.startingCards || info?.busy || tiles().some(owner => owner.gameUpdate)) return 'play';
+        if (!tile.game.ready || offlineNow() || tile.setupBusy || tile.verifying || tile.game.checkingRuntime ||
+            tile.cards.busy || tile.startingCards || tiles().some(owner => owner.gameUpdate)) return 'play';
+        const view = window.GameChannelView;
+        const key = tile.desc.key;
+        let info = view?.info(key);
+        if (checkOnPlay && info && (!info.busy || info.phase === 'checking')) {
+            let timer;
+            try {
+                const check = info.phase === 'checking' ? view.followGame(key) :
+                    Date.now() >= (info.update?.playAfter || 0) ? view.checkGameQuiet(key, 'play') : null;
+                if (check) {
+                    const deadline = new Promise(resolve => { timer = setTimeout(resolve, PLAY_CHECK_WAIT_MS, false); });
+                    const checked = await Promise.race([check, deadline]);
+                    if (checked === false || checked?.checkFailed) return 'play';
+                    info = view.info(key);
+                }
+            } catch (_) {
+                return 'play';
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+        let update = gameUpdate(tile);
+        if (!update || info?.busy) return 'play';
         const game = tile.desc.displayName;
         const title = t('gameUpdate.title');
         const cancel = { label: t('common.cancel'), cancel: true };
@@ -2381,17 +2438,6 @@
         tile.startingPlay = true;
         paintHome();
         try {
-            // The other player may have updated since the last check: ask the feed again, at most every
-            // 10 minutes per game. A failed check shows nothing and the match goes ahead.
-            const view = window.GameChannelView;
-            const now = Date.now();
-            if (view?.info(key) && tile.game.ready && !offlineNow() && !tiles().some(owner => owner.gameUpdate) &&
-                !(tile.matchCheckedAt !== undefined && now - tile.matchCheckedAt < MATCH_CHECK_MS)) {
-                tile.matchCheckedAt = now;
-                try {
-                    if (await run('check-game-channel', { game: key })) await view.followGame(key);
-                } catch (error) { console.error(error); }
-            }
             return await offerUpdate(tile) === 'play';
         } finally {
             tile.startingPlay = false;
@@ -2403,7 +2449,7 @@
     }
 
     // After the launcher's own check: each set-up game's channel, one after another. The backend asks
-    // the feed only when its last result is missing or 6 hours old; a failed check shows nothing.
+    // the feed only when its last result is missing or an hour old.
     async function checkGameUpdates() {
         const view = window.GameChannelView;
         if (!view || offlineNow()) return;
@@ -2411,15 +2457,13 @@
         for (const tile of tiles()) {
             if (offlineNow() || !view.info(tile.desc.key)) continue;
             // The tile's status as it is now (read at start, it may predate the runtime check).
-            const promise = (async () => {
+            try {
                 await gameState(tile);
-                if (tile.game.ready && !offlineNow()) await view.backgroundCheck(tile.desc.key);
+                if (tile.game.ready && !offlineNow() && !phaseActive(tile) && !tile.startingPlay)
+                    await view.backgroundCheck(tile.desc.key);
                 await gameState(tile);
-            })().catch(console.error);
-            state.updateCheck = { key: tile.desc.key, promise };
-            await promise;
+            } catch (error) { console.error(error); }
         }
-        state.updateCheck = null;
         paintHome();
     }
 
@@ -2551,7 +2595,7 @@
         tile.startingPlay = true;
         paintHome();
         try {
-            if (await offerUpdate(tile) !== 'play') return;
+            if (await offerUpdate(tile, mode !== 'offline') !== 'play') return;
             tile.nameSaveFailed = false;
             let name = state.settings.playerName;
             if (!tile.desc.features.preview && !name) {
@@ -2619,6 +2663,7 @@
             }
         });
         bind('play', 'click', () => startPlay('online'));
+        bind('game-update-check', 'click', checkHomeUpdates);
         bind('show26-play-offline', 'click', () => startPlay('offline'));
         bind('show26-fetch-cards', 'click', fetchPreviewCards);
         bind('show26-cancel-cards', 'click', async () => {

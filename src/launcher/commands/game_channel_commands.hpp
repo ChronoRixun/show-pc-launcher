@@ -41,9 +41,8 @@ namespace commands::game_channel_commands
     std::optional<update_notice::entry> load_notice(std::string_view game);
     // The start-up check may ask the feed now (online, allowed, and nothing usable stored for `selected`).
     bool notice_due(const std::optional<update_notice::entry>& cached, release_channel::channel selected);
-    // The outcome of a completed check: a set offered (`version`), a set that needs a newer launcher,
-    // nothing published (empty version), or an error (`remember` false: no entry, so the next start asks again).
-    void store_notice(std::string_view game, bool remember, const update_notice::entry& value);
+    // Keep the last good notice on failure. Returns whether this check supplied a usable result.
+    bool store_notice(std::string_view game, const update_notice::entry& value, bool has_offer, bool unpublished);
     // A completed runtime change: Restore records the version left (no notice for it from then on), an
     // update clears that record.
     void record_runtime_change(std::string_view game, bool restored, std::string_view left);

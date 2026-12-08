@@ -9,6 +9,13 @@ namespace update_notice
     namespace
     {
         constexpr std::size_t maximum_entry = 1024;
+        constexpr std::int64_t play_gap_ms = 5ll * 60 * 1000;
+        constexpr std::int64_t home_gap_ms = 10ll * 1000;
+
+        std::int64_t recent_deadline(std::int64_t at, std::int64_t now, std::int64_t gap)
+        {
+            return at > 0 && at <= now && now - at < gap ? at + gap : 0;
+        }
 
         bool exact_keys(const rapidjson::Value& object)
         {
@@ -68,6 +75,12 @@ namespace update_notice
         return {buffer.GetString(), buffer.GetSize()};
     }
 
+    std::optional<std::string> cache_write(const entry& value, const bool has_offer, const bool unpublished)
+    {
+        if (!has_offer && !unpublished && value.needs_launcher.empty()) return std::nullopt;
+        return serialize(value);
+    }
+
     std::optional<entry> parse(const std::string_view text)
     {
         if (text.empty() || text.size() > maximum_entry || text.find('\0') != text.npos) return std::nullopt;
@@ -101,6 +114,17 @@ namespace update_notice
         if (!cached->needs_launcher.empty() && !running_launcher.empty() && !needs_newer_launcher(*cached, running_launcher))
             return true;
         return cached->checked_at > now_ms || now_ms - cached->checked_at >= recheck_after_ms;
+    }
+
+    std::int64_t check_window::play_after(const std::int64_t now, const std::optional<entry>& cached) const
+    {
+        return std::max(recent_deadline(last_attempt, now, play_gap_ms),
+            cached ? recent_deadline(cached->checked_at, now, play_gap_ms) : 0);
+    }
+
+    bool check_window::home_due(const std::int64_t now) const
+    {
+        return !recent_deadline(last_attempt, now, home_gap_ms);
     }
 
     std::string held(const std::string_view newest, const std::string_view active)

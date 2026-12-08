@@ -273,11 +273,9 @@
                 case 'up-to-date':
                     if (s.stableNeedsExtraction) return t('versionedUpdate.stableExtraction', { version: s.latest });
                     if (s.aheadOfStable) return t('launcherUpdate.aheadOfStable', { version: s.current, latest: s.latest });
-                    return s.fromCache ? t('launcherUpdate.upToDateCached', { error: s.cacheError }) : t('launcherUpdate.upToDate');
-                case 'check-failed': return t('launcherUpdate.checkFailed', { error: s.error });
-                case 'available': return s.fromCache
-                    ? t('launcherUpdate.availableCached', { version: s.latest, error: s.cacheError })
-                    : t('launcherUpdate.available', { version: s.latest });
+                    return t('launcherUpdate.upToDate');
+                case 'check-failed': return t('gameCheck.unavailable');
+                case 'available': return t('launcherUpdate.available', { version: s.latest });
                 default: return bar ? bar.text : (s.enabled ? '' : t('launcherUpdate.devBuild'));
             }
         },

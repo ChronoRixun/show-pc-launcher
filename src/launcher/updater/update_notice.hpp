@@ -10,10 +10,10 @@
 // What the last check of a game's runtime channel found, kept in the launcher's settings so that the
 // tile can say "Update available" at start without asking the release feed each time
 // (docs/game-channel.md#update-notice). The start-up check runs again only after `recheck_after_ms`,
-// on another channel, or when the player asks in Settings > Updates. No network or file I/O here.
+// or on another channel. Play and manual checks have their own intervals. No network or file I/O here.
 namespace update_notice
 {
-    inline constexpr std::int64_t recheck_after_ms = 6ll * 60 * 60 * 1000;
+    inline constexpr std::int64_t recheck_after_ms = 60ll * 60 * 1000;
 
     struct entry
     {
@@ -33,6 +33,9 @@ namespace update_notice
     bool declined(std::string_view version, std::string_view declined);
 
     std::string serialize(const entry& value);
+    // A failed check has no replacement. An unpublished feed and a set that needs a newer launcher
+    // are usable results, as is a valid offer already installed on this PC.
+    std::optional<std::string> cache_write(const entry& value, bool has_offer, bool unpublished);
     // Strict: a damaged or unknown entry reads as none, so the next start checks again.
     std::optional<entry> parse(std::string_view text);
 
@@ -44,6 +47,14 @@ namespace update_notice
                       bool offline, bool forced, std::string_view running_launcher = {});
     // The cached set needs a newer launcher than `running_launcher`.
     bool needs_newer_launcher(const entry& cached, std::string_view running_launcher);
+
+    // One per game. Remember failed attempts for pacing without replacing the last good notice.
+    struct check_window
+    {
+        std::int64_t last_attempt{};
+        std::int64_t play_after(std::int64_t now, const std::optional<entry>& cached) const;
+        bool home_due(std::int64_t now) const;
+    };
 
     // The higher of the newest bundle or assembled set and the active runtime: what this PC already has.
     std::string held(std::string_view newest, std::string_view active);

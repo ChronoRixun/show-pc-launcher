@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "test.hpp"
+#include "updater/release_resolver.hpp"
 #include "updater/set_manifest.hpp"
 #include "updater/show26_packages.hpp"
 #include "updater/update_notice.hpp"
@@ -77,15 +78,15 @@ TEST(update_notice_entry_round_trips_and_rejects_damage)
         CHECK(!update_notice::parse(damaged));
 }
 
-TEST(update_notice_checks_again_after_six_hours_on_request_and_never_offline)
+TEST(update_notice_checks_again_after_one_hour_on_request_and_never_offline)
 {
     const std::optional<update_notice::entry> cached = update_notice::entry{channel::stable, "0.2.10", "", 10, start};
     // Nothing cached yet: the start-up check asks.
     CHECK(update_notice::should_check(std::nullopt, channel::stable, start, false, false));
-    // Within six hours the cached result stands.
+    // Within an hour the cached result stands.
     CHECK(!update_notice::should_check(cached, channel::stable, start, false, false));
-    CHECK(!update_notice::should_check(cached, channel::stable, start + 6 * hour - 1, false, false));
-    CHECK(update_notice::should_check(cached, channel::stable, start + 6 * hour, false, false));
+    CHECK(!update_notice::should_check(cached, channel::stable, start + hour - 1, false, false));
+    CHECK(update_notice::should_check(cached, channel::stable, start + hour, false, false));
     // A result for the other channel, or from a clock that has since moved back, is not used.
     CHECK(update_notice::should_check(cached, channel::beta, start + hour, false, false));
     CHECK(update_notice::should_check(cached, channel::stable, start - hour, false, false));
@@ -104,11 +105,39 @@ TEST(update_notice_asks_again_once_the_launcher_a_set_needed_is_running)
     CHECK(update_notice::needs_newer_launcher(waiting, "not a version"));
     CHECK(!update_notice::needs_newer_launcher(waiting, "1.7.0"));
     CHECK(!update_notice::needs_newer_launcher({channel::stable, "0.3.0", "", 0, start}, "1.6.4"));
-    // Still too old: the stored result stands for six hours.
-    CHECK(!update_notice::should_check(waiting, channel::stable, start + hour, false, false, "1.6.4"));
-    // Updated since: ask now, without waiting for the six hours.
-    CHECK(update_notice::should_check(waiting, channel::stable, start + hour, false, false, "1.7.0"));
+    // Still too old: the stored result stands for an hour.
+    CHECK(!update_notice::should_check(waiting, channel::stable, start + 1, false, false, "1.6.4"));
+    // Updated since: ask now, without waiting for an hour.
+    CHECK(update_notice::should_check(waiting, channel::stable, start + 1, false, false, "1.7.0"));
     CHECK(!update_notice::should_check(waiting, channel::stable, start + hour, true, false, "1.7.0"));
+}
+
+TEST(update_notice_paces_automatic_and_home_requests_per_game)
+{
+    const update_notice::check_window show23{start}, show24;
+    const update_notice::entry cached{channel::stable, "0.2.10", "", 10, start};
+    CHECK(show23.play_after(start + 299'999, std::nullopt) == start + 300'000);
+    CHECK(show23.play_after(start + 300'000, std::nullopt) == 0);
+    CHECK(show24.play_after(start + 1, std::nullopt) == 0);
+    CHECK(show24.play_after(start + 1, cached) == start + 300'000);
+    CHECK(!show23.home_due(start + 9'999));
+    CHECK(show23.home_due(start + 10'000));
+    CHECK(show24.home_due(start + 1));
+    CHECK(show23.play_after(start - 1, cached) == 0);
+}
+
+TEST(update_notice_rate_limit_keeps_the_previous_good_entry)
+{
+    const update_notice::entry good{channel::stable, "0.2.10", "", 10, start};
+    auto stored = update_notice::serialize(good);
+    const auto limited = release_resolver::select_from_feed({true, {}, 403, R"({"message":"API rate limit exceeded"})"},
+        channel::stable, {"set.json"}, "set-");
+    CHECK(limited.error.find("403") != std::string::npos);
+    const update_notice::entry failed{channel::stable, {}, {}, 0, start + hour};
+    if (const auto replace = update_notice::cache_write(failed, limited.chosen.has_value(), limited.unpublished))
+        stored = *replace;
+    CHECK(stored == update_notice::serialize(good));
+    CHECK(update_notice::cache_write(failed, false, true));
 }
 
 TEST(update_notice_leaves_alone_a_version_the_player_restored_away_from)

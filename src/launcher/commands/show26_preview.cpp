@@ -55,7 +55,7 @@ namespace commands::show26_preview
             games::server_variable{L"PYTHONDONTWRITEBYTECODE", L"1"}};
         constexpr auto server_ignored_prefix = L"PYTHON";
 
-        enum class task { none, setup, verify, cards, play, check, download, update, restore, cleanup,
+        enum class task { none, setup, verify, cards, play, download, update, restore, cleanup,
             render_probe, render, count };
         enum class step { check, download, verify, prepare, carry, finish };
         struct outcome
@@ -111,6 +111,9 @@ namespace commands::show26_preview
         bool render_waiting_for_play{};
         std::stop_source play_stop;
         std::jthread worker;
+        update_notice::check_window checks;
+        bool checking_channel{}, check_failed{}, check_note{};
+        std::jthread check_worker;
         std::string checked_render_fingerprint;
         std::string probing_render_fingerprint;
         std::jthread render_probe_worker;
@@ -215,8 +218,11 @@ namespace commands::show26_preview
                     json.append(bytes, count);
                     return true;
                 }, [&] { return stop.stop_requested(); }, 20, 0);
-            if (!response || response->code != CURLE_OK || response->response_code != 200 ||
-                json.size() != chosen.find(index)->size)
+            if (!response) return {{}, std::string("Could not reach the release for ") + index + "."};
+            if (response->code != CURLE_OK || response->response_code != 200)
+                return {{}, std::format("Could not download {} (HTTP {}, {}).", index,
+                    response->response_code, curl_easy_strerror(response->code))};
+            if (json.size() != chosen.find(index)->size)
                 return {{}, std::string("Could not download ") + index + "."};
             if (multipart)
             {
@@ -244,13 +250,10 @@ namespace commands::show26_preview
             return {packages::offer{std::move(*set), std::move(json), std::move(zip), chosen.tag}};
         }
 
-        void store_check(channel selected, feed_result result, const bool stopped)
+        void store_check(channel selected, feed_result result, const bool stopped, const bool show_failure = false)
         {
             const auto missing = result.multipart ? sets::missing_bytes(cache_root(), result.multipart->set) : 0;
-            // The tile's update notice (docs/game-channel.md#update-notice); an error leaves none.
             update_notice::entry notice{selected, {}, {}, 0, update_notice::now_ms()};
-            const bool remember = !stopped && !offline() &&
-                (result.multipart || result.offer || result.unpublished || !result.needs_launcher.empty());
             if (result.multipart)
             {
                 notice.version = result.multipart->set.version;
@@ -266,8 +269,15 @@ namespace commands::show26_preview
                 notice.version = result.needs_version;
                 notice.needs_launcher = result.needs_launcher;
             }
-            if (!stopped && !offline()) game_channel_commands::store_notice(show26::key, remember, notice);
             std::lock_guard lock(mutex);
+            check_failed = stopped || offline() || !game_channel_commands::store_notice(show26::key, notice,
+                result.multipart.has_value() || result.offer.has_value(), result.unpublished);
+            check_note = check_failed && show_failure;
+            if (check_failed)
+            {
+                utils::logger::write("Show 26 update check: {}", result.error);
+                return;
+            }
             checked_channel = selected;
             offered_package = std::move(result.offer);
             offered_set = std::move(result.multipart);
@@ -277,6 +287,28 @@ namespace commands::show26_preview
             needs_launcher = std::move(result.needs_launcher);
             channel_import_error = {};
             unpublished = result.unpublished;
+        }
+
+        // Feed checks can outlive Play's short wait. Only Play may start while a check is in flight.
+        // Called with the state locked.
+        void start_check(const channel selected, const bool show_failure, const std::int64_t now)
+        {
+            if (check_worker.joinable()) check_worker.join();
+            check_worker = std::jthread([selected, show_failure](const std::stop_token stop)
+            {
+                try { store_check(selected, check_feed(selected, stop), stop.stop_requested(), show_failure); }
+                catch (const std::exception& error)
+                {
+                    std::lock_guard lock(mutex);
+                    check_failed = true;
+                    check_note = show_failure;
+                    utils::logger::write("Show 26 update check: {}", error.what());
+                }
+                std::lock_guard lock(mutex);
+                checking_channel = false;
+            });
+            checks.last_attempt = now;
+            checking_channel = true;
         }
 
         void advance(step next)
@@ -1052,12 +1084,6 @@ namespace commands::show26_preview
             const std::wstring& mode, bool fresh_run, const std::string& version, const std::string& consent,
             std::stop_token stop_token, const std::string& download_version, const std::vector<fs::path>& files)
         {
-            if (operation == task::check)
-            {
-                const auto selected = selected_channel();
-                store_check(selected, check_feed(selected, stop_token), stop_token.stop_requested());
-                return {};
-            }
             // A preview package can be shared by launcher installs. Serialize operations that use
             // its cache, prepared runs or the preview server's fixed loopback ports.
             static utils::named_mutex lease("show26-preview-activity");
@@ -1328,7 +1354,8 @@ namespace commands::show26_preview
             bool fresh_run = false, std::string version = {}, std::string consent = {},
             std::string download_version = {}, std::vector<fs::path> files = {})
         {
-            if (active != task::none || !versioned_start::unlocked()) return false;
+            if (active != task::none || (checking_channel && operation != task::play) || !versioned_start::unlocked())
+                return false;
             if (worker.joinable()) worker.join();
             if (operation == task::play) play_stop = std::stop_source{};
             worker = std::jthread([operation, dump = std::move(dump), runtime = std::move(runtime),
@@ -1368,7 +1395,6 @@ namespace commands::show26_preview
                     game_channel_commands::record_runtime_change(show26::key, operation == task::restore, restore_left);
                 if (operation == task::cards)
                     cards_result = completed.cards_complete ? "complete" : stop_token.stop_requested() ? "canceled" : "failed";
-                if (operation == task::check && !completed.message.empty()) channel_error = completed.message;
                 results[static_cast<std::size_t>(operation)] = std::move(completed);
                 phase = "idle";
                 if (operation != task::render && pending_render && stop_token.stop_requested())
@@ -1588,7 +1614,7 @@ namespace commands::show26_preview
         }
     }
 
-    bool busy() { std::lock_guard lock(mutex); return active != task::none; }
+    bool busy() { std::lock_guard lock(mutex); return active != task::none || checking_channel; }
     bool playing() { std::lock_guard lock(mutex); return active == task::play; }
     close_work active_close_work()
     {
@@ -1602,12 +1628,13 @@ namespace commands::show26_preview
         const std::string_view action(command);
         std::lock_guard lock(mutex);
         const auto selected = selected_channel();
-        if (active == task::none && checked_channel && *checked_channel != selected)
+        if (active == task::none && !checking_channel && checked_channel && *checked_channel != selected)
         {
             checked_channel.reset();
             offered_package.reset();
             offered_set.reset();
             channel_error.clear();
+            check_failed = check_note = false;
             needs_version.clear();
             needs_launcher.clear();
             channel_import_error = {};
@@ -1626,22 +1653,32 @@ namespace commands::show26_preview
         {
             const auto value = field(request, "channel");
             const bool valid = value.empty() || value == "stable" || value == "beta";
-            if (valid && active == task::none) utils::properties::store(channel_property, value);
-            response.SetBool(valid && active == task::none && channel_setting() == value);
+            if (valid && active == task::none && !checking_channel) utils::properties::store(channel_property, value);
+            response.SetBool(valid && active == task::none && !checking_channel && channel_setting() == value);
             return;
         }
         if (action == "check")
         {
-            // The start-up check: only for a set-up Show 26 whose last result is missing, for another
-            // channel or 6 hours old (docs/game-channel.md#update-notice).
+            response.SetBool(false);
+            if (is_offline || active != task::none || !versioned_start::unlocked()) return;
+            const auto reason = field(request, "reason");
+            const bool play = reason == "play";
+            const bool home = reason == "home";
             const bool background = request.IsObject() && request.HasMember("background") && request["background"].IsTrue();
-            if (background && (active != task::none || !persistent::read(install_root()).selected() ||
-                !game_channel_commands::notice_due(game_channel_commands::load_notice(show26::key), selected)))
+            if (play && !game_channel_commands::background_checks_allowed()) return;
+            const auto cached = game_channel_commands::load_notice(show26::key);
+            if (background && (!persistent::read(install_root()).selected() ||
+                !game_channel_commands::notice_due(cached, selected))) return;
+            if (checking_channel)
             {
-                response.SetBool(false);
+                response.SetBool(true);
                 return;
             }
-            response.SetBool(!is_offline && (active == task::check || begin(task::check)));
+            const auto now = update_notice::now_ms();
+            if ((play && checks.play_after(now, cached && cached->channel == selected ? cached : std::nullopt)) ||
+                (home && !checks.home_due(now))) return;
+            start_check(selected, !play && !home && !background, now);
+            response.SetBool(true);
             return;
         }
         if (action == "cancel")
@@ -1712,7 +1749,7 @@ namespace commands::show26_preview
         const auto downloaded = cached && (newer(cached->set.version) || reopen);
         const bool transferring = active == task::download || (active == task::setup && (offered_package || offered_set) &&
             setup_step >= step::download && setup_step < step::prepare);
-        const bool checking = active == task::check;
+        const bool checking = checking_channel;
         const bool changing = active == task::update || active == task::restore;
         const bool cleaning = active == task::cleanup;
         const bool confirming = active == task::play && std::string_view(phase) == "confirming";
@@ -1739,6 +1776,8 @@ namespace commands::show26_preview
         add_text(response, "latest", latest, a);
         add_text(response, "phase", channel_phase, a);
         add_text(response, "error", channel_error, a);
+        response.AddMember("checkFailed", check_failed, a);
+        response.AddMember("checkNote", check_note, a);
         if (!is_offline && !state.trial && uses_sets && set_available)
             downloaded_zip_commands::status(response, a, downloaded_zip::assets(offered_set->set.parts), channel_import_error);
         if (!is_offline && !state.trial && available)
@@ -1748,7 +1787,7 @@ namespace commands::show26_preview
                 std::array{downloaded_zip::asset{set.name, set.sha256, set.size}}, channel_import_error);
         }
         response.AddMember("busy", checking || transferring || changing || cleaning, a);
-        response.AddMember("blocked", active != task::none, a);
+        response.AddMember("blocked", active != task::none || checking, a);
         response.AddMember("downloadCancelable", active == task::download, a);
         response.AddMember("hasRun", has_run, a);
         response.AddMember("multipart", uses_sets, a);
@@ -1827,6 +1866,7 @@ namespace commands::show26_preview
         add_text(notice, "minLauncher", notice_needs, a);
         notice.AddMember("due", state.valid && state.selected() && game_channel_commands::notice_due(cached_notice, selected), a);
         notice.AddMember("checkedAt", usable ? usable->checked_at : 0, a);
+        notice.AddMember("playAfter", checks.play_after(update_notice::now_ms(), usable), a);
         response.AddMember("update", notice, a);
     }
 
@@ -1835,8 +1875,10 @@ namespace commands::show26_preview
         {
             std::lock_guard lock(mutex);
             worker.request_stop();
+            check_worker.request_stop();
         }
         if (worker.joinable()) worker.join();
+        if (check_worker.joinable()) check_worker.join();
     }
 
     void append_tile(rapidjson::Document& games)

@@ -102,7 +102,7 @@ class Releases:
 
 
 @contextmanager
-def feed(*feeds, tag_prefix="set-", zip_chunk_delay=0, serve_zip=None):
+def feed(*feeds, tag_prefix="set-", zip_chunk_delay=0, serve_zip=None, serve_listing=None):
     """The release lists and downloads of one or more game repositories."""
     requests = []
     by_repo = {releases.repo: releases for releases in feeds}
@@ -122,6 +122,8 @@ def feed(*feeds, tag_prefix="set-", zip_chunk_delay=0, serve_zip=None):
             listing = f"/repos/{releases.repo}/releases?per_page=30"
             downloads = f"/{releases.repo}/releases/download/"
             if self.path == listing:
+                if serve_listing and serve_listing(self):
+                    return
                 body = [{"tag_name": "v0.2.8", "prerelease": False, "draft": False, "assets": []}]
                 for version, assets in releases.sets.items():
                     tag = tag_prefix + "v" + version
