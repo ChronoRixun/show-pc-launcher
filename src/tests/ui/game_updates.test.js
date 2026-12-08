@@ -656,23 +656,52 @@ test('game updates: Play, Host and Join share the five-minute gap, and never che
     assert.equal(offline.sent('check-game-channel').length, 0);
 });
 
-test('game updates: a failed or unanswered check lets Play continue without a prompt', async () => {
-    for (const slow of [false, true]) {
+for (const outcome of ['failed', 'slow', 'rejected']) {
+    test(`game updates: a ${outcome} check still offers a cached update at Play`, async () => {
         const model = channelModel('show26', { playAfter: 0 });
         let asked = false;
-        const view = open({ games: [show26], channels: { show26: model }, replies: {
-            'check-game-channel': () => { asked = true; return true; },
-            'get-game-channel': () => ({ ...model.info(), busy: asked && slow, checkFailed: asked && !slow })
+        const view = open({ games: [show26], channels: { show26: model }, choices: ['Play this version'], replies: {
+            'check-game-channel': () => {
+                asked = true;
+                if (outcome === 'rejected') return Promise.reject(new Error('check unavailable'));
+                return true;
+            },
+            'get-game-channel': () => ({
+                ...model.info(), phase: asked && outcome === 'slow' ? 'checking' : 'idle',
+                busy: asked && outcome === 'slow', checkFailed: asked && outcome === 'failed'
+            })
         } });
         await view.clock.advance(0);
-        const start = view.clock.now;
         view.id('play').click();
-        await view.clock.until(() => view.sent('play-show26').length, 5100, 'Play continues within five seconds');
+        if (outcome === 'slow') {
+            await view.clock.advance(4999);
+            assert.equal(view.prompts.length, 0);
+            assert.equal(view.sent('play-show26').length, 0);
+            await view.clock.advance(1);
+        } else {
+            await view.clock.advance(0);
+        }
         assert.equal(asked, true);
-        assert.equal(view.prompts.length, 0);
-        assert.equal(view.id('game-update-badge-text').textContent, 'Update available · 0.2.10', 'keep the cached notice');
-        if (slow) assert.ok(view.clock.now - start >= 5000);
-    }
+        assert.equal(view.prompts.length, 1);
+        assert.match(view.prompts[0].body, /0\.2\.10/);
+        assert.deepEqual(view.prompts[0].labels, ['Update and play', 'Play this version', 'Cancel']);
+        assert.equal(view.sent('play-show26').length, 1);
+    });
+}
+
+test('game updates: a failed check with no cached update lets Play proceed immediately', async () => {
+    const model = channelModel('show26', { notice: '', playAfter: 0 });
+    let asked = false;
+    const view = open({ games: [show26], channels: { show26: model }, replies: {
+        'check-game-channel': () => { asked = true; return true; },
+        'get-game-channel': () => ({ ...model.info(), checkFailed: asked })
+    } });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.equal(asked, true);
+    assert.equal(view.prompts.length, 0);
+    assert.equal(view.sent('play-show26').length, 1);
 });
 
 test('game updates: the Home check reports progress and results and is disabled offline or playing', async () => {

@@ -2370,19 +2370,18 @@
                 const check = info.phase === 'checking' ? view.followGame(key) :
                     Date.now() >= (info.update?.playAfter || 0) ? view.checkGameQuiet(key, 'play') : null;
                 if (check) {
-                    const deadline = new Promise(resolve => { timer = setTimeout(resolve, PLAY_CHECK_WAIT_MS, false); });
-                    const checked = await Promise.race([check, deadline]);
-                    if (checked === false || checked?.checkFailed) return 'play';
-                    info = view.info(key);
+                    const deadline = new Promise(resolve => { timer = setTimeout(resolve, PLAY_CHECK_WAIT_MS); });
+                    await Promise.race([check, deadline]);
                 }
             } catch (_) {
-                return 'play';
+                // The tile can still offer the last known update when a check fails.
             } finally {
                 clearTimeout(timer);
             }
+            info = view.info(key);
         }
         let update = gameUpdate(tile);
-        if (!update || info?.busy) return 'play';
+        if (!update || (info?.busy && info.phase !== 'checking')) return 'play';
         const game = tile.desc.displayName;
         const title = t('gameUpdate.title');
         const cancel = { label: t('common.cancel'), cancel: true };

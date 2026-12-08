@@ -4479,7 +4479,7 @@ def game_update_notice(work, exe, env, name, packager):
         def playing(launcher):
             state = launcher.wait_command("get-play", lambda s: (s["phase"] == "playing" and trace_file.exists()) or
                                           s.get("result") not in (None, "stopped"), timeout=120)
-            expect(state["phase"], "playing")
+            assert state["phase"] == "playing", state
             return state, json.loads(trace_file.read_bytes())
 
         def stop(launcher):
@@ -4515,10 +4515,9 @@ def game_update_notice(work, exe, env, name, packager):
                         results[case] = {"badge": badge, "listings": requests.count(listing)}
                     else:
                         launcher.evaluate("document.getElementById('play').click()")
-                        asked = prompt(launcher) if case == "play" else None
-                        if asked:
-                            expect(asked["buttons"], ["Update and play", "Play this version", "Cancel"])
-                            choose(launcher, "Play this version")
+                        asked = prompt(launcher)
+                        expect(asked["buttons"], ["Update and play", "Play this version", "Cancel"])
+                        choose(launcher, "Play this version")
                         _, trace = playing(launcher)
                         shown(launcher, "$('game-update-check').disabled && !$('message-box').classList.contains('visible')")
                         channel = launcher.command("get-game-channel", {"game": "show23"})
