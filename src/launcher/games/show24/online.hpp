@@ -69,9 +69,9 @@ namespace show24::online
     bool connected(bool launcher_offline);
 
     // The variables Play adds to the server's environment with the switch on (and to friend-runtime-env).
-    // Never any of the later-Beta switches (DD Ranked, Events, Battle Royale).
+    // DD Ranked, Events and Battle Royale also require pvp-dd-modes-v1 on the installed set.
     std::vector<show23::environment_entry> server_variables(const service& pairing, const fs::path& engine,
-                                                            std::string_view name);
+                                                            std::string_view name, bool dd_modes);
 
     struct runtime_values
     {

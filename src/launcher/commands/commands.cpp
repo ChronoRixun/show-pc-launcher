@@ -1173,7 +1173,8 @@ namespace commands
             const auto pairing = show24::online::active_service();
             if (!pairing) return "onlineLaunch";
             request.online = show23::online_launch{
-                show24::online::server_variables(*pairing, engine_executable, request.player_name), request.player_name};
+                show24::online::server_variables(*pairing, engine_executable, request.player_name,
+                                                 parts::supports_pvp_dd_modes(runtime)), request.player_name};
             return nullptr;
         }
 

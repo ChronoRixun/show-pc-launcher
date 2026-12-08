@@ -2,6 +2,7 @@
 #include <brand.hpp>
 #include "diagnostics.hpp"
 #include "report_rules.hpp"
+#include "games/game.hpp"
 #include "updater/launcher_update.hpp"
 #include "updater/part_store.hpp"
 #include "updater/release_source.hpp"
@@ -102,6 +103,16 @@ namespace support
             if (part == parts::id::launcher) continue;
             const auto& item = runtime.manifests[parts::index(part)];
             report += std::format("{}: {}\n", parts::display_name(part), item ? item->version : "not installed");
+        }
+        const auto show24_install = games::show24.install_folder();
+        for (const auto* name : {"pvp-events.json", "pvp-battle-royale.json"})
+        {
+            std::error_code error;
+            const auto size = show24_install
+                ? std::filesystem::file_size(*show24_install / "data/profiles/default/server" / name, error)
+                : 0;
+            report += std::format("Show 24 {}: {}\n", name, show24_install && !error
+                                  ? std::format("present ({} bytes)", size) : "absent");
         }
         out.SetObject();
         auto& allocator = out.GetAllocator();

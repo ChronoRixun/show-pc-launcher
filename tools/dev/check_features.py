@@ -2688,9 +2688,10 @@ def declare_fixture_overlay(install):
     write(path, json.dumps(manifest).encode("ascii"))
 
 
-SHOW24_ONLINE_CASES = ("show24-online-gated", "show24-online-off", "show24-online-env-fails", "show24-online-on")
-LATER_BETA_VARIABLES = ("SHOW24_PVP_DD_RANKED", "SHOW24_PVP_DD_EVENTS", "SHOW24_PVP_EVENTS_FILE", "SHOW24_PVP_EVENT",
-                        "SHOW24_PVP_DD_BR", "SHOW24_PVP_BR_FILE")
+SHOW24_ONLINE_CASES = ("show24-online-gated", "show24-online-off", "show24-online-env-fails", "show24-online-on",
+                       "show24-online-wave2", "show24-online-rule-diagnostics")
+WAVE_TWO_SWITCHES = ("SHOW24_PVP_DD_RANKED", "SHOW24_PVP_DD_EVENTS", "SHOW24_PVP_DD_BR")
+WAVE_TWO_OVERRIDES = ("SHOW24_PVP_EVENTS_FILE", "SHOW24_PVP_EVENT", "SHOW24_PVP_BR_FILE")
 
 
 TEST_HOOKS_MARKER = b"LAUNCHER_TEST_HOOKS_BUILD"
@@ -2788,7 +2789,8 @@ def show24_online(work, exe, env, name):
     and plays exactly as before; (b) a capable set with the switch off adds only --stop-file and is stopped
     through that file; (d) a failing friend-runtime-env refuses Play before anything starts; (a) the switch
     on gives the server the online variables and the engine the account and name; Stop and closing the
-    launcher stop the server through the file (exit 0, no terminate)."""
+    launcher stop the server through the file (exit 0, no terminate). A second set declares the Wave 2
+    capability and enables the three modes through the same switch. Support diagnostics reports rule files."""
     instance = f"{name}-s24online"
     data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
     root = work / "show24-online"
@@ -2824,7 +2826,8 @@ def show24_online(work, exe, env, name):
                LAUNCHER_FIXTURE_MATCH_FILE=str(match_file),
                LAUNCHER_FIXTURE_SHOW24_PVP_SERVICE=service, LAUNCHER_FIXTURE_SHOW24_PVP_PIN=pin,
                # Inherited game variables never reach the server, whatever the switch says.
-               SHOW24_PVP_DD_RANKED="1", SHOW24_PVP_SERVICE="198.51.100.1:1",
+               SHOW24_PVP_SERVICE="198.51.100.1:1",
+               **dict.fromkeys(WAVE_TWO_SWITCHES + WAVE_TWO_OVERRIDES, "fixture-inherited"),
                # The fake server settles for 5 s after its stop file, as a server finishing a match result.
                LAUNCHER_FIXTURE_SERVER_STOP_SECONDS="5")
     results = {}
@@ -2855,6 +2858,12 @@ def show24_online(work, exe, env, name):
     def stop(launcher):
         expect(launcher.command("stop-show24-play"), True)
         return launcher.wait_command("get-show24-play", lambda state: state["phase"] == "idle", timeout=90)
+
+    def change_runtime(launcher, operation, version, offered):
+        launcher.wait_command("get-show24", lambda state: state.get(offered) == version)
+        expect(launcher.command("change-show24-runtime", {"operation": operation, "version": version}), True)
+        changed = launcher.wait_command("get-show24-runtime-repair", lambda state: not state["busy"])
+        assert changed["success"], changed
 
     def game_variables(record):
         return {key: value for key, value in record["environment"].items() if key != "BB_MODS_MANIFEST"}
@@ -2987,7 +2996,7 @@ def show24_online(work, exe, env, name):
         expect(engine["argv"][-3:], ["--local-service-ca", str(install / "data/profiles/default/server/ca.pem"),
                                      "--show24-pvp"])
         expect(Path(engine["argv"][0]).name, "bb-probe.exe")
-        assert not set(LATER_BETA_VARIABLES) & set(server["environment"]), server
+        assert not set(WAVE_TWO_SWITCHES + WAVE_TWO_OVERRIDES) & set(server["environment"]), server
         expect(game_variables(query), variables)
         expect((engine["environment"]["BB_LOCAL_ACCOUNT_ID"], engine["environment"]["BB_USER_NAME"]), ("1234567", player))
         stop_file = Path(server["argv"][3].split("=", 1)[1])
@@ -3071,6 +3080,77 @@ def show24_online(work, exe, env, name):
                       "requests": len(match_requests.read_bytes().splitlines()), "recoveredAfterTimeout": True,
                       "hungMatchMs": match_ms, "hungGamesMs": games_ms, "hungStopMs": stop_ms,
                       "stopFileMs": stop_file_ms, "cancelledOnClose": True}}
+
+    # Publish a synthetic set over loopback so the real assembler writes the installed capability.
+    write(match_file, b'{"state":"none"}')
+    beta_one = (install / "manifests/runtime.txt").read_text().strip()
+    wave_two = "2.0.0"
+    draft = root / "wave2-draft"
+    stage_bundle(draft, wave_two, game="show24")
+    assets = RUNTIME_SET["build"](draft, wave_two, "show24", "1.7.0",
+                                  capabilities=["pvp-online-v1", "pvp-dd-modes-v1"])
+    source = SimpleNamespace(repo="ChronoRixun/show24-pc", sets={wave_two: assets}, tampered={})
+    game_channel = {"game": "show24"}
+    with game_feed(source) as (feed_port, _), session(
+            instance, available_ports()[0], exe, dict(env, LAUNCHER_FIXTURE_PORT=str(feed_port)), flags=flags) as launcher:
+        expect(launcher.command("check-game-channel", game_channel), True)
+        offer = launcher.wait_command("get-game-channel", lambda state: not state["busy"], game_channel)
+        expect((offer["phase"], offer["latest"]), ("available", wave_two))
+        expect(launcher.command("download-game-channel", {**game_channel, "version": wave_two}), True)
+        fetched = launcher.wait_command("get-game-channel", lambda state: not state["busy"], game_channel, timeout=45)
+        expect(fetched["phase"], "ready")
+        change_runtime(launcher, "update", wave_two, "runtimeUpdateVersion")
+        installed_manifest = install / "manifests" / wave_two / "server.json"
+        expect(json.loads(installed_manifest.read_bytes())["pvp_dd_modes_v1"], True)
+
+        # Roll back before Play reserves the profile for the newer server version.
+        change_runtime(launcher, "rollback", beta_one, "runtimeRollbackVersion")
+        open_tile(launcher)
+        clear()
+        engine, server = play(launcher)
+        expect(game_variables(server), {**variables, "SHOW24_PVP_ENGINE": engine["argv"][0]})
+        expect(game_variables(json.loads(online_log.read_bytes())), game_variables(server))
+        expect(stop(launcher)["result"], "stopped")
+        change_runtime(launcher, "update", wave_two, "runtimeUpdateVersion")
+
+        open_tile(launcher)
+        clear()
+        engine, server = play(launcher)
+        wave_two_env = dict.fromkeys(WAVE_TWO_SWITCHES, "1")
+        expect(game_variables(server), {**variables, "SHOW24_PVP_ENGINE": engine["argv"][0], **wave_two_env})
+        expect(game_variables(json.loads(online_log.read_bytes())), game_variables(server))
+        expect(stop(launcher)["result"], "stopped")
+        launcher.wait_command("get-show24", lambda state: state.get("runtimeRollbackBlocked", False))
+
+        expect(launcher.command("set-show24-online", {"enabled": False}), True)
+        clear()
+        _, server = play(launcher)
+        expect(game_variables(server), {"SHOW24_BUILD": "0100"})
+        assert not online_log.exists()
+        expect(stop(launcher)["result"], "stopped")
+
+        expect(launcher.command("set-show24-online", {"enabled": True}), True)
+        expect(launcher.command("save-setting", {"key": "offline", "value": "true"}), True)
+        expect(launcher.command("get-show24")["online"], {"offered": True, "enabled": True, "connected": False})
+        clear()
+        _, server = play(launcher)
+        expect(game_variables(server), {"SHOW24_BUILD": "0100"})
+        assert not online_log.exists()
+        expect(stop(launcher)["result"], "stopped")
+        absent, present = [], []
+        for filename, contents in (("pvp-events.json", b"fixture event"), ("pvp-battle-royale.json", b"fixture rules")):
+            rule = install / "data/profiles/default/server" / filename
+            absent.append(f"Show 24 {filename}: absent")
+            present.append(f"Show 24 {filename}: present ({len(contents)} bytes)")
+            report = launcher.command("get-support-diagnostics")["text"]
+            assert absent[-1] in report.splitlines(), report
+            write(rule, contents)
+            report = launcher.command("get-support-diagnostics")["text"]
+            assert present[-1] in report.splitlines() and contents.decode("ascii") not in report, report
+        results["show24-online-rule-diagnostics"] = {"absent": absent, "present": present}
+
+        results["show24-online-wave2"] = {"online": wave_two_env, "switchOff": {}, "offline": {},
+                                          "afterRollback": {}, "rollbackBlockedAfterPlay": True}
     return results
 
 

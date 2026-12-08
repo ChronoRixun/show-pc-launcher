@@ -145,6 +145,12 @@ namespace parts
         return runtime.error.empty() && server && server->pvp_online;
     }
 
+    bool supports_pvp_dd_modes(const installed_runtime& runtime)
+    {
+        const auto& server = runtime.manifests[index(id::server)];
+        return runtime.error.empty() && server && server->pvp_dd_modes;
+    }
+
     fs::path component_folder(const installed_runtime& runtime, const id part)
     {
         if (part == id::profile) return runtime.root / "tools" / "profile";

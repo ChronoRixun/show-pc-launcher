@@ -34,6 +34,7 @@ namespace set_manifest
         bool mod_overlay{};
         bool ratings_import{};
         bool pvp_online{}; // Show 24 only: pvp-online-v1
+        bool pvp_dd_modes{}; // Show 24 only: pvp-dd-modes-v1
     };
 
     std::optional<manifest> parse(std::string_view json, std::string& error);

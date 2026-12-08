@@ -38,6 +38,7 @@ namespace parts
         bool ratings_import{};
         // The server part of a Show 24 set with the pvp-online-v1 capability (pvp_online_v1).
         bool pvp_online{};
+        bool pvp_dd_modes{}; // pvp_dd_modes_v1 on the server part of a Show 24 set
     };
 
     using install_set = std::array<std::optional<manifest>, all.size()>;

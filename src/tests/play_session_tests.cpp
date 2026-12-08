@@ -114,6 +114,17 @@ namespace
         return value;
     }
 
+    constexpr std::array wave_two_names{
+        L"SHOW24_PVP_DD_RANKED", L"SHOW24_PVP_DD_EVENTS", L"SHOW24_PVP_DD_BR",
+        L"SHOW24_PVP_EVENTS_FILE", L"SHOW24_PVP_EVENT", L"SHOW24_PVP_BR_FILE"};
+
+    void record_wave_two_environment(const fs::path& output)
+    {
+        std::wstring values;
+        for (const auto* name : wave_two_names) values += environment(name) + L"|";
+        write(output, utils::string::convert(values));
+    }
+
     constexpr auto manifest_contents = "BBMODS1\nF\tFRONTEND/STATS/ROSTER.DAT\tpack/roster.dat\n";
 
     void record_manifest_environment(const fs::path& output)
@@ -338,10 +349,10 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
         std::string mode;
         std::ifstream(install / "online-mode") >> mode;
         write(profile / "online-pid", std::to_string(GetCurrentProcessId()));
+        record_wave_two_environment(profile / "online-wave-two-env");
         write(profile / "online-env", utils::string::convert(environment(L"SHOW24_PVP_SERVICE") + L"|" +
             environment(L"SHOW24_PVP_NAME") + L"|" + environment(L"SHOW24_PVP_DD_FRIEND") + L"|" +
-            environment(L"SHOW24_BUILD") + L"|" + environment(L"BB_MODS_MANIFEST") + L"|" +
-            environment(L"SHOW24_PVP_DD_RANKED")));
+            environment(L"SHOW24_BUILD") + L"|" + environment(L"BB_MODS_MANIFEST")));
         const auto name = utils::string::convert(environment(L"SHOW24_PVP_NAME"));
         if (mode == "hang") Sleep(INFINITE);
         if (mode == "fail") { std::fputs("cannot configure the friend runtime: fixture key unreadable\n", stderr); return 1; }
@@ -400,10 +411,11 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
     const auto stop_prefix = std::wstring_view(L"--stop-file=");
     if (stop_option && !std::wstring_view(args[5]).starts_with(stop_prefix)) return 93;
     const auto stop_file = stop_option ? fs::path(std::wstring_view(args[5]).substr(stop_prefix.size())) : fs::path{};
+    record_wave_two_environment(profile / "server-wave-two-env");
     write(profile / "server-env", utils::string::convert(environment(L"SHOW24_PVP_SERVICE") + L"|" +
         environment(L"SHOW24_PVP_TLS_PIN") + L"|" + environment(L"SHOW24_PVP_ENGINE") + L"|" +
         environment(L"SHOW24_PVP_DD_CASUAL") + L"|" + environment(L"SHOW24_PVP_DD_FRIEND") + L"|" +
-        environment(L"SHOW24_PVP_NAME") + L"|" + environment(L"SHOW24_PVP_DD_RANKED")));
+        environment(L"SHOW24_PVP_NAME")));
     if (stop_option) write(profile / "server-stop-file", utils::string::convert(stop_file.native()));
     write(profile / "server-hooks", utils::string::convert(environment(L"BB_AUDIO") + L"|" + environment(L"BB_PAD_FILE") + L"|" +
         environment(L"SHOW24_PVP_INNINGS")));
@@ -921,22 +933,32 @@ namespace
         f.options.server_stop_wait = std::chrono::seconds(10);
     }
 
-    void online_on(play_fixture& f, std::string_view mode)
+    void online_on(play_fixture& f, std::string_view mode, bool wave_two = false)
     {
         capable_set(f);
         f.request.player_name = online_name;
         write(f.request.install / "online-mode", mode);
         f.request.online = online_launch{show24::online::server_variables({"127.0.0.1:9", online_pin},
-            f.request.engine / "bb-probe.exe", online_name), online_name};
+            f.request.engine / "bb-probe.exe", online_name, wave_two), online_name};
         f.options.online_timeout = std::chrono::seconds(5);
     }
 
-    // An inherited later-Beta switch must reach neither the server nor friend-runtime-env.
-    struct inherited_ranked
+    struct inherited_wave_two
     {
-        std::wstring previous = environment(L"SHOW24_PVP_DD_RANKED");
-        inherited_ranked() { SetEnvironmentVariableW(L"SHOW24_PVP_DD_RANKED", L"1"); }
-        ~inherited_ranked() { SetEnvironmentVariableW(L"SHOW24_PVP_DD_RANKED", previous.empty() ? nullptr : previous.c_str()); }
+        std::array<std::wstring, wave_two_names.size()> previous;
+        inherited_wave_two()
+        {
+            for (std::size_t i = 0; i < wave_two_names.size(); ++i)
+            {
+                previous[i] = environment(wave_two_names[i]);
+                SetEnvironmentVariableW(wave_two_names[i], L"fixture-inherited");
+            }
+        }
+        ~inherited_wave_two()
+        {
+            for (std::size_t i = 0; i < wave_two_names.size(); ++i)
+                SetEnvironmentVariableW(wave_two_names[i], previous[i].empty() ? nullptr : previous[i].c_str());
+        }
     };
 }
 
@@ -945,14 +967,16 @@ TEST(show24_online_play_passes_the_account_and_stops_the_server_through_its_file
     play_fixture f(games::show24);
     f.modes("stop-file", "success");
     online_on(f, "ok");
-    const inherited_ranked ranked;
+    const inherited_wave_two inherited;
     const auto result = games::show24.play(f.request, f.options);
     CHECK(result.message == std::string_view("finished"));
     // friend-runtime-env ran with the server's variables, before the server.
-    CHECK(read(f.profile() / "online-env") == "127.0.0.1:9|Local_Batter|1|0100||");
+    CHECK(read(f.profile() / "online-env") == "127.0.0.1:9|Local_Batter|1|0100|");
+    CHECK(read(f.profile() / "online-wave-two-env") == "||||||");
     CHECK(f.terminated("online-pid"));
     const auto engine = utils::string::convert((f.request.engine / "bb-probe.exe").native());
-    CHECK(read(f.profile() / "server-env") == "127.0.0.1:9|" + online_pin + "|" + engine + "|1|1|Local_Batter|");
+    CHECK(read(f.profile() / "server-env") == "127.0.0.1:9|" + online_pin + "|" + engine + "|1|1|Local_Batter");
+    CHECK(read(f.profile() / "server-wave-two-env") == "||||||");
     CHECK(read(f.profile() / "engine-online") == "1234567|Local_Batter");
     CHECK(read(f.profile() / "engine-pvp-argument") == "yes");
     // The game exited by itself: the server stopped through the file (exit 0), and the file is gone.
@@ -960,6 +984,18 @@ TEST(show24_online_play_passes_the_account_and_stops_the_server_through_its_file
     CHECK(read(f.profile() / "server-stopped-by-file") == "yes");
     CHECK(f.terminated("server-pid") && f.terminated("engine-pid"));
     CHECK(!fs::exists(f.request.server_stop_file));
+}
+
+TEST(show24_wave_two_play_passes_only_the_three_mode_switches_to_both_server_commands)
+{
+    play_fixture f(games::show24);
+    f.modes("stop-file", "success");
+    online_on(f, "ok", true);
+    const inherited_wave_two inherited;
+    const auto result = games::show24.play(f.request, f.options);
+    CHECK(result.message == std::string_view("finished"));
+    CHECK(read(f.profile() / "online-wave-two-env") == "1|1|1||||");
+    CHECK(read(f.profile() / "server-wave-two-env") == "1|1|1||||");
 }
 
 TEST(show24_online_match_poller_caches_and_cancels_with_play)
@@ -1050,11 +1086,12 @@ TEST(show24_capable_set_with_the_switch_off_adds_only_the_stop_file)
     play_fixture f(games::show24);
     f.modes("stop-file", "success");
     capable_set(f);
-    const inherited_ranked ranked;
+    const inherited_wave_two inherited;
     const auto result = games::show24.play(f.request, f.options);
     CHECK(result.message == std::string_view("finished"));
     CHECK(!f.pid("online-pid"));
-    CHECK(read(f.profile() / "server-env") == "||||||");
+    CHECK(read(f.profile() / "server-env") == "|||||");
+    CHECK(read(f.profile() / "server-wave-two-env") == "||||||");
     CHECK(read(f.profile() / "engine-online") == "|Local Batter");
     CHECK(read(f.profile() / "engine-pvp-argument") == "no");
     CHECK(read(f.profile() / "server-stopped-by-file") == "yes");
@@ -1067,7 +1104,8 @@ TEST(show24_set_without_the_capability_starts_the_server_as_before)
     const auto result = games::show24.play(f.request, f.options);
     CHECK(result.message == std::string_view("finished"));
     CHECK(!fs::exists(f.profile() / "server-stop-file"));
-    CHECK(read(f.profile() / "server-env") == "||||||");
+    CHECK(read(f.profile() / "server-env") == "|||||");
+    CHECK(read(f.profile() / "server-wave-two-env") == "||||||");
     CHECK(read(f.profile() / "engine-pvp-argument") == "no");
     CHECK(!f.pid("online-pid"));
 }

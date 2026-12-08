@@ -118,10 +118,12 @@ namespace parts
         const auto overlay = doc.FindMember("mod_overlay_v1");
         const auto ratings = doc.FindMember("ratings_import_v1");
         const auto online = doc.FindMember("pvp_online_v1");
+        const auto dd_modes = doc.FindMember("pvp_dd_modes_v1");
         std::vector<std::string_view> keys{"schema", "part", "version", "channel", "min_launcher", "files", "compatibility"};
         if (overlay != doc.MemberEnd()) keys.emplace_back("mod_overlay_v1");
         if (ratings != doc.MemberEnd()) keys.emplace_back("ratings_import_v1");
         if (online != doc.MemberEnd()) keys.emplace_back("pvp_online_v1");
+        if (dd_modes != doc.MemberEnd()) keys.emplace_back("pvp_dd_modes_v1");
         const auto known_fields = object_has_keys(doc, keys);
         if (!known_fields ||
             !doc["schema"].IsUint() || doc["schema"].GetUint() != 1)
@@ -158,6 +160,12 @@ namespace parts
             if (*part != id::server || !online->value.IsBool())
                 return invalid("Only the server manifest can declare online play support.");
             result.pvp_online = online->value.GetBool();
+        }
+        if (dd_modes != doc.MemberEnd())
+        {
+            if (*part != id::server || !dd_modes->value.IsBool())
+                return invalid("Only the server manifest can declare DD online mode support.");
+            result.pvp_dd_modes = dd_modes->value.GetBool();
         }
         const auto& files = doc["files"];
         if (!files.IsArray() || files.Empty() || files.Size() > maximum_files)

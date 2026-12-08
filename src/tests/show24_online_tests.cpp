@@ -115,51 +115,65 @@ TEST(show24_online_gate_decides_the_stop_file_and_the_variables)
     CHECK(choose(true, true, true).stop_file && choose(true, true, true).online);
 }
 
-TEST(show24_online_server_variables_are_beta_one_only)
+TEST(show24_online_server_variables_follow_the_set_capability)
 {
     const auto service = active_service();
     CHECK(service && service->address == "showpc.aethyrion.org:10030" && service->tls_pin == default_tls_pin);
-    const auto variables = by_name(server_variables({"127.0.0.1:9", std::string(64, 'b')},
-        std::filesystem::path(L"C:\\Show 24\\runtime\\0.2.0\\emulator\\bb-probe.exe"), "Local_Batter"));
-    CHECK(variables == (std::map<std::wstring, std::wstring>{
+    const show24::online::service pairing{"127.0.0.1:9", std::string(64, 'b')};
+    const std::filesystem::path engine(L"C:\\Show 24\\runtime\\0.2.0\\emulator\\bb-probe.exe");
+    auto expected = std::map<std::wstring, std::wstring>{
         {L"SHOW24_PVP_SERVICE", L"127.0.0.1:9"}, {L"SHOW24_PVP_TLS_PIN", std::wstring(64, L'b')},
-        {L"SHOW24_PVP_ENGINE", L"C:\\Show 24\\runtime\\0.2.0\\emulator\\bb-probe.exe"},
-        {L"SHOW24_PVP_DD_CASUAL", L"1"}, {L"SHOW24_PVP_DD_FRIEND", L"1"}, {L"SHOW24_PVP_NAME", L"Local_Batter"}}));
-    for (const auto* later : {L"SHOW24_PVP_DD_RANKED", L"SHOW24_PVP_DD_EVENTS", L"SHOW24_PVP_EVENTS_FILE",
-                              L"SHOW24_PVP_EVENT", L"SHOW24_PVP_DD_BR", L"SHOW24_PVP_BR_FILE"})
-        CHECK(!variables.contains(later));
+        {L"SHOW24_PVP_ENGINE", engine.native()}, {L"SHOW24_PVP_DD_CASUAL", L"1"}, {L"SHOW24_PVP_DD_FRIEND", L"1"},
+        {L"SHOW24_PVP_NAME", L"Local_Batter"}};
+    CHECK(by_name(server_variables(pairing, engine, "Local_Batter", false)) == expected);
+    expected.insert({{L"SHOW24_PVP_DD_RANKED", L"1"}, {L"SHOW24_PVP_DD_EVENTS", L"1"}, {L"SHOW24_PVP_DD_BR", L"1"}});
+    CHECK(by_name(server_variables(pairing, engine, "Local_Batter", true)) == expected);
 }
 
 TEST(show24_online_capability_reaches_only_the_show24_server_manifest)
 {
     std::string error;
     const std::vector<parts::file> files{{"olserver.py", 1, std::string(64, 'a')}};
-    const auto capable = set_manifest::parse(show24_set(R"("capabilities":["mod-overlay-v1","pvp-online-v1"],)"), error);
+    const auto capable = set_manifest::parse(show24_set(
+        R"("capabilities":["mod-overlay-v1","pvp-online-v1","pvp-dd-modes-v1"],)"), error);
+    const auto beta_one = set_manifest::parse(show24_set(R"("capabilities":["pvp-online-v1"],)"), error);
     const auto legacy = set_manifest::parse(show24_set(""), error);
-    CHECK(capable && capable->pvp_online && capable->mod_overlay);
-    CHECK(legacy && !legacy->pvp_online);
+    CHECK(capable && capable->pvp_online && capable->pvp_dd_modes && capable->mod_overlay);
+    CHECK(beta_one && beta_one->pvp_online && !beta_one->pvp_dd_modes);
+    CHECK(legacy && !legacy->pvp_online && !legacy->pvp_dd_modes);
+    CHECK(!set_manifest::parse(show24_set(R"("pvp_dd_modes_v1":true,)"), error));
     // Another game's set may list the name; it means nothing there.
-    auto show23 = show24_set(R"("capabilities":["pvp-online-v1"],)");
-    show23.replace(show23.find(R"("game":"show24")"), 15, R"("game":"show23")");
-    const auto other = set_manifest::parse(show23, error);
-    CHECK(other && !other->pvp_online);
+    for (const std::string_view game : {"show20", "show23", "show26"})
+    {
+        auto json = show24_set(R"("capabilities":["pvp-online-v1","pvp-dd-modes-v1"],)");
+        json.replace(json.find(R"("game":"show24")"), 15, std::format(R"("game":"{}")", game));
+        const auto other = set_manifest::parse(json, error);
+        CHECK(other && !other->pvp_online && !other->pvp_dd_modes);
+        if (other)
+            CHECK(set_manifest::part_manifest_json(*other, parts::id::server, files).find("pvp_dd_modes_v1") == std::string::npos);
+    }
     if (!capable || !legacy) return;
     parts::installed_runtime runtime;
     for (const auto part : set_manifest::runtime_parts)
     {
         const auto json = set_manifest::part_manifest_json(*capable, part, files);
         auto manifest = parts::parse(json, error);
-        CHECK(manifest && manifest->pvp_online == (part == parts::id::server));
-        CHECK((json.find("pvp_online_v1") != json.npos) == (part == parts::id::server));
+        const bool server = part == parts::id::server;
+        CHECK(manifest && manifest->pvp_online == server && manifest->pvp_dd_modes == server);
+        CHECK((json.find("pvp_online_v1") != json.npos) == server);
+        CHECK((json.find("pvp_dd_modes_v1") != json.npos) == server);
         runtime.manifests[parts::index(part)] = std::move(manifest);
     }
     CHECK(parts::supports_pvp_online(runtime));
+    CHECK(parts::supports_pvp_dd_modes(runtime));
     runtime.error = "broken";
     CHECK(!parts::supports_pvp_online(runtime));
+    CHECK(!parts::supports_pvp_dd_modes(runtime));
     runtime.error.clear();
     runtime.manifests[parts::index(parts::id::server)] =
         parts::parse(set_manifest::part_manifest_json(*legacy, parts::id::server, files), error);
     CHECK(!parts::supports_pvp_online(runtime));
+    CHECK(!parts::supports_pvp_dd_modes(runtime));
 }
 
 TEST(show24_online_part_manifest_field_is_strict)
@@ -184,6 +198,12 @@ TEST(show24_online_part_manifest_field_is_strict)
     CHECK(!parts::parse(manifest(parts::id::server, R"(,"pvp_online_v1":1)"), error));
     CHECK(!parts::parse(manifest(parts::id::server, R"(,"pvp_online_v1":true,"pvp_online_v1":true)"), error));
     CHECK(!parts::parse(manifest(parts::id::server, R"(,"pvp_online_v2":true)"), error));
+    const auto wave_two = parts::parse(manifest(parts::id::server, R"(,"pvp_dd_modes_v1":true)"), error);
+    CHECK(wave_two && wave_two->pvp_dd_modes && !wave_two->pvp_online);
+    CHECK(!parts::parse(manifest(parts::id::emulator, R"(,"pvp_dd_modes_v1":true)"), error));
+    CHECK(!parts::parse(manifest(parts::id::profile, R"(,"pvp_dd_modes_v1":true)"), error));
+    CHECK(!parts::parse(manifest(parts::id::server, R"(,"pvp_dd_modes_v1":1)"), error));
+    CHECK(!parts::parse(manifest(parts::id::server, R"(,"pvp_dd_modes_v1":true,"pvp_dd_modes_v1":true)"), error));
     CHECK(parts::parse(manifest(parts::id::server, ""), error));
     // An emulator that declares the mod overlay still parses beside a server that declares online play.
     CHECK(parts::parse(manifest(parts::id::emulator, R"(,"mod_overlay_v1":true)"), error));

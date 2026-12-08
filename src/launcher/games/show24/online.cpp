@@ -135,10 +135,10 @@ namespace show24::online
     }
 
     std::vector<show23::environment_entry> server_variables(const service& pairing, const fs::path& engine,
-                                                            const std::string_view name)
+                                                            const std::string_view name, const bool dd_modes)
     {
         const auto wide = [](std::string_view text) { return utils::string::convert(std::string(text)); };
-        return {
+        std::vector<show23::environment_entry> variables{
             {L"SHOW24_PVP_SERVICE", wide(pairing.address)},
             {L"SHOW24_PVP_TLS_PIN", wide(pairing.tls_pin)},
             {L"SHOW24_PVP_ENGINE", engine.native()},
@@ -146,6 +146,13 @@ namespace show24::online
             {L"SHOW24_PVP_DD_FRIEND", L"1"},
             {L"SHOW24_PVP_NAME", wide(name)},
         };
+        if (dd_modes)
+        {
+            variables.emplace_back(L"SHOW24_PVP_DD_RANKED", L"1");
+            variables.emplace_back(L"SHOW24_PVP_DD_EVENTS", L"1");
+            variables.emplace_back(L"SHOW24_PVP_DD_BR", L"1");
+        }
+        return variables;
     }
 
     std::optional<runtime_values> parse_runtime_env(std::string_view output, const std::string_view expected_name)

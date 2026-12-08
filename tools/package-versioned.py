@@ -110,7 +110,7 @@ GAMES = {
                           "python/python.exe", "tables/ol-messages-CUSA43942-0100.csv", "LICENSE.txt"},
                "server_folders": ("replies/", "content/CUSA43942/r21/", "content/CUSA43942/r19/",
                                   "content/CUSA43942/r7/"),
-               "server_extra": set(), "manual": False, "notices": False},
+               "server_extra": {"pvp_match.py", "br_draft.py", "SOURCE.txt"}, "manual": False, "notices": False},
     "show20": {"floor": (0, 1, 0), "engine_kept": frozenset({"SOURCE.txt"}),
                "server": {"server.py", "launcher_server.py", "cards.py", "conquest.py", "cpu.py", "dd.py",
                           "collection_content.py", "exchanges.py", "moments.py", "moment_content.py", "pack_types.py", "progression.py",

@@ -91,6 +91,28 @@ def check_show20_card_manifest(staging, engine, stage):
     return new
 
 
+def check_show24_wave2_server(staging, engine, stage):
+    server = staging / "show24-server"
+    for name in ("olserver.py", "roster_decode.py", "showdown_covers.py", "card_import.py",
+                 "python/python.exe", "tables/ol-messages-CUSA43942-0100.csv", "LICENSE.txt",
+                 "replies/fixture.txt", "content/CUSA43942/r21/fixture.txt",
+                 "content/CUSA43942/r19/fixture.txt", "content/CUSA43942/r7/fixture.txt"):
+        write(server, name, b"fixture\n")
+    stage(staging / "legacy-show24", "0.1.7-beta.3", engine, server, game="show24")
+
+    tag = "0.1.7-beta.4"
+    added = {"pvp_match.py", "br_draft.py", "SOURCE.txt"}
+    for name in added:
+        write(server, name, name.encode("ascii") + b" fixture\n")
+    release = staging / "wave2-show24"
+    stage(release, tag, engine, server, game="show24")
+    manifest = json.loads((release / "manifests" / tag / "server.json").read_bytes())
+    assert added <= {entry["path"] for entry in manifest["files"]}, manifest
+    for name in added:
+        assert (release / "runtime" / tag / "server" / name).read_bytes() == (server / name).read_bytes()
+    print("Show 24 staging preserves the Wave 2 server modules and source notice, and accepts older servers")
+
+
 def check_set_capabilities(staging, runtime):
     command = [sys.executable, "-B", str(REPO / "tools/package-runtime.py"), "--runtime", str(runtime),
                "--version", "0.1.2", "--game", "show20"]
@@ -173,6 +195,7 @@ def main():
             check("portable-inventory.txt", archive.read(f"{ARCHIVE}/{brand.ROOT}/versions/{TAG}/version.txt"))
         print(f"{len(paths)} package paths and the sealed inventory match the golden files")
         check_set_capabilities(root, check_show20_card_manifest(root, engine, packager["stage_runtime"]))
+        check_show24_wave2_server(root, engine, packager["stage_runtime"])
         check_test_hooks_refused(root, package, engine, server)
 
 
