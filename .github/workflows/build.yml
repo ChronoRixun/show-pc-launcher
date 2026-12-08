@@ -58,7 +58,8 @@ jobs:
       - name: Feature run housekeeping self-test
         run: python -B tools/dev/test_feature_runs.py
       - name: Launcher feature checks
-        run: python -B tools/dev/check_features.py
+        # Hosted runners are discarded after each job; keep only a minimal floor there.
+        run: python -B tools/dev/check_features.py --min-free-gb 5
       - uses: actions/upload-artifact@v4
         if: always()
         with:
