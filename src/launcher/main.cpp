@@ -250,7 +250,7 @@ namespace
                                               L"setup", install.native(), L"--base", args[3]};
             if (count == 5) command.insert(command.end(), {L"--update", args[4]});
             {
-                const parts::runtime_lease lease(install, true);
+                const parts::runtime_lease lease(install, true, "manual setup");
                 if (!lease) return error("The game runtime is in use or its lock cannot be opened.");
                 const auto status = parts::inspect_bundled_runtime(bundle_root, install, version, games::show23.server_files);
                 if (!status.fresh) return error("Choose a fresh install folder for manual setup.");

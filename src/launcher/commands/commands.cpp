@@ -279,7 +279,7 @@ namespace commands
 
             std::lock_guard lock(verify.mutex);
             if (play_active() || setup_busy || runtime_worker_busy || importing_cards) return false;
-            const parts::runtime_lease lease(*install, true);
+            const parts::runtime_lease lease(*install, true, "change all-cards setting");
             if (!lease || !cards_supported(install)) return false;
             const show23::activity_lock activity(show23::activity::manual, {}, descriptor);
             return activity && (enabled ? show23::write_unlock_all_cards(*install, true) :

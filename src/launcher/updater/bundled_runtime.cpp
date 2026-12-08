@@ -7,10 +7,13 @@
 
 #include <TlHelp32.h>
 #include <atomic>
+#include <chrono>
+#include <thread>
 #include <unordered_set>
 #include <utility>
 #include <utils/cryptography.hpp>
 #include <utils/finally.hpp>
+#include <utils/logger.hpp>
 
 #ifdef LAUNCHER_UPDATE_FIXTURE
 #include <versions/update_fixture.hpp>
@@ -42,6 +45,7 @@ namespace parts
 
         HANDLE open_lease(const fs::path& install, bool exclusive, bool create, bool& busy)
         {
+            busy = false;
             const auto parent = create ? ensure_directory(install / "manifests") : inspect(install / "manifests", true);
             if (!usable_directory(parent)) return nullptr;
             const auto file = CreateFileW(extended(parent.path / brand::runtime_lease_file).c_str(), GENERIC_READ | GENERIC_WRITE,
@@ -566,9 +570,28 @@ namespace parts
         }
     }
 
-    runtime_lease::runtime_lease(const fs::path& install, const bool exclusive)
+    runtime_lease::runtime_lease(const fs::path& install, const bool exclusive, std::string_view operation)
     {
+        const auto start = std::chrono::steady_clock::now();
         handle_ = open_lease(install, exclusive, true, busy_);
+        if (!exclusive || operation.empty() || !busy_) return;
+
+        // A status probe can hold the exclusive lease briefly, including in another launcher.
+        const auto deadline = start + std::chrono::seconds(3);
+        while (busy_)
+        {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) break;
+            std::this_thread::sleep_until(std::min(deadline, now + std::chrono::milliseconds(50)));
+            handle_ = open_lease(install, exclusive, true, busy_);
+        }
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+        try
+        {
+            utils::logger::write("runtime lease: {} waited {} ms ({})", operation, elapsed.count(),
+                handle_ ? "acquired" : busy_ ? "still in use" : "failed");
+        }
+        catch (...) {} // Keep the lease result even if logging fails.
     }
 
     runtime_lease::~runtime_lease()
@@ -672,7 +695,7 @@ namespace parts
         const auto release = source.root.filename().string();
         if (inspect_fresh(bundle, install, release, launcher_version).state == fresh_state::invalid) return false;
 
-        const runtime_lease lease(install, true);
+        const runtime_lease lease(install, true, "stage");
         if (verify_play_runtime(read_runtime(install), launcher_version, verification, required.script)) return true;
         if (!lease) return false;
         if (!server_state_error(install, server_version).empty()) return false;
@@ -726,7 +749,7 @@ namespace parts
         // An activation never stages into its source or claims a folder without an active slot.
         if (!separate_roots(bundle, install) || read_runtime(install).root.empty())
             return "Choose an existing game install.";
-        const runtime_lease lease(install, true);
+        const runtime_lease lease(install, true, action == runtime_change::update ? "update" : "restore");
         if (!lease) return lease.busy() ? "in-use" : "Could not lock the game runtime.";
         const show23::activity_lock activity(show23::activity::runtime);
         if (!activity) return "in-use";
@@ -772,7 +795,7 @@ namespace parts
                                        const server_layout required)
     {
         if (!separate_roots(bundle, install)) return "The runtime install and bundle paths are invalid.";
-        if (runtime_in_use(install)) return "in-use";
+        if (runtime_process_running(read_runtime(install).root)) return "in-use";
         const auto source = read_runtime(bundle);
         if (!frozen_source(source, launcher_version, required)) return "The bundled runtime failed verification.";
         const auto server_version = source.manifests[index(id::server)]->version;
@@ -781,7 +804,7 @@ namespace parts
         // Validate eligibility without creating a lock file on an unrecognized install.
         if (const auto error = repair_error(install, source, read_runtime(install), release, launcher_version); !error.empty())
             return error;
-        const runtime_lease lease(install, true);
+        const runtime_lease lease(install, true, "repair");
         if (!lease) return lease.busy() ? "in-use" : "The runtime repair lease could not be opened.";
         if (const auto error = server_state_error(install, server_version); !error.empty()) return error;
         const auto active = read_runtime(install);

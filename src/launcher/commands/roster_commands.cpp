@@ -197,7 +197,7 @@ namespace commands::roster_commands
             {
                 std::optional<parts::runtime_lease> idle;
                 bool running = play_active_for(location.game);
-                idle.emplace(location.install, true);
+                idle.emplace(location.install, true, "install roster");
                 if (!*idle && !idle->busy()) return finish(result, "target");
                 running |= idle->busy();
                 const auto installed = roster_saves::install(location.store, source, kind == "zip", approved, mode, running, [] { return stopping.load(); });
@@ -291,7 +291,7 @@ namespace commands::roster_commands
                 const auto name = string(request, "name");
                 start_job(location->game, response, [location = *location, name, park](auto& result)
                 {
-                    const parts::runtime_lease idle(location.install, true);
+                    const parts::runtime_lease idle(location.install, true, park ? "park roster" : "activate roster");
                     if (idle.busy() || play_active_for(location.game)) return finish(result, "playing");
                     if (!idle) return finish(result, "target");
                     finish(result, park ? roster_saves::park(location.store, name, false) :
@@ -308,7 +308,7 @@ namespace commands::roster_commands
             const auto journal = string(request, "journal");
             start_job(location->game, response, [location = *location, journal](auto& result)
             {
-                const parts::runtime_lease idle(location.install, true);
+                const parts::runtime_lease idle(location.install, true, "restore roster");
                 if (idle.busy() || play_active_for(location.game)) return finish(result, "playing");
                 if (!idle) return finish(result, "target");
                 finish(result, roster_saves::restore_backup(location.store, journal, false));
@@ -324,7 +324,7 @@ namespace commands::roster_commands
             start_job(location->game, response, [location = *location, name, inactive = inactive_request(request)](auto& result)
             {
                 // The lease also covers a command-line Play from another launcher instance.
-                const parts::runtime_lease idle(location.install, true);
+                const parts::runtime_lease idle(location.install, true, "remove roster");
                 if (idle.busy() || play_active_for(location.game)) return finish(result, "playing");
                 if (!idle) return finish(result, "recycle");
                 finish(result, roster_saves::remove(location.store, name, inactive, false));

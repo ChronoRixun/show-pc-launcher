@@ -573,7 +573,7 @@
             try {
                 while (available()) {
                     await sleep(1000);
-                    if (tile.repairing || tile.setupBusy) continue;
+                    if (tile.repairing || tile.setupBusy || tile.gameUpdate || tile.followingRuntime) continue;
                     const latest = await run(tile.desc.commands.status);
                     if (!latest) break;
                     tile.game = latest;

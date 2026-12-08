@@ -19,7 +19,8 @@ namespace parts
     class runtime_lease
     {
     public:
-        runtime_lease(const std::filesystem::path& install, bool exclusive);
+        // Name an exclusive file change to allow a short wait on sharing violations and log the outcome.
+        runtime_lease(const std::filesystem::path& install, bool exclusive, std::string_view operation = {});
         ~runtime_lease();
         runtime_lease(const runtime_lease&) = delete;
         runtime_lease& operator=(const runtime_lease&) = delete;

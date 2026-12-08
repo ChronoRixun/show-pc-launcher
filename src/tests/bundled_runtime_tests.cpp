@@ -8,8 +8,13 @@
 #include <Windows.h>
 
 #include <chrono>
+#include <cstdio>
 #include <fstream>
+#include <future>
+#include <io.h>
 #include <iterator>
+#include <regex>
+#include <thread>
 #include <rapidjson/writer.h>
 #include <utils/finally.hpp>
 
@@ -186,6 +191,71 @@ TEST(runtime_update_refuses_busy_incompatible_or_corrupt_targets)
     CHECK(!update().empty());
     CHECK(read(old.install / "manifests/runtime.txt") == "0.2.0\n");
     CHECK(!fs::exists(old.install / "runtime/0.2.1"));
+}
+
+TEST(runtime_changes_retry_a_brief_exclusive_lease_and_report_a_persistent_one)
+{
+    fixture old("0.2.0"), next("0.2.1");
+    CHECK(parts::stage_bundled_runtime(old.bundle, old.install, old.version, show23_server));
+    const auto marker = old.install / "manifests/runtime.txt";
+    const auto update = [&]
+    {
+        return parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::update);
+    };
+    {
+        const parts::runtime_lease held(old.install, true);
+        CHECK(held);
+        const auto start = std::chrono::steady_clock::now();
+        CHECK(update() == "in-use");
+        CHECK(std::chrono::steady_clock::now() - start >= std::chrono::seconds(3));
+        CHECK(read(marker) == "0.2.0\n");
+    }
+
+    const auto with_brief_lease = [&](const auto& change)
+    {
+        std::promise<bool> opened;
+        auto ready = opened.get_future();
+        std::jthread holder([&]
+        {
+            const parts::runtime_lease held(old.install, true);
+            opened.set_value(static_cast<bool>(held));
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        });
+        CHECK(ready.get());
+        CHECK(change().empty());
+    };
+
+    const auto damaged = old.install / "runtime/0.2.0/emulator/bb-probe.exe";
+    write(damaged, "bad");
+    with_brief_lease([&] { return parts::repair_bundled_runtime(old.bundle, old.install, old.version, show23_server); });
+    CHECK(read(damaged) == "abc");
+    // The logger also writes this line to stdout when the test has no launcher data directory.
+    const auto captured = old.root / "lease.log";
+    {
+        std::FILE* output{};
+        CHECK(_wfopen_s(&output, captured.c_str(), L"wb") == 0);
+        if (!output) return;
+        const auto close = utils::finally([&] { std::fclose(output); });
+        const auto console = _fileno(stdout);
+        const auto saved = _dup(console);
+        CHECK(saved >= 0);
+        if (saved < 0) return;
+        const auto restore = utils::finally([&]
+        {
+            std::fflush(stdout);
+            _dup2(saved, console);
+            _close(saved);
+        });
+        std::fflush(stdout);
+        const auto redirected = _dup2(_fileno(output), console) == 0;
+        CHECK(redirected);
+        if (!redirected) return;
+        with_brief_lease(update);
+    }
+    CHECK(read(marker) == "0.2.1\n");
+    const auto log = read(captured);
+    std::fputs(log.c_str(), stdout);
+    CHECK(std::regex_match(log, std::regex(R"(runtime lease: update waited [0-9]+ ms \(acquired\)\r?\n)")));
 }
 
 TEST(runtime_update_retries_each_inactive_publication_state)
@@ -578,6 +648,7 @@ TEST(bundled_runtime_leases_allow_shared_play_and_exclude_repair)
 
 TEST(bundled_runtime_excludes_unleased_images_from_new_and_interrupted_repair)
 {
+    const fixture next("0.1.1");
     std::wstring test_image(32768, L'\0');
     const auto length = GetModuleFileNameW(nullptr, test_image.data(), static_cast<DWORD>(test_image.size()));
     CHECK(length && length < test_image.size());
@@ -628,6 +699,7 @@ TEST(bundled_runtime_excludes_unleased_images_from_new_and_interrupted_repair)
             }
             CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server).repairable);
             CHECK(parts::runtime_in_use(f.install));
+            CHECK(parts::change_runtime(next.bundle, f.install, next.version, show23_server, parts::runtime_change::update) == "in-use");
             CHECK(parts::repair_bundled_runtime(f.bundle, f.install, "0.1.0", show23_server) == "in-use");
             CHECK(fs::exists(damaged) && read(damaged) == "bad");
             CHECK(fs::exists(transaction) == pending);

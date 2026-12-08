@@ -318,6 +318,35 @@ test('game updates: Update and play checks, downloads, switches, checks the runt
     assert.equal(view.id('game-update-badge').hidden, true);
 });
 
+for (const operation of ['update', 'rollback']) {
+    test(`game updates: the availability poll pauses during ${operation}`, async () => {
+        const updating = operation === 'update';
+        let busy = true;
+        const view = open({
+            channels: { show23: channelModel('show23', { notice: 'ready', downloaded: true }) },
+            status: { show23: { runtimeRollbackVersion: '0.2.8' } },
+            choices: updating ? ['Update and play', 'Cancel'] : [1],
+            replies: { 'change-runtime': true, 'get-runtime-repair': () => ({ busy, success: false, error: 'in-use' }) }
+        });
+        await view.clock.advance(0);
+        const statusReads = () => view.sent('get-show23').length;
+        const initial = statusReads();
+        await view.clock.advance(1000);
+        assert.ok(statusReads() > initial, 'the availability poll is active');
+
+        view.id(updating ? 'play' : 'settings-rollback-runtime').click();
+        await view.clock.until(() => view.sent('get-runtime-repair').length, 1000, 'the runtime change');
+        assert.equal(view.sent('change-runtime')[0].payload.operation, operation);
+        const duringChange = statusReads();
+        await view.clock.advance(2000);
+        assert.equal(statusReads(), duringChange, 'the availability poll does not probe during the runtime change');
+
+        busy = false;
+        await view.clock.advance(1500);
+        assert.ok(statusReads() > duringChange, 'status is read again after the runtime change');
+    });
+}
+
 test('game updates: progress shows percent and the steps, and a downloaded set skips the download', async () => {
     const view = open({ channels: { show23: channelModel('show23', { live: true }) }, choices: ['Update and play'] });
     await view.clock.advance(0);
