@@ -1000,18 +1000,19 @@ def show26_shadows(work, exe, env, name):
             expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": plain})["busy"], True)
             assert launcher.wait_command("get-show26-setup", lambda value: not value["busy"])["succeeded"]
             channel("pending")
-            # The first Play after the package reports its sizes sets 900p for a 6 GB card, as if chosen.
+            # The first Play after the package reports its sizes sets 1080p for a 6 GB card, as if chosen: the
+            # fixture package marks 900p and 720p experimental, and Auto never picks an experimental size.
             args, environment = play()
-            expect(args[-3:], ["--render-height", "900", "online"])
+            expect(args[-2:], ["--render-1080p", "online"])
             # A package without the capability shows no option and gets no value from the launcher.
             expect(environment, {"scale": "9", "reason": "inherited"})
             open_settings()
             sizes = launcher.wait_command("get-show26-render-size", lambda value: "autoSize" in value)
-            expect((sizes["value"], sizes["autoSize"]), ("900p", {"size": "900p", "mib": 6144}))
+            expect((sizes["value"], sizes["autoSize"]), ("1080p", {"size": "1080p", "mib": 6144}))
             expect(sizes["shadows"]["offered"], False)
-            shown(f"{render_line}.textContent === 'Set to 900p for your 6 GB graphics card; change it here.' && "
+            shown(f"{render_line}.textContent === 'Set to 1080p for your 6 GB graphics card; change it here. For smoother play, try 720p.' && "
                   f"!{render_line}.hidden && {row}.hidden")
-            evidence["sizesOnlyPackage"] = {"autoRender": "900p", "environment": environment, "optionShown": False}
+            evidence["sizesOnlyPackage"] = {"autoRender": "1080p", "environment": environment, "optionShown": False}
             open_settings()
             shown(f"{render_line}.hidden")
             assert "autoSize" not in launcher.command("get-show26-render-size")
@@ -1023,7 +1024,7 @@ def show26_shadows(work, exe, env, name):
             open_settings()
             offered = launcher.wait_command("get-show26-render-size",
                                             lambda value: value["shadows"]["offered"] and not value["shadows"]["auto"]["checking"])
-            expect((offered["value"], offered["shadows"]["value"]), ("900p", "auto"))
+            expect((offered["value"], offered["shadows"]["value"]), ("1080p", "auto"))
             expect({key: offered["shadows"]["auto"][key] for key in ("on", "detected", "name", "mib")},
                    {"on": True, "detected": True, "name": "NVIDIA GeForce GTX 1660 Ti", "mib": 6144})
             shown(f"!{row}.hidden && {auto_line}.textContent === 'Auto: On (GTX 1660 Ti, 6 GB)'")
@@ -1040,7 +1041,7 @@ def show26_shadows(work, exe, env, name):
                           f" && {auto_line}.hidden")
                 args, environment = play()
                 expect(environment, expected)
-                assert args[-3:] == ["--render-height", "900", "online"], args
+                assert args[-2:] == ["--render-1080p", "online"], args
                 results[choice] = environment
 
             # The panel at the launcher's minimum window size, in every language.
@@ -1092,7 +1093,7 @@ def show26_shadows(work, exe, env, name):
                 launcher.evaluate("document.getElementById('settings').click()")
                 state = launcher.wait_command("get-show26-render-size",
                                               lambda value: value["shadows"]["offered"] and not value["shadows"]["auto"]["checking"])
-                expect((state["value"], state["shadows"]["value"], "autoSize" in state), ("900p", "auto", False))
+                expect((state["value"], state["shadows"]["value"], "autoSize" in state), ("1080p", "auto", False))
                 deadline = time.monotonic() + 12
                 while launcher.evaluate(f"{auto_line}.textContent") != line:
                     assert time.monotonic() < deadline, launcher.evaluate(f"{auto_line}.textContent")
@@ -1102,7 +1103,7 @@ def show26_shadows(work, exe, env, name):
                 expect(result["message"], "")
                 environment = json.loads((run / "play-env.json").read_bytes())
                 expect(environment, expected)
-                expect(json.loads((run / "play-args.json").read_bytes())[-3:], ["--render-height", "900", "online"])
+                expect(json.loads((run / "play-args.json").read_bytes())[-2:], ["--render-1080p", "online"])
                 evidence["shadowPackage"]["largeCard" if card != "fail" else "noCard"] = environment
     return evidence
 

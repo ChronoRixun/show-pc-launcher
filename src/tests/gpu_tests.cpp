@@ -30,7 +30,15 @@ namespace
 
     const utils::gpu::detection missing{.error = "no hardware graphics card found"};
 
+    // A package that offers all four sizes and marks none experimental.
     show26::render_support all_sizes()
+    {
+        return show26::read_render_support("0.1.14",
+            R"({"schema":1,"render_sizes":["full","1080p","900p","720p"],"experimental_render_sizes":[]})", false);
+    }
+
+    // 0.1.11 to 0.1.14-beta.2 offer all four sizes and mark 900p and 720p experimental.
+    show26::render_support experimental_small_sizes()
     {
         return show26::read_render_support("0.1.11",
             R"({"schema":1,"render_sizes":["full","1080p","900p","720p"],"experimental_render_sizes":["900p","720p"]})", false);
@@ -237,6 +245,20 @@ TEST(show26_automatic_render_size_follows_video_memory)
     auto only_720 = support;
     only_720.sizes[static_cast<unsigned>(render_size::p900)] = only_720.sizes[static_cast<unsigned>(render_size::p1080)] = false;
     CHECK(show26::automatic_render_size(found("Card", 6144), only_720) == render_size::p720);
+}
+
+TEST(show26_automatic_render_size_never_picks_an_experimental_size)
+{
+    using show26::render_size;
+    const auto support = experimental_small_sizes();
+    CHECK(show26::automatic_render_size(found("Card", 6144), support) == render_size::p1080);
+    CHECK(show26::automatic_render_size(found("Card", 8192), support) == render_size::p1080);
+    CHECK(show26::automatic_render_size(found("Card", 12288), support) == render_size::full);
+    CHECK(show26::first_render_size(std::nullopt, support, false, found("Card", 6144)) == render_size::p1080);
+    // With 1080p gone, the only non-experimental size left is Full.
+    auto no_1080 = support;
+    no_1080.sizes[static_cast<unsigned>(render_size::p1080)] = false;
+    CHECK(show26::automatic_render_size(found("Card", 6144), no_1080) == render_size::full);
 }
 
 TEST(show26_first_render_size_never_overrides_a_player_choice)

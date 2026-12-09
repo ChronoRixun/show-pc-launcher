@@ -111,7 +111,8 @@ namespace show26
         std::optional<render_size> best;
         for (unsigned index = 0; index < render_sizes.size(); ++index)
         {
-            if (!support.sizes[index]) continue;
+            // Never pick a size the package marks experimental: the player can still choose one.
+            if (!support.sizes[index] || support.experimental[index]) continue;
             const auto distance = std::abs(heights[index] - target);
             if (!best) { best = static_cast<render_size>(index); continue; }
             const auto current = heights[static_cast<unsigned>(*best)];

@@ -324,7 +324,8 @@
                 "setupRequired": "Set up MLB The Show 26 to change its render size",
                 "launcherStarting": "Wait for the launcher to finish starting",
                 "failed": "Could not change the render size.",
-                "autoSet": "Set to {{size}} for your {{gb}} GB graphics card; change it here."
+                "autoSet": "Set to {{size}} for your {{gb}} GB graphics card; change it here.",
+                "autoSmall": "For smoother play, try 720p."
             },
             "show26Shadows": {
                 "label": "Lighter shadows (saves video memory)",
@@ -1490,7 +1491,8 @@
                 "setupRequired": "Configurez MLB The Show 26 pour modifier sa résolution de rendu",
                 "launcherStarting": "Patientez jusqu’à la fin du démarrage du lanceur",
                 "failed": "Impossible de modifier la résolution de rendu.",
-                "autoSet": "Réglée sur {{size}} pour votre carte graphique de {{gb}} Go ; modifiable ici."
+                "autoSet": "Réglée sur {{size}} pour votre carte graphique de {{gb}} Go ; modifiable ici.",
+                "autoSmall": "Pour un jeu plus fluide, essayez 720p."
             },
             "show26Shadows": {
                 "label": "Ombres allégées (économise la mémoire vidéo)",
@@ -2646,7 +2648,8 @@
                 "setupRequired": "Configura MLB The Show 26 para cambiar su resolución de renderizado",
                 "launcherStarting": "Espera a que termine de iniciarse el iniciador",
                 "failed": "No se pudo cambiar la resolución de renderizado.",
-                "autoSet": "Ajustada a {{size}} para tu tarjeta gráfica de {{gb}} GB; puedes cambiarla aquí."
+                "autoSet": "Ajustada a {{size}} para tu tarjeta gráfica de {{gb}} GB; puedes cambiarla aquí.",
+                "autoSmall": "Para un juego más fluido, prueba 720p."
             },
             "show26Shadows": {
                 "label": "Sombras ligeras (ahorra memoria de vídeo)",
@@ -3802,7 +3805,8 @@
                 "setupRequired": "Настройте MLB The Show 26, чтобы изменить разрешение рендеринга",
                 "launcherStarting": "Дождитесь завершения запуска программы",
                 "failed": "Не удалось изменить разрешение рендеринга.",
-                "autoSet": "Выбрано {{size}} для вашей видеокарты на {{gb}} ГБ; можно изменить здесь."
+                "autoSet": "Выбрано {{size}} для вашей видеокарты на {{gb}} ГБ; можно изменить здесь.",
+                "autoSmall": "Для более плавной игры попробуйте 720p."
             },
             "show26Shadows": {
                 "label": "Облегчённые тени (экономят видеопамять)",

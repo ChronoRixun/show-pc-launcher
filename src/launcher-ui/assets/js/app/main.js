@@ -1523,7 +1523,10 @@
             run('ack-show26-render-auto').catch(console.error);
         }
         const note = state.renderAutoNote;
-        const autoText = note ? t('show26Render.autoSet', { size: note.size, gb: gigabytes(note.mib) }) : '';
+        // Cards up to 7 GB (show26::small_card_mib) also get a one-time suggestion to try 720p.
+        const smaller = note && note.mib <= 7168 && note.size !== '720p' && (render.sizes || []).includes('720p');
+        const autoText = note ? t('show26Render.autoSet', { size: note.size, gb: gigabytes(note.mib) }) +
+            (smaller ? ' ' + t('show26Render.autoSmall') : '') : '';
         if ($('show26-render-auto').textContent !== autoText) status('show26-render-auto', autoText);
         paintShadows();
     }

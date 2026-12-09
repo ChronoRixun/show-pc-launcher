@@ -706,22 +706,22 @@ const shadowStrings = {
         help: 'Uses smaller shadow maps, about 200 MB less video memory, slightly softer shadows near objects.',
         autoOn: 'Auto: On (GTX 1660 Ti, 6 GB)', autoOff: 'Auto: Off (RTX 4070, 12 GB)',
         undetected: 'Auto: Off (graphics card not detected)',
-        autoSet: 'Set to 900p for your 6 GB graphics card; change it here.' },
+        autoSet: 'Set to 1080p for your 6 GB graphics card; change it here. For smoother play, try 720p.' },
     fr: { label: 'Ombres allégées (économise la mémoire vidéo)', auto: 'Auto', on: 'Activé', off: 'Désactivé',
         help: 'Cartes d’ombres plus petites : environ 200 Mo de mémoire vidéo en moins, ombres un peu plus douces près des objets.',
         autoOn: 'Auto : activé (GTX 1660 Ti, 6 Go)', autoOff: 'Auto : désactivé (RTX 4070, 12 Go)',
         undetected: 'Auto : désactivé (carte graphique non détectée)',
-        autoSet: 'Réglée sur 900p pour votre carte graphique de 6 Go ; modifiable ici.' },
+        autoSet: 'Réglée sur 1080p pour votre carte graphique de 6 Go ; modifiable ici. Pour un jeu plus fluide, essayez 720p.' },
     es: { label: 'Sombras ligeras (ahorra memoria de vídeo)', auto: 'Auto', on: 'Sí', off: 'No',
         help: 'Usa mapas de sombras más pequeños: unos 200 MB menos de memoria de vídeo y sombras algo más suaves cerca de los objetos.',
         autoOn: 'Auto: sí (GTX 1660 Ti, 6 GB)', autoOff: 'Auto: no (RTX 4070, 12 GB)',
         undetected: 'Auto: no (no se detectó la tarjeta gráfica)',
-        autoSet: 'Ajustada a 900p para tu tarjeta gráfica de 6 GB; puedes cambiarla aquí.' },
+        autoSet: 'Ajustada a 1080p para tu tarjeta gráfica de 6 GB; puedes cambiarla aquí. Para un juego más fluido, prueba 720p.' },
     ru: { label: 'Облегчённые тени (экономят видеопамять)', auto: 'Авто', on: 'Вкл.', off: 'Выкл.',
         help: 'Карты теней меньшего размера: примерно на 200 МБ меньше видеопамяти, тени у объектов чуть мягче.',
         autoOn: 'Авто: вкл. (GTX 1660 Ti, 6 ГБ)', autoOff: 'Авто: выкл. (RTX 4070, 12 ГБ)',
         undetected: 'Авто: выкл. (видеокарта не обнаружена)',
-        autoSet: 'Выбрано 900p для вашей видеокарты на 6 ГБ; можно изменить здесь.' }
+        autoSet: 'Выбрано 1080p для вашей видеокарты на 6 ГБ; можно изменить здесь. Для более плавной игры попробуйте 720p.' }
 };
 const smallCard = { checking: false, detected: true, on: true, name: 'NVIDIA GeForce GTX 1660 Ti', mib: 6144 };
 const largeCard = { checking: false, detected: true, on: false, name: 'NVIDIA GeForce RTX 4070', mib: 12282 };
@@ -810,7 +810,7 @@ test('Show 26 Lighter shadows reports a setting it could not save', async () => 
 
 test('Show 26 Lighter shadows and the automatic render size line read in all four languages', async () => {
     for (const [language, text] of Object.entries(shadowStrings)) {
-        let result = { value: '900p', sizes: ['full', '1080p', '900p', '720p'], autoSize: { size: '900p', mib: 6144 },
+        let result = { value: '1080p', sizes: ['full', '1080p', '900p', '720p'], autoSize: { size: '1080p', mib: 6144 },
             shadows: { offered: true, value: 'auto', auto: smallCard } };
         const view = open({}, { 'get-settings': { language }, 'get-show26-render-size': () => result });
         await view.clock.advance(0);
@@ -834,7 +834,7 @@ test('Show 26 Lighter shadows and the automatic render size line read in all fou
 });
 
 test('Show 26 shows the automatic render size line once and never after the player picks a size', async () => {
-    let result = { value: '900p', sizes: ['full', '1080p', '900p', '720p'], autoSize: { size: '900p', mib: 6144 } };
+    let result = { value: '1080p', sizes: ['full', '1080p', '900p', '720p'], autoSize: { size: '1080p', mib: 6144 } };
     const view = open({}, {
         'get-show26-render-size': () => result,
         'ack-show26-render-auto': () => { result = { ...result, autoSize: undefined }; return true; },
@@ -844,7 +844,7 @@ test('Show 26 shows the automatic render size line once and never after the play
     view.id('settings').click();
     await view.clock.advance(0);
     const line = view.id('show26-render-auto');
-    assert.equal(line.textContent, 'Set to 900p for your 6 GB graphics card; change it here.');
+    assert.equal(line.textContent, 'Set to 1080p for your 6 GB graphics card; change it here. For smoother play, try 720p.');
     assert.equal(line.hidden, false);
     await view.clock.advance(500);
     // Acknowledged once; the line stays for the rest of this visit.
@@ -858,13 +858,28 @@ test('Show 26 shows the automatic render size line once and never after the play
     assert.equal(view.requests.filter(({ command }) => command === 'ack-show26-render-auto').length, 1);
 
     // A player who picks a size while the line shows loses it at once.
-    result = { ...result, autoSize: { size: '900p', mib: 6144 } };
+    result = { ...result, autoSize: { size: '1080p', mib: 6144 } };
     await view.clock.advance(500);
     assert.equal(line.hidden, false);
     const select = view.id('show26-render-size');
-    select.value = '1080p';
+    select.value = '900p';
     select.dispatchEvent(new view.window.Event('change'));
     await view.clock.advance(0);
     assert.equal(line.hidden, true);
-    assert.equal(select.value, '1080p');
+    assert.equal(select.value, '900p');
+});
+
+test('Show 26 suggests 720p only for cards up to 7 GB on a package that offers it', async () => {
+    for (const [autoSize, sizes, expected] of [
+        [{ size: '1080p', mib: 8192 }, ['full', '1080p', '900p', '720p'], 'Set to 1080p for your 8 GB graphics card; change it here.'],
+        [{ size: 'full', mib: 12282 }, ['full', '1080p', '900p', '720p'], 'Set to full for your 12 GB graphics card; change it here.'],
+        [{ size: '1080p', mib: 7168 }, ['full', '1080p'], 'Set to 1080p for your 7 GB graphics card; change it here.'],
+        [{ size: '1080p', mib: 7168 }, ['full', '1080p', '900p', '720p'],
+            'Set to 1080p for your 7 GB graphics card; change it here. For smoother play, try 720p.']]) {
+        const view = open({}, { 'get-show26-render-size': { value: autoSize.size, sizes, autoSize } });
+        await view.clock.advance(0);
+        view.id('settings').click();
+        await view.clock.advance(0);
+        assert.equal(view.id('show26-render-auto').textContent, expected);
+    }
 });
