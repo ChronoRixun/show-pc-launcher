@@ -1,0 +1,313 @@
+"""Tests for tools/mirror-index.py with synthetic releases and test keys in a temporary folder.
+
+    python -I tools/test_mirror_index.py
+"""
+
+import base64
+import contextlib
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+_spec = importlib.util.spec_from_file_location("mirror_index", HERE / "mirror-index.py")
+mirror = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(mirror)
+
+REPO = "example-owner/example-sets"
+NOW = "2026-12-09T08:00:00Z"
+BIG = 70 * 1024 * 1024
+
+
+def run(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = mirror.main([str(arg) for arg in argv])
+    return code, out.getvalue() + err.getvalue()
+
+
+def openssl():
+    try:
+        return mirror.find_openssl()
+    except mirror.Failure:
+        return None
+
+
+class Ed25519(unittest.TestCase):
+    def test_rfc_8032_vectors(self):
+        cases = [
+            ("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+             "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "",
+             "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"),
+            ("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+             "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72",
+             "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"),
+        ]
+        for seed, public, message, signature in cases:
+            seed, public, message, signature = (bytes.fromhex(x) for x in (seed, public, message, signature))
+            self.assertEqual(mirror.ed25519_public_key(seed), public)
+            self.assertEqual(mirror.ed25519_sign(seed, message), signature)
+            self.assertTrue(mirror.ed25519_verify(public, message, signature))
+            self.assertFalse(mirror.ed25519_verify(public, message + b"x", signature))
+            self.assertFalse(mirror.ed25519_verify(public, message, signature[:63] + bytes([signature[63] ^ 1])))
+
+    def test_versions_follow_the_launcher(self):
+        self.assertEqual(mirror.version_of("set-v0.2.10"), "0.2.10")
+        self.assertEqual(mirror.version_of("v1.8.0-beta.2"), "1.8.0-beta.2")
+        self.assertEqual(mirror.version_of("v1.8.0-Beta.2"), "")
+        self.assertEqual(mirror.version_of("v01.8.0"), "")
+        self.assertEqual(mirror.version_of("nightly"), "")
+        self.assertEqual(mirror.version_of("v1.2.3.4.5"), "")
+        self.assertEqual(mirror.version_of("v1.0.0-beta.01"), "")
+
+
+class Tool(unittest.TestCase):
+    def setUp(self):
+        self.temp = Path(tempfile.mkdtemp(prefix="mirror-index-test-"))
+        self.assets = self.temp / "assets"
+        self.out = self.temp / "out"
+        self.releases = self.temp / "releases.json"
+        self.write_feed()
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.temp, ignore_errors=True)
+
+    def asset(self, tag, name, data=None, size=None, digest=None):
+        if data is not None:
+            path = self.assets / tag / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        entry = {"name": name, "size": len(data) if data is not None else size,
+                 "browser_download_url": f"https://github.com/{REPO}/releases/download/{tag}/{name}"}
+        if digest:
+            entry["digest"] = digest
+        return entry
+
+    def write_feed(self, digest_of_part=None):
+        part = b"part zip bytes"
+        sums = f"{hashlib.sha256(part).hexdigest()}  example-part-0.2.11.zip\n{'b' * 64} *example-large.zip\n".encode()
+        set_json = json.dumps({"schema": 1, "parts": [{"name": "example-part-0.2.11.zip", "sha256": hashlib.sha256(part).hexdigest()}]}).encode()
+        tag = "set-v0.2.11-beta.1"
+        self.feed = [
+            {"tag_name": "set-v0.2.12", "draft": True, "prerelease": False, "published_at": None, "assets": []},
+            {"tag_name": tag, "draft": False, "prerelease": True, "published_at": "2026-12-08T10:00:00Z", "assets": [
+                self.asset(tag, "set.json", set_json),
+                self.asset(tag, "SHA256SUMS.txt", sums),
+                self.asset(tag, "example-part-0.2.11.zip", part, digest=digest_of_part),
+                self.asset(tag, "example-large.zip", size=BIG),
+                self.asset(tag, "example-unlisted-large.zip", size=BIG),
+            ]},
+            {"tag_name": "nightly", "draft": False, "prerelease": True, "published_at": "2026-12-07T10:00:00Z", "assets": []},
+            {"tag_name": "v0.3.0", "draft": False, "prerelease": False, "published_at": "2026-12-06T10:00:00Z", "assets": [
+                self.asset("v0.3.0", "engine-notes.txt", b"small engine file"),
+                self.asset("v0.3.0", "engine-digest.bin", size=BIG, digest="sha256:" + "c" * 64),
+            ]},
+        ]
+        self.releases.write_text(json.dumps(self.feed), encoding="utf-8")
+
+    def build(self, *extra, now=NOW):
+        return run("build", "--repo", REPO, "--out", self.out, "--releases-json", self.releases, "--asset-dir", self.assets,
+                   *(("--now", now) if now else ()), *extra)
+
+    def index(self):
+        return json.loads((self.out / "example-sets.json").read_bytes())
+
+    def test_build_from_a_canned_release_list(self):
+        code, output = self.build()
+        self.assertEqual(code, 0, output)
+        document = self.index()
+        self.assertEqual(list(document), ["schema", "repo", "sequence", "generated", "expires", "releases"])
+        self.assertEqual((document["schema"], document["repo"], document["sequence"]), (1, REPO, 1))
+        self.assertEqual((document["generated"], document["expires"]), (NOW, "2026-12-23T08:00:00Z"))
+        self.assertEqual([r["tag"] for r in document["releases"]], ["set-v0.2.11-beta.1", "v0.3.0"])
+        self.assertIn("'nightly' is not a version tag", output)
+        sets, engine = document["releases"]
+        self.assertEqual((sets["version"], sets["prerelease"], sets["draft"]), ("0.2.11-beta.1", True, False))
+        hashes = {a["name"]: a["sha256"] for a in sets["assets"]}
+        self.assertEqual(hashes["example-part-0.2.11.zip"], hashlib.sha256(b"part zip bytes").hexdigest())
+        self.assertEqual(hashes["example-large.zip"], "b" * 64)  # from SHA256SUMS.txt, never downloaded
+        self.assertIsNone(hashes["example-unlisted-large.zip"])
+        self.assertIn("example-unlisted-large.zip is over 64 MiB", output)
+        engine_hashes = {a["name"]: a["sha256"] for a in engine["assets"]}
+        self.assertEqual(engine_hashes, {"engine-notes.txt": hashlib.sha256(b"small engine file").hexdigest(),
+                                         "engine-digest.bin": "c" * 64})
+        self.assertTrue(all(a["url"].startswith(f"https://github.com/{REPO}/releases/download/") for r in document["releases"]
+                            for a in r["assets"]))
+        mirror.parse_index((self.out / "example-sets.json").read_bytes())
+
+    def test_sources_that_disagree_stop_the_build(self):
+        self.write_feed(digest_of_part="sha256:" + "d" * 64)
+        code, output = self.build()
+        self.assertEqual(code, 1)
+        self.assertIn("example-part-0.2.11.zip", output)
+        self.assertFalse((self.out / "example-sets.json").exists())
+
+    def test_sequence_only_grows(self):
+        self.assertEqual(self.build()[0], 0)
+        self.assertEqual(self.index()["sequence"], 1)
+        (self.out / "example-sets.json.sig").write_text("stale\n")
+        self.assertEqual(self.build()[0], 0)
+        self.assertEqual(self.index()["sequence"], 2)
+        self.assertFalse((self.out / "example-sets.json.sig").exists(), "a stale signature is removed")
+        self.assertEqual(self.build("--sequence", 10)[0], 0)
+        self.assertEqual(self.index()["sequence"], 10)
+        self.assertEqual(self.build("--sequence", 3)[0], 0)
+        self.assertEqual(self.index()["sequence"], 11)
+        previous = self.temp / "published.json"
+        previous.write_bytes((self.out / "example-sets.json").read_bytes().replace(b'"sequence": 11', b'"sequence": 40'))
+        self.assertEqual(self.build("--previous", previous)[0], 0)
+        self.assertEqual(self.index()["sequence"], 41)
+
+    def test_strict_reading(self):
+        self.assertEqual(self.build()[0], 0)
+        body = (self.out / "example-sets.json").read_bytes()
+        mirror.parse_index(body)
+        bad = [
+            body.replace(b'"schema": 1,', b'"schema": 1, "schema": 1,'),
+            body.replace(b'"schema": 1,', b'"schema": 1, "extra": 0,'),
+            body.replace(b'"schema": 1,', b'"schema": 2,'),
+            body.replace(b'"draft": false', b'"draft": true', 1),
+            body.replace(b'"version": "0.3.0"', b'"version": "0.3.1"'),
+            body.replace(b'"expires": "2026-12-23T08:00:00Z"', b'"expires": "2027-01-23T08:00:00Z"'),
+            body.replace(b'"sequence": 1', b'"sequence": 1.0'),
+            body + b" " * mirror.MAX_INDEX,
+        ]
+        for text in bad:
+            with self.assertRaises(mirror.Failure):
+                mirror.parse_index(text)
+        document = json.loads(body)
+        document["releases"] = [dict(document["releases"][1], tag=f"v1.0.{i}", version=f"1.0.{i}") for i in range(31)]
+        with self.assertRaises(mirror.Failure):
+            mirror.parse_index(json.dumps(document).encode())
+
+    @unittest.skipUnless(openssl(), "OpenSSL 3 is not installed")
+    def test_sign_verify_tamper_and_expiry(self):
+        tool = openssl()
+        self.assertEqual(self.build()[0], 0)
+        index = self.out / "example-sets.json"
+        # A test key encrypted with a known passphrase, read from a file by openssl.
+        passphrase = self.temp / "pass.txt"
+        passphrase.write_text("test passphrase only\n", encoding="ascii")
+        key = self.temp / "test.key.pem"
+        subprocess.run([tool, "genpkey", "-algorithm", "ED25519", "-aes-256-cbc", "-pass", f"file:{passphrase}", "-out", str(key)],
+                       check=True, capture_output=True)
+        self.assertIn(b"ENCRYPTED PRIVATE KEY", key.read_bytes())
+        public_pem = self.temp / "test.pub.pem"
+        subprocess.run([tool, "pkey", "-in", str(key), "-passin", f"file:{passphrase}", "-pubout", "-out", str(public_pem)],
+                       check=True, capture_output=True)
+        code, output = run("sign", "--key", key, "--pass-file", passphrase, index)
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("test passphrase only", output)
+        signature = (self.out / "example-sets.json.sig").read_bytes()
+        self.assertTrue(signature.endswith(b"\n") and len(base64.b64decode(signature)) == 64)
+
+        # openssl's signature is the RFC 8032 one: the same bytes as this module's signer with that seed.
+        der = subprocess.run([tool, "pkey", "-in", str(key), "-passin", f"file:{passphrase}", "-outform", "DER"],
+                             check=True, capture_output=True).stdout
+        seed = der[-32:]
+        self.assertEqual(mirror.ed25519_sign(seed, index.read_bytes()), base64.b64decode(signature))
+        public_b64 = base64.b64encode(mirror.ed25519_public_key(seed)).decode()
+
+        verify = ("verify", "--now", "2026-12-10T00:00:00Z")
+        self.assertEqual(run(*verify, "--pub", public_pem, index)[0], 0)
+        self.assertEqual(run(*verify, "--pub", public_b64, "--repo", REPO, index)[0], 0)
+        # Either of two keys (current and next).
+        other = base64.b64encode(mirror.ed25519_public_key(b"\1" * 32)).decode()
+        self.assertEqual(run(*verify, "--pub", other, "--pub", public_b64, index)[0], 0)
+        self.assertEqual(run(*verify, "--pub", other, index)[0], 1)
+        self.assertEqual(run(*verify, "--pub", public_b64, "--repo", "example-owner/other", index)[0], 1)
+        self.assertEqual(run(*verify, "--pub", public_b64, "--min-sequence", 2, index)[0], 1)
+        self.assertEqual(run(*verify, "--pub", public_b64, "--min-sequence", 1, index)[0], 0)
+        # Expired: at and after `expires`.
+        code, output = run("verify", "--now", "2026-12-23T08:00:00Z", "--pub", public_b64, index)
+        self.assertEqual(code, 1)
+        self.assertIn("expired", output)
+        # Tampered: one byte changed.
+        original = index.read_bytes()
+        index.write_bytes(original.replace(b'"sequence": 1', b'"sequence": 9'))
+        code, output = run(*verify, "--pub", public_b64, index)
+        self.assertEqual(code, 1)
+        self.assertIn("signature does not verify", output)
+        index.write_bytes(original)
+        # An asset outside the repository's download addresses: the launcher would skip that release.
+        moved = original.replace(f"https://github.com/{REPO}/releases/download/v0.3.0/".encode(),
+                                 b"https://example.invalid/v0.3.0/")
+        index.write_bytes(moved)
+        (self.out / "example-sets.json.sig").write_bytes(base64.b64encode(mirror.ed25519_sign(seed, moved)) + b"\n")
+        code, output = run(*verify, "--pub", public_b64, index)
+        self.assertEqual(code, 1)
+        self.assertIn("would be skipped", output)
+
+        # A signature made here verifies with openssl too.
+        index.write_bytes(original)
+        raw = self.temp / "sig.bin"
+        raw.write_bytes(mirror.ed25519_sign(seed, original))
+        checked = subprocess.run([tool, "pkeyutl", "-verify", "-pubin", "-inkey", str(public_pem), "-rawin", "-in", str(index),
+                                  "-sigfile", str(raw)], capture_output=True)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+
+    @unittest.skipUnless(os.name == "nt" and openssl(), "needs Windows DPAPI and OpenSSL 3")
+    def test_keygen_and_dpapi_signing(self):
+        keys = self.temp / "keys"
+        code, output = run("keygen", "--out-dir", keys, "--name", "test")
+        self.assertEqual(code, 0, output)
+        for suffix in ("key.pem", "pass.dpapi", "pub.pem", "pub.b64", "pub.hpp.txt"):
+            self.assertTrue((keys / f"test.{suffix}").is_file(), suffix)
+        self.assertIn(b"ENCRYPTED PRIVATE KEY", (keys / "test.key.pem").read_bytes())
+        passphrase = mirror.dpapi((keys / "test.pass.dpapi").read_bytes(), protect=False)
+        self.assertEqual(len(passphrase), 64)
+        self.assertNotIn(passphrase, (keys / "test.pass.dpapi").read_bytes())
+        self.assertIn("inline constexpr release_index::public_key", (keys / "test.pub.hpp.txt").read_text())
+        # Owner-only: one access entry.
+        acl = subprocess.run(["icacls", str(keys / "test.key.pem")], capture_output=True, text=True).stdout
+        self.assertEqual(sum(":(" in line for line in acl.splitlines()), 1, acl)
+        # Never overwrites.
+        self.assertEqual(run("keygen", "--out-dir", keys, "--name", "test")[0], 1)
+
+        self.assertEqual(self.build()[0], 0)
+        index = self.out / "example-sets.json"
+        temp_before = set(Path(tempfile.gettempdir()).glob("mirror-index-*"))
+        code, output = run("sign", "--key", keys / "test.key.pem", "--pass-dpapi", keys / "test.pass.dpapi", index)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(set(Path(tempfile.gettempdir()).glob("mirror-index-*")) - temp_before, set(),
+                         "the decrypted passphrase file is gone")
+        self.assertNotIn(passphrase.decode(), output)
+        public = (keys / "test.pub.b64").read_text().strip()
+        self.assertEqual(run("verify", "--now", "2026-12-10T00:00:00Z", "--pub", public, index)[0], 0)
+        self.assertEqual(run("verify", "--now", "2026-12-10T00:00:00Z", "--pub", keys / "test.pub.pem", index)[0], 0)
+
+    def test_upload_dry_run_prints_and_runs_nothing(self):
+        self.assertEqual(self.build(now=None)[0], 0)  # upload checks expiry against this PC's clock
+        index = self.out / "example-sets.json"
+        seed = b"\2" * 32
+        (self.out / "example-sets.json.sig").write_bytes(base64.b64encode(mirror.ed25519_sign(seed, index.read_bytes())) + b"\n")
+        public = base64.b64encode(mirror.ed25519_public_key(seed)).decode()
+        calls = []
+        original = mirror.subprocess.run
+        mirror.subprocess.run = lambda *a, **k: calls.append(a) or (_ for _ in ()).throw(AssertionError("ran a command"))
+        try:
+            code, output = run("upload", "--host", "web-host.invalid", "--dir", "/srv/www/releases/v1", "--pub", public,
+                               "--dry-run", index, self.out / "example-sets.json.sig")
+        finally:
+            mirror.subprocess.run = original
+        self.assertEqual(code, 0, output)
+        self.assertEqual(calls, [])
+        lines = output.splitlines()
+        self.assertEqual(sum(line.startswith("would run: scp -q -- ") for line in lines), 2)
+        self.assertTrue(any(line.startswith("would run: ssh -- web-host.invalid ") and "mv -f --" in line for line in lines), output)
+        self.assertIn("would fetch and verify: https://showpc.aethyrion.org/releases/v1/example-sets.json", output)
+        self.assertIn("would fetch and verify: https://showpc.aethyrion.org/releases/v1/example-sets.json.sig", output)
+        # An index with a bad signature is refused before anything.
+        (self.out / "example-sets.json.sig").write_bytes(base64.b64encode(b"\0" * 64) + b"\n")
+        self.assertEqual(run("upload", "--host", "web-host.invalid", "--dir", "/srv", "--pub", public, "--dry-run", index)[0], 1)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

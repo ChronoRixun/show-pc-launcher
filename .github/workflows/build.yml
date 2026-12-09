@@ -55,6 +55,8 @@ jobs:
         run: node src/tests/ui/run.js
       - name: Package golden
         run: python -B src/tests/package_golden.py
+      - name: Release index tool
+        run: python -I tools/test_mirror_index.py
       - name: Feature run housekeeping self-test
         run: python -B tools/dev/test_feature_runs.py
       - name: Launcher feature checks
