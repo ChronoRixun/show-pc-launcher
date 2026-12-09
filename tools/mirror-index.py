@@ -515,7 +515,11 @@ class OwnerOnlySecret:
     def __enter__(self):
         self.folder = Path(tempfile.mkdtemp(prefix="mirror-index-"))
         self.path = self.folder / "pass.txt"
-        write_owner_only(self.path, self.data)
+        try:
+            write_owner_only(self.path, self.data)
+        except BaseException:
+            self.__exit__()
+            raise
         return self.path
 
     def __exit__(self, *_):

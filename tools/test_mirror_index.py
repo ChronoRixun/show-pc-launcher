@@ -283,6 +283,22 @@ class Tool(unittest.TestCase):
         self.assertEqual(run("verify", "--now", "2026-12-10T00:00:00Z", "--pub", public, index)[0], 0)
         self.assertEqual(run("verify", "--now", "2026-12-10T00:00:00Z", "--pub", keys / "test.pub.pem", index)[0], 0)
 
+    def test_a_failed_secret_file_leaves_nothing_behind(self):
+        before = set(Path(tempfile.gettempdir()).glob("mirror-index-*"))
+        original = mirror.write_owner_only
+
+        def failing(path, data):
+            Path(path).write_bytes(data[:1])
+            raise mirror.Failure("simulated failure")
+        mirror.write_owner_only = failing
+        try:
+            with self.assertRaises(mirror.Failure):
+                with mirror.OwnerOnlySecret(b"secret"):
+                    pass
+        finally:
+            mirror.write_owner_only = original
+        self.assertEqual(set(Path(tempfile.gettempdir()).glob("mirror-index-*")) - before, set())
+
     def test_upload_dry_run_prints_and_runs_nothing(self):
         self.assertEqual(self.build(now=None)[0], 0)  # upload checks expiry against this PC's clock
         index = self.out / "example-sets.json"
