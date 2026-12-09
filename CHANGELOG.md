@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.1
+
+- Mod ZIPs whose file or folder names contain letters like ñ, á or é now import, including ZIPs made with WinRAR, 7-Zip or Windows. If a name still can't be used, the message names it.
+- Mod ZIPs can have a password. When a ZIP is protected with AES (in 7-Zip or WinRAR), the launcher asks for the password when you add it. The password protects the ZIP file; after import the pack is stored unencrypted on this PC. ZIPs that use the old ZipCrypto method are refused.
+- MLB The Show 26 now follows **Settings > Fullscreen**.
+- Mods page messages are now shown in your language.
+
 ## 1.8.0
 
 - MLB The Show 24 online play adds Ranked Seasons, Events and Battle Royale, with Show 24 game files that support them. The same **Play online** switch turns them on; pick the mode in the game's own Diamond Dynasty menus.
