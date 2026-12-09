@@ -1119,10 +1119,17 @@ TEST(show24_roster_remove_names_a_path_too_long_for_the_recycle_bin)
     for (const std::size_t length : {128u, 127u})
     {
         fixture f;
-        const auto base = f.work.native().size() + 1;
+        // Measure the long form: TEMP can be an 8.3 alias (as on a hosted CI runner) that the
+        // launcher sees in full, which would move the boundary by a few characters.
+        std::wstring long_work(32768, L'\0');
+        long_work.resize(GetLongPathNameW(f.work.c_str(), long_work.data(), static_cast<DWORD>(long_work.size())));
+        CHECK(!long_work.empty());
+        if (long_work.empty()) continue;
+        const fs::path work(long_work);
+        const auto base = work.native().size() + 1;
         CHECK(base < length);
         if (base >= length) continue;
-        const auto install = f.work / std::wstring(length - base, L'p');
+        const auto install = work / std::wstring(length - base, L'p');
         CHECK(install.native().size() == length);
         const auto store = rosters::folders(install, games::show24);
         write(store.inactive / first / "SAVE_000.dat", "kept payload");
