@@ -82,7 +82,10 @@ python tools/mirror-index.py build --repo ChronoRixun/show23-pc --out <index fol
 python tools/mirror-index.py sign --key <key.pem> --pass-dpapi <key.pass.dpapi> <index folder>/show23-pc.json
 python tools/mirror-index.py verify --pub <current.pub.pem> --pub <next.pub.pem> <index folder>/show23-pc.json
 python tools/mirror-index.py upload --host <ssh host> --dir <web root>/releases/v1 --pub <current.pub.pem> <index folder>/show23-pc.json
+python tools/mirror-index.py check-live --repo ChronoRixun/show23-pc --base https://showpc.aethyrion.org/releases/v1
 ~~~
+
+**Risk:** a valid index wins over the GitHub API. A release published without re-uploading the index stays invisible to players until the index is updated, at most 14 days. Run `tools/mirror-index.py` build, sign and upload for that repository right after every release; the publish is not done until the new index is live and verifies. `check-live` is that final check: it fetches the live index and its signature, verifies them with the launcher's own keys (or `--pub`), and exits non-zero unless the index lists the newest GitHub release (`gh api`, drafts and non-version tags left out) with all of its assets.
 
 `build` reads the release list with `gh api` (authenticated, so GitHub's limit for unauthenticated requests does not apply) and takes the next sequence after the previous index in the output folder. `sign` uses `openssl pkeyutl -sign -rawin` with the encrypted key. openssl reads the passphrase from a file, and `--pass-dpapi` decrypts it into a temporary owner-only file that is deleted afterwards. `upload` copies the index and its signature to temporary names, renames them into place, and then fetches both back over HTTPS to check the bytes and the signature. Its `--dir` is the host's POSIX path. Git Bash rewrites `/srv/...` arguments into Windows paths, so set `MSYS_NO_PATHCONV=1` there. The tool refuses a rewritten path. `keygen` makes a new encrypted key and prints the C++ array for `release_index_keys.hpp`. `python tools/mirror-index.py --help` explains each command and how `build` fills in `sha256`.
 

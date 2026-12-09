@@ -28,6 +28,12 @@ Commands:
           Verifies each index, copies it and its .sig with scp to temporary names, renames them into
           place with ssh, then fetches both back over HTTPS and checks bytes and signature.
           --dry-run prints the commands and addresses without running them.
+  check-live --repo ChronoRixun/<name> [--base URL] [--pub KEY] [--releases-json FILE]
+          The "publish is done" check, run after every release: fetches <base>/<name>.json and its .sig,
+          verifies them (with --pub, else the keys in src/launcher/updater/release_index_keys.hpp) and
+          fails unless the index lists the newest GitHub release (`gh api`, drafts and non-version tags
+          left out) with every one of its assets. A valid index wins over GitHub's API in the launcher,
+          so until this passes, players do not see the new release.
   keygen  --out-dir DIR [--name release-index]
           Writes DIR/<name>.key.pem (encrypted PKCS#8, AES-256), its random 32-byte passphrase
           DPAPI-protected (CurrentUser) as DIR/<name>.pass.dpapi, and the public key as
@@ -661,20 +667,26 @@ def previous_sequence(previous, default_path):
     return parse_index(body)["sequence"]
 
 
-def build(args, log=print):
-    name = repo_name(args.repo)
-    if not name:
-        raise Failure("--repo must be owner/name")
-    if args.releases_json:
-        listing = json.loads(Path(args.releases_json).read_bytes())
+def github_releases(repo, releases_json=None):
+    """GitHub's release list, newest first: `gh api`, or a saved copy for offline runs and tests."""
+    if releases_json:
+        listing = json.loads(Path(releases_json).read_bytes())
     else:
         gh = shutil.which("gh") or "gh"
-        result = subprocess.run([gh, "api", f"repos/{args.repo}/releases?per_page=30"], capture_output=True, check=False)
+        result = subprocess.run([gh, "api", f"repos/{repo}/releases?per_page=30"], capture_output=True, check=False)
         if result.returncode:
             raise Failure("gh api failed: " + result.stderr.decode(errors="replace").strip())
         listing = json.loads(result.stdout)
     if not isinstance(listing, list):
         raise Failure("the release list is not a list")
+    return listing
+
+
+def build(args, log=print):
+    name = repo_name(args.repo)
+    if not name:
+        raise Failure("--repo must be owner/name")
+    listing = github_releases(args.repo, args.releases_json)
     source = AssetSource(args.asset_dir)
     releases = []
     for release in listing:
@@ -708,6 +720,64 @@ def build(args, log=print):
     target.write_bytes(body)
     log(f"wrote {target}: sequence {sequence}, {len(releases)} releases, expires {document['expires']}")
     return target
+
+
+# ---- check-live ----
+
+KEYS_HEADER = Path(__file__).resolve().parent.parent / "src/launcher/updater/release_index_keys.hpp"
+
+
+def launcher_keys(header=KEYS_HEADER):
+    """The Ed25519 public keys a release launcher is built with (never the fixture build's key)."""
+    text = re.sub(r"#ifdef LAUNCHER_UPDATE_FIXTURE.*?#endif", "", header.read_text(encoding="utf-8"), flags=re.S)
+    keys = [bytes(int(byte, 16) for byte in re.findall(r"0x([0-9a-fA-F]{2})", body))
+            for body in re.findall(r"public_key\s+\w+\s*\{([^}]*)\}", text)]
+    keys = [key for key in keys if len(key) == 32]
+    if not keys:
+        raise Failure(f"no public key found in {header}")
+    return keys
+
+
+def fetch_live(url):
+    if not url.startswith("https://"):
+        raise Failure(f"refusing to fetch {url}: not an https:// address")
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Cache-Control": "no-cache"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        data = response.read(MAX_INDEX + 1)
+    if len(data) > MAX_INDEX:
+        raise Failure(f"{url} is larger than an index can be")
+    return data
+
+
+def check_live(args, log=print):
+    name = repo_name(args.repo)
+    if not name:
+        raise Failure("--repo must be owner/name")
+    newest = next((release for release in github_releases(args.repo, args.releases_json)
+                   if not release.get("draft") and version_of(release.get("tag_name") or "")), None)
+    if newest is None:
+        raise Failure(f"{args.repo} has no published release with a version tag")
+    tag = newest["tag_name"]
+    address = f"{args.base.rstrip('/')}/{name}.json"
+    body = fetch_live(address)
+    signature = fetch_live(address + ".sig")
+    now = parse_utc(args.now) if args.now else None
+    if args.now and now is None:
+        raise Failure("--now must look like 2026-12-09T08:00:00Z")
+    keys = read_public_keys(args.pub) if args.pub else launcher_keys()
+    document, skipped = check_index(body, signature, keys, repo=args.repo, now=now)
+    if skipped:
+        raise Failure(f"{address}: " + "; ".join(skipped))
+    entry = next((release for release in document["releases"] if release["tag"] == tag), None)
+    if entry is None:
+        raise Failure(f"{address} (sequence {document['sequence']}) does not list {tag}, the newest release of "
+                      f"{args.repo}; players cannot see it. Run build, sign and upload for {args.repo}")
+    missing = sorted({asset.get("name") for asset in newest.get("assets") or []} - {asset["name"] for asset in entry["assets"]})
+    if missing:
+        raise Failure(f"{address} lists {tag} without {', '.join(missing)}. Run build, sign and upload for {args.repo}")
+    log(f"OK {address}: sequence {document['sequence']} lists {tag}, the newest release, with all "
+        f"{len(entry['assets'])} assets; expires {document['expires']}")
+    return document
 
 
 # ---- sign, verify, upload, keygen ----
@@ -875,13 +945,20 @@ def main(argv=None):
     command.add_argument("--base-url", default=BASE_URL)
     command.add_argument("--dry-run", action="store_true")
     command.add_argument("files", nargs="+")
+    command = commands.add_parser("check-live", help="fail unless the live index lists the newest GitHub release")
+    command.add_argument("--repo", required=True)
+    command.add_argument("--base", default=BASE_URL, help=f"the folder that serves the index (default {BASE_URL})")
+    command.add_argument("--pub", action="append", help="public key (default: the launcher's own keys)")
+    command.add_argument("--now", help=argparse.SUPPRESS)
+    command.add_argument("--releases-json", help="read the release list from this file instead of gh (offline, tests)")
     command = commands.add_parser("keygen", help="make an encrypted Ed25519 signing key")
     command.add_argument("--out-dir", required=True)
     command.add_argument("--name", default="release-index")
     command.add_argument("--openssl")
     args = parser.parse_args(argv)
     try:
-        {"build": build, "sign": sign, "verify": verify, "upload": upload, "keygen": keygen}[args.command](args)
+        {"build": build, "sign": sign, "verify": verify, "upload": upload, "check-live": check_live,
+         "keygen": keygen}[args.command](args)
     except (Failure, OSError, urllib.error.URLError) as error:
         print(f"mirror-index: {error}", file=sys.stderr)
         return 1

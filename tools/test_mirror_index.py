@@ -331,5 +331,109 @@ class Tool(unittest.TestCase):
         self.assertEqual(run("upload", "--host", "web-host.invalid", "--dir", "/srv", "--pub", public, "--dry-run", index)[0], 1)
 
 
+class CheckLive(unittest.TestCase):
+    """check-live with canned GitHub data and a canned web host: nothing leaves this process."""
+
+    asset, write_feed, build, tearDown = Tool.asset, Tool.write_feed, Tool.build, Tool.tearDown
+
+    SEED = bytes(range(32))
+    LIVE = "https://mirror.invalid/releases/v1"
+
+    def setUp(self):
+        Tool.setUp(self)
+        self.served = {}
+        self.fetched = []
+        original_fetch, original_urlopen = mirror.fetch_live, mirror.urllib.request.urlopen
+
+        def serve(url):
+            self.fetched.append(url)
+            if url not in self.served:
+                raise mirror.urllib.error.HTTPError(url, 404, "Not Found", None, None)
+            return self.served[url]
+
+        def refuse(*args, **kwargs):
+            raise AssertionError("check-live tests must not open a network connection")
+
+        mirror.fetch_live, mirror.urllib.request.urlopen = serve, refuse
+        self.addCleanup(setattr, mirror, "fetch_live", original_fetch)
+        self.addCleanup(setattr, mirror.urllib.request, "urlopen", original_urlopen)
+        self.public = base64.b64encode(mirror.ed25519_public_key(self.SEED)).decode()
+
+    def publish(self, seed=None):
+        body = (self.out / "example-sets.json").read_bytes()
+        signature = base64.b64encode(mirror.ed25519_sign(seed or self.SEED, body)) + b"\n"
+        self.served = {f"{self.LIVE}/example-sets.json": body, f"{self.LIVE}/example-sets.json.sig": signature}
+
+    def check(self, *extra):
+        return run("check-live", "--repo", REPO, "--base", self.LIVE + "/", "--releases-json", self.releases,
+                   "--now", "2026-12-10T00:00:00Z", "--pub", self.public, *extra)
+
+    def test_passes_when_the_live_index_lists_the_newest_release(self):
+        self.assertEqual(self.build()[0], 0)
+        self.publish()
+        code, output = self.check()
+        self.assertEqual(code, 0, output)
+        self.assertIn("lists set-v0.2.11-beta.1, the newest release, with all 5 assets", output)
+        self.assertEqual(self.fetched, [f"{self.LIVE}/example-sets.json", f"{self.LIVE}/example-sets.json.sig"])
+
+    def test_fails_when_a_new_release_was_published_without_a_new_index(self):
+        self.assertEqual(self.build()[0], 0)
+        self.publish()
+        self.feed.insert(1, {"tag_name": "set-v0.2.12", "draft": False, "prerelease": False,
+                             "published_at": "2026-12-09T12:00:00Z", "assets": [self.asset("set-v0.2.12", "set.json", b"{}")]})
+        self.releases.write_text(json.dumps(self.feed), encoding="utf-8")
+        code, output = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("does not list set-v0.2.12, the newest release", output)
+        self.assertIn("Run build, sign and upload", output)
+
+    def test_fails_when_the_newest_release_gained_an_asset_after_the_index(self):
+        self.assertEqual(self.build()[0], 0)
+        self.publish()
+        self.feed[1]["assets"].append(self.asset("set-v0.2.11-beta.1", "late-upload.zip", b"late"))
+        self.releases.write_text(json.dumps(self.feed), encoding="utf-8")
+        code, output = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("without late-upload.zip", output)
+
+    def test_fails_when_the_live_index_is_missing_unsigned_expired_or_for_another_repo(self):
+        self.assertEqual(self.build()[0], 0)
+        code, output = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("404", output)
+        self.publish(seed=b"\2" * 32)
+        code, output = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("signature does not verify", output)
+        self.publish()
+        self.assertEqual(self.check()[0], 0)
+        code, output = run("check-live", "--repo", REPO, "--base", self.LIVE, "--releases-json", self.releases,
+                           "--now", "2026-12-24T00:00:00Z", "--pub", self.public)
+        self.assertEqual(code, 1)
+        self.assertIn("expired", output)
+        code, output = run("check-live", "--repo", "example-owner/example-sets-other", "--base", self.LIVE,
+                           "--releases-json", self.releases, "--now", "2026-12-10T00:00:00Z", "--pub", self.public)
+        self.assertEqual(code, 1)
+        self.assertIn("404", output)
+        # Without --pub the launcher's own keys decide, and they never trust a test key.
+        code, output = run("check-live", "--repo", REPO, "--base", self.LIVE, "--releases-json", self.releases,
+                           "--now", "2026-12-10T00:00:00Z")
+        self.assertEqual(code, 1)
+        self.assertIn("signature does not verify", output)
+
+    def test_reads_the_launcher_keys_but_not_the_fixture_key(self):
+        keys = mirror.launcher_keys()
+        self.assertEqual(len(keys), 2)
+        fixture_seed = hashlib.sha256(b"show-pc release index fixture key").digest()
+        self.assertNotIn(mirror.ed25519_public_key(fixture_seed), keys)
+
+    def test_only_https_is_fetched(self):
+        with self.assertRaises(mirror.Failure):
+            CheckLive.real_fetch("http://mirror.invalid/releases/v1/example-sets.json")
+
+
+CheckLive.real_fetch = staticmethod(mirror.fetch_live)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
