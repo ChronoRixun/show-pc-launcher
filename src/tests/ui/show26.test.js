@@ -869,10 +869,28 @@ test('Show 26 shows the automatic render size line once and never after the play
     assert.equal(select.value, '900p');
 });
 
+test('Show 26 names Full by its menu label in the automatic render size line in all four languages', async () => {
+    const expected = {
+        en: 'Set to Full (game default, up to 4K) for your 12 GB graphics card; change it here.',
+        fr: 'Réglée sur Maximale (par défaut, jusqu’en 4K) pour votre carte graphique de 12 Go ; modifiable ici.',
+        es: 'Ajustada a Completa (predeterminada, hasta 4K) para tu tarjeta gráfica de 12 GB; puedes cambiarla aquí.',
+        ru: 'Выбрано Полное (по умолчанию, до 4K) для вашей видеокарты на 12 ГБ; можно изменить здесь.'
+    };
+    for (const [language, text] of Object.entries(expected)) {
+        const view = open({}, { 'get-settings': { language }, 'get-show26-render-size':
+            { value: 'full', sizes: ['full', '1080p', '900p', '720p'], autoSize: { size: 'full', mib: 12282 } } });
+        await view.clock.advance(0);
+        view.id('settings').click();
+        await view.clock.advance(0);
+        assert.equal(view.id('show26-render-auto').textContent, text);
+    }
+});
+
 test('Show 26 suggests 720p only for cards up to 7 GB on a package that offers it', async () => {
     for (const [autoSize, sizes, expected] of [
         [{ size: '1080p', mib: 8192 }, ['full', '1080p', '900p', '720p'], 'Set to 1080p for your 8 GB graphics card; change it here.'],
-        [{ size: 'full', mib: 12282 }, ['full', '1080p', '900p', '720p'], 'Set to full for your 12 GB graphics card; change it here.'],
+        [{ size: 'full', mib: 12282 }, ['full', '1080p', '900p', '720p'],
+            'Set to Full (game default, up to 4K) for your 12 GB graphics card; change it here.'],
         [{ size: '1080p', mib: 7168 }, ['full', '1080p'], 'Set to 1080p for your 7 GB graphics card; change it here.'],
         [{ size: '1080p', mib: 7168 }, ['full', '1080p', '900p', '720p'],
             'Set to 1080p for your 7 GB graphics card; change it here. For smoother play, try 720p.']]) {
