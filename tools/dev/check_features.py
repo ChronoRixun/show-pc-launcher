@@ -28,6 +28,7 @@ from types import SimpleNamespace
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 import feature_runs
+import winzip_aes
 from launcher_cdp import LOOPBACK, session
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import launcher_brand as brand  # noqa: E402
@@ -3487,6 +3488,101 @@ def show23_mod_overlay(work, exe, env, name, packager):
     return {"rounds": rounds, "matchData": included, "packContentUnchanged": True}
 
 
+def mod_zip_import(work, exe, env, name, packager):
+    """Add mod (.zip) from the Mods page: legacy-code-page names as WinRAR writes them, then a WinZip
+    AES pack with a wrong and then the right password."""
+    instance = f"{name}-modzip"
+    data = exe.parent / f"{brand.ROOT}-test-{instance}"
+    root = work / "mod-zip"
+    install = playable_show23_install(show23_028_install.write_install(root, packager, "0.2.8"))
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", json.dumps(
+        {"show23-install": str(install), "show23-player-name": "Fixture_Player"}).encode("utf-8"))
+    mods = install / "data/mods"
+    pack = b'{"name":"Synthetic translation","files":[{"path":"PS4/text.bin","source":"es/text.bin"}]}'
+    top = "Traducci\u00f3n en espa\u00f1ol 1.01"
+    legacy = root / f"{top}.zip"
+    legacy.write_bytes(winzip_aes.zip_bytes([
+        winzip_aes.entry(f"{top}/pack.json".encode("cp437"), pack, method=0),
+        winzip_aes.entry(f"{top}/es/text.bin".encode("cp437"), b"synthetic text", method=8),
+        winzip_aes.entry(f"{top}/es/a\u00f1o.txt".encode("cp437"), b"synthetic", method=0)]))
+    password = "fixture-pass"
+    locked = root / "Locked pack.zip"
+    locked.write_bytes(winzip_aes.zip_bytes([
+        winzip_aes.entry(b"Locked/pack.json", pack, password=password, strength=1, version=1, method=8),
+        winzip_aes.entry(b"Locked/es/text.bin", b"synthetic secret", password=password, strength=3, version=2, method=0, seed=9),
+        winzip_aes.entry(b"Locked/readme.txt", b"plain", method=8)]))
+    port = available_ports()[0]
+    shots = {}
+    with session(instance, port, exe, env) as launcher:
+        def page(expression, timeout=20):
+            return launcher.wait_command("get-games", lambda _: launcher.evaluate(expression), timeout=timeout)
+
+        def mods_listed(wanted):
+            return launcher.wait_command("get-mods", lambda state: wanted in [row["name"] for row in state["mods"]],
+                                         {"game": "show23"})
+
+        launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
+        launcher.evaluate("document.getElementById('show23').click()")
+        launcher.evaluate("document.getElementById('mods').click()")
+        panel = "document.getElementById('show23-mods-panel')"
+        add = f"{panel}.querySelector('.content-packs-add-zip')"
+        page(f"!!{add}")
+        launcher.evaluate(f"""(() => {{
+            const picks = {json.dumps([str(legacy), str(locked)])};
+            const native = window.executeCommand;
+            window.executeCommand = (name, payload) => name === 'browse-file' ? Promise.resolve(picks.shift()) : native(name, payload);
+        }})()""")
+        launcher.evaluate(f"{add}.click()")
+        mods_listed(top)
+        expect((mods / top / "es" / "a\u00f1o.txt").read_bytes(), b"synthetic")
+        expect((mods / top / "es/text.bin").read_bytes(), b"synthetic text")
+
+        dialog = "document.getElementById('zip-password-dialog')"
+        error = "document.getElementById('zip-password-error')"
+        # The list redraws after an install: click the new button, not the one it replaced.
+        page(f"{panel}.querySelector('[data-name=\"' + {json.dumps(top)} + '\"]') !== null && !!{add}")
+        launcher.evaluate(f"{add}.click()")
+        status = f"{panel}.querySelector('.content-packs-status')"
+        try:
+            page(f"!{dialog}.hidden")
+        except TimeoutError:
+            seen = launcher.evaluate(f"({{dialog: {dialog}.hidden, status: {status}.textContent, "
+                                     "focus: document.activeElement && document.activeElement.id})")
+            raise AssertionError(f"No password dialog: {seen}")
+        focused = launcher.evaluate("document.activeElement && document.activeElement.id")
+        expect(focused, "zip-password")
+        intro = launcher.evaluate("document.getElementById('zip-password-intro').textContent")
+        assert "Locked pack.zip" in intro, intro
+        shot = work / "mod-zip-password.png"
+        launcher.screenshot(shot)
+        shots["dialog"] = str(shot)
+        launcher.evaluate("document.getElementById('zip-password').value = 'wrong-pass';"
+                          "document.getElementById('zip-password-submit').click()")
+        page(f"!{dialog}.hidden && !{error}.hidden && {error}.textContent.includes('That password is wrong') && "
+             "document.getElementById('zip-password').value === ''")
+        assert not (mods / "Locked").exists()
+        assert not [path for path in mods.iterdir() if path.name.startswith(".staging-")]
+        shot = work / "mod-zip-wrong-password.png"
+        launcher.screenshot(shot)
+        shots["wrong"] = str(shot)
+        launcher.evaluate(f"document.getElementById('zip-password').value = {json.dumps(password)};"
+                          "document.getElementById('zip-password-submit').click()")
+        mods_listed("Locked")
+        page(f"{dialog}.hidden && document.getElementById('zip-password').value === ''")
+        expect((mods / "Locked/es/text.bin").read_bytes(), b"synthetic secret")
+        expect((mods / "Locked/readme.txt").read_bytes(), b"plain")
+        expect((mods / "Locked/pack.json").read_bytes(), pack)
+    # The password is never written to the instance's files or the install.
+    secret = password.encode("utf-8")
+    leaked = [str(path) for folder in (data, install) for path in folder.rglob("*")
+              if path.is_file() and path.stat().st_size < 64 * 1024**2 and secret in path.read_bytes()]
+    expect(leaked, [])
+    return {"legacyNames": top, "aesInstalled": "Locked", "wrongPasswordAskedAgain": True, "passwordInFiles": leaked,
+            "captures": shots}
+
+
 def versus_engine(install):
     """Give an install the stand-in engine that answers the capability query, listed in its manifest."""
     data = (RELEASE / "dummy-engine.exe").read_bytes()
@@ -5466,6 +5562,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
                     work / "staged", exe, env, name + "-real", staged_sets=show20_staged_sets))
         elif mods_only:
             report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
+            report.check("mod-zip-import", lambda: mod_zip_import(work, exe, env, name, packager))
             report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
             show24_online_checks(report, work, exe, env, name)
             report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
@@ -5668,6 +5765,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     show24_online_checks(report, work, exe, env, name)
     report.check("test-env-hooks", lambda: test_env_hooks(work, exe, env, name))
     report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
+    report.check("mod-zip-import", lambda: mod_zip_import(work, exe, env, name, packager))
     report.check("show23-roster-saves", lambda: show23_roster_saves(work, exe, env, name))
     report.check("show24-roster-saves", lambda: show24_roster_saves(work, exe, env, name))
     report.check("show20-card-import", lambda: show20_card_import(work, exe, env, name))

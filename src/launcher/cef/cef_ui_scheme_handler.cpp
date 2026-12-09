@@ -506,6 +506,9 @@ namespace cef
             }
         }
 
+        // A request can carry a ZIP password (import-mod): overwrite the body once it was handled.
+        SecureZeroMemory(json.data(), json.size());
+
         rapidjson::StringBuffer buffer{};
         rapidjson::Writer<rapidjson::StringBuffer, rapidjson::Document::EncodingType, rapidjson::ASCII<>>
             writer(buffer);

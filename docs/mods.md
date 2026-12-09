@@ -63,6 +63,27 @@ and the combined enabled overlay to 4,096 entries. ZIP import reserves 1 GiB of
 space beyond the expanded contents. The Mods page reports validation errors,
 including sources missing from the selected game's playable base.
 
+### ZIP files
+
+Names inside a ZIP may use UTF-8 (the ZIP's UTF-8 flag), an Info-ZIP Unicode Path
+field, or the old DOS code page (CP437) that WinRAR, 7-Zip and Windows use when a
+name has no characters outside that code page. A name that is already valid UTF-8
+is kept. Backslashes between folders, as Windows PowerShell 5.1 writes them, count
+as `/`. All path checks above apply to the decoded name, and two entries whose
+decoded names differ only in case are refused. When a name can't be used, the
+Mods page names the entry.
+
+A mod ZIP may be protected with a password using WinZip AES encryption (AES-128,
+AES-192 or AES-256, as 7-Zip and WinRAR write it). **Add mod (.zip)** asks for the
+password when an entry is encrypted; one password unlocks all of them. The launcher
+checks each encrypted file's authentication code before it unpacks anything, keeps
+the password in memory for that import only, and never stores or logs it. Old
+ZipCrypto encryption is refused because it is not safe: re-zip with AES-256 in
+7-Zip or WinRAR. Roster save ZIPs can't be password-protected.
+
+- The password protects the ZIP file. After import the pack is stored unencrypted on this PC.
+- ZIP passwords protect the files' contents; file names inside the ZIP stay visible.
+
 With a supporting engine, Play revalidates enabled packs in load order and writes the
 engine's `BBMODS1` manifest inside this game's `data/mods` folder. File sources
 use a path relative to that folder, and redirects use the playable base. The

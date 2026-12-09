@@ -77,7 +77,7 @@
                 <div role="cell" class="mod-info">
                     <button type="button" class="mod-name content-pack-open" ${focus('open')} title="${escapeHtml(mod.description || t('mods.openModFolder'))}" aria-label="${escapeHtml(t('mods.openNamed', { name: title }))}">${escapeHtml(title)}</button>
                     <div class="mod-meta">${details}</div>
-                    ${mod.error ? '<div class="small error-text">' + escapeHtml(mod.error) + '</div>' : ''}
+                    ${mod.error ? '<div class="small error-text">' + escapeHtml(modError(mod)) + '</div>' : ''}
                     ${notices.map(notice => '<div class="small">' + escapeHtml(notice) + '</div>').join('')}
                 </div>
                 <div role="cell"><input type="checkbox" class="switch content-pack-enabled" role="switch" aria-label="${escapeHtml(t('mods.enableNamed', { name: title }))}" ${focus('enabled')}${mod.enabled ? ' checked' : ''}${mod.error && !mod.enabled ? ' disabled' : ''}></div>
@@ -93,6 +93,12 @@
         return `
             <button class="btn btn-primary content-packs-add-zip" type="button">${icon('plus')}${escapeHtml(t('mods.addZip'))}</button>
             <button class="btn btn-secondary content-packs-add-folder" type="button">${escapeHtml(t('mods.addFolder'))}</button>`;
+    }
+
+    // What a ZIP password does and does not protect, under the Add buttons' list.
+    function zipNote() {
+        return '<p class="small faint mods-zip-note">' + escapeHtml([t('mods.password.pageNote'),
+            t('mods.password.storedNote'), t('mods.password.namesNote')].join(' ')) + '</p>';
     }
 
     function openButton(withIcon) {
@@ -394,7 +400,7 @@
             body.innerHTML = `${updateNotice}<div class="empty">
                 ${art}<h2>${escapeHtml(t('mods.emptyTitle'))}</h2>
                 <p>${escapeHtml(t(data?.installed ? 'mods.empty' : 'mods.setUpFirst'))}</p>
-                ${data?.installed ? '<div class="actions">' + entryButtons() + openButton(false) + '</div>' : ''}
+                ${data?.installed ? '<div class="actions">' + entryButtons() + openButton(false) + '</div>' + zipNote() : ''}
             </div>`;
             return;
         }
@@ -417,7 +423,8 @@
                 </div>
                 ${mods.map((mod, i) => rowHTML(gameId, mod, i, mods.length)).join('')}
             </div>
-            ${needsUpdate ? '' : '<p class="small faint mods-note">' + escapeHtml(t('mods.orderNote')) + '</p>'}`;
+            ${needsUpdate ? '' : '<p class="small faint mods-note">' + escapeHtml(t('mods.orderNote')) + '</p>'}
+            ${zipNote()}`;
     }
 
     async function onListChange(gameId, event) {
@@ -487,6 +494,79 @@
         }
     }
 
+    // A translated message for a backend error: mods.errors.<errorCode> with its values, else
+    // the backend's own text.
+    function modError(source) {
+        const code = source && source.errorCode;
+        if (code) {
+            const key = 'mods.errors.' + code;
+            const text = t(key, source.errorValues || {});
+            if (text !== key) return text;
+        }
+        return (source && source.error) || t('mods.installFailed');
+    }
+
+    // Asks for a ZIP password in a masked field. Resolves with the text, or null on Cancel. The
+    // field is emptied as soon as the dialog closes.
+    function askPassword(name, wrong) {
+        const dialog = document.getElementById('zip-password-dialog');
+        if (!dialog) return Promise.resolve(null);
+        const $ = id => document.getElementById(id);
+        const input = $('zip-password');
+        const error = $('zip-password-error');
+        const opener = document.activeElement;
+        $('zip-password-title').textContent = t('mods.password.title');
+        $('zip-password-intro').textContent = t('mods.password.intro', { name });
+        $('zip-password-label').textContent = t('mods.password.label');
+        $('zip-password-stored').textContent = t('mods.password.storedNote');
+        $('zip-password-names').textContent = t('mods.password.namesNote');
+        $('zip-password-cancel').textContent = t('common.cancel');
+        $('zip-password-submit').textContent = t('mods.password.install');
+        const showError = key => {
+            error.textContent = key ? t(key) : '';
+            error.hidden = !key;
+        };
+        showError(wrong ? 'mods.password.wrong' : '');
+        input.value = '';
+        dialog.hidden = false;
+        dialog.removeAttribute('inert');
+        input.focus();
+        return new Promise(resolve => {
+            const finish = value => {
+                $('zip-password-submit').removeEventListener('click', submit);
+                $('zip-password-cancel').removeEventListener('click', cancel);
+                input.removeEventListener('keydown', keys);
+                input.value = '';
+                showError('');
+                dialog.hidden = true;
+                dialog.setAttribute('inert', '');
+                if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
+                resolve(value);
+            };
+            const submit = () => {
+                if (!input.value) {
+                    showError('mods.password.required');
+                    input.focus();
+                    return;
+                }
+                finish(input.value);
+            };
+            const cancel = () => finish(null);
+            const keys = event => {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    submit();
+                } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    cancel();
+                }
+            };
+            $('zip-password-submit').addEventListener('click', submit);
+            $('zip-password-cancel').addEventListener('click', cancel);
+            input.addEventListener('keydown', keys);
+        });
+    }
+
     async function addMod(gameId, kind) {
         const s = getState(gameId);
         if (s.importing) return;
@@ -503,41 +583,53 @@
         if (!source) return;
 
         const label = source.split(/[\\/]/).pop();
-        try {
-            const started = await run('import-mod', { game: backendId(gameId), path: source, kind });
-            if (!started || !started.success) throw new Error((started && started.error) || t('mods.installFailed'));
-        } catch (error) {
-            reportError(error);
-            return;
-        }
+        let password = null;
+        for (;;) {
+            const payload = { game: backendId(gameId), path: source, kind };
+            if (password !== null) payload.password = password;
+            password = null;
+            try {
+                const started = await run('import-mod', payload);
+                delete payload.password;
+                if (!started || !started.success) throw new Error(modError(started));
+            } catch (error) {
+                delete payload.password;
+                reportError(error);
+                return;
+            }
 
-        s.importing = label;
-        showStatus(gameId, t('mods.installing', { name: label }));
-        pollImport(gameId);
+            s.importing = label;
+            showStatus(gameId, t('mods.installing', { name: label }));
+            const job = await waitForImport(gameId);
+            s.importing = null;
+            // An encrypted ZIP: ask for the password, again after a wrong one; Cancel stops.
+            if (job && (job.errorCode === 'passwordRequired' || job.errorCode === 'wrongPassword')) {
+                showStatus(gameId, '');
+                password = await askPassword(label, job.errorCode === 'wrongPassword');
+                if (password === null) return load(gameId);
+                continue;
+            }
+            if (job && (job.error || job.errorCode)) {
+                showStatus(gameId, modError(job), 'error');
+            } else {
+                showStatus(gameId, '');
+                window.showToast(t('mods.installed', { name: (job && job.name) || '' }), 'success');
+            }
+            return load(gameId);
+        }
     }
 
-    async function pollImport(gameId) {
-        const s = getState(gameId);
-        let job = null;
-        try {
-            job = await run('get-mod-import', { game: backendId(gameId) });
-        } catch (error) {
-            job = { active: false, finished: true, error: String(error.message || error) };
+    async function waitForImport(gameId) {
+        for (;;) {
+            let job = null;
+            try {
+                job = await run('get-mod-import', { game: backendId(gameId) });
+            } catch (error) {
+                return { active: false, finished: true, error: String(error.message || error) };
+            }
+            if (!job || !job.active) return job;
+            await new Promise(resolve => setTimeout(resolve, 300));
         }
-
-        if (job && job.active) {
-            setTimeout(() => pollImport(gameId), 300);
-            return;
-        }
-
-        s.importing = null;
-        if (job && job.error) {
-            showStatus(gameId, job.error, 'error');
-        } else {
-            showStatus(gameId, '');
-            window.showToast(t('mods.installed', { name: (job && job.name) || '' }), 'success');
-        }
-        load(gameId);
     }
 
     window.ModsView = {

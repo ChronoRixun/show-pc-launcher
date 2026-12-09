@@ -614,6 +614,11 @@ svg.icon { width: 16px; height: 16px; }
 #player-name-dialog, #toast-container { font: 400 14px/1.45 var(--font-ui); color: var(--text-1); }
 .player-name-dialog-header { justify-content: space-between; }
 #first-player-name { width: 100%; margin-top: 12px; }
+#zip-password-dialog { position: fixed; z-index: 25; font: 400 14px/1.45 var(--font-ui); color: var(--text-1); }
+#zip-password-dialog label { display: block; margin-top: 14px; font-weight: 600; }
+#zip-password { width: 100%; margin-top: 6px; }
+#zip-password-dialog #zip-password-error { margin-top: 8px; color: var(--danger-text); }
+#zip-password-dialog .small { margin-top: 10px; }
 
 .cards-download > p, .cards-progress-row { margin: 0 0 12px; }
 .cards-panel .actions { margin-top: 14px; }

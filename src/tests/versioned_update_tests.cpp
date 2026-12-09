@@ -216,7 +216,8 @@ TEST(runtime_zip_checks_all_names_before_any_output)
             CHECK(!runtime.extract(output).empty());
         }
         CHECK(!fs::exists(output.parent_path()));
-        CHECK(archive::extract_zip(zip, output) == "The mod ZIP contains an invalid or unsafe entry.");
+        // The launcher's own archives keep strict UTF-8 names with '/' separators; the message names the entry.
+        CHECK(archive::extract_zip(zip, output).starts_with("The mod ZIP contains "));
         CHECK(!fs::exists(output.parent_path()));
     }
     const auto zip = fixture.zip({{"replies/", ""}, {"replies/content.bin", "fixture"}});

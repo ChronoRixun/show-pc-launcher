@@ -8,6 +8,7 @@
 #include "show23/game_record.hpp"
 #include "updater/part_store.hpp"
 #include "show23/setup.hpp"
+#include "tools/archive.hpp"
 
 #include <utils/com.hpp>
 #include <utils/io.hpp>
@@ -28,6 +29,7 @@ namespace commands::mod_commands
             bool finished{};
             std::string name;
             std::string error;
+            game_mods::error_detail detail;
         };
 
         std::mutex jobs_mutex_;
@@ -48,6 +50,28 @@ namespace commands::mod_commands
             rapidjson::Value value{};
             value.SetString(text.data(), static_cast<rapidjson::SizeType>(text.size()), allocator);
             return value;
+        }
+
+        void add_detail(rapidjson::Value& target, const game_mods::error_detail& detail, rapidjson::Document::AllocatorType& allocator)
+        {
+            if (detail.code.empty()) return;
+            target.AddMember("errorCode", make_string(detail.code, allocator), allocator);
+            rapidjson::Value values(rapidjson::kObjectType);
+            for (const auto& [key, text] : detail.values)
+                values.AddMember(make_string(key, allocator), make_string(text, allocator), allocator);
+            target.AddMember("errorValues", values, allocator);
+        }
+
+        // The password leaves the request: copied once into a secret, then the request's copy is
+        // overwritten. CEF's own copy of the request body is outside the launcher's reach.
+        archive::secret take_password(const rapidjson::Value& value)
+        {
+            if (!value.IsObject()) return {};
+            const auto member = value.FindMember("password");
+            if (member == value.MemberEnd() || !member->value.IsString()) return {};
+            archive::secret password({member->value.GetString(), member->value.GetStringLength()});
+            archive::wipe(const_cast<char*>(member->value.GetString()), member->value.GetStringLength());
+            return password;
         }
 
         void set_result(rapidjson::Document& response, const bool success, const std::string& error = {})
@@ -136,6 +160,7 @@ namespace commands::mod_commands
                     item.AddMember("author", make_string(mod.author, allocator), allocator);
                     item.AddMember("description", make_string(mod.description, allocator), allocator);
                     if (!mod.error.empty()) item.AddMember("error", make_string(mod.error, allocator), allocator);
+                    add_detail(item, mod.detail, allocator);
                     mods.PushBack(item, allocator);
                 }
             }
@@ -199,9 +224,11 @@ namespace commands::mod_commands
             set_result(response, ok, error);
         });
 
-        // { game, path, kind: "zip" | "folder" }: starts the import; poll get-mod-import.
+        // { game, path, kind: "zip" | "folder", password? }: starts the import; poll get-mod-import.
+        // The password is used for this import only: never stored, logged or returned.
         cef_ui.add_command("import-mod", [&ctx](const rapidjson::Value& value, rapidjson::Document& response)
         {
+            auto password = take_password(value);
             const auto config = ctx.get_game_config_from_request(value);
             const auto path = game_dir_or_fail(ctx, value, response);
             if (!config || !path)
@@ -230,20 +257,23 @@ namespace commands::mod_commands
                     set_result(response, false, "A mod is already being installed for this game.");
                     return;
                 }
-                job = {true, false, {}, {}};
+                job = {true, false, {}, {}, {}};
             }
 
-            std::thread([game = config->get_game_key(), game_dir = *path, base = game_base(*config, *path), source, is_zip]
+            std::thread([game = config->get_game_key(), game_dir = *path, base = game_base(*config, *path), source, is_zip,
+                         password = std::move(password)]
             {
                 std::string error;
+                game_mods::error_detail detail;
                 std::optional<std::string> name;
                 try
                 {
-                    name = game_mods::import(game_dir, source, is_zip, error, base);
+                    name = game_mods::import(game_dir, source, is_zip, error, base, password.empty() ? nullptr : &password, &detail);
                 }
                 catch (const std::exception& e)
                 {
                     error = std::string("The mod could not be installed: ") + e.what();
+                    detail = {"failed", {}};
                 }
 
                 std::lock_guard lock(jobs_mutex_);
@@ -252,6 +282,7 @@ namespace commands::mod_commands
                 job.finished = true;
                 job.name = name.value_or(std::string{});
                 job.error = name ? std::string{} : (error.empty() ? "The mod could not be installed." : error);
+                job.detail = name ? game_mods::error_detail{} : (detail.code.empty() ? game_mods::error_detail{"failed", {}} : detail);
             }).detach();
 
             set_result(response, true);
@@ -274,6 +305,7 @@ namespace commands::mod_commands
             response.AddMember("finished", job.finished, allocator);
             response.AddMember("name", make_string(job.name, allocator), allocator);
             response.AddMember("error", make_string(job.error, allocator), allocator);
+            add_detail(response, job.detail, allocator);
         });
 
         cef_ui.add_command("uninstall-mod", [&ctx](const rapidjson::Value& value, rapidjson::Document& response)

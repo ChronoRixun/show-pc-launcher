@@ -668,6 +668,21 @@
             <div class="mb-buttons actions"></div>
         </section>
     </div>
+    <div id="zip-password-dialog" class="scrim" hidden inert>
+        <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="zip-password-title" aria-describedby="zip-password-intro zip-password-stored zip-password-names">
+            <h2 id="zip-password-title" data-i18n="mods.password.title">Password-protected ZIP</h2>
+            <p class="hint" id="zip-password-intro"></p>
+            <label id="zip-password-label" for="zip-password" data-i18n="mods.password.label">Password</label>
+            <input id="zip-password" class="path" type="password" autocomplete="off" spellcheck="false" aria-describedby="zip-password-error" data-autofocus>
+            <p id="zip-password-error" class="hint error-text" role="alert" hidden></p>
+            <p class="small faint" id="zip-password-stored" data-i18n="mods.password.storedNote">The password protects the ZIP file. After import the pack is stored unencrypted on this PC.</p>
+            <p class="small faint" id="zip-password-names" data-i18n="mods.password.namesNote">ZIP passwords protect the files’ contents; file names inside the ZIP stay visible.</p>
+            <div class="actions">
+                <button id="zip-password-cancel" type="button" class="btn btn-secondary" data-escape data-i18n="common.cancel">Cancel</button>
+                <button id="zip-password-submit" type="button" class="btn btn-primary" data-i18n="mods.password.install">Install</button>
+            </div>
+        </section>
+    </div>
     <div id="match-data-dialog" class="scrim" hidden inert>
         <section class="dialog match-data" role="dialog" aria-modal="true" aria-labelledby="match-data-title" aria-describedby="match-data-intro">
             <div class="row player-name-dialog-header">

@@ -33,33 +33,6 @@ namespace game_mods
             return utils::string::to_lower(text);
         }
 
-        // Folder names Windows accepts, minus leading dots (reserved for staging).
-        std::string sanitize_name(std::string name)
-        {
-            std::string result;
-            for (const char c : name)
-            {
-                if (static_cast<unsigned char>(c) < 32 || std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos)
-                {
-                    continue;
-                }
-                result += c;
-            }
-            while (!result.empty() && (result.back() == '.' || result.back() == ' '))
-            {
-                result.pop_back();
-            }
-            while (!result.empty() && (result.front() == '.' || result.front() == ' '))
-            {
-                result.erase(result.begin());
-            }
-            if (result.size() > 100)
-            {
-                result.resize(100);
-            }
-            return result;
-        }
-
         std::vector<order_entry> read_order(const std::filesystem::path& folder)
         {
             std::string text;
@@ -106,6 +79,15 @@ namespace game_mods
         }
 
         namespace paths = show23::input_paths;
+        using values = std::vector<std::pair<std::string, std::string>>;
+
+        // Records an error message with its code for the page.
+        void set_error(std::string& error, error_detail& detail, std::string code, std::string text, values named = {})
+        {
+            error = std::move(text);
+            detail = {std::move(code), std::move(named)};
+        }
+
         constexpr archive::zip_limits pack_limits{};
         constexpr std::uint64_t pack_json_limit = 4ull * 1024 * 1024;
         constexpr std::size_t path_limit = 480;
@@ -153,13 +135,13 @@ namespace game_mods
             }
         }
 
-        bool inspect_pack_files(const std::filesystem::path& folder, mod_info& info, std::string& error,
+        bool inspect_pack_files(const std::filesystem::path& folder, mod_info& info, std::string& error, error_detail& detail,
                                 std::vector<pack_path>* paths_found = nullptr)
         {
             const auto root = paths::inspect(folder);
             if (!root.directory || root.error != paths::path_error::none)
             {
-                error = "The pack folder is missing or linked.";
+                set_error(error, detail, "packFolderUnsafe", "The pack folder is missing or linked.");
                 return false;
             }
             std::error_code ec;
@@ -170,13 +152,13 @@ namespace game_mods
             {
                 if (++count > pack_limits.entries)
                 {
-                    error = "A pack may contain up to 32,768 files and folders.";
+                    set_error(error, detail, "tooManyFiles", "A pack may contain up to 32,768 files and folders.");
                     return false;
                 }
                 const auto attrs = GetFileAttributesW(it->path().c_str());
                 if (attrs == INVALID_FILE_ATTRIBUTES || attrs & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE))
                 {
-                    error = "Choose a pack without linked files or folders.";
+                    set_error(error, detail, "linkedFiles", "Choose a pack without linked files or folders.");
                     return false;
                 }
                 const bool directory = (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
@@ -186,24 +168,24 @@ namespace game_mods
                 if (ec) break;
                 if (size > pack_limits.file_bytes || size > pack_limits.total_bytes - info.size)
                 {
-                    error = "A pack may contain up to 16 GiB, with at most 4 GiB per file.";
+                    set_error(error, detail, "packTooLarge", "A pack may contain up to 16 GiB, with at most 4 GiB per file.");
                     return false;
                 }
                 ++info.files;
                 info.size += size;
             }
             if (!ec) return true;
-            error = "Could not read the pack folder.";
+            set_error(error, detail, "readFolder", "Could not read the pack folder.");
             return false;
         }
 
-        bool read_base_folders(const std::filesystem::path& base, path_names& names, std::string& error)
+        bool read_base_folders(const std::filesystem::path& base, path_names& names, std::string& error, error_detail& detail)
         {
             if (base.empty()) return true;
             const auto root = paths::inspect(base);
             if (!root.directory || root.error != paths::path_error::none)
             {
-                error = "Could not read the playable game's folders.";
+                set_error(error, detail, "baseFolders", "Could not read the playable game's folders.");
                 return false;
             }
             std::error_code ec;
@@ -215,13 +197,13 @@ namespace game_mods
                     !(attrs & FILE_ATTRIBUTE_REPARSE_POINT)) names.insert(it->path().filename().native());
             }
             if (!ec) return true;
-            error = "Could not read the playable game's folders.";
+            set_error(error, detail, "baseFolders", "Could not read the playable game's folders.");
             return false;
         }
 
         bool add_entry(char kind, std::string_view path, std::string_view source, std::string_view field,
                        const std::filesystem::path& source_root, path_names& destinations,
-                       std::vector<overlay_entry>& entries, std::string& error)
+                       std::vector<overlay_entry>& entries, std::string& error, error_detail& detail)
         {
             std::string normalized(path);
             std::ranges::replace(normalized, '\\', '/');
@@ -229,12 +211,18 @@ namespace game_mods
             const auto target = relative_path(source);
             if (!destination || !target)
             {
-                error = std::format("An entry in '{}' has an unsafe path. Use relative paths with '/' separators.", field);
+                if (field == "automatic mapping")
+                    set_error(error, detail, "autoPath", "An automatically mapped file has an unsafe path.");
+                else
+                    set_error(error, detail, "unsafePath",
+                        std::format("An entry in '{}' has an unsafe path. Use relative paths with '/' separators.", field),
+                        {{"field", std::string(field)}});
                 return false;
             }
             if (!destinations.emplace(destination->native()).second)
             {
-                error = std::format("The pack defines '{}' more than once.", normalized);
+                set_error(error, detail, "duplicateDestination", std::format("The pack defines '{}' more than once.", normalized),
+                    {{"path", normalized}});
                 return false;
             }
             if (!source_root.empty())
@@ -242,7 +230,9 @@ namespace game_mods
                 const auto location = paths::inspect(source_root / *target);
                 if (!location.present || location.error != paths::path_error::none || (kind == 'F' && location.directory))
                 {
-                    error = std::format("{} source '{}' is missing or unsafe.", kind == 'F' ? "Pack file" : "Game redirect", source);
+                    set_error(error, detail, kind == 'F' ? "missingSource" : "missingRedirect",
+                        std::format("{} source '{}' is missing or unsafe.", kind == 'F' ? "Pack file" : "Game redirect", source),
+                        {{"source", std::string(source)}});
                     return false;
                 }
             }
@@ -263,13 +253,13 @@ namespace game_mods
             const auto json = paths::inspect(folder / L"pack.json", false, true);
             if (!json.present || json.directory || json.error != paths::path_error::none || json.length > pack_json_limit)
             {
-                info.error = "The pack needs an ordinary pack.json file of at most 4 MiB.";
+                set_error(info.error, info.detail, "packJson", "The pack needs an ordinary pack.json file of at most 4 MiB.");
                 return false;
             }
             std::string text(static_cast<std::size_t>(json.length), '\0');
             if (!paths::read_at(json.pins.back().get(), 0, text))
             {
-                info.error = "Could not read pack.json.";
+                set_error(info.error, info.detail, "packJsonRead", "Could not read pack.json.");
                 return false;
             }
             if (text.starts_with("\xEF\xBB\xBF")) text.erase(0, 3);
@@ -277,7 +267,7 @@ namespace game_mods
             document.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(text.data(), text.size());
             if (text.find('\0') != text.npos || document.HasParseError() || !document.IsObject())
             {
-                info.error = "pack.json must contain a valid JSON object.";
+                set_error(info.error, info.detail, "packJsonInvalid", "pack.json must contain a valid JSON object.");
                 return false;
             }
             info.title = string_field(document, "name");
@@ -287,14 +277,14 @@ namespace game_mods
 
             const bool auto_map = !document.HasMember("files") && !document.HasMember("redirects");
             std::vector<pack_path> paths_found;
-            if (!inspect_pack_files(folder, info, info.error, auto_map && !base.empty() ? &paths_found : nullptr))
+            if (!inspect_pack_files(folder, info, info.error, info.detail, auto_map && !base.empty() ? &paths_found : nullptr))
                 return false;
 
             path_names destinations;
             if (auto_map && !paths_found.empty())
             {
                 path_names base_folders;
-                if (!read_base_folders(base, base_folders, info.error)) return false;
+                if (!read_base_folders(base, base_folders, info.error, info.detail)) return false;
                 for (const auto& [relative, directory] : paths_found)
                 {
                     if (!relative.has_parent_path() || !base_folders.contains(relative.begin()->native())) continue;
@@ -302,15 +292,15 @@ namespace game_mods
                     if (directory)
                     {
                         if (relative_path(path)) continue;
-                        info.error = "An automatically mapped folder has an unsafe path.";
+                        set_error(info.error, info.detail, "autoPath", "An automatically mapped folder has an unsafe path.");
                         return false;
                     }
                     if (entries.size() == entry_limit)
                     {
-                        info.error = "A pack may automatically map up to 4,096 files.";
+                        set_error(info.error, info.detail, "autoLimit", "A pack may automatically map up to 4,096 files.");
                         return false;
                     }
-                    if (!add_entry('F', path, path, "automatic mapping", folder, destinations, entries, info.error))
+                    if (!add_entry('F', path, path, "automatic mapping", folder, destinations, entries, info.error, info.detail))
                         return false;
                 }
                 std::ranges::sort(entries, {}, &overlay_entry::path);
@@ -322,12 +312,13 @@ namespace game_mods
                 if (array == document.MemberEnd()) continue;
                 if (!array->value.IsArray())
                 {
-                    info.error = std::format("pack.json '{}' must be an array.", field);
+                    set_error(info.error, info.detail, "notArray", std::format("pack.json '{}' must be an array.", field),
+                        {{"field", field}});
                     return false;
                 }
                 if (array->value.Size() > entry_limit - entries.size())
                 {
-                    info.error = "pack.json may contain up to 4,096 file and redirect entries.";
+                    set_error(info.error, info.detail, "entryLimit", "pack.json may contain up to 4,096 file and redirect entries.");
                     return false;
                 }
                 const bool file = field[0] == 'f';
@@ -335,11 +326,12 @@ namespace game_mods
                 {
                     if (!row.IsObject())
                     {
-                        info.error = std::format("Each '{}' entry needs a path and a source.", field);
+                        set_error(info.error, info.detail, "entryShape", std::format("Each '{}' entry needs a path and a source.", field),
+                            {{"field", field}});
                         return false;
                     }
                     if (!add_entry(file ? 'F' : 'R', string_field(row, "path"), string_field(row, "source"),
-                                   field, file ? folder : base, destinations, entries, info.error))
+                                   field, file ? folder : base, destinations, entries, info.error, info.detail))
                         return false;
                 }
             }
@@ -459,6 +451,35 @@ namespace game_mods
         }
     }
 
+    std::string sanitize_name(std::string name)
+    {
+        std::string result;
+        for (const char c : name)
+        {
+            if (static_cast<unsigned char>(c) < 32 || std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos)
+            {
+                continue;
+            }
+            result += c;
+        }
+        // Cut at a character boundary: never before a UTF-8 continuation byte.
+        if (result.size() > 100)
+        {
+            auto cut = std::size_t{100};
+            while (cut > 0 && (static_cast<unsigned char>(result[cut]) & 0xc0) == 0x80) --cut;
+            result.resize(cut);
+        }
+        while (!result.empty() && (result.back() == '.' || result.back() == ' '))
+        {
+            result.pop_back();
+        }
+        while (!result.empty() && (result.front() == '.' || result.front() == ' '))
+        {
+            result.erase(result.begin());
+        }
+        return result;
+    }
+
     std::filesystem::path mods_folder(const std::filesystem::path& game_dir)
     {
         return game_dir / L"data" / L"mods";
@@ -540,14 +561,17 @@ namespace game_mods
     }
 
     std::optional<std::string> import(const std::filesystem::path& game_dir, const std::filesystem::path& source, const bool is_zip, std::string& error,
-                                      const std::filesystem::path& base)
+                                      const std::filesystem::path& base, const archive::secret* password, error_detail* detail)
     {
         namespace paths = show23::input_paths;
+        error_detail ignored_detail;
+        auto& code = detail ? *detail : ignored_detail;
+        code = {};
         const auto folder = mods_folder(game_dir);
         const auto destination = paths::inspect(folder, true);
         if (destination.error != paths::path_error::none || (destination.present && !destination.directory))
         {
-            error = "The mods folder is unsafe.";
+            set_error(error, code, "modsFolderUnsafe", "The mods folder is unsafe.");
             return std::nullopt;
         }
 
@@ -565,24 +589,32 @@ namespace game_mods
 
         if (is_zip)
         {
-            error = archive::extract_zip(source, staging);
-            if (!error.empty()) return std::nullopt;
+            // Player archives: legacy names are decoded and WinZip AES entries accepted.
+            archive::zip_failure failure;
+            const archive::extract_options options{{.player_names = true, .allow_aes = true}, password};
+            error = archive::extract_zip(source, staging, {}, "mod ZIP", {}, options, &failure);
+            if (!error.empty())
+            {
+                code = {failure.code, {}};
+                if (!failure.name.empty()) code.values.emplace_back("name", failure.name);
+                return std::nullopt;
+            }
             owns_staging = true;
         }
         else
         {
             if (!utils::io::directory_exists(source))
             {
-                error = "The selected folder could not be found.";
+                set_error(error, code, "folderMissing", "The selected folder could not be found.");
                 return std::nullopt;
             }
             if (utils::io::is_inside_folder(folder, source) || utils::io::is_inside_folder(source, folder))
             {
-                error = "Pick a folder outside the game's mods folder.";
+                set_error(error, code, "folderInsideMods", "Pick a folder outside the game's mods folder.");
                 return std::nullopt;
             }
             mod_info checked;
-            if (!inspect_pack_files(source, checked, error)) return std::nullopt;
+            if (!inspect_pack_files(source, checked, error, code)) return std::nullopt;
             try
             {
                 // Keep the folder's own name as the wrapper, as a zip of it would have.
@@ -590,7 +622,7 @@ namespace game_mods
                 if (!parent.directory || parent.error != paths::path_error::none ||
                     !std::filesystem::create_directory(staging))
                 {
-                    error = "Could not create the mod staging folder.";
+                    set_error(error, code, "staging", "Could not create the mod staging folder.");
                     return std::nullopt;
                 }
                 owns_staging = true;
@@ -600,7 +632,7 @@ namespace game_mods
                 {
                     if (!parts::ordinary_path(entry.path()))
                     {
-                        error = "Choose a pack without linked files or folders.";
+                        set_error(error, code, "linkedFiles", "Choose a pack without linked files or folders.");
                         return std::nullopt;
                     }
                     const auto dst = wrapper / entry.path().lexically_relative(source);
@@ -610,7 +642,7 @@ namespace game_mods
             }
             catch (const std::exception&)
             {
-                error = "The folder could not be copied.";
+                set_error(error, code, "copyFolder", "The folder could not be copied.");
                 return std::nullopt;
             }
         }
@@ -618,7 +650,7 @@ namespace game_mods
         const auto root = find_content_root(staging);
         if (!root)
         {
-            error = "The selected ZIP or folder must contain one content pack with a pack.json file.";
+            set_error(error, code, "noPack", "The selected ZIP or folder must contain one content pack with a pack.json file.");
             return std::nullopt;
         }
         mod_info info;
@@ -626,6 +658,7 @@ namespace game_mods
         if (!read_pack(*root, base, info, entries))
         {
             error = std::move(info.error);
+            code = std::move(info.detail);
             return std::nullopt;
         }
         std::error_code fs_error;
@@ -637,13 +670,13 @@ namespace game_mods
         if (!paths::component_from_utf8(name) || std::ranges::any_of(entries, [&](const auto& entry)
             { return entry.kind == 'F' && name.size() + 1 + entry.source.size() > path_limit; }))
         {
-            error = "The pack folder or one of its file paths is too long or unsafe.";
+            set_error(error, code, "nameTooLong", "The pack folder or one of its file paths is too long or unsafe.");
             return std::nullopt;
         }
         std::filesystem::rename(*root, folder / utils::string::utf8_to_path(name), fs_error);
         if (fs_error)
         {
-            error = "The mod could not be moved into the mods folder.";
+            set_error(error, code, "move", "The mod could not be moved into the mods folder.");
             return std::nullopt;
         }
 

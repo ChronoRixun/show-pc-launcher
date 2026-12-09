@@ -113,6 +113,9 @@ namespace roster_saves
             return ec ? "read" : "";
         }
 
+        // Saves come from other players: legacy names are decoded, encrypted entries refused.
+        constexpr archive::entry_options player_names{.player_names = true};
+
         std::string collect_zip(archive::zip_reader& zip, std::vector<entry>& entries)
         {
             const auto count = zip.count();
@@ -124,8 +127,11 @@ namespace roster_saves
             std::uint64_t compressed{};
             for (mz_uint index = 0; index < count; ++index)
             {
-                const auto item = zip.entry(index);
-                if (!item) return "unsafe";
+                archive::entry_issue issue;
+                const auto item = zip.entry(index, false, &issue, player_names);
+                if (!item)
+                    return issue.problem == archive::entry_problem::encrypted || issue.problem == archive::entry_problem::zipcrypto
+                        ? "encrypted" : "unsafe";
                 if (!bounded_path(item->relative) || item->compressed_size > compressed_file_cap ||
                     item->compressed_size > bytes_per_import - compressed) return "limits";
                 compressed += item->compressed_size;
@@ -368,7 +374,7 @@ namespace roster_saves
             if (zip)
             {
                 zip_sink sink{output, item.input.size, cancelled};
-                return zip->extract(item.input.zip_index, extract_bytes, &sink, cancelled) && sink.remaining == 0 &&
+                return zip->extract(item.input.zip_index, extract_bytes, &sink, cancelled, nullptr, player_names) && sink.remaining == 0 &&
                     FlushFileBuffers(output.file.get());
             }
             const auto file = paths::inspect(source / item.input.relative, false, true);
