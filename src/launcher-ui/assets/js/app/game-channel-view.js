@@ -364,7 +364,7 @@
     }
 
     // The start-up check (docs/game-channel.md#update-notice): the backend asks the feed only when its
-    // last result for the game's channel is missing or an hour old, and never offline.
+    // last result for the game's channel is missing or three hours old, and never offline.
     async function backgroundCheck(key) {
         await refresh(key);
         render();

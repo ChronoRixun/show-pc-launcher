@@ -9,6 +9,8 @@ namespace
 {
     using release_channel::channel;
     constexpr std::int64_t hour = 60ll * 60 * 1000;
+    constexpr std::int64_t recheck = 3 * hour;
+    constexpr std::int64_t play_gap = 30ll * 60 * 1000;
     constexpr std::int64_t start = 1'765'000'000'000;
 
     std::string set_json(const std::string& min_launcher)
@@ -78,15 +80,16 @@ TEST(update_notice_entry_round_trips_and_rejects_damage)
         CHECK(!update_notice::parse(damaged));
 }
 
-TEST(update_notice_checks_again_after_one_hour_on_request_and_never_offline)
+TEST(update_notice_checks_again_after_three_hours_on_request_and_never_offline)
 {
     const std::optional<update_notice::entry> cached = update_notice::entry{channel::stable, "0.2.10", "", 10, start};
     // Nothing cached yet: the start-up check asks.
     CHECK(update_notice::should_check(std::nullopt, channel::stable, start, false, false));
-    // Within an hour the cached result stands.
+    // Within three hours the cached result stands.
     CHECK(!update_notice::should_check(cached, channel::stable, start, false, false));
-    CHECK(!update_notice::should_check(cached, channel::stable, start + hour - 1, false, false));
-    CHECK(update_notice::should_check(cached, channel::stable, start + hour, false, false));
+    CHECK(!update_notice::should_check(cached, channel::stable, start + hour, false, false));
+    CHECK(!update_notice::should_check(cached, channel::stable, start + recheck - 1, false, false));
+    CHECK(update_notice::should_check(cached, channel::stable, start + recheck, false, false));
     // A result for the other channel, or from a clock that has since moved back, is not used.
     CHECK(update_notice::should_check(cached, channel::beta, start + hour, false, false));
     CHECK(update_notice::should_check(cached, channel::stable, start - hour, false, false));
@@ -105,9 +108,9 @@ TEST(update_notice_asks_again_once_the_launcher_a_set_needed_is_running)
     CHECK(update_notice::needs_newer_launcher(waiting, "not a version"));
     CHECK(!update_notice::needs_newer_launcher(waiting, "1.7.0"));
     CHECK(!update_notice::needs_newer_launcher({channel::stable, "0.3.0", "", 0, start}, "1.6.4"));
-    // Still too old: the stored result stands for an hour.
+    // Still too old: the stored result stands for three hours.
     CHECK(!update_notice::should_check(waiting, channel::stable, start + 1, false, false, "1.6.4"));
-    // Updated since: ask now, without waiting for an hour.
+    // Updated since: ask now, without waiting for three hours.
     CHECK(update_notice::should_check(waiting, channel::stable, start + 1, false, false, "1.7.0"));
     CHECK(!update_notice::should_check(waiting, channel::stable, start + hour, true, false, "1.7.0"));
 }
@@ -116,10 +119,13 @@ TEST(update_notice_paces_automatic_and_home_requests_per_game)
 {
     const update_notice::check_window show23{start}, show24;
     const update_notice::entry cached{channel::stable, "0.2.10", "", 10, start};
-    CHECK(show23.play_after(start + 299'999, std::nullopt) == start + 300'000);
-    CHECK(show23.play_after(start + 300'000, std::nullopt) == 0);
+    // Play, Host and Join: thirty minutes per game.
+    CHECK(show23.play_after(start + 299'999, std::nullopt) == start + play_gap);
+    CHECK(show23.play_after(start + play_gap - 1, std::nullopt) == start + play_gap);
+    CHECK(show23.play_after(start + play_gap, std::nullopt) == 0);
     CHECK(show24.play_after(start + 1, std::nullopt) == 0);
-    CHECK(show24.play_after(start + 1, cached) == start + 300'000);
+    CHECK(show24.play_after(start + 1, cached) == start + play_gap);
+    CHECK(show24.play_after(start + play_gap, cached) == 0);
     CHECK(!show23.home_due(start + 9'999));
     CHECK(show23.home_due(start + 10'000));
     CHECK(show24.home_due(start + 1));

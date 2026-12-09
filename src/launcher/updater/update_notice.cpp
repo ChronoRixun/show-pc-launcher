@@ -9,7 +9,7 @@ namespace update_notice
     namespace
     {
         constexpr std::size_t maximum_entry = 1024;
-        constexpr std::int64_t play_gap_ms = 5ll * 60 * 1000;
+        constexpr std::int64_t play_gap_ms = 30ll * 60 * 1000;
         constexpr std::int64_t home_gap_ms = 10ll * 1000;
 
         std::int64_t recent_deadline(std::int64_t at, std::int64_t now, std::int64_t gap)

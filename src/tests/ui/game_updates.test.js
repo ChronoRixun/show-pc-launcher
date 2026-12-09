@@ -86,7 +86,7 @@ function open({ games = [show23], channels = {}, settings = {}, status = {}, rep
             model.checks.push(background ? 'background' : 'forced');
             if (background && !model.due) return false;
             model.due = false;
-            if (reason === 'play') model.playAfter = view.clock.now + 5 * 60 * 1000;
+            if (reason === 'play') model.playAfter = view.clock.now + 30 * 60 * 1000;
             model.live = true;
             model.notice = model.minLauncher ? 'needsLauncher' : 'available';
             return true;
@@ -606,7 +606,7 @@ test('game updates: a new runtime that fails its check is undone and the previou
     assert.equal(stuck.sent('change-runtime').length, 1);
 });
 
-test('game updates: Play, Host and Join share the five-minute gap, and never check offline', async () => {
+test('game updates: Play, Host and Join share the thirty-minute gap, and never check offline', async () => {
     const view = open({ channels: { show23: channelModel('show23', { notice: '', playAfter: 0 }) },
         choices: ['Cancel', 'Cancel', 'Cancel', 'Cancel', 'Cancel'] });
     await view.clock.advance(0);
@@ -630,7 +630,11 @@ test('game updates: Play, Host and Join share the five-minute gap, and never che
     view.id('versus-target').value = 'ABCD-EFGH';
     view.id('versus-join').click();
     await view.clock.advance(2000);
-    assert.deepEqual(view.models.show23.checks, ['forced'], 'within five minutes the last check stands');
+    assert.deepEqual(view.models.show23.checks, ['forced'], 'within thirty minutes the last check stands');
+    await view.clock.advance(25 * 60 * 1000);
+    view.id('versus-join').click();
+    await view.clock.advance(2000);
+    assert.deepEqual(view.models.show23.checks, ['forced'], 'twenty-five minutes later the last check still stands');
     await view.clock.advance(5 * 60 * 1000);
     view.id('versus-join').click();
     await view.clock.advance(2000);

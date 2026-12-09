@@ -13,7 +13,7 @@
 // or on another channel. Play and manual checks have their own intervals. No network or file I/O here.
 namespace update_notice
 {
-    inline constexpr std::int64_t recheck_after_ms = 60ll * 60 * 1000;
+    inline constexpr std::int64_t recheck_after_ms = 3ll * 60 * 60 * 1000;
 
     struct entry
     {

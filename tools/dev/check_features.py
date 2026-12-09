@@ -1010,8 +1010,9 @@ def show26_update_and_play(work, exe, env, name, release=None):
             expect(launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle", timeout=60)["message"], "")
             expect(journal()["current"]["version"], first)
 
-        # The next start can use the cache. Publish 0.1.9 while the launcher is open.
-        set_cached_check_age(10)
+        # The next start can use the cache (younger than the start-up check's three hours, older than
+        # Play's thirty minutes). Publish 0.1.9 while the launcher is open.
+        set_cached_check_age(40)
         listing = f"/repos/{fixture.repo}/releases?per_page=30"
         before = requests.count(listing)
         with session(instance, available_ports()[0], exe, run_env) as launcher:
@@ -4555,7 +4556,7 @@ def game_update_notice(work, exe, env, name, packager):
             settings["show23-update-check"] = json.dumps({"channel": "stable",
                 "version": version if case == "limited" else "0.2.8", "needsLauncher": "",
                 "size": 4096 if case == "limited" else 0,
-                "checkedAt": int(time.time() * 1000) - (1 if case == "home" else 10) * 60 * 1000})
+                "checkedAt": int(time.time() * 1000) - (1 if case == "home" else 40) * 60 * 1000})
         write(properties, (json.dumps(settings, indent=2) + "\n").encode())
         draft = root / "draft"
         stage_bundle(draft, version)
@@ -4738,7 +4739,7 @@ def game_update_notice(work, exe, env, name, packager):
             result = {"notice": notice, "prompt": asked, "trace": trace["argv"][0], "zipRequests": zips,
                       "runtime": (install / "manifests/runtime.txt").read_text().strip()}
             if case == "launcher":
-                # A second start within an hour shows the stored result and asks the feed nothing.
+                # A second start within three hours shows the stored result and asks the feed nothing.
                 before = len(requests)
                 with session(instance, available_ports()[0], exe, run_env) as launcher:
                     launcher.wait_command("get-show23", lambda s: s["ready"] and not s["checkingRuntime"])

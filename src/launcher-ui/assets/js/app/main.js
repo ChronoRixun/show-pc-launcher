@@ -2448,7 +2448,7 @@
     }
 
     // After the launcher's own check: each set-up game's channel, one after another. The backend asks
-    // the feed only when its last result is missing or an hour old.
+    // the feed only when its last result is missing or three hours old.
     async function checkGameUpdates() {
         const view = window.GameChannelView;
         if (!view || offlineNow()) return;
