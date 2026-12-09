@@ -6,6 +6,7 @@
 #include <share.h>
 #include <tomcrypt.h>
 #include <utils/finally.hpp>
+#include <utils/logger.hpp>
 #include <utils/string.hpp>
 
 namespace archive
@@ -789,9 +790,15 @@ namespace archive
         if (count > limits.entries) return fail("tooManyEntries", explain("contains too many entries"));
 
         // Names are decoded first; duplicates, case variants and a file used as a folder are
-        // compared on the decoded paths.
+        // compared on the decoded paths. Folders whose names differ only in case merge, as Windows
+        // and the game's overlay ignore case; files whose paths differ only in case are refused.
         enum class node { implied_directory, directory, file };
         std::map<fs::path, node, path_less> nodes;
+        std::vector<std::pair<fs::path, fs::path>> merged;
+        const auto merge = [&merged](const fs::path& kept, const fs::path& variant)
+        {
+            if (std::ranges::find(merged, std::pair{kept, variant}) == merged.end()) merged.emplace_back(kept, variant);
+        };
         std::vector<zip_entry> entries;
         entries.reserve(count);
         std::uint64_t expanded{};
@@ -828,19 +835,35 @@ namespace archive
             const auto [at, inserted] = nodes.try_emplace(entry->relative, kind);
             if (!inserted)
             {
-                if (at->first != entry->relative || kind == node::file || at->second == node::file) return duplicate();
+                if (kind == node::file || at->second == node::file) return duplicate();
+                if (at->first != entry->relative) merge(at->first, entry->relative);
                 at->second = kind;
             }
             for (auto parent = entry->relative.parent_path(); !parent.empty(); parent = parent.parent_path())
             {
                 const auto [folder, added] = nodes.try_emplace(parent, node::implied_directory);
                 if (added) continue;
-                if (folder->first != parent || folder->second == node::file) return duplicate();
+                if (folder->second == node::file) return duplicate();
+                if (folder->first != parent) merge(folder->first, parent);
                 break;
             }
             encrypted |= entry->aes.has_value();
             expanded += entry->size;
             entries.push_back(std::move(*entry));
+        }
+        if (!merged.empty())
+        {
+            // ZIP-relative names only, in their printable form.
+            const auto shown = [&](const fs::path& folder)
+            {
+                return quoted(display_name(utils::string::path_to_utf8(folder.generic_wstring())));
+            };
+            constexpr std::size_t listed = 5;
+            std::string names;
+            for (std::size_t i = 0; i < merged.size() && i < listed; ++i)
+                names += std::format("{}{} with {}", i ? ", " : "", shown(merged[i].first), shown(merged[i].second));
+            if (merged.size() > listed) names += std::format(" and {} more", merged.size() - listed);
+            utils::logger::write("{}: merged folders whose names differ only in case: {}", label, names);
         }
 
         // Every encrypted entry is checked against the password and authenticated before any

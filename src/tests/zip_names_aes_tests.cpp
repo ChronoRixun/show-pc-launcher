@@ -9,8 +9,13 @@
 #include <utils/string.hpp>
 #include <versions/records.hpp>
 
+#include <cstdio>
 #include <fstream>
+#include <functional>
+#include <io.h>
 #include <map>
+#include <set>
+#include <utils/finally.hpp>
 
 // Player ZIP names (legacy code page, Info-ZIP Unicode Path, '\' separators) and WinZip AES
 // passwords for mod packs. The archives are written byte by byte with synthetic content.
@@ -275,6 +280,44 @@ namespace
 
     const std::string seven_zip_pack =
         R"({"name":"Synthetic pack","files":[{"path":"PS4/text.bin","source":"text.bin"}],"note":"synthetic synthetic synthetic synthetic"})";
+
+    // Runs action with stdout sent to file and returns what it wrote. The logger also writes its
+    // lines to stdout when the test has no launcher data directory.
+    std::string capture_log(const fs::path& file, const std::function<void()>& action)
+    {
+        {
+            std::FILE* output{};
+            CHECK(_wfopen_s(&output, file.c_str(), L"wb") == 0);
+            if (!output) return "(not captured)";
+            const auto close = utils::finally([&] { std::fclose(output); });
+            const auto console = _fileno(stdout);
+            const auto saved = _dup(console);
+            CHECK(saved >= 0);
+            if (saved < 0) return "(not captured)";
+            const auto restore = utils::finally([&]
+            {
+                std::fflush(stdout);
+                _dup2(saved, console);
+                _close(saved);
+            });
+            std::fflush(stdout);
+            const auto redirected = _dup2(_fileno(output), console) == 0;
+            CHECK(redirected);
+            if (!redirected) return "(not captured)";
+            action();
+        }
+        std::ifstream file_stream(file, std::ios::binary);
+        std::string log{std::istreambuf_iterator<char>(file_stream), std::istreambuf_iterator<char>()};
+        std::fputs(log.c_str(), stdout);
+        return log;
+    }
+
+    std::set<std::wstring> children(const fs::path& folder)
+    {
+        std::set<std::wstring> names;
+        for (const auto& item : fs::directory_iterator(folder)) names.insert(item.path().filename().native());
+        return names;
+    }
 }
 
 TEST(zip_names_decode_legacy_unicode_path_and_flagged_names)
@@ -346,7 +389,10 @@ TEST(zip_names_refuse_duplicates_and_case_clashes_after_decoding)
         {stored("pack.json", pack_json), stored("\xA5.txt", "upper"), stored(n_tilde + ".txt", "lower", 0x800)},
         {stored("pack.json", pack_json), stored("Folder\\a.txt", "x"), stored("Folder/a.txt", "y")},
         {stored("pack.json", pack_json), stored("a", "file"), stored("a/b", "child")},
-        {stored("pack.json", pack_json), stored("Dir/a", "x"), stored("dir/b", "y")},
+        {stored("pack.json", pack_json), stored("Dir/a", "x"), stored("dir/A", "y")},
+        {stored("pack.json", pack_json), folder("Dir/"), stored("dir/a", "x"), stored("DIR/A", "y")},
+        {stored("pack.json", pack_json), stored("a", "file"), stored("A/b", "child")},
+        {stored("pack.json", pack_json), folder("A/"), stored("a", "file")},
     };
     for (const auto& entries : clashes)
     {
@@ -358,6 +404,40 @@ TEST(zip_names_refuse_duplicates_and_case_clashes_after_decoding)
         CHECK(result.error.find(result.value("name")) != std::string::npos);
         CHECK(work.untouched());
     }
+}
+
+TEST(zip_names_merge_folders_that_differ_only_in_case)
+{
+    // Windows and the game's overlay ignore case, so these land in one folder as in 1.8.0.
+    work_folder work;
+    outcome result;
+    const auto log = capture_log(work.root / "merge.log", [&]
+    {
+        result = import_zip(work, "merge.zip", {stored("pack.json", pack_json), stored("text.bin", "x"),
+            folder("PS4/"), stored("PS4/a.txt", "first"), folder("ps4/"), stored("ps4/b.txt", "second"),
+            stored("Ps4/Data/c.txt", "third"), stored("ps4\\DATA\\d.txt", "fourth")});
+    });
+    CHECK(result.name == "merge");
+    CHECK(result.error.empty());
+    CHECK(result.detail.code.empty());
+    const auto pack = work.mods / "merge";
+    CHECK(children(pack) == std::set<std::wstring>({L"pack.json", L"text.bin", L"PS4"}));
+    CHECK(children(pack / "PS4") == std::set<std::wstring>({L"a.txt", L"b.txt", L"Data"}));
+    CHECK(children(pack / "PS4/Data") == std::set<std::wstring>({L"c.txt", L"d.txt"}));
+    CHECK(work.read("merge/PS4/a.txt") == "first");
+    CHECK(work.read("merge/PS4/b.txt") == "second");
+    CHECK(work.read("merge/PS4/Data/c.txt") == "third");
+    CHECK(work.read("merge/PS4/Data/d.txt") == "fourth");
+
+    // One line names the merged folders by their names inside the ZIP, never a path on this PC.
+    constexpr std::string_view line = "mod ZIP: merged folders whose names differ only in case: ";
+    CHECK(log.find(line) != std::string::npos);
+    CHECK(log.find(line) == log.rfind(line));
+    const auto quote = [](std::string_view name) { return "\xE2\x80\x9C" + std::string(name) + "\xE2\x80\x9D"; };
+    CHECK(log.find(quote("PS4") + " with " + quote("ps4")) != std::string::npos);
+    CHECK(log.find(quote("PS4") + " with " + quote("Ps4")) != std::string::npos);
+    CHECK(log.find(quote("Ps4/Data") + " with " + quote("ps4/DATA")) != std::string::npos);
+    CHECK(log.find(utils::string::path_to_utf8(work.root.filename())) == std::string::npos);
 }
 
 TEST(zip_names_name_the_refused_entry_in_a_printable_form)

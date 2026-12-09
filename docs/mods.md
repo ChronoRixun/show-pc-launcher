@@ -69,9 +69,11 @@ Names inside a ZIP may use UTF-8 (the ZIP's UTF-8 flag), an Info-ZIP Unicode Pat
 field, or the old DOS code page (CP437) that WinRAR, 7-Zip and Windows use when a
 name has no characters outside that code page. A name that is already valid UTF-8
 is kept. Backslashes between folders, as Windows PowerShell 5.1 writes them, count
-as `/`. All path checks above apply to the decoded name, and two entries whose
-decoded names differ only in case are refused. When a name can't be used, the
-Mods page names the entry.
+as `/`. All path checks above apply to the decoded name. Folders in a mod ZIP
+whose names differ only in case are merged into one, as Windows treats them as the
+same folder. Two files whose paths differ only in case, and a file and a folder
+with the same name, are refused. When a name can't be used, the Mods page names
+the entry.
 
 A mod ZIP may be protected with a password using WinZip AES encryption (AES-128,
 AES-192 or AES-256, as 7-Zip and WinRAR write it). **Add mod (.zip)** asks for the
@@ -83,6 +85,7 @@ ZipCrypto encryption is refused because it is not safe: re-zip with AES-256 in
 
 - The password protects the ZIP file. After import the pack is stored unencrypted on this PC.
 - ZIP passwords protect the files' contents; file names inside the ZIP stay visible.
+- The launcher clears the password from its own memory after import; it can't guarantee the browser component's copies are wiped immediately.
 
 With a supporting engine, Play revalidates enabled packs in load order and writes the
 engine's `BBMODS1` manifest inside this game's `data/mods` folder. File sources
