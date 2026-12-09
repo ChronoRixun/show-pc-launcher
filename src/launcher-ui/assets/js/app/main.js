@@ -1516,6 +1516,47 @@
         const result = reason && reason !== 'needsCarry' ? t('show26Render.' + reason) :
             render.message ? t('show26Render.failed') + ' ' + redactProfilePaths(render.message) : '';
         if ($('show26-render-result').textContent !== result) status('show26-render-result', result);
+        // The launcher chose this size for the graphics card: say so once, for the rest of this Settings visit.
+        if (render.autoSize && !state.renderAutoNote && !state.renderAutoDismissed) {
+            state.renderAutoNote = render.autoSize;
+            state.show26Render = { ...render, autoSize: undefined };
+            run('ack-show26-render-auto').catch(console.error);
+        }
+        const note = state.renderAutoNote;
+        const autoText = note ? t('show26Render.autoSet', { size: note.size, gb: gigabytes(note.mib) }) : '';
+        if ($('show26-render-auto').textContent !== autoText) status('show26-render-auto', autoText);
+        paintShadows();
+    }
+
+    // "NVIDIA GeForce GTX 1660 Ti" reads as "GTX 1660 Ti"; a name without a model number keeps its family.
+    function shortCardName(name) {
+        let short = String(name || '').replace(/\((R|TM)\)/gi, '').replace(/\s+/g, ' ').trim();
+        short = short.replace(/^(NVIDIA|AMD|ATI|Intel) /i, '');
+        const model = short.replace(/^(GeForce|Radeon) /i, '');
+        if (/\d/.test(model)) short = model;
+        return short || String(name || '');
+    }
+
+    function gigabytes(mib) {
+        const value = Number(mib) || 0;
+        return value >= 1024 ? String(Math.round(value / 1024)) : String(Math.round(value / 102.4) / 10);
+    }
+
+    function paintShadows() {
+        const shadows = state.show26Render?.shadows;
+        const row = $('show26-shadows-row');
+        row.hidden = !shadows?.offered;
+        if (row.hidden) return;
+        const value = state.savingShadows || shadows.value || 'auto';
+        setRadio('show26-shadows', value);
+        const automatic = shadows.auto || { checking: true };
+        const explanation = value !== 'auto' ? '' : automatic.checking ? t('show26Shadows.autoChecking') :
+            !automatic.detected ? t('show26Shadows.autoUndetected') :
+                t(automatic.on ? 'show26Shadows.autoOn' : 'show26Shadows.autoOff',
+                    { card: shortCardName(automatic.name), gb: gigabytes(automatic.mib) });
+        if ($('show26-shadows-auto').textContent !== explanation) status('show26-shadows-auto', explanation);
+        const failed = state.shadowsFailed ? t('show26Shadows.failed') : '';
+        if ($('show26-shadows-result').textContent !== failed) status('show26-shadows-result', failed);
     }
 
     async function followRenderSize() {
@@ -1540,6 +1581,9 @@
             }
         } finally {
             state.followingRenderSize = false;
+            state.renderAutoNote = null;
+            state.renderAutoDismissed = false;
+            state.shadowsFailed = false;
         }
     }
 
@@ -1774,6 +1818,11 @@
     async function openSettings() {
         showPage('settings');
         state.refreshRenderSize = true;
+        // Each visit starts afresh, even when the previous visit's poll has not noticed it ended.
+        state.renderAutoNote = null;
+        state.renderAutoDismissed = false;
+        state.shadowsFailed = false;
+        if (state.show26Render) paintRenderSize();
         followRenderSize().catch(console.error);
         // Import from show23-pc: look for show23-pc folders again (one may have been updated or moved since).
         window.MigrationView?.refresh().catch(console.error);
@@ -1970,6 +2019,8 @@
             if (select.disabled || Array.from(select.options).find(option => option.value === select.value)?.disabled) return;
             const value = select.value;
             state.savingRenderSize = true;
+            state.renderAutoNote = null;
+            state.renderAutoDismissed = true;
             paintRenderSize();
             try {
                 state.show26Render = await run('set-show26-render-size', { value }) || state.show26Render;
@@ -1979,6 +2030,25 @@
                 paintRenderSize();
             }
         });
+        for (const choice of ['auto', 'on', 'off']) {
+            bind('show26-shadows-choice-' + choice, 'click', async () => {
+                if (state.savingShadows || choice === (state.show26Render?.shadows?.value || 'auto')) return;
+                state.savingShadows = choice;
+                state.shadowsFailed = false;
+                paintShadows();
+                try {
+                    const saved = await run('set-show26-shadows', { value: choice });
+                    state.shadowsFailed = !saved?.accepted;
+                    if (saved?.shadows) state.show26Render = saved;
+                } catch (error) {
+                    state.shadowsFailed = true;
+                    throw error;
+                } finally {
+                    state.savingShadows = '';
+                    paintShadows();
+                }
+            });
+        }
         for (const channel of ['stable', 'beta']) {
             bind('channel-' + channel, 'click', async () => {
                 if (state.savingChannel || channel === state.settings.channel ||

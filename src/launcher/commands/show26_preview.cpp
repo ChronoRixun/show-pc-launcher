@@ -163,6 +163,31 @@ namespace commands::show26_preview
             return show26::render_sizes[static_cast<unsigned>(size)];
         }
 
+        // A render size the launcher picked for the card ("900p 6144"), and whether Settings showed the note.
+        constexpr auto render_auto_property = "show26-render-size-auto";
+        constexpr auto render_auto_seen_property = "show26-render-size-auto-seen";
+
+        // Once, for a player who never chose a render size: save the card's size as if it was chosen.
+        void choose_first_render_size(const show26::render_support& support, const bool requires_carry,
+            const utils::gpu::detection& card)
+        {
+            const auto size = show26::first_render_size(utils::properties::load(property_keys::SHOW26_RENDER_SIZE),
+                support, requires_carry, card);
+            if (!size) return;
+            const std::string name(render_name(*size));
+            utils::properties::store(property_keys::SHOW26_RENDER_SIZE, name);
+            utils::properties::store(render_auto_property, name + " " + std::to_string(card.dedicated_mib));
+            utils::properties::store(render_auto_seen_property, "");
+            utils::logger::write("Show 26 render size set automatically to {} for {}, {} MB", name, card.name,
+                card.dedicated_mib);
+        }
+
+        show26::shadow_setting saved_shadow_setting()
+        {
+            return show26::parse_shadow_setting(utils::properties::load(show26::shadow_property).value_or(""))
+                .value_or(show26::shadow_setting::automatic);
+        }
+
         bool offline()
         {
             return utils::flags::has_flag("offline") || utils::properties::load(property_keys::OFFLINE_MODE) == "true";
@@ -674,6 +699,20 @@ namespace commands::show26_preview
                 // An override, so it wins over an ANYPS5_FULLSCREEN the launcher inherited.
                 environment.push_back(show26::fullscreen_environment(
                     utils::properties::load(property_keys::FULLSCREEN) == "true"));
+                // Packages that list shadow_scale always get an explicit value, replacing inherited ones.
+                bool shadows{};
+                {
+                    std::lock_guard lock(mutex);
+                    shadows = render_fingerprint == runtime.fingerprint && render_capabilities.shadow_scale;
+                }
+                if (shadows)
+                {
+                    const auto setting = saved_shadow_setting();
+                    const auto choice = show26::resolve_shadows(setting,
+                        setting == show26::shadow_setting::automatic ? utils::gpu::detect() : utils::gpu::detection{});
+                    utils::logger::write("Show 26 lighter shadows: {} ({})", choice.on ? "on" : "off", choice.reason);
+                    for (auto& entry : show26::shadow_environment(choice)) environment.push_back(std::move(entry));
+                }
             }
             // Keep script scratch files on the validated launcher side of the dump boundary.
             environment.emplace_back(L"TEMP", logs.path.native());
@@ -988,6 +1027,8 @@ namespace commands::show26_preview
             if (auto error = runtime_verification(runtime, operation); !error.empty()) return {std::move(error)};
             const auto support = capabilities(runtime, stop, operation == task::render_probe);
             if (operation == task::render_probe || stop.stop_requested()) return {};
+            if (operation == task::play)
+                choose_first_render_size(support, !runtime.multipart && !runtime.carry_over, utils::gpu::detect());
             const auto wanted = requested.value_or(saved_render_size());
             if (requested && !support.supports(wanted)) return {"This Show 26 package does not support that render size."};
             const auto render = support.supports(wanted) ? wanted : show26::render_size::full;
@@ -1188,6 +1229,8 @@ namespace commands::show26_preview
                 return {"Use Restore previous before reopening a legacy Show 26 run."};
             const auto support = capabilities(runtime, stop_token, operation == task::render_probe);
             if (operation == task::render_probe || stop_token.stop_requested()) return {};
+            if (operation == task::play)
+                choose_first_render_size(support, !runtime.multipart && !runtime.carry_over, utils::gpu::detect());
             const auto wanted = requested.value_or(saved_render_size());
             if (requested && !support.supports(wanted)) return {"This Show 26 package does not support that render size."};
             auto render = support.supports(wanted) ? wanted : show26::render_size::full;
@@ -1335,6 +1378,8 @@ namespace commands::show26_preview
             utils::properties::store(property_keys::SHOW26_RENDER_SIZE, size);
             if (utils::properties::load(property_keys::SHOW26_RENDER_SIZE) != size)
                 return {"Could not save the Show 26 render size."};
+            // The player's own choice: the automatic note no longer applies.
+            utils::properties::store(render_auto_property, "");
             return {};
         }
 
@@ -1616,6 +1661,38 @@ namespace commands::show26_preview
             }
             add_text(response, "message", refused ? "Show 26 is busy or the render size is unavailable." :
                 results[static_cast<std::size_t>(task::render)].message, a);
+
+            // The one-time note for a size the launcher picked, until Settings has shown it.
+            const auto note = utils::properties::load(render_auto_property).value_or("");
+            const auto space = note.find(' ');
+            const auto noted = space == note.npos ? std::nullopt : show26::parse_render_size(note.substr(0, space));
+            std::uint64_t noted_mib{};
+            const bool number = space != note.npos && std::from_chars(note.data() + space + 1,
+                note.data() + note.size(), noted_mib).ptr == note.data() + note.size() && space + 1 < note.size();
+            if (noted && number && *noted != show26::render_size::full && saved_render_size() == *noted &&
+                utils::properties::load(render_auto_seen_property).value_or("") != "true")
+            {
+                rapidjson::Value automatic(rapidjson::kObjectType);
+                add_text(automatic, "size", render_name(*noted), a);
+                automatic.AddMember("mib", noted_mib, a);
+                response.AddMember("autoSize", automatic, a);
+            }
+
+            const auto card = utils::gpu::ready();
+            rapidjson::Value shadows(rapidjson::kObjectType);
+            shadows.AddMember("offered", known && support.shadow_scale, a);
+            add_text(shadows, "value", show26::shadow_settings[static_cast<unsigned>(saved_shadow_setting())], a);
+            rapidjson::Value automatic(rapidjson::kObjectType);
+            automatic.AddMember("checking", !card, a);
+            if (card)
+            {
+                automatic.AddMember("on", show26::resolve_shadows(show26::shadow_setting::automatic, *card).on, a);
+                automatic.AddMember("detected", card->found, a);
+                add_text(automatic, "name", card->found ? card->name : "", a);
+                automatic.AddMember("mib", card->dedicated_mib, a);
+            }
+            shadows.AddMember("auto", automatic, a);
+            response.AddMember("shadows", shadows, a);
         }
     }
 
@@ -1936,7 +2013,32 @@ namespace commands::show26_preview
             std::lock_guard lock(mutex);
             const auto fingerprint = selected_render_fingerprint();
             probe_render_size(fingerprint, request.IsObject() && request.HasMember("refresh") && request["refresh"].IsTrue());
+            // The first Settings view after the package reports its sizes decides a size the player never chose.
+            // Detection runs on a background thread; until it is known this waits for the next poll.
+            if (const auto card = utils::gpu::ready(); card && !fingerprint.empty() && fingerprint == render_fingerprint &&
+                render_block_reason(fingerprint).empty())
+                choose_first_render_size(render_capabilities, render_requires_carry, *card);
             render_status(response, fingerprint);
+        });
+        ui.add_command("set-show26-shadows", [](const auto& request, auto& response)
+        {
+            std::lock_guard lock(mutex);
+            const auto value = field(request, "value");
+            const bool accepted = show26::parse_shadow_setting(value).has_value();
+            if (accepted)
+            {
+                utils::properties::store(show26::shadow_property, value);
+                utils::logger::write("Show 26 lighter shadows setting: {}", value);
+            }
+            render_status(response, selected_render_fingerprint());
+            response.AddMember("accepted", accepted && utils::properties::load(show26::shadow_property) == value,
+                response.GetAllocator());
+        });
+        ui.add_command("ack-show26-render-auto", [](const auto&, auto& response)
+        {
+            std::lock_guard lock(mutex);
+            utils::properties::store(render_auto_seen_property, "true");
+            response.SetBool(true);
         });
         ui.add_command("set-show26-render-size", [](const auto& request, auto& response)
         {

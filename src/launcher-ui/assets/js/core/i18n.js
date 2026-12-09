@@ -323,7 +323,20 @@
                 "noSizes": "This package only supports the default render size",
                 "setupRequired": "Set up MLB The Show 26 to change its render size",
                 "launcherStarting": "Wait for the launcher to finish starting",
-                "failed": "Could not change the render size."
+                "failed": "Could not change the render size.",
+                "autoSet": "Set to {{size}} for your {{gb}} GB graphics card; change it here."
+            },
+            "show26Shadows": {
+                "label": "Lighter shadows (saves video memory)",
+                "help": "Uses smaller shadow maps, about 200 MB less video memory, slightly softer shadows near objects.",
+                "auto": "Auto",
+                "on": "On",
+                "off": "Off",
+                "autoOn": "Auto: On ({{card}}, {{gb}} GB)",
+                "autoOff": "Auto: Off ({{card}}, {{gb}} GB)",
+                "autoUndetected": "Auto: Off (graphics card not detected)",
+                "autoChecking": "Auto: checking the graphics card…",
+                "failed": "Could not save this setting."
             },
             "resolution": {
                 "label": "Resolution (MLB The Show 20, 23 and 24)",
@@ -1476,7 +1489,20 @@
                 "noSizes": "Ce package prend uniquement en charge la résolution de rendu par défaut",
                 "setupRequired": "Configurez MLB The Show 26 pour modifier sa résolution de rendu",
                 "launcherStarting": "Patientez jusqu’à la fin du démarrage du lanceur",
-                "failed": "Impossible de modifier la résolution de rendu."
+                "failed": "Impossible de modifier la résolution de rendu.",
+                "autoSet": "Réglée sur {{size}} pour votre carte graphique de {{gb}} Go ; modifiable ici."
+            },
+            "show26Shadows": {
+                "label": "Ombres allégées (économise la mémoire vidéo)",
+                "help": "Cartes d’ombres plus petites : environ 200 Mo de mémoire vidéo en moins, ombres un peu plus douces près des objets.",
+                "auto": "Auto",
+                "on": "Activé",
+                "off": "Désactivé",
+                "autoOn": "Auto : activé ({{card}}, {{gb}} Go)",
+                "autoOff": "Auto : désactivé ({{card}}, {{gb}} Go)",
+                "autoUndetected": "Auto : désactivé (carte graphique non détectée)",
+                "autoChecking": "Auto : détection de la carte graphique…",
+                "failed": "Impossible d’enregistrer ce réglage."
             },
             "resolution": {
                 "label": "Résolution (MLB The Show 20, 23 et 24)",
@@ -2619,7 +2645,20 @@
                 "noSizes": "Este paquete solo admite la resolución de renderizado predeterminada",
                 "setupRequired": "Configura MLB The Show 26 para cambiar su resolución de renderizado",
                 "launcherStarting": "Espera a que termine de iniciarse el iniciador",
-                "failed": "No se pudo cambiar la resolución de renderizado."
+                "failed": "No se pudo cambiar la resolución de renderizado.",
+                "autoSet": "Ajustada a {{size}} para tu tarjeta gráfica de {{gb}} GB; puedes cambiarla aquí."
+            },
+            "show26Shadows": {
+                "label": "Sombras ligeras (ahorra memoria de vídeo)",
+                "help": "Usa mapas de sombras más pequeños: unos 200 MB menos de memoria de vídeo y sombras algo más suaves cerca de los objetos.",
+                "auto": "Auto",
+                "on": "Sí",
+                "off": "No",
+                "autoOn": "Auto: sí ({{card}}, {{gb}} GB)",
+                "autoOff": "Auto: no ({{card}}, {{gb}} GB)",
+                "autoUndetected": "Auto: no (no se detectó la tarjeta gráfica)",
+                "autoChecking": "Auto: detectando la tarjeta gráfica…",
+                "failed": "No se pudo guardar este ajuste."
             },
             "resolution": {
                 "label": "Resolución (MLB The Show 20, 23 y 24)",
@@ -3762,7 +3801,20 @@
                 "noSizes": "Этот пакет поддерживает только разрешение рендеринга по умолчанию",
                 "setupRequired": "Настройте MLB The Show 26, чтобы изменить разрешение рендеринга",
                 "launcherStarting": "Дождитесь завершения запуска программы",
-                "failed": "Не удалось изменить разрешение рендеринга."
+                "failed": "Не удалось изменить разрешение рендеринга.",
+                "autoSet": "Выбрано {{size}} для вашей видеокарты на {{gb}} ГБ; можно изменить здесь."
+            },
+            "show26Shadows": {
+                "label": "Облегчённые тени (экономят видеопамять)",
+                "help": "Карты теней меньшего размера: примерно на 200 МБ меньше видеопамяти, тени у объектов чуть мягче.",
+                "auto": "Авто",
+                "on": "Вкл.",
+                "off": "Выкл.",
+                "autoOn": "Авто: вкл. ({{card}}, {{gb}} ГБ)",
+                "autoOff": "Авто: выкл. ({{card}}, {{gb}} ГБ)",
+                "autoUndetected": "Авто: выкл. (видеокарта не обнаружена)",
+                "autoChecking": "Авто: определяем видеокарту…",
+                "failed": "Не удалось сохранить настройку."
             },
             "resolution": {
                 "label": "Разрешение (MLB The Show 20, 23 и 24)",

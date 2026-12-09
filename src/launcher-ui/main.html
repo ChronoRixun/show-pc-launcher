@@ -505,15 +505,29 @@
                                     <p class="set-help" id="show26-render-help" data-i18n="show26Render.help">Lower sizes use less video memory. Try 1080p, then 720p, if the field is slow on a graphics card with 8 GB or less.</p>
                                     <p class="set-help" id="show26-render-needs" hidden></p>
                                     <p class="set-help" id="show26-render-result" role="status" hidden></p>
+                                    <p class="set-help" id="show26-render-auto" role="status" hidden></p>
                                 </div>
                                 <div class="select-wrap">
-                                    <select id="show26-render-size" aria-describedby="show26-render-scope show26-render-help show26-render-needs show26-render-result" disabled>
+                                    <select id="show26-render-size" aria-describedby="show26-render-scope show26-render-help show26-render-needs show26-render-result show26-render-auto" disabled>
                                         <option value="full">Full</option>
                                         <option value="1080p">1080p</option>
                                         <option value="900p" disabled>900p</option>
                                         <option value="720p" disabled>720p</option>
                                     </select>
                                     <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg>
+                                </div>
+                            </div>
+                            <div class="set-row" id="show26-shadows-row" hidden>
+                                <div>
+                                    <span class="set-name" id="show26-shadows-label" data-i18n="show26Shadows.label">Lighter shadows (saves video memory)</span>
+                                    <p class="set-help" id="show26-shadows-help" data-i18n="show26Shadows.help">Uses smaller shadow maps, about 200 MB less video memory, slightly softer shadows near objects.</p>
+                                    <p class="set-help" id="show26-shadows-auto" role="status" hidden></p>
+                                    <p class="set-help" id="show26-shadows-result" role="status" hidden></p>
+                                </div>
+                                <div class="seg toggle-group" id="show26-shadows" role="radiogroup" aria-labelledby="show26-shadows-label" aria-describedby="show26-shadows-help show26-shadows-auto show26-shadows-result">
+                                    <button type="button" class="toggle-btn on" id="show26-shadows-choice-auto" role="radio" aria-checked="true" tabindex="0" data-choice="auto"><span data-i18n="show26Shadows.auto">Auto</span></button>
+                                    <button type="button" class="toggle-btn" id="show26-shadows-choice-on" role="radio" aria-checked="false" tabindex="-1" data-choice="on"><span data-i18n="show26Shadows.on">On</span></button>
+                                    <button type="button" class="toggle-btn" id="show26-shadows-choice-off" role="radio" aria-checked="false" tabindex="-1" data-choice="off"><span data-i18n="show26Shadows.off">Off</span></button>
                                 </div>
                             </div>
                         </section>

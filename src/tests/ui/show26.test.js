@@ -700,3 +700,171 @@ test('Settings identifies which games use the three display controls in every la
     }
     assert.match(view.id('show26-render-size').getAttribute('aria-describedby'), /show26-render-scope/);
 });
+
+const shadowStrings = {
+    en: { label: 'Lighter shadows (saves video memory)', auto: 'Auto', on: 'On', off: 'Off',
+        help: 'Uses smaller shadow maps, about 200 MB less video memory, slightly softer shadows near objects.',
+        autoOn: 'Auto: On (GTX 1660 Ti, 6 GB)', autoOff: 'Auto: Off (RTX 4070, 12 GB)',
+        undetected: 'Auto: Off (graphics card not detected)',
+        autoSet: 'Set to 900p for your 6 GB graphics card; change it here.' },
+    fr: { label: 'Ombres allégées (économise la mémoire vidéo)', auto: 'Auto', on: 'Activé', off: 'Désactivé',
+        help: 'Cartes d’ombres plus petites : environ 200 Mo de mémoire vidéo en moins, ombres un peu plus douces près des objets.',
+        autoOn: 'Auto : activé (GTX 1660 Ti, 6 Go)', autoOff: 'Auto : désactivé (RTX 4070, 12 Go)',
+        undetected: 'Auto : désactivé (carte graphique non détectée)',
+        autoSet: 'Réglée sur 900p pour votre carte graphique de 6 Go ; modifiable ici.' },
+    es: { label: 'Sombras ligeras (ahorra memoria de vídeo)', auto: 'Auto', on: 'Sí', off: 'No',
+        help: 'Usa mapas de sombras más pequeños: unos 200 MB menos de memoria de vídeo y sombras algo más suaves cerca de los objetos.',
+        autoOn: 'Auto: sí (GTX 1660 Ti, 6 GB)', autoOff: 'Auto: no (RTX 4070, 12 GB)',
+        undetected: 'Auto: no (no se detectó la tarjeta gráfica)',
+        autoSet: 'Ajustada a 900p para tu tarjeta gráfica de 6 GB; puedes cambiarla aquí.' },
+    ru: { label: 'Облегчённые тени (экономят видеопамять)', auto: 'Авто', on: 'Вкл.', off: 'Выкл.',
+        help: 'Карты теней меньшего размера: примерно на 200 МБ меньше видеопамяти, тени у объектов чуть мягче.',
+        autoOn: 'Авто: вкл. (GTX 1660 Ti, 6 ГБ)', autoOff: 'Авто: выкл. (RTX 4070, 12 ГБ)',
+        undetected: 'Авто: выкл. (видеокарта не обнаружена)',
+        autoSet: 'Выбрано 900p для вашей видеокарты на 6 ГБ; можно изменить здесь.' }
+};
+const smallCard = { checking: false, detected: true, on: true, name: 'NVIDIA GeForce GTX 1660 Ti', mib: 6144 };
+const largeCard = { checking: false, detected: true, on: false, name: 'NVIDIA GeForce RTX 4070', mib: 12282 };
+
+function shadowState(view) {
+    return Array.from(view.id('show26-shadows').querySelectorAll('[data-choice]'),
+        button => [button.dataset.choice, button.getAttribute('aria-checked'), button.classList.contains('on')]);
+}
+
+test('Show 26 hides Lighter shadows for a package without the shadow_scale capability', async () => {
+    const view = open({}, {
+        'get-show26-render-size': { value: 'full', sizes: ['full', '1080p', '900p', '720p'],
+            shadows: { offered: false, value: 'auto', auto: smallCard } }
+    });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('show26-render-row').hidden, false);
+    assert.equal(view.id('show26-shadows-row').hidden, true);
+    assert.equal(view.requests.some(({ command }) => command === 'set-show26-shadows'), false);
+});
+
+test('Show 26 Lighter shadows switches Auto, On and Off and explains what Auto chose', async () => {
+    let result = { value: 'full', sizes: ['full', '1080p'], shadows: { offered: true, value: 'auto', auto: { checking: true } } };
+    const saved = [];
+    const view = open({}, {
+        'get-show26-render-size': () => result,
+        'set-show26-shadows': ({ value }) => {
+            saved.push(value);
+            result = { ...result, shadows: { ...result.shadows, value } };
+            return { ...result, accepted: true };
+        }
+    });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    const auto = view.id('show26-shadows-auto');
+    assert.equal(view.id('show26-shadows-row').hidden, false);
+    assert.deepEqual(shadowState(view), [['auto', 'true', true], ['on', 'false', false], ['off', 'false', false]]);
+    assert.equal(auto.textContent, 'Auto: checking the graphics card…');
+    result = { ...result, shadows: { ...result.shadows, auto: smallCard } };
+    await view.clock.advance(500);
+    assert.equal(auto.textContent, 'Auto: On (GTX 1660 Ti, 6 GB)');
+    assert.equal(auto.hidden, false);
+    result = { ...result, shadows: { ...result.shadows, auto: largeCard } };
+    await view.clock.advance(500);
+    assert.equal(auto.textContent, 'Auto: Off (RTX 4070, 12 GB)');
+    result = { ...result, shadows: { ...result.shadows, auto: { checking: false, detected: false, on: false, mib: 0 } } };
+    await view.clock.advance(500);
+    assert.equal(auto.textContent, 'Auto: Off (graphics card not detected)');
+
+    view.id('show26-shadows-choice-on').click();
+    await view.clock.advance(0);
+    assert.deepEqual(saved, ['on']);
+    assert.deepEqual(shadowState(view), [['auto', 'false', false], ['on', 'true', true], ['off', 'false', false]]);
+    assert.equal(auto.hidden, true);
+    view.id('show26-shadows-choice-off').click();
+    await view.clock.advance(0);
+    assert.deepEqual(shadowState(view), [['auto', 'false', false], ['on', 'false', false], ['off', 'true', true]]);
+    view.id('show26-shadows-choice-off').click();
+    await view.clock.advance(0);
+    assert.deepEqual(saved, ['on', 'off']);
+    view.id('show26-shadows-choice-auto').click();
+    await view.clock.advance(0);
+    assert.deepEqual(saved, ['on', 'off', 'auto']);
+    assert.equal(auto.textContent, 'Auto: Off (graphics card not detected)');
+    assert.equal(auto.hidden, false);
+    assert.equal(view.id('show26-shadows-result').hidden, true);
+    assert.match(view.id('show26-shadows').getAttribute('aria-describedby'), /show26-shadows-auto/);
+});
+
+test('Show 26 Lighter shadows reports a setting it could not save', async () => {
+    const result = { value: 'full', sizes: ['full'], shadows: { offered: true, value: 'auto', auto: smallCard } };
+    const view = open({}, {
+        'get-show26-render-size': result,
+        'set-show26-shadows': { ...result, accepted: false }
+    });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    view.id('show26-shadows-choice-off').click();
+    await view.clock.advance(0);
+    assert.deepEqual(shadowState(view)[0], ['auto', 'true', true]);
+    assert.equal(view.id('show26-shadows-result').textContent, 'Could not save this setting.');
+});
+
+test('Show 26 Lighter shadows and the automatic render size line read in all four languages', async () => {
+    for (const [language, text] of Object.entries(shadowStrings)) {
+        let result = { value: '900p', sizes: ['full', '1080p', '900p', '720p'], autoSize: { size: '900p', mib: 6144 },
+            shadows: { offered: true, value: 'auto', auto: smallCard } };
+        const view = open({}, { 'get-settings': { language }, 'get-show26-render-size': () => result });
+        await view.clock.advance(0);
+        view.id('settings').click();
+        await view.clock.advance(0);
+        assert.equal(view.id('show26-shadows-label').textContent, text.label);
+        assert.equal(view.id('show26-shadows-help').textContent, text.help);
+        assert.deepEqual(Array.from(view.id('show26-shadows').querySelectorAll('[data-choice]'), button => button.textContent),
+            [text.auto, text.on, text.off]);
+        assert.equal(view.id('show26-shadows-auto').textContent, text.autoOn);
+        assert.equal(view.id('show26-render-auto').textContent, text.autoSet);
+        result = { ...result, shadows: { ...result.shadows, auto: largeCard } };
+        await view.clock.advance(500);
+        assert.equal(view.id('show26-shadows-auto').textContent, text.autoOff);
+        result = { ...result, shadows: { ...result.shadows, auto: { checking: false, detected: false } } };
+        await view.clock.advance(500);
+        assert.equal(view.id('show26-shadows-auto').textContent, text.undetected);
+        for (const key of ['label', 'help', 'auto', 'on', 'off', 'autoOn', 'autoOff', 'autoUndetected', 'autoChecking', 'failed'])
+            assert.notEqual(view.window.LauncherI18n.t('show26Shadows.' + key), 'show26Shadows.' + key);
+    }
+});
+
+test('Show 26 shows the automatic render size line once and never after the player picks a size', async () => {
+    let result = { value: '900p', sizes: ['full', '1080p', '900p', '720p'], autoSize: { size: '900p', mib: 6144 } };
+    const view = open({}, {
+        'get-show26-render-size': () => result,
+        'ack-show26-render-auto': () => { result = { ...result, autoSize: undefined }; return true; },
+        'set-show26-render-size': ({ value }) => (result = { ...result, value, autoSize: undefined })
+    });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    const line = view.id('show26-render-auto');
+    assert.equal(line.textContent, 'Set to 900p for your 6 GB graphics card; change it here.');
+    assert.equal(line.hidden, false);
+    await view.clock.advance(500);
+    // Acknowledged once; the line stays for the rest of this visit.
+    assert.equal(view.requests.filter(({ command }) => command === 'ack-show26-render-auto').length, 1);
+    assert.equal(line.hidden, false);
+    view.document.querySelector('[data-page="game"]').click();
+    await view.clock.advance(500);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    assert.equal(line.hidden, true);
+    assert.equal(view.requests.filter(({ command }) => command === 'ack-show26-render-auto').length, 1);
+
+    // A player who picks a size while the line shows loses it at once.
+    result = { ...result, autoSize: { size: '900p', mib: 6144 } };
+    await view.clock.advance(500);
+    assert.equal(line.hidden, false);
+    const select = view.id('show26-render-size');
+    select.value = '1080p';
+    select.dispatchEvent(new view.window.Event('change'));
+    await view.clock.advance(0);
+    assert.equal(line.hidden, true);
+    assert.equal(select.value, '1080p');
+});

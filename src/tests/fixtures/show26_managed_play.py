@@ -17,9 +17,13 @@ if sys.argv[1:] == ["--capabilities"]:
     if version == "0.1.9" and control.read_text() == "probe-error":
         control.write_text("ready")
         sys.exit("Fixture: capability probe failed once")
-    if version == "0.1.9" or version.endswith("fixture.1"):
-        print(json.dumps({"schema": 1, "render_sizes": ["full", "1080p", "900p", "720p"],
-                          "experimental_render_sizes": ["900p", "720p"]}))
+    if version in ("0.1.9", "0.1.11", "0.1.12") or version.endswith("fixture.1"):
+        capabilities = {"schema": 1, "render_sizes": ["full", "1080p", "900p", "720p"],
+                        "experimental_render_sizes": ["900p", "720p"]}
+        # 0.1.12 stands in for a package with the Lighter shadows option.
+        if version == "0.1.12":
+            capabilities["shadow_scale"] = ["auto", "on", "off"]
+        print(json.dumps(capabilities))
         sys.exit(0)
     print("play26.py: error: the following arguments are required: mode", file=sys.stderr)
     sys.exit(2)
@@ -39,6 +43,9 @@ if "--render-1080p" in flags:
 if "--render-height" in flags:
     assert inputs["render_height"] == int(flags[flags.index("--render-height") + 1])
 (run / "play-args.json").write_text(json.dumps(flags + [mode]), encoding="utf-8")
+(run / "play-env.json").write_text(json.dumps({
+    "scale": os.environ.get("KYTY_SHADOW_SCALE"), "reason": os.environ.get("KYTY_SHADOW_SCALE_REASON")}),
+    encoding="utf-8")
 if behavior == "hold":
     while control.read_text() == "hold":
         time.sleep(0.05)

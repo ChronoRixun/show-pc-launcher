@@ -4,6 +4,7 @@
 #include "updater/release_channel.hpp"
 
 #include <array>
+#include <cstdlib>
 #include <fstream>
 #include <map>
 #include <set>
@@ -52,6 +53,15 @@ namespace show26
         };
         read(doc["render_sizes"], support.sizes);
         read(doc["experimental_render_sizes"], support.experimental);
+        if (const auto shadows = doc.FindMember("shadow_scale"); shadows != doc.MemberEnd() && shadows->value.IsArray())
+        {
+            std::array<bool, shadow_settings.size()> listed{};
+            for (const auto& entry : shadows->value.GetArray())
+                if (entry.IsString())
+                    if (const auto setting = parse_shadow_setting({entry.GetString(), entry.GetStringLength()}))
+                        listed[static_cast<unsigned>(*setting)] = true;
+            support.shadow_scale = std::ranges::all_of(listed, [](bool value) { return value; });
+        }
         return support;
     }
 
@@ -89,6 +99,69 @@ namespace show26
             if (inputs["render_height"].GetUint() == 720) return render_size::p720;
         }
         return render_size::full;
+    }
+
+    std::optional<render_size> automatic_render_size(const utils::gpu::detection& card, const render_support& support)
+    {
+        if (!card.found) return std::nullopt;
+        const auto wanted = card.dedicated_mib <= small_card_mib ? render_size::p900 :
+            card.dedicated_mib <= medium_card_mib ? render_size::p1080 : render_size::full;
+        constexpr std::array<int, render_sizes.size()> heights{2160, 1080, 900, 720};
+        const auto target = heights[static_cast<unsigned>(wanted)];
+        std::optional<render_size> best;
+        for (unsigned index = 0; index < render_sizes.size(); ++index)
+        {
+            if (!support.sizes[index]) continue;
+            const auto distance = std::abs(heights[index] - target);
+            if (!best) { best = static_cast<render_size>(index); continue; }
+            const auto current = heights[static_cast<unsigned>(*best)];
+            const auto best_distance = std::abs(current - target);
+            if (distance < best_distance || (distance == best_distance && heights[index] > current))
+                best = static_cast<render_size>(index);
+        }
+        return best.value_or(render_size::full);
+    }
+
+    std::optional<render_size> first_render_size(const std::optional<std::string>& saved, const render_support& support,
+        const bool requires_carry, const utils::gpu::detection& card)
+    {
+        if ((saved && parse_render_size(*saved)) || !support.recognized() || requires_carry ||
+            std::ranges::count(support.sizes, true) < 2) return std::nullopt;
+        return automatic_render_size(card, support);
+    }
+
+    std::optional<shadow_setting> parse_shadow_setting(const std::string_view value)
+    {
+        const auto found = std::ranges::find(shadow_settings, value);
+        if (found == shadow_settings.end()) return std::nullopt;
+        return static_cast<shadow_setting>(found - shadow_settings.begin());
+    }
+
+    shadow_choice resolve_shadows(const shadow_setting setting, const utils::gpu::detection& card)
+    {
+        shadow_choice choice;
+        if (setting != shadow_setting::automatic)
+        {
+            choice.on = setting == shadow_setting::on;
+            choice.reason = choice.on ? "launcher setting: on" : "launcher setting: off";
+            return choice;
+        }
+        if (!card.found)
+        {
+            choice.reason = utils::gpu::printable("launcher auto: graphics card not detected (" + card.error + ")",
+                max_shadow_reason);
+            return choice;
+        }
+        choice.on = card.dedicated_mib <= small_card_mib;
+        choice.reason = utils::gpu::printable("launcher auto: " + card.name + ", " + std::to_string(card.dedicated_mib) +
+            " MB", max_shadow_reason);
+        return choice;
+    }
+
+    std::vector<std::pair<std::wstring, std::wstring>> shadow_environment(const shadow_choice& choice)
+    {
+        return {{L"KYTY_SHADOW_SCALE", choice.on ? L"2" : L"0"},
+            {L"KYTY_SHADOW_SCALE_REASON", utils::string::convert(utils::gpu::printable(choice.reason, max_shadow_reason))}};
     }
 
     std::pair<std::wstring, std::wstring> player_name_environment(const std::string& name)

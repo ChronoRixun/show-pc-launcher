@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -8,6 +9,8 @@
 #include <initializer_list>
 #include <utility>
 #include <vector>
+
+#include <utils/gpu.hpp>
 
 namespace show26
 {
@@ -36,6 +39,8 @@ namespace show26
         std::array<bool, render_sizes.size()> experimental{};
         bool reported{};
         bool legacy{};
+        // play26.py --capabilities lists "shadow_scale": ["auto", "on", "off"].
+        bool shadow_scale{};
 
         bool supports(render_size size) const { return sizes[static_cast<unsigned>(size)]; }
         bool recognized() const { return reported || legacy; }
@@ -46,6 +51,34 @@ namespace show26
     std::vector<std::wstring> render_flags(const render_support& support, render_size size,
         bool prepare, bool clear_inherited = false);
     render_size prepared_render_size(const fs::path& run);
+
+    // Video memory limits (MiB) for the launcher's automatic choices.
+    inline constexpr std::uint64_t small_card_mib = 7168;
+    inline constexpr std::uint64_t medium_card_mib = 9216;
+
+    // The render size the launcher sets once for a player who never chose one: 900p up to 7 GB, 1080p up
+    // to 9 GB, Full above. A size the package does not offer maps to the nearest offered height (720,
+    // 900, 1080, Full as 2160), the larger on a tie. Nothing when the card is unknown.
+    std::optional<render_size> automatic_render_size(const utils::gpu::detection& card, const render_support& support);
+    // The size to save for a player who never chose one (no saved value): nothing when the player chose,
+    // the package offers only Full, changing it would need a newer package, or the card is unknown.
+    std::optional<render_size> first_render_size(const std::optional<std::string>& saved, const render_support& support,
+        bool requires_carry, const utils::gpu::detection& card);
+
+    // "Lighter shadows (saves video memory)": Auto resolves here, in the launcher, from the card.
+    enum class shadow_setting { automatic, on, off };
+    inline constexpr std::array<std::string_view, 3> shadow_settings{"auto", "on", "off"};
+    inline constexpr auto shadow_property = "show26-shadow-scale";
+    inline constexpr std::size_t max_shadow_reason = 160;
+    std::optional<shadow_setting> parse_shadow_setting(std::string_view value);
+    struct shadow_choice
+    {
+        bool on{};
+        std::string reason;
+    };
+    shadow_choice resolve_shadows(shadow_setting setting, const utils::gpu::detection& card);
+    // KYTY_SHADOW_SCALE (2 on, 0 off) and KYTY_SHADOW_SCALE_REASON. They replace inherited values.
+    std::vector<std::pair<std::wstring, std::wstring>> shadow_environment(const shadow_choice& choice);
 
     package read_package(const fs::path& root);
     std::string verify_package(const package& runtime,

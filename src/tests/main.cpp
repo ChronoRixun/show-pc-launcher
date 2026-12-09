@@ -124,6 +124,19 @@ int wmain(const int argc, wchar_t** argv)
             zip.count(), limits.entries, static_cast<unsigned long long>(limits.metadata_bytes));
         return result == archive::zip_open::success ? 0 : 1;
     }
+    // Prints the named environment variables as the child of a test saw them.
+    if (argc >= 3 && std::wstring_view(argv[1]) == L"--print-environment")
+    {
+        for (int i = 2; i < argc; ++i)
+        {
+            std::wstring value(32767, L'\0');
+            const auto length = GetEnvironmentVariableW(argv[i], value.data(), static_cast<DWORD>(value.size()));
+            value.resize(length < value.size() ? length : 0);
+            std::printf("%s=%s|", utils::string::convert(argv[i]).c_str(),
+                length ? utils::string::convert(value).c_str() : "<unset>");
+        }
+        return 0;
+    }
     // Unpacks a ZIP into a new folder with every local-header and read-bound check.
     if (argc == 5 && std::wstring_view(argv[1]) == L"--extract-zip")
     {

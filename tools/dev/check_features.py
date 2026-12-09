@@ -104,6 +104,15 @@ def stage_bundle(data, version=None, game="show23", *, server_script=None, card_
     write(data / "manifests/runtime.txt", (version + "\n").encode("ascii"))
 
 
+def fixture_environment():
+    """The caller's environment without fixture overrides or a graphics card choice, and one known large
+    card for the launcher's automatic choices (Full render size, Auto shadows off) unless a check names another."""
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith(("LAUNCHER_FIXTURE_", "KYTY_SHADOW_SCALE")) and key.upper() != "ANYPS5_GPU"}
+    env["LAUNCHER_FIXTURE_GPU"] = "Fixture Large Card|16384"
+    return env
+
+
 def available_ports():
     with contextlib.ExitStack() as stack:
         ports = []
@@ -925,6 +934,179 @@ def show26_render_update(work, exe, env, name, *, capture=None):
     return evidence
 
 
+def show26_shadows(work, exe, env, name):
+    """Lighter shadows (KYTY_SHADOW_SCALE) and the automatic render size, with the fixture's graphics card."""
+    plain, shadows = "0.1.11", "0.1.12"
+    old, _ = show26_part_feed(plain, b"sizes-only fixture runtime", runnable=True)
+    new, _ = show26_part_feed(shadows, b"shadow fixture runtime", runnable=True)
+    game = {"game": "show26"}
+    dump = work / "shadow-app0"
+    write(dump / "eboot.bin", b"synthetic executable")
+    write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
+    control = work / "shadow-play-mode.txt"
+    control.write_text("ready")
+    instance = name + "-s26-shadows"
+    data = exe.parent / f"{brand.ROOT}-test-{instance}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    run = data / "data/games/show26/run"
+    fixture = SimpleNamespace(repo=old.repo, sets=dict(old.sets), tampered={})
+    evidence = {"sizesOnlyPackage": {}, "shadowPackage": {}, "layout": {}}
+    small = "NVIDIA GeForce GTX 1660 Ti|6144"
+    # Values the launcher inherited: a package with the option must never see them.
+    inherited = {"KYTY_SHADOW_SCALE": "9", "KYTY_SHADOW_SCALE_REASON": "inherited"}
+    row = "document.getElementById('show26-shadows-row')"
+    auto_line = "document.getElementById('show26-shadows-auto')"
+    render_line = "document.getElementById('show26-render-auto')"
+
+    def open_session(port, card):
+        session_env = {key: value for key, value in env.items() if key.upper() != "ANYPS5_GPU"}
+        session_env.update(inherited, LAUNCHER_FIXTURE_PORT=str(port), LAUNCHER_FIXTURE_SHOW26_PLAY=str(control),
+                           LAUNCHER_FIXTURE_GPU=card)
+        return session(instance, available_ports()[0], exe, session_env)
+
+    with game_feed(fixture, tag_prefix="") as (port, requests):
+        with open_session(port, small) as launcher:
+            def channel(phase):
+                return launcher.wait_command("get-game-channel", lambda value: value["phase"] == phase, game)
+
+            def download(version):
+                expect(launcher.command("check-game-channel", game), True)
+                expect(channel("available")["latest"], version)
+                expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+                channel("ready")
+
+            def play():
+                expect(launcher.command("play-show26", {"mode": "online"}), True)
+                result = launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
+                expect(result["message"], "")
+                return (json.loads((run / "play-args.json").read_bytes()),
+                        json.loads((run / "play-env.json").read_bytes()))
+
+            def shown(condition):
+                deadline = time.monotonic() + 12
+                while not launcher.evaluate(condition):
+                    assert time.monotonic() < deadline, (condition, launcher.command("get-show26-render-size"))
+                    time.sleep(0.1)
+
+            def open_settings():
+                # Leave Settings long enough for its poll to stop, so the next visit starts afresh.
+                launcher.evaluate("document.querySelector('#game-list [data-game=show26]').click()")
+                time.sleep(0.6)
+                launcher.evaluate("document.getElementById('settings').click()")
+
+            expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
+            download(plain)
+            expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": plain})["busy"], True)
+            assert launcher.wait_command("get-show26-setup", lambda value: not value["busy"])["succeeded"]
+            channel("pending")
+            # The first Play after the package reports its sizes sets 900p for a 6 GB card, as if chosen.
+            args, environment = play()
+            expect(args[-3:], ["--render-height", "900", "online"])
+            # A package without the capability shows no option and gets no value from the launcher.
+            expect(environment, {"scale": "9", "reason": "inherited"})
+            open_settings()
+            sizes = launcher.wait_command("get-show26-render-size", lambda value: "autoSize" in value)
+            expect((sizes["value"], sizes["autoSize"]), ("900p", {"size": "900p", "mib": 6144}))
+            expect(sizes["shadows"]["offered"], False)
+            shown(f"{render_line}.textContent === 'Set to 900p for your 6 GB graphics card; change it here.' && "
+                  f"!{render_line}.hidden && {row}.hidden")
+            evidence["sizesOnlyPackage"] = {"autoRender": "900p", "environment": environment, "optionShown": False}
+            open_settings()
+            shown(f"{render_line}.hidden")
+            assert "autoSize" not in launcher.command("get-show26-render-size")
+
+            fixture.sets.update(new.sets)
+            download(shadows)
+            expect(launcher.command("update-show26-package", {"version": shadows}), True)
+            channel("pending")
+            open_settings()
+            offered = launcher.wait_command("get-show26-render-size",
+                                            lambda value: value["shadows"]["offered"] and not value["shadows"]["auto"]["checking"])
+            expect((offered["value"], offered["shadows"]["value"]), ("900p", "auto"))
+            expect({key: offered["shadows"]["auto"][key] for key in ("on", "detected", "name", "mib")},
+                   {"on": True, "detected": True, "name": "NVIDIA GeForce GTX 1660 Ti", "mib": 6144})
+            shown(f"!{row}.hidden && {auto_line}.textContent === 'Auto: On (GTX 1660 Ti, 6 GB)'")
+            results = {}
+            for choice, expected in (("auto", {"scale": "2", "reason": "launcher auto: NVIDIA GeForce GTX 1660 Ti, 6144 MB"}),
+                                     ("off", {"scale": "0", "reason": "launcher setting: off"}),
+                                     ("on", {"scale": "2", "reason": "launcher setting: on"})):
+                if choice != "auto":
+                    open_settings()
+                    shown(f"!{row}.hidden")
+                    launcher.evaluate(f"document.getElementById('show26-shadows-choice-{choice}').click()")
+                    launcher.wait_command("get-show26-render-size", lambda value: value["shadows"]["value"] == choice)
+                    shown(f"document.getElementById('show26-shadows-choice-{choice}').getAttribute('aria-checked') === 'true'"
+                          f" && {auto_line}.hidden")
+                args, environment = play()
+                expect(environment, expected)
+                assert args[-3:] == ["--render-height", "900", "online"], args
+                results[choice] = environment
+
+            # The panel at the launcher's minimum window size, in every language.
+            launcher.evaluate("document.getElementById('show26-shadows-choice-auto').click()")
+            launcher.wait_command("get-show26-render-size", lambda value: value["shadows"]["value"] == "auto")
+            launcher.call("Emulation.setDeviceMetricsOverride", width=960, height=600, deviceScaleFactor=1, mobile=False)
+            for language in ("en", "fr", "es", "ru"):
+                launcher.evaluate(f"window.LauncherI18n.setLanguage('{language}'); "
+                                  "window.LauncherI18n.applyStaticTranslations()")
+                time.sleep(0.6)
+                launcher.evaluate(f"{row}.scrollIntoView({{block: 'center'}})")
+                measured = launcher.evaluate("""(() => {
+                    const row = document.getElementById('show26-shadows-row');
+                    const panel = row.closest('.panel');
+                    const box = element => element.getBoundingClientRect();
+                    const buttons = [...row.querySelectorAll('.toggle-btn')];
+                    return {
+                        row: box(row).right, panel: box(panel).right, left: box(row).left, panelLeft: box(panel).left,
+                        group: box(document.getElementById('show26-shadows')).right,
+                        fits: buttons.every(button => button.scrollWidth <= button.clientWidth + 1 &&
+                            button.scrollHeight <= button.clientHeight + 1),
+                        lines: ['show26-shadows-label', 'show26-shadows-help', 'show26-shadows-auto'].map(id => {
+                            const element = document.getElementById(id);
+                            return {right: box(element).right, text: element.textContent,
+                                    overflow: element.scrollWidth > element.clientWidth + 1};
+                        }),
+                        width: window.innerWidth,
+                    };
+                })()""")
+                assert measured["width"] == 960, measured
+                assert measured["fits"], measured
+                assert measured["group"] <= measured["panel"] + 0.5 and measured["row"] <= measured["panel"] + 0.5, measured
+                assert all(not line["overflow"] and line["right"] <= measured["panel"] + 0.5 and line["text"]
+                           for line in measured["lines"]), measured
+                evidence["layout"][language] = measured["lines"][2]["text"]
+            launcher.call("Emulation.clearDeviceMetricsOverride")
+            evidence["shadowPackage"]["smallCard"] = results
+
+        # A large card and no card: Auto turns the option off; the saved render size stays as it was.
+        for card, expected, line in (("NVIDIA GeForce RTX 4070|12282",
+                                      {"scale": "0", "reason": "launcher auto: NVIDIA GeForce RTX 4070, 12282 MB"},
+                                      "Auto: Off (RTX 4070, 12 GB)"),
+                                     ("fail", {"scale": "0", "reason": "launcher auto: graphics card not detected "
+                                                                      "(fixture: no graphics card)"},
+                                      "Auto: Off (graphics card not detected)")):
+            with open_session(port, card) as launcher:
+                launcher.evaluate("document.querySelector('#game-list [data-game=show26]').click()")
+                time.sleep(0.6)
+                launcher.evaluate("document.getElementById('settings').click()")
+                state = launcher.wait_command("get-show26-render-size",
+                                              lambda value: value["shadows"]["offered"] and not value["shadows"]["auto"]["checking"])
+                expect((state["value"], state["shadows"]["value"], "autoSize" in state), ("900p", "auto", False))
+                deadline = time.monotonic() + 12
+                while launcher.evaluate(f"{auto_line}.textContent") != line:
+                    assert time.monotonic() < deadline, launcher.evaluate(f"{auto_line}.textContent")
+                    time.sleep(0.1)
+                expect(launcher.command("play-show26", {"mode": "online"}), True)
+                result = launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
+                expect(result["message"], "")
+                environment = json.loads((run / "play-env.json").read_bytes())
+                expect(environment, expected)
+                expect(json.loads((run / "play-args.json").read_bytes())[-3:], ["--render-height", "900", "online"])
+                evidence["shadowPackage"]["largeCard" if card != "fail" else "noCard"] = environment
+    return evidence
+
+
 def show26_update_and_play(work, exe, env, name, release=None):
     """Update and play for Show 26 (docs/game-channel.md#update-notice). Synthetic: a set-up 0.1.8 run and
     a newer 0.1.9 set built from the runnable stand-ins; Play finds the release and Update
@@ -1017,6 +1199,9 @@ def show26_update_and_play(work, exe, env, name, release=None):
         before = requests.count(listing)
         with session(instance, available_ports()[0], exe, run_env) as launcher:
             launcher.wait_command("get-show26", lambda value: value.get("ready"), timeout=60)
+            # The backend can be ready before the page has drawn the game list.
+            launcher.wait_command("get-games", lambda _: launcher.evaluate(
+                "!!document.querySelector('#game-list [data-game=show26]')"))
             launcher.evaluate("document.querySelector('#game-list [data-game=show26]').click()")
             shown(launcher, "$('game-update-badge').hidden && !$('play').disabled")
             assert requests.count(listing) == before, requests
@@ -5593,7 +5778,7 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
     screenshots.mkdir(parents=True, exist_ok=True)
     exe = work / brand.ENTRY
     shutil.copyfile(RELEASE / exe.name, exe)
-    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("LAUNCHER_FIXTURE_")}
+    env = fixture_environment()
     env["LAUNCHER_FIXTURE_MULTI_PROCESS"] = "1"
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     user32.GetForegroundWindow.restype = wintypes.HWND
@@ -5700,7 +5885,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     exe = top / brand.ENTRY
     if multipart_only or downloads_only or mods_only or cards_only:
         shutil.copyfile(RELEASE / exe.name, exe)
-        env = {key: value for key, value in os.environ.items() if not key.upper().startswith("LAUNCHER_FIXTURE_")}
+        env = fixture_environment()
         env["LAUNCHER_FIXTURE_MULTI_PROCESS"] = "1"
         if cards_only:
             report.check("show20-card-import", lambda: show20_card_import(work, exe, env, name))
@@ -5733,7 +5918,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
     stage_bundle(data / "fixture-bundle")
     port, first, second = available_ports()
-    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("LAUNCHER_FIXTURE_")}
+    env = fixture_environment()
     # Separate browser processes: in a single one a Play started from the page can end the launcher.
     env.update(TEMP=str(temp), TMP=str(temp), LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine_log), LAUNCHER_FIXTURE_MULTI_PROCESS="1",
                LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}")
@@ -5929,6 +6114,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))
     report.check("show26-card-import", lambda: show26_card_import(work, exe, env, name))
     report.check("show26-render-update", lambda: show26_render_update(work, exe, env, name))
+    report.check("show26-shadows", lambda: show26_shadows(work, exe, env, name))
     report.check("show26-update-and-play", lambda: show26_update_and_play(work, exe, env, name, show26_release))
     report.check("show26-shader-cache-inputs", lambda: show26_shader_cache_inputs(work))
     if multipart:
