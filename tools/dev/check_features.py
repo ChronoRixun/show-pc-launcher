@@ -2034,7 +2034,8 @@ if check:
         sys.exit('Play failed: prepared image changed')
 else:
     (Path(run) / (mode + '.json')).write_text(json.dumps({
-        'args': args, 'playerName': os.environ.get('BB_USER_NAME')}))
+        'args': args, 'playerName': os.environ.get('BB_USER_NAME'),
+        'fullscreen': os.environ.get('ANYPS5_FULLSCREEN')}))
 """,
     }
 
@@ -2096,6 +2097,8 @@ else:
     with game_feed(source, tag_prefix="", zip_chunk_delay=0.15 if capture else 0.05) as (feed, requests):
         run_env = {key: value for key, value in env.items() if key.upper() != "BB_USER_NAME"}
         run_env["LAUNCHER_FIXTURE_PORT"] = str(feed)
+        # The launcher's Fullscreen setting must replace a value it inherited.
+        run_env["ANYPS5_FULLSCREEN"] = "1"
         flags = ("-fixture-capture-window",) if capture else ()
         with session(instance, port, exe, run_env, flags=flags) as launcher:
             shown = launcher.command("get-games")
@@ -2226,7 +2229,7 @@ else:
             verified = launcher.wait_command("get-show26-verify", lambda state: not state["busy"])
             assert "verified" in verified["message"], verified
             expect(launcher.command("play-show26", {"mode": "h2h-host"}), False)
-            def check_player_name(expected_name):
+            def check_player_name(expected_name, fullscreen="0"):
                 for mode, button in (("online", "play"), ("offline", "show26-play-offline")):
                     played = run / f"{mode}.json"
                     played.unlink(missing_ok=True)
@@ -2236,11 +2239,21 @@ else:
                         "get-show26-play", lambda state: state["phase"] == "idle" and played.is_file())
                     expect(result["message"], "")
                     expect(json.loads(played.read_bytes()),
-                           {"args": ["--run", str(run), mode], "playerName": expected_name})
+                           {"args": ["--run", str(run), mode], "playerName": expected_name,
+                            "fullscreen": fullscreen})
 
-            expect(launcher.command("get-settings")["playerName"], "")
+            def switch_fullscreen(on):
+                launcher.evaluate("document.getElementById('fullscreen').click()")
+                launcher.wait_command("get-settings", lambda state: state["fullscreen"] is on)
+
+            expect((launcher.command("get-settings")["playerName"], launcher.command("get-settings")["fullscreen"]),
+                   ("", False))
             check_player_name("Player")
+            switch_fullscreen(True)
+            check_player_name("Player", "1")
             expect(launcher.command("save-setting", {"key": "playerName", "value": "  Batter-26_A "}), True)
+            check_player_name("Batter-26_A", "1")
+            switch_fullscreen(False)
             check_player_name("Batter-26_A")
 
             (run / "app-online.exe").write_text("tampered")
@@ -2386,6 +2399,7 @@ else:
             "manualImport": {"asset": stable_zip, "mismatch": mismatch["importError"], "zipRequestsAfterOffer": 0},
             "preparedImageDamage": refused["message"], "packageDamage": corrupt["message"],
             "modes": ["offline", "online"], "playerNames": ["Player", "Batter-26_A"],
+            "fullscreen": {"inherited": "1", "off": "0", "on": "1"},
             "dumpUnchanged": True, "offlineSetup": True,
             "channelSurvivedRestart": True, "freshRunKeepsPreviousSave": True, "feedRequests": requests,
             "carryOverFailures": carry_failures, "carryOverSucceeded": True,

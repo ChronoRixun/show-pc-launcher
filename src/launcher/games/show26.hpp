@@ -53,4 +53,6 @@ namespace show26
     // A missing optional field yields an empty list. An unreadable or malformed receipt yields nullopt.
     std::optional<std::vector<std::string>> read_metadata_acceptances(const fs::path& run);
     std::pair<std::wstring, std::wstring> player_name_environment(const std::string& name);
+    // Play passes the launcher's Fullscreen setting. It replaces any inherited value.
+    std::pair<std::wstring, std::wstring> fullscreen_environment(bool fullscreen);
 }

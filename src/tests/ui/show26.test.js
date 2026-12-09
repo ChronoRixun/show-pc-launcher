@@ -675,20 +675,28 @@ test('Settings identifies which games use the three display controls in every la
     await view.clock.advance(0);
     view.id('settings').click();
     await view.clock.advance(0);
-    const labels = ['resolution', 'fullscreen'].map(id => view.document.querySelector(`label[for="${id}"]`));
+    const resolution = view.document.querySelector('label[for="resolution"]');
+    const fullscreen = view.document.querySelector('label[for="fullscreen"]');
     const note = view.id('show26-render-scope');
-    for (const [language, wording] of [
-        ['en', /uses this render size/i], ['fr', /utilise cette taille de rendu/i],
-        ['es', /usa este tamaño de renderizado/i], ['ru', /использует этот размер рендеринга/i]
+    // Fullscreen applies to every game, MLB The Show 26 included, so its label names no games.
+    for (const [language, wording, switchLabel, scope] of [
+        ['en', /uses this render size/i, 'Fullscreen',
+            'MLB The Show 26 uses this render size. The Resolution setting above applies to the other games.'],
+        ['fr', /utilise cette taille de rendu/i, 'Plein écran',
+            'MLB The Show 26 utilise cette taille de rendu. Le réglage Résolution ci-dessus s’applique aux autres jeux.'],
+        ['es', /usa este tamaño de renderizado/i, 'Pantalla completa',
+            'MLB The Show 26 usa este tamaño de renderizado. El ajuste de Resolución de arriba se aplica a los demás juegos.'],
+        ['ru', /использует этот размер рендеринга/i, 'Полноэкранный режим',
+            'MLB The Show 26 использует этот размер рендеринга. Настройка «Разрешение» выше относится к другим играм.']
     ]) {
         view.window.LauncherI18n.setLanguage(language);
         view.window.LauncherI18n.applyStaticTranslations();
-        for (const label of labels) {
-            assert.match(label.textContent, /MLB The Show 20, 23/);
-            assert.match(label.textContent, /24/);
-        }
+        assert.match(resolution.textContent, /MLB The Show 20, 23/);
+        assert.match(resolution.textContent, /24/);
+        assert.equal(fullscreen.textContent.trim(), switchLabel);
         assert.match(note.textContent, /MLB The Show 26/);
         assert.match(note.textContent, wording);
+        assert.equal(note.textContent.trim(), scope);
     }
     assert.match(view.id('show26-render-size').getAttribute('aria-describedby'), /show26-render-scope/);
 });

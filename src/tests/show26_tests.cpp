@@ -175,6 +175,17 @@ TEST(show26_play_environment_sets_the_saved_player_name_or_default)
     CHECK(default_name == L"Player");
 }
 
+TEST(show26_play_environment_follows_the_fullscreen_setting)
+{
+    const auto [on_key, on_value] = show26::fullscreen_environment(true);
+    CHECK(on_key == L"ANYPS5_FULLSCREEN");
+    CHECK(on_value == L"1");
+
+    const auto [off_key, off_value] = show26::fullscreen_environment(false);
+    CHECK(off_key == L"ANYPS5_FULLSCREEN");
+    CHECK(off_value == L"0");
+}
+
 TEST(show26_detects_carried_cards_in_the_selected_run)
 {
     preview_fixture fixture;

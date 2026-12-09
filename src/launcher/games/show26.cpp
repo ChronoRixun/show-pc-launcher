@@ -96,6 +96,11 @@ namespace show26
         return {L"BB_USER_NAME", name.empty() ? L"Player" : utils::string::convert(name)};
     }
 
+    std::pair<std::wstring, std::wstring> fullscreen_environment(const bool fullscreen)
+    {
+        return {L"ANYPS5_FULLSCREEN", fullscreen ? L"1" : L"0"};
+    }
+
     namespace
     {
         namespace paths = show23::input_paths;

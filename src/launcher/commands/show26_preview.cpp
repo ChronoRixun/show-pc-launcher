@@ -669,7 +669,12 @@ namespace commands::show26_preview
             std::vector<show23::environment_entry> environment;
             for (const auto& [name, value] : server_environment) environment.emplace_back(name, value);
             if (operation == task::play)
+            {
                 environment.push_back(show26::player_name_environment(show23::load_player_name().name));
+                // An override, so it wins over an ANYPS5_FULLSCREEN the launcher inherited.
+                environment.push_back(show26::fullscreen_environment(
+                    utils::properties::load(property_keys::FULLSCREEN) == "true"));
+            }
             // Keep script scratch files on the validated launcher side of the dump boundary.
             environment.emplace_back(L"TEMP", logs.path.native());
             environment.emplace_back(L"TMP", logs.path.native());
