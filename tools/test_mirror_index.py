@@ -304,6 +304,12 @@ class Tool(unittest.TestCase):
         self.assertTrue(any(line.startswith("would run: ssh -- web-host.invalid ") and "mv -f --" in line for line in lines), output)
         self.assertIn("would fetch and verify: https://showpc.aethyrion.org/releases/v1/example-sets.json", output)
         self.assertIn("would fetch and verify: https://showpc.aethyrion.org/releases/v1/example-sets.json.sig", output)
+        self.assertTrue(any(line.startswith("would run: scp -q -- example-sets.json ") for line in lines), output)
+        # A remote folder that Git Bash turned into a Windows path is refused.
+        code, output = run("upload", "--host", "web-host.invalid", "--dir", "C:/Program Files/Git/srv/www", "--pub", public,
+                           "--dry-run", index)
+        self.assertEqual(code, 1)
+        self.assertIn("POSIX path", output)
         # An index with a bad signature is refused before anything.
         (self.out / "example-sets.json.sig").write_bytes(base64.b64encode(b"\0" * 64) + b"\n")
         self.assertEqual(run("upload", "--host", "web-host.invalid", "--dir", "/srv", "--pub", public, "--dry-run", index)[0], 1)

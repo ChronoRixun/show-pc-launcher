@@ -772,23 +772,30 @@ def upload(args, log=print):
     if not pairs:
         raise Failure("no index to upload")
     remote = args.dir.rstrip("/")
+    # The web host's folder, as a POSIX path. Git Bash turns /srv/... into C:/Program Files/Git/srv/...
+    # unless it is written //srv/... or MSYS_NO_PATHCONV=1 is set.
+    if not remote.startswith("/") or "\\" in remote or ":" in remote or remote.startswith("//"):
+        raise Failure(f"--dir must be an absolute POSIX path on the host, not {args.dir!r}")
+    if not re.fullmatch(r"[A-Za-z0-9_.@-]+", args.host):
+        raise Failure("--host must be an ssh host name or alias")
+    # scp runs in each file's folder with a bare name, so a drive letter is never read as a host.
     commands = []
     for path, signature in pairs:
         for local in (signature, path):
-            commands.append(["scp", "-q", "--", str(local), f"{args.host}:{remote}/.{local.name}.upload"])
+            commands.append((["scp", "-q", "--", local.name, f"{args.host}:{remote}/.{local.name}.upload"], local.parent))
     moves = " && ".join(f"mv -f -- {shlex.quote(f'{remote}/.{local.name}.upload')} {shlex.quote(f'{remote}/{local.name}')}"
                         for path, signature in pairs for local in (signature, path))
-    commands.append(["ssh", "--", args.host, moves])
+    commands.append((["ssh", "--", args.host, moves], None))
     urls = [f"{args.base_url.rstrip('/')}/{local.name}" for path, signature in pairs for local in (path, signature)]
     if args.dry_run:
-        for command in commands:
-            log("would run: " + " ".join(shlex.quote(part) for part in command))
+        for command, folder in commands:
+            log("would run: " + " ".join(shlex.quote(part) for part in command) + (f"   (in {folder})" if folder else ""))
         for url in urls:
             log(f"would fetch and verify: {url}")
         return commands, urls
-    for command in commands:
-        if subprocess.run(command, check=False).returncode:
-            raise Failure("failed: " + " ".join(command[:3]))
+    for command, folder in commands:
+        if subprocess.run(command, cwd=folder, check=False).returncode:
+            raise Failure("failed: " + " ".join(command[:4]))
     for path, signature in pairs:
         base = f"{args.base_url.rstrip('/')}/{path.name}"
         fetched = []
