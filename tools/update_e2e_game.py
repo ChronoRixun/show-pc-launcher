@@ -102,8 +102,9 @@ class Releases:
 
 
 @contextmanager
-def feed(*feeds, tag_prefix="set-", zip_chunk_delay=0, serve_zip=None, serve_listing=None):
-    """The release lists and downloads of one or more game repositories."""
+def feed(*feeds, tag_prefix="set-", zip_chunk_delay=0, serve_zip=None, serve_listing=None, serve_index=None):
+    """The release lists and downloads of one or more game repositories. `serve_index` may answer
+    requests for the signed release index (/releases/v1/...); without it they get 404."""
     requests = []
     by_repo = {releases.repo: releases for releases in feeds}
 
@@ -113,6 +114,8 @@ def feed(*feeds, tag_prefix="set-", zip_chunk_delay=0, serve_zip=None, serve_lis
 
         def do_GET(self):
             requests.append(self.path)
+            if serve_index and self.path.startswith("/releases/v1/") and serve_index(self):
+                return
             origin = f"http://127.0.0.1:{self.server.server_port}"
             releases = next((item for repo, item in by_repo.items()
                              if self.path.startswith(f"/repos/{repo}/") or self.path.startswith(f"/{repo}/")), None)

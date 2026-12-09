@@ -118,6 +118,10 @@ namespace release_channel
     std::string download_url(std::string_view repo, std::string_view tag, std::string_view file);
     std::string latest_download_url(std::string_view repo, std::string_view file);
 
+    // Whether `url` is a file of a release of `repo` ("owner/name") under `origin`
+    // ("https://github.com"): <origin>/<repo>/releases/download/... (release_source::allowed_download_url).
+    bool is_download_url(std::string_view url, std::string_view repo, std::string_view origin);
+
     // A resolved release, kept so an offline or rate-limited start can still name it.
     std::string to_json(const release& value);
     std::optional<release> release_from_json(std::string_view json);

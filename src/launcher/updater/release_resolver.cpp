@@ -14,6 +14,95 @@ namespace release_resolver
         {
             return repo + "|" + release_channel::channel_name(value);
         }
+
+        constexpr auto missing_files = "A release has been published, but its required files are missing.";
+
+        // Held while a repository's highest index sequence is compared and stored.
+        std::mutex sequence_mutex;
+
+        std::optional<std::uint64_t> stored_sequence(const io& io, const std::string& repo)
+        {
+            const auto text = io.load ? io.load(release_index::sequence_key(repo)) : std::nullopt;
+            if (!text || text->empty() || text->size() > 16 || !std::ranges::all_of(*text, [](const char c) { return c >= '0' && c <= '9'; }))
+                return std::nullopt;
+            const auto value = std::stoull(*text);
+            return value <= release_index::max_sequence ? std::optional(value) : std::nullopt;
+        }
+
+        std::string unreachable(const http_answer& answer)
+        {
+            if (!answer.reached) return "unreachable (" + (answer.reach_error.empty() ? std::string("no connection") : answer.reach_error) + ")";
+            return std::format("HTTP {}", answer.status);
+        }
+
+        // Stable's choice from a list, as GitHub's releases/latest gives it: the newest final release,
+        // which must already have every required file.
+        release_channel::outcome latest_from_list(const std::vector<release_channel::release>& releases, const std::vector<std::string>& required)
+        {
+            release_channel::outcome result;
+            auto latest = release_channel::pick(channel::stable, releases, {});
+            if (!latest)
+            {
+                result.unpublished = true;
+                result.error = "No release has been published yet.";
+                return result;
+            }
+            if (!release_channel::has_files(*latest, required))
+            {
+                result.error = "The latest release (" + latest->version + ") does not have all its files yet.";
+                return result;
+            }
+            result.chosen = std::move(latest);
+            return result;
+        }
+    }
+
+    std::optional<std::vector<release_channel::release>> index_releases(const io& io, const std::string& repo, const std::string_view tag_prefix)
+    {
+        if (!io.index_get || !io.index_base) return std::nullopt;
+        const auto note = [&](const std::string& line)
+        {
+            if (io.note) io.note("release index: " + repo + ": " + line);
+        };
+        const auto refused = [&](const std::string& why) -> std::optional<std::vector<release_channel::release>>
+        {
+            note("not used, " + why + "; asking GitHub");
+            return std::nullopt;
+        };
+        const auto base = io.index_base();
+        const auto file = release_index::file_name(repo);
+        if (base.empty()) return refused("no index host in this build");
+        if (file.empty()) return refused("not a repository name");
+        const auto body = io.index_get(base + "/" + file);
+        if (!body.reached || body.status != 200) return refused("the index is " + unreachable(body));
+        const auto signature = io.index_get(base + "/" + file + ".sig");
+        if (!signature.reached || signature.status != 200) return refused("the signature is " + unreachable(signature));
+
+        const auto now = io.wall_clock ? io.wall_clock() :
+            std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        const auto keys = io.keys ? io.keys() : std::vector<release_index::public_key>{};
+        std::lock_guard lock(sequence_mutex);
+        const auto seen = stored_sequence(io, repo);
+        const auto verdict = release_index::check(repo, body.body, signature.body, now, seen, keys, [&](const std::string_view url)
+        {
+            return io.allowed && io.allowed(url, repo);
+        });
+        if (!verdict.usable) return refused(verdict.error);
+        if ((!seen || verdict.sequence > *seen) && io.store) io.store(release_index::sequence_key(repo), std::to_string(verdict.sequence));
+        note(std::format("used, sequence {}, {} releases{}", verdict.sequence, verdict.releases.size(),
+                         verdict.skipped ? std::format(" ({} skipped: asset address not allowed)", verdict.skipped) : std::string{}));
+        return release_index::with_prefix(verdict.releases, tag_prefix);
+    }
+
+    release_channel::outcome select_from_list(const std::vector<release_channel::release>& releases, const channel value,
+                                              const std::vector<std::string>& required)
+    {
+        release_channel::outcome result;
+        result.chosen = release_channel::pick(value, releases, required);
+        if (result.chosen) return result;
+        result.unpublished = !release_channel::pick(value, releases, {});
+        result.error = result.unpublished ? "No release has been published yet." : missing_files;
+        return result;
     }
 
     std::string cache_key(const std::string& repo, const channel value)
@@ -70,23 +159,29 @@ namespace release_resolver
             if (!result.error.empty()) return result;
         }
         result.unpublished = !release_channel::pick(value, releases, {});
-        result.error = result.unpublished ? "No release has been published yet." :
-            "A release has been published, but its required files are missing.";
+        result.error = result.unpublished ? "No release has been published yet." : missing_files;
         return result;
     }
 
     release_channel::outcome resolver::fetch(const std::string& repo, const channel value,
         const std::vector<std::string>& required, bool strict) const
     {
+        // Beta's wording when the list was read but nothing in it qualifies.
+        const auto beta_result = [strict](release_channel::outcome result)
+        {
+            if (!strict && !result.chosen && (result.unpublished || result.error == missing_files))
+                result.error = "No release has been published yet with all its files.";
+            return result;
+        };
+        if (const auto listed = index_releases(this->io_, repo))
+            return value == channel::beta ? beta_result(select_from_list(*listed, value, required)) : latest_from_list(*listed, required);
+
         const auto base = this->io_.api_base() + "/repos/" + repo + "/releases";
         const auto reply = this->io_.get(value == channel::stable ? base + "/latest" : base + "?per_page=30");
         if (value == channel::beta)
         {
             auto result = select_from_feed(reply, value, required, {}, strict);
-            if (!strict && (reply.reached && reply.status == 200) && !result.chosen &&
-                (result.unpublished || result.error == "A release has been published, but its required files are missing."))
-                result.error = "No release has been published yet with all its files.";
-            return result;
+            return reply.reached && reply.status == 200 ? beta_result(std::move(result)) : result;
         }
 
         release_channel::outcome result;

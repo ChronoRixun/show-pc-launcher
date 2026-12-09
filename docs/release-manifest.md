@@ -9,7 +9,7 @@ Send a UTF-8 JSON manifest with each part release. Each manifest is capped at 25
 | Server | Same as the game engine | Same | server.json |
 | Profile | Same as the game engine | Same | profile.json |
 
-A final version uses channel `stable`. A pre-release such as `1.2.3-beta.1` uses channel `beta` and the GitHub pre-release flag. Runtime components are verified from a local bundle: the launcher's own, or a runtime set downloaded and assembled as [game-channel.md](game-channel.md) describes. The bundled runtime is labelled with the Show 23 runtime version, never the launcher version.
+The launcher finds each repository's releases through its [signed release index](release-index.md) first, and through GitHub's API when the index can't be used. A final version uses channel `stable`. A pre-release such as `1.2.3-beta.1` uses channel `beta` and the GitHub pre-release flag. Runtime components are verified from a local bundle: the launcher's own, or a runtime set downloaded and assembled as [game-channel.md](game-channel.md) describes. The bundled runtime is labelled with the Show 23 runtime version, never the launcher version.
 
 Example `server.json` for a three-byte fixture whose contents are `abc`.
 

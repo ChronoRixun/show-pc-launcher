@@ -30,6 +30,11 @@ namespace utils::http
     std::optional<std::string> get_loopback_data(const char* host, std::uint16_t port, std::string_view path,
                                                std::size_t limit, long timeout_seconds, std::stop_token stop);
 
+    // One GET of a small file under `origin` ("https://host", or the fixture's loopback origin in fixture
+    // builds): HTTPS only, no redirects, no proxy, at most `limit` bytes (larger: CURLE_FILESIZE_EXCEEDED),
+    // within `timeout_seconds`. No retries.
+    std::optional<result> get_small(const std::string& url, std::string_view origin, std::size_t limit, long timeout_seconds);
+
     std::optional<result> get_data(const std::string& url, const std::string& fields = {},
         const headers& headers = {}, const std::function<bool(size_t, size_t, size_t)>& callback = {}, int timeout = 0, uint32_t retries = 5);
 

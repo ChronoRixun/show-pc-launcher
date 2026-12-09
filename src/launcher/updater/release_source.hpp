@@ -8,8 +8,9 @@
 #include <string>
 #include <vector>
 
-// Asks GitHub which release of a repository the update channel takes (release_resolver.hpp: Stable
-// releases/latest, Beta the releases list). Downloads are pinned to the selected tag.
+// Asks which release of a repository the update channel takes: the signed release index first
+// (release_index.hpp, docs/release-index.md), else GitHub (release_resolver.hpp: Stable releases/latest,
+// Beta the releases list). Downloads are pinned to the selected tag.
 // Unauthenticated GitHub API calls are limited (60 an hour per address), so an answer is reused for a
 // few minutes, and each channel's last valid choice per repository is kept in the launcher's properties
 // for when GitHub can't be asked: then that release is used and the outcome says why (from_cache,

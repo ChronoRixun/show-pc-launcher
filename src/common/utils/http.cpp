@@ -431,6 +431,55 @@ namespace utils::http
         return result{code, static_cast<unsigned int>(status)};
     }
 
+    std::optional<result> get_small(const std::string& url, const std::string_view origin, const std::size_t limit, const long timeout_seconds)
+    {
+        bool loopback = false;
+#ifdef LAUNCHER_UPDATE_FIXTURE
+        const auto local = fixture_origin();
+        loopback = !local.empty() && origin == local;
+#endif
+        if (origin.empty() || !url.starts_with(std::string(origin) + "/") || (!loopback && !origin.starts_with("https://")) ||
+            url.find_first_of("\\\r\n\t ") != url.npos)
+            return std::nullopt;
+        auto* curl = curl_easy_init();
+        if (!curl) return std::nullopt;
+        const auto cleanup = finally([&] { curl_easy_cleanup(curl); });
+        struct sink
+        {
+            std::string body;
+            std::size_t limit{};
+            bool too_large{};
+        } received{{}, limit};
+        const auto write = +[](char* bytes, std::size_t size, std::size_t count, void* context) -> std::size_t
+        {
+            auto& into = *static_cast<sink*>(context);
+            const auto length = size * count;
+            if (length > into.limit - into.body.size())
+            {
+                into.too_large = true;
+                return 0;
+            }
+            into.body.append(bytes, length);
+            return length;
+        };
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, loopback ? "http" : "https");
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+        curl_easy_setopt(curl, CURLOPT_PROXY, "");
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, (std::min)(timeout_seconds, 5L));
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeout_seconds);
+        curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(limit));
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &received);
+        result answer{};
+        answer.code = curl_easy_perform(curl);
+        if (received.too_large) answer.code = CURLE_FILESIZE_EXCEEDED;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &answer.response_code);
+        answer.buffer = std::move(received.body);
+        return answer;
+    }
+
     std::optional<result> get_data(const std::string& url, const std::string& fields,
         const headers& headers, const std::function<bool(size_t, size_t, size_t)>& callback, int timeout, uint32_t retries)
     {

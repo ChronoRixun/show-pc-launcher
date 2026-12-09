@@ -485,6 +485,13 @@ namespace release_channel
         return std::format("https://github.com/{}/releases/latest/download/{}", repo, file);
     }
 
+    bool is_download_url(const std::string_view url, const std::string_view repo, const std::string_view origin)
+    {
+        if (repo.empty() || repo.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-/") != repo.npos ||
+            std::ranges::count(repo, '/') != 1 || repo.front() == '/' || repo.back() == '/') return false;
+        return url.starts_with(std::string(origin) + "/" + std::string(repo) + "/releases/download/");
+    }
+
     std::string to_json(const release& value)
     {
         rapidjson::Document document(rapidjson::kObjectType);

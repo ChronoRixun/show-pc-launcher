@@ -4,6 +4,7 @@
 #include <versions/records.hpp>
 #include <versions/update_fixture.hpp>
 #include "release_resolver.hpp"
+#include "release_index_keys.hpp"
 
 #include <utils/http.hpp>
 #include <utils/flags.hpp>
@@ -59,9 +60,49 @@ namespace release_source
             return answer;
         }
 
-        release_resolver::resolver& shared()
+        // The signed release index's folder (docs/release-index.md). A fixture build's test instance reads
+        // it from its loopback fixture; any other test instance never contacts the index host.
+        std::string index_base()
         {
-            static release_resolver::resolver resolver{{
+#ifdef LAUNCHER_UPDATE_FIXTURE
+            if (const auto local = utils::http::fixture_origin(); !local.empty()) return local + "/releases/v1";
+#endif
+            if (utils::test_instance::active()) return {};
+            return release_index_keys::base_url;
+        }
+
+        release_resolver::http_answer get_index_file(const std::string& url)
+        {
+            std::string origin = release_index_keys::origin;
+#ifdef LAUNCHER_UPDATE_FIXTURE
+            if (const auto local = utils::http::fixture_origin(); !local.empty()) origin = local;
+#endif
+            const auto result = utils::http::get_small(url, origin, release_index::max_index_bytes, 10);
+            release_resolver::http_answer answer{};
+            if (!result || result->code != CURLE_OK)
+            {
+                answer.reach_error = !result ? "address refused" : result->code == CURLE_FILESIZE_EXCEEDED ?
+                    "larger than allowed" : curl_easy_strerror(result->code);
+                return answer;
+            }
+            answer.reached = true;
+            answer.status = result->response_code;
+            answer.body = result->buffer;
+            return answer;
+        }
+
+        std::vector<release_index::public_key> index_keys()
+        {
+            std::vector<release_index::public_key> keys{release_index_keys::current, release_index_keys::next};
+#ifdef LAUNCHER_UPDATE_FIXTURE
+            if (!utils::http::fixture_origin().empty()) keys.push_back(release_index_keys::fixture);
+#endif
+            return keys;
+        }
+
+        const release_resolver::io& sources()
+        {
+            static const release_resolver::io io{
                 get,
                 [](const std::string& key)
                 {
@@ -76,7 +117,29 @@ namespace release_source
                     return std::chrono::steady_clock::now();
                 },
                 api_base,
-            }};
+                get_index_file,
+                index_base,
+                []
+                {
+                    return static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+                        std::chrono::system_clock::now().time_since_epoch()).count());
+                },
+                index_keys,
+                [](const std::string_view url, const std::string_view repo)
+                {
+                    return allowed_download_url(url, repo);
+                },
+                [](const std::string& line)
+                {
+                    utils::logger::write("{}", line);
+                },
+            };
+            return io;
+        }
+
+        release_resolver::resolver& shared()
+        {
+            static release_resolver::resolver resolver{sources()};
             return resolver;
         }
     }
@@ -131,8 +194,15 @@ namespace release_source
             outcome.error = "Offline mode.";
             return outcome;
         }
-        const auto reply = get(api_base() + "/repos/" + repo + "/releases?per_page=30");
-        outcome = release_resolver::select_from_feed(reply, selected, {set_file}, set_tag_prefix);
+        if (const auto listed = release_resolver::index_releases(sources(), repo, set_tag_prefix))
+        {
+            outcome = release_resolver::select_from_list(*listed, selected, {set_file});
+        }
+        else
+        {
+            const auto reply = get(api_base() + "/repos/" + repo + "/releases?per_page=30");
+            outcome = release_resolver::select_from_feed(reply, selected, {set_file}, set_tag_prefix);
+        }
         if (!outcome.chosen)
             utils::logger::write("runtime set: {} ({}): {}", repo, release_channel::channel_name(selected), outcome.error);
         return outcome;
@@ -146,12 +216,21 @@ namespace release_source
             outcome.error = "Offline mode.";
             return outcome;
         }
-        const auto reply = get(api_base() + "/repos/ChronoRixun/show26-pc/releases?per_page=30");
-        outcome.error = release_resolver::describe_failure(reply);
-        outcome.unpublished = reply.reached && reply.status == 404;
-        if (!outcome.error.empty()) return outcome;
-        const auto releases = release_channel::parse_releases_json(reply.body, outcome.error);
-        if (!outcome.error.empty()) return outcome;
+        constexpr auto repo = "ChronoRixun/show26-pc";
+        std::vector<release_channel::release> releases;
+        if (auto listed = release_resolver::index_releases(sources(), repo))
+        {
+            releases = std::move(*listed);
+        }
+        else
+        {
+            const auto reply = get(api_base() + "/repos/" + repo + "/releases?per_page=30");
+            outcome.error = release_resolver::describe_failure(reply);
+            outcome.unpublished = reply.reached && reply.status == 404;
+            if (!outcome.error.empty()) return outcome;
+            releases = release_channel::parse_releases_json(reply.body, outcome.error);
+            if (!outcome.error.empty()) return outcome;
+        }
         for (const auto& candidate : releases)
         {
             if (candidate.draft || candidate.tag != "v" + candidate.version ||
@@ -171,14 +250,11 @@ namespace release_source
 
     bool allowed_download_url(const std::string_view url, const std::string_view repo)
     {
-        if (repo.empty() || repo.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-/") != repo.npos ||
-            std::ranges::count(repo, '/') != 1 || repo.front() == '/' || repo.back() == '/') return false;
-        const auto path = "/" + std::string(repo) + "/releases/download/";
 #ifdef LAUNCHER_UPDATE_FIXTURE
         if (const auto local = utils::http::fixture_origin(); !local.empty())
-            return url.starts_with(local + path);
+            return release_channel::is_download_url(url, repo, local);
 #endif
-        return url.starts_with("https://github.com" + path);
+        return release_channel::is_download_url(url, repo, "https://github.com");
     }
 
     std::string file_url(const std::string& repo, const release_channel::release& chosen, const std::string& file)

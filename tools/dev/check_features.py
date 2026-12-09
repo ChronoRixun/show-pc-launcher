@@ -1,10 +1,12 @@
 """Run launcher feature checks against a disposable, off-screen fixture."""
 
 import argparse
+import base64
 import contextlib
 import ctypes
 from ctypes import wintypes
 import hashlib
+import importlib.util
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json
@@ -4750,6 +4752,140 @@ def game_update_notice(work, exe, env, name, packager):
     return results
 
 
+def release_index_fallback(work, exe, env, name, packager):
+    """The signed release index (docs/release-index.md) against the fixture game feed, from Home's Check
+    for updates: (a) a signed index while GitHub's API answers 403: the update is found through the index
+    and the API is not asked; (b) the same index with a bad signature: the launcher asks the API, which
+    now lists a newer set; (c) a bad signature and the API's 403: the calm failed check (the last result
+    stands, no error). The fixture signs with the fixture build's test key (seed SHA-256 of
+    "show-pc release index fixture key"), using tools/mirror-index.py's Ed25519."""
+    spec = importlib.util.spec_from_file_location("mirror_index", ROOT / "tools/mirror-index.py")
+    mirror = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mirror)
+    seed = hashlib.sha256(b"show-pc release index fixture key").digest()
+    instance = f"{name}-relidx"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "release-index"
+    install = playable_show23_install(show23_028_install.write_install(root, packager, "0.2.8"))
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    properties = data / "user/properties.json"
+    write(properties, (json.dumps({"show23-install": str(install), "show23-player-name": "Fixture_Player",
+        "show23-update-check": json.dumps({"channel": "stable", "version": "0.2.8", "needsLauncher": "", "size": 0,
+                                           "checkedAt": int(time.time() * 1000) - 60 * 1000})}, indent=2) + "\n").encode())
+    offers = {}
+    for version in ("0.2.10", "0.2.11"):
+        draft = root / f"draft-{version}"
+        stage_bundle(draft, version)
+        offers[version] = RUNTIME_SET["build"](draft, version, "show23", "1.1.0")
+    source = SimpleNamespace(repo=GAME_REPO, sets={"0.2.10": offers["0.2.10"]}, tampered={})
+    listing = f"/repos/{source.repo}/releases?per_page=30"
+    index_path = f"/releases/v1/{source.repo.split('/')[1]}.json"
+    state = {"api": "limited", "signature": "good"}
+    served = {}
+
+    def serve_index(handler):
+        if handler.path not in (index_path, index_path + ".sig"):
+            return False
+        body = served["body"] if handler.path == index_path else served[state["signature"]]
+        handler.send_response(200)
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+        return True
+
+    def listing_override(handler):
+        if state["api"] != "limited":
+            return False
+        handler.send_error(403, "API rate limit exceeded")
+        return True
+
+    def shown(launcher, expression, timeout=90):
+        try:
+            return launcher.wait_command("get-games", lambda _: launcher.evaluate(
+                "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"), timeout=timeout)
+        except TimeoutError as error:
+            raise AssertionError((expression, launcher.command("get-game-channel", {"game": "show23"}), launcher.evaluate(
+                "JSON.stringify({badge: document.getElementById('game-update-badge').outerHTML, "
+                "status: document.getElementById('game-update-status').textContent, "
+                "box: document.getElementById('message-box').textContent})"))) from error
+
+    def check_from_home(launcher):
+        shown(launcher, "!$('game-update-check').disabled")
+        launcher.evaluate("document.getElementById('game-update-check').click()")
+        return launcher.wait_command("get-game-channel", lambda c: not c["busy"] and c["phase"] != "checking",
+                                     {"game": "show23"}, timeout=60)
+
+    results = {}
+    with game_feed(source, serve_listing=listing_override, serve_index=serve_index) as (feed, requests):
+        origin = f"http://127.0.0.1:{feed}"
+        now = int(time.time())
+        releases = [{"tag": f"set-v{version}", "version": version, "prerelease": "-" in version, "draft": False,
+                     "published": mirror.utc(now - 3600),
+                     "assets": [{"name": file, "size": len(payload), "sha256": hashlib.sha256(payload).hexdigest(),
+                                 "url": f"{origin}/{source.repo}/releases/download/set-v{version}/{file}"}
+                                for file, payload in assets.items()]}
+                    for version, assets in source.sets.items()]
+        releases.append({"tag": "v0.2.8", "version": "0.2.8", "prerelease": False, "draft": False,
+                         "published": mirror.utc(now - 7200), "assets": []})
+        document = {"schema": 1, "repo": source.repo, "sequence": 5, "generated": mirror.utc(now - 3600),
+                    "expires": mirror.utc(now + 14 * 86400), "releases": releases}
+        served["body"] = (json.dumps(document, indent=1) + "\n").encode("ascii")
+        served["good"] = base64.b64encode(mirror.ed25519_sign(seed, served["body"])) + b"\n"
+        served["bad"] = base64.b64encode(mirror.ed25519_sign(seed, served["body"] + b" ")) + b"\n"
+        mirror.parse_index(served["body"])
+
+        run_env = dict(env, LAUNCHER_FIXTURE_PORT=str(feed))
+        log_file = data / "data/logs/show-pc.log"
+        with session(instance, available_ports()[0], exe, run_env) as launcher:
+            launcher.wait_command("get-show23", lambda s: s["ready"] and not s["checkingRuntime"])
+            shown(launcher, "!$('play').disabled && !$('game-update-check').disabled")
+            assert index_path not in requests and listing not in requests, requests
+
+            # (a) The index while the API is limited.
+            check_from_home(launcher)
+            shown(launcher, "$('game-update-badge-text').textContent === 'Update available · 0.2.10'")
+            channel = launcher.command("get-game-channel", {"game": "show23"})
+            expect((channel["update"]["kind"], channel["update"]["version"], channel["checkFailed"]), ("available", "0.2.10", False))
+            expect((requests.count(index_path), requests.count(index_path + ".sig"), requests.count(listing)), (1, 1, 0))
+            stored = json.loads(properties.read_bytes())
+            expect(stored.get(f"release-index-sequence-{source.repo}"), "5")
+            results["index"] = {"notice": channel["update"], "requests": [path for path in requests if source.repo in path or
+                                                                           path.startswith("/releases/v1/")]}
+
+            # (b) A bad signature: the API, which now lists 0.2.11 too.
+            state.update(api="ok", signature="bad")
+            source.sets["0.2.11"] = offers["0.2.11"]
+            time.sleep(10.5)  # Home's Check for updates waits ten seconds between requests
+            check_from_home(launcher)
+            shown(launcher, "$('game-update-badge-text').textContent === 'Update available · 0.2.11'")
+            channel = launcher.command("get-game-channel", {"game": "show23"})
+            expect((channel["update"]["version"], channel["checkFailed"]), ("0.2.11", False))
+            expect((requests.count(index_path), requests.count(index_path + ".sig"), requests.count(listing)), (2, 2, 1))
+            results["badSignature"] = {"notice": channel["update"]}
+
+            # (c) Both fail: the last result stands, without an error.
+            state["api"] = "limited"
+            time.sleep(10.5)
+            failed = check_from_home(launcher)
+            failed = launcher.wait_command("get-game-channel", lambda c: c.get("checkFailed") and not c["busy"], {"game": "show23"})
+            expect((failed["checkFailed"], failed["error"], failed["update"]["version"], failed["update"]["checkedAt"]),
+                   (True, "", "0.2.11", channel["update"]["checkedAt"]))
+            expect((requests.count(index_path), requests.count(listing)), (3, 2))
+            shown(launcher, "$('game-update-badge-text').textContent === 'Update available · 0.2.11' && "
+                            "!$('message-box').classList.contains('visible')")
+            assert not any(path.endswith(".zip") for path in requests), requests
+            assert not visible_windows(launcher.pid)
+            results["bothFail"] = {"checkFailed": failed["checkFailed"], "error": failed["error"], "notice": failed["update"]}
+        log = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else ""
+        lines = [line.split("release index: ", 1)[1] for line in log.splitlines() if "release index: " in line]
+        assert any(line.startswith(f"{source.repo}: used, sequence 5") for line in lines), lines
+        assert sum(f"{source.repo}: not used, the signature does not verify; asking GitHub" in line for line in lines) >= 2, lines
+        assert str(data) not in log and "127.0.0.1" not in "\n".join(lines), lines
+        results["log"] = lines
+    return results
+
+
 def show24_card_import(work, exe, env, name, *, capture=None):
     """Install two synthetic Show 24 sets and exercise Cards without starting the game."""
     instance = f"{name}-s24cards"
@@ -5786,6 +5922,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show20-ratings-queue", lambda: show20_ratings_queue(work, exe, env, name))
     report.check("home-runtime-download", lambda: home_runtime_download(work, exe, env, name))
     report.check("game-update-notice", lambda: game_update_notice(work, exe, env, name, packager))
+    report.check("release-index-fallback", lambda: release_index_fallback(work, exe, env, name, packager))
     report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
     release_download_checks(report, work, exe, env, name)
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))

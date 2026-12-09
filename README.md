@@ -211,6 +211,7 @@ The launcher does not send game paths, game files, saves, content packs or diagn
 | Address | When |
 | --- | --- |
 | `https://api.github.com/repos/ChronoRixun/show-pc-launcher/releases/latest` on Stable, or `https://api.github.com/repos/ChronoRixun/show-pc-launcher/releases?per_page=30` on Beta | Startup for tagged release builds, a channel change, or a player-requested update check |
+| `https://showpc.aethyrion.org/releases/v1/<repository>.json` and `<repository>.json.sig` | Before each of the GitHub release checks listed here: the [signed release index](docs/release-index.md) of the launcher, MLB The Show 20, 23, 24 and 26 repositories. Nothing is sent but the request. When it can't be used, the launcher asks `api.github.com` as listed |
 | `https://github.com/ChronoRixun/show-pc-launcher/releases/download/<tag>/<asset>` | After the player approves an update. Assets are `launcher.json`, `SHA256SUMS.txt` and `show-pc-<version>-win64-native-portable.zip` |
 | `https://api.github.com/repos/ChronoRixun/show23-pc/releases?per_page=30` | When the player chooses Check for updates: the MLB The Show 23 engine and server releases (`set-v<version>`) |
 | `https://github.com/ChronoRixun/show23-pc/releases/download/set-v<version>/<asset>` | `set.json` after that check; the engine, server and profile ZIPs only after the player chooses Download |
