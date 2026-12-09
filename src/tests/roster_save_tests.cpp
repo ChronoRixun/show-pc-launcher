@@ -1141,9 +1141,19 @@ TEST(show24_roster_remove_names_a_path_too_long_for_the_recycle_bin)
         }
         else
         {
-            CHECK(result.empty());
-            CHECK(!fs::exists(show23::input_paths::extended(store.inactive / first)));
-            CHECK(!fs::exists(show23::input_paths::extended(store.inactive / meta)));
+            // The launcher's own length check lets this one through. Whether the Shell then recycles it depends
+            // on the Recycle Bin of the machine (a hosted CI runner refused it), so either outcome is accepted.
+            CHECK(result.empty() || result == "recycle");
+            if (result.empty())
+            {
+                CHECK(!fs::exists(show23::input_paths::extended(store.inactive / first)));
+                CHECK(!fs::exists(show23::input_paths::extended(store.inactive / meta)));
+            }
+            else
+            {
+                CHECK(read(store.inactive / first / "SAVE_000.dat") == "kept payload");
+                CHECK(read(store.inactive / meta / "icon0.png") == "kept icon");
+            }
         }
     }
 }
