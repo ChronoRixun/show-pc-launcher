@@ -48,7 +48,7 @@ Play always starts version 1.00 of the game, also when the 1.21 update is set up
 
 Diamond Dynasty uses the local server account. You start with a 26-player squad of Common cards from the game's own roster and 5,000 Stubs. Packs, exchanges, Programs (including Team Affinity), Showdown, Mini Seasons and Conquest all work against the local server. The Community Market and buying Stubs are switched off.
 
-**Head-to-head beta.** Both players switch to the **Beta** channel in **Settings > Updates** and install the MLB The Show 23 engine and server from `set-v0.3.0-beta.1`. Choose **Play** and find a match from the game's own menus. Matches go through a relay, with no ports to open. Testing so far used two PCs on the same home network. Play between separate networks is still being confirmed. [How to join the head-to-head beta](https://github.com/ChronoRixun/show23-pc/releases/tag/set-v0.3.0-beta.1#how-to-join)
+**Head-to-head beta.** Both players switch to the **Beta** channel in **Settings > Updates** and install the MLB The Show 23 engine and server from `set-v0.3.0-beta.7`. Choose **Play** and find a match from the game's own menus. Matches go through a relay, with no ports to open. Testing so far used PCs on the same home network; play between different networks is still being confirmed. [MLB The Show 23 head-to-head beta release](https://github.com/ChronoRixun/show23-pc/releases/tag/set-v0.3.0-beta.7)
 
 ### Mods
 
@@ -77,7 +77,7 @@ The MLB The Show 24 tile works like the MLB The Show 23 one, with these differen
 
 #### Show 24 online play (beta)
 
-With an MLB The Show 24 engine and server release that supports online play, the game page shows an **Online play** panel. Turn on **Play online** to play the Diamond Dynasty friend challenge, Online Rated and DD Casual against other players from the game's own menus. The switch is off by default and applies at the next **Play**. It cannot be changed while the game runs.
+With an MLB The Show 24 engine and server release that supports online play, the game page shows an **Online play** panel. Turn on **Play online** to play the Diamond Dynasty friend challenge, Online Rated and DD Casual against other players from the game's own menus. With MLB The Show 24 `set-v0.1.8-beta.1` or newer (which needs launcher 1.8.0), the same switch also turns on Ranked Seasons, Events and Battle Royale; pick the mode in the game's Diamond Dynasty menus. The switch is off by default and applies at the next **Play**. It cannot be changed while the game runs.
 
 - **Online name:** other players see this name. It is the same player name as in **Settings > Game** and follows the same rules. Play asks for a name if none is saved.
 - **Same files:** both players need the same engine and server release and the same game version. Roster mods must match too, otherwise the players never see each other.
@@ -145,7 +145,7 @@ Back up `data\profiles` together with the install's `manifests` folder to keep y
 - Frame rate: menus run smoothly, but games have small stutters and do not hold a steady 60 frames a second.
 - A full CPU game has not yet been played from start to finish in the release build.
 - About 211 MLB The Show 23 special cards are left out of the import because they could not be matched to a roster player.
-- MLB The Show 24: no head-to-head, Marketplace listings or Storylines. Play runs 1.00 and Set up takes unpacked folders.
+- MLB The Show 24: no Marketplace listings or Storylines. Head-to-head is in beta (see Show 24 online play). Play runs 1.00 and Set up takes unpacked folders.
 - The game engines target 64-bit Windows. Trophy tracking is off in this release.
 - You need your own legally obtained copy of each game. Nothing here contains game files or card art.
 
@@ -200,7 +200,7 @@ Before publishing, fill in the corresponding-source link in `tools/engine-source
 
 ### Update channels
 
-Stable selects final native releases and Beta includes native pre-releases. The launcher download carries a game engine, local server and profile for MLB The Show 23; MLB The Show 24's come only from its own releases. Newer ones have their own releases: **Check for updates** in **Settings > Updates** also looks for them, and **Download** fetches them (by default on the launcher's channel; each game can choose Stable or Beta). Then stop Play and choose **Update engine and server** on Home or in **Settings > Updates**. Activation keeps your game install, saves, settings, and Diamond Dynasty progress. **Verify Files** checks the selected slot.
+Stable selects final native releases and Beta includes native pre-releases. The launcher download carries a game engine, local server and profile for MLB The Show 23; MLB The Show 24's come only from its own releases. Newer ones have their own releases: the launcher looks for them at start-up (at most once an hour) and when you press **Play**, **Host** or **Join**, each game page has a **Check for updates** button, and **Check for updates** in **Settings > Updates** also looks for them; and **Download** fetches them (by default on the launcher's channel; each game can choose Stable or Beta). Then stop Play and choose **Update engine and server** on Home or in **Settings > Updates**. Activation keeps your game install, saves, settings, and Diamond Dynasty progress. **Verify Files** checks the selected slot.
 
 **Restore previous engine and server** on the game's row in **Settings > Updates** is available while the retained version is compatible with your progress. Starting a newer local server can close that rollback window. **Repair runtime** restores damaged files from a matching bundle. See [Release manifests](docs/release-manifest.md).
 
