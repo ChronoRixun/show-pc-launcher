@@ -2895,7 +2895,7 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
             page(f"{panel}.textContent.includes({json.dumps(notice)})")
             page(f"{panel}.textContent.includes('1 file mapped automatically') && "
                  f"{panel}.textContent.includes('This pack doesn’t replace any game files.')")
-            page(f"{panel}.textContent.includes('does not match a file in this game')")
+            page(f"{panel}.textContent.includes('Adds 1 file the game doesn’t have')")
             page(f"{panel}.textContent.includes('Replace both ROSTER.DAT and ROSTER_LIVE.DAT.')")
             if capture:
                 capture(launcher, "show24-mods-" + ("supporting-engine" if supported else "old-engine"))

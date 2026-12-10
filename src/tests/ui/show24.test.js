@@ -338,13 +338,13 @@ test('show24: Mods shows automatic mapping counts and no-op notices in all langu
     await view.clock.advance(0);
     const labels = [
         ['en', '2 files mapped automatically', 'This pack doesn’t replace any game files.',
-            'does not match a file in this game', 'Other missing paths: 1'],
+            'Adds 4 files the game doesn’t have', 'Other missing paths: 1'],
         ['fr', 'Fichiers associés automatiquement : 2', 'Ce pack ne remplace aucun fichier du jeu.',
-            'ne correspond à aucun fichier du jeu', 'Autres chemins introuvables : 1'],
+            'Ajoute 4 fichiers absents du jeu', 'Autres chemins introuvables : 1'],
         ['es', 'Archivos asignados automáticamente: 2', 'Este paquete no reemplaza ningún archivo del juego.',
-            'no coincide con ningún archivo del juego', 'Otras rutas que no se encontraron: 1'],
+            'Añade 4 archivos que el juego no tiene', 'Otras rutas que no se encontraron: 1'],
         ['ru', 'Автоматически сопоставлено файлов: 2', 'Этот набор не заменяет файлы игры.',
-            'не соответствует ни одному файлу игры', 'Других отсутствующих путей: 1']
+            'Добавляет файлов, которых нет в игре: 4', 'Других отсутствующих путей: 1']
     ];
     for (const [language, count, notice, missing, more] of labels) {
         view.window.LauncherI18n.setLanguage(language);
@@ -354,10 +354,12 @@ test('show24: Mods shows automatic mapping counts and no-op notices in all langu
         assert.ok(panel.textContent.includes(notice), panel.textContent);
         assert.match(panel.textContent, /PS4\/\.\.\./);
         const all = panel.querySelector('[data-name="All missing"]').textContent;
+        // A pack that only adds files gets the quiet line, folded, not the "replaces nothing" notice.
         assert.ok(all.includes('UI/FRONTEND/FRONTEND.LANG_EN') && all.includes(missing) &&
-            all.includes(more) && all.includes(notice), all);
+            all.includes(more) && !all.includes(notice), all);
+        assert.equal(panel.querySelector('[data-name="All missing"] details.mod-adds').open, false);
         const mixed = panel.querySelector('[data-name="Mixed"]').textContent;
-        assert.ok(mixed.includes('New file') && mixed.includes(missing) && !mixed.includes(notice), mixed);
+        assert.ok(mixed.includes('New file') && !mixed.includes(missing) && !mixed.includes(notice), mixed);
         const matched = panel.querySelector('[data-name="All matched"]').textContent;
         assert.ok(!matched.includes(missing) && !matched.includes(notice), matched);
     }

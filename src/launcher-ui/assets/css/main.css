@@ -402,7 +402,7 @@ svg { flex: none; }
 .mods { border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); overflow: hidden; }
 .mods-head, .mod { display: grid; grid-template-columns: 44px minmax(0, 1fr) 70px 84px 44px; align-items: center; gap: 12px; padding: 0 14px 0 10px; }
 .mods-head { height: 36px; border-bottom: 1px solid var(--line); font: 500 11px/1 var(--font-display); letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-3); }
-.mod { height: 64px; border-top: 1px solid var(--line); }
+.mod { min-height: 64px; padding-top: 8px; padding-bottom: 8px; border-top: 1px solid var(--line); }
 .mods-head + .mod { border-top: 0; }
 .mod-order { width: 28px; height: 28px; margin: 0 auto; display: flex; align-items: center; justify-content: center; font: 600 13px/1 var(--font-display); color: var(--text-2); position: relative; }
 .mod-order::before { content: ""; position: absolute; inset: 3px; transform: rotate(45deg); border: 1.5px solid var(--line-strong); border-radius: 3px; }
@@ -576,7 +576,9 @@ svg.icon { width: 16px; height: 16px; }
 }
 
 .content-packs-body.is-empty { display: flex; flex: 1; }
-.mod-info { min-width: 0; }
+.mod-info { min-width: 0; overflow-wrap: anywhere; }
+.mod-adds summary { cursor: pointer; }
+.mod-adds ul { margin: 4px 0; padding-left: 18px; }
 .mod-name { max-width: 100%; padding: 0; border: 0; background: none; text-align: left; }
 .mod-name:hover { color: var(--accent); }
 .error-text { color: var(--danger-text); }
