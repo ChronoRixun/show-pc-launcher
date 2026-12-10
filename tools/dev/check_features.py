@@ -1007,11 +1007,13 @@ def show26_shadows(work, exe, env, name):
             # A package without the capability shows no option and gets no value from the launcher.
             expect(environment, {"scale": "9", "reason": "inherited"})
             open_settings()
-            sizes = launcher.wait_command("get-show26-render-size", lambda value: "autoSize" in value)
-            expect((sizes["value"], sizes["autoSize"]), ("1080p", {"size": "1080p", "mib": 6144}))
-            expect(sizes["shadows"]["offered"], False)
+            # The page shows the automatic size once and acknowledges it at once, so the backend may already
+            # have dropped autoSize by the time it is asked: the line on the page is the proof that it was sent.
             shown(f"{render_line}.textContent === 'Set to 1080p for your 6 GB graphics card; change it here. For smoother play, try 720p.' && "
                   f"!{render_line}.hidden && {row}.hidden")
+            sizes = launcher.command("get-show26-render-size")
+            expect(sizes["value"], "1080p")
+            expect(sizes["shadows"]["offered"], False)
             evidence["sizesOnlyPackage"] = {"autoRender": "1080p", "environment": environment, "optionShown": False}
             open_settings()
             shown(f"{render_line}.hidden")
@@ -1260,6 +1262,9 @@ def show26_update_and_play(work, exe, env, name, release=None):
         set_cached_check_age()
         with session(instance, available_ports()[0], exe, run_env) as launcher:
             launcher.wait_command("get-show26", lambda value: value.get("ready"), timeout=60)
+            # The backend can be ready before the page has drawn the game list.
+            launcher.wait_command("get-games", lambda _: launcher.evaluate(
+                "!!document.querySelector('#game-list [data-game=show26]')"))
             launcher.evaluate("document.querySelector('#game-list [data-game=show26]').click()")
             shown(launcher, f"$('game-update-badge-text').textContent === {json.dumps('Update available · ' + version)}")
             notice = launcher.command("get-game-channel", game)["update"]
