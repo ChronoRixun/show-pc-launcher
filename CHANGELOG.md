@@ -3,6 +3,7 @@
 ## 1.9.0
 
 - MLB The Show 24: **Import faces** on the Mods page brings the player faces from your 1.21 update into the game, with updated faces and new players who match a roster spot. It needs the 1.21 update recorded in Setup and Show 24 game files that support it. The import uses about 1.1 GB. Online matches need the same face import on both sides. Existing franchise and RTTS saves keep their old rosters.
+- Mods page: a pack's notes no longer cover the packs below it; each row grows to fit. A pack that adds files the game doesn't have, such as new commentary, now shows one folded line instead of a warning for each file.
 
 ## 1.8.2
 
