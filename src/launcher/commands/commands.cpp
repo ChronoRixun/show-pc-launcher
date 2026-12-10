@@ -9,6 +9,7 @@
 #include "migration_commands.hpp"
 #include "migration/import.hpp"
 #include "games/show23/fingerprint.hpp"
+#include "games/show24/faces.hpp"
 #include "games/show24/online.hpp"
 #include "mods/game_mods.hpp"
 #include <utils/logger.hpp>
@@ -1309,7 +1310,18 @@ namespace commands
                                     else
                                     {
                                         std::optional<game_mods::overlay> overlay;
-                                        if (supports_mods) overlay = game_mods::build_overlay(*install, request.base, details);
+                                        // Show 24's built-in face pack: whole, current and intact, or skipped.
+                                        game_mods::builtin_policy faces;
+                                        if (&descriptor == &games::show24)
+                                        {
+                                            faces.folder_files = parts::supports_mod_folder_files(runtime);
+                                            faces.check = [&record = *game.record, server_version = request.server_version,
+                                                source = show24::faces::roster_source(*install)](const auto& pack)
+                                            {
+                                                return show24::faces::play_check(pack, record, server_version, source);
+                                            };
+                                        }
+                                        if (supports_mods) overlay = game_mods::build_overlay(*install, request.base, details, &faces);
                                         if (supports_mods && !overlay) outcome = {"modPack", 0, std::move(details)};
                                         else
                                         {

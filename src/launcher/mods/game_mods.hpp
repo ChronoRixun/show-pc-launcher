@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -45,6 +46,7 @@ namespace game_mods
         std::uint32_t missing_destination_count{};
         std::vector<std::string> missing_destinations;
         bool roster_warning{};
+        bool builtin{}; // the launcher's generated pack (pack_order::builtin_faces)
     };
 
     struct skipped_pack
@@ -52,6 +54,17 @@ namespace game_mods
         std::string name;
         std::string reason;
         bool no_op{};
+        std::string code; // set for the built-in pack: facesNeedsUpdate, facesRepair or facesConflict
+        std::string other; // facesConflict: the enabled pack that also replaces a roster file
+    };
+
+    // How Play treats the built-in pack. It goes into the overlay only when the runtime reads folder
+    // entries, check() passes (an empty result) and no other enabled pack replaces a roster file.
+    // Otherwise the whole pack is skipped. Without a policy it is skipped as facesNeedsUpdate.
+    struct builtin_policy
+    {
+        bool folder_files{};
+        std::function<std::string(const std::filesystem::path& pack)> check; // a refusal reason, or empty
     };
 
     struct overlay
@@ -87,7 +100,20 @@ namespace game_mods
 
     // Selected packs and records are in the same order. A pack is accepted as a whole.
     std::optional<overlay> build_overlay(const std::filesystem::path& game_dir, const std::filesystem::path& base,
-                                         std::string& error);
+                                         std::string& error, const builtin_policy* policy = nullptr);
+
+    // A new, empty folder inside the mods folder (on the same volume) for generating the built-in
+    // pack. The mods folder ignores it; the caller removes it when it does not publish it.
+    std::optional<std::filesystem::path> make_builtin_staging(const std::filesystem::path& game_dir, std::string& error);
+
+    // Replaces the built-in pack with a generated one in `staging`, keeping its load-order state (a
+    // first one is enabled). A folder already using the reserved name that generated() rejects (a
+    // pack an older launcher imported) is kept under another name.
+    bool publish_builtin(const std::filesystem::path& game_dir, const std::filesystem::path& staging,
+                         const std::function<bool(const std::filesystem::path&)>& generated, std::string& error);
+
+    // Deletes the built-in pack (the generic uninstall refuses it).
+    bool remove_builtin(const std::filesystem::path& game_dir, std::string& error);
 
     // Deletes the mod's folder and its load-order entry.
     bool uninstall(const std::filesystem::path& game_dir, const std::string& name, std::string& error);

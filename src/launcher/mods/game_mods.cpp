@@ -25,6 +25,8 @@ namespace game_mods
 
         constexpr auto load_order_name = L"load-order.txt";
         constexpr auto staging_prefix = ".staging-";
+        // The built-in pack's generation and retired copies (about 1 GB each): removed on the next run.
+        constexpr std::string_view faces_temp_prefix = ".faces-";
 
         using order_entry = pack_order::entry;
 
@@ -102,7 +104,33 @@ namespace game_mods
             char kind;
             std::string path;
             std::string source;
+            // A built-in pack's F record may name a pack folder: the engine and server merge it like a
+            // folder redirect. The longest path below it, in UTF-8 bytes, bounds the resolved paths.
+            bool folder{};
+            std::size_t longest_child{};
         };
+
+        // The longest relative path below a pack folder (UTF-8 bytes), or nothing for a linked or
+        // unreadable entry or an empty folder.
+        std::optional<std::size_t> longest_child_path(const std::filesystem::path& root)
+        {
+            std::error_code ec;
+            std::size_t longest{};
+            bool any{};
+            for (auto it = std::filesystem::recursive_directory_iterator(paths::extended(root), ec);
+                 !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
+            {
+                const auto attrs = GetFileAttributesW(it->path().c_str());
+                if (attrs == INVALID_FILE_ATTRIBUTES || attrs & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE))
+                    return std::nullopt;
+                if (attrs & FILE_ATTRIBUTE_DIRECTORY) continue;
+                any = true;
+                const auto relative = it->path().lexically_relative(paths::extended(root));
+                longest = (std::max)(longest, utils::string::convert(relative.generic_wstring()).size());
+            }
+            if (ec || !any) return std::nullopt;
+            return longest;
+        }
 
         struct pack_path
         {
@@ -203,7 +231,8 @@ namespace game_mods
 
         bool add_entry(char kind, std::string_view path, std::string_view source, std::string_view field,
                        const std::filesystem::path& source_root, path_names& destinations,
-                       std::vector<overlay_entry>& entries, std::string& error, error_detail& detail)
+                       std::vector<overlay_entry>& entries, std::string& error, error_detail& detail,
+                       const bool allow_folder = false)
         {
             std::string normalized(path);
             std::ranges::replace(normalized, '\\', '/');
@@ -225,10 +254,24 @@ namespace game_mods
                     {{"path", normalized}});
                 return false;
             }
+            overlay_entry added{kind, std::move(normalized), std::string(source)};
             if (!source_root.empty())
             {
                 const auto location = paths::inspect(source_root / *target);
-                if (!location.present || location.error != paths::path_error::none || (kind == 'F' && location.directory))
+                if (location.present && location.error == paths::path_error::none && kind == 'F' && location.directory &&
+                    allow_folder)
+                {
+                    const auto longest = longest_child_path(source_root / *target);
+                    if (!longest)
+                    {
+                        set_error(error, detail, "folderSource",
+                            std::format("Pack folder '{}' is empty, linked or unreadable.", source), {{"source", std::string(source)}});
+                        return false;
+                    }
+                    added.folder = true;
+                    added.longest_child = *longest;
+                }
+                else if (!location.present || location.error != paths::path_error::none || (kind == 'F' && location.directory))
                 {
                     set_error(error, detail, kind == 'F' ? "missingSource" : "missingRedirect",
                         std::format("{} source '{}' is missing or unsafe.", kind == 'F' ? "Pack file" : "Game redirect", source),
@@ -236,7 +279,7 @@ namespace game_mods
                     return false;
                 }
             }
-            entries.push_back({kind, std::move(normalized), std::string(source)});
+            entries.push_back(std::move(added));
             return true;
         }
 
@@ -247,8 +290,9 @@ namespace game_mods
             return {value->value.GetString(), value->value.GetStringLength()};
         }
 
+        // Only the built-in pack may map a pack folder in one "files" entry, onto a folder of the base.
         bool read_pack(const std::filesystem::path& folder, const std::filesystem::path& base,
-                       mod_info& info, std::vector<overlay_entry>& entries)
+                       mod_info& info, std::vector<overlay_entry>& entries, const bool builtin = false)
         {
             const auto json = paths::inspect(folder / L"pack.json", false, true);
             if (!json.present || json.directory || json.error != paths::path_error::none || json.length > pack_json_limit)
@@ -331,8 +375,19 @@ namespace game_mods
                         return false;
                     }
                     if (!add_entry(file ? 'F' : 'R', string_field(row, "path"), string_field(row, "source"),
-                                   field, file ? folder : base, destinations, entries, info.error, info.detail))
+                                   field, file ? folder : base, destinations, entries, info.error, info.detail, builtin && file))
                         return false;
+                    const auto& added = entries.back();
+                    if (added.folder && !base.empty())
+                    {
+                        const auto destination = paths::inspect(base / *relative_path(added.path));
+                        if (!destination.present || !destination.directory || destination.error != paths::path_error::none)
+                        {
+                            set_error(info.error, info.detail, "folderDestination",
+                                std::format("'{}' is not a folder of the game.", added.path), {{"path", added.path}});
+                            return false;
+                        }
+                    }
                 }
             }
             info.no_op = entries.empty();
@@ -391,13 +446,14 @@ namespace game_mods
                           std::string_view game = {})
         {
             mod_info info{entry.name, entry.enabled};
+            info.builtin = pack_order::is_builtin(entry.name);
             std::vector<overlay_entry> entries;
-            if (!read_pack(folder / utils::string::utf8_to_path(entry.name), base, info, entries)) return info;
+            if (!read_pack(folder / utils::string::utf8_to_path(entry.name), base, info, entries, info.builtin)) return info;
             info.roster_warning = info.enabled && warn_about_rosters(game, entries);
             if (base.empty() || info.auto_mapped || info.no_op) return info;
             for (const auto& mapping : entries)
             {
-                if (mapping.kind != 'F' || base_has_file(base / utils::string::utf8_to_path(mapping.path))) continue;
+                if (mapping.kind != 'F' || mapping.folder || base_has_file(base / utils::string::utf8_to_path(mapping.path))) continue;
                 ++info.missing_destination_count;
                 if (info.missing_destinations.size() < missing_destination_preview)
                     info.missing_destinations.push_back(mapping.path);
@@ -424,7 +480,8 @@ namespace game_mods
         {
             const auto base = wanted.empty() ? std::string("Mod") : wanted;
             auto name = base;
-            for (int n = 2; std::filesystem::exists(folder / utils::string::utf8_to_path(name)); ++n)
+            // The built-in pack's name is reserved even while its folder is absent.
+            for (int n = 2; pack_order::is_builtin(name) || std::filesystem::exists(folder / utils::string::utf8_to_path(name)); ++n)
             {
                 name = std::format("{} ({})", base, n);
             }
@@ -435,6 +492,25 @@ namespace game_mods
         {
             std::random_device device{};
             return folder / utils::string::utf8_to_path(std::format("{}{:08x}", staging_prefix, device()));
+        }
+
+        std::filesystem::path make_faces_temp(const std::filesystem::path& folder)
+        {
+            std::random_device device{};
+            return folder / utils::string::utf8_to_path(std::format("{}{:08x}{:08x}", faces_temp_prefix, device(), device()));
+        }
+
+        // Leftovers of an interrupted face import or swap. The caller holds the game's activity lock.
+        void remove_faces_temps(const std::filesystem::path& folder)
+        {
+            std::error_code ec;
+            std::vector<std::filesystem::path> found;
+            for (const auto& item : std::filesystem::directory_iterator(folder, ec))
+            {
+                const auto name = utils::string::path_to_utf8(item.path().filename());
+                if (name.starts_with(faces_temp_prefix) && parts::ordinary_path(item.path())) found.push_back(item.path());
+            }
+            for (const auto& path : found) std::filesystem::remove_all(path, ec);
         }
 
         bool find_entry(std::vector<order_entry>& entries, const std::string& name, order_entry*& found)
@@ -551,6 +627,8 @@ namespace game_mods
                 reordered.push_back(entry);
             }
         }
+        // The built-in pack stays first whatever the request says.
+        std::ranges::stable_partition(reordered, [](const order_entry& e) { return pack_order::is_builtin(e.name); });
 
         if (!write_order(folder, reordered))
         {
@@ -685,7 +763,7 @@ namespace game_mods
     }
 
     std::optional<overlay> build_overlay(const std::filesystem::path& game_dir, const std::filesystem::path& base,
-                                         std::string& error)
+                                         std::string& error, const builtin_policy* policy)
     {
         std::lock_guard lock(mutex_);
         error.clear();
@@ -698,15 +776,19 @@ namespace game_mods
         overlay result;
         if (!folder.present) return result;
 
-        const auto pack_root_bytes = utils::string::path_to_utf8(folder.path).size();
-        const auto base_root_bytes = utils::string::path_to_utf8(base).size();
-        std::size_t used{};
+        struct candidate
+        {
+            std::string name;
+            std::vector<overlay_entry> entries;
+        };
+        std::vector<candidate> candidates;
         for (const auto& pack : pack_order::current(folder.path))
         {
             if (!pack.enabled) continue;
+            const bool builtin = pack_order::is_builtin(pack.name);
             mod_info info;
             std::vector<overlay_entry> entries;
-            if (!read_pack(folder.path / utils::string::utf8_to_path(pack.name), base, info, entries))
+            if (!read_pack(folder.path / utils::string::utf8_to_path(pack.name), base, info, entries, builtin))
             {
                 result.skipped.push_back({pack.name, std::move(info.error)});
                 continue;
@@ -716,34 +798,195 @@ namespace game_mods
                 result.skipped.push_back({pack.name, no_op_reason, true});
                 continue;
             }
-            if (entries.size() > entry_limit - used)
+            candidates.push_back({pack.name, std::move(entries)});
+        }
+
+        // The built-in pack goes in whole or not at all: its rosters name players whose heads it carries.
+        if (!candidates.empty() && pack_order::is_builtin(candidates.front().name))
+        {
+            const auto& name = candidates.front().name;
+            skipped_pack skip{name};
+            if (!policy || !policy->folder_files)
+            {
+                skip.code = "facesNeedsUpdate";
+                skip.reason = "The face import needs a newer Show 24 engine and server.";
+            }
+            else if (auto reason = policy->check ? policy->check(folder.path / utils::string::utf8_to_path(name)) : std::string{};
+                     !reason.empty())
+            {
+                skip.code = "facesRepair";
+                skip.reason = std::move(reason);
+            }
+            else
+            {
+                const auto& own = candidates.front().entries;
+                for (auto other = candidates.begin() + 1; other != candidates.end() && skip.code.empty(); ++other)
+                    for (const auto& entry : other->entries)
+                        if (std::ranges::any_of(own, [&](const overlay_entry& mine)
+                            { return !mine.folder && lower(mine.path) == lower(entry.path); }))
+                        {
+                            skip.code = "facesConflict";
+                            skip.other = other->name;
+                            skip.reason = std::format("'{}' also replaces {}; the face import is off for this session.",
+                                other->name, entry.path);
+                            break;
+                        }
+            }
+            if (!skip.code.empty())
+            {
+                result.skipped.push_back(std::move(skip));
+                candidates.erase(candidates.begin());
+            }
+        }
+
+        const auto pack_root_bytes = utils::string::path_to_utf8(folder.path).size();
+        const auto base_root_bytes = utils::string::path_to_utf8(base).size();
+        std::size_t used{};
+        for (auto& pack : candidates)
+        {
+            if (pack.entries.size() > entry_limit - used)
             {
                 result.skipped.push_back({pack.name, "Enabled packs exceed the 4,096-entry limit."});
                 continue;
             }
             std::string records;
-            for (const auto& entry : entries)
+            std::string failure;
+            for (const auto& entry : pack.entries)
             {
                 const auto source = entry.kind == 'F' ? pack.name + '/' + entry.source : entry.source;
                 const auto prefix_bytes = entry.kind == 'F' ? pack_root_bytes + 2 : base_root_bytes + 1;
-                if (!relative_path(source) || prefix_bytes + source.size() >= host_path_limit)
+                // A folder record resolves to its files: count the longest path below it as well.
+                const auto below = entry.folder ? entry.longest_child + 1 : 0;
+                if (!relative_path(source) || prefix_bytes + source.size() + below >= host_path_limit)
                 {
-                    info.error = "A resolved file path is too long or unsafe.";
+                    failure = "A resolved file path is too long or unsafe.";
                     break;
                 }
                 records += std::format("{}\t{}\t{}\n", entry.kind, entry.path, source);
             }
-            if (!info.error.empty())
+            if (!failure.empty())
             {
-                result.skipped.push_back({pack.name, std::move(info.error)});
+                result.skipped.push_back({pack.name, std::move(failure)});
                 continue;
             }
             if (result.manifest.empty()) result.manifest = "BBMODS1\n";
             result.manifest += records;
             result.packs.push_back(pack.name);
-            used += entries.size();
+            used += pack.entries.size();
         }
         return result;
+    }
+
+    std::optional<std::filesystem::path> make_builtin_staging(const std::filesystem::path& game_dir, std::string& error)
+    {
+        std::lock_guard lock(mutex_);
+        const auto parent = paths::ensure_directory(mods_folder(game_dir));
+        if (!parent.directory || parent.error != paths::path_error::none)
+        {
+            error = "The mods folder is unsafe.";
+            return std::nullopt;
+        }
+        remove_faces_temps(parent.path);
+        for (int attempt = 0; attempt != 8; ++attempt)
+        {
+            const auto staging = make_faces_temp(parent.path);
+            std::error_code ec;
+            if (std::filesystem::create_directory(staging, ec) && !ec) return staging;
+        }
+        error = "Could not create the mod staging folder.";
+        return std::nullopt;
+    }
+
+    bool publish_builtin(const std::filesystem::path& game_dir, const std::filesystem::path& staging,
+                         const std::function<bool(const std::filesystem::path&)>& generated, std::string& error)
+    {
+        std::lock_guard lock(mutex_);
+        const auto folder = mods_folder(game_dir);
+        const auto target = folder / utils::string::utf8_to_path(std::string(pack_order::builtin_faces));
+        if (!parts::ordinary_path(folder) || !parts::ordinary_path(staging) || staging.parent_path() != folder ||
+            !has_pack_manifest(staging))
+        {
+            error = "The generated face pack is incomplete.";
+            return false;
+        }
+        auto entries = reconcile(folder);
+        std::error_code ec;
+        std::optional<std::filesystem::path> retired;
+        if (std::filesystem::exists(target, ec))
+        {
+            if (!parts::ordinary_path(target))
+            {
+                error = "The face pack folder is unsafe.";
+                return false;
+            }
+            if (!generated(target))
+            {
+                // A player's pack that took the name before it was reserved: keep it, renamed.
+                const auto kept = unique_name(folder, "Faces pack");
+                std::filesystem::rename(target, folder / utils::string::utf8_to_path(kept), ec);
+                if (ec)
+                {
+                    error = "The existing pack with the face import's name could not be moved.";
+                    return false;
+                }
+                for (auto& entry : entries)
+                    if (pack_order::is_builtin(entry.name)) entry.name = kept;
+                if (!write_order(folder, entries))
+                {
+                    error = "Could not save the load order.";
+                    return false;
+                }
+            }
+            else
+            {
+                retired = make_faces_temp(folder);
+                std::filesystem::rename(target, *retired, ec);
+                if (ec)
+                {
+                    error = "The face pack is in use. Close the game and try again.";
+                    return false;
+                }
+            }
+        }
+        std::filesystem::rename(staging, target, ec);
+        if (ec)
+        {
+            if (retired)
+            {
+                std::error_code ignored;
+                std::filesystem::rename(*retired, target, ignored);
+            }
+            error = "The face pack could not be moved into the mods folder.";
+            return false;
+        }
+        if (retired) std::filesystem::remove_all(*retired, ec);
+        reconcile(folder);
+        return true;
+    }
+
+    bool remove_builtin(const std::filesystem::path& game_dir, std::string& error)
+    {
+        std::lock_guard lock(mutex_);
+        const auto folder = mods_folder(game_dir);
+        const auto target = folder / utils::string::utf8_to_path(std::string(pack_order::builtin_faces));
+        std::error_code ec;
+        if (!std::filesystem::exists(target, ec)) return true;
+        if (!parts::ordinary_path(target))
+        {
+            error = "The face pack folder is unsafe.";
+            return false;
+        }
+        // Rename first, so a pack that cannot be fully deleted no longer counts as the face import.
+        const auto retired = make_faces_temp(folder);
+        std::filesystem::rename(target, retired, ec);
+        if (ec)
+        {
+            error = "The face pack is in use. Close the game and try again.";
+            return false;
+        }
+        std::filesystem::remove_all(retired, ec);
+        reconcile(folder);
+        return true;
     }
 
     bool uninstall(const std::filesystem::path& game_dir, const std::string& name, std::string& error)
@@ -755,6 +998,11 @@ namespace game_mods
             !utils::io::is_inside_folder(target, folder) || !has_pack_manifest(target))
         {
             error = "That mod is no longer installed.";
+            return false;
+        }
+        if (pack_order::is_builtin(name))
+        {
+            error = "Remove the face import from its own panel.";
             return false;
         }
 

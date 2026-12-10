@@ -4,6 +4,8 @@
 #include "cef/cef_ui.hpp"
 #include "mods/game_mods.hpp"
 #include "games/game.hpp"
+#include "games/show24/faces.hpp"
+#include "mods/pack_order.hpp"
 #include "show23/input_paths.hpp"
 #include "show23/game_record.hpp"
 #include "updater/part_store.hpp"
@@ -12,6 +14,7 @@
 
 #include <utils/com.hpp>
 #include <utils/io.hpp>
+#include <utils/logger.hpp>
 #include <utils/nt.hpp>
 #include <utils/string.hpp>
 #include <utils/test_instance.hpp>
@@ -34,6 +37,18 @@ namespace commands::mod_commands
 
         std::mutex jobs_mutex_;
         std::unordered_map<std::string, import_job> jobs_;
+
+        // Show 24's face import: one at a time; the page polls get-mods.
+        struct face_job
+        {
+            bool active{};
+            bool finished{};
+            std::shared_ptr<std::atomic_bool> cancel = std::make_shared<std::atomic_bool>();
+            show24::faces::progress progress;
+            std::string status;
+            std::string reason;
+        };
+        face_job faces_;
 
         std::string json_string(const rapidjson::Value& value, const char* key)
         {
@@ -108,13 +123,59 @@ namespace commands::mod_commands
             }
             return path;
         }
+
+        // { available, noUpdate, needsUpdate, present, broken, stale, updated, newMatched, skipped, bytes,
+        //   job: { active, finished, copied, total, status, reason } }
+        void add_faces(const std::filesystem::path& install, const games::game_descriptor& descriptor, rapidjson::Document& response)
+        {
+            auto& allocator = response.GetAllocator();
+            const auto presence = descriptor.inspect(install);
+            const auto runtime = parts::read_runtime(install);
+            const auto& server = runtime.manifests[parts::index(parts::id::server)];
+            const bool has_update = presence.record && presence.record->update;
+            rapidjson::Value faces(rapidjson::kObjectType);
+            faces.AddMember("available", has_update && parts::supports_face_import(runtime), allocator);
+            faces.AddMember("noUpdate", !has_update, allocator);
+            faces.AddMember("needsUpdate", !parts::supports_mod_folder_files(runtime), allocator);
+
+            const auto pack = game_mods::mods_folder(install) / utils::string::utf8_to_path(std::string(pack_order::builtin_faces));
+            const bool present = utils::io::directory_exists(pack);
+            faces.AddMember("present", present, allocator);
+            if (present)
+            {
+                std::string error;
+                if (const auto found = show24::faces::read_report(pack, error))
+                {
+                    faces.AddMember("updated", found->updated, allocator);
+                    faces.AddMember("newMatched", found->new_matched, allocator);
+                    faces.AddMember("skipped", found->new_skipped, allocator);
+                    faces.AddMember("bytes", found->bytes, allocator);
+                    faces.AddMember("stale", !presence.record || show24::faces::stale(*found, *presence.record,
+                        server ? server->version : std::string{}, show24::faces::roster_source(install)), allocator);
+                }
+                else faces.AddMember("broken", true, allocator);
+            }
+
+            rapidjson::Value job(rapidjson::kObjectType);
+            {
+                std::lock_guard lock(jobs_mutex_);
+                job.AddMember("active", faces_.active, allocator);
+                job.AddMember("finished", faces_.finished, allocator);
+                job.AddMember("copied", faces_.progress.copied, allocator);
+                job.AddMember("total", faces_.progress.total, allocator);
+                job.AddMember("status", make_string(faces_.status, allocator), allocator);
+                job.AddMember("reason", make_string(faces_.reason, allocator), allocator);
+            }
+            faces.AddMember("job", job, allocator);
+            response.AddMember("faces", faces, allocator);
+        }
     }
 
     bool import_active(const char* game)
     {
         std::lock_guard lock(jobs_mutex_);
         const auto job = jobs_.find(game);
-        return job != jobs_.end() && job->second.active;
+        return (job != jobs_.end() && job->second.active) || (std::string_view(game) == "show24" && faces_.active);
     }
 
     void register_commands(cef::cef_ui& cef_ui, command_context& ctx)
@@ -147,6 +208,7 @@ namespace commands::mod_commands
                     if (mod.auto_mapped) item.AddMember("autoMapped", mod.auto_mapped, allocator);
                     if (mod.no_op) item.AddMember("noOp", true, allocator);
                     if (mod.roster_warning) item.AddMember("rosterWarning", true, allocator);
+                    if (mod.builtin) item.AddMember("builtin", true, allocator);
                     if (mod.missing_destination_count)
                     {
                         rapidjson::Value missing(rapidjson::kArrayType);
@@ -165,6 +227,7 @@ namespace commands::mod_commands
                 }
             }
             response.AddMember("mods", mods, allocator);
+            if (installed && &config->descriptor == &games::show24) add_faces(*path, config->descriptor, response);
             roster_commands::add_listing(ctx, value, response);
         });
 
@@ -306,6 +369,87 @@ namespace commands::mod_commands
             response.AddMember("name", make_string(job.name, allocator), allocator);
             response.AddMember("error", make_string(job.error, allocator), allocator);
             add_detail(response, job.detail, allocator);
+        });
+
+        // Show 24: generate the built-in face pack from the recorded 1.21 update. Progress is in get-mods.
+        cef_ui.add_command("start-face-import", [&ctx](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            const auto config = ctx.get_game_config_from_request(value);
+            const auto path = game_dir_or_fail(ctx, value, response);
+            if (!config || !path) return;
+            const auto presence = config->descriptor.inspect(*path);
+            if (&config->descriptor != &games::show24 || !presence.record || !presence.record->update)
+            {
+                set_result(response, false, "Set up the game with its 1.21 update first.");
+                return;
+            }
+            std::shared_ptr<std::atomic_bool> cancel;
+            {
+                std::lock_guard lock(jobs_mutex_);
+                if (play_active() || faces_.active || jobs_[config->get_game_key()].active)
+                {
+                    set_result(response, false, "Wait until the game and other imports have finished.");
+                    return;
+                }
+                faces_ = {};
+                faces_.active = true;
+                cancel = faces_.cancel;
+            }
+
+            std::thread([install = *path, record = *presence.record, cancel]
+            {
+                show24::faces::run_result outcome{"runtime"};
+                try
+                {
+                    const auto stop = [cancel] { return cancel->load(); };
+                    const parts::runtime_lease lease(install, false, "face import", stop);
+                    const auto runtime = lease ? parts::read_runtime(install) : parts::installed_runtime{};
+                    if (lease && parts::supports_face_import(runtime))
+                        outcome = show24::faces::run(install, parts::component_folder(runtime, parts::id::server), record, stop,
+                            [](const show24::faces::progress& next)
+                            {
+                                std::lock_guard lock(jobs_mutex_);
+                                faces_.progress = next;
+                            });
+                    else if (stop()) outcome = {"canceled"};
+                }
+                catch (const std::exception& e)
+                {
+                    outcome = {"failed", e.what()};
+                }
+                if (!outcome.log.empty())
+                    utils::logger::write("show24: face import {} ({})", outcome.status, utils::string::path_to_utf8(outcome.log));
+                std::lock_guard lock(jobs_mutex_);
+                faces_.active = false;
+                faces_.finished = true;
+                faces_.status = std::move(outcome.status);
+                faces_.reason = std::move(outcome.reason);
+            }).detach();
+            set_result(response, true);
+        });
+
+        cef_ui.add_command("cancel-face-import", [](const rapidjson::Value&, rapidjson::Document& response)
+        {
+            std::lock_guard lock(jobs_mutex_);
+            faces_.cancel->store(true);
+            set_result(response, true);
+        });
+
+        cef_ui.add_command("remove-face-import", [&ctx](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            const auto path = game_dir_or_fail(ctx, value, response);
+            if (!path) return;
+            {
+                std::lock_guard lock(jobs_mutex_);
+                if (faces_.active)
+                {
+                    set_result(response, false, "Wait until the face import has finished.");
+                    return;
+                }
+            }
+            std::string error;
+            const auto ok = game_mods::remove_builtin(*path, error);
+            set_result(response, ok, error);
         });
 
         cef_ui.add_command("uninstall-mod", [&ctx](const rapidjson::Value& value, rapidjson::Document& response)

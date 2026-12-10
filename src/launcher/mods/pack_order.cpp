@@ -24,6 +24,12 @@ namespace pack_order
         }
     }
 
+    bool is_builtin(const std::string_view name)
+    {
+        return name.size() == builtin_faces.size() &&
+            utils::string::to_lower(std::string(name)) == builtin_faces;
+    }
+
     std::vector<entry> parse(std::string text)
     {
         std::vector<entry> entries;
@@ -72,6 +78,12 @@ namespace pack_order
                 entries.push_back({name, true});
                 changed = true;
             }
+        }
+        const auto builtin = std::ranges::find_if(entries, [](const entry& e) { return is_builtin(e.name); });
+        if (builtin != entries.end() && builtin != entries.begin())
+        {
+            std::rotate(entries.begin(), builtin, builtin + 1);
+            changed = true;
         }
         return entries;
     }
