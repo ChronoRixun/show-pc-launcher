@@ -52,7 +52,10 @@ namespace show23::input_paths
     bool atomically_write(const location& parent, const fs::path& name, const std::string& text,
                           write_policy policy = write_policy::replace);
     bool fixed_drive(const fs::path& path);
-    location inspect(const fs::path& path, bool allow_missing = false, bool read_file = false);
+    // read_file pins the last component for reading and, by default, keeps writers out while the pin is held.
+    // allow_writers lets another process write, replace or delete the file meanwhile: for a file the launcher
+    // only polls and whose content it validates (a torn read is simply skipped), such as an import manifest.
+    location inspect(const fs::path& path, bool allow_missing = false, bool read_file = false, bool allow_writers = false);
     bool contains(const fs::path& directory, const fs::path& path);
     bool read_at(HANDLE file, std::uint64_t offset, std::span<char> out);
     std::optional<std::uint64_t> folder_size(const fs::path& folder, bool skip_reparse = false,

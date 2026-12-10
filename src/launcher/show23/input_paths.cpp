@@ -100,10 +100,12 @@ namespace show23::input_paths
             return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
         }
 
-        bool inode(const fs::path& path, BY_HANDLE_FILE_INFORMATION& info, location& result, const bool read_data)
+        bool inode(const fs::path& path, BY_HANDLE_FILE_INFORMATION& info, location& result, const bool read_data,
+                   const bool allow_writers = false)
         {
             const auto desired = read_data ? GENERIC_READ : FILE_READ_ATTRIBUTES;
-            const auto sharing = read_data ? FILE_SHARE_READ : FILE_SHARE_READ | FILE_SHARE_WRITE;
+            const auto sharing = !read_data ? FILE_SHARE_READ | FILE_SHARE_WRITE :
+                allow_writers ? FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE : FILE_SHARE_READ;
             handle pin(CreateFileW(extended(path).c_str(), desired, sharing, nullptr, OPEN_EXISTING,
                                    FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr));
             if (!pin)
@@ -241,7 +243,7 @@ namespace show23::input_paths
         return is_local_path(path) && GetDriveTypeW(path.root_path().c_str()) == DRIVE_FIXED;
     }
 
-    location inspect(const fs::path& path, const bool allow_missing, const bool read_file)
+    location inspect(const fs::path& path, const bool allow_missing, const bool read_file, const bool allow_writers)
     {
         location result;
         if (!is_local_path(path))
@@ -261,7 +263,8 @@ namespace show23::input_paths
                 return result;
             }
             current /= *at;
-            if (inode(current, info, result, read_file && std::next(at) == parts.end())) continue;
+            const bool last = std::next(at) == parts.end();
+            if (inode(current, info, result, read_file && last, allow_writers && last)) continue;
             if (allow_missing && result.error == path_error::missing)
             {
                 result.existing = resolved(result.pins.back().get());

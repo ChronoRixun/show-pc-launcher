@@ -2,6 +2,7 @@
 #include "test.hpp"
 #include "games/game.hpp"
 #include "show23/card_import.hpp"
+#include "show23/input_paths.hpp"
 
 #include <utils/test_instance.hpp>
 #include <Windows.h>
@@ -164,6 +165,61 @@ TEST(card_import_status_prefers_newest_complete_valid_manifest)
     write("2026-12-01", R"({"complete":true,"cards":5012,"date":"2026-12-01"})");
     status = read_card_status(root);
     CHECK(status && status->cards == 5012 && status->date == "2026-12-01");
+    std::error_code ignored;
+    fs::remove_all(root, ignored);
+}
+
+TEST(card_status_reads_never_keep_the_importer_from_writing_its_manifest)
+{
+    const auto root = fs::absolute("build") / ("card-manifest-share-" + std::to_string(GetCurrentProcessId()) +
+        "-" + std::to_string(GetTickCount64()));
+    const auto folder = root / "data/import-cache/2026-12-10";
+    fs::create_directories(folder);
+    const auto manifest = folder / "manifest.json";
+    const std::string payload = R"({"complete":true,"cards":4101,"date":"2026-12-10","pages":3,"source":"fixture"})";
+    std::ofstream(manifest, std::ios::binary) << payload;
+    // What the importer does: Python's write_text opens the existing file with CREATE_ALWAYS.
+    const auto writer_can_open = [&]
+    {
+        const HANDLE file = CreateFileW(manifest.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
+                                        FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return false;
+        DWORD written{};
+        WriteFile(file, payload.data(), static_cast<DWORD>(payload.size()), &written, nullptr);
+        CloseHandle(file);
+        return written == payload.size();
+    };
+    {
+        // A pin for reading keeps writers out unless the caller allows them.
+        const auto locked = input_paths::inspect(manifest, false, true);
+        CHECK(locked.error == input_paths::path_error::none && !locked.pins.empty());
+        CHECK(!writer_can_open());
+    }
+    {
+        const auto shared = input_paths::inspect(manifest, false, true, true);
+        CHECK(shared.error == input_paths::path_error::none && !shared.pins.empty());
+        CHECK(writer_can_open());
+    }
+    // The status poll and the importer's final write at the same time: the write must never be refused.
+    std::atomic<bool> stop{false};
+    std::atomic<int> reads{0}, wrong{0};
+    std::thread poller([&]
+    {
+        while (!stop)
+        {
+            // A read that overlaps a write finds nothing; it never finds a wrong count.
+            const auto status = read_card_status(root);
+            if (status && (status->cards != 4101 || status->date != "2026-12-10")) ++wrong;
+            ++reads;
+        }
+    });
+    int refused{};
+    for (int attempt = 0; attempt < 400; ++attempt)
+        if (!writer_can_open()) ++refused;
+    stop = true;
+    poller.join();
+    CHECK(refused == 0);
+    CHECK(reads > 0 && wrong == 0);
     std::error_code ignored;
     fs::remove_all(root, ignored);
 }

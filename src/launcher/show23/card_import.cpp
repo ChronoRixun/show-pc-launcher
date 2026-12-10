@@ -279,7 +279,9 @@ namespace show23
             std::string date;
             for (const auto ch : folder) date += static_cast<char>(ch);
             if (!date_valid(date) || (newest && newest->date >= date)) continue;
-            const auto file = inspect(cache.path / folder / "manifest.json", false, true);
+            // The importer may be writing this manifest right now: never keep it from doing so. A read that
+            // overlaps a write fails to parse and is skipped; the next status check reads the finished file.
+            const auto file = inspect(cache.path / folder / "manifest.json", false, true, true);
             if (file.error != path_error::none || file.directory || !file.length || file.length > 64 * 1024) continue;
             std::string bytes(static_cast<std::size_t>(file.length), '\0');
             if (!read_at(file.pins.back().get(), 0, bytes) || bytes.find('\0') != bytes.npos) continue;
