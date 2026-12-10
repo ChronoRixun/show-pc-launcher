@@ -47,7 +47,7 @@ namespace release_resolver
 
         // The signed release index (docs/release-index.md); without `index_get` it is never asked.
         std::function<http_answer(const std::string& url)> index_get;
-        std::function<std::string()> index_base;      // "https://showpc.aethyrion.org/releases/v1"; empty: none
+        std::function<std::string()> index_base;      // "https://releases.aethyrion.org/v1"; empty: none
         std::function<std::int64_t()> wall_clock;     // Unix seconds, for `expires`
         std::function<std::vector<release_index::public_key>()> keys;
         std::function<bool(std::string_view url, std::string_view repo)> allowed; // release_source::allowed_download_url

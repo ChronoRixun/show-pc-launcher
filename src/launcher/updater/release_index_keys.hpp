@@ -11,8 +11,9 @@
 // every check asks GitHub's API, as launchers did before the index.
 namespace release_index_keys
 {
-    inline constexpr auto origin = "https://showpc.aethyrion.org";
-    inline constexpr auto base_url = "https://showpc.aethyrion.org/releases/v1";
+    // Served by GitHub Pages from ChronoRixun/show-pc-releases.
+    inline constexpr auto origin = "https://releases.aethyrion.org";
+    inline constexpr auto base_url = "https://releases.aethyrion.org/v1";
 
     // Test key "current": ZU4qvJG75KofGYTno/jiJtPC3i/hYnSBHlgT0EFP2fQ=
     inline constexpr release_index::public_key current{

@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -299,36 +300,93 @@ class Tool(unittest.TestCase):
             mirror.write_owner_only = original
         self.assertEqual(set(Path(tempfile.gettempdir()).glob("mirror-index-*")) - before, set())
 
-    def test_upload_dry_run_prints_and_runs_nothing(self):
+    def signed_index(self):
         self.assertEqual(self.build(now=None)[0], 0)  # upload checks expiry against this PC's clock
         index = self.out / "example-sets.json"
         seed = b"\2" * 32
         (self.out / "example-sets.json.sig").write_bytes(base64.b64encode(mirror.ed25519_sign(seed, index.read_bytes())) + b"\n")
-        public = base64.b64encode(mirror.ed25519_public_key(seed)).decode()
+        return index, base64.b64encode(mirror.ed25519_public_key(seed)).decode()
+
+    def site(self):
+        """A release list site checkout whose origin is a local bare repository."""
+        origin, site = self.out / "origin.git", self.out / "site"
+        quiet = {"capture_output": True, "check": True}
+        subprocess.run(["git", "init", "--quiet", "--bare", "-b", "main", str(origin)], **quiet)
+        subprocess.run(["git", "clone", "--quiet", str(origin), str(site)], **quiet)
+        (site / "CNAME").write_text("releases.example\n")
+        subprocess.run(["git", "-C", str(site), "add", "CNAME"], **quiet)
+        subprocess.run(["git", "-C", str(site), "-c", "user.name=Someone", "-c", "user.email=someone@example.com",
+                        "commit", "--quiet", "-m", "Site"], **quiet)
+        subprocess.run(["git", "-C", str(site), "push", "--quiet", "origin", "HEAD:main"], **quiet)
+        subprocess.run(["git", "-C", str(site), "branch", "--quiet", "--set-upstream-to=origin/main"], **quiet)
+        return origin, site
+
+    def test_upload_dry_run_prints_and_runs_nothing(self):
+        index, public = self.signed_index()
+        _, site = self.site()
         calls = []
         original = mirror.subprocess.run
         mirror.subprocess.run = lambda *a, **k: calls.append(a) or (_ for _ in ()).throw(AssertionError("ran a command"))
         try:
-            code, output = run("upload", "--host", "web-host.invalid", "--dir", "/srv/www/releases/v1", "--pub", public,
-                               "--dry-run", index, self.out / "example-sets.json.sig")
+            code, output = run("upload", "--site", site, "--pub", public, "--dry-run", index, self.out / "example-sets.json.sig")
         finally:
             mirror.subprocess.run = original
         self.assertEqual(code, 0, output)
         self.assertEqual(calls, [])
-        lines = output.splitlines()
-        self.assertEqual(sum(line.startswith("would run: scp -q -- ") for line in lines), 2)
-        self.assertTrue(any(line.startswith("would run: ssh -- web-host.invalid ") and "mv -f --" in line for line in lines), output)
-        self.assertIn("would fetch and verify: https://showpc.aethyrion.org/releases/v1/example-sets.json", output)
-        self.assertIn("would fetch and verify: https://showpc.aethyrion.org/releases/v1/example-sets.json.sig", output)
-        self.assertTrue(any(line.startswith("would run: scp -q -- example-sets.json ") for line in lines), output)
-        # A remote folder that Git Bash turned into a Windows path is refused.
-        code, output = run("upload", "--host", "web-host.invalid", "--dir", "C:/Program Files/Git/srv/www", "--pub", public,
-                           "--dry-run", index)
+        self.assertIn("would run: git push --quiet origin HEAD", output)
+        self.assertIn("would fetch and verify: https://releases.aethyrion.org/v1/example-sets.json", output)
+        self.assertIn("would fetch and verify: https://releases.aethyrion.org/v1/example-sets.json.sig", output)
+        self.assertFalse((site / "v1").exists())
+        # A folder that is not the site checkout is refused.
+        code, output = run("upload", "--site", self.out, "--pub", public, "--dry-run", index)
         self.assertEqual(code, 1)
-        self.assertIn("POSIX path", output)
+        self.assertIn("--site must be the checkout", output)
         # An index with a bad signature is refused before anything.
         (self.out / "example-sets.json.sig").write_bytes(base64.b64encode(b"\0" * 64) + b"\n")
-        self.assertEqual(run("upload", "--host", "web-host.invalid", "--dir", "/srv", "--pub", public, "--dry-run", index)[0], 1)
+        self.assertEqual(run("upload", "--site", site, "--pub", public, "--dry-run", index)[0], 1)
+
+    def test_upload_commits_as_the_publisher_pushes_and_waits_for_the_site(self):
+        index, public = self.signed_index()
+        origin, site = self.site()
+        signature = self.out / "example-sets.json.sig"
+        served = {}  # what the fake site serves: nothing for the first two polls
+        polls = []
+
+        def fetch(url):
+            polls.append(url)
+            if len(polls) <= 2:
+                raise mirror.urllib.error.URLError("not yet")
+            return served[url]
+
+        served["https://releases.example/v1/example-sets.json"] = index.read_bytes()
+        served["https://releases.example/v1/example-sets.json.sig"] = signature.read_bytes()
+        args = SimpleNamespace(pub=[public], files=[str(index)], site=str(site), base_url="https://releases.example/v1",
+                               wait=60, dry_run=False)
+        lines = []
+        naps = []
+        mirror.upload(args, log=lines.append, fetch=fetch, sleep=naps.append)
+        self.assertEqual(naps, [10, 10])  # two polls before the site served the files
+        self.assertTrue(any(line.startswith("published https://releases.example/v1/example-sets.json") for line in lines), lines)
+        shown = subprocess.run(["git", "-C", str(origin), "log", "-1", "--format=%an <%ae>|%cn <%ce>|%B", "main"],
+                               capture_output=True, text=True, check=True).stdout
+        self.assertTrue(shown.startswith(f"{mirror.PUBLISHER[0]} <{mirror.PUBLISHER[1]}>|{mirror.PUBLISHER[0]} <{mirror.PUBLISHER[1]}>|"), shown)
+        self.assertIn("Update release lists: example-sets", shown)
+        self.assertNotIn("Co-Authored-By", shown)
+        files = subprocess.run(["git", "-C", str(origin), "ls-tree", "-r", "--name-only", "main"],
+                               capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(sorted(files), [".nojekyll", "CNAME", "v1/example-sets.json", "v1/example-sets.json.sig"])
+        self.assertEqual((site / "v1/example-sets.json").read_bytes(), index.read_bytes())
+        # The same bytes again push nothing.
+        lines.clear()
+        mirror.upload(args, log=lines.append, fetch=lambda url: served[url], sleep=naps.append)
+        self.assertIn("the site already holds these bytes; nothing to push", lines)
+        # A site that never serves the new bytes fails after --wait, and uncommitted changes are refused.
+        args.wait = 20
+        with self.assertRaises(mirror.Failure):
+            mirror.upload(args, log=lines.append, fetch=lambda url: b"old", sleep=naps.append)
+        (site / "stray.txt").write_text("x")
+        with self.assertRaisesRegex(mirror.Failure, "uncommitted changes"):
+            mirror.upload(args, log=lines.append, fetch=lambda url: served[url], sleep=naps.append)
 
 
 class CheckLive(unittest.TestCase):

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build, sign, verify and upload the signed release index (docs/release-index.md).
 
-The launcher reads https://showpc.aethyrion.org/releases/v1/<name>.json and <name>.json.sig before it
-asks GitHub's release API. This tool writes those files from GitHub's own release list.
+The launcher reads https://releases.aethyrion.org/v1/<name>.json and <name>.json.sig before it
+asks GitHub's release API. The files are served by GitHub Pages from ChronoRixun/show-pc-releases. This tool writes those files from GitHub's own release list.
 
 Commands:
   build   --repo ChronoRixun/<name> --out DIR [--sequence N] [--previous FILE|URL]
@@ -24,10 +24,11 @@ Commands:
   verify  --pub KEY [--pub KEY] [--repo R] [--now ISO] [--min-sequence N] INDEX.json
           The launcher's rules: signature (by any --pub: a public key PEM, a file holding base64, or
           base64 text), schema, size caps, repository, expiry, sequence, asset addresses.
-  upload  --host SSH_HOST --dir REMOTE_DIR --pub KEY [--base-url URL] [--dry-run] FILES...
-          Verifies each index, copies it and its .sig with scp to temporary names, renames them into
-          place with ssh, then fetches both back over HTTPS and checks bytes and signature.
-          --dry-run prints the commands and addresses without running them.
+  upload  --site CHECKOUT --pub KEY [--base-url URL] [--wait SECONDS] [--dry-run] FILES...
+          Verifies each index, refuses a site checkout with uncommitted changes, pulls it, copies each
+          index and its .sig into CHECKOUT/v1/, commits them as ChronoRixun and pushes. Then it fetches
+          both back over HTTPS until GitHub Pages serves the new bytes (up to --wait, default 300 s)
+          and checks the signature. --dry-run prints the steps and addresses without running them.
   check-live --repo ChronoRixun/<name> [--base URL] [--pub KEY] [--releases-json FILE]
           The "publish is done" check, run after every release: fetches <base>/<name>.json and its .sig,
           verifies them (with --pub, else the keys in src/launcher/updater/release_index_keys.hpp) and
@@ -59,10 +60,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
-BASE_URL = "https://showpc.aethyrion.org/releases/v1"
+BASE_URL = "https://releases.aethyrion.org/v1"
+SITE_FOLDER = "v1"  # the folder of the site checkout that BASE_URL serves
 MAX_INDEX = 256 * 1024
 MAX_SIGNATURE = 1024
 MAX_RELEASES = 30
@@ -829,7 +832,20 @@ def verify(args, log=print):
     return document
 
 
-def upload(args, log=print):
+PUBLISHER = ("ChronoRixun", "174843372+ChronoRixun@users.noreply.github.com")
+
+
+def git(site, *arguments, capture=False):
+    """Runs git in the site checkout as the publisher, with no user configuration involved."""
+    command = ["git", "-C", str(site), "-c", f"user.name={PUBLISHER[0]}", "-c", f"user.email={PUBLISHER[1]}",
+               "-c", "commit.gpgsign=false", *arguments]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise Failure(f"git {' '.join(arguments[:2])} failed: {(result.stderr or result.stdout).strip()[:300]}")
+    return result.stdout if capture else None
+
+
+def upload(args, log=print, fetch=None, sleep=None):
     keys = read_public_keys(args.pub)
     pairs = []
     for name in args.files:
@@ -845,40 +861,58 @@ def upload(args, log=print):
         pairs.append((path, signature))
     if not pairs:
         raise Failure("no index to upload")
-    remote = args.dir.rstrip("/")
-    # The web host's folder, as a POSIX path. Git Bash turns /srv/... into C:/Program Files/Git/srv/...
-    # unless it is written //srv/... or MSYS_NO_PATHCONV=1 is set.
-    if not remote.startswith("/") or "\\" in remote or ":" in remote or remote.startswith("//"):
-        raise Failure(f"--dir must be an absolute POSIX path on the host, not {args.dir!r}")
-    if not re.fullmatch(r"[A-Za-z0-9_.@-]+", args.host):
-        raise Failure("--host must be an ssh host name or alias")
-    # scp runs in each file's folder with a bare name, so a drive letter is never read as a host.
-    commands = []
-    for path, signature in pairs:
-        for local in (signature, path):
-            commands.append((["scp", "-q", "--", local.name, f"{args.host}:{remote}/.{local.name}.upload"], local.parent))
-    moves = " && ".join(f"mv -f -- {shlex.quote(f'{remote}/.{local.name}.upload')} {shlex.quote(f'{remote}/{local.name}')}"
-                        for path, signature in pairs for local in (signature, path))
-    commands.append((["ssh", "--", args.host, moves], None))
-    urls = [f"{args.base_url.rstrip('/')}/{local.name}" for path, signature in pairs for local in (path, signature)]
+    site = Path(args.site)
+    # The checkout of the GitHub Pages repository that serves the index (its CNAME names the host).
+    if not (site / ".git").exists() or not (site / "CNAME").is_file():
+        raise Failure(f"--site must be the checkout of the release list site (with CNAME), not {site}")
+    folder = site / SITE_FOLDER
+    names = [local.name for path, signature in pairs for local in (path, signature)]
+    staged = [f"{SITE_FOLDER}/{name}" for name in names] + [".nojekyll"]
+    message = "Update release lists: " + ", ".join(path.name[:-len(".json")] for path, _ in pairs)
+    commands = [["pull", "--ff-only", "--quiet"], ["add", "--", *staged], ["commit", "--quiet", "-m", message],
+                ["push", "--quiet", "origin", "HEAD"]]
+    urls = [f"{args.base_url.rstrip('/')}/{name}" for name in names]
     if args.dry_run:
-        for command, folder in commands:
-            log("would run: " + " ".join(shlex.quote(part) for part in command) + (f"   (in {folder})" if folder else ""))
+        for name in names:
+            log(f"would copy: {name} -> {folder / name}")
+        for command in commands:
+            log("would run: git " + " ".join(shlex.quote(part) for part in command))
         for url in urls:
             log(f"would fetch and verify: {url}")
         return commands, urls
-    for command, folder in commands:
-        if subprocess.run(command, cwd=folder, check=False).returncode:
-            raise Failure("failed: " + " ".join(command[:4]))
+    if git(site, "status", "--porcelain", capture=True).strip():
+        raise Failure(f"{site} has uncommitted changes; commit or discard them first")
+    git(site, *commands[0])
+    folder.mkdir(exist_ok=True)
+    for path, signature in pairs:
+        for local in (path, signature):
+            shutil.copyfile(local, folder / local.name)
+    # GitHub Pages serves the files as they are, without Jekyll processing.
+    (site / ".nojekyll").touch()
+    git(site, *commands[1])
+    if git(site, "diff", "--cached", "--name-only", capture=True).strip():
+        git(site, *commands[2])
+        git(site, *commands[3])
+        log(f"pushed {git(site, 'rev-parse', '--short', 'HEAD', capture=True).strip()}: {message}")
+    else:
+        log("the site already holds these bytes; nothing to push")
+    fetch = fetch or fetch_live
+    sleep = sleep or time.sleep
     for path, signature in pairs:
         base = f"{args.base_url.rstrip('/')}/{path.name}"
-        fetched = []
-        for url in (base, base + ".sig"):
-            request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Cache-Control": "no-cache"})
-            with urllib.request.urlopen(request, timeout=30) as response:
-                fetched.append(response.read(MAX_INDEX + 1))
-        if fetched != [path.read_bytes(), signature.read_bytes()]:
-            raise Failure(f"{base} does not serve the uploaded bytes yet")
+        expected = [path.read_bytes(), signature.read_bytes()]
+        waited = 0
+        while True:
+            try:
+                fetched = [fetch(base), fetch(base + ".sig")]
+            except (urllib.error.URLError, OSError):
+                fetched = None
+            if fetched == expected:
+                break
+            if waited >= args.wait:
+                raise Failure(f"{base} does not serve the uploaded bytes after {args.wait} s; run check-live later")
+            sleep(10)
+            waited += 10
         document, _ = check_index(fetched[0], fetched[1], keys)
         log(f"published {base}: sequence {document['sequence']}, verified")
     return commands, urls
@@ -938,11 +972,11 @@ def main(argv=None):
     command.add_argument("--min-sequence", type=int)
     command.add_argument("--sig")
     command.add_argument("index")
-    command = commands.add_parser("upload", help="copy indexes to the web host and verify them over HTTPS")
-    command.add_argument("--host", required=True)
-    command.add_argument("--dir", required=True)
+    command = commands.add_parser("upload", help="commit indexes to the release list site, push, verify over HTTPS")
+    command.add_argument("--site", required=True, help="the checkout of ChronoRixun/show-pc-releases")
     command.add_argument("--pub", action="append", required=True)
     command.add_argument("--base-url", default=BASE_URL)
+    command.add_argument("--wait", type=int, default=300, help="seconds to wait for GitHub Pages to serve them (default 300)")
     command.add_argument("--dry-run", action="store_true")
     command.add_argument("files", nargs="+")
     command = commands.add_parser("check-live", help="fail unless the live index lists the newest GitHub release")
