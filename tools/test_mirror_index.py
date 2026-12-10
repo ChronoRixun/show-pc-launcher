@@ -389,6 +389,41 @@ class Tool(unittest.TestCase):
             mirror.upload(args, log=lines.append, fetch=lambda url: served[url], sleep=naps.append)
 
 
+    def test_resign_all_signs_every_repository_uploads_once_and_checks_each(self):
+        calls = []
+        names = ("build", "sign", "verify", "upload", "check_live")
+        originals = {name: getattr(mirror, name) for name in names}
+        for name in names:
+            setattr(mirror, name, lambda args, log=print, name=name: calls.append((name, vars(args).copy())))
+        log = self.out / "resign.log"
+        try:
+            code, output = run("resign-all", "--keys-dir", self.out / "keys", "--out", self.out / "index", "--site",
+                               self.out / "site", "--log", log)
+        finally:
+            for name, function in originals.items():
+                setattr(mirror, name, function)
+        self.assertEqual(code, 0, output)
+        self.assertEqual([name for name, _ in calls], ["build", "sign", "verify"] * 5 + ["upload"] + ["check_live"] * 5)
+        self.assertEqual([args["repo"] for name, args in calls if name == "build"], list(mirror.REPOS))
+        signing = [args for name, args in calls if name == "sign"]
+        self.assertTrue(all(args["key"].endswith("key-1.key.pem") and args["pass_dpapi"].endswith("key-1.pass.dpapi")
+                            and args["pass_file"] is None for args in signing))
+        upload = next(args for name, args in calls if name == "upload")
+        self.assertEqual([Path(name).name for name in upload["files"]], [f"{mirror.repo_name(repo)}.json" for repo in mirror.REPOS])
+        self.assertEqual(upload["base_url"], mirror.BASE_URL)
+        written = log.read_text(encoding="utf-8").splitlines()
+        self.assertTrue(written[0].endswith("resign-all: 5 repositories, key key-1") and written[-1].endswith("resign-all: done"))
+        # A failure is logged and stops the run with a non-zero exit.
+        mirror.build = lambda args, log=print: (_ for _ in ()).throw(mirror.Failure("gh failed"))
+        try:
+            code, _ = run("resign-all", "--keys-dir", self.out / "keys", "--out", self.out / "index", "--site",
+                          self.out / "site", "--log", log)
+        finally:
+            mirror.build = originals["build"]
+        self.assertEqual(code, 1)
+        self.assertTrue(log.read_text(encoding="utf-8").splitlines()[-1].endswith("FAILED: gh failed"))
+
+
 class CheckLive(unittest.TestCase):
     """check-live with canned GitHub data and a canned web host: nothing leaves this process."""
 

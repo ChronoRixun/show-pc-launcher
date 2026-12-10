@@ -35,6 +35,10 @@ Commands:
           fails unless the index lists the newest GitHub release (`gh api`, drafts and non-version tags
           left out) with every one of its assets. A valid index wins over GitHub's API in the launcher,
           so until this passes, players do not see the new release.
+  resign-all --keys-dir DIR [--key key-1] --out DIR --site CHECKOUT [--repo R ...] [--log FILE]
+          build, sign (with DIR/<key>.key.pem and its DPAPI passphrase) and verify the index of each of
+          the five repositories, upload them in one commit, then check-live each. The weekly scheduled
+          task runs this so that `expires` stays ahead. --log appends each step to a file.
   keygen  --out-dir DIR [--name release-index]
           Writes DIR/<name>.key.pem (encrypted PKCS#8, AES-256), its random 32-byte passphrase
           DPAPI-protected (CurrentUser) as DIR/<name>.pass.dpapi, and the public key as
@@ -918,6 +922,47 @@ def upload(args, log=print, fetch=None, sleep=None):
     return commands, urls
 
 
+REPOS = ("ChronoRixun/show-pc-launcher", "ChronoRixun/show20-pc", "ChronoRixun/show23-pc", "ChronoRixun/show24-pc",
+         "ChronoRixun/show26-pc")
+
+
+def resign_all(args, log=print):
+    """build, sign and verify the index of every repository, upload them in one commit, then check-live each."""
+    from types import SimpleNamespace as Arguments
+
+    def say(text):
+        log(text)
+        if args.log:
+            stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            with open(args.log, "a", encoding="utf-8") as stream:
+                stream.write(f"{stamp} {text}\n")
+
+    keys = Path(args.keys_dir)
+    key, passphrase, public = (keys / f"{args.key}.{kind}" for kind in ("key.pem", "pass.dpapi", "pub.pem"))
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    repos = args.repo or REPOS
+    say(f"resign-all: {len(repos)} repositories, key {args.key}")
+    try:
+        files = []
+        for repo in repos:
+            index = out / f"{repo_name(repo)}.json"
+            build(Arguments(repo=repo, out=str(out), sequence=1, previous=None, days=DEFAULT_DAYS, now=None,
+                            releases_json=None, asset_dir=None), log=say)
+            sign(Arguments(key=str(key), pass_file=None, pass_dpapi=str(passphrase), openssl=args.openssl,
+                           index=str(index)), log=say)
+            verify(Arguments(pub=[str(public)], repo=repo, now=None, min_sequence=None, sig=None, index=str(index)), log=say)
+            files.append(str(index))
+        upload(Arguments(pub=[str(public)], files=files, site=args.site, base_url=args.base_url, wait=args.wait,
+                         dry_run=False), log=say)
+        for repo in repos:
+            check_live(Arguments(repo=repo, base=args.base_url, pub=None, now=None, releases_json=None), log=say)
+    except (Failure, OSError, urllib.error.URLError) as error:
+        say(f"FAILED: {error}")
+        raise
+    say("resign-all: done")
+
+
 def keygen(args, log=print):
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -985,6 +1030,16 @@ def main(argv=None):
     command.add_argument("--pub", action="append", help="public key (default: the launcher's own keys)")
     command.add_argument("--now", help=argparse.SUPPRESS)
     command.add_argument("--releases-json", help="read the release list from this file instead of gh (offline, tests)")
+    command = commands.add_parser("resign-all", help="build, sign, upload and check-live every repository's index")
+    command.add_argument("--keys-dir", required=True, help="the folder keygen wrote")
+    command.add_argument("--key", default="key-1", help="the key that signs (default key-1, the launcher's current key)")
+    command.add_argument("--out", required=True, help="the folder that keeps the last index of each repository")
+    command.add_argument("--site", required=True, help="the checkout of ChronoRixun/show-pc-releases")
+    command.add_argument("--repo", action="append", help="only this repository (repeatable; default all five)")
+    command.add_argument("--base-url", default=BASE_URL)
+    command.add_argument("--wait", type=int, default=300)
+    command.add_argument("--openssl")
+    command.add_argument("--log", help="append each step to this file (no secrets are written)")
     command = commands.add_parser("keygen", help="make an encrypted Ed25519 signing key")
     command.add_argument("--out-dir", required=True)
     command.add_argument("--name", default="release-index")
@@ -992,7 +1047,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         {"build": build, "sign": sign, "verify": verify, "upload": upload, "check-live": check_live,
-         "keygen": keygen}[args.command](args)
+         "keygen": keygen, "resign-all": resign_all}[args.command](args)
     except (Failure, OSError, urllib.error.URLError) as error:
         print(f"mirror-index: {error}", file=sys.stderr)
         return 1
