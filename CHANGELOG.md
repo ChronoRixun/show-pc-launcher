@@ -6,6 +6,7 @@
 - The launcher checks for updates less often: at start-up once three hours have passed, and on Play, Host or Join once 30 minutes have passed.
 - MLB The Show 26: **Lighter shadows (saves video memory)** in Settings, with **Auto**, **On** and **Off**, on game packages that support it (0.1.14-beta.2 and newer). Smaller shadow maps use about 200 MB less video memory and make shadows near objects slightly softer. Auto turns it on for graphics cards with 7 GB of video memory or less.
 - MLB The Show 26: if you have never chosen a render size, the launcher picks one once for your graphics card: 1080p with up to 9 GB of video memory, Full above that. It says so under the render size, and on cards with 7 GB or less it suggests 720p for smoother play. A size you chose is never changed.
+- Card imports for MLB The Show 20, 23 and 24 no longer end as failed now and then at the last step, when the launcher was checking their progress at that moment.
 
 ## 1.8.1
 
