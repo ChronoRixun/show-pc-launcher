@@ -104,6 +104,8 @@ namespace show24::faces
     };
 
     // Runs the generator into a fresh staging folder and publishes the result as the built-in pack.
-    run_result run(const fs::path& install, const fs::path& server_folder, const show23::game_record& record,
-                   const std::function<bool()>& cancel, const std::function<void(const progress&)>& report);
+    // server_version is the installed server part's version: the report records it for the stale check.
+    run_result run(const fs::path& install, const fs::path& server_folder, std::string_view server_version,
+                   const show23::game_record& record, const std::function<bool()>& cancel,
+                   const std::function<void(const progress&)>& report);
 }

@@ -320,11 +320,13 @@ namespace show24::faces
         return true;
     }
 
-    run_result run(const fs::path& install, const fs::path& server_folder, const show23::game_record& record,
-                   const std::function<bool()>& cancel, const std::function<void(const progress&)>& report)
+    run_result run(const fs::path& install, const fs::path& server_folder, const std::string_view server_version,
+                   const show23::game_record& record, const std::function<bool()>& cancel,
+                   const std::function<void(const progress&)>& report)
     {
         const auto requested_cancel = [&] { return cancel && cancel(); };
         if (!record.update) return {"refused", "Set up the game with its 1.21 update first."};
+        if (server_version.empty() || server_version.size() > 64) return {"runtime"};
         // As a card import: one local-server activity at a time, and never while the server runs.
         const show23::activity_lock lock(show23::activity::cards, {}, games::show24);
         if (!lock) return {"occupied", "Wait until the game and other imports have finished."};
@@ -365,7 +367,8 @@ namespace show24::faces
             &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
         // The server reads the base and update folders from the install's game record.
         const std::vector<std::wstring> args{L"-B", L"-X", L"utf8", L"-u", script.path.native(), L"import-faces",
-            L"--install", target.path.native(), L"--out", staging->native()};
+            L"--install", target.path.native(), L"--out", staging->native(),
+            L"--server-version", utils::string::convert(std::string(server_version))};
         std::vector<show23::environment_entry> environment;
         for (const auto& [name, value] : games::show24.server_environment) environment.emplace_back(name, value);
         show23::child_process child;

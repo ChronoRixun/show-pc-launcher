@@ -359,8 +359,9 @@ launcher's own built-in pack writes such records. A player pack whose
 With `face-import-v1`, the Mods page offers **Import faces** for an install
 whose Setup recorded the 1.21 update. With the local server stopped, and
 under the same activity lock as a card import, the launcher runs
-`python -B -X utf8 -u olserver.py import-faces --install <install> --out <folder>`
-from the server part. The server reads the 1.00 and 1.21 folders from the
+`python -B -X utf8 -u olserver.py import-faces --install <install> --out <folder> --server-version <version>`
+from the server part, with the installed server part's version, which the
+report records. The server reads the 1.00 and 1.21 folders from the
 install's game record. The output goes to a staging folder inside the mods
 folder, whose name starts with `.faces-`. The server prints
 `faces: copied N/M` while it copies and `faces: done` when it finishes.

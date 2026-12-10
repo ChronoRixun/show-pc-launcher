@@ -404,8 +404,10 @@ namespace commands::mod_commands
                     const auto stop = [cancel] { return cancel->load(); };
                     const parts::runtime_lease lease(install, false, "face import", stop);
                     const auto runtime = lease ? parts::read_runtime(install) : parts::installed_runtime{};
-                    if (lease && parts::supports_face_import(runtime))
-                        outcome = show24::faces::run(install, parts::component_folder(runtime, parts::id::server), record, stop,
+                    const auto& server = runtime.manifests[parts::index(parts::id::server)];
+                    if (lease && server && parts::supports_face_import(runtime))
+                        outcome = show24::faces::run(install, parts::component_folder(runtime, parts::id::server),
+                            server->version, record, stop,
                             [](const show24::faces::progress& next)
                             {
                                 std::lock_guard lock(jobs_mutex_);

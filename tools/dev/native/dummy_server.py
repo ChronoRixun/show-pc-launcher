@@ -145,7 +145,7 @@ def listing_sha256(root, paths):
     return hashlib.sha256(lines.encode("utf-8")).hexdigest()
 
 
-def import_faces(base, update, out):
+def import_faces(base, update, out, server_version):
     """What olserver.py import-faces writes, with synthetic files: a heads folder, three rosters, pack.json
     and report.json, with "faces: copied N/M" lines and "faces: done". LAUNCHER_FIXTURE_FACES_PLAN names a
     JSON file: "refuse" writes report.json with that reason and exits 1; "seconds" paces the copies."""
@@ -158,11 +158,12 @@ def import_faces(base, update, out):
     if plan.get("refuse"):
         (out / "report.json").write_text(json.dumps({"version": 1, "ok": False, "reason": plan["refuse"]}), encoding="utf-8")
         return 1
-    # The installed server part's version: this script runs from <install>/runtime/<release>/server.
+    # The launcher passes the installed server part's version; it must match this part's manifest.
     script = Path(__file__).resolve()
     release = script.parents[1].name
     server_manifest = script.parents[3] / "manifests" / release / "server.json"
-    server_version = json.loads(server_manifest.read_bytes())["version"]
+    if server_version != json.loads(server_manifest.read_bytes())["version"]:
+        sys.exit("faces: expected --server-version with the installed server part's version")
     files = {
         "heads/NEW_ONE/NEW_ONE_HEAD.PS4": b"Synthetic new head\n",
         "heads/NEW_ONE/NEW_ONE_HAIR.PS4": b"Synthetic new hair\n",
@@ -227,6 +228,7 @@ def main():
     parser.add_argument("--base", type=Path)
     parser.add_argument("--update", type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--server-version")
     args = parser.parse_args()
     if args.launcher_result:
         key = "v1-" + "0" * 64 + "-" + "0" * 16
@@ -253,7 +255,7 @@ def main():
                 not sys.flags.dont_write_bytecode or not sys.flags.utf8_mode):
             sys.exit("faces: expected the Show 24 build and python -B -X utf8")
         record = json.loads((args.install / "data/games/CUSA43942/game.json").read_bytes())
-        sys.exit(import_faces(Path(record["base"]["path"]), Path(record["update"]["path"]), args.out))
+        sys.exit(import_faces(Path(record["base"]["path"]), Path(record["update"]["path"]), args.out, args.server_version))
     elif args.action == "friend-runtime-env" and args.install:
         sys.exit(friend_runtime_env(args.install))
     elif args.action == "gen-certs" and args.install:
