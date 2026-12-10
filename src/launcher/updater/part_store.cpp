@@ -151,6 +151,20 @@ namespace parts
         return runtime.error.empty() && server && server->pvp_dd_modes;
     }
 
+    bool supports_mod_folder_files(const installed_runtime& runtime)
+    {
+        const auto& emulator = runtime.manifests[index(id::emulator)];
+        const auto& server = runtime.manifests[index(id::server)];
+        return runtime.error.empty() && emulator && emulator->mod_folder_files && emulator->mod_overlay &&
+            server && server->mod_folder_files;
+    }
+
+    bool supports_face_import(const installed_runtime& runtime)
+    {
+        const auto& server = runtime.manifests[index(id::server)];
+        return runtime.error.empty() && server && server->face_import;
+    }
+
     fs::path component_folder(const installed_runtime& runtime, const id part)
     {
         if (part == id::profile) return runtime.root / "tools" / "profile";

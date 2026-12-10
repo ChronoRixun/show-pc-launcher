@@ -64,6 +64,11 @@ namespace parts
     // The active Show 24 set declares pvp-online-v1 (its server manifest carries pvp_online_v1).
     bool supports_pvp_online(const installed_runtime& runtime);
     bool supports_pvp_dd_modes(const installed_runtime& runtime);
+    // The active Show 24 set declares mod-folder-files-v1: its engine and server manifests both carry
+    // mod_folder_files_v1, so a mods manifest may map a pack folder in one entry.
+    bool supports_mod_folder_files(const installed_runtime& runtime);
+    // The active Show 24 set declares face-import-v1 (olserver.py import-faces).
+    bool supports_face_import(const installed_runtime& runtime);
     bool runtime_in_use(const std::filesystem::path& install);
     // The game's server files (games::game_descriptor::server_files) that a bundle's server part must
     // list, besides its Python and script, before it is installed, activated or used for a repair.

@@ -486,7 +486,8 @@ namespace parts
             return lhs.part == rhs.part && lhs.version == rhs.version && lhs.channel == rhs.channel &&
                 lhs.min_launcher == rhs.min_launcher && lhs.compatibility == rhs.compatibility &&
                 lhs.ratings_import == rhs.ratings_import && lhs.pvp_online == rhs.pvp_online &&
-                lhs.pvp_dd_modes == rhs.pvp_dd_modes &&
+                lhs.pvp_dd_modes == rhs.pvp_dd_modes && lhs.mod_folder_files == rhs.mod_folder_files &&
+                lhs.face_import == rhs.face_import &&
                 std::ranges::is_permutation(lhs.files, rhs.files, [](const auto& left, const auto& right)
                 {
                     return left.path == right.path && left.size == right.size && left.sha256 == right.sha256;
@@ -818,6 +819,8 @@ namespace parts
             supports_ratings_import(active) == supports_ratings_import(source) &&
             supports_pvp_online(active) == supports_pvp_online(source) &&
             supports_pvp_dd_modes(active) == supports_pvp_dd_modes(source) &&
+            supports_mod_folder_files(active) == supports_mod_folder_files(source) &&
+            supports_face_import(active) == supports_face_import(source) &&
             verify_play_runtime(active, launcher_version, verification, required.script)) return {};
         if (const auto error = repair_error(install, source, active, release, launcher_version); !error.empty()) return error;
         if (runtime_process_running(active.root)) return "in-use";

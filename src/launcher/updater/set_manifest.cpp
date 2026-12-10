@@ -99,6 +99,8 @@ namespace set_manifest
             result.ratings_import = result.game == "show20" && listed.contains("ratings-import-v1");
             result.pvp_online = result.game == "show24" && listed.contains("pvp-online-v1");
             result.pvp_dd_modes = result.game == "show24" && listed.contains("pvp-dd-modes-v1");
+            result.mod_folder_files = result.game == "show24" && listed.contains("mod-folder-files-v1");
+            result.face_import = result.game == "show24" && listed.contains("face-import-v1");
         }
         const auto& packages = doc["parts"];
         if (!packages.IsArray() || packages.Size() != runtime_parts.size())
@@ -183,6 +185,17 @@ namespace set_manifest
         if (part == parts::id::server && set.pvp_dd_modes)
         {
             writer.Key("pvp_dd_modes_v1");
+            writer.Bool(true);
+        }
+        // Both the engine and the server read folder entries in the mods manifest.
+        if ((part == parts::id::emulator || part == parts::id::server) && set.mod_folder_files)
+        {
+            writer.Key("mod_folder_files_v1");
+            writer.Bool(true);
+        }
+        if (part == parts::id::server && set.face_import)
+        {
+            writer.Key("face_import_v1");
             writer.Bool(true);
         }
         writer.Key("files");

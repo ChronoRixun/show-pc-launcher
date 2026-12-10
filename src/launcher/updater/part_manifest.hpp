@@ -39,6 +39,10 @@ namespace parts
         // The server part of a Show 24 set with the pvp-online-v1 capability (pvp_online_v1).
         bool pvp_online{};
         bool pvp_dd_modes{}; // pvp_dd_modes_v1 on the server part of a Show 24 set
+        // mod_folder_files_v1 on the emulator and server parts of a Show 24 set: both read a pack folder
+        // as one mods manifest entry.
+        bool mod_folder_files{};
+        bool face_import{}; // face_import_v1 on the server part of a Show 24 set
     };
 
     using install_set = std::array<std::optional<manifest>, all.size()>;

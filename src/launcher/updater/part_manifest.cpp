@@ -119,11 +119,15 @@ namespace parts
         const auto ratings = doc.FindMember("ratings_import_v1");
         const auto online = doc.FindMember("pvp_online_v1");
         const auto dd_modes = doc.FindMember("pvp_dd_modes_v1");
+        const auto folder_files = doc.FindMember("mod_folder_files_v1");
+        const auto faces = doc.FindMember("face_import_v1");
         std::vector<std::string_view> keys{"schema", "part", "version", "channel", "min_launcher", "files", "compatibility"};
         if (overlay != doc.MemberEnd()) keys.emplace_back("mod_overlay_v1");
         if (ratings != doc.MemberEnd()) keys.emplace_back("ratings_import_v1");
         if (online != doc.MemberEnd()) keys.emplace_back("pvp_online_v1");
         if (dd_modes != doc.MemberEnd()) keys.emplace_back("pvp_dd_modes_v1");
+        if (folder_files != doc.MemberEnd()) keys.emplace_back("mod_folder_files_v1");
+        if (faces != doc.MemberEnd()) keys.emplace_back("face_import_v1");
         const auto known_fields = object_has_keys(doc, keys);
         if (!known_fields ||
             !doc["schema"].IsUint() || doc["schema"].GetUint() != 1)
@@ -166,6 +170,18 @@ namespace parts
             if (*part != id::server || !dd_modes->value.IsBool())
                 return invalid("Only the server manifest can declare DD online mode support.");
             result.pvp_dd_modes = dd_modes->value.GetBool();
+        }
+        if (folder_files != doc.MemberEnd())
+        {
+            if ((*part != id::emulator && *part != id::server) || !folder_files->value.IsBool())
+                return invalid("Only the emulator and server manifests can declare mod folder support.");
+            result.mod_folder_files = folder_files->value.GetBool();
+        }
+        if (faces != doc.MemberEnd())
+        {
+            if (*part != id::server || !faces->value.IsBool())
+                return invalid("Only the server manifest can declare face import support.");
+            result.face_import = faces->value.GetBool();
         }
         const auto& files = doc["files"];
         if (!files.IsArray() || files.Empty() || files.Size() > maximum_files)

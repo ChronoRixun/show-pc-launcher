@@ -35,6 +35,8 @@ namespace set_manifest
         bool ratings_import{};
         bool pvp_online{}; // Show 24 only: pvp-online-v1
         bool pvp_dd_modes{}; // Show 24 only: pvp-dd-modes-v1
+        bool mod_folder_files{}; // Show 24 only: mod-folder-files-v1 (engine and server)
+        bool face_import{}; // Show 24 only: face-import-v1 (server)
     };
 
     std::optional<manifest> parse(std::string_view json, std::string& error);

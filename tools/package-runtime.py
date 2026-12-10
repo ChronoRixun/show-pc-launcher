@@ -97,6 +97,11 @@ def build(runtime, version, game, min_launcher, previous=None, *, mod_overlay=Fa
             raise ValueError("Capabilities must be unique lowercase identifiers of 1 to 64 letters, digits or hyphens.")
         if "mod-overlay-v1" in capabilities and game not in ("show23", "show24"):
             raise ValueError("mod-overlay-v1 applies to Show 23 and Show 24.")
+        for name in ("mod-folder-files-v1", "face-import-v1"):
+            if name in capabilities and game != "show24":
+                raise ValueError(f"{name} applies to Show 24.")
+        if "mod-folder-files-v1" in capabilities and "mod-overlay-v1" not in capabilities:
+            raise ValueError("mod-folder-files-v1 needs mod-overlay-v1.")
         core, _, prerelease = min_launcher.partition("-")
         minimum = tuple(map(int, core.split(".")))
         if minimum < (1, 5, 0) or (minimum == (1, 5, 0) and prerelease):
