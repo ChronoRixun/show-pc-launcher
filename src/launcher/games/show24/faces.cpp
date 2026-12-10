@@ -191,7 +191,8 @@ namespace show24::faces
             if (!hash) return std::nullopt;
             listing += path + '\t' + utils::string::to_lower(*hash) + '\n';
         }
-        return utils::cryptography::sha256::compute(listing, true);
+        // The helper writes upper-case hex; the report's digests are lower case.
+        return utils::string::to_lower(utils::cryptography::sha256::compute(listing, true));
     }
 
     std::optional<std::vector<std::string>> pack_files(const fs::path& pack)
