@@ -74,8 +74,8 @@ namespace show24::faces
     // After an import: the quick check and the digest over every file.
     std::string full_check(const fs::path& pack, const std::function<bool()>& cancel = {});
 
-    // The roster source the server uses for this install ("base" or "update"); nothing when unknown,
-    // and an unknown source is not compared.
+    // The roster source Play gives the server ("base" or "update"); nothing would mean unknown, and an
+    // unknown source is not compared.
     std::optional<std::string> roster_source(const fs::path& install);
 
     // The pack was made from other inputs than the game record, the installed server part and the
@@ -97,7 +97,8 @@ namespace show24::faces
 
     struct run_result
     {
-        std::string status; // complete, canceled, refused, failed, runtime, logUnavailable, stopFailed, occupied
+        // complete, canceled, refused, failed, runtime, logUnavailable, stopFailed, occupied, serverRunning
+        std::string status;
         std::string reason; // refused: report.json's reason; complete/failed: the check's reason, if any
         fs::path log;
     };

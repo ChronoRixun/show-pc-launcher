@@ -357,11 +357,18 @@ launcher's own built-in pack writes such records. A player pack whose
 `files` entry names a folder is still refused.
 
 With `face-import-v1`, the Mods page offers **Import faces** for an install
-whose Setup recorded the 1.21 update. The launcher runs
-`olserver.py import-faces --base <1.00 folder> --update <1.21 folder> --out <folder>`
-from the server part. The output goes to a staging folder inside the mods
+whose Setup recorded the 1.21 update. With the local server stopped, and
+under the same activity lock as a card import, the launcher runs
+`python -B -X utf8 -u olserver.py import-faces --install <install> --out <folder>`
+from the server part. The server reads the 1.00 and 1.21 folders from the
+install's game record. The output goes to a staging folder inside the mods
 folder, whose name starts with `.faces-`. The server prints
-`faces: copied N/M` while it copies and `faces: done` when it finishes. The
+`faces: copied N/M` while it copies and `faces: done` when it finishes.
+Exit code 0 means the pack is written. Exit code 1 means the server refused,
+and `report.json` holds only `"ok": false` and a `reason` the page shows.
+Other exit codes are errors without a report. The launcher never passes a
+roster source, so the server uses the base rosters and the report records
+`"roster_source": "base"`. The
 launcher checks `report.json` and the files against its digests, then
 publishes the result as `_builtin-faces-121`. The load order always keeps
 that pack first, so player packs override single faces. Imports never use

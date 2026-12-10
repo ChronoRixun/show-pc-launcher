@@ -156,7 +156,7 @@ def import_faces(base, update, out):
     if not out.is_dir() or any(out.iterdir()):
         sys.exit("faces: expected an empty output folder")
     if plan.get("refuse"):
-        (out / "report.json").write_text(json.dumps({"version": 1, "reason": plan["refuse"]}), encoding="utf-8")
+        (out / "report.json").write_text(json.dumps({"version": 1, "ok": False, "reason": plan["refuse"]}), encoding="utf-8")
         return 1
     # The installed server part's version: this script runs from <install>/runtime/<release>/server.
     script = Path(__file__).resolve()
@@ -184,7 +184,7 @@ def import_faces(base, update, out):
         "version": 1,
         "inputs": {"base_eboot_sha256": hashlib.sha256((base / "eboot.bin").read_bytes()).hexdigest(),
                    "update_eboot_sha256": hashlib.sha256((update / "eboot.bin").read_bytes()).hexdigest(),
-                   "server_version": server_version, "roster_source": "update"},
+                   "server_version": server_version, "roster_source": "base"},
         "counts": {"updated": 1, "new_matched": 1, "new_skipped": 2, "files": len(files),
                    "bytes": sum(map(len, files.values()))},
         "new_heads": [{"stem": "NEW_ONE", "player_id": 1, "online_id": 2,
@@ -247,10 +247,13 @@ def main():
                     or os.environ.get("SHOW24_BUILD") != "0100" or "SHOW24_BASE" in os.environ):
                 sys.exit("import: expected the Show 24 install, build and --pictures")
         sys.exit(import_cards(args.install))
-    elif args.action == "import-faces" and args.base and args.update and args.out:
-        if os.environ.get("SHOW24_BUILD") != "0100" or "SHOW24_BASE" in os.environ:
-            sys.exit("faces: expected the Show 24 build")
-        sys.exit(import_faces(args.base, args.update, args.out))
+    elif args.action == "import-faces" and args.install and args.out:
+        # As the real server: python -B -X utf8 -u, and the folders from the install's game record.
+        if (os.environ.get("SHOW24_BUILD") != "0100" or "SHOW24_BASE" in os.environ or
+                not sys.flags.dont_write_bytecode or not sys.flags.utf8_mode):
+            sys.exit("faces: expected the Show 24 build and python -B -X utf8")
+        record = json.loads((args.install / "data/games/CUSA43942/game.json").read_bytes())
+        sys.exit(import_faces(Path(record["base"]["path"]), Path(record["update"]["path"]), args.out))
     elif args.action == "friend-runtime-env" and args.install:
         sys.exit(friend_runtime_env(args.install))
     elif args.action == "gen-certs" and args.install:

@@ -24,7 +24,7 @@ namespace
         R"({"path":"FRONTEND/STATS/ROSTER.DAT","source":"rosters/ROSTER.DAT"},)"
         R"({"path":"FRONTEND/STATS/ROSTER_LIVE.DAT","source":"rosters/ROSTER_LIVE.DAT"}]})";
 
-    std::string report_json(std::string_view server = "0.2.0", std::string_view source = "update")
+    std::string report_json(std::string_view server = "0.2.0", std::string_view source = "base")
     {
         return std::string(R"({"version":1,"inputs":{"base_eboot_sha256":")") + base_sha +
             R"(","update_eboot_sha256":")" + update_sha + R"(","server_version":")" + std::string(server) +
@@ -115,7 +115,7 @@ TEST(face_report_parses_the_generator_shape_and_refuses_others)
     CHECK(parsed && error.empty());
     CHECK(parsed && parsed->updated == 1 && parsed->new_matched == 1 && parsed->new_skipped == 2);
     CHECK(parsed && parsed->new_heads.size() == 1 && parsed->new_heads[0].files[0] == "heads/NEW_ONE/NEW_ONE_HEAD.PS4");
-    CHECK(parsed && parsed->inputs.roster_source == "update");
+    CHECK(parsed && parsed->inputs.roster_source == "base");
 
     CHECK(!faces::parse_report(swapped(report_json(), "\"version\":1", "\"version\":2"), error));
     CHECK(!faces::parse_report(swapped(report_json(), "heads/NEW_ONE/NEW_ONE_HEAD", "heads/../NEW_ONE_HEAD"), error));
@@ -144,9 +144,9 @@ TEST(face_checks_find_missing_heads_changed_rosters_and_stale_inputs)
     CHECK(faces::quick_check(fixture.pack).empty());
     CHECK(faces::full_check(fixture.pack).empty());
     CHECK(faces::play_check(fixture.pack, record, "0.2.0", std::nullopt).empty());
-    CHECK(faces::play_check(fixture.pack, record, "0.2.0", std::string("update")).empty());
+    CHECK(faces::play_check(fixture.pack, record, "0.2.0", faces::roster_source(fixture.install)).empty());
     CHECK(!faces::play_check(fixture.pack, record, "0.2.1", std::nullopt).empty());
-    CHECK(!faces::play_check(fixture.pack, record, "0.2.0", std::string("base")).empty());
+    CHECK(!faces::play_check(fixture.pack, record, "0.2.0", std::string("update")).empty());
     auto without_update = record;
     without_update.update.reset();
     CHECK(!faces::play_check(fixture.pack, without_update, "0.2.0", std::nullopt).empty());

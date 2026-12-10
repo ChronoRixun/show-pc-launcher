@@ -7,6 +7,7 @@
 #include "show23/card_import.hpp"
 #include "show23/child_process.hpp"
 #include "show23/input_paths.hpp"
+#include "show23/play_session.hpp"
 #include "show23/server_paths.hpp"
 
 #include <utils/cryptography.hpp>
@@ -271,8 +272,10 @@ namespace show24::faces
 
     std::optional<std::string> roster_source(const fs::path&)
     {
-        // Open with Show 24: where the server keeps its roster source setting.
-        return std::nullopt;
+        // The server's --rosters option picks the source and defaults to the base game's rosters. The
+        // launcher never passes it, so its Play always uses "base". A roster choice in the launcher would
+        // pass the same value to import-faces as --roster-source.
+        return std::string("base");
     }
 
     bool stale(const report& found, const show23::game_record& record, const std::string_view server_version,
@@ -322,8 +325,10 @@ namespace show24::faces
     {
         const auto requested_cancel = [&] { return cancel && cancel(); };
         if (!record.update) return {"refused", "Set up the game with its 1.21 update first."};
-        const show23::activity_lock lock(show23::activity::manual, {}, games::show24);
-        if (!lock) return {"occupied"};
+        // As a card import: one local-server activity at a time, and never while the server runs.
+        const show23::activity_lock lock(show23::activity::cards, {}, games::show24);
+        if (!lock) return {"occupied", "Wait until the game and other imports have finished."};
+        if (!show23::local_server_ports_available(games::show24)) return {"serverRunning", "Close the game before importing faces."};
         if (requested_cancel()) return {"canceled"};
 
         const auto server = show23::server_paths(server_folder, games::show24);
@@ -358,8 +363,9 @@ namespace show24::faces
         paths::handle reader(read), writer(write);
         const paths::handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
             &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-        const std::vector<std::wstring> args{L"-u", script.path.native(), L"import-faces",
-            L"--base", record.base.path.native(), L"--update", record.update->path.native(), L"--out", staging->native()};
+        // The server reads the base and update folders from the install's game record.
+        const std::vector<std::wstring> args{L"-B", L"-X", L"utf8", L"-u", script.path.native(), L"import-faces",
+            L"--install", target.path.native(), L"--out", staging->native()};
         std::vector<show23::environment_entry> environment;
         for (const auto& [name, value] : games::show24.server_environment) environment.emplace_back(name, value);
         show23::child_process child;
