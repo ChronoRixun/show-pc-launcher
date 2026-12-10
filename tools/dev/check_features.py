@@ -1088,7 +1088,13 @@ def show26_shadows(work, exe, env, name):
                                                                       "(fixture: no graphics card)"},
                                       "Auto: Off (graphics card not detected)")):
             with open_session(port, card) as launcher:
-                launcher.evaluate("document.querySelector('#game-list [data-game=show26]').click()")
+                # A fresh launcher draws its game list a moment after the page loads: wait for the tile.
+                tile = "document.querySelector('#game-list [data-game=show26]')"
+                deadline = time.monotonic() + 12
+                while not launcher.evaluate(f"!!{tile}"):
+                    assert time.monotonic() < deadline, "no MLB The Show 26 tile in the game list"
+                    time.sleep(0.1)
+                launcher.evaluate(f"{tile}.click()")
                 time.sleep(0.6)
                 launcher.evaluate("document.getElementById('settings').click()")
                 state = launcher.wait_command("get-show26-render-size",
