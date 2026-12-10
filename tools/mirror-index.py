@@ -26,7 +26,8 @@ Commands:
           base64 text), schema, size caps, repository, expiry, sequence, asset addresses.
   upload  --site CHECKOUT --pub KEY [--base-url URL] [--wait SECONDS] [--dry-run] FILES...
           Verifies each index, refuses a site checkout with uncommitted changes, pulls it, copies each
-          index and its .sig into CHECKOUT/v1/, commits them as ChronoRixun and pushes. Then it fetches
+          index and its .sig into CHECKOUT/v1/, commits them with the checkout's own local user.name and
+          user.email (it refuses a checkout without them) and pushes. Then it fetches
           both back over HTTPS until GitHub Pages serves the new bytes (up to --wait, default 300 s)
           and checks the signature. --dry-run prints the steps and addresses without running them.
   check-live --repo ChronoRixun/<name> [--base URL] [--pub KEY] [--releases-json FILE]
@@ -836,17 +837,30 @@ def verify(args, log=print):
     return document
 
 
-PUBLISHER = ("ChronoRixun", "174843372+ChronoRixun@users.noreply.github.com")
-
-
-def git(site, *arguments, capture=False):
-    """Runs git in the site checkout as the publisher, with no user configuration involved."""
-    command = ["git", "-C", str(site), "-c", f"user.name={PUBLISHER[0]}", "-c", f"user.email={PUBLISHER[1]}",
-               "-c", "commit.gpgsign=false", *arguments]
+def git(site, *arguments, capture=False, identity=None):
+    """Runs git in the site checkout; commits use identity (name, email) and are never signed."""
+    command = ["git", "-C", str(site)]
+    if identity:
+        command += ["-c", f"user.name={identity[0]}", "-c", f"user.email={identity[1]}"]
+    command += ["-c", "commit.gpgsign=false", *arguments]
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode:
         raise Failure(f"git {' '.join(arguments[:2])} failed: {(result.stderr or result.stdout).strip()[:300]}")
     return result.stdout if capture else None
+
+
+def publisher(site):
+    """The identity the site checkout itself is configured with (git config --local user.name and
+    user.email), so that no address is written into this tool and no global identity is used by mistake."""
+    values = []
+    for key in ("user.name", "user.email"):
+        result = subprocess.run(["git", "-C", str(site), "config", "--local", "--get", key],
+                                capture_output=True, text=True, check=False)
+        value = result.stdout.strip()
+        if result.returncode or not value:
+            raise Failure(f"{site} has no local {key}; set it with git -C <site> config {key} <value>")
+        values.append(value)
+    return tuple(values)
 
 
 def upload(args, log=print, fetch=None, sleep=None):
@@ -884,6 +898,7 @@ def upload(args, log=print, fetch=None, sleep=None):
         for url in urls:
             log(f"would fetch and verify: {url}")
         return commands, urls
+    identity = publisher(site)
     if git(site, "status", "--porcelain", capture=True).strip():
         raise Failure(f"{site} has uncommitted changes; commit or discard them first")
     git(site, *commands[0])
@@ -895,7 +910,7 @@ def upload(args, log=print, fetch=None, sleep=None):
     (site / ".nojekyll").touch()
     git(site, *commands[1])
     if git(site, "diff", "--cached", "--name-only", capture=True).strip():
-        git(site, *commands[2])
+        git(site, *commands[2], identity=identity)
         git(site, *commands[3])
         log(f"pushed {git(site, 'rev-parse', '--short', 'HEAD', capture=True).strip()}: {message}")
     else:

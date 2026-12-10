@@ -10,6 +10,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -69,6 +70,8 @@ class Ed25519(unittest.TestCase):
 
 
 class Tool(unittest.TestCase):
+    PUBLISHER = ("Site Publisher", "publisher@example.com")
+
     def setUp(self):
         self.temp = Path(tempfile.mkdtemp(prefix="mirror-index-test-"))
         self.assets = self.temp / "assets"
@@ -319,6 +322,8 @@ class Tool(unittest.TestCase):
                         "commit", "--quiet", "-m", "Site"], **quiet)
         subprocess.run(["git", "-C", str(site), "push", "--quiet", "origin", "HEAD:main"], **quiet)
         subprocess.run(["git", "-C", str(site), "branch", "--quiet", "--set-upstream-to=origin/main"], **quiet)
+        subprocess.run(["git", "-C", str(site), "config", "--local", "user.name", self.PUBLISHER[0]], **quiet)
+        subprocess.run(["git", "-C", str(site), "config", "--local", "user.email", self.PUBLISHER[1]], **quiet)
         return origin, site
 
     def test_upload_dry_run_prints_and_runs_nothing(self):
@@ -369,9 +374,11 @@ class Tool(unittest.TestCase):
         self.assertTrue(any(line.startswith("published https://releases.example/v1/example-sets.json") for line in lines), lines)
         shown = subprocess.run(["git", "-C", str(origin), "log", "-1", "--format=%an <%ae>|%cn <%ce>|%B", "main"],
                                capture_output=True, text=True, check=True).stdout
-        self.assertTrue(shown.startswith(f"{mirror.PUBLISHER[0]} <{mirror.PUBLISHER[1]}>|{mirror.PUBLISHER[0]} <{mirror.PUBLISHER[1]}>|"), shown)
+        who = f"{self.PUBLISHER[0]} <{self.PUBLISHER[1]}>"
+        self.assertTrue(shown.startswith(f"{who}|{who}|"), shown)
         self.assertIn("Update release lists: example-sets", shown)
-        self.assertNotIn("Co-Authored-By", shown)
+        # The commit message carries no trailer lines at all.
+        self.assertFalse([line for line in shown.splitlines() if re.match(r"(?i)^[a-z-]+-by:", line)], shown)
         files = subprocess.run(["git", "-C", str(origin), "ls-tree", "-r", "--name-only", "main"],
                                capture_output=True, text=True, check=True).stdout.split()
         self.assertEqual(sorted(files), [".nojekyll", "CNAME", "v1/example-sets.json", "v1/example-sets.json.sig"])
@@ -384,6 +391,11 @@ class Tool(unittest.TestCase):
         args.wait = 20
         with self.assertRaises(mirror.Failure):
             mirror.upload(args, log=lines.append, fetch=lambda url: b"old", sleep=naps.append)
+        # A checkout without its own identity is refused before anything is copied.
+        subprocess.run(["git", "-C", str(site), "config", "--local", "--unset", "user.email"], capture_output=True, check=True)
+        with self.assertRaisesRegex(mirror.Failure, "no local user.email"):
+            mirror.upload(args, log=lines.append, fetch=lambda url: served[url], sleep=naps.append)
+        subprocess.run(["git", "-C", str(site), "config", "--local", "user.email", self.PUBLISHER[1]], capture_output=True, check=True)
         (site / "stray.txt").write_text("x")
         with self.assertRaisesRegex(mirror.Failure, "uncommitted changes"):
             mirror.upload(args, log=lines.append, fetch=lambda url: served[url], sleep=naps.append)
