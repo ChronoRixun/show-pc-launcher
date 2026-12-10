@@ -533,6 +533,10 @@ svg.icon { width: 16px; height: 16px; }
 .empty { min-height: 320px; }
 .empty-art { width: 88px; height: 88px; color: var(--line-strong); }
 .mods-note { margin: 14px 0 0; }
+.faces-card { margin-bottom: 16px; padding: 14px 18px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; }
+.faces-card h3 { margin: 0 0 6px; }
+.faces-card p { margin: 4px 0; }
+.faces-card .actions { margin-top: 10px; }
 .roster-saves { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .roster-heading, .roster-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
 .roster-heading h2 { margin: 0; }

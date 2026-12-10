@@ -834,7 +834,8 @@ namespace game_mods
             }
             if (!skip.code.empty())
             {
-                result.skipped.push_back(std::move(skip));
+                // First, so the Play page names it.
+                result.skipped.insert(result.skipped.begin(), std::move(skip));
                 candidates.erase(candidates.begin());
             }
         }

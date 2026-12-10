@@ -2552,9 +2552,11 @@
         status('play-result-text', message);
         status('play-result-log', current.log);
         $('play-result').hidden = !message;
+        // Show 24's face import is skipped whole with a code the page translates.
+        const faceSkip = current.modCode && t(`mods.faces.skip.${current.modCode}`, { name: redactProfilePaths(current.modOther || '') });
         status('play-mods-skipped', current.modsSkipped ? t(current.modsSkipped === 1 ? 'mods.skippedOne' : 'mods.skippedMany',
-            { count: current.modsSkipped, name: redactProfilePaths(current.modName || ''),
-                reason: current.modNoOp ? t('mods.noOp') : redactProfilePaths(current.modReason || '') }) : '');
+            { count: current.modsSkipped, name: current.modCode ? t('mods.faces.title') : redactProfilePaths(current.modName || ''),
+                reason: faceSkip || (current.modNoOp ? t('mods.noOp') : redactProfilePaths(current.modReason || '')) }) : '');
         status('player-name-warning', tile.nameSaveFailed ? t('playerName.saveFailed') : replacedNameNotice());
     }
 

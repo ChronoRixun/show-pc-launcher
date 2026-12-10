@@ -50,12 +50,19 @@
         return '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-' + name + '"></use></svg>';
     }
 
+    // Show 24's face import: how many faces the built-in pack carries.
+    function faceCount(faces) {
+        return (faces?.updated || 0) + (faces?.newMatched || 0);
+    }
+
     function rowHTML(gameId, mod, index, count) {
-        const title = mod.title || mod.name;
+        const builtin = !!mod.builtin;
+        const title = builtin ? t('mods.faces.title') : (mod.title || mod.name);
         const focus = action => 'data-focus="' + escapeHtml('mod-' + mod.name + '-' + action) + '"';
         const details = [
-            mod.version && t('mods.version', { version: mod.version }),
-            mod.author && t('mods.by', { author: mod.author }),
+            builtin && t('mods.faces.rowDetails', { count: faceCount(getState(gameId).data?.faces) }),
+            !builtin && mod.version && t('mods.version', { version: mod.version }),
+            !builtin && mod.author && t('mods.by', { author: mod.author }),
             t(mod.files === 1 ? 'mods.fileCountOne' : 'mods.fileCount', { count: mod.files || 0, size: formatSize(mod.size) }),
             mod.autoMapped && t(mod.autoMapped === 1 ? 'mods.autoMappedOne' : 'mods.autoMapped', { count: mod.autoMapped }),
             !mod.enabled && t('mods.off')
@@ -82,11 +89,102 @@
                 </div>
                 <div role="cell"><input type="checkbox" class="switch content-pack-enabled" role="switch" aria-label="${escapeHtml(t('mods.enableNamed', { name: title }))}" ${focus('enabled')}${mod.enabled ? ' checked' : ''}${mod.error && !mod.enabled ? ' disabled' : ''}></div>
                 <div class="mod-move" role="cell">
-                    ${iconButton('up', 'up', 'mods.moveUp', index === 0)}
-                    ${iconButton('down', 'down', 'mods.moveDown', index === count - 1)}
+                    ${iconButton('up', 'up', 'mods.moveUp', builtin || index === 0 || (index === 1 && firstBuiltin(gameId)))}
+                    ${iconButton('down', 'down', 'mods.moveDown', builtin || index === count - 1)}
                 </div>
-                <div role="cell">${iconButton('remove', 'trash', 'mods.remove')}</div>
+                <div role="cell">${builtin ? '' : iconButton('remove', 'trash', 'mods.remove')}</div>
             </div>`;
+    }
+
+    // The built-in pack always stays first: nothing moves above it.
+    function firstBuiltin(gameId) {
+        return !!getState(gameId).data?.mods?.[0]?.builtin;
+    }
+
+    // Show 24: import faces from the recorded 1.21 update into the built-in pack.
+    function facesHTML(gameId) {
+        const faces = getState(gameId).data?.faces;
+        if (!faces || (!faces.available && !faces.present)) return '';
+        const job = faces.job || {};
+        const button = (cls, key, kind = 'btn-secondary') =>
+            `<button class="btn ${kind} ${cls}" type="button">${escapeHtml(t(key))}</button>`;
+        const lines = [];
+        let actions = '';
+        let error = '';
+        if (job.active) {
+            lines.push(job.total ? t('mods.faces.progress', { copied: job.copied, total: job.total }) : t('mods.faces.starting'));
+            actions = button('faces-cancel', 'mods.faces.cancel');
+        } else {
+            if (faces.present && !faces.broken && !faces.stale)
+                lines.push(t('mods.faces.ready', { count: faceCount(faces), skipped: faces.skipped || 0 }));
+            if (faces.present && faces.broken) lines.push(t('mods.faces.broken'));
+            if (faces.present && !faces.broken && faces.stale) lines.push(t('mods.faces.stale'));
+            if (!faces.present) lines.push(t('mods.faces.offer'), t('mods.faces.size'));
+            if (job.finished && job.status === 'canceled') lines.push(t('mods.faces.canceled'));
+            if (job.finished && job.status && !['complete', 'canceled'].includes(job.status))
+                error = job.reason ? t('mods.faces.failed', { reason: job.reason }) : t('mods.faces.failedPlain');
+            if (faces.available)
+                actions += button('faces-import', faces.present ? 'mods.faces.rerun' : 'mods.faces.import', faces.present ? 'btn-secondary' : 'btn-primary');
+            if (faces.present) actions += button('faces-remove', 'mods.faces.remove', 'btn-ghost');
+        }
+        if (faces.needsUpdate) lines.push(t('mods.faces.needsUpdate'));
+        return `<section class="card faces-card" aria-label="${escapeHtml(t('mods.faces.title'))}">
+            <h3>${escapeHtml(t('mods.faces.title'))}</h3>
+            ${lines.map(line => '<p class="small">' + escapeHtml(line) + '</p>').join('')}
+            ${error ? '<p class="small error-text" role="alert">' + escapeHtml(error) + '</p>' : ''}
+            <p class="small faint">${escapeHtml(t('mods.faces.note'))}</p>
+            ${actions ? '<div class="actions">' + actions + '</div>' : ''}
+        </section>`;
+    }
+
+    async function startFaces(gameId) {
+        try {
+            const result = await run('start-face-import', { game: backendId(gameId) });
+            if (!result || !result.success) throw new Error((result && result.error) || t('mods.faces.failedPlain'));
+        } catch (error) {
+            reportError(error);
+        }
+        return pollFaces(gameId);
+    }
+
+    async function cancelFaces(gameId) {
+        try {
+            await run('cancel-face-import', { game: backendId(gameId) });
+        } catch (error) {
+            reportError(error);
+        }
+    }
+
+    async function removeFaces(gameId) {
+        const choice = await window.showMessageBox(t('mods.faces.removeTitle'), t('mods.faces.removeBody'),
+            [{ label: t('common.cancel'), cancel: true }, { label: t('mods.faces.remove'), danger: true }]);
+        if (choice !== 1) return;
+        try {
+            const result = await run('remove-face-import', { game: backendId(gameId) });
+            if (!result || !result.success) throw new Error((result && result.error) || t('mods.faces.removeFailed'));
+            window.showToast(t('mods.faces.removed'), 'success');
+        } catch (error) {
+            reportError(error);
+        }
+        load(gameId);
+    }
+
+    // Refresh the page while an import runs; one poller per game.
+    async function pollFaces(gameId) {
+        const s = getState(gameId);
+        if (s.facesPolling) return;
+        s.facesPolling = true;
+        try {
+            for (;;) {
+                await load(gameId);
+                if (!s.data?.faces?.job?.active || !panel(gameId)) break;
+                await new Promise(resolve => setTimeout(resolve, 500));
+            }
+            const job = s.data?.faces?.job;
+            if (job?.finished && job.status === 'complete') window.showToast(t('mods.faces.done'), 'success');
+        } finally {
+            s.facesPolling = false;
+        }
     }
 
     function entryButtons() {
@@ -343,6 +441,9 @@
                 if (target.closest('.content-packs-add-folder')) return addMod(gameId, 'folder');
                 if (target.closest('.content-packs-open')) return openFolder(gameId);
                 if (target.closest('.content-packs-refresh')) return load(gameId);
+                if (target.closest('.faces-import')) return startFaces(gameId);
+                if (target.closest('.faces-cancel')) return cancelFaces(gameId);
+                if (target.closest('.faces-remove')) return removeFaces(gameId);
                 return onListClick(gameId, event);
             });
             body.addEventListener('change', event => onListChange(gameId, event));
@@ -371,6 +472,8 @@
             return;
         }
         renderList(gameId);
+        // A face import started earlier (or from another visit) keeps the page current.
+        if (s.data?.faces?.job?.active && !s.facesPolling) pollFaces(gameId);
     }
 
     function renderList(gameId) {
@@ -397,7 +500,7 @@
                 '<path d="m44 3 10 10-10 10L34 13zm33 29 10 10-10 10-10-10zm-66 0 10 10-10 10L1 42Z" fill="var(--surface-3)" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>' +
                 '<circle cx="44" cy="42" r="12" fill="var(--accent)"/><path d="M44 36v12m-6-6h12" stroke="var(--accent-ink)" stroke-width="3" stroke-linecap="round"/></svg>';
             body.classList.add('is-empty');
-            body.innerHTML = `${updateNotice}<div class="empty">
+            body.innerHTML = `${updateNotice}${facesHTML(gameId)}<div class="empty">
                 ${art}<h2>${escapeHtml(t('mods.emptyTitle'))}</h2>
                 <p>${escapeHtml(t(data?.installed ? 'mods.empty' : 'mods.setUpFirst'))}</p>
                 ${data?.installed ? '<div class="actions">' + entryButtons() + openButton(false) + '</div>' + zipNote() : ''}
@@ -409,6 +512,7 @@
         const refreshLabel = escapeHtml(t('mods.refreshHint'));
         body.innerHTML = `
             ${updateNotice}
+            ${facesHTML(gameId)}
             <div class="mods-toolbar spread">
                 <div class="actions">${entryButtons()}</div>
                 <div class="actions">${openButton(true)}

@@ -1081,6 +1081,8 @@ namespace commands
                     response.AddMember("modName", json(first.name, a), a);
                     response.AddMember("modReason", json(first.reason, a), a);
                     if (first.no_op) response.AddMember("modNoOp", true, a);
+                    if (!first.code.empty()) response.AddMember("modCode", json(first.code, a), a);
+                    if (!first.other.empty()) response.AddMember("modOther", json(first.other, a), a);
                 }
             });
 
