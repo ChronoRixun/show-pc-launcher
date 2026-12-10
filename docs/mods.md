@@ -339,3 +339,38 @@ serves stock. Older servers ignore the variable. The existing
 `mod-overlay-v1` engine capability controls whether Play writes an overlay.
 With a legacy engine, packs stay in the list and the Mods page directs
 players to **Settings > Updates** for an engine and server update.
+
+### Folder entries and the Show 24 face import
+
+Show 24 sets can also declare `mod-folder-files-v1` and `face-import-v1`.
+The launcher records `"mod_folder_files_v1": true` in both the emulator and
+server part manifests. It records `"face_import_v1": true` in the server part
+manifest. Declare `mod-folder-files-v1` only together with `mod-overlay-v1`,
+and only when both the engine and the server accept the folder record. An
+engine without it rejects the whole manifest.
+
+With `mod-folder-files-v1`, an `F` record can name a pack folder instead of a
+file. The engine and server read the folder like a folder redirect: its files
+replace stock files below the destination, and stock files fill in the rest.
+When two records cover the same file, the later record wins. Only the
+launcher's own built-in pack writes such records. A player pack whose
+`files` entry names a folder is still refused.
+
+With `face-import-v1`, the Mods page offers **Import faces** for an install
+whose Setup recorded the 1.21 update. The launcher runs
+`olserver.py import-faces --base <1.00 folder> --update <1.21 folder> --out <folder>`
+from the server part. The output goes to a staging folder inside the mods
+folder, whose name starts with `.faces-`. The server prints
+`faces: copied N/M` while it copies and `faces: done` when it finishes. The
+launcher checks `report.json` and the files against its digests, then
+publishes the result as `_builtin-faces-121`. The load order always keeps
+that pack first, so player packs override single faces. Imports never use
+that name, and the **Remove** button does not apply to it. The face import
+panel has its own **Remove**.
+
+Before each Play, the launcher checks that each new player's head files are
+present and that the three roster files match their digest. It also checks
+that the game record, the installed server version and the roster source
+still match the import. If a check fails, the runtime lacks
+`mod-folder-files-v1` or another enabled pack replaces a roster file, Play
+skips the whole face pack and says why. The face pack is never used in part.

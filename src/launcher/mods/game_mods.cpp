@@ -904,8 +904,9 @@ namespace game_mods
         std::lock_guard lock(mutex_);
         const auto folder = mods_folder(game_dir);
         const auto target = folder / utils::string::utf8_to_path(std::string(pack_order::builtin_faces));
-        if (!parts::ordinary_path(folder) || !parts::ordinary_path(staging) || staging.parent_path() != folder ||
-            !has_pack_manifest(staging))
+        std::error_code same_error;
+        if (!parts::ordinary_path(folder) || !parts::ordinary_path(staging) ||
+            !std::filesystem::equivalent(staging.parent_path(), folder, same_error) || !has_pack_manifest(staging))
         {
             error = "The generated face pack is incomplete.";
             return false;
