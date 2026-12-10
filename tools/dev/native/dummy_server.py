@@ -1,8 +1,10 @@
-"""Stand-in for preparation and the local server's gen-certs, run, import-cards and friend-runtime-env commands."""
+"""Stand-in for preparation and the local server's gen-certs, run, import-cards, import-faces and friend-runtime-env
+commands."""
 
 import argparse
 import contextlib
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 import sys
@@ -136,6 +138,65 @@ def import_cards(install):
     return 0
 
 
+def listing_sha256(root, paths):
+    """The face import's listing digest: "<path>\t<sha256>\n" lines sorted by the path's bytes, hashed."""
+    lines = "".join(f"{path}\t{hashlib.sha256((root / path).read_bytes()).hexdigest()}\n"
+                    for path in sorted(paths, key=lambda path: path.encode("utf-8")))
+    return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+def import_faces(base, update, out):
+    """What olserver.py import-faces writes, with synthetic files: a heads folder, three rosters, pack.json
+    and report.json, with "faces: copied N/M" lines and "faces: done". LAUNCHER_FIXTURE_FACES_PLAN names a
+    JSON file: "refuse" writes report.json with that reason and exits 1; "seconds" paces the copies."""
+    plan = {}
+    if os.environ.get("LAUNCHER_FIXTURE_FACES_PLAN"):
+        with contextlib.suppress(OSError, ValueError):
+            plan = json.loads(Path(os.environ["LAUNCHER_FIXTURE_FACES_PLAN"]).read_bytes())
+    if not out.is_dir() or any(out.iterdir()):
+        sys.exit("faces: expected an empty output folder")
+    if plan.get("refuse"):
+        (out / "report.json").write_text(json.dumps({"version": 1, "reason": plan["refuse"]}), encoding="utf-8")
+        return 1
+    # The installed server part's version: this script runs from <install>/runtime/<release>/server.
+    script = Path(__file__).resolve()
+    release = script.parents[1].name
+    server_manifest = script.parents[3] / "manifests" / release / "server.json"
+    server_version = json.loads(server_manifest.read_bytes())["version"]
+    files = {
+        "heads/NEW_ONE/NEW_ONE_HEAD.PS4": b"Synthetic new head\n",
+        "heads/NEW_ONE/NEW_ONE_HAIR.PS4": b"Synthetic new hair\n",
+        "heads/OLD_ONE/OLD_ONE_HEAD.PS4": b"Synthetic updated head\n",
+        "rosters/PLAYERS.BIN": b"Synthetic players\n",
+        "rosters/ROSTER.DAT": b"Synthetic roster\n",
+        "rosters/ROSTER_LIVE.DAT": b"Synthetic live roster\n",
+    }
+    for index, (path, payload) in enumerate(files.items(), 1):
+        time.sleep(float(plan.get("seconds", 0)))
+        (out / path).parent.mkdir(parents=True, exist_ok=True)
+        (out / path).write_bytes(payload)
+        print(f"faces: copied {index}/{len(files)}", flush=True)
+    rosters = ("PLAYERS.BIN", "ROSTER.DAT", "ROSTER_LIVE.DAT")
+    (out / "pack.json").write_text(json.dumps({"name": "Faces from the 1.21 update", "files": [
+        {"path": "PS4/CHARACTERS/HEADS", "source": "heads"},
+        *({"path": f"FRONTEND/STATS/{name}", "source": f"rosters/{name}"} for name in rosters)]}), encoding="utf-8")
+    report = {
+        "version": 1,
+        "inputs": {"base_eboot_sha256": hashlib.sha256((base / "eboot.bin").read_bytes()).hexdigest(),
+                   "update_eboot_sha256": hashlib.sha256((update / "eboot.bin").read_bytes()).hexdigest(),
+                   "server_version": server_version, "roster_source": "update"},
+        "counts": {"updated": 1, "new_matched": 1, "new_skipped": 2, "files": len(files),
+                   "bytes": sum(map(len, files.values()))},
+        "new_heads": [{"stem": "NEW_ONE", "player_id": 1, "online_id": 2,
+                       "files": ["heads/NEW_ONE/NEW_ONE_HAIR.PS4", "heads/NEW_ONE/NEW_ONE_HEAD.PS4"]}],
+        "rosters_sha256": listing_sha256(out, [f"rosters/{name}" for name in rosters]),
+        "pack_sha256": listing_sha256(out, [*files, "pack.json"]),
+    }
+    (out / "report.json").write_text(json.dumps(report), encoding="utf-8")
+    print("faces: done", flush=True)
+    return 0
+
+
 def friend_runtime_env(install):
     """What olserver.py friend-runtime-env prints for the switch on. LAUNCHER_FIXTURE_ONLINE_OUTPUT records
     the command line and the game variables; a file named by LAUNCHER_FIXTURE_ONLINE_MODE_FILE that says
@@ -163,6 +224,9 @@ def main():
     parser.add_argument("--launcher-result", type=Path)
     parser.add_argument("--pictures", action="store_true")
     parser.add_argument("--stop-file")
+    parser.add_argument("--base", type=Path)
+    parser.add_argument("--update", type=Path)
+    parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     if args.launcher_result:
         key = "v1-" + "0" * 64 + "-" + "0" * 16
@@ -183,6 +247,10 @@ def main():
                     or os.environ.get("SHOW24_BUILD") != "0100" or "SHOW24_BASE" in os.environ):
                 sys.exit("import: expected the Show 24 install, build and --pictures")
         sys.exit(import_cards(args.install))
+    elif args.action == "import-faces" and args.base and args.update and args.out:
+        if os.environ.get("SHOW24_BUILD") != "0100" or "SHOW24_BASE" in os.environ:
+            sys.exit("faces: expected the Show 24 build")
+        sys.exit(import_faces(args.base, args.update, args.out))
     elif args.action == "friend-runtime-env" and args.install:
         sys.exit(friend_runtime_env(args.install))
     elif args.action == "gen-certs" and args.install:

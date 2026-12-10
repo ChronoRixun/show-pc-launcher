@@ -66,7 +66,8 @@ SERVER_FILES = {
 }
 
 
-def stage_bundle(data, version=None, game="show23", *, server_script=None, card_importer=None):
+def stage_bundle(data, version=None, game="show23", *, server_script=None, card_importer=None, flags=None):
+    """A synthetic runtime in a data folder; flags adds capability fields to the named part manifests."""
     version = version or (ROOT / "tools/release-version.txt").read_text().strip()
     emulator = {name: b"Synthetic fixture\n" for name in (
         "MANIFEST.tsv", "bbport.ini", "input.ini", "prep/prepare.py",
@@ -98,6 +99,7 @@ def stage_bundle(data, version=None, game="show23", *, server_script=None, card_
                       for name, payload in sorted(files.items())],
             "compatibility": {other: "*" for other in ("launcher", *layouts) if other != part},
         }
+        manifest.update((flags or {}).get(part, {}))
         for name, payload in files.items():
             write(data / "runtime" / version / directory / name, payload)
         write(data / "manifests" / version / f"{part}.json", json.dumps(manifest).encode("ascii"))
@@ -2997,6 +2999,114 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
             "artScreenshot": str(art_shot),
             "visibleOrForegroundWindows": windows, "legacyTrace": legacy_trace, "legacyServer": legacy_server,
             "modManifest": overlay_bytes.decode("utf-8")}
+
+
+FACE_IMPORT_FLAGS = {"emulator": {"mod_overlay_v1": True, "mod_folder_files_v1": True},
+                     "server": {"mod_folder_files_v1": True, "face_import_v1": True}}
+
+
+def show24_face_import(work, exe, env, name):
+    """Show 24's face import with the stand-in server: offered only with the 1.21 update and both capabilities;
+    a refusal shows its reason; an import publishes the built-in pack first in the order; Play hands the
+    engine and server one folder record for the heads; a changed roster file makes Play skip the whole
+    pack and say why; Run again repairs it and Remove deletes it."""
+    instance = f"{name}-s24faces"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "show24-faces"
+    game = root / "Show 24 game"
+    references = {"base": show24_game_folder(game / "base", False),
+                  "update": show24_game_folder(game / "update", True)}
+    reference_file = root / "references.json"
+    write(reference_file, json.dumps(references).encode("ascii"))
+    install = root / "Show 24 install"
+    pack = install / "data/mods/_builtin-faces-121"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    engine_log, server_log, plan = root / "engine.json", root / "server.json", root / "faces-plan.json"
+    port, first, second = available_ports()
+    env = dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine_log), LAUNCHER_FIXTURE_SERVER_OUTPUT=str(server_log),
+               LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}", LAUNCHER_FIXTURE_SERVER_HOST="127.0.0.24",
+               LAUNCHER_FIXTURE_SHOW24_REFERENCE=str(reference_file), LAUNCHER_FIXTURE_FACES_PLAN=str(plan))
+    game_request = {"game": "show24"}
+    with session(instance, port, exe, env) as launcher:
+        expect(launcher.command("setup-show24", {"kind": "folder", "base": str(game / "base"),
+                                                 "update": str(game / "update"), "install": str(install)}), {"busy": True})
+        setup = launcher.wait_command("get-show24-setup", lambda state: not state["busy"])
+        assert setup["stages"]["finish"]["state"] == "done", setup
+        # The heads folder the face pack maps onto (empty: the synthetic game has no heads).
+        (game / "base/PS4/CHARACTERS/HEADS").mkdir(parents=True)
+        stage_bundle(data / "show24-bundle", game="show24", flags=FACE_IMPORT_FLAGS)
+        expect(launcher.command("verify-show24"), True)
+        launcher.wait_command("get-show24-verify", lambda state: not state["busy"])
+        launcher.wait_command("get-show24", lambda state: not state["checkingRuntime"] and
+                              (state["ready"] or state["runtimeFresh"]))
+
+        def play():
+            for log in (engine_log, server_log):
+                log.unlink(missing_ok=True)
+            expect(launcher.command("play-show24", {}), True)
+            playing = launcher.wait_command("get-show24-play", lambda state: state["phase"] == "playing" or "result" in state)
+            assert playing["phase"] == "playing", playing
+            launcher.wait_command("get-show24-play", lambda _: engine_log.exists() and server_log.exists())
+            trace, server = json.loads(engine_log.read_bytes()), json.loads(server_log.read_bytes())
+            manifest = trace["environment"].get("BB_MODS_MANIFEST")
+            overlay = Path(manifest).read_bytes() if manifest else b""
+            expect(server["environment"].get("BB_MODS_MANIFEST"), manifest or "")
+            playing = launcher.command("get-show24-play")
+            expect(launcher.command("stop-show24-play"), True)
+            launcher.wait_command("get-show24-play", lambda state: state["phase"] == "idle")
+            return overlay, playing
+
+        # The first Play installs the runtime the faces need.
+        play()
+        manifests = install / "manifests" / (install / "manifests/runtime.txt").read_text().strip()
+        expect(json.loads((manifests / "server.json").read_bytes())["face_import_v1"], True)
+        faces = launcher.command("get-mods", game_request)["faces"]
+        expect((faces["available"], faces["needsUpdate"], faces["present"]), (True, False, False))
+
+        def run_import():
+            expect(launcher.command("start-face-import", game_request)["success"], True)
+            return launcher.wait_command("get-mods", lambda state: state["faces"]["job"]["finished"] and
+                                         not state["faces"]["job"]["active"], game_request, timeout=60)["faces"]
+
+        write(plan, json.dumps({"refuse": "Not enough free space for the face import."}).encode())
+        refused = run_import()
+        expect((refused["job"]["status"], refused["job"]["reason"]), ("refused", "Not enough free space for the face import."))
+        assert not pack.exists() and not list(pack.parent.glob(".faces-*")), list(pack.parent.iterdir())
+
+        write(plan, json.dumps({"seconds": 0.1}).encode())
+        imported = run_import()
+        expect(imported["job"]["status"], "complete")
+        expect((imported["present"], imported["updated"], imported["newMatched"], imported["skipped"], imported["stale"]),
+               (True, 1, 1, 2, False))
+        assert not list(pack.parent.glob(".faces-*")), list(pack.parent.iterdir())
+        mods = launcher.command("get-mods", game_request)["mods"]
+        expect((mods[0]["name"], mods[0].get("builtin"), mods[0]["enabled"]), ("_builtin-faces-121", True, True))
+        expect(launcher.command("uninstall-mod", {**game_request, "name": "_builtin-faces-121"})["success"], False)
+
+        overlay, playing = play()
+        expect(overlay, b"BBMODS1\nF\tPS4/CHARACTERS/HEADS\t_builtin-faces-121/heads\n"
+               b"F\tFRONTEND/STATS/PLAYERS.BIN\t_builtin-faces-121/rosters/PLAYERS.BIN\n"
+               b"F\tFRONTEND/STATS/ROSTER.DAT\t_builtin-faces-121/rosters/ROSTER.DAT\n"
+               b"F\tFRONTEND/STATS/ROSTER_LIVE.DAT\t_builtin-faces-121/rosters/ROSTER_LIVE.DAT\n")
+        assert "modsSkipped" not in playing, playing
+
+        # A roster file that no longer matches the report: Play leaves the whole pack out and says why.
+        write(pack / "rosters/ROSTER.DAT", b"edited by hand\n")
+        overlay, playing = play()
+        expect(overlay, b"")
+        expect((playing["modsSkipped"], playing["modName"], playing.get("modCode")), (1, "_builtin-faces-121", "facesRepair"))
+
+        repaired = run_import()
+        expect((repaired["job"]["status"], repaired["present"]), ("complete", True))
+        overlay, _ = play()
+        assert overlay.startswith(b"BBMODS1\nF\tPS4/CHARACTERS/HEADS\t_builtin-faces-121/heads\n"), overlay
+
+        expect(launcher.command("remove-face-import", game_request)["success"], True)
+        assert not pack.exists()
+        removed = launcher.command("get-mods", game_request)
+        expect((removed["faces"]["present"], removed["mods"]), (False, []))
+    return {"instance": instance, "refused": refused["job"], "imported": imported, "repaired": repaired["job"]}
 
 
 def declare_fixture_overlay(install):
@@ -5914,6 +6024,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
             report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
             show24_online_checks(report, work, exe, env, name)
             report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
+            report.check("show24-face-import", lambda: show24_face_import(work, exe, env, name))
             report.check("friend-match", lambda: friend_match(work, exe, env, name, packager))
         elif downloads_only:
             release_download_checks(report, work, exe, env, name)
@@ -6122,6 +6233,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("game-update-notice", lambda: game_update_notice(work, exe, env, name, packager))
     report.check("release-index-fallback", lambda: release_index_fallback(work, exe, env, name, packager))
     report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
+    report.check("show24-face-import", lambda: show24_face_import(work, exe, env, name))
     release_download_checks(report, work, exe, env, name)
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))
     report.check("show26-card-import", lambda: show26_card_import(work, exe, env, name))
