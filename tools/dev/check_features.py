@@ -3145,10 +3145,17 @@ def user_folder_entry(work, exe, env, name):
         launcher.wait_command("get-show24", lambda state: not state["checkingRuntime"] and
                               (state["ready"] or state["runtimeFresh"]))
 
+        # The first Play installs the runtime that reads folder entries.
+        expect(launcher.command("play-show24", {}), True)
+        playing = launcher.wait_command("get-show24-play", lambda state: state["phase"] == "playing" or "result" in state)
+        assert playing["phase"] == "playing", playing
+        expect(launcher.command("stop-show24-play"), True)
+        launcher.wait_command("get-show24-play", lambda state: state["phase"] == "idle")
+
         expect(launcher.command("import-mod", {**game_request, "kind": "folder", "path": str(source)}), {"success": True})
         imported = launcher.wait_command("get-mod-import", lambda state: state["finished"] and not state["active"],
                                          game_request, timeout=30)
-        expect(imported["name"], "Synthetic Heads")
+        assert imported["name"] == "Synthetic Heads", imported
         mods = launcher.command("get-mods", game_request)["mods"]
         folder = next(row for row in mods if row["name"] == "Synthetic Heads")
         # The pack lists pack.json and the one head file, and one folder entry.
@@ -3441,8 +3448,7 @@ def show24_online(work, exe, env, name):
              "!document.getElementById('online-play').checked && !document.getElementById('online-play').disabled")
         expect(launcher.evaluate("document.getElementById('online-name').value"), player)
         panel = launcher.evaluate("document.getElementById('online-panel').textContent")
-        assert "Play online" in panel and "DD friend challenge, Online Rated and DD Casual" in panel, panel
-        assert not any(word in panel for word in ("Ranked", "Events", "Battle Royale")), panel
+        assert "Play online" in panel and "the friend challenge, Online Rated and DD Casual, plus Ranked Seasons, Events and Battle Royale" in panel, panel
         launcher.evaluate("document.getElementById('online-panel').scrollIntoView()")
         launcher.screenshot(work / "show24-online-panel.png")
         engine, server = play(launcher)

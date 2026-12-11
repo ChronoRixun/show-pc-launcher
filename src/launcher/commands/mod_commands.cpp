@@ -25,6 +25,17 @@ namespace commands::mod_commands
 {
     namespace
     {
+        // Folder entries in a player pack: Show 24 only, with a runtime that reads them. Before the
+        // first Play installs a runtime there is nothing to check yet, so install and the list
+        // accept the pack; Play checks the installed runtime and skips the pack if it can't.
+        bool folder_entries_allowed(const games::game_descriptor& game, const std::filesystem::path& install)
+        {
+            if (&game != &games::show24) return false;
+            const auto runtime = parts::read_runtime(install);
+            return parts::supports_mod_folder_files(runtime) ||
+                (runtime.error.empty() && !runtime.manifests[parts::index(parts::id::emulator)]);
+        }
+
         // One import at a time per game; the UI polls get-mod-import.
         struct import_job
         {
@@ -202,7 +213,7 @@ namespace commands::mod_commands
                 response.AddMember("supported", parts::supports_mod_overlay(runtime), allocator);
                 response.AddMember("folder", make_string(utils::string::path_to_utf8(game_mods::mods_folder(*path)), allocator), allocator);
                 for (const auto& mod : game_mods::list(*path, game_base(*config, *path), config->descriptor.key,
-                    parts::supports_mod_folder_files(runtime)))
+                    folder_entries_allowed(config->descriptor, *path)))
                 {
                     rapidjson::Value item(rapidjson::kObjectType);
                     item.AddMember("name", make_string(mod.name, allocator), allocator);
@@ -251,7 +262,7 @@ namespace commands::mod_commands
             }
             const auto enabled = value["enabled"].GetBool();
             const auto config = ctx.get_game_config_from_request(value);
-            const auto folder_files = parts::supports_mod_folder_files(parts::read_runtime(*path));
+            const auto folder_files = config && folder_entries_allowed(config->descriptor, *path);
             std::string error;
             const auto ok = game_mods::set_enabled(*path, json_string(value, "name"), enabled, error,
                 enabled ? game_base(*config, *path) : std::filesystem::path{}, folder_files);
@@ -313,7 +324,7 @@ namespace commands::mod_commands
                 return;
             }
             const auto is_zip = kind == "zip";
-            const auto folder_files = parts::supports_mod_folder_files(parts::read_runtime(*path));
+            const auto folder_files = folder_entries_allowed(config->descriptor, *path);
             {
                 std::lock_guard lock(jobs_mutex_);
                 if (play_active())

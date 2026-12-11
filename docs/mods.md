@@ -384,7 +384,9 @@ server set `set-v0.1.8-beta.4` or newer, which declares
 `mod-folder-files-v1`. On an older set, and for MLB The Show 20, 23 and 26,
 the launcher refuses the pack or skips it at Play with a message that asks for
 the newer engine; a folder entry is never written to an engine that would
-reject the whole manifest. The face import below uses the same kind of record
+reject the whole manifest. Before the first Play of a new MLB The Show 24 install
+there is no installed engine to check yet, so the pack installs and Play decides.
+The face import below uses the same kind of record
 for its heads folder.
 
 With `face-import-v1`, the Mods page offers **Import faces** for an install
