@@ -80,7 +80,31 @@ namespace show24::online
 
     bool enabled()
     {
-        return utils::properties::load(property_keys::SHOW24_PLAY_ONLINE) == "true";
+        return enabled(utils::properties::load);
+    }
+
+    bool enabled(const property_load& load)
+    {
+        // Only an explicit "false" turns it off: a new install has no saved switch and is on.
+        const auto saved = load(property_keys::SHOW24_PLAY_ONLINE);
+        return !saved || *saved != "false";
+    }
+
+    void apply_default_once()
+    {
+        apply_default_once(utils::properties::load, utils::properties::store);
+    }
+
+    void apply_default_once(const property_load& load, const property_store& store)
+    {
+        if (load(property_keys::SHOW24_PLAY_ONLINE_DEFAULT)) return;
+        // An install made by an earlier version (property show24-install) whose switch was never
+        // touched was effectively off; save "false" so the player keeps the behaviour they had. A
+        // new install has no show24-install yet, stays unset, and is therefore on. The marker keeps
+        // later starts from changing a switch the player already has, including a new install's.
+        if (!load(property_keys::SHOW24_PLAY_ONLINE) && load("show24-install"))
+            store(property_keys::SHOW24_PLAY_ONLINE, "false");
+        store(property_keys::SHOW24_PLAY_ONLINE_DEFAULT, "1");
     }
 
     bool store_enabled(const bool value)

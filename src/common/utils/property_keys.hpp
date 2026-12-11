@@ -20,6 +20,8 @@ namespace property_keys
     constexpr auto SHOW26_RENDER_SIZE = "show26-render-size";
     constexpr auto FULLSCREEN = "show23-fullscreen";
     constexpr auto INSTALL = "show23-install";
-    // The Show 24 "Play online" switch (games/show24/online.hpp); off unless "true".
+    // The Show 24 "Play online" switch (games/show24/online.hpp); on unless saved as "false".
     constexpr auto SHOW24_PLAY_ONLINE = "show24-play-online";
+    // Set once when this launcher version first starts; keeps an older install's switch off.
+    constexpr auto SHOW24_PLAY_ONLINE_DEFAULT = "show24-play-online-default";
 }

@@ -3,6 +3,7 @@
 #include "cef/cef_ui.hpp"
 #include "commands/commands.hpp"
 #include "games/dry_run.hpp"
+#include "games/show24/online.hpp"
 #include "games/selftest.hpp"
 #include "show23/shortcuts.hpp"
 #include "updater/launcher_update.hpp"
@@ -594,6 +595,8 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
 
         // Persistent equivalent of -offline, settable from the Settings page.
         if (utils::properties::load(property_keys::OFFLINE_MODE) == "true") utils::flags::add_flag("offline");
+        // Show 24 "Play online" is on for new installs; an older install keeps the setting it had.
+        show24::online::apply_default_once();
 
 #ifdef LAUNCHER_UPDATE_FIXTURE
         if (utils::flags::has_flag("-update-fixture")) return run_update_fixture(path);

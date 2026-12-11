@@ -2,6 +2,7 @@
 
 ## 1.9.1
 
+- MLB The Show 24: **Play online** is on for new installs; your existing setting is kept. If online play can’t start, the game starts offline and says why.
 - Support: **Save logs for support** puts the latest logs of the selected game into one small ZIP for Discord. Your Windows user name, home folder and PC name are removed, and the ZIP opens with the launcher, game, Windows and graphics card details support asks for.
 
 ## 1.9.0

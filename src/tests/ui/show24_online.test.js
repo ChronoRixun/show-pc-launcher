@@ -19,7 +19,9 @@ const ready = { ready: true, setUp: true, version: '1.00', folder: 'Q:\\Show24' 
 const LANGUAGES = ['en', 'fr', 'es', 'ru'];
 const KEYS = ['online.title', 'online.switch', 'online.help', 'online.name', 'online.nameHelp', 'online.needsOnline',
     'online.nextPlay', 'online.needsName', 'online.abandonedMatch', 'play.onlineName', 'play.onlineLaunch', 'play.onlineTimeout',
-    'play.onlineExit', 'play.onlineOutput'];
+    'play.onlineExit', 'play.onlineOutput', 'play.offlineNotice', 'play.offlineReason.onlineName',
+    'play.offlineReason.onlineService', 'play.offlineReason.onlineLaunch', 'play.offlineReason.onlineOutput',
+    'play.offlineReason.onlineTimeout', 'play.offlineReason.onlineExit'];
 
 function open(overrides = {}) {
     const requests = [];
@@ -226,6 +228,36 @@ test('show24 online: no name asks for one before Play, and the field validates a
     assert.equal(JSON.stringify(view.sent('save-setting').at(-1).payload), '{"key":"playerName","value":"Second-Name"}');
     assert.equal(view.id('online-name-status').textContent, 'Player name saved.');
     assert.equal(view.id('player-name').value, 'Second-Name');
+});
+
+test('show24 online: a Play that fell back to offline says why in all four languages', async () => {
+    const texts = [];
+    for (const language of LANGUAGES) {
+        const view = open({
+            'get-settings': { playerName: 'Local_Batter', language, channel: 'stable' },
+            'play-show24': true,
+            'get-show24-play': { phase: 'idle', online: false, onlineNotice: 'onlineExit' }
+        });
+        await show(view);
+        view.id('play').click();
+        await view.clock.advance(0);
+        const line = view.id('play-online-notice');
+        assert.equal(line.hidden, false);
+        assert.equal(line.textContent, view.window.LauncherI18n.t('play.offlineNotice',
+            { reason: view.window.LauncherI18n.t('play.offlineReason.onlineExit') }));
+        if (language === 'en') assert.equal(line.textContent, 'Playing offline this time: online play could not start.');
+        texts.push(line.textContent);
+    }
+    assert.equal(new Set(texts).size, LANGUAGES.length);
+    assert.equal(texts[0], 'Playing offline this time: online play could not start.');
+
+    // No notice from the backend: the line stays away.
+    const clean = open({ 'play-show24': true, 'get-show24-play': { phase: 'idle' } });
+    await show(clean);
+    clean.id('play').click();
+    await clean.clock.advance(0);
+    assert.equal(clean.id('play-online-notice').hidden, true);
+    assert.equal(clean.id('play-online-notice').textContent, '');
 });
 
 test('show24 online: a failed online setup names the reason and how to play offline', async () => {

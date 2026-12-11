@@ -3,6 +3,7 @@
 #include "games/show24/online.hpp"
 #include "updater/part_store.hpp"
 #include "updater/set_manifest.hpp"
+#include <utils/property_keys.hpp>
 
 #include <map>
 
@@ -98,6 +99,68 @@ TEST(show24_online_names_follow_the_server_rule)
     for (const auto* name : {"Abc", "Local_Batter", "a-b", "123", "_x-", "ABCDEFGHIJKLMNOP"}) CHECK(valid_name(name));
     for (const auto* name : {"", "ab", "ABCDEFGHIJKLMNOPQ", "Local Batter", "Bätter", "a.b", "a=b", "abc\n"})
         CHECK(!valid_name(name));
+}
+
+namespace
+{
+    // The switch and its one-time default, without the launcher's real properties file.
+    struct memory_properties
+    {
+        std::map<std::string, std::string> values;
+        int writes{};
+        property_load load() { return [this](const std::string& key) -> std::optional<std::string> {
+            const auto found = values.find(key);
+            return found == values.end() ? std::nullopt : std::optional{found->second};
+        }; }
+        property_store store() { return [this](const std::string& key, const std::string& value) {
+            values[key] = value;
+            ++writes;
+        }; }
+    };
+}
+
+TEST(show24_online_switch_is_on_when_unset_and_follows_a_saved_setting)
+{
+    memory_properties properties;
+    CHECK(enabled(properties.load()));
+    properties.values[property_keys::SHOW24_PLAY_ONLINE] = "true";
+    CHECK(enabled(properties.load()));
+    properties.values[property_keys::SHOW24_PLAY_ONLINE] = "false";
+    CHECK(!enabled(properties.load()));
+}
+
+TEST(show24_online_default_is_applied_once_to_an_earlier_install)
+{
+    // (a) A fresh profile: the switch stays unset (on) and only the marker is saved.
+    memory_properties fresh;
+    apply_default_once(fresh.load(), fresh.store());
+    CHECK(!fresh.values.contains(property_keys::SHOW24_PLAY_ONLINE));
+    CHECK(fresh.values[property_keys::SHOW24_PLAY_ONLINE_DEFAULT] == "1");
+    CHECK(enabled(fresh.load()));
+    CHECK(fresh.writes == 1);
+
+    // (b) An install made by an earlier version, its switch never touched: it stays off.
+    memory_properties earlier;
+    earlier.values["show24-install"] = "C:\\Show 24";
+    apply_default_once(earlier.load(), earlier.store());
+    CHECK(earlier.values[property_keys::SHOW24_PLAY_ONLINE] == "false");
+    CHECK(!enabled(earlier.load()));
+    CHECK(earlier.values[property_keys::SHOW24_PLAY_ONLINE_DEFAULT] == "1");
+
+    // (c) A switch the player already set is never changed.
+    memory_properties chosen;
+    chosen.values["show24-install"] = "C:\\Show 24";
+    chosen.values[property_keys::SHOW24_PLAY_ONLINE] = "true";
+    apply_default_once(chosen.load(), chosen.store());
+    CHECK(chosen.values[property_keys::SHOW24_PLAY_ONLINE] == "true");
+    CHECK(chosen.values[property_keys::SHOW24_PLAY_ONLINE_DEFAULT] == "1");
+
+    // (d) A second start changes nothing.
+    const auto writes = fresh.writes;
+    const auto before = fresh.values;
+    apply_default_once(fresh.load(), fresh.store());
+    CHECK(fresh.values == before);
+    CHECK(fresh.writes == writes);
 }
 
 TEST(show24_online_gate_decides_the_stop_file_and_the_variables)

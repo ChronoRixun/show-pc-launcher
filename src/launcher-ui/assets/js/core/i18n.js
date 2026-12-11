@@ -445,6 +445,15 @@
                 "onlineTimeout": "The local server did not finish setting up online play within 30 seconds. Turn off “Play online” to play offline.",
                 "onlineExit": "The local server could not set up online play (exit code {{code}}). Its message is below. Turn off “Play online” to play offline.",
                 "onlineOutput": "The local server’s answer for online play could not be used. Turn off “Play online” to play offline.",
+                "offlineNotice": "Playing offline this time: {{reason}}.",
+                "offlineReason": {
+                    "onlineName": "your online name needs 3 to 16 letters, digits, _ or -",
+                    "onlineService": "online play could not start",
+                    "onlineLaunch": "online play could not start",
+                    "onlineOutput": "online play could not start",
+                    "onlineTimeout": "online play could not start",
+                    "onlineExit": "online play could not start"
+                },
                 "oldLauncher": "The show23-pc launcher is running and uses this install. Close it, then press Play again.",
                 "busyCards": "Wait for the special-card import to finish, then press Play again.",
                 "busyVerify": "Wait for Verify Files to finish, then press Play again.",
@@ -1663,6 +1672,15 @@
                 "onlineTimeout": "Le serveur local n’a pas fini de préparer le jeu en ligne en 30 secondes. Désactivez « Jouer en ligne » pour jouer hors ligne.",
                 "onlineExit": "Le serveur local n’a pas pu préparer le jeu en ligne (code {{code}}). Son message figure ci-dessous. Désactivez « Jouer en ligne » pour jouer hors ligne.",
                 "onlineOutput": "La réponse du serveur local pour le jeu en ligne est inutilisable. Désactivez « Jouer en ligne » pour jouer hors ligne.",
+                "offlineNotice": "Vous jouez hors ligne cette fois : {{reason}}.",
+                "offlineReason": {
+                    "onlineName": "votre nom en ligne doit comporter de 3 à 16 lettres, chiffres, _ ou -",
+                    "onlineService": "le jeu en ligne n’a pas pu démarrer",
+                    "onlineLaunch": "le jeu en ligne n’a pas pu démarrer",
+                    "onlineOutput": "le jeu en ligne n’a pas pu démarrer",
+                    "onlineTimeout": "le jeu en ligne n’a pas pu démarrer",
+                    "onlineExit": "le jeu en ligne n’a pas pu démarrer"
+                },
                 "oldLauncher": "Le lanceur show23-pc est ouvert et utilise cette installation. Fermez-le, puis appuyez de nouveau sur Jouer.",
                 "busyCards": "Attendez la fin de l’importation des cartes spéciales, puis appuyez de nouveau sur Jouer.",
                 "busyVerify": "Attendez la fin de la vérification des fichiers, puis appuyez de nouveau sur Jouer.",
@@ -2871,6 +2889,15 @@
                 "onlineTimeout": "El servidor local no terminó de preparar el juego en línea en 30 segundos. Desactiva «Jugar en línea» para jugar sin conexión.",
                 "onlineExit": "El servidor local no pudo preparar el juego en línea (código {{code}}). Su mensaje aparece abajo. Desactiva «Jugar en línea» para jugar sin conexión.",
                 "onlineOutput": "No se pudo usar la respuesta del servidor local para el juego en línea. Desactiva «Jugar en línea» para jugar sin conexión.",
+                "offlineNotice": "Esta vez juegas sin conexión: {{reason}}.",
+                "offlineReason": {
+                    "onlineName": "tu nombre en línea debe tener de 3 a 16 letras, dígitos, _ o -",
+                    "onlineService": "el juego en línea no pudo iniciarse",
+                    "onlineLaunch": "el juego en línea no pudo iniciarse",
+                    "onlineOutput": "el juego en línea no pudo iniciarse",
+                    "onlineTimeout": "el juego en línea no pudo iniciarse",
+                    "onlineExit": "el juego en línea no pudo iniciarse"
+                },
                 "oldLauncher": "El lanzador show23-pc está abierto y usa esta instalación. Ciérralo y vuelve a pulsar Jugar.",
                 "busyCards": "Espera a que termine la importación de cartas especiales y vuelve a pulsar Jugar.",
                 "busyVerify": "Espera a que termine la verificación de archivos y vuelve a pulsar Jugar.",
@@ -4079,6 +4106,15 @@
                 "onlineTimeout": "Локальный сервер не завершил подготовку игры по сети за 30 секунд. Выключите «Играть по сети», чтобы играть без сети.",
                 "onlineExit": "Локальный сервер не смог подготовить игру по сети (код {{code}}). Его сообщение приведено ниже. Выключите «Играть по сети», чтобы играть без сети.",
                 "onlineOutput": "Ответ локального сервера для игры по сети не удалось использовать. Выключите «Играть по сети», чтобы играть без сети.",
+                "offlineNotice": "На этот раз игра идёт без сети: {{reason}}.",
+                "offlineReason": {
+                    "onlineName": "имя для игры по сети должно содержать от 3 до 16 букв, цифр, _ или -",
+                    "onlineService": "игра по сети не запустилась",
+                    "onlineLaunch": "игра по сети не запустилась",
+                    "onlineOutput": "игра по сети не запустилась",
+                    "onlineTimeout": "игра по сети не запустилась",
+                    "onlineExit": "игра по сети не запустилась"
+                },
                 "oldLauncher": "Лаунчер show23-pc запущен и использует эту установку. Закройте его и снова нажмите «Играть».",
                 "busyCards": "Дождитесь окончания импорта особых карт и снова нажмите «Играть».",
                 "busyVerify": "Дождитесь окончания проверки файлов и снова нажмите «Играть».",

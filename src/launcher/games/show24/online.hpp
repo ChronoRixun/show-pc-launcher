@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -56,9 +57,19 @@ namespace show24::online
     };
     choice choose(bool capable, bool enabled, bool connected);
 
-    // The saved switch (property show24-play-online); off unless saved as on.
+    // The property readers Play and the switch use; a test passes its own store.
+    using property_load = std::function<std::optional<std::string>(const std::string&)>;
+    using property_store = std::function<void(const std::string&, const std::string&)>;
+
+    // The saved switch (property show24-play-online): on for a new install (unset), off only when saved
+    // as "false". A setting a player already has is never changed.
     bool enabled();
+    bool enabled(const property_load& load);
     bool store_enabled(bool value);
+    // One-time migration for this launcher version: an install made earlier (property show24-install)
+    // whose switch was never touched keeps its old, effectively off, setting. New installs stay on.
+    void apply_default_once();
+    void apply_default_once(const property_load& load, const property_store& store);
 
     // An adapter that is up has a usable IPv4 address (not loopback or link-local).
     bool network_available();

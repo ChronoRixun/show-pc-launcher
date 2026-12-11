@@ -1110,7 +1110,7 @@ TEST(show24_set_without_the_capability_starts_the_server_as_before)
     CHECK(!f.pid("online-pid"));
 }
 
-TEST(show24_online_setup_failures_refuse_play_before_anything_starts)
+TEST(show24_online_setup_failures_start_the_play_offline)
 {
     for (const auto& [mode, expected] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
         {"fail", "onlineExit"}, {"bad-number", "onlineOutput"}, {"missing", "onlineOutput"}, {"extra", "onlineOutput"}})
@@ -1118,25 +1118,42 @@ TEST(show24_online_setup_failures_refuse_play_before_anything_starts)
         play_fixture f(games::show24);
         f.modes("stop-file", "success");
         online_on(f, mode);
+        std::vector<std::string> fallbacks;
+        f.options.online_fallback = [&](const char* code) { fallbacks.push_back(code); };
         const auto result = games::show24.play(f.request, f.options);
-        CHECK(result.message == expected);
-        if (mode == "fail") CHECK(result.number == 1 && result.log.find("fixture key unreadable") != std::string::npos);
+        // Play is not refused: the game starts offline, without the online variables.
+        CHECK(result.message == std::string_view("finished"));
+        CHECK(fallbacks.size() == 1 && fallbacks.front() == expected);
         CHECK(f.pid("online-pid") && f.terminated("online-pid"));
-        CHECK(!f.pid("prepare-pid") && !f.pid("server-pid") && !f.pid("engine-pid"));
-        CHECK(!fs::exists(f.ca()));
+        CHECK(f.pid("prepare-pid") && f.terminated("prepare-pid"));
+        CHECK(f.pid("server-pid") && f.terminated("server-pid"));
+        CHECK(f.pid("engine-pid") && f.terminated("engine-pid"));
+        CHECK(read(f.profile() / "server-env") == "|||||");
+        CHECK(read(f.profile() / "server-wave-two-env") == "||||||");
+        CHECK(read(f.profile() / "engine-online") == "|Local_Batter");
+        CHECK(read(f.profile() / "engine-pvp-argument") == "no");
+        CHECK(read(f.profile() / "server-stopped-by-file") == "yes");
+        CHECK(!fs::exists(f.request.server_stop_file));
+        CHECK(fs::exists(f.ca()));
     }
 }
 
-TEST(show24_online_setup_times_out)
+TEST(show24_online_setup_timeout_starts_the_play_offline)
 {
     play_fixture f(games::show24);
     f.modes("stop-file", "success");
     online_on(f, "hang");
     f.options.online_timeout = std::chrono::seconds(1);
+    std::vector<std::string> fallbacks;
+    f.options.online_fallback = [&](const char* code) { fallbacks.push_back(code); };
     const auto result = games::show24.play(f.request, f.options);
-    CHECK(result.message == std::string_view("onlineTimeout"));
+    CHECK(result.message == std::string_view("finished"));
+    CHECK(fallbacks.size() == 1 && fallbacks.front() == "onlineTimeout");
     CHECK(f.terminated("online-pid"));
-    CHECK(!f.pid("prepare-pid") && !f.pid("server-pid") && !f.pid("engine-pid"));
+    CHECK(f.pid("server-pid") && f.terminated("server-pid"));
+    CHECK(f.pid("engine-pid") && f.terminated("engine-pid"));
+    CHECK(read(f.profile() / "server-env") == "|||||");
+    CHECK(read(f.profile() / "engine-pvp-argument") == "no");
 }
 
 #ifdef LAUNCHER_BUILD_TEST_HOOKS

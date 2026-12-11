@@ -3216,11 +3216,12 @@ def declare_fixture_online(install, enabled=True):
 
 def show24_online(work, exe, env, name):
     """Show 24 online play against a loopback fake service: (c) a set without pvp-online-v1 offers no switch
-    and plays exactly as before; (b) a capable set with the switch off adds only --stop-file and is stopped
-    through that file; (d) a failing friend-runtime-env refuses Play before anything starts; (a) the switch
-    on gives the server the online variables and the engine the account and name; Stop and closing the
-    launcher stop the server through the file (exit 0, no terminate). A second set declares the Wave 2
-    capability and enables the three modes through the same switch. Support diagnostics reports rule files."""
+    and plays exactly as before; (b) a capable set has Play online on by default for a new install, and with
+    the switch off adds only --stop-file and is stopped through that file; (d) a failing friend-runtime-env
+    still starts Play, offline, with the reason on the page; (a) the switch on gives the server the online
+    variables and the engine the account and name; Stop and closing the launcher stop the server through
+    the file (exit 0, no terminate). A second set declares the Wave 2 capability and enables the three modes
+    through the same switch. Support diagnostics reports rule files."""
     instance = f"{name}-s24online"
     data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
     root = work / "show24-online"
@@ -3368,8 +3369,13 @@ def show24_online(work, exe, env, name):
         # (b) A pvp-online-v1 set with the switch off: only --stop-file, and the stop goes through the file.
         declare_fixture_online(install)
         status = launcher.wait_command("get-show24", lambda state: state["online"]["offered"])
-        expect(status["online"], {"offered": True, "enabled": False, "connected": True})
+        # A new install has Play online on by default; this check turns it off first.
+        expect(status["online"], {"offered": True, "enabled": True, "connected": True})
         open_tile(launcher)
+        page(launcher, "document.getElementById('online-play').checked && !document.getElementById('online-play').disabled")
+        launcher.evaluate("document.getElementById('online-play').click()")
+        status = launcher.wait_command("get-show24", lambda state: not state["online"]["enabled"])
+        expect(status["online"], {"offered": True, "enabled": False, "connected": True})
         page(launcher, "!document.getElementById('online-panel').hidden && "
              "!document.getElementById('online-play').checked && !document.getElementById('online-play').disabled")
         expect(launcher.evaluate("document.getElementById('online-name').value"), player)
@@ -3396,23 +3402,28 @@ def show24_online(work, exe, env, name):
         results["show24-online-off"] = {"status": status["online"], "server": server["argv"], "matchRequests": polls}
         clear()
 
-        # (d) The switch on and friend-runtime-env fails: Play refuses with the reason, nothing starts.
+        # (d) The switch on and friend-runtime-env fails: Play still starts, offline, and says why.
         page(launcher, "!document.getElementById('online-play').disabled && !document.getElementById('play').disabled")
         launcher.evaluate("document.getElementById('online-play').click()")
         launcher.wait_command("get-show24", lambda state: state["online"]["enabled"])
         page(launcher, "document.getElementById('online-play').checked && document.getElementById('online-status').hidden")
         write(online_mode, b"fail")
         page(launcher, "!document.getElementById('play').disabled")
-        launcher.evaluate("document.getElementById('play').click()")
-        refused = launcher.wait_command("get-show24-play", lambda state: state["phase"] == "idle" and
-                                        state.get("result") not in (None, "stopped"))
-        expect((refused["result"], refused["code"]), ("onlineExit", 1))
-        assert "fixture friend key unreadable" in refused["log"], refused
-        assert not engine_log.exists() and not server_log.exists(), "Nothing may start"
+        engine, server = play(launcher)
+        # The server got no online variables, the engine no session argument, and the page says why.
+        expect(game_variables(server), {"SHOW24_BUILD": "0100"})
+        assert "BB_LOCAL_ACCOUNT_ID" not in engine["environment"], engine
+        assert "--show24-pvp" not in engine["argv"], engine["argv"]
+        expect(len(server["argv"]), 4)
+        assert server["argv"][3].startswith("--stop-file="), server
+        notice = launcher.command("get-show24-play")
+        expect((notice["online"], notice.get("onlineNotice")), (False, "onlineExit"))
         expect(json.loads(online_log.read_bytes())["argv"], ["friend-runtime-env", "--install", str(install)])
-        page(launcher, "document.getElementById('play-result-text').textContent.includes('Turn off “Play online”')")
-        results["show24-online-env-fails"] = {"result": refused["result"], "code": refused["code"],
-                                              "message": launcher.evaluate("document.getElementById('play-result-text').textContent")}
+        page(launcher, "document.getElementById('play-online-notice').textContent.includes('Playing offline this time')")
+        results["show24-online-env-fails"] = {"result": "offline", "code": notice.get("onlineNotice"),
+                                              "message": launcher.evaluate(
+                                                  "document.getElementById('play-online-notice').textContent")}
+        expect(stop(launcher)["result"], "stopped")
         clear()
 
         # (a) The switch on: the online variables, the account and name, a busy switch, Stop through the file.

@@ -354,11 +354,14 @@ namespace show23
         // and the mod manifest (empty when no pack applies or for friend-runtime-env, so an inherited one
         // never reaches the server).
         constexpr auto manifest_variable = L"BB_MODS_MANIFEST";
+        // Online play can fail after this point (friend-runtime-env); Play then continues offline, so
+        // the server and engine must see the offline environment from here on.
+        bool online = request.online.has_value();
         const auto server_environment = [&](bool with_manifest, const fs::path& manifest)
         {
             std::vector<environment_entry> environment;
             for (const auto& [name, value] : game.server_environment) environment.emplace_back(name, value);
-            if (request.online)
+            if (online && request.online)
             {
                 for (const auto& entry : request.online->server_variables) set_variable(environment, entry.first, entry.second);
 #ifdef LAUNCHER_BUILD_TEST_HOOKS
@@ -372,39 +375,57 @@ namespace show23
         };
 
         // Online play: the runtime's account and name, from the same server with the same arguments and
-        // variables, read on every Play and never kept. Nothing has started when it fails.
+        // variables, read on every Play and never kept. If setup fails, Play carries on offline and
+        // reports the reason instead of refusing to start.
         std::optional<show24::online::runtime_values> online_values;
-        if (request.online)
+        if (online && request.online)
         {
-            pipe_pair out, err;
-            if (!out.open(inherit) || !err.open(inherit)) return {"onlineLaunch"};
-            child_process query;
-            const std::array args{std::wstring(L"-B"), script.path.native(), std::wstring(L"friend-runtime-env"),
-                std::wstring(L"--install"), request.install.native()};
-            const auto environment = server_environment(true, {});
-            if (!query.start(python.path, script.path.parent_path(), args, input.get(), out.write.get(), err.write.get(),
-                true, environment, game.server_ignored_prefix ? game.server_ignored_prefix : L""))
-                return {"onlineLaunch"};
-            out.write = {};
-            err.write = {};
-            std::string output, errors;
-            bool fits = true;
-            const auto end = clock::now() + options.online_timeout;
-            for (;;)
+            const auto fallback = [&](const char* code, std::string errors = {})
             {
-                const auto running = query.running();
-                fits = out.drain(output, 4096) && err.drain(errors, 64 * 1024) && fits;
-                if (!running || !fits || stopped() || clock::now() >= end) break;
-                Sleep(20);
+                if (!errors.empty())
+                    utils::logger::write("show24: online play could not start ({}): {}", code, errors);
+                online = false;
+                online_values.reset();
+                if (options.online_fallback) try { options.online_fallback(code); } catch (...) {}
+            };
+            pipe_pair out, err;
+            if (!out.open(inherit) || !err.open(inherit)) fallback("onlineLaunch");
+            else
+            {
+                child_process query;
+                const std::array args{std::wstring(L"-B"), script.path.native(), std::wstring(L"friend-runtime-env"),
+                    std::wstring(L"--install"), request.install.native()};
+                const auto environment = server_environment(true, {});
+                if (!query.start(python.path, script.path.parent_path(), args, input.get(), out.write.get(), err.write.get(),
+                    true, environment, game.server_ignored_prefix ? game.server_ignored_prefix : L""))
+                    fallback("onlineLaunch");
+                else
+                {
+                    out.write = {};
+                    err.write = {};
+                    std::string output, errors;
+                    bool fits = true;
+                    const auto end = clock::now() + options.online_timeout;
+                    for (;;)
+                    {
+                        const auto running = query.running();
+                        fits = out.drain(output, 4096) && err.drain(errors, 64 * 1024) && fits;
+                        if (!running || !fits || stopped() || clock::now() >= end) break;
+                        Sleep(20);
+                    }
+                    const auto code = query.exit_code();
+                    query.stop();
+                    if (stopped()) return {"stopped"};
+                    if (!fits) fallback("onlineOutput", last_lines(std::move(errors)));
+                    else if (!code) fallback("onlineTimeout");
+                    else if (*code) fallback("onlineExit", last_lines(std::move(errors)));
+                    else
+                    {
+                        online_values = show24::online::parse_runtime_env(output, request.online->name);
+                        if (!online_values) fallback("onlineOutput", last_lines(std::move(errors)));
+                    }
+                }
             }
-            const auto code = query.exit_code();
-            query.stop();
-            if (stopped()) return {"stopped"};
-            if (!fits) return {"onlineOutput", 0, last_lines(std::move(errors))};
-            if (!code) return {"onlineTimeout"};
-            if (*code) return {"onlineExit", *code, last_lines(std::move(errors))};
-            online_values = show24::online::parse_runtime_env(output, request.online->name);
-            if (!online_values) return {"onlineOutput", 0, last_lines(std::move(errors))};
         }
         if (stopped()) return {"stopped"};
 
@@ -516,7 +537,7 @@ namespace show23
             if (!plain_file(mod_manifest)) return {"modPack", 0, "Could not open the mod manifest."};
         }
         child_process server, engine;
-        auto* const match = request.online ? options.online_match : nullptr;
+        auto* const match = online ? options.online_match : nullptr;
         // A server with a stop file that has come up is stopped through the file: it may be settling a
         // finished online game. Before it listens there is nothing to settle, so it is stopped at once.
         bool server_listening{}, server_started{};
@@ -598,7 +619,10 @@ namespace show23
         const auto engine_log = logs.path / ("engine-" + suffix);
         // An engine whose preparation wrote the game's trophy set gets it (Show 24); Show 23's plan ignores it.
         const auto trophies = inspect(cache / "trophy" / "trophies.txt", false, true);
-        auto plan = game.build_launch_plan(request, {exe.path, boot.path, content.path,
+        // A failed online setup is an offline Play: the engine is not asked for its session hooks.
+        auto launch_request = request;
+        if (!online) launch_request.online.reset();
+        auto plan = game.build_launch_plan(launch_request, {exe.path, boot.path, content.path,
             source.path.parent_path(), engine_profile.path, user.path, certificate.path, logs.path,
             plain_file(trophies) ? trophies.path.parent_path() : fs::path{}, options.ports.front()});
         if (!mod_manifest.path.empty())

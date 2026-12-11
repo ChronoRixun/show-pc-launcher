@@ -83,6 +83,8 @@ namespace show23
         std::function<void()> server_stop_timed_out;
         // Called once a started server has ended: its exit code, or nullopt when the launcher ended it.
         std::function<void(std::optional<DWORD>)> server_ended;
+        // Online setup failed but Play continues offline: the reason code (onlineExit, ...).
+        std::function<void(const char*)> online_fallback;
     };
 
     // Paths already resolved by the Play session before starting the engine.

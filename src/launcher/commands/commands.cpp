@@ -135,6 +135,8 @@ namespace commands
             bool server_ended{};
             std::optional<DWORD> server_exit_code;
             std::string server_stop_file;
+            // Why this Play went offline (onlineName, onlineExit, ...). Under verify.mutex.
+            std::string online_notice;
             show24::online::match_poller online_match;
             show23::fs::path active_versus_result;
             show23::play_result last_play;
@@ -1074,6 +1076,7 @@ namespace commands
                     else response.AddMember("serverTerminated", true, a);
                 }
                 if (!server_stop_file.empty()) response.AddMember("serverStopFile", json(server_stop_file, a), a);
+                if (!online_notice.empty()) response.AddMember("onlineNotice", json(online_notice, a), a);
                 if (!skipped_mods.empty())
                 {
                     const auto& first = skipped_mods.front();
@@ -1159,9 +1162,10 @@ namespace commands
 
         // Show 24 on a set with pvp-online-v1: the server always stops through a file in the launcher's
         // own run folder; with the switch on, the launcher online and a network, Play also gets the online
-        // variables. Returns why Play cannot start (a play.* key of the page), or nullptr.
+        // variables. Online play never blocks Play: a reason it cannot be used is kept as online_notice and
+        // the Play carries on offline. Returns why Play cannot start at all (a play.* key), or nullptr.
         const char* choose_online(show23::play_request& request, const parts::installed_runtime& runtime,
-                                  const show23::fs::path& engine_executable)
+                                  const show23::fs::path& engine_executable, std::string& notice)
         {
             const auto connected = [] { return show24::online::connected(game_channel_commands::offline_mode()); };
             const auto capable = parts::supports_pvp_online(runtime);
@@ -1172,9 +1176,18 @@ namespace commands
             if (run.error != show23::input_paths::path_error::none || !run.directory) return "paths";
             request.server_stop_file = run.path / std::format("show24-server-stop-{}-{}.txt", GetCurrentProcessId(), GetTickCount64());
             if (!pick.online) return nullptr;
-            if (!show24::online::valid_name(request.player_name)) return "onlineName";
+            // Online play is not refused: the caller shows the notice and Play continues offline.
+            if (!show24::online::valid_name(request.player_name))
+            {
+                notice = "onlineName";
+                return nullptr;
+            }
             const auto pairing = show24::online::active_service();
-            if (!pairing) return "onlineLaunch";
+            if (!pairing)
+            {
+                notice = "onlineService";
+                return nullptr;
+            }
             request.online = show23::online_launch{
                 show24::online::server_variables(*pairing, engine_executable, request.player_name,
                                                  parts::supports_pvp_dd_modes(runtime)), request.player_name};
@@ -1218,6 +1231,7 @@ namespace commands
             active_versus_result = versus ? versus->result : show23::fs::path{};
             last_play = {};
             skipped_mods.clear();
+            online_notice.clear();
             const auto name = show23::normalize_player_name(requested_name).value_or(show23::load_player_name().name);
             const bool pause_import = importing_cards.load();
             play_status = checking;
@@ -1278,8 +1292,14 @@ namespace commands
                                         saved_resolution(), runtime.manifests[parts::index(parts::id::server)]->version};
                                     request.versus = versus;
                                     const char* online_refusal = nullptr;
+                                    std::string online_code;
                                     if (&descriptor == &games::show24)
-                                        online_refusal = choose_online(request, runtime, engine / descriptor.engine_executable);
+                                        online_refusal = choose_online(request, runtime, engine / descriptor.engine_executable, online_code);
+                                    if (!online_code.empty())
+                                    {
+                                        std::lock_guard lock(verify.mutex);
+                                        online_notice = std::move(online_code);
+                                    }
                                     const auto supports_mods = descriptor.mods && parts::supports_mod_overlay(runtime);
                                     show23::play_options options;
                                     options.ports = descriptor.ports;
@@ -1294,6 +1314,11 @@ namespace commands
                                         std::lock_guard lock(verify.mutex);
                                         server_ended = true;
                                         server_exit_code = code;
+                                    };
+                                    options.online_fallback = [this](const char* reason)
+                                    {
+                                        std::lock_guard lock(verify.mutex);
+                                        online_notice = reason;
                                     };
                                     if (!request.server_stop_file.empty())
                                     {

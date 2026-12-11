@@ -2624,6 +2624,9 @@
         status('play-mods-skipped', current.modsSkipped ? t(current.modsSkipped === 1 ? 'mods.skippedOne' : 'mods.skippedMany',
             { count: current.modsSkipped, name: current.modCode ? t('mods.faces.title') : redactProfilePaths(current.modName || ''),
                 reason: faceSkip || (current.modNoOp ? t('mods.noOp') : redactProfilePaths(current.modReason || '')) }) : '');
+        // Online play could not start: this Play went offline, and the page says why in one line.
+        status('play-online-notice', current.onlineNotice ? t('play.offlineNotice',
+            { reason: t('play.offlineReason.' + current.onlineNotice) }) : '');
         status('player-name-warning', tile.nameSaveFailed ? t('playerName.saveFailed') : replacedNameNotice());
     }
 
