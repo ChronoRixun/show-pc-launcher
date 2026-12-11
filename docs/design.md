@@ -59,6 +59,16 @@ Show 20 runtime sets with the `ratings-import-v1` capability add Live ratings af
 
 Pausing and resuming Show 26 downloads is a follow-up that needs a restart-safe cache in its importer. Downloading cards while a game runs is a possible follow-up for each game whose local server can support it.
 
+## Save logs for support
+
+The Support page's **Save logs for support** button asks `save-support-logs` for one game and writes a ZIP to the player's Downloads folder (Desktop when that folder is unavailable). A test instance writes to its own data folder instead. The name is `show-pc-logs-<game>-<YYYYMMDD-HHMMSS>.zip` in UTC; an existing file is never replaced, so a second save in the same second gets `-2`, `-3` and so on. The file is written under a temporary name and moved to its final name only when complete.
+
+For Show 20, 23 and 24 the source is the install's `data/logs` folder. Play and its local server write `engine-`, `server-console-`, `server-certs-` and `prepare-` logs with the suffix `YYYYMMDD-HHMMSS-<pid>-<n>.log` ([play_session.cpp](../src/launcher/show23/play_session.cpp)); files with the same suffix form one run. The import logs `card-import-`, `ratings-import-` and `face-import-<pid>-<time>-<n>.log` are runs of their own, and the setup logs `unpack-…` are ordered by their file time. Show 26 writes `<id>.log` files into `<appdata>/logs/show26`, so there each file is a run. Only the three newest runs are kept, ordered by the suffix time and else by the file's write time.
+
+Only regular `.log` files directly in that folder are read: subfolders, links and junctions, other extensions and names outside the game's known prefixes are skipped, and nothing under `user/`, saves, profiles, mods or game files is opened. Each file is read with read sharing so Play may keep writing, and its bytes pass through the same redaction as Copy diagnostics ([redact.cpp](../src/launcher/support/redact.cpp)) with the profile folder, user name and computer name.
+
+The first ZIP entry is `README.txt`: launcher version and channel, game, installed runtime or set version and channel, Windows version, graphics card and driver when known, the UTC save time, the included files with their sizes, and the Copy diagnostics report. It is redacted too. The ZIP must stay at or below 9,000,000 bytes for Discord's free upload. When the content is too large, the launcher keeps each file's last part, starts it with `[... earlier lines trimmed by the launcher ...]`, shrinks the largest files first and reports which ones were trimmed. **Show file** reveals the ZIP in Explorer.
+
 ## Package setup
 
 Package setup extracts into a uniquely named staging folder beneath the selected install's game directory. After the same folder verification used for an in-place install, it moves the verified base and optional update into the game directory, writes a record with mode "installed", and publishes the ready marker last. The previous installed copy is moved aside during publication and the launcher rolls it back if publication fails. The Home removal action applies only to an installed copy and keeps the original packages, profiles, logs and other launcher data.

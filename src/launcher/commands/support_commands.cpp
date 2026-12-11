@@ -3,20 +3,317 @@
 #include "cef/cef_ui.hpp"
 
 #include "support/diagnostics.hpp"
+#include "support/log_bundle.hpp"
+#include "games/game.hpp"
+#include "games/show26.hpp"
+#include "games/show26_install.hpp"
+#include "show23/game_record.hpp"
+#include "updater/game_channel.hpp"
+#include "updater/launcher_update.hpp"
+#include "updater/part_store.hpp"
+#include "updater/release_source.hpp"
+
 #include <brand.hpp>
 #include <shellapi.h>
 #include <utils/flags.hpp>
+#include <utils/gpu.hpp>
+#include <utils/properties.hpp>
+#include <utils/string.hpp>
 #include <utils/test_instance.hpp>
+
+#include <array>
+#include <cwchar>
+#include <optional>
+#include <tuple>
 
 namespace commands::support_commands
 {
     namespace
     {
+        namespace fs = std::filesystem;
+
         void set_success(rapidjson::Document& response, const bool success)
         {
             response.SetObject();
             response.AddMember("success", success, response.GetAllocator());
         }
+
+        std::string string_value(const rapidjson::Value& value, const char* key)
+        {
+            if (!value.IsObject()) return {};
+            const auto member = value.FindMember(key);
+            if (member == value.MemberEnd() || !member->value.IsString()) return {};
+            return {member->value.GetString(), member->value.GetStringLength()};
+        }
+
+        rapidjson::Value text_value(const std::string& text, rapidjson::Document::AllocatorType& allocator)
+        {
+            return rapidjson::Value(text.data(), static_cast<rapidjson::SizeType>(text.size()), allocator);
+        }
+
+        // ---- the header's facts ----
+
+        std::string windows_version()
+        {
+            struct version_info
+            {
+                ULONG size, major, minor, build, platform;
+                WCHAR service_pack[128];
+            };
+            using rtl_get_version = LONG(WINAPI*)(version_info*);
+            const auto ntdll = GetModuleHandleW(L"ntdll.dll");
+            const auto get_version = ntdll
+                ? reinterpret_cast<rtl_get_version>(GetProcAddress(ntdll, "RtlGetVersion"))
+                : nullptr;
+            version_info info{};
+            info.size = sizeof(info);
+            if (!get_version || get_version(&info) != 0) return {};
+            if (info.major == 10 && info.build >= 22000)
+                return "Windows 11 (build " + std::to_string(info.build) + ")";
+            if (info.major == 10)
+                return "Windows 10 (build " + std::to_string(info.build) + ")";
+            return "Windows " + std::to_string(info.major) + "." + std::to_string(info.minor) +
+                " (build " + std::to_string(info.build) + ")";
+        }
+
+        std::string registry_text(HKEY key, const wchar_t* name)
+        {
+            DWORD type = 0;
+            DWORD bytes = 0;
+            if (RegQueryValueExW(key, name, nullptr, &type, nullptr, &bytes) != ERROR_SUCCESS ||
+                type != REG_SZ || bytes < sizeof(wchar_t)) return {};
+            std::wstring text(bytes / sizeof(wchar_t), L'\0');
+            if (RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<BYTE*>(text.data()), &bytes) != ERROR_SUCCESS)
+                return {};
+            text.resize(std::wcslen(text.c_str()));
+            return utils::string::convert(text);
+        }
+
+        std::string driver_version(const std::string& card_name)
+        {
+            constexpr auto class_key = L"SYSTEM\\CurrentControlSet\\Control\\Class\\"
+                "{4d36e968-e325-11ce-bfc1-08002be10318}";
+            HKEY key{};
+            if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, class_key, 0, KEY_READ, &key) != ERROR_SUCCESS) return {};
+            std::string match, first;
+            const auto name = utils::string::to_lower(card_name);
+            for (DWORD index = 0; index < 32; ++index)
+            {
+                wchar_t subkey[16]{};
+                swprintf_s(subkey, L"%04u", index);
+                HKEY adapter{};
+                if (RegOpenKeyExW(key, subkey, 0, KEY_READ, &adapter) != ERROR_SUCCESS) continue;
+                const auto version = registry_text(adapter, L"DriverVersion");
+                if (!version.empty())
+                {
+                    if (first.empty()) first = version;
+                    const auto description = utils::string::to_lower(registry_text(adapter, L"DriverDesc"));
+                    if (!name.empty() && !description.empty() &&
+                        (description.find(name) != std::string::npos || name.find(description) != std::string::npos))
+                    {
+                        match = version;
+                    }
+                }
+                RegCloseKey(adapter);
+                if (!match.empty()) break;
+            }
+            RegCloseKey(key);
+            return match.empty() ? first : match;
+        }
+
+        std::string graphics_card()
+        {
+            try
+            {
+                const auto card = utils::gpu::detect();
+                if (!card.found || card.name.empty()) return {};
+                std::string text = card.name;
+                if (card.dedicated_mib) text += ", " + std::to_string(card.dedicated_mib) + " MB";
+                if (const auto driver = driver_version(card.name); !driver.empty()) text += ", driver " + driver;
+                return text;
+            }
+            catch (...)
+            {
+                return {};
+            }
+        }
+
+        // ---- the game's logs folder ----
+
+        struct logs_target
+        {
+            std::string key, name, runtime, runtime_channel;
+            fs::path folder;
+            bool set_up{};
+            std::vector<std::string> prefixes;
+            bool group_by_suffix{true};
+        };
+
+        std::pair<std::string, std::string> installed_runtime(const fs::path& install)
+        {
+            const auto runtime = parts::read_runtime(install);
+            for (const auto part : {parts::id::server, parts::id::emulator, parts::id::profile})
+            {
+                const auto& manifest = runtime.manifests[parts::index(part)];
+                if (manifest) return {manifest->version, release_channel::channel_name(manifest->channel)};
+            }
+            return {};
+        }
+
+        logs_target descriptor_target(const games::game_descriptor& game)
+        {
+            logs_target target;
+            target.key = game.key;
+            target.name = game.display_name;
+            target.prefixes = {"engine", "server-console", "server-certs", "prepare",
+                "card-import", "ratings-import", "face-import", "unpack"};
+            if (const auto install = game.install_folder())
+            {
+                target.folder = *install / "data" / "logs";
+                try
+                {
+                    target.set_up = game.inspect(*install).state == show23::record_state::ready;
+                    std::tie(target.runtime, target.runtime_channel) = installed_runtime(*install);
+                }
+                catch (...)
+                {
+                }
+            }
+            return target;
+        }
+
+        logs_target show26_target()
+        {
+            logs_target target;
+            target.key = show26::key;
+            target.name = show26::title;
+            target.folder = utils::properties::get_appdata_path() / "logs" / "show26";
+            target.group_by_suffix = false;
+            try
+            {
+                const auto root = show26_install::root(utils::properties::get_appdata_path());
+                const auto selected = show26_install::read(root).selected();
+                target.set_up = static_cast<bool>(selected);
+                target.runtime = selected.version;
+                const auto setting = utils::properties::load("show26-runtime-channel").value_or("");
+                const auto channel = setting == "stable" ? release_channel::channel::stable :
+                    setting == "beta" ? release_channel::channel::beta : release_source::current_channel();
+                target.runtime_channel = release_channel::channel_name(channel);
+            }
+            catch (...)
+            {
+            }
+            return target;
+        }
+
+        std::optional<logs_target> target_for(const std::string& key)
+        {
+            if (key == games::show23.key) return descriptor_target(games::show23);
+            if (key == games::show24.key && games::show24_listed()) return descriptor_target(games::show24);
+            if (key == games::show20.key && games::show20_listed()) return descriptor_target(games::show20);
+            if (key == show26::key) return show26_target();
+#ifdef LAUNCHER_UPDATE_FIXTURE
+            if (key == games::fixture.key && utils::test_instance::active()) return descriptor_target(games::fixture);
+#endif
+            return std::nullopt;
+        }
+
+        fs::path known_folder(REFKNOWNFOLDERID id)
+        {
+            PWSTR raw = nullptr;
+            if (FAILED(SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &raw)) || !raw) return {};
+            fs::path folder(raw);
+            CoTaskMemFree(raw);
+            return folder;
+        }
+
+        std::string diagnostics_text()
+        {
+            try
+            {
+                rapidjson::Document report;
+                support::write_diagnostics(report);
+                if (report.IsObject() && report.HasMember("text") && report["text"].IsString())
+                    return {report["text"].GetString(), report["text"].GetStringLength()};
+            }
+            catch (...)
+            {
+            }
+            return {};
+        }
+    }
+
+    void save_bundle(const rapidjson::Value& request, rapidjson::Document& response)
+    {
+        const auto key = string_value(request, "game");
+        auto target = target_for(key);
+        response.SetObject();
+        auto& allocator = response.GetAllocator();
+        const auto fail = [&](const char* code, const std::string& error)
+        {
+            response.AddMember("success", false, allocator);
+            response.AddMember("code", text_value(code, allocator), allocator);
+            response.AddMember("error", text_value(error, allocator), allocator);
+        };
+        if (!target)
+        {
+            fail("unsupported-game", "This game is not supported.");
+            return;
+        }
+        if (!target->set_up)
+        {
+            fail("not-set-up", "Set up this game first.");
+            return;
+        }
+
+        support::bundle_options options;
+        options.logs_folder = target->folder;
+        if (utils::test_instance::active())
+        {
+            options.output_folder = utils::properties::get_appdata_path() / "support-logs";
+            options.output_kind = "custom";
+        }
+        else if (const auto downloads = known_folder(FOLDERID_Downloads); !downloads.empty())
+        {
+            options.output_folder = downloads;
+            options.output_kind = "downloads";
+        }
+        else if (const auto desktop = known_folder(FOLDERID_Desktop); !desktop.empty())
+        {
+            options.output_folder = desktop;
+            options.output_kind = "desktop";
+        }
+        options.prefixes = target->prefixes;
+        options.group_by_suffix = target->group_by_suffix;
+        options.redactions = support::current_redactions();
+        options.facts.launcher_version = launcher_update::running_version();
+        options.facts.launcher_channel = release_channel::channel_name(release_source::current_channel());
+        options.facts.windows = windows_version();
+        options.facts.gpu = graphics_card();
+        options.facts.game = target->key;
+        options.facts.game_name = target->name;
+        options.facts.runtime = target->runtime;
+        options.facts.runtime_channel = target->runtime_channel;
+        options.facts.report = diagnostics_text();
+
+        const auto result = support::create_bundle(options);
+        if (!result.success)
+        {
+            fail(result.code.empty() ? "write-failed" : result.code.c_str(),
+                result.error.empty() ? "The logs could not be saved." : result.error);
+            return;
+        }
+        response.AddMember("success", true, allocator);
+        response.AddMember("path", text_value(utils::string::path_to_utf8(result.path), allocator), allocator);
+        response.AddMember("name", text_value(utils::string::path_to_utf8(result.path.filename()), allocator), allocator);
+        response.AddMember("folder", text_value(result.folder, allocator), allocator);
+        response.AddMember("bytes", result.zip_bytes, allocator);
+        rapidjson::Value files(rapidjson::kArrayType);
+        for (const auto& name : result.files) files.PushBack(text_value(name, allocator), allocator);
+        response.AddMember("files", files, allocator);
+        rapidjson::Value trimmed(rapidjson::kArrayType);
+        for (const auto& name : result.trimmed) trimmed.PushBack(text_value(name, allocator), allocator);
+        response.AddMember("trimmed", trimmed, allocator);
     }
 
     void register_commands(cef::cef_ui& cef_ui, command_context&)
@@ -46,6 +343,28 @@ namespace commands::support_commands
             const bool valid = value.IsObject() && value.HasMember("text") && value["text"].IsString() && value["text"].GetStringLength() <= 65536;
             set_success(response, valid && !utils::test_instance::active() &&
                 support::copy_text(std::string(value["text"].GetString(), value["text"].GetStringLength()), cef_ui.get_window()));
+        });
+
+        // { game } -> { success, path, name, folder, bytes, files, trimmed } or { success: false, code, error }.
+        cef_ui.add_command("save-support-logs", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            save_bundle(value, response);
+        });
+
+        // { path } -> bool: reveal the saved bundle in Explorer. Only a show-pc log ZIP is opened.
+        cef_ui.add_command("open-support-log", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            response.SetBool(false);
+            const auto text = string_value(value, "path");
+            if (text.empty() || utils::test_instance::active()) return;
+            const auto path = utils::string::utf8_to_path(text);
+            const auto name = utils::string::to_lower(utils::string::path_to_utf8(path.filename()));
+            if (!name.starts_with("show-pc-logs-") || !name.ends_with(".zip")) return;
+            std::error_code error;
+            if (!fs::is_regular_file(path, error) || error) return;
+            const auto parameters = L"/select,\"" + path.wstring() + L"\"";
+            const auto opened = ShellExecuteW(nullptr, L"open", L"explorer.exe", parameters.c_str(), nullptr, SW_SHOWNORMAL);
+            response.SetBool(reinterpret_cast<INT_PTR>(opened) > 32);
         });
     }
 }

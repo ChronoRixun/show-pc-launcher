@@ -275,6 +275,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/tools/checked_download.cpp", "./src/launcher/updater/downloaded_zip.cpp",
        "./src/launcher/commands/portable_data.cpp", "./src/launcher/commands/folder_actions.cpp",
        "./src/launcher/support/redact.cpp", "./src/launcher/support/report_rules.cpp",
+       "./src/launcher/support/log_bundle.cpp",
        "./src/launcher/show23/sfo.cpp", "./src/launcher/show23/package_header.cpp",
        "./src/launcher/show23/input_paths.cpp", "./src/launcher/show23/input_checks.cpp",
        "./src/launcher/show23/setup.cpp", "./src/launcher/show23/setup_verification.cpp",

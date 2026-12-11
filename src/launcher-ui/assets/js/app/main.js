@@ -23,6 +23,7 @@
         page: 'game', settings: {}, parts: {}, games: [], tiles: {}, current: '',
         confirmingClose: false, location: 'installed', startup: {},
         checking: false, savingChannel: false, maximized: false, diagnostics: '',
+        supportLogPath: '', savingLogs: false,
         updateBar: null
     };
 
@@ -305,6 +306,7 @@
         renderPlayResult();
         paintSetup();
         paintHome();
+        if (state.page === 'support') refreshSupportLogs();
     }
 
     // ---- home ----
@@ -1819,6 +1821,71 @@
         });
     }
 
+    // ---- Support > Save logs for support ----
+
+    const setupTiles = () => tiles().filter(tile => tile && (tile.game?.setUp === true || tile.desc.state === 'setUp'));
+
+    function refreshSupportLogs(preferCurrent = false) {
+        const select = $('support-logs-game');
+        if (!select) return;
+        const games = setupTiles();
+        const wanted = preferCurrent ? state.current : select.value || state.current;
+        select.textContent = '';
+        for (const tile of games) {
+            const option = document.createElement('option');
+            option.value = tile.desc.key;
+            option.textContent = tile.desc.displayName;
+            select.appendChild(option);
+        }
+        if (games.some(tile => tile.desc.key === wanted)) select.value = wanted;
+        else if (games.length) select.value = games[0].desc.key;
+        $('save-logs').disabled = state.savingLogs || !games.length;
+        if (!games.length) status('support-logs-status', t('support.logsNoGames'));
+        else if ($('support-logs-status').textContent === t('support.logsNoGames')) status('support-logs-status', '');
+    }
+
+    async function openSupport() {
+        showPage('support');
+        refreshSupportLogs(true);
+        await diagnostics();
+    }
+
+    async function saveSupportLogs() {
+        if (state.savingLogs) return;
+        const game = $('support-logs-game').value;
+        if (!game) return;
+        state.savingLogs = true;
+        $('save-logs').disabled = true;
+        $('save-logs-label').textContent = t('support.savingLogs');
+        $('support-show-log').hidden = true;
+        status('support-logs-status', t('support.savingLogs'));
+        try {
+            const answer = await run('save-support-logs', { game });
+            if (answer?.success) {
+                state.supportLogPath = answer.path || '';
+                const file = answer.name || String(answer.path || '').split(/[\\/]/).pop();
+                const folder = answer.folder === 'desktop' ? t('support.desktop') : t('support.downloads');
+                status('support-logs-status', t('support.savedLogs', { file, folder }));
+                $('support-show-log').hidden = !state.supportLogPath;
+            } else {
+                const key = 'support.logsError.' + (answer?.code || 'generic');
+                const message = t(key);
+                status('support-logs-status', message === key ? t('support.logsError.generic') : message);
+            }
+        } catch (error) {
+            console.error(error);
+            status('support-logs-status', t('support.logsError.generic'));
+        } finally {
+            state.savingLogs = false;
+            $('save-logs').disabled = !setupTiles().length;
+            $('save-logs-label').textContent = t('support.saveLogsButton');
+        }
+    }
+
+    function showSupportLog() {
+        if (state.supportLogPath) run('open-support-log', { path: state.supportLogPath });
+    }
+
     async function openSettings() {
         showPage('settings');
         state.refreshRenderSize = true;
@@ -2712,10 +2779,7 @@
             $('settings-updates').scrollIntoView({ block: 'start' });
             $('channel-' + (state.settings.channel || 'stable')).focus({ preventScroll: true });
         });
-        bind('support', 'click', async () => {
-            showPage('support');
-            await diagnostics();
-        });
+        bind('support', 'click', openSupport);
         bind('minimize-button', 'click', () => run('minimize'));
         bind('maximize-button', 'click', () => run('toggle-maximize'));
         bind('close-button', 'click', requestLauncherClose);
@@ -2838,6 +2902,13 @@
         bind('refresh-diagnostics', 'click', diagnostics);
         bind('open-logs', 'click', () => run('open-logs'));
         bind('copy-diagnostics', 'click', () => copy(state.diagnostics, 'support.copied'));
+        bind('save-logs', 'click', saveSupportLogs);
+        bind('support-show-log', 'click', showSupportLog);
+        bind('support-logs-game', 'change', () => {
+            state.supportLogPath = '';
+            $('support-show-log').hidden = true;
+            status('support-logs-status', '');
+        });
         wireSetup();
         wireSettings();
     }

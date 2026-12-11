@@ -6202,11 +6202,44 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
                 expect(settings["playerName"], "Fixture_Player")
                 return {"cards": cards, "mods": mods, "settings": settings}
 
+            def support_logs():
+                # Save logs for support: only this game's .log files, redacted, in one small ZIP.
+                logs = install / "data" / "logs"
+                logs.mkdir(parents=True, exist_ok=True)
+                profile = os.environ.get("USERPROFILE", "")
+                computer = os.environ.get("COMPUTERNAME", "")
+                body = (f"engine log\nprofile {profile}\\Games\\Sample\n"
+                        f"player {os.environ.get('USERNAME', '')} on {computer}\n").encode("utf-8")
+                write(logs / "engine-20261210-180531-12345-1.log", body)
+                write(logs / "server-console-20261210-180531-12345-1.log", b"server\n")
+                write(logs / "secret.json", b"{}\n")
+                write(logs / "nested/engine-20261210-180531-12346-1.log", b"nested\n")
+                answer = launcher.command("save-support-logs", {"game": "fixture"})
+                assert answer["success"], answer
+                path = Path(answer["path"])
+                assert path.is_file(), answer
+                with ZipFile(path) as archive:
+                    names = archive.namelist()
+                    assert names[0] == "README.txt", names
+                    assert "logs/engine-20261210-180531-12345-1.log" in names, names
+                    assert not any("secret.json" in name or "nested/" in name for name in names), names
+                    readme = archive.read("README.txt").decode("utf-8")
+                    log_text = archive.read("logs/engine-20261210-180531-12345-1.log").decode("utf-8")
+                for text in (readme, log_text):
+                    if profile:
+                        assert profile.lower() not in text.lower(), text
+                    if computer:
+                        assert computer.lower() not in text.lower(), text
+                assert "%USERPROFILE%" in log_text, log_text
+                assert "Saved (UTC):" in readme and "Launcher:" in readme and "Game: Fixture" in readme, readme
+                assert path.stat().st_size <= 9000000, answer
+                return {"path": str(path), "files": names, "readme": readme.splitlines()[:6]}
+
             for feature, check in (
                 ("test-instance-and-page", isolation), ("fixture-setup", setup), ("fixture-dry-run", fixture_dry_run),
                 ("fixture-play-start", play_start), ("fixture-commands-busy", busy),
                 ("fixture-play-stop", play_stop), ("fixture-verify-files", verify), ("show23-without-game", show23_no_game),
-                ("show23-offline-commands", show23_offline_commands),
+                ("show23-offline-commands", show23_offline_commands), ("support-logs", support_logs),
             ):
                 report.check(feature, check)
     except Exception as error:

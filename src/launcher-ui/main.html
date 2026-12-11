@@ -658,6 +658,18 @@
                         <p class="muted" data-i18n="support.communityText">Ask questions and find head-to-head opponents in The Show PC Community on Discord.</p>
                         <div class="actions"><button type="button" class="btn btn-secondary" id="open-community" data-i18n-aria="support.openCommunity" aria-label="Open Discord"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chat"></use></svg><span data-i18n="support.openCommunity">Open Discord</span></button></div>
                     </section>
+                    <section class="panel">
+                        <h2 class="section-h" data-i18n="support.saveLogs">Save logs for support</h2>
+                        <p class="muted" data-i18n="support.saveLogsHelp">Shares only this game’s latest logs. Your Windows user name, home folder and PC name are removed.</p>
+                        <div class="spread support-toolbar">
+                            <div class="field">
+                                <label class="field-label" for="support-logs-game" data-i18n="support.logsGame">Game</label>
+                                <div class="select-wrap"><select id="support-logs-game"></select><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg></div>
+                            </div>
+                            <div class="actions"><button type="button" class="btn btn-primary" id="save-logs"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-copy"></use></svg><span id="save-logs-label" data-i18n="support.saveLogsButton">Save logs</span></button><button type="button" class="btn btn-secondary" id="support-show-log" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-folder"></use></svg><span data-i18n="support.showLogFile">Show file</span></button></div>
+                        </div>
+                        <p id="support-logs-status" class="status-line" role="status" hidden></p>
+                    </section>
                 </section>
             </main>
         </div>
