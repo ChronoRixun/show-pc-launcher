@@ -179,7 +179,7 @@ test('mods zip: limit and folder errors carry their numbers in every language', 
         entryLimit: 'pack.json lists 5000 entries; the limit is 4,096. List whole folders as folder entries: each counts as one (MLB The Show 24 Beta engine).',
         autoLimit: 'This pack automatically maps more than 4,096 files; the limit is 4,096. List whole folders as folder entries: each counts as one (MLB The Show 24 Beta engine).',
         overlayLimit: 'Turned off for this session: enabled mods would use 4,300 of 4,096 entries. Turn off another mod or use folder entries.',
-        folderNeedsUpdate: 'This mod uses folder entries and needs a newer MLB The Show 24 engine (Beta).'
+        folderNeedsUpdate: 'This mod uses folder entries. They work only with MLB The Show 24 on a Beta engine (set-v0.1.8-beta.4 or newer) for now.'
     };
     const inputs = {
         packJson: { size: '5.2', limit: '4 MiB' },

@@ -99,7 +99,7 @@ namespace game_mods
         constexpr auto no_op_reason =
             "This pack doesn't replace any game files. Add a \"files\" list to pack.json or put files in the game's folder layout (PS4/...).";
         constexpr auto folder_needs_update =
-            "This mod uses folder entries and needs a newer MLB The Show 24 engine (Beta).";
+            "This mod uses folder entries. They work only with MLB The Show 24 on a Beta engine (set-v0.1.8-beta.4 or newer) for now.";
 
         struct overlay_entry
         {

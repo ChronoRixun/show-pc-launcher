@@ -1505,8 +1505,8 @@ test('Play translates a pack with folder entries or one over the entry limit', a
         assert.match(line, /1 mod was skipped: Heads — /);
         assert.ok(line.includes(view.window.LauncherI18n.t('mods.errors.' + code, values)), `${code}: ${line}`);
         if (code === 'folderNeedsUpdate') {
-            assert.match(line, /needs a newer MLB The Show 24 engine/);
-            assert.equal(line, '1 mod was skipped: Heads — This mod uses folder entries and needs a newer MLB The Show 24 engine (Beta).');
+            assert.match(line, /work only with MLB The Show 24 on a Beta engine/);
+            assert.equal(line, '1 mod was skipped: Heads — This mod uses folder entries. They work only with MLB The Show 24 on a Beta engine (set-v0.1.8-beta.4 or newer) for now.');
         } else {
             assert.match(line, /4,390 of 4,096 entries/);
         }
