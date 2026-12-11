@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // "Import faces from your 1.21 update" (Show 24, face-import-v1). The server's
@@ -101,7 +102,20 @@ namespace show24::faces
         std::string status;
         std::string reason; // refused: report.json's reason; complete/failed: the check's reason, if any
         fs::path log;
+        // The page translates this code with these named values; reason stays the English fallback.
+        std::string code;
+        std::vector<std::pair<std::string, std::string>> values;
     };
+
+    // The server's English refusal reason as a code the page translates: rosterNotOriginal with
+    // {file} when it names an unreadable roster file, else serverRefused with {reason}.
+    struct refusal
+    {
+        std::string code;
+        std::string reason; // the English text as shown before translation
+        std::vector<std::pair<std::string, std::string>> values;
+    };
+    refusal classify_refusal(std::string_view reason);
 
     // Runs the generator into a fresh staging folder and publishes the result as the built-in pack.
     // server_version is the installed server part's version: the report records it for the stale check.

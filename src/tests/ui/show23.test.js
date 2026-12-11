@@ -1488,6 +1488,31 @@ test('Play displays the broken mod notice while the game is running', async () =
     assert.equal(view.id('play-result').hidden, true);
 });
 
+test('Play translates a pack with folder entries or one over the entry limit', async () => {
+    for (const [code, values] of [
+        ['folderNeedsUpdate', {}],
+        ['overlayLimit', { count: '300', used: '4090', limit: '4,096', total: '4,390' }]
+    ]) {
+        const view = open({
+            'get-show23': { setUp: true, ready: true },
+            'play-show23': true,
+            'get-play': { phase: 'playing', modsSkipped: 1, modName: 'Heads', modCode: code, modValues: values }
+        });
+        await view.clock.advance(0);
+        view.id('play').click();
+        await view.clock.advance(0);
+        const line = view.id('play-mods-skipped').textContent;
+        assert.match(line, /1 mod was skipped: Heads — /);
+        assert.ok(line.includes(view.window.LauncherI18n.t('mods.errors.' + code, values)), `${code}: ${line}`);
+        if (code === 'folderNeedsUpdate') {
+            assert.match(line, /needs a newer MLB The Show 24 engine/);
+            assert.equal(line, '1 mod was skipped: Heads — This mod uses folder entries and needs a newer MLB The Show 24 engine (Beta).');
+        } else {
+            assert.match(line, /4,390 of 4,096 entries/);
+        }
+    }
+});
+
 test('mod folder buttons send game and pack identifiers to the native command', async () => {
     const view = open({
         'get-mods': { installed: true, folder: 'Q:\\Fixture\\mods', mods: [{ name: 'Team Jerseys', enabled: true }] },

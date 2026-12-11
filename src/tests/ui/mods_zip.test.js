@@ -143,9 +143,10 @@ test('mods zip: the password dialog and every import error exist in every langua
     const codes = ['unsafeEntry', 'duplicateEntry', 'zipCrypto', 'unsupportedEntry', 'encrypted', 'passwordRequired',
         'wrongPassword', 'damaged', 'tooManyEntries', 'metadataLimit', 'open', 'fileTooLarge', 'tooMuchData', 'staging',
         'diskSpace', 'create', 'unpack', 'cancelled', 'modsFolderUnsafe', 'folderMissing', 'folderInsideMods',
-        'packFolderUnsafe', 'tooManyFiles', 'linkedFiles', 'packTooLarge', 'readFolder', 'copyFolder', 'noPack', 'packJson',
-        'packJsonRead', 'packJsonInvalid', 'baseFolders', 'autoPath', 'autoLimit', 'notArray', 'entryLimit', 'entryShape',
-        'unsafePath', 'duplicateDestination', 'missingSource', 'missingRedirect', 'nameTooLong', 'move', 'failed'];
+        'packFolderUnsafe', 'tooManyFiles', 'linkedFiles', 'packTooLarge', 'readFolder', 'copyFolder', 'noPack',
+        'packJson', 'packJsonMissing', 'packJsonRead', 'packJsonInvalid', 'baseFolders', 'autoPath', 'autoLimit', 'notArray',
+        'entryLimit', 'entryShape', 'unsafePath', 'duplicateDestination', 'missingSource', 'missingRedirect', 'nameTooLong',
+        'folderSource', 'folderPath', 'folderOverlap', 'folderDestination', 'folderNeedsUpdate', 'overlayLimit', 'move', 'failed'];
     const dialog = ['title', 'intro', 'label', 'install', 'required', 'wrong', 'storedNote', 'namesNote', 'pageNote'];
     const seen = {};
     for (const language of ['en', 'fr', 'es', 'ru']) {
@@ -168,4 +169,39 @@ test('mods zip: the Mods page explains what a ZIP password protects', async () =
     await view.clock.advance(0);
     const note = view.document.querySelector('.mods-zip-note');
     assert.match(note.textContent, /Password-protected ZIPs \(AES\) are supported\. The password protects the ZIP file\. After import the pack is stored unencrypted on this PC\. ZIP passwords protect/);
+});
+
+test('mods zip: limit and folder errors carry their numbers in every language', () => {
+    const view = open([]);
+    const { t, setLanguage } = view.window.LauncherI18n;
+    const english = {
+        packJson: 'pack.json is 5.2 MiB; the limit is 4 MiB. Use folder entries to list whole folders (MLB The Show 24 Beta engine).',
+        entryLimit: 'pack.json lists 5000 entries; the limit is 4,096. List whole folders as folder entries: each counts as one (MLB The Show 24 Beta engine).',
+        autoLimit: 'This pack automatically maps more than 4,096 files; the limit is 4,096. List whole folders as folder entries: each counts as one (MLB The Show 24 Beta engine).',
+        overlayLimit: 'Turned off for this session: enabled mods would use 4,300 of 4,096 entries. Turn off another mod or use folder entries.',
+        folderNeedsUpdate: 'This mod uses folder entries and needs a newer MLB The Show 24 engine (Beta).'
+    };
+    const inputs = {
+        packJson: { size: '5.2', limit: '4 MiB' },
+        entryLimit: { count: '5000', limit: '4,096' },
+        autoLimit: { count: '4,096', limit: '4,096' },
+        overlayLimit: { count: '300', total: '4,300', limit: '4,096' },
+        folderNeedsUpdate: {}
+    };
+    setLanguage('en');
+    for (const [key, text] of Object.entries(english))
+        assert.equal(t('mods.errors.' + key, inputs[key]), text, key);
+    const texts = {};
+    for (const language of ['fr', 'es', 'ru']) {
+        setLanguage(language);
+        assert.match(t('mods.errors.packJson', inputs.packJson), /5\.2/, language);
+        assert.match(t('mods.errors.entryLimit', inputs.entryLimit), /5000/, language);
+        assert.match(t('mods.errors.overlayLimit', inputs.overlayLimit), /4,300/, language);
+        for (const key of Object.keys(english)) {
+            const text = t('mods.errors.' + key, inputs[key]);
+            assert.notEqual(text, 'mods.errors.' + key, `${language} ${key}`);
+            (texts[key] ||= new Set([english[key]])).add(text);
+        }
+    }
+    for (const key of Object.keys(english)) assert.equal(texts[key].size, 4, key);
 });

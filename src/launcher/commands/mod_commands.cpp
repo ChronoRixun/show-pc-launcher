@@ -47,6 +47,7 @@ namespace commands::mod_commands
             show24::faces::progress progress;
             std::string status;
             std::string reason;
+            game_mods::error_detail detail;
         };
         face_job faces_;
 
@@ -165,6 +166,7 @@ namespace commands::mod_commands
                 job.AddMember("total", faces_.progress.total, allocator);
                 job.AddMember("status", make_string(faces_.status, allocator), allocator);
                 job.AddMember("reason", make_string(faces_.reason, allocator), allocator);
+                add_detail(job, faces_.detail, allocator);
             }
             faces.AddMember("job", job, allocator);
             response.AddMember("faces", faces, allocator);
@@ -196,14 +198,17 @@ namespace commands::mod_commands
             rapidjson::Value mods(rapidjson::kArrayType);
             if (installed)
             {
-                response.AddMember("supported", parts::supports_mod_overlay(parts::read_runtime(*path)), allocator);
+                const auto runtime = parts::read_runtime(*path);
+                response.AddMember("supported", parts::supports_mod_overlay(runtime), allocator);
                 response.AddMember("folder", make_string(utils::string::path_to_utf8(game_mods::mods_folder(*path)), allocator), allocator);
-                for (const auto& mod : game_mods::list(*path, game_base(*config, *path), config->descriptor.key))
+                for (const auto& mod : game_mods::list(*path, game_base(*config, *path), config->descriptor.key,
+                    parts::supports_mod_folder_files(runtime)))
                 {
                     rapidjson::Value item(rapidjson::kObjectType);
                     item.AddMember("name", make_string(mod.name, allocator), allocator);
                     item.AddMember("enabled", mod.enabled, allocator);
                     item.AddMember("files", mod.files, allocator);
+                    item.AddMember("folders", mod.folders, allocator);
                     item.AddMember("size", mod.size, allocator);
                     if (mod.auto_mapped) item.AddMember("autoMapped", mod.auto_mapped, allocator);
                     if (mod.no_op) item.AddMember("noOp", true, allocator);
@@ -246,9 +251,10 @@ namespace commands::mod_commands
             }
             const auto enabled = value["enabled"].GetBool();
             const auto config = ctx.get_game_config_from_request(value);
+            const auto folder_files = parts::supports_mod_folder_files(parts::read_runtime(*path));
             std::string error;
             const auto ok = game_mods::set_enabled(*path, json_string(value, "name"), enabled, error,
-                enabled ? game_base(*config, *path) : std::filesystem::path{});
+                enabled ? game_base(*config, *path) : std::filesystem::path{}, folder_files);
             set_result(response, ok, error);
         });
 
@@ -307,6 +313,7 @@ namespace commands::mod_commands
                 return;
             }
             const auto is_zip = kind == "zip";
+            const auto folder_files = parts::supports_mod_folder_files(parts::read_runtime(*path));
             {
                 std::lock_guard lock(jobs_mutex_);
                 if (play_active())
@@ -324,14 +331,15 @@ namespace commands::mod_commands
             }
 
             std::thread([game = config->get_game_key(), game_dir = *path, base = game_base(*config, *path), source, is_zip,
-                         password = std::move(password)]
+                         password = std::move(password), folder_files]
             {
                 std::string error;
                 game_mods::error_detail detail;
                 std::optional<std::string> name;
                 try
                 {
-                    name = game_mods::import(game_dir, source, is_zip, error, base, password.empty() ? nullptr : &password, &detail);
+                    name = game_mods::import(game_dir, source, is_zip, error, base, password.empty() ? nullptr : &password, &detail,
+                        folder_files);
                 }
                 catch (const std::exception& e)
                 {
@@ -381,6 +389,7 @@ namespace commands::mod_commands
             if (&config->descriptor != &games::show24 || !presence.record || !presence.record->update)
             {
                 set_result(response, false, "Set up the game with its 1.21 update first.");
+                response.AddMember("errorCode", "needsUpdate", response.GetAllocator());
                 return;
             }
             std::shared_ptr<std::atomic_bool> cancel;
@@ -426,6 +435,7 @@ namespace commands::mod_commands
                 faces_.finished = true;
                 faces_.status = std::move(outcome.status);
                 faces_.reason = std::move(outcome.reason);
+                faces_.detail = {std::move(outcome.code), std::move(outcome.values)};
             }).detach();
             set_result(response, true);
         });

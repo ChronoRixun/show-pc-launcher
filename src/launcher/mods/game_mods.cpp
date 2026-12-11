@@ -98,6 +98,8 @@ namespace game_mods
         constexpr std::size_t missing_destination_preview = 3;
         constexpr auto no_op_reason =
             "This pack doesn't replace any game files. Add a \"files\" list to pack.json or put files in the game's folder layout (PS4/...).";
+        constexpr auto folder_needs_update =
+            "This mod uses folder entries and needs a newer MLB The Show 24 engine (Beta).";
 
         struct overlay_entry
         {
@@ -111,8 +113,10 @@ namespace game_mods
         };
 
         // The longest relative path below a pack folder (UTF-8 bytes), or nothing for a linked or
-        // unreadable entry or an empty folder.
-        std::optional<std::size_t> longest_child_path(const std::filesystem::path& root)
+        // unreadable entry or an empty folder. Also refuses a child whose game path is unsafe.
+        std::optional<std::filesystem::path> relative_path(std::string_view value);
+        std::optional<std::size_t> folder_children(const std::filesystem::path& root, std::string_view destination,
+                                                   std::string_view source, std::string& error, error_detail& detail)
         {
             std::error_code ec;
             std::size_t longest{};
@@ -122,14 +126,39 @@ namespace game_mods
             {
                 const auto attrs = GetFileAttributesW(it->path().c_str());
                 if (attrs == INVALID_FILE_ATTRIBUTES || attrs & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE))
+                {
+                    set_error(error, detail, "folderSource",
+                        std::format("Pack folder '{}' is empty, linked or unreadable.", source), {{"source", std::string(source)}});
                     return std::nullopt;
+                }
                 if (attrs & FILE_ATTRIBUTE_DIRECTORY) continue;
                 any = true;
-                const auto relative = it->path().lexically_relative(paths::extended(root));
-                longest = (std::max)(longest, utils::string::convert(relative.generic_wstring()).size());
+                const auto relative = utils::string::convert(it->path().lexically_relative(paths::extended(root)).generic_wstring());
+                const auto game_path = std::string(destination) + '/' + relative;
+                if (!relative_path(game_path))
+                {
+                    set_error(error, detail, "folderPath",
+                        std::format("The folder entry contains a file whose game path is too long or unsafe: '{}'.", game_path),
+                        {{"path", game_path}});
+                    return std::nullopt;
+                }
+                longest = (std::max)(longest, relative.size());
             }
-            if (ec || !any) return std::nullopt;
+            if (ec || !any)
+            {
+                set_error(error, detail, "folderSource",
+                    std::format("Pack folder '{}' is empty, linked or unreadable.", source), {{"source", std::string(source)}});
+                return std::nullopt;
+            }
             return longest;
+        }
+
+        // Component-wise, case-insensitive prefix after both paths were lowered: "a/b" covers
+        // "a/b/c" but not "a/bc".
+        bool path_prefix(const std::string& prefix, const std::string& path)
+        {
+            return prefix.size() <= path.size() && path.starts_with(prefix) &&
+                (prefix.size() == path.size() || path[prefix.size()] == '/');
         }
 
         struct pack_path
@@ -261,13 +290,8 @@ namespace game_mods
                 if (location.present && location.error == paths::path_error::none && kind == 'F' && location.directory &&
                     allow_folder)
                 {
-                    const auto longest = longest_child_path(source_root / *target);
-                    if (!longest)
-                    {
-                        set_error(error, detail, "folderSource",
-                            std::format("Pack folder '{}' is empty, linked or unreadable.", source), {{"source", std::string(source)}});
-                        return false;
-                    }
+                    const auto longest = folder_children(source_root / *target, added.path, source, error, detail);
+                    if (!longest) return false;
                     added.folder = true;
                     added.longest_child = *longest;
                 }
@@ -277,6 +301,24 @@ namespace game_mods
                         std::format("{} source '{}' is missing or unsafe.", kind == 'F' ? "Pack file" : "Game redirect", source),
                         {{"source", std::string(source)}});
                     return false;
+                }
+            }
+            // One pack's folder entry may not contain, or be contained in, another entry's destination;
+            // two packs may overlap and load order decides. A file entry can make a folder overlap too.
+            if (added.folder || std::ranges::any_of(entries, [](const overlay_entry& entry) { return entry.folder; }))
+            {
+                const auto added_path = lower(added.path);
+                for (const auto& existing : entries)
+                {
+                    if (!added.folder && !existing.folder) continue;
+                    const auto other = lower(existing.path);
+                    if (path_prefix(added_path, other) || path_prefix(other, added_path))
+                    {
+                        set_error(error, detail, "folderOverlap",
+                            std::format("The folder entry '{}' overlaps another entry in the same pack.", added.path),
+                            {{"path", added.path}});
+                        return false;
+                    }
                 }
             }
             entries.push_back(std::move(added));
@@ -290,14 +332,25 @@ namespace game_mods
             return {value->value.GetString(), value->value.GetStringLength()};
         }
 
-        // Only the built-in pack may map a pack folder in one "files" entry, onto a folder of the base.
+        // A "files" entry may name a pack folder for any pack; Play gates it by the runtime. The
+        // folder must map onto a folder of the playable base.
         bool read_pack(const std::filesystem::path& folder, const std::filesystem::path& base,
-                       mod_info& info, std::vector<overlay_entry>& entries, const bool builtin = false)
+                       mod_info& info, std::vector<overlay_entry>& entries)
         {
             const auto json = paths::inspect(folder / L"pack.json", false, true);
-            if (!json.present || json.directory || json.error != paths::path_error::none || json.length > pack_json_limit)
+            if (!json.present || json.directory || json.error != paths::path_error::none)
             {
-                set_error(info.error, info.detail, "packJson", "The pack needs an ordinary pack.json file of at most 4 MiB.");
+                set_error(info.error, info.detail, "packJsonMissing", "The pack needs an ordinary pack.json file of at most 4 MiB.");
+                return false;
+            }
+            if (json.length > pack_json_limit)
+            {
+                const auto mib = static_cast<double>(json.length) / (1024.0 * 1024.0);
+                const auto size = std::format("{:.1f}", mib);
+                set_error(info.error, info.detail, "packJson",
+                    std::format("pack.json is {} MiB; the limit is 4 MiB. Use folder entries to list whole folders (MLB The Show 24 Beta engine).",
+                        size),
+                    {{"size", size}, {"limit", "4 MiB"}});
                 return false;
             }
             std::string text(static_cast<std::size_t>(json.length), '\0');
@@ -341,7 +394,9 @@ namespace game_mods
                     }
                     if (entries.size() == entry_limit)
                     {
-                        set_error(info.error, info.detail, "autoLimit", "A pack may automatically map up to 4,096 files.");
+                        set_error(info.error, info.detail, "autoLimit",
+                            "This pack automatically maps more than 4,096 files; the limit is 4,096. List whole folders as folder entries: each counts as one (MLB The Show 24 Beta engine).",
+                            {{"count", "4,096"}, {"limit", "4,096"}});
                         return false;
                     }
                     if (!add_entry('F', path, path, "automatic mapping", folder, destinations, entries, info.error, info.detail))
@@ -362,7 +417,11 @@ namespace game_mods
                 }
                 if (array->value.Size() > entry_limit - entries.size())
                 {
-                    set_error(info.error, info.detail, "entryLimit", "pack.json may contain up to 4,096 file and redirect entries.");
+                    const auto count = entries.size() + array->value.Size();
+                    set_error(info.error, info.detail, "entryLimit",
+                        std::format("pack.json lists {} entries; the limit is 4,096. List whole folders as folder entries: each counts as one (MLB The Show 24 Beta engine).",
+                            count),
+                        {{"count", std::to_string(count)}, {"limit", "4,096"}});
                     return false;
                 }
                 const bool file = field[0] == 'f';
@@ -375,9 +434,10 @@ namespace game_mods
                         return false;
                     }
                     if (!add_entry(file ? 'F' : 'R', string_field(row, "path"), string_field(row, "source"),
-                                   field, file ? folder : base, destinations, entries, info.error, info.detail, builtin && file))
+                                   field, file ? folder : base, destinations, entries, info.error, info.detail, file))
                         return false;
                     const auto& added = entries.back();
+                    if (added.folder) ++info.folders;
                     if (added.folder && !base.empty())
                     {
                         const auto destination = paths::inspect(base / *relative_path(added.path));
@@ -443,13 +503,18 @@ namespace game_mods
         }
 
         mod_info describe(const std::filesystem::path& folder, const order_entry& entry, const std::filesystem::path& base,
-                          std::string_view game = {})
+                          std::string_view game = {}, bool folder_files = false)
         {
             mod_info info{entry.name, entry.enabled};
             info.builtin = pack_order::is_builtin(entry.name);
             std::vector<overlay_entry> entries;
-            if (!read_pack(folder / utils::string::utf8_to_path(entry.name), base, info, entries, info.builtin)) return info;
-            info.roster_warning = info.enabled && warn_about_rosters(game, entries);
+            if (!read_pack(folder / utils::string::utf8_to_path(entry.name), base, info, entries)) return info;
+            if (!info.builtin && !folder_files &&
+                std::ranges::any_of(entries, [](const overlay_entry& value) { return value.folder; }))
+            {
+                set_error(info.error, info.detail, "folderNeedsUpdate", folder_needs_update);
+                return info;
+            }            info.roster_warning = info.enabled && warn_about_rosters(game, entries);
             if (base.empty() || info.auto_mapped || info.no_op) return info;
             for (const auto& mapping : entries)
             {
@@ -561,7 +626,8 @@ namespace game_mods
         return game_dir / L"data" / L"mods";
     }
 
-    std::vector<mod_info> list(const std::filesystem::path& game_dir, const std::filesystem::path& base, std::string_view game)
+    std::vector<mod_info> list(const std::filesystem::path& game_dir, const std::filesystem::path& base, std::string_view game,
+                               bool folder_files)
     {
         std::lock_guard lock(mutex_);
         const auto folder = mods_folder(game_dir);
@@ -573,13 +639,13 @@ namespace game_mods
 
         for (const auto& entry : reconcile(folder))
         {
-            mods.push_back(describe(folder, entry, base, game));
+            mods.push_back(describe(folder, entry, base, game, folder_files));
         }
         return mods;
     }
 
     bool set_enabled(const std::filesystem::path& game_dir, const std::string& name, const bool enabled, std::string& error,
-                     const std::filesystem::path& base)
+                     const std::filesystem::path& base, bool folder_files)
     {
         std::lock_guard lock(mutex_);
         const auto folder = mods_folder(game_dir);
@@ -593,7 +659,7 @@ namespace game_mods
 
         if (enabled)
         {
-            error = describe(folder, *entry, base).error;
+            error = describe(folder, *entry, base, {}, folder_files).error;
             if (!error.empty()) return false;
         }
         entry->enabled = enabled;
@@ -639,7 +705,8 @@ namespace game_mods
     }
 
     std::optional<std::string> import(const std::filesystem::path& game_dir, const std::filesystem::path& source, const bool is_zip, std::string& error,
-                                      const std::filesystem::path& base, const archive::secret* password, error_detail* detail)
+                                      const std::filesystem::path& base, const archive::secret* password, error_detail* detail,
+                                      const bool folder_files)
     {
         namespace paths = show23::input_paths;
         error_detail ignored_detail;
@@ -739,6 +806,11 @@ namespace game_mods
             code = std::move(info.detail);
             return std::nullopt;
         }
+        if (!folder_files && std::ranges::any_of(entries, [](const overlay_entry& entry) { return entry.folder; }))
+        {
+            set_error(error, code, "folderNeedsUpdate", folder_needs_update);
+            return std::nullopt;
+        }
         std::error_code fs_error;
         const auto wanted = sanitize_name(utils::string::path_to_utf8(*root == staging ?
             (is_zip ? source.stem() : source.filename()) : root->filename()));
@@ -746,7 +818,11 @@ namespace game_mods
         std::lock_guard lock(mutex_);
         const auto name = unique_name(folder, wanted);
         if (!paths::component_from_utf8(name) || std::ranges::any_of(entries, [&](const auto& entry)
-            { return entry.kind == 'F' && name.size() + 1 + entry.source.size() > path_limit; }))
+            {
+                if (entry.kind != 'F') return false;
+                const auto below = entry.folder ? entry.longest_child + 1 : 0;
+                return name.size() + 1 + entry.source.size() + below > path_limit;
+            }))
         {
             set_error(error, code, "nameTooLong", "The pack folder or one of its file paths is too long or unsafe.");
             return std::nullopt;
@@ -788,7 +864,7 @@ namespace game_mods
             const bool builtin = pack_order::is_builtin(pack.name);
             mod_info info;
             std::vector<overlay_entry> entries;
-            if (!read_pack(folder.path / utils::string::utf8_to_path(pack.name), base, info, entries, builtin))
+            if (!read_pack(folder.path / utils::string::utf8_to_path(pack.name), base, info, entries))
             {
                 result.skipped.push_back({pack.name, std::move(info.error)});
                 continue;
@@ -796,6 +872,15 @@ namespace game_mods
             if (entries.empty())
             {
                 result.skipped.push_back({pack.name, no_op_reason, true});
+                continue;
+            }
+            if (!builtin && !(policy && policy->folder_files) &&
+                std::ranges::any_of(entries, [](const overlay_entry& entry) { return entry.folder; }))
+            {
+                skipped_pack skip{pack.name, folder_needs_update};
+                skip.code = "folderNeedsUpdate";
+                skip.detail = {"folderNeedsUpdate", {}};
+                result.skipped.push_back(std::move(skip));
                 continue;
             }
             candidates.push_back({pack.name, std::move(entries)});
@@ -823,7 +908,12 @@ namespace game_mods
                 for (auto other = candidates.begin() + 1; other != candidates.end() && skip.code.empty(); ++other)
                     for (const auto& entry : other->entries)
                         if (std::ranges::any_of(own, [&](const overlay_entry& mine)
-                            { return !mine.folder && lower(mine.path) == lower(entry.path); }))
+                            {
+                                if (mine.folder) return false;
+                                const auto path = lower(mine.path);
+                                const auto other_path = lower(entry.path);
+                                return path == other_path || (entry.folder && path_prefix(other_path, path));
+                            }))
                         {
                             skip.code = "facesConflict";
                             skip.other = other->name;
@@ -847,7 +937,14 @@ namespace game_mods
         {
             if (pack.entries.size() > entry_limit - used)
             {
-                result.skipped.push_back({pack.name, "Enabled packs exceed the 4,096-entry limit."});
+                const auto total = used + pack.entries.size();
+                skipped_pack skip{pack.name,
+                    std::format("Turned off for this session: enabled mods would use {} of 4,096 entries. Turn off another mod or use folder entries.",
+                        total)};
+                skip.code = "overlayLimit";
+                skip.detail = {"overlayLimit", {{"count", std::to_string(pack.entries.size())},
+                    {"used", std::to_string(used)}, {"limit", "4,096"}, {"total", std::to_string(total)}}};
+                result.skipped.push_back(std::move(skip));
                 continue;
             }
             std::string records;

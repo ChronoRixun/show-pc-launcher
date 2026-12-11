@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.2
+
+- Mod packs can list a whole folder with one `files` entry, so a large pack no longer needs thousands of file entries. With MLB The Show 24 Beta game files that include the feature, the pack folder's files replace the game's files below the destination and the rest stay stock; a later pack still wins where packs overlap. Folder entries need the newer MLB The Show 24 Beta engine; on older game files the launcher says so instead of loading the pack.
+- Mods page: a pack's row shows how many folders and files it contains. Messages for the 4 MiB `pack.json` limit, the 4,096-entry limit and the enabled-pack limit now give the current number and suggest folder entries.
+- Face import messages are shown in your language, including when a roster file in the game folder is not the original 1.00 file.
+- MLB The Show 24: the **Play online** help text now names the friend challenge, Online Rated, DD Casual, Ranked Seasons, Events and Battle Royale, and says that roster mods and the face import must match on both sides.
+
 ## 1.9.1
 
 - MLB The Show 24: **Play online** is on for new installs; your existing setting is kept. If online play can’t start, the game starts offline and says why.

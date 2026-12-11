@@ -3109,6 +3109,67 @@ def show24_face_import(work, exe, env, name):
     return {"instance": instance, "refused": refused["job"], "imported": imported, "repaired": repaired["job"]}
 
 
+def user_folder_entry(work, exe, env, name):
+    """A player pack with one folder entry: with mod-folder-files-v1 it installs, the Mods page
+    counts its folder, and Play writes the single F record to the engine and server manifest."""
+    instance = f"{name}-s24folder"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "user-folder-entry"
+    game = root / "Show 24 game"
+    references = {"base": show24_game_folder(game / "base", False),
+                  "update": show24_game_folder(game / "update", True)}
+    reference_file = root / "references.json"
+    write(reference_file, json.dumps(references).encode("ascii"))
+    install = root / "Show 24 install"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    engine_log, server_log = root / "engine.json", root / "server.json"
+    port, first, second = available_ports()
+    env = dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine_log), LAUNCHER_FIXTURE_SERVER_OUTPUT=str(server_log),
+               LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}", LAUNCHER_FIXTURE_SERVER_HOST="127.0.0.24",
+               LAUNCHER_FIXTURE_SHOW24_REFERENCE=str(reference_file))
+    game_request = {"game": "show24"}
+    source = root / "Synthetic Heads"
+    write(source / "pack.json", b'{"name":"Synthetic heads","files":[{"path":"PS4/CHARACTERS/HEADS","source":"heads"}]}')
+    write(source / "heads/NEW_FACE/NEW_FACE_HEAD.PS4", b"synthetic face")
+    with session(instance, port, exe, env) as launcher:
+        expect(launcher.command("setup-show24", {"kind": "folder", "base": str(game / "base"),
+                                                 "update": str(game / "update"), "install": str(install)}), {"busy": True})
+        setup = launcher.wait_command("get-show24-setup", lambda state: not state["busy"])
+        assert setup["stages"]["finish"]["state"] == "done", setup
+        # The destination folder the folder entry maps onto.
+        (game / "base/PS4/CHARACTERS/HEADS").mkdir(parents=True, exist_ok=True)
+        stage_bundle(data / "show24-bundle", game="show24", flags=FACE_IMPORT_FLAGS)
+        expect(launcher.command("verify-show24"), True)
+        launcher.wait_command("get-show24-verify", lambda state: not state["busy"])
+        launcher.wait_command("get-show24", lambda state: not state["checkingRuntime"] and
+                              (state["ready"] or state["runtimeFresh"]))
+
+        expect(launcher.command("import-mod", {**game_request, "kind": "folder", "path": str(source)}), {"success": True})
+        imported = launcher.wait_command("get-mod-import", lambda state: state["finished"] and not state["active"],
+                                         game_request, timeout=30)
+        expect(imported["name"], "Synthetic Heads")
+        mods = launcher.command("get-mods", game_request)["mods"]
+        folder = next(row for row in mods if row["name"] == "Synthetic Heads")
+        # The pack lists pack.json and the one head file, and one folder entry.
+        expect((folder["folders"], folder["files"], folder.get("error")), (1, 2, None))
+
+        for log in (engine_log, server_log):
+            log.unlink(missing_ok=True)
+        expect(launcher.command("play-show24", {}), True)
+        playing = launcher.wait_command("get-show24-play", lambda state: state["phase"] == "playing" or "result" in state)
+        assert playing["phase"] == "playing", playing
+        launcher.wait_command("get-show24-play", lambda _: engine_log.exists() and server_log.exists())
+        trace, server = json.loads(engine_log.read_bytes()), json.loads(server_log.read_bytes())
+        manifest = trace["environment"].get("BB_MODS_MANIFEST")
+        overlay = Path(manifest).read_bytes() if manifest else b""
+        expect(overlay, b"BBMODS1\nF\tPS4/CHARACTERS/HEADS\tSynthetic Heads/heads\n")
+        expect(server["environment"].get("BB_MODS_MANIFEST"), manifest or "")
+        expect(launcher.command("stop-show24-play"), True)
+        launcher.wait_command("get-show24-play", lambda state: state["phase"] == "idle")
+    return {"instance": instance, "mod": folder, "manifest": overlay.decode("utf-8")}
+
+
 def declare_fixture_overlay(install):
     """Mark a synthetic installed emulator the way the set assembler marks a mod-aware emulator."""
     version = (install / "manifests/runtime.txt").read_text().strip()
@@ -6036,6 +6097,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
             show24_online_checks(report, work, exe, env, name)
             report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
             report.check("show24-face-import", lambda: show24_face_import(work, exe, env, name))
+            report.check("user-folder-entry", lambda: user_folder_entry(work, exe, env, name))
             report.check("friend-match", lambda: friend_match(work, exe, env, name, packager))
         elif downloads_only:
             release_download_checks(report, work, exe, env, name)
@@ -6278,6 +6340,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("release-index-fallback", lambda: release_index_fallback(work, exe, env, name, packager))
     report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
     report.check("show24-face-import", lambda: show24_face_import(work, exe, env, name))
+    report.check("user-folder-entry", lambda: user_folder_entry(work, exe, env, name))
     release_download_checks(report, work, exe, env, name)
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))
     report.check("show26-card-import", lambda: show26_card_import(work, exe, env, name))

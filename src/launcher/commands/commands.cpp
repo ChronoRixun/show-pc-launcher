@@ -1086,6 +1086,13 @@ namespace commands
                     if (first.no_op) response.AddMember("modNoOp", true, a);
                     if (!first.code.empty()) response.AddMember("modCode", json(first.code, a), a);
                     if (!first.other.empty()) response.AddMember("modOther", json(first.other, a), a);
+                    if (!first.detail.values.empty())
+                    {
+                        rapidjson::Value values(rapidjson::kObjectType);
+                        for (const auto& [key, text] : first.detail.values)
+                            values.AddMember(json(key, a), json(text, a), a);
+                        response.AddMember("modValues", values, a);
+                    }
                 }
             });
 

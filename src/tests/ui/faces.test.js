@@ -110,9 +110,31 @@ test('faces: every language carries every face import string', async () => {
     const i18n = view.window.LauncherI18n;
     const keys = ['title', 'offer', 'note', 'size', 'import', 'rerun', 'remove', 'cancel', 'starting', 'progress', 'ready',
         'stale', 'broken', 'needsUpdate', 'failed', 'failedPlain', 'canceled', 'done', 'removeTitle', 'removeBody', 'removed',
-        'removeFailed', 'rowDetails', 'skip.facesNeedsUpdate', 'skip.facesRepair', 'skip.facesConflict'];
+        'removeFailed', 'rowDetails', 'skip.facesNeedsUpdate', 'skip.facesRepair', 'skip.facesConflict',
+        'reasons.incomplete', 'reasons.filesMissing', 'reasons.rostersChanged', 'reasons.filesMismatch', 'reasons.outOfDate',
+        'reasons.needsUpdate', 'reasons.wait', 'reasons.closeGame', 'reasons.rosterNotOriginal', 'reasons.serverRefused'];
     for (const language of ['en', 'fr', 'es', 'ru']) {
         i18n.setLanguage(language);
         for (const key of keys) assert.notEqual(i18n.t(`mods.faces.${key}`), `mods.faces.${key}`, `${language}: ${key}`);
+    }
+});
+
+test('faces: coded reasons replace the English text in every language', async () => {
+    const cases = [
+        ['rosterNotOriginal', { file: 'ROSTER.DAT' }, /ROSTER\.DAT is not the original 1\.00 file/],
+        ['serverRefused', { reason: 'Server said no' }, /The face import stopped: Server said no/],
+        ['filesMissing', { name: 'NEW_ONE' }, /The face files for NEW_ONE are missing/]
+    ];
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        for (const [code, values, pattern] of cases) {
+            const view = open([{ faces: { ...offer, job: {
+                ...idle, finished: true, status: 'refused', reason: 'English backend text', errorCode: code, errorValues: values
+            } } }]);
+            view.window.LauncherI18n.setLanguage(language);
+            await show(view);
+            const text = view.card().querySelector('.error-text').textContent;
+            assert.equal(text, view.window.LauncherI18n.t('mods.faces.reasons.' + code, values), `${language} ${code}`);
+            if (language === 'en') assert.match(text, pattern);
+        }
     }
 });

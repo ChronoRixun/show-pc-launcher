@@ -55,13 +55,16 @@ Play still passes those entries to the engine so packs can add new files.
 
 Use relative paths with forward slashes. The launcher also accepts backslashes
 in destination paths and converts them to forward slashes. Each path is limited to 480 UTF-8
-bytes, including the installed pack name for a file source. Absolute paths,
+bytes, including the installed pack name for a file source; for a folder entry,
+every file below it must also keep its destination path within that limit. Absolute paths,
 parent components, Windows device names, links and case-insensitive duplicate
-destinations within one pack are refused. A pack may contain up to 32,768 files
+destinations within one pack are refused. A folder entry may not contain, or be
+contained in, another entry of the same pack. A pack may contain up to 32,768 files
 and folders, 16 GiB in total and 4 GiB per file. `pack.json` is limited to 4 MiB
-and the combined enabled overlay to 4,096 entries. ZIP import reserves 1 GiB of
-space beyond the expanded contents. The Mods page reports validation errors,
-including sources missing from the selected game's playable base.
+and the combined enabled overlay to 4,096 entries; a folder entry counts as one
+entry. ZIP import reserves 1 GiB of space beyond the expanded contents. The Mods
+page reports validation errors, including sources missing from the selected game's
+playable base.
 
 ### ZIP files
 
@@ -350,11 +353,39 @@ and only when both the engine and the server accept the folder record. An
 engine without it rejects the whole manifest.
 
 With `mod-folder-files-v1`, an `F` record can name a pack folder instead of a
-file. The engine and server read the folder like a folder redirect: its files
-replace stock files below the destination, and stock files fill in the rest.
-When two records cover the same file, the later record wins. Only the
-launcher's own built-in pack writes such records. A player pack whose
-`files` entry names a folder is still refused.
+file. Write it as a normal `files` entry whose `source` is a folder inside the
+pack:
+
+```json
+{
+  "files": [
+    {
+      "path": "PS4/CHARACTERS/HEADS",
+      "source": "heads"
+    }
+  ]
+}
+```
+
+The destination must be a folder of the playable base. The engine and server
+read the folder like a folder redirect: the pack's files replace stock files
+below the destination (a file at `heads/team/face.bin` has the game path
+`PS4/CHARACTERS/HEADS/team/face.bin`), and stock files fill in the rest. When
+two records cover the same file, the later record wins, so a later pack
+overrides an earlier one. A folder entry counts as one overlay entry, but the
+pack's own limits of 32,768 files, 16 GiB in total and 4 GiB per file still
+apply to every file it holds. Every file inside the folder needs a safe game
+path of at most 480 UTF-8 bytes, and a folder entry may not contain, or be
+contained in, another entry of the same pack. Two different packs may overlap;
+load order decides.
+
+Folder entries for player packs need the MLB The Show 24 Beta engine and
+server set `set-v0.1.8-beta.4` or newer, which declares
+`mod-folder-files-v1`. On an older set, and for MLB The Show 20, 23 and 26,
+the launcher refuses the pack or skips it at Play with a message that asks for
+the newer engine; a folder entry is never written to an engine that would
+reject the whole manifest. The face import below uses the same kind of record
+for its heads folder.
 
 With `face-import-v1`, the Mods page offers **Import faces** for an install
 whose Setup recorded the 1.21 update. With the local server stopped, and

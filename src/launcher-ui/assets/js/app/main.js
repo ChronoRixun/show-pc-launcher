@@ -2619,11 +2619,19 @@
         status('play-result-text', message);
         status('play-result-log', current.log);
         $('play-result').hidden = !message;
-        // Show 24's face import is skipped whole with a code the page translates.
-        const faceSkip = current.modCode && t(`mods.faces.skip.${current.modCode}`, { name: redactProfilePaths(current.modOther || '') });
+        // Show 24's face import is skipped whole with a code the page translates; a pack with folder
+        // entries on an engine that cannot read them, or one over the entry limit, uses mods.errors.
+        const faceSkip = current.modCode ? t(`mods.faces.skip.${current.modCode}`, { name: redactProfilePaths(current.modOther || '') }) : '';
+        const faceTranslated = current.modCode && faceSkip !== `mods.faces.skip.${current.modCode}`;
+        const codedKey = current.modCode ? 'mods.errors.' + current.modCode : '';
+        const codedText = codedKey ? t(codedKey, current.modValues || {}) : '';
+        const codedTranslated = !!codedKey && codedText !== codedKey;
         status('play-mods-skipped', current.modsSkipped ? t(current.modsSkipped === 1 ? 'mods.skippedOne' : 'mods.skippedMany',
-            { count: current.modsSkipped, name: current.modCode ? t('mods.faces.title') : redactProfilePaths(current.modName || ''),
-                reason: faceSkip || (current.modNoOp ? t('mods.noOp') : redactProfilePaths(current.modReason || '')) }) : '');
+            { count: current.modsSkipped,
+                name: faceTranslated ? t('mods.faces.title') : redactProfilePaths(current.modName || ''),
+                reason: faceTranslated ? faceSkip
+                    : codedTranslated ? codedText
+                    : (current.modNoOp ? t('mods.noOp') : redactProfilePaths(current.modReason || '')) }) : '');
         // Online play could not start: this Play went offline, and the page says why in one line.
         status('play-online-notice', current.onlineNotice ? t('play.offlineNotice',
             { reason: t('play.offlineReason.' + current.onlineNotice) }) : '');

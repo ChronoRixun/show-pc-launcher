@@ -33,6 +33,7 @@ namespace game_mods
         bool enabled{};
         std::uint64_t files{};
         std::uint64_t size{};
+        std::uint32_t folders{}; // "files" entries that name a whole pack folder
 
         // Optional display fields in pack.json: {"name", "version", "author", "description"}.
         std::string title;
@@ -56,6 +57,7 @@ namespace game_mods
         bool no_op{};
         std::string code; // set for the built-in pack: facesNeedsUpdate, facesRepair or facesConflict
         std::string other; // facesConflict: the enabled pack that also replaces a roster file
+        error_detail detail; // code and named values for the page (enabled packs over the entry limit)
     };
 
     // How Play treats the built-in pack. It goes into the overlay only when the runtime reads folder
@@ -79,20 +81,21 @@ namespace game_mods
     // The game's mods in load order. Folders the load order doesn't list yet (e.g. copied in by
     // hand) are appended as enabled; entries whose folder is gone are dropped.
     std::vector<mod_info> list(const std::filesystem::path& game_dir, const std::filesystem::path& base = {},
-                               std::string_view game = {});
+                               std::string_view game = {}, bool folder_files = false);
 
     bool set_enabled(const std::filesystem::path& game_dir, const std::string& name, bool enabled, std::string& error,
-                     const std::filesystem::path& base = {});
+                     const std::filesystem::path& base = {}, bool folder_files = false);
 
     // `names` is the complete new order, lowest priority first.
     bool set_order(const std::filesystem::path& game_dir, const std::vector<std::string>& names, std::string& error);
 
     // Imports one pack from a folder or ZIP with pack.json at the root or inside one wrapper. A ZIP
     // with WinZip AES entries needs the password; detail.code is "passwordRequired" without one
-    // and "wrongPassword" for a wrong one.
+    // and "wrongPassword" for a wrong one. A pack with folder entries is refused with
+    // "folderNeedsUpdate" unless the runtime reads them (folder_files).
     std::optional<std::string> import(const std::filesystem::path& game_dir, const std::filesystem::path& source, bool is_zip, std::string& error,
                                       const std::filesystem::path& base = {}, const archive::secret* password = nullptr,
-                                      error_detail* detail = nullptr);
+                                      error_detail* detail = nullptr, bool folder_files = false);
 
     // A folder name for an imported pack: characters Windows refuses removed, no leading dots or
     // spaces, no trailing dots or spaces, at most 100 bytes without splitting a UTF-8 character.

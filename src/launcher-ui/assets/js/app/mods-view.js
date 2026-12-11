@@ -59,11 +59,17 @@
         const builtin = !!mod.builtin;
         const title = builtin ? t('mods.faces.title') : (mod.title || mod.name);
         const focus = action => 'data-focus="' + escapeHtml('mod-' + mod.name + '-' + action) + '"';
+        const fileText = mod.folders > 0
+            ? t(mod.folders === 1
+                ? (mod.files === 1 ? 'mods.folderFileCountOneEach' : 'mods.folderFileCountOneFolder')
+                : (mod.files === 1 ? 'mods.folderFileCountOneFile' : 'mods.folderFileCount'),
+                { folders: mod.folders, files: mod.files || 0, size: formatSize(mod.size) })
+            : t(mod.files === 1 ? 'mods.fileCountOne' : 'mods.fileCount', { count: mod.files || 0, size: formatSize(mod.size) });
         const details = [
             builtin && t('mods.faces.rowDetails', { count: faceCount(getState(gameId).data?.faces) }),
             !builtin && mod.version && t('mods.version', { version: mod.version }),
             !builtin && mod.author && t('mods.by', { author: mod.author }),
-            t(mod.files === 1 ? 'mods.fileCountOne' : 'mods.fileCount', { count: mod.files || 0, size: formatSize(mod.size) }),
+            fileText,
             mod.autoMapped && t(mod.autoMapped === 1 ? 'mods.autoMappedOne' : 'mods.autoMapped', { count: mod.autoMapped }),
             !mod.enabled && t('mods.off')
         ].filter(Boolean).map(escapeHtml).join(' <i class="sep" aria-hidden="true"></i> ');
@@ -128,7 +134,12 @@
             if (!faces.present) lines.push(t('mods.faces.offer'), t('mods.faces.size'));
             if (job.finished && job.status === 'canceled') lines.push(t('mods.faces.canceled'));
             if (job.finished && job.status && !['complete', 'canceled'].includes(job.status))
-                error = job.reason ? t('mods.faces.failed', { reason: job.reason }) : t('mods.faces.failedPlain');
+            {
+                const key = job.errorCode ? 'mods.faces.reasons.' + job.errorCode : '';
+                const translated = key ? t(key, job.errorValues || {}) : '';
+                error = (translated && translated !== key) ? translated
+                    : job.reason ? t('mods.faces.failed', { reason: job.reason }) : t('mods.faces.failedPlain');
+            }
             if (faces.available)
                 actions += button('faces-import', faces.present ? 'mods.faces.rerun' : 'mods.faces.import', faces.present ? 'btn-secondary' : 'btn-primary');
             if (faces.present) actions += button('faces-remove', 'mods.faces.remove', 'btn-ghost');
@@ -146,7 +157,12 @@
     async function startFaces(gameId) {
         try {
             const result = await run('start-face-import', { game: backendId(gameId) });
-            if (!result || !result.success) throw new Error((result && result.error) || t('mods.faces.failedPlain'));
+            if (!result || !result.success) {
+                const key = result?.errorCode ? 'mods.faces.reasons.' + result.errorCode : '';
+                const translated = key ? t(key) : '';
+                throw new Error((translated && translated !== key) ? translated
+                    : (result && result.error) || t('mods.faces.failedPlain'));
+            }
         } catch (error) {
             reportError(error);
         }

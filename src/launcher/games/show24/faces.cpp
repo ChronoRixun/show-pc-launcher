@@ -89,6 +89,46 @@ namespace show24::faces
             if (value == object.MemberEnd() || !value->value.IsUint64()) return std::nullopt;
             return value->value.GetUint64();
         }
+
+        struct coded_reason
+        {
+            std::string code;
+            std::string reason;
+            std::vector<std::pair<std::string, std::string>> values;
+        };
+
+        coded_reason quick_check_coded(const fs::path& pack)
+        {
+            std::string error;
+            const auto json = read_small(pack / L"pack.json", pack_json_limit);
+            const auto found = read_report(pack, error);
+            if (!json || !expected_pack_json(*json) || !found)
+                return {"incomplete", "The face import is incomplete. Run it again.", {}};
+            for (const auto& head : found->new_heads)
+                for (const auto& file : head.files)
+                    if (!pack_file(pack, file))
+                        return {"filesMissing", std::format("The face files for {} are missing. Run the face import again.", head.stem),
+                            {{"name", head.stem}}};
+            const auto rosters = listing_sha256(pack, {roster_files.begin(), roster_files.end()});
+            if (!rosters || *rosters != found->rosters_sha256)
+                return {"rostersChanged", "The face import's rosters changed. Run it again.", {}};
+            return {};
+        }
+
+        coded_reason full_check_coded(const fs::path& pack, const std::function<bool()>& cancel)
+        {
+            if (auto quick = quick_check_coded(pack); !quick.reason.empty()) return quick;
+            std::string error;
+            const auto found = read_report(pack, error);
+            const auto files = pack_files(pack);
+            // The digest covers the exact file list: an extra or missing file changes it.
+            if (!found || !files)
+                return {"filesMismatch", "The face import's files do not match its report. Run it again.", {}};
+            const auto all = listing_sha256(pack, *files, cancel);
+            if (!all || *all != found->pack_sha256)
+                return {"filesMismatch", "The face import's files do not match its report. Run it again.", {}};
+            return {};
+        }
     }
 
     std::optional<report> parse_report(const std::string_view json, std::string& error)
@@ -246,29 +286,12 @@ namespace show24::faces
 
     std::string quick_check(const fs::path& pack)
     {
-        std::string error;
-        const auto json = read_small(pack / L"pack.json", pack_json_limit);
-        const auto found = read_report(pack, error);
-        if (!json || !expected_pack_json(*json) || !found) return "The face import is incomplete. Run it again.";
-        for (const auto& head : found->new_heads)
-            for (const auto& file : head.files)
-                if (!pack_file(pack, file)) return std::format("The face files for {} are missing. Run the face import again.", head.stem);
-        const auto rosters = listing_sha256(pack, {roster_files.begin(), roster_files.end()});
-        if (!rosters || *rosters != found->rosters_sha256) return "The face import's rosters changed. Run it again.";
-        return {};
+        return quick_check_coded(pack).reason;
     }
 
     std::string full_check(const fs::path& pack, const std::function<bool()>& cancel)
     {
-        if (auto reason = quick_check(pack); !reason.empty()) return reason;
-        std::string error;
-        const auto found = read_report(pack, error);
-        const auto files = pack_files(pack);
-        // The digest covers the exact file list: an extra or missing file changes it.
-        if (!found || !files) return "The face import's files do not match its report. Run it again.";
-        const auto all = listing_sha256(pack, *files, cancel);
-        if (!all || *all != found->pack_sha256) return "The face import's files do not match its report. Run it again.";
-        return {};
+        return full_check_coded(pack, cancel).reason;
     }
 
     std::optional<std::string> roster_source(const fs::path&)
@@ -295,6 +318,21 @@ namespace show24::faces
         if (!found) return "The face import is incomplete. Run it again.";
         if (stale(*found, record, server_version, source)) return "The face import is out of date. Run it again.";
         return quick_check(pack);
+    }
+
+    refusal classify_refusal(const std::string_view reason)
+    {
+        const auto lower = utils::string::to_lower(std::string(reason));
+        const bool unreadable = lower.find("cannot be read") != std::string::npos || lower.find("invalid") != std::string::npos;
+        if (unreadable)
+        {
+            for (const std::string_view name : {"ROSTER.DAT", "ROSTER_LIVE.DAT", "PLAYERS.BIN"})
+            {
+                if (lower.find(utils::string::to_lower(std::string(name))) != std::string::npos)
+                    return {"rosterNotOriginal", std::string(reason), {{"file", std::string(name)}}};
+            }
+        }
+        return {"serverRefused", std::string(reason), {{"reason", std::string(reason)}}};
     }
 
     bool parse_progress_line(std::string_view line, progress& state)
@@ -326,12 +364,13 @@ namespace show24::faces
                    const std::function<void(const progress&)>& report)
     {
         const auto requested_cancel = [&] { return cancel && cancel(); };
-        if (!record.update) return {"refused", "Set up the game with its 1.21 update first."};
+        if (!record.update) return {"refused", "Set up the game with its 1.21 update first.", {}, "needsUpdate"};
         if (server_version.empty() || server_version.size() > 64) return {"runtime"};
         // As a card import: one local-server activity at a time, and never while the server runs.
         const show23::activity_lock lock(show23::activity::cards, {}, games::show24);
-        if (!lock) return {"occupied", "Wait until the game and other imports have finished."};
-        if (!show23::local_server_ports_available(games::show24)) return {"serverRunning", "Close the game before importing faces."};
+        if (!lock) return {"occupied", "Wait until the game and other imports have finished.", {}, "wait"};
+        if (!show23::local_server_ports_available(games::show24))
+            return {"serverRunning", "Close the game before importing faces.", {}, "closeGame"};
         if (requested_cancel()) return {"canceled"};
 
         const auto server = show23::server_paths(server_folder, games::show24);
@@ -430,12 +469,16 @@ namespace show24::faces
                 doc.Parse(bytes->data(), bytes->size());
                 if (!doc.HasParseError() && doc.IsObject())
                     if (const auto reason = text(doc, "reason"); !reason.empty() && reason.size() <= 512)
-                        return {"refused", std::string(reason), log};
+                    {
+                        auto refused = classify_refusal(reason);
+                        return {"refused", std::move(refused.reason), log, std::move(refused.code), std::move(refused.values)};
+                    }
             }
             return {"failed", {}, log};
         }
-        if (auto reason = full_check(*staging, cancel); !reason.empty())
-            return {requested_cancel() ? "canceled" : "failed", std::move(reason), log};
+        if (auto check = full_check_coded(*staging, cancel); !check.reason.empty())
+            return {requested_cancel() ? "canceled" : "failed", std::move(check.reason), log, std::move(check.code),
+                std::move(check.values)};
         if (!game_mods::publish_builtin(target.path, *staging, generated, error)) return {"failed", std::move(error), log};
         keep_staging = true; // renamed into place
         return {"complete", {}, log};

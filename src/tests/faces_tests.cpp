@@ -2,10 +2,13 @@
 #include "games/show24/faces.hpp"
 #include "mods/game_mods.hpp"
 #include "mods/pack_order.hpp"
+#include "show23/input_paths.hpp"
 
 #include <versions/records.hpp>
 
+#include <algorithm>
 #include <fstream>
+#include <format>
 #include <stdexcept>
 
 // Show 24's face import: the built-in pack, its folder entry and its checks. All data is synthetic.
@@ -240,14 +243,169 @@ TEST(builtin_face_pack_is_skipped_whole_for_old_runtimes_failed_checks_and_roste
     CHECK(overlay && overlay->packs == std::vector<std::string>{"Rosters"});
 }
 
-TEST(folder_entries_are_refused_in_player_packs)
+TEST(folder_entries_are_accepted_for_player_packs_when_the_runtime_reads_them)
 {
     faces_fixture fixture;
     fixture.write(fixture.relative(fixture.mods / "Heads/pack.json"),
         R"({"files":[{"path":"PS4/CHARACTERS/HEADS","source":"heads"}]})");
     fixture.write(fixture.relative(fixture.mods / "Heads/heads/OLD_ONE/OLD_ONE_HEAD.PS4"), "player pack");
-    const auto listed = game_mods::list(fixture.install, fixture.base, "show24");
-    CHECK(listed.size() == 1 && !listed[0].builtin && listed[0].detail.code == "missingSource");
+
+    std::string error;
+    const auto unsupported = game_mods::list(fixture.install, fixture.base, "show24");
+    CHECK(unsupported.size() == 1 && unsupported[0].detail.code == "folderNeedsUpdate" && unsupported[0].folders == 1);
+
+    const auto listed = game_mods::list(fixture.install, fixture.base, "show24", true);
+    CHECK(listed.size() == 1 && listed[0].error.empty() && listed[0].folders == 1 && listed[0].files == 2);
+    CHECK(!listed[0].missing_destination_count);
+
+    // Without a policy Play skips the pack; with folder files it writes one folder record.
+    const auto skipped = game_mods::build_overlay(fixture.install, fixture.base, error);
+    CHECK(skipped && skipped->manifest.empty() && skipped->skipped.size() == 1 &&
+        skipped->skipped[0].code == "folderNeedsUpdate");
+    const game_mods::builtin_policy policy{true, {}};
+    const auto overlay = game_mods::build_overlay(fixture.install, fixture.base, error, &policy);
+    CHECK(overlay && overlay->skipped.empty());
+    CHECK(overlay && overlay->manifest == "BBMODS1\nF\tPS4/CHARACTERS/HEADS\tHeads/heads\n");
+
+    // Install refuses the same pack without the capability and accepts it with it.
+    fixture.write("source/Pack/pack.json", R"({"files":[{"path":"PS4/CHARACTERS/HEADS","source":"heads"}]})");
+    fixture.write("source/Pack/heads/OLD_TWO/OLD_TWO_HEAD.PS4", "another pack");
+    game_mods::error_detail detail;
+    CHECK(!game_mods::import(fixture.install, fixture.root / "source/Pack", false, error, fixture.base, nullptr, &detail));
+    CHECK(detail.code == "folderNeedsUpdate");
+    const auto name = game_mods::import(fixture.install, fixture.root / "source/Pack", false, error, fixture.base, nullptr, &detail, true);
+    CHECK(name == "Pack" && detail.code.empty());
+}
+
+TEST(folder_entries_refuse_unsafe_children_missing_folders_and_overlaps)
+{
+    {
+        faces_fixture fixture;
+        fixture.write(fixture.relative(fixture.mods / "Long/pack.json"),
+            R"({"files":[{"path":"PS4/CHARACTERS/HEADS","source":"heads"}]})");
+        const auto component = std::string(120, 'a');
+        const auto child = fixture.mods / "Long/heads" / component / component / component / component / "child.bin";
+        const auto extended = fs::path(show23::input_paths::extended(child));
+        fs::create_directories(extended.parent_path());
+        { std::ofstream output(extended); output << "long"; CHECK(output.good()); }
+        const auto listed = game_mods::list(fixture.install, fixture.base, "show24", true);
+        CHECK(listed.size() == 1 && listed[0].detail.code == "folderPath");
+        CHECK(listed.size() == 1 && !listed[0].detail.values.empty() &&
+            listed[0].detail.values.front().first == "path" && listed[0].detail.values.front().second.size() > 480);
+    }
+    {
+        faces_fixture fixture;
+        fixture.write(fixture.relative(fixture.mods / "Wrong/pack.json"),
+            R"({"files":[{"path":"PS4/NOPE","source":"heads"}]})");
+        fixture.write(fixture.relative(fixture.mods / "Wrong/heads/face.bin"), "face");
+        const auto listed = game_mods::list(fixture.install, fixture.base, "show24", true);
+        CHECK(listed.size() == 1 && listed[0].detail.code == "folderDestination");
+    }
+    {
+        faces_fixture fixture;
+        fixture.write(fixture.relative(fixture.mods / "FolderFirst/pack.json"),
+            R"({"files":[{"path":"PS4/CHARACTERS/HEADS","source":"heads"},{"path":"PS4/CHARACTERS/HEADS/OLD_ONE/OLD_ONE_HEAD.PS4","source":"child.bin"}]})");
+        fixture.write(fixture.relative(fixture.mods / "FolderFirst/heads/face.bin"), "face");
+        fixture.write(fixture.relative(fixture.mods / "FolderFirst/child.bin"), "child");
+        fixture.write(fixture.relative(fixture.mods / "FileFirst/pack.json"),
+            R"({"files":[{"path":"PS4/CHARACTERS/HEADS/OLD_ONE/OLD_ONE_HEAD.PS4","source":"child.bin"},{"path":"PS4/CHARACTERS/HEADS","source":"heads"}]})");
+        fixture.write(fixture.relative(fixture.mods / "FileFirst/heads/face.bin"), "face");
+        fixture.write(fixture.relative(fixture.mods / "FileFirst/child.bin"), "child");
+        const auto listed = game_mods::list(fixture.install, fixture.base, "show24", true);
+        CHECK(listed.size() == 2);
+        for (const auto& pack : listed) CHECK(pack.detail.code == "folderOverlap");
+    }
+}
+
+TEST(builtin_face_pack_conflicts_with_another_packs_folder_entry)
+{
+    faces_fixture fixture;
+    fixture.generated(fixture.relative(fixture.pack));
+    fixture.write(fixture.relative(fixture.mods / "Folder/pack.json"),
+        R"({"files":[{"path":"FRONTEND/STATS","source":"stats"}]})");
+    fixture.write(fixture.relative(fixture.mods / "Folder/stats/extra.bin"), "face");
+    fixture.write(fixture.relative(fixture.mods / "load-order.txt"), "+_builtin-faces-121\n+Folder\n");
+    std::string error;
+    const auto policy = passing();
+    const auto overlay = game_mods::build_overlay(fixture.install, fixture.base, error, &policy);
+    CHECK(overlay && overlay->packs == std::vector<std::string>{"Folder"});
+    CHECK(overlay && overlay->skipped.size() == 1 && overlay->skipped[0].code == "facesConflict" &&
+        overlay->skipped[0].other == "Folder");
+}
+
+TEST(face_import_classifies_a_server_roster_refusal)
+{
+    auto refusal = faces::classify_refusal("The ROSTER.DAT roster cannot be read (invalid section lengths)");
+    CHECK(refusal.code == "rosterNotOriginal");
+    CHECK(refusal.values.size() == 1 && refusal.values[0].first == "file" && refusal.values[0].second == "ROSTER.DAT");
+    refusal = faces::classify_refusal("PLAYERS.BIN Is Invalid");
+    CHECK(refusal.code == "rosterNotOriginal" && refusal.values[0].second == "PLAYERS.BIN");
+    refusal = faces::classify_refusal("Not enough free space for the face import.");
+    CHECK(refusal.code == "serverRefused" && refusal.reason == "Not enough free space for the face import.");
+    CHECK(refusal.values.size() == 1 && refusal.values[0].first == "reason");
+    refusal = faces::classify_refusal("ROSTER.DAT was copied.");
+    CHECK(refusal.code == "serverRefused");
+}
+
+TEST(mod_loader_limit_errors_carry_their_values)
+{
+    const auto value = [](const game_mods::error_detail& detail, const std::string& key)
+    {
+        for (const auto& [name, text] : detail.values)
+            if (name == key) return text;
+        return std::string{};
+    };
+    faces_fixture fixture;
+    fixture.write(fixture.relative(fixture.mods / "Big/pack.json"), std::string(6 * 1024 * 1024, 'x'));
+    auto listed = game_mods::list(fixture.install, fixture.base, "show24", true);
+    CHECK(listed.size() == 1 && listed[0].detail.code == "packJson");
+    CHECK(value(listed[0].detail, "size") == "6.0" && value(listed[0].detail, "limit") == "4 MiB");
+    std::error_code ignored;
+    fs::remove_all(fixture.mods / "Big", ignored);
+
+    std::string rows;
+    for (int index = 0; index != 4097; ++index)
+    {
+        if (index) rows += ',';
+        rows += std::format(R"({{"path":"PS4/f{}.bin","source":"f.bin"}})", index);
+    }
+    fixture.write(fixture.relative(fixture.mods / "Many/pack.json"), "{\"files\":[" + rows + "]}");
+    fixture.write(fixture.relative(fixture.mods / "Many/f.bin"), "x");
+    listed = game_mods::list(fixture.install, fixture.base, "show24", true);
+    CHECK(listed.size() == 1 && listed[0].detail.code == "entryLimit");
+    CHECK(value(listed[0].detail, "count") == "4097" && value(listed[0].detail, "limit") == "4,096");
+}
+
+TEST(enabled_packs_over_the_entry_limit_are_skipped_with_the_counts)
+{
+    faces_fixture fixture;
+    std::string rows;
+    for (int index = 0; index != 4096; ++index)
+    {
+        if (index) rows += ',';
+        rows += std::format(R"({{"path":"PS4/f{}.bin","source":"f.bin"}})", index);
+    }
+    fixture.write(fixture.relative(fixture.mods / "Full/pack.json"), "{\"files\":[" + rows + "]}");
+    fixture.write(fixture.relative(fixture.mods / "Full/f.bin"), "x");
+    fixture.write(fixture.relative(fixture.mods / "One/pack.json"),
+        R"({"files":[{"path":"PS4/one.bin","source":"f.bin"}]})");
+    fixture.write(fixture.relative(fixture.mods / "One/f.bin"), "x");
+    fixture.write(fixture.relative(fixture.mods / "load-order.txt"), "+Full\n+One\n");
+    std::string error;
+    const game_mods::builtin_policy policy{true, {}};
+    const auto overlay = game_mods::build_overlay(fixture.install, fixture.base, error, &policy);
+    CHECK(overlay && overlay->packs == std::vector<std::string>{"Full"});
+    if (!overlay) return;
+    const auto skip = std::ranges::find_if(overlay->skipped, [](const auto& pack) { return pack.name == "One"; });
+    CHECK(skip != overlay->skipped.end() && skip->code == "overlayLimit");
+    const auto value = [&](const std::string& key)
+    {
+        if (skip == overlay->skipped.end()) return std::string{};
+        for (const auto& [name, text] : skip->detail.values)
+            if (name == key) return text;
+        return std::string{};
+    };
+    CHECK(value("count") == "1" && value("used") == "4096" && value("limit") == "4,096" && value("total") == "4097");
 }
 
 TEST(publishing_the_face_pack_keeps_a_player_pack_that_used_its_name)
