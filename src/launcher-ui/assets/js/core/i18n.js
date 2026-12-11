@@ -802,10 +802,10 @@
                         "rostersChanged": "The face import’s rosters changed. Run it again.",
                         "filesMismatch": "The face import’s files do not match its report. Run it again.",
                         "outOfDate": "The face import is out of date. Run it again.",
-                        "needsUpdate": "Set up the game with its 1.21 update first.",
+                        "needsUpdate": "Import faces needs the original 1.00 game folder plus the 1.21 update in its own folder, both chosen in Setup.",
                         "wait": "Wait until the game and other imports have finished.",
                         "closeGame": "Close the game before importing faces.",
-                        "rosterNotOriginal": "Your game folder’s {{file}} is not the original 1.00 file. Restore the original (Verify Files, or remove the roster mod from the game folder) and import again.",
+                        "rosterNotOriginal": "Your game folder’s {{file}} is not the original 1.00 file. Import faces needs the original 1.00 game folder plus the 1.21 update in its own folder, both chosen in Setup. If the 1.21 files were copied over the game folder, restore the original 1.00 files (or remove the roster mod from the game folder) and import again.",
                         "serverRefused": "The face import stopped: {{reason}}"
                     },
                     "skip": {
@@ -2185,10 +2185,10 @@
                         "rostersChanged": "Les effectifs de l’importation de visages ont changé. Relancez-la.",
                         "filesMismatch": "Les fichiers de l’importation de visages ne correspondent pas à son rapport. Relancez-la.",
                         "outOfDate": "L’importation de visages est obsolète. Relancez-la.",
-                        "needsUpdate": "Configurez d’abord le jeu avec sa mise à jour 1.21.",
+                        "needsUpdate": "L’importation des visages nécessite le dossier de jeu 1.00 d’origine et la mise à jour 1.21 dans son propre dossier, tous deux choisis dans Configurer.",
                         "wait": "Attendez la fin du jeu et des autres importations.",
                         "closeGame": "Fermez le jeu avant d’importer des visages.",
-                        "rosterNotOriginal": "Le fichier {{file}} de votre dossier de jeu n’est pas le fichier 1.00 d’origine. Restaurez l’original (Vérifier les fichiers, ou retirez le mod d’effectifs du dossier du jeu) et relancez l’importation.",
+                        "rosterNotOriginal": "Le fichier {{file}} de votre dossier de jeu n’est pas le fichier 1.00 d’origine. L’importation des visages nécessite le dossier de jeu 1.00 d’origine et la mise à jour 1.21 dans son propre dossier, tous deux choisis dans Configurer. Si les fichiers 1.21 ont été copiés par-dessus le dossier du jeu, restaurez les fichiers 1.00 d’origine (ou retirez le mod d’effectifs du dossier du jeu) et relancez l’importation.",
                         "serverRefused": "L’importation de visages s’est arrêtée : {{reason}}"
                     },
                     "skip": {
@@ -3425,10 +3425,10 @@
                         "rostersChanged": "Las plantillas de la importación de caras cambiaron. Vuelve a ejecutarla.",
                         "filesMismatch": "Los archivos de la importación de caras no coinciden con su informe. Vuelve a ejecutarla.",
                         "outOfDate": "La importación de caras está desactualizada. Vuelve a ejecutarla.",
-                        "needsUpdate": "Configura primero el juego con su actualización 1.21.",
+                        "needsUpdate": "La importación de caras necesita la carpeta original del juego 1.00 y la actualización 1.21 en su propia carpeta, ambas elegidas en Configurar.",
                         "wait": "Espera a que terminen el juego y las demás importaciones.",
                         "closeGame": "Cierra el juego antes de importar caras.",
-                        "rosterNotOriginal": "El archivo {{file}} de la carpeta del juego no es el archivo 1.00 original. Restaura el original (Verificar archivos, o quita el mod de plantilla de la carpeta del juego) y vuelve a importar.",
+                        "rosterNotOriginal": "El archivo {{file}} de la carpeta del juego no es el archivo 1.00 original. La importación de caras necesita la carpeta original del juego 1.00 y la actualización 1.21 en su propia carpeta, ambas elegidas en Configurar. Si copiaste los archivos 1.21 encima de la carpeta del juego, restaura los archivos 1.00 originales (o quita el mod de plantilla de la carpeta del juego) y vuelve a importar.",
                         "serverRefused": "La importación de caras se detuvo: {{reason}}"
                     },
                     "skip": {
@@ -4591,10 +4591,10 @@
                         "rostersChanged": "Составы в импорте лиц изменились. Запустите его снова.",
                         "filesMismatch": "Файлы импорта лиц не соответствуют его отчёту. Запустите его снова.",
                         "outOfDate": "Импорт лиц устарел. Запустите его снова.",
-                        "needsUpdate": "Сначала настройте игру с обновлением 1.21.",
+                        "needsUpdate": "Для импорта лиц нужна исходная папка игры 1.00 и обновление 1.21 в отдельной папке, обе выбраны в разделе «Настройка».",
                         "wait": "Дождитесь завершения игры и других импортов.",
                         "closeGame": "Закройте игру перед импортом лиц.",
-                        "rosterNotOriginal": "Файл {{file}} в папке игры не является исходным файлом 1.00. Восстановите оригинал (Проверить файлы или удалите мод составов из папки игры) и повторите импорт.",
+                        "rosterNotOriginal": "Файл {{file}} в папке игры не является исходным файлом 1.00. Для импорта лиц нужна исходная папка игры 1.00 и обновление 1.21 в отдельной папке, обе выбраны в разделе «Настройка». Если файлы 1.21 были скопированы поверх папки игры, восстановите исходные файлы 1.00 (или удалите мод составов из папки игры) и повторите импорт.",
                         "serverRefused": "Импорт лиц остановлен: {{reason}}"
                     },
                     "skip": {

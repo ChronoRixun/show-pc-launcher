@@ -514,7 +514,8 @@ namespace game_mods
             {
                 set_error(info.error, info.detail, "folderNeedsUpdate", folder_needs_update);
                 return info;
-            }            info.roster_warning = info.enabled && warn_about_rosters(game, entries);
+            }
+            info.roster_warning = info.enabled && warn_about_rosters(game, entries);
             if (base.empty() || info.auto_mapped || info.no_op) return info;
             for (const auto& mapping : entries)
             {
