@@ -236,6 +236,7 @@
                                 <div>
                                     <label for="online-play" data-i18n="online.switch">Play online</label>
                                     <span class="set-help" id="online-help" data-i18n="online.help">Play the DD friend challenge, Online Rated and DD Casual against other players from the game’s own menus. Both players need the same game files release; roster mods must match to play together.</span>
+                                    <button type="button" class="update-link" id="online-more-details" data-i18n="online.moreDetails">More details</button>
                                 </div>
                                 <input class="switch" type="checkbox" id="online-play" role="switch" aria-describedby="online-help online-status">
                             </div>
@@ -276,7 +277,7 @@
                         <div class="panel">
                             <div class="field">
                                 <label class="field-label" for="show26-dump-path"><span class="step-num" aria-hidden="true">1</span><span data-i18n="nav.caption">Game</span></label>
-                                <div class="row"><input class="path" id="show26-dump-path" type="text" data-i18n-placeholder="show26.dump" placeholder="PS5 app0 folder" aria-describedby="show26-dump-help" readonly><button type="button" class="btn btn-secondary" id="show26-dump-pick" data-i18n="setup.pickUpdateFolder">Choose folder</button></div>
+                                <div class="row"><input class="path" id="show26-dump-path" type="text" data-i18n-placeholder="show26.dump" placeholder="PS5 app0 folder" aria-describedby="show26-dump-help"><button type="button" class="btn btn-secondary" id="show26-dump-pick" data-i18n="setup.pickUpdateFolder">Choose folder</button></div>
                                 <p class="hint" id="show26-dump-help" data-i18n="show26.dumpHelp">Choose the PS5 app0 folder for PPSA30630, version 01.018.000.</p>
                             </div>
                             <details class="setup-advanced" id="show26-advanced">
@@ -567,6 +568,7 @@
                                     <div class="update-details"><div class="download-file" id="launcher-settings-import" hidden></div></div>
                                 </div>
                                 <div class="actions settings-controls update-controls">
+                                    <button type="button" class="btn btn-secondary" id="launcher-settings-update" hidden></button>
                                     <button type="button" class="btn btn-ghost" id="switch-stable" hidden><span data-i18n="settings.goStable">Switch back to Stable</span></button>
                                     <button type="button" class="btn btn-ghost" id="retry-launcher-version" hidden></button>
                                 </div>

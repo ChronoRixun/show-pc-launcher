@@ -613,7 +613,9 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
 
         show_window(lib, path);
 
-        return versioned_start::restarting() ? 75 : 0;
+        const auto exit_code = versioned_start::restarting() ? 75 : 0;
+        utils::logger::write("launcher: exiting (code {})", exit_code);
+        return exit_code;
     }
     catch (std::exception& e)
     {

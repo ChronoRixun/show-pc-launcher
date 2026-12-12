@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.3
+
+- Settings > Updates: the launcher's own row has an **Update** button when a newer launcher is available, so the one-click update is there as well as in the bar at the top.
+- Mods page: the On/Off switch stays visible in a 1380×805 window when a pack's notes are long; the pack's text wraps beside it.
+- MLB The Show 26: in **Set up** you can type or paste the PS5 app0 folder path as well as choose it.
+- MLB The Show 24: the **Play online** help has a **More details** link that opens the online play page for your language in your browser.
+- The support log records when the launcher closes.
+
 ## 1.9.2
 
 - Mod packs can list a whole folder with one `files` entry, so a large pack no longer needs thousands of file entries. With MLB The Show 24 Beta game files that include the feature, the pack folder's files replace the game's files below the destination and the rest stay stock; a later pack still wins where packs overlap. Folder entries need the newer MLB The Show 24 Beta engine; on older game files the launcher says so instead of loading the pack.

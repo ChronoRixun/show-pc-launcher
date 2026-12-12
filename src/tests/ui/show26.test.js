@@ -156,6 +156,33 @@ test('show26 can Continue with app0 alone and can choose a trusted package under
     assert.equal(view.requests.some(({ command }) => command === 'fetch-show26-cards'), false);
 });
 
+test('Show 26 Setup takes a typed or pasted app0 folder like the folder picker', async () => {
+    const view = open({}, { 'setup-show26': { busy: false, step: 3 } });
+    await view.clock.advance(0);
+    view.id('setup-open').click();
+    const field = view.id('show26-dump-path');
+    assert.equal(field.hasAttribute('readonly'), false);
+    field.value = 'S:\\Typed app0';
+    field.dispatchEvent(new view.window.Event('change'));
+    await view.clock.advance(0);
+    assert.equal(view.id('show26-setup-start').disabled, false);
+    assert.equal(view.requests.some(({ command }) => command === 'browse-folder'), false);
+    // Enter applies a pasted path the same way, and an empty field keeps the recorded folder.
+    field.focus();
+    field.value = 'T:\\Pasted app0';
+    field.dispatchEvent(new view.window.KeyboardEvent('keydown', { key: 'Enter' }));
+    await view.clock.advance(0);
+    assert.equal(field.value, 'T:\\Pasted app0');
+    field.value = '';
+    field.dispatchEvent(new view.window.Event('change'));
+    await view.clock.advance(0);
+    assert.equal(field.value, 'T:\\Pasted app0');
+    view.id('show26-setup-start').click();
+    await view.clock.advance(0);
+    const setup = view.requests.find(({ command }) => command === 'setup-show26');
+    assert.equal(setup.payload.dump, 'T:\\Pasted app0');
+});
+
 test('show26 setup shows and copies accepted metadata in receipt order', async () => {
     const acceptances = [
         'accepted: sce_sys/param.json differs only in pubtools',

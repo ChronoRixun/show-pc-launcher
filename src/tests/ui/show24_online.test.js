@@ -17,7 +17,8 @@ const show24 = {
 };
 const ready = { ready: true, setUp: true, version: '1.00', folder: 'Q:\\Show24' };
 const LANGUAGES = ['en', 'fr', 'es', 'ru'];
-const KEYS = ['online.title', 'online.switch', 'online.help', 'online.name', 'online.nameHelp', 'online.needsOnline',
+const KEYS = ['online.title', 'online.switch', 'online.help', 'online.moreDetails', 'online.moreDetailsFailed',
+    'online.name', 'online.nameHelp', 'online.needsOnline',
     'online.nextPlay', 'online.needsName', 'online.abandonedMatch', 'play.onlineName', 'play.onlineLaunch', 'play.onlineTimeout',
     'play.onlineExit', 'play.onlineOutput', 'play.offlineNotice', 'play.offlineReason.onlineName',
     'play.offlineReason.onlineService', 'play.offlineReason.onlineLaunch', 'play.offlineReason.onlineOutput',
@@ -284,6 +285,29 @@ test('show24 online: a failed online setup names the reason and how to play offl
         assert.match(message, expected);
         assert.match(message, /turn off “Play online” to play offline/i);
         if (code) assert.equal(view.id('play-result-log').textContent, 'cannot configure the friend runtime');
+    }
+});
+
+test('show24 online: More details opens the page for the launcher language', async () => {
+    const pages = {
+        en: 'https://chronorixun.github.io/show-pc-patch-notes/online.html',
+        fr: 'https://chronorixun.github.io/show-pc-patch-notes/fr/online.html',
+        es: 'https://chronorixun.github.io/show-pc-patch-notes/es/online.html',
+        ru: 'https://chronorixun.github.io/show-pc-patch-notes/ru/online.html'
+    };
+    for (const language of LANGUAGES) {
+        const view = open({
+            'get-settings': { playerName: 'Local_Batter', language, channel: 'stable' },
+            'open-online-help': true
+        });
+        await show(view);
+        const link = view.id('online-more-details');
+        assert.equal(link.hidden, false);
+        assert.equal(link.textContent, view.window.LauncherI18n.t('online.moreDetails'));
+        link.click();
+        await view.clock.advance(0);
+        const sent = view.sent('open-online-help').at(-1);
+        assert.equal(sent.payload.url, pages[language]);
     }
 });
 

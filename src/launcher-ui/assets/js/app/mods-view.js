@@ -99,7 +99,7 @@
                     ${notices.map(notice => '<div class="small">' + escapeHtml(notice) + '</div>').join('')}
                     ${adds}
                 </div>
-                <div role="cell"><input type="checkbox" class="switch content-pack-enabled" role="switch" aria-label="${escapeHtml(t('mods.enableNamed', { name: title }))}" ${focus('enabled')}${mod.enabled ? ' checked' : ''}${mod.error && !mod.enabled ? ' disabled' : ''}></div>
+                <div role="cell" class="mod-switch"><input type="checkbox" class="switch content-pack-enabled" role="switch" aria-label="${escapeHtml(t('mods.enableNamed', { name: title }))}" ${focus('enabled')}${mod.enabled ? ' checked' : ''}${mod.error && !mod.enabled ? ' disabled' : ''}></div>
                 <div class="mod-move" role="cell">
                     ${iconButton('up', 'up', 'mods.moveUp', builtin || index === 0 || (index === 1 && firstBuiltin(gameId)))}
                     ${iconButton('down', 'down', 'mods.moveDown', builtin || index === count - 1)}

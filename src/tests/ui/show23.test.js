@@ -1435,6 +1435,41 @@ test('a ready update disables restart while a runtime session is active', async 
     assert.equal(view.id('channel-stable').disabled, true);
 });
 
+test('Settings > Updates offers the launcher update with the same command as the bar', async () => {
+    const available = { enabled: true, canInstall: true, state: 'available', latest: '1.9.3', current: '1.9.2', size: 1048576 };
+    const view = open({ 'get-settings': { language: 'en', offline: false },
+        'get-launcher-update': () => available, 'check-launcher-update': () => available,
+        'start-launcher-update': true });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    const button = view.id('launcher-settings-update');
+    assert.equal(button.hidden, false);
+    assert.equal(button.textContent, 'Update');
+    view.window.showMessageBox = async () => 1;
+    // The bar's own button runs act() (the harness does not call onclick); Settings must reach the same command.
+    await view.window.LauncherUpdate.act();
+    await view.clock.advance(0);
+    assert.equal(view.requests.filter(item => item.command === 'start-launcher-update').length, 1);
+    view.id('launcher-settings-update').click();
+    await view.clock.advance(0);
+    assert.equal(view.requests.filter(item => item.command === 'start-launcher-update').length, 2);
+});
+
+test('Settings hides the launcher update button when none is offered', async () => {
+    let status = { enabled: true, canInstall: true, state: 'up-to-date', current: '1.9.2' };
+    const view = open({ 'get-settings': { language: 'en', offline: false },
+        'get-launcher-update': () => status, 'check-launcher-update': () => status });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('launcher-settings-update').hidden, true);
+    status = { enabled: true, canInstall: true, state: 'downloading', latest: '1.9.3', current: '1.9.2' };
+    await view.window.LauncherUpdate.refresh();
+    await view.clock.advance(0);
+    assert.equal(view.id('launcher-settings-update').hidden, true);
+});
+
 test('version retry queues only the failed slot the player confirms', async () => {
     const status = { enabled: true, canInstall: true, state: 'up-to-date',
         failedFolder: '0.1.3-beta.2~2', failedVersion: '0.1.3-beta.2' };
@@ -1486,6 +1521,20 @@ test('Play displays the broken mod notice while the game is running', async () =
     assert.equal(view.id('play-mods-skipped').textContent, '1 mod was skipped: Broken — A source is missing.');
     assert.equal(view.id('play-mods-skipped').hidden, false);
     assert.equal(view.id('play-result').hidden, true);
+});
+
+test('Play does not report a skipped pack that adds files as a no-op', async () => {
+    const view = open({
+        'get-show23': { setUp: true, ready: true },
+        'play-show23': true,
+        'get-play': { phase: 'playing', modsSkipped: 1, modName: 'Adds', modReason: 'Adds 3 new files' }
+    });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(0);
+    const line = view.id('play-mods-skipped').textContent;
+    assert.match(line, /Adds 3 new files/);
+    assert.doesNotMatch(line, /replace any game files/);
 });
 
 test('Play translates a pack with folder entries or one over the entry limit', async () => {

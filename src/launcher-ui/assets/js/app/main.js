@@ -1061,6 +1061,23 @@
         if (focus) $('show26-dump-pick').focus();
     }
 
+    // A Show 26 Setup folder, picked or typed: both go through here, so the text behaves as if chosen.
+    function usePreviewPath(field, path) {
+        const tile = cur();
+        if (!path || !tile || !isCurrent(tile) || tile.setupBusy || state.page !== 'setup') return false;
+        tile.inputs[field] = path;
+        tile.setupReply = null;
+        paintPreviewSetup(tile);
+        return true;
+    }
+
+    // An empty field keeps the recorded folder, as the folder picker's Cancel does.
+    function commitPreviewPath(field) {
+        const tile = cur();
+        if (tile?.desc.features.preview && isCurrent(tile) && state.page === 'setup')
+            usePreviewPath(field, $('show26-' + field + '-path').value) || paintPreviewSetup(tile);
+    }
+
     async function previewTask(tile, action, payload) {
         let reply = await run(tile.desc.commands[action], payload);
         while (reply?.busy) {
@@ -1747,6 +1764,14 @@
         const launcher = currentPart('launcher');
         $('launcher-installed-version').textContent = launcher.version || t('settings.noVersion');
         paintPartStatus($('part-status-launcher'), launcher);
+        // The same update the top bar offers, on the launcher's own row in Settings > Updates.
+        const update = window.LauncherUpdate?.status;
+        const updateButton = $('launcher-settings-update');
+        if (updateButton) {
+            updateButton.hidden = !update?.enabled || !update.canInstall ||
+                !['available', 'failed'].includes(update.state);
+            updateButton.textContent = t('launcherUpdate.update');
+        }
         const stamp = Math.max(state.parts.checkedAt || 0, window.LauncherUpdate.status?.checkedAt || 0);
         const checked = stamp ? t('settings.checked', {
             time: new Intl.DateTimeFormat(window.LauncherI18n.getLanguage(), { hour: '2-digit', minute: '2-digit' }).format(stamp)
@@ -1961,12 +1986,15 @@
         });
         for (const field of ['dump', 'runtime']) {
             bind('show26-' + field + '-pick', 'click', async () => {
-                const tile = cur();
                 const path = await run('browse-folder');
-                if (!path || !isCurrent(tile) || tile.setupBusy || state.page !== 'setup') return;
-                tile.inputs[field] = path;
-                tile.setupReply = null;
-                paintPreviewSetup(tile);
+                if (path) usePreviewPath(field, path);
+            });
+        }
+        for (const event of ['change', 'keydown']) {
+            bind('show26-dump-path', event, e => {
+                if (event === 'keydown' && e.key !== 'Enter') return;
+                if (event === 'keydown') e.preventDefault();
+                commitPreviewPath('dump');
             });
         }
         bind('setup-back', 'click', () => returnHome('setup-open'));
@@ -2781,9 +2809,24 @@
         window.showToast(t(message), 'error');
     }
 
+    // The online play notes on the patch-notes site, one page per launcher language.
+    const onlineHelpPages = {
+        en: 'https://chronorixun.github.io/show-pc-patch-notes/online.html',
+        fr: 'https://chronorixun.github.io/show-pc-patch-notes/fr/online.html',
+        es: 'https://chronorixun.github.io/show-pc-patch-notes/es/online.html',
+        ru: 'https://chronorixun.github.io/show-pc-patch-notes/ru/online.html'
+    };
+
+    async function openOnlineHelp() {
+        const url = onlineHelpPages[window.LauncherI18n?.getLanguage()] || onlineHelpPages.en;
+        if (await run('open-online-help', { url }) === true) return;
+        window.showToast(t('online.moreDetailsFailed'), 'error');
+    }
+
     function wireControls() {
         bind('community', 'click', openCommunity);
         bind('open-community', 'click', openCommunity);
+        bind('online-more-details', 'click', openOnlineHelp);
         bind('settings', 'click', openSettings);
         bind('manage-updates', 'click', async () => {
             await openSettings();
@@ -2875,6 +2918,7 @@
             await opening;
         });
         bind('retry-launcher-version', 'click', () => window.LauncherUpdate.retry());
+        bind('launcher-settings-update', 'click', () => updateLauncher());
         bind('stop-play', 'click', async () => {
             const tile = cur();
             if (await run(tile.desc.commands.stopPlay)) $('stop-play').disabled = true;

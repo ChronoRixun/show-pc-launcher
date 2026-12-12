@@ -1,6 +1,6 @@
 # MLB The Show 26
 
-Choose **Set up**, select your PS5 app0 folder for `PPSA30630` version `01.018.000`, and choose **Continue**. The launcher first checks the game folder. It downloads a package as needed, verifies it, and runs its `prepare26.py` against the dump in place. To point Setup at an extracted package, open **Use a package folder you already have** and choose a trusted package.
+Choose **Set up**, select your PS5 app0 folder for `PPSA30630` version `01.018.000` (choose it, or type or paste its path), and choose **Continue**. The launcher first checks the game folder. It downloads a package as needed, verifies it, and runs its `prepare26.py` against the dump in place. To point Setup at an extracted package, open **Use a package folder you already have** and choose a trusted package.
 
 **Settings > Updates** shows the confirmed package version, available downloads and space used by kept versions. Show 26 follows the launcher's Stable or Beta channel by default and supports its own setting.
 

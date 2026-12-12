@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { page, test } = require('./harness');
 
 // The Mods page row: a pack that lists folder entries shows folders and files.
@@ -45,4 +47,19 @@ test('mods view: a pack with folder entries shows folder and file counts in ever
     view.window.LauncherI18n.setLanguage('en');
     assert.equal(view.window.LauncherI18n.t('mods.folderFileCount',
         { folders: 3, files: 8, size: '4.0 KB' }), '3 folders, 8 files, 4.0 KB');
+});
+
+test('mods view: the On/Off switch owns a fixed column and the pack text takes the rest', async () => {
+    const view = open([
+        { name: 'Long', enabled: true, files: 2, size: 1024, noOp: true,
+            missingDestinationCount: 1, missingDestinations: ['PS4/UI/FRONTEND/FRONTEND.LANG_EN'] }
+    ]);
+    await render(view);
+    const cell = view.document.querySelector('.content-pack .mod-switch');
+    assert.ok(cell);
+    assert.ok(cell.querySelector('input.switch.content-pack-enabled'));
+    const css = fs.readFileSync(path.join(__dirname, '../../launcher-ui/assets/css/main.css'), 'utf8');
+    assert.match(css, /\.mod-switch\s*\{[^}]*min-width:\s*64px/);
+    assert.match(css, /\.mod-switch\s*\{[^}]*flex:\s*0 0 auto/);
+    assert.match(css, /\.mod-info\s*\{[^}]*min-width:\s*0/);
 });

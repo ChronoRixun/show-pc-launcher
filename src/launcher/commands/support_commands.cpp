@@ -331,6 +331,28 @@ namespace commands::support_commands
             response.SetBool(reinterpret_cast<INT_PTR>(opened) > 32);
         });
 
+        // The online play notes on the project's patch-notes site. The page's link names its language's
+        // page; only these four published paths are opened in the browser.
+        cef_ui.add_command("open-online-help", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            constexpr std::string_view pages[] = {
+                "https://chronorixun.github.io/show-pc-patch-notes/online.html",
+                "https://chronorixun.github.io/show-pc-patch-notes/fr/online.html",
+                "https://chronorixun.github.io/show-pc-patch-notes/es/online.html",
+                "https://chronorixun.github.io/show-pc-patch-notes/ru/online.html"
+            };
+            const auto url = string_value(value, "url");
+            if (utils::flags::has_flag("offline") ||
+                std::ranges::find(pages, std::string_view{url}) == std::end(pages))
+            {
+                response.SetBool(false);
+                return;
+            }
+            const auto path = utils::string::utf8_to_path(url);
+            const auto opened = ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            response.SetBool(reinterpret_cast<INT_PTR>(opened) > 32);
+        });
+
         // Support > Copy diagnostics: local facts only, redacted (support/diagnostics.hpp).
         cef_ui.add_command("get-support-diagnostics", [](const rapidjson::Value&, rapidjson::Document& response)
         {

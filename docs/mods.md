@@ -44,14 +44,15 @@ playable game. For example, put a translation at
 `PS4/UI/FRONTEND/FRONTEND.LANG_EN` inside the pack to replace the file at
 the same path in the game. The Mods page shows how many files it mapped.
 Either key takes precedence over automatic mapping, including an empty
-array. A pack that replaces nothing displays a notice on the Mods page
-and is skipped at Play if it has zero entries.
+array. A pack with no entries displays the notice that it replaces nothing
+on the Mods page, and Play skips it.
 
-An explicit `files` entry that does not match a stock file gets a warning
-on the Mods page. For example, use `PS4/UI/FRONTEND/FRONTEND.LANG_EN`,
-including the `PS4/` prefix. If all file entries miss and there are no
-redirects, the page also shows the notice that the pack replaces nothing.
-Play still passes those entries to the engine so packs can add new files.
+An explicit `files` entry that does not match a stock file is listed on the
+Mods page under one folded line that says how many files the pack adds. For
+example, use `PS4/UI/FRONTEND/FRONTEND.LANG_EN`, including the `PS4/` prefix.
+Play still passes those entries to the engine so packs can add new files. The
+notice that a pack replaces nothing is for a pack with no entries at all,
+which Play does not pass to the engine.
 
 Use relative paths with forward slashes. The launcher also accepts backslashes
 in destination paths and converts them to forward slashes. Each path is limited to 480 UTF-8
