@@ -358,7 +358,7 @@ def settings_per_game(work, exe, env, name, packager):
     runtime = {"game": "show23", "heading": "MLB The Show 23", "channel": "game-channel-show23",
                "version": "Engine and server · 0.2.8",
                "primary": ["game-channel-download-show23", "settings-update-runtime"], "restore": "settings-rollback-runtime"}
-    shared = {"launcher": ["switch-stable", "retry-launcher-version"], "shared": ["check-parts"], "tables": 0}
+    shared = {"launcher": ["launcher-settings-update", "switch-stable", "retry-launcher-version"], "shared": ["check-parts"], "tables": 0}
     with session(instance, available_ports()[0], exe, env) as launcher:
         games = ["show23", "show20", "show24", "show26", "fixture"]
         tile = next(tile for tile in launcher.command("get-games") if tile["key"] == "show20")

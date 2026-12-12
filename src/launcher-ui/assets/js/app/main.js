@@ -1768,7 +1768,7 @@
         const update = window.LauncherUpdate?.status;
         const updateButton = $('launcher-settings-update');
         if (updateButton) {
-            updateButton.hidden = !update?.enabled || !update.canInstall ||
+            updateButton.hidden = !update?.enabled || !update.canInstall || !!window.IS_OFFLINE ||
                 !['available', 'failed'].includes(update.state);
             updateButton.textContent = t('launcherUpdate.update');
         }
