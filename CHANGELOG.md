@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.6
+
+- Internal: a command-line mode used to build offline bundles; nothing changes for players.
+
 ## 1.9.5
 
 - MLB The Show 26: **Set up** warns before Prepare when the launcher folder path is too long for Windows, and names the folder to move, for example to `C:\show-pc`.

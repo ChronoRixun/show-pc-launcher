@@ -4923,6 +4923,144 @@ def home_runtime_download(work, exe, env, name):
             "active": active["ready"], "zipRequests": [path for path in requests if path.endswith(".zip")]}
 
 
+@contextlib.contextmanager
+def preload_stable_feed(directory, releases):
+    """A loopback feed of game release lists and their assets, for the hidden -preload-stable mode.
+
+    `releases` maps (repository, tag) to (prerelease, {asset name: bytes}). The launcher asks the API
+    shape of a fixture feed (/repos/<repo>/releases) and downloads by tag from /<repo>/releases/download/.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    requests = []
+
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=str(directory), **kwargs)
+
+        def do_GET(self):
+            requests.append(self.path)
+            if self.path.endswith(".zip"):
+                time.sleep(0.02)  # keep the process observable for the no-window check
+            super().do_GET()
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer((LOOPBACK, 0), Handler) as service:
+        port = service.server_port
+        origin = f"http://{LOOPBACK}:{port}"
+        by_repo = {}
+        for (repo, tag), (prerelease, assets) in releases.items():
+            for name, data in assets.items():
+                write(directory / repo / "releases/download" / tag / name, data)
+            by_repo.setdefault(repo, []).append({
+                "tag_name": tag, "prerelease": prerelease, "draft": False,
+                "assets": [{"name": name, "size": len(data),
+                            "browser_download_url": f"{origin}/{repo}/releases/download/{tag}/{name}"}
+                           for name, data in assets.items()]})
+        for repo, entries in by_repo.items():
+            write(directory / "repos" / repo / "releases", (json.dumps(entries[::-1]) + "\n").encode("ascii"))
+        thread = threading.Thread(target=service.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield requests, port
+        finally:
+            service.shutdown()
+            thread.join()
+
+
+def preload_stable_mode(work, exe, env, name):
+    """The hidden -preload-stable mode (docs/design.md#offline-bundle-preload): with the launcher and
+    every game set to Beta and a newer Beta set published, one windowless run downloads and assembles
+    only the Latest stable set of Show 20, 23, 24 and 26, prints and logs one line per game, writes no
+    channel setting and exits 0; -offline then fails all four without a request."""
+    instance = f"{name}-preload"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "preload-stable"
+    stable = {"show20": "0.1.3", "show23": "0.1.3", "show24": "0.1.3", "show26": "0.1.5"}
+    beta = {"show20": "0.2.0-beta.1", "show23": "0.2.0-beta.1", "show24": "0.2.0-beta.1", "show26": "0.2.0-beta.1"}
+    repos = {"show20": "ChronoRixun/show20-pc", "show23": GAME_REPO,
+             "show24": "ChronoRixun/show24-pc", "show26": "ChronoRixun/show26-pc"}
+    releases = {}
+    for game in ("show20", "show23", "show24"):
+        for version, prerelease in ((stable[game], False), (beta[game], True)):
+            draft = root / f"{game}-{version}"
+            stage_bundle(draft, version, game=game)
+            releases[(repos[game], f"set-v{version}")] = (
+                prerelease, RUNTIME_SET["build"](draft, version, game, "1.1.0"))
+    for version, selected in ((stable["show26"], "stable"), (beta["show26"], "beta")):
+        fixture, _ = show26_part_feed(version, b"fixture runtime")
+        assets = dict(fixture.sets[version])
+        index = json.loads(assets["set.json"])
+        index["channel"] = selected
+        assets["set.json"] = json.dumps(index).encode("ascii")
+        releases[(repos["show26"], f"v{version}")] = (selected == "beta", assets)
+
+    settings = {"launcher-update-channel": "beta", "show20-runtime-channel": "beta",
+                "show23-runtime-channel": "beta", "show24-runtime-channel": "beta",
+                "show26-runtime-channel": "beta"}
+    write(data / "user/properties.json", (json.dumps(settings, indent=2) + "\n").encode())
+
+    def run_mode(arguments, feed_port, run_instance):
+        process = subprocess.Popen([exe, "-portable", "-test-instance", run_instance, *arguments],
+                                   cwd=exe.parent, env=dict(env, LAUNCHER_FIXTURE_PORT=str(feed_port)),
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   creationflags=subprocess.CREATE_NO_WINDOW)
+        windows = []
+        finished = threading.Event()
+
+        def watch():
+            while process.poll() is None and not finished.is_set():
+                windows.extend(visible_windows(process.pid))
+                time.sleep(0.005)
+
+        watcher = threading.Thread(target=watch, daemon=True)
+        watcher.start()
+        try:
+            output, error = process.communicate(timeout=180)
+        finally:
+            finished.set()
+            watcher.join(5)
+        assert not windows, windows
+        return process.returncode, output.decode("utf-8", errors="replace"), error.decode("utf-8", errors="replace")
+
+    with preload_stable_feed(root / "feed", releases) as (requests, port):
+        code, output, error = run_mode(["-preload-stable"], port, instance)
+        offline_code, offline_output, offline_error = run_mode(
+            ["-preload-stable", "-offline"], port, f"{instance}-offline")
+
+    expected = [f"preload {game} {stable[game]}: ok" for game in stable] + ["preload done: 4 ok, 0 failed"]
+    # The launcher's own log lines (release index, downloads) reach stdout too; these are the mode's lines.
+    reported = [line for line in output.splitlines() if line.startswith("preload ")]
+    assert code == 0, (code, output, error)
+    assert reported == expected, reported
+
+    packages = data / "packages"
+    assembled = [packages / f"{game}-{stable[game]}" for game in ("show20", "show23", "show24")]
+    assembled.append(packages / "show26-sets" / stable["show26"])
+    for folder in assembled:
+        assert (folder / "set.json").is_file(), folder
+    for game in stable:
+        assert not (packages / f"{game}-{beta[game]}").exists(), game
+        assert not (packages / "show26-sets" / beta[game]).exists(), game
+
+    stored = json.loads((data / "user/properties.json").read_bytes())
+    for key, value in settings.items():
+        expect(stored.get(key), value)
+    log = (data / "data/logs/preload-stable.log").read_text(encoding="utf-8")
+    assert log.splitlines() == expected, log
+
+    zips = [path for path in requests if path.endswith(".zip")]
+    assert zips and not any(beta[game] in path for path in zips for game in beta), zips
+    offline_expected = [f"preload {game}: failed: offline mode" for game in stable] + ["preload done: 0 ok, 4 failed"]
+    reported_offline = [line for line in offline_output.splitlines() if line.startswith("preload ")]
+    assert offline_code == 1, (offline_code, offline_output, offline_error)
+    assert reported_offline == offline_expected, reported_offline
+    return {"exitCode": code, "lines": expected, "assembled": [folder.name for folder in assembled],
+            "zipRequests": len(zips), "offline": {"exitCode": offline_code, "lines": offline_expected},
+            "channelSettings": settings}
+
+
 def game_update_notice(work, exe, env, name, packager):
     """The start-up update check and Update and play (docs/game-channel.md#update-notice), against the
     fixture game feed: (a) a newer Show 23 set shows Update available on the tile and Home, and Play's
@@ -6165,6 +6303,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
         return {"exitCode": process.returncode, "trace": recorded}
 
     report.check("dummy-engine-exit", dummy_engine_exit)
+    report.check("preload-stable", lambda: preload_stable_mode(work, exe, env, name))
     try:
         with session(name, port, exe, env) as launcher:
             def isolation():

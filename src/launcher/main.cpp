@@ -2,8 +2,11 @@
 #include <brand.hpp>
 #include "cef/cef_ui.hpp"
 #include "commands/commands.hpp"
+#include "commands/show26_preview.hpp"
 #include "games/dry_run.hpp"
+#include "games/game.hpp"
 #include "games/show24/online.hpp"
+#include "games/show26.hpp"
 #include "games/selftest.hpp"
 #include "show23/shortcuts.hpp"
 #include "updater/launcher_update.hpp"
@@ -14,6 +17,7 @@
 #include "show23/server_paths.hpp"
 #include "updater/game_channel.hpp"
 #include "updater/part_store.hpp"
+#include "updater/preload_stable.hpp"
 #include "updater/release_source.hpp"
 #include "test_hooks/test_env.hpp"
 #include "show23/game_record.hpp"
@@ -497,6 +501,79 @@ namespace
         return code;
     }
 #endif
+
+    int preload_stable_steps()
+    {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+        const auto appdata = utils::properties::get_appdata_path();
+        std::error_code error;
+        const auto logs = appdata / "data" / "logs";
+        std::filesystem::create_directories(logs, error);
+        // Normal runs work from the data folder; the launcher's own log follows the same path.
+        std::filesystem::current_path(appdata, error);
+        std::ofstream log(logs / preload_stable::log_file, std::ios::binary | std::ios::trunc);
+        const auto publish = [&log](const std::string& line)
+        {
+            const auto text = line + "\r\n";
+            DWORD written{};
+            WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+            if (!log) return;
+            log.write(text.data(), static_cast<std::streamsize>(text.size()));
+            log.flush();
+        };
+        const auto version = launcher_update::running_version();
+        const auto fetch = [version](const std::string_view game, const release_channel::channel selected,
+                                     std::string& set_version) -> std::string
+        {
+            if (game == show26::key) return commands::show26_preview::download_stable_set(set_version);
+            const auto* descriptor = game == games::show20.key ? &games::show20 :
+                game == games::show23.key ? &games::show23 : &games::show24;
+            const auto checked = game_channel::check(*descriptor, selected, version);
+            if (!checked.found)
+            {
+                set_version = checked.needs_version;
+                return checked.error.empty() ? "No runtime set is available on Stable." : checked.error;
+            }
+            set_version = checked.found->set.version;
+            const auto fetched = game_channel::fetch(*descriptor, *checked.found, version, {}, {}, {});
+            if (!fetched.error.empty()) return fetched.error;
+            if (fetched.bundle.empty()) return "The runtime set was not assembled.";
+            if (game_channel::select_bundle(*descriptor, {}) != fetched.bundle)
+                return "The assembled set is not the one the launcher offers.";
+            return {};
+        };
+        // The persistent Settings switch counts as -offline; the mode then fails every game without a request.
+        const auto offline = utils::flags::has_flag("offline") ||
+            utils::properties::load(property_keys::OFFLINE_MODE) == "true";
+        const auto results = preload_stable::run(offline, fetch, [&publish](const auto& result)
+        {
+            publish(preload_stable::line(result));
+        });
+        publish(preload_stable::summary(results));
+        return preload_stable::exit_code(results);
+    }
+
+    int run_preload_stable()
+    {
+        try
+        {
+            return preload_stable_steps();
+        }
+        catch (const std::exception& error)
+        {
+            const auto text = std::string("preload failed: ") + error.what() + "\r\n";
+            DWORD written{};
+            WriteFile(GetStdHandle(STD_ERROR_HANDLE), text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+            return 1;
+        }
+        catch (...)
+        {
+            constexpr auto text = std::string_view("preload failed: unexpected error\r\n");
+            DWORD written{};
+            WriteFile(GetStdHandle(STD_ERROR_HANDLE), text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+            return 1;
+        }
+    }
 }
 
 int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
@@ -542,6 +619,8 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
         if (utils::flags::has_flag("-manual-setup")) return run_manual(manual_action::setup);
         if (utils::flags::has_flag("-manual-import")) return run_manual(manual_action::import_cards);
         if (utils::flags::has_flag("-manual-update")) return run_manual(manual_action::update_runtime);
+        if (utils::flags::has_flag("preload-stable") || utils::flags::has_flag("-preload-stable"))
+            return run_preload_stable();
         if (is_subprocess())
         {
             set_working_directory();

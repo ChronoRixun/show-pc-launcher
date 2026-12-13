@@ -95,6 +95,10 @@ Fresh setup records the initial server version in `manifests/server-state-versio
 Play raises the server floor before starting a newer server. Manual Play records it before handing off to the timed session. Runtime restoration, Play, card import and Repair enforce this floor. Runtime activation and restoration write only runtime files and manifests. Standalone server executables still need their own check of the state file's writer version.
 
 
+## Offline bundle preload
+
+`show-pc.exe -preload-stable` is a hidden command-line mode used only by the bundle builder. Without a window it downloads, verifies and assembles the Latest stable runtime set of MLB The Show 20, 23, 24 and 26, in that order, into the launcher's package cache (`packages/<game>-<version>` for 20, 23 and 24 and `packages/show26-sets/<version>` for Show 26), whatever update channel the launcher or a game is set to; it writes nothing into an install folder and never runs Set up. Each game's result is printed and also written to `data/logs/preload-stable.log`, and the process exits 0 only when all four succeed.
+
 ## Import from show23-pc
 
 The show23-pc launcher (0.2.x) and this one share the Show 23 install format, so an install set up by show23-pc is adopted where it is, by path ([import.cpp](../src/launcher/migration/import.cpp)). Saves, Diamond Dynasty progress, imported cards and the runtime records stay in the install; the import writes nothing there and repairs nothing.

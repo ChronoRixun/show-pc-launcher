@@ -1963,6 +1963,42 @@ namespace commands::show26_preview
         response.AddMember("update", notice, a);
     }
 
+    std::string download_stable_set(std::string& version)
+    {
+        version.clear();
+        if (offline()) return "Offline mode.";
+        auto checked = check_feed(release_channel::channel::stable, std::stop_token{});
+        const auto launcher = launcher_version();
+        const auto root = cache_root();
+        const show26_packages::progress report{};
+        if (checked.multipart)
+        {
+            version = checked.multipart->set.version;
+            const auto result = sets::fetch(root, *checked.multipart, report, checked_download::download_file);
+            if (!result.error.empty()) return result.error;
+            if (result.package != sets::folder(root, version))
+                return "The Show 26 set was not assembled in the package cache.";
+            const auto newest = sets::newest(root, release_channel::channel::stable, launcher);
+            if (!newest || newest->version != version)
+                return "The assembled Show 26 set is not the newest stable one.";
+            return {};
+        }
+        if (checked.offer)
+        {
+            version = checked.offer->set.version;
+            const auto result = packages::fetch(root, *checked.offer, false, {}, report, checked_download::download_file);
+            if (!result.error.empty()) return result.error;
+            if (result.package != packages::folder(root, version))
+                return "The Show 26 package was not assembled in the package cache.";
+            const auto newest = packages::newest(root, release_channel::channel::stable, launcher);
+            if (!newest || newest->set.version != version)
+                return "The assembled Show 26 package is not the newest stable one.";
+            return {};
+        }
+        version = checked.needs_version;
+        return checked.error.empty() ? "No Show 26 package is available on Stable." : checked.error;
+    }
+
     void stop()
     {
         {
