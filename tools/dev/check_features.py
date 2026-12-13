@@ -2315,7 +2315,7 @@ else:
             root = str(data)
             deep = launcher.command("get-show26").get("deepFolder")
             if len(root) > 80:
-                expect(deep, {"path": str(data.parent_path()), "length": len(root), "limit": 80})
+                expect(deep, {"path": str(data.parent), "length": len(root), "limit": 80})
             else:
                 expect(deep, None)
             click(launcher, "settings")
