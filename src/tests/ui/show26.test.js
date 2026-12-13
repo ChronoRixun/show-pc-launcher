@@ -192,9 +192,9 @@ test('Show 26 setup warns about a data folder path too long for Prepare', async 
         const warning = view.id('show26-deep-folder');
         assert.equal(warning.hidden, false);
         assert.equal(warning.textContent,
-            view.window.LauncherI18n.t('show26.deepFolder', { length: 105, path }));
+            view.window.LauncherI18n.t('show26.deepFolder', { path }));
         assert.ok(warning.textContent.includes(path), warning.textContent);
-        assert.ok(warning.textContent.includes('105'), warning.textContent);
+        assert.ok(!warning.textContent.includes('105'), warning.textContent);
         assert.ok(warning.textContent.includes('C:\\show-pc'), warning.textContent);
         // The warning does not stop Set up: choosing a dump still enables Continue.
         const field = view.id('show26-dump-path');
