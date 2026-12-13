@@ -45,6 +45,8 @@ namespace game_mods
         std::uint32_t auto_mapped{};
         bool no_op{};
         std::uint32_t missing_destination_count{};
+        // Every entry the game has no file for, up to the overlay's 4,096-entry limit; the count stays
+        // exact. The Mods page lists all of them.
         std::vector<std::string> missing_destinations;
         bool roster_warning{};
         bool builtin{}; // the launcher's generated pack (pack_order::builtin_faces)

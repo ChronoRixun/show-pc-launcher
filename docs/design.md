@@ -67,6 +67,8 @@ For Show 20, 23 and 24 the source is the install's `data/logs` folder. Play and 
 
 Only regular `.log` files directly in that folder are read: subfolders, links and junctions, other extensions and names outside the game's known prefixes are skipped, and nothing under `user/`, saves, profiles, mods or game files is opened. Each file is read with read sharing so Play may keep writing, and its bytes pass through the same redaction as Copy diagnostics ([redact.cpp](../src/launcher/support/redact.cpp)) with the profile folder, user name and computer name.
 
+For Show 26 the bundle also carries the game's own run logs: the newest two plain folders under `<show26 root>/run/logs` are read one level deep and their `.log` files go under `logs/run/<run-id>/`. They are redacted and trimmed like the launcher's logs, they give way first when the ZIP would pass 9,000,000 bytes so the launcher logs stay whole, and `README.txt` names the run IDs included or says that none were found.
+
 The first ZIP entry is `README.txt`: launcher version and channel, game, installed runtime or set version and channel, Windows version, graphics card and driver when known, the UTC save time, the included files with their sizes, and the Copy diagnostics report. It is redacted too. The ZIP must stay at or below 9,000,000 bytes for Discord's free upload. When the content is too large, the launcher keeps each file's last part, starts it with `[... earlier lines trimmed by the launcher ...]`, shrinks the largest files first and reports which ones were trimmed. **Show file** reveals the ZIP in Explorer.
 
 ## Package setup

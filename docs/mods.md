@@ -48,7 +48,9 @@ array. A pack with no entries displays the notice that it replaces nothing
 on the Mods page, and Play skips it.
 
 An explicit `files` entry that does not match a stock file is listed on the
-Mods page under one folded line that says how many files the pack adds. For
+Mods page under one folded line that says how many files the pack adds. The
+line lists every path that does not match, and its **Copy list** button copies
+them one per line for a report. For
 example, use `PS4/UI/FRONTEND/FRONTEND.LANG_EN`, including the `PS4/` prefix.
 Play still passes those entries to the engine so packs can add new files. The
 notice that a pack replaces nothing is for a pack with no entries at all,

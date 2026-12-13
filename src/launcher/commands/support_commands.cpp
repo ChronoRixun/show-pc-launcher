@@ -144,6 +144,8 @@ namespace commands::support_commands
         {
             std::string key, name, runtime, runtime_channel;
             fs::path folder;
+            // Show 26 only: the game's own run logs, <show26 root>/run/logs/<run-id>/*.log.
+            fs::path run_logs_root;
             bool set_up{};
             std::vector<std::string> prefixes;
             bool group_by_suffix{true};
@@ -192,6 +194,7 @@ namespace commands::support_commands
             try
             {
                 const auto root = show26_install::root(utils::properties::get_appdata_path());
+                target.run_logs_root = root / "run" / "logs";
                 const auto selected = show26_install::read(root).selected();
                 target.set_up = static_cast<bool>(selected);
                 target.runtime = selected.version;
@@ -268,6 +271,7 @@ namespace commands::support_commands
 
         support::bundle_options options;
         options.logs_folder = target->folder;
+        options.run_logs_root = target->run_logs_root;
         if (utils::test_instance::active())
         {
             options.output_folder = utils::properties::get_appdata_path() / "support-logs";

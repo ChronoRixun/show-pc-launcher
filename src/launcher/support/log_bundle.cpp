@@ -189,6 +189,59 @@ namespace support
             FindClose(handle);
         }
 
+        // One run folder below the Show 26 run root. Only plain folders are ever listed.
+        struct run_folder
+        {
+            fs::path path;
+            std::string name;
+            std::uint64_t time{};
+        };
+
+        void list_run_folders(const fs::path& root, std::vector<run_folder>& out)
+        {
+            WIN32_FIND_DATAW data{};
+            const auto search = show23::input_paths::extended(root / L"*");
+            const auto handle = FindFirstFileW(search.c_str(), &data);
+            if (handle == INVALID_HANDLE_VALUE) return;
+            do
+            {
+                if (data.cFileName[0] == L'.' && (data.cFileName[1] == L'\0' ||
+                    (data.cFileName[1] == L'.' && data.cFileName[2] == L'\0'))) continue;
+                // The run folders themselves: no links or junctions, and nothing below this level.
+                if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+                    (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+                out.push_back({root / data.cFileName, utils::string::convert(data.cFileName),
+                    filetime_value(data.ftLastWriteTime)});
+            }
+            while (FindNextFileW(handle, &data));
+            FindClose(handle);
+        }
+
+        // The plain *.log files directly in one run folder. Names are the ZIP's "run/<id>/<file>".
+        void collect_run_files(const run_folder& folder, std::vector<candidate>& found)
+        {
+            WIN32_FIND_DATAW data{};
+            const auto search = show23::input_paths::extended(folder.path / L"*");
+            const auto handle = FindFirstFileW(search.c_str(), &data);
+            if (handle == INVALID_HANDLE_VALUE) return;
+            do
+            {
+                if (data.cFileName[0] == L'.' && (data.cFileName[1] == L'\0' ||
+                    (data.cFileName[1] == L'.' && data.cFileName[2] == L'\0'))) continue;
+                if (data.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+                const auto name = utils::string::convert(data.cFileName);
+                if (!ends_with(lower(name), ".log")) continue;
+                candidate item{};
+                item.path = folder.path / data.cFileName;
+                item.name = "run/" + folder.name + "/" + name;
+                item.size = (static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+                item.order = filetime_value(data.ftLastWriteTime);
+                found.push_back(std::move(item));
+            }
+            while (FindNextFileW(handle, &data));
+            FindClose(handle);
+        }
+
         bool read_tail(const fs::path& path, const std::uint64_t limit, std::string& out, bool& trimmed,
                        std::uint64_t& original)
         {
@@ -284,7 +337,7 @@ namespace support
     }
 
     std::string make_readme(const bundle_facts& facts, const std::vector<readme_file>& files,
-                            const std::string& saved_utc)
+                            const std::string& saved_utc, const readme_run_logs& runs)
     {
         std::ostringstream out;
         out << LAUNCHER_BRAND_NAME " support logs\n";
@@ -303,6 +356,17 @@ namespace support
         {
             out << "  logs/" << file.name << " - " << file.bundled << " bytes";
             if (file.trimmed) out << " (earlier lines trimmed; original " << file.original << " bytes)";
+            out << "\n";
+        }
+        if (runs.requested)
+        {
+            out << "Game run logs: ";
+            if (runs.ids.empty()) out << "none found";
+            for (std::size_t i = 0; i < runs.ids.size(); ++i)
+            {
+                if (i) out << ", ";
+                out << runs.ids[i];
+            }
             out << "\n";
         }
         if (!facts.report.empty())
@@ -403,6 +467,7 @@ namespace support
             std::string tail;
             bool trimmed{};
             std::uint64_t original{};
+            bool run_log{}; // a Show 26 run log, shrunk before any launcher log
         };
         std::vector<entry> entries;
         for (const auto* file : selected)
@@ -418,6 +483,43 @@ namespace support
             result.code = "no-logs";
             result.error = "The game's log files could not be read.";
             return result;
+        }
+
+        // Show 26's own run logs: the newest plain run folders, one level deep. A missing folder is not
+        // an error; the README then says that none were found.
+        readme_run_logs run_logs;
+        run_logs.requested = !options.run_logs_root.empty();
+        if (run_logs.requested)
+        {
+            std::vector<run_folder> folders;
+            list_run_folders(options.run_logs_root, folders);
+            std::stable_sort(folders.begin(), folders.end(), [](const run_folder& a, const run_folder& b)
+            {
+                if (a.time != b.time) return a.time > b.time;
+                return a.name > b.name;
+            });
+            const auto wanted = options.run_folders ? options.run_folders : std::size_t{2};
+            for (std::size_t i = 0; i < folders.size() && i < wanted; ++i)
+            {
+                std::vector<candidate> files;
+                collect_run_files(folders[i], files);
+                std::sort(files.begin(), files.end(), [](const candidate& a, const candidate& b)
+                {
+                    return a.name < b.name;
+                });
+                bool included = false;
+                for (const auto& file : files)
+                {
+                    entry item;
+                    item.name = file.name;
+                    item.run_log = true;
+                    if (!read_tail(file.path, initial_tail, item.tail, item.trimmed, item.original)) continue;
+                    item.tail = redact(item.tail, options.redactions);
+                    entries.push_back(std::move(item));
+                    included = true;
+                }
+                if (included) run_logs.ids.push_back(folders[i].name);
+            }
         }
 
         const std::int64_t saved = options.unix_seconds ? options.unix_seconds :
@@ -455,7 +557,7 @@ namespace support
                 contents.emplace_back(item.name, std::move(bytes));
                 listing.push_back({item.name, contents.back().second.size(), item.original, trimmed});
             }
-            auto readme = make_readme(options.facts, listing, saved_utc);
+            auto readme = make_readme(options.facts, listing, saved_utc, run_logs);
             readme = redact(readme, options.redactions);
             if (!build_zip(readme, contents, zip))
             {
@@ -468,14 +570,24 @@ namespace support
                 fits = true;
                 break;
             }
-            // Shrink the largest file that still has room above the minimum.
+            // Shrink the largest file that still has room above the minimum; the game's run logs give
+            // way first so the launcher's own logs stay whole.
             std::size_t victim = entries.size();
             std::size_t largest = 0;
             for (std::size_t i = 0; i < keep.size(); ++i)
             {
-                if (keep[i] <= minimum_tail || keep[i] < largest) continue;
+                if (!entries[i].run_log || keep[i] <= minimum_tail || keep[i] < largest) continue;
                 victim = i;
                 largest = keep[i];
+            }
+            if (victim == entries.size())
+            {
+                for (std::size_t i = 0; i < keep.size(); ++i)
+                {
+                    if (keep[i] <= minimum_tail || keep[i] < largest) continue;
+                    victim = i;
+                    largest = keep[i];
+                }
             }
             if (victim == entries.size())
             {

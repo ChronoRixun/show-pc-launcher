@@ -6314,11 +6314,39 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
                 assert path.stat().st_size <= 9000000, answer
                 return {"path": str(path), "files": names, "readme": readme.splitlines()[:6]}
 
+            def support_logs_show26():
+                # Show 26: the game's own run logs under <show26 root>/run/logs join the ZIP beside the
+                # launcher's Show 26 log.
+                root = data / "data" / "games" / "show26"
+                dump = work / "Show 26 support app0"
+                write(dump / "eboot.bin", b"fixture app0\n")
+                run_id = "20261212-170237-online-h3sdxvw4"
+                profile = os.environ.get("USERPROFILE", "")
+                write(root / "run" / "logs" / run_id / "a-game.log",
+                      ("game run\nprofile " + profile + "\\Games\\app0\n").encode("utf-8"))
+                write(data / "logs" / "show26" / "20261212-170238-online-launcher.log", b"launcher step\n")
+                write(root / "launcher-selection.json", json.dumps({
+                    "schema": 1, "dump": str(dump),
+                    "current": {"version": "0.1.9", "fingerprint": "a" * 64, "input_key": "b" * 64},
+                    "previous": None, "trial": None, "previous_legacy": False,
+                }).encode("utf-8"))
+                answer = launcher.command("save-support-logs", {"game": "show26"})
+                assert answer["success"], answer
+                with ZipFile(Path(answer["path"])) as archive:
+                    names = archive.namelist()
+                    assert f"logs/run/{run_id}/a-game.log" in names, names
+                    readme = archive.read("README.txt").decode("utf-8")
+                assert f"Game run logs: {run_id}" in readme, readme
+                if profile:
+                    assert profile.lower() not in readme.lower(), readme
+                return {"path": answer["path"], "files": names, "readme": readme.splitlines()[:8]}
+
             for feature, check in (
                 ("test-instance-and-page", isolation), ("fixture-setup", setup), ("fixture-dry-run", fixture_dry_run),
                 ("fixture-play-start", play_start), ("fixture-commands-busy", busy),
                 ("fixture-play-stop", play_stop), ("fixture-verify-files", verify), ("show23-without-game", show23_no_game),
                 ("show23-offline-commands", show23_offline_commands), ("support-logs", support_logs),
+                ("support-logs-show26", support_logs_show26),
             ):
                 report.check(feature, check)
     except Exception as error:

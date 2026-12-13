@@ -459,15 +459,21 @@ TEST(mod_loader_warns_about_missing_explicit_destinations_without_dropping_entri
     add("One", R"({"files":[{"path":"UI/FRONTEND/FRONTEND.LANG_EN","source":"file.bin"}]})");
     add("Redirect", R"({"files":[{"path":"PS4/new.bin","source":"file.bin"}],
         "redirects":[{"path":"PS4/Redirect.bin","source":"PS4/Stock.bin"}]})");
+    // More missing paths than the old preview showed: the list now carries every one of them.
+    add("Many", R"({"files":[{"path":"PS4/m0","source":"file.bin"},{"path":"PS4/m1","source":"file.bin"},
+        {"path":"PS4/m2","source":"file.bin"},{"path":"PS4/m3","source":"file.bin"},
+        {"path":"PS4/m4","source":"file.bin"},{"path":"PS4/m5","source":"file.bin"},
+        {"path":"PS4/m6","source":"file.bin"},{"path":"PS4/m7","source":"file.bin"}]})");
 
     const auto packs = game_mods::list(install, base);
-    const std::array<std::uint32_t, 5> counts{4, 0, 1, 1, 1};
+    // Load order is alphabetical here: All, Case, Many, Mixed, One, Redirect.
+    const std::array<std::uint32_t, 6> counts{4, 0, 8, 1, 1, 1};
     CHECK(packs.size() == counts.size());
     for (std::size_t i = 0; i < (std::min)(packs.size(), counts.size()); ++i)
     {
         CHECK(packs[i].missing_destination_count == counts[i]);
-        CHECK(packs[i].missing_destinations.size() == (std::min)(counts[i], 3u));
-        CHECK(packs[i].no_op == (i == 0 || i == 3));
+        CHECK(packs[i].missing_destinations.size() == counts[i]);
+        CHECK(packs[i].no_op == (i == 0 || i == 2 || i == 4));
         CHECK(packs[i].error.empty());
     }
     std::string error;

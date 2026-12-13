@@ -581,7 +581,9 @@ svg.icon { width: 16px; height: 16px; }
 .content-packs-body.is-empty { display: flex; flex: 1; }
 .mod-info { min-width: 0; overflow-wrap: anywhere; }
 .mod-adds summary { cursor: pointer; }
-.mod-adds ul { margin: 4px 0; padding-left: 18px; }
+.mod-adds-list { max-height: 240px; overflow: auto; margin: 4px 0; }
+.mod-adds-list ul { margin: 0; padding-left: 18px; font-family: var(--font-mono); font-size: 12px; }
+.mod-adds-actions { margin: 4px 0; }
 .mod-name { max-width: 100%; padding: 0; border: 0; background: none; text-align: left; }
 .mod-name:hover { color: var(--accent); }
 .error-text { color: var(--danger-text); }

@@ -77,15 +77,19 @@
             const label = escapeHtml(t(labelKey));
             return `<button class="icon-btn content-pack-${action}" type="button" ${focus(action)} aria-label="${label}" title="${label}"${disabled ? ' disabled' : ''}>${icon(symbol)}</button>`;
         };
-        // Files the game doesn't have: often new content on purpose, so one quiet line with the paths folded away.
+        // Files the game doesn't have: often new content on purpose, so one quiet line with every path
+        // folded away and copied from there when a report needs them.
         const missing = mod.missingDestinations || [];
         const added = mod.missingDestinationCount || 0;
-        const more = added - missing.length;
+        const more = Math.max(0, added - missing.length);
         const adds = added ? '<details class="small faint mod-adds"><summary>' +
-            escapeHtml(t(added === 1 ? 'mods.addsFilesOne' : 'mods.addsFiles', { count: added })) + '</summary><ul>' +
+            escapeHtml(t(added === 1 ? 'mods.addsFilesOne' : 'mods.addsFiles', { count: added })) +
+            '</summary><div class="mod-adds-list"><ul>' +
             missing.map(path => '<li>' + escapeHtml(path) + '</li>').join('') +
             (more > 0 ? '<li>' + escapeHtml(t('mods.missingDestinationMore', { count: more })) + '</li>' : '') +
-            '</ul><div>' + escapeHtml(t('mods.missingDestinationHint')) + '</div></details>' : '';
+            '</ul></div><div class="mod-adds-actions"><button type="button" class="btn btn-ghost mod-adds-copy">' +
+            escapeHtml(t('mods.copyList')) + '</button></div><div>' + escapeHtml(t('mods.missingDestinationHint')) +
+            '</div></details>' : '';
         const notices = [];
         if (mod.noOp && !added) notices.push(t('mods.noOp'));
         if (mod.enabled && mod.rosterWarning) notices.push(t(`mods.rosterWarning.${gameId}`));
@@ -573,6 +577,7 @@
 
         if (event.target.closest('.content-pack-up')) return move(gameId, name, -1);
         if (event.target.closest('.content-pack-down')) return move(gameId, name, 1);
+        if (event.target.closest('.mod-adds-copy')) return copyMissing(gameId, name);
         if (event.target.closest('.content-pack-open')) {
             return run('open-folder', { game: backendId(gameId), name }).catch(reportError);
         }
@@ -606,6 +611,20 @@
             reportError(error);
         }
         load(gameId);
+    }
+
+    // Copies every path the pack adds, one per line, as the Mods page lists them.
+    async function copyMissing(gameId, name) {
+        const mod = (getState(gameId).data?.mods || []).find(item => item.name === name);
+        const paths = (mod && mod.missingDestinations) || [];
+        if (!paths.length) return;
+        try {
+            const answer = await run('copy-to-clipboard', { text: paths.join('\n') });
+            window.showToast(t(answer?.success ? 'mods.copyListDone' : 'support.copyFailed'),
+                answer?.success ? 'success' : 'error');
+        } catch (error) {
+            reportError(error);
+        }
     }
 
     async function openFolder(gameId) {

@@ -10,8 +10,9 @@
 
 // Support > Save logs for support: one small ZIP with this game's newest runs, redacted, and a README
 // of the facts support needs. Nothing but trusted .log names of the game's own logs folder is read:
-// subfolders, reparse points and other names never are. The native tests build synthetic logs in temp
-// folders and read the ZIP back.
+// subfolders, reparse points and other names never are. Show 26 also gives its game's run logs, one
+// level below <root>/run/logs. The native tests build synthetic logs in temp folders and read the ZIP
+// back.
 namespace support
 {
     struct bundle_facts
@@ -45,6 +46,11 @@ namespace support
         std::uint64_t max_zip_bytes{9'000'000};
         // 0: now (UTC). Tests pin it so the file name is known.
         std::int64_t unix_seconds{0};
+        // Show 26 only: the game's own run logs, <show26 root>/run/logs/<run-id>/<file>. The newest
+        // `run_folders` plain run folders are read one level deep; a missing folder is not an error.
+        // Empty for the other games.
+        std::filesystem::path run_logs_root;
+        std::size_t run_folders{2};
     };
 
     struct bundle_result
@@ -67,9 +73,17 @@ namespace support
         bool trimmed{};
     };
 
+    struct readme_run_logs
+    {
+        // True when the game has run logs of its own (Show 26), so the README names them even when none
+        // were found.
+        bool requested{};
+        std::vector<std::string> ids;
+    };
+
     // A README for the included files. Saved time is UTC "YYYY-MM-DDTHH:MM:SSZ".
     std::string make_readme(const bundle_facts& facts, const std::vector<readme_file>& files,
-                            const std::string& saved_utc);
+                            const std::string& saved_utc, const readme_run_logs& runs = {});
 
     // Collects, redacts, ZIPs and publishes the bundle. Returns the temporary name as its target on a
     // write error (`path` is then empty).

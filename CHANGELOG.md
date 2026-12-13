@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.4
+
+- Support: **Save logs for support** on MLB The Show 26 now includes the game's own run logs (the newest two runs), and the ZIP's README names them.
+- Mods page: a pack that adds files the game doesn't have now lists every path in a scrollable box, with **Copy list** to copy them one per line.
+
 ## 1.9.3
 
 - Settings > Updates: the launcher's own row has an **Update** button when a newer launcher is available, so the one-click update is there as well as in the bar at the top.

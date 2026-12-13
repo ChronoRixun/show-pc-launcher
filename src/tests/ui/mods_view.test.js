@@ -4,14 +4,15 @@ const path = require('node:path');
 const { page, test } = require('./harness');
 
 // The Mods page row: a pack that lists folder entries shows folders and files.
-function open(mods) {
+function open(mods, calls = []) {
     return page({
         scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/mods-view.js'],
         shell: '<div class="window"></div>',
         body: '<div class="content-area"><div class="page-section" id="show24-page"><div id="show24-mods-panel"></div></div></div>',
-        backend: { handle(command) {
+        backend: { handle(command, data) {
             if (command === 'get-mods') return { installed: true, supported: true, mods };
-            return null;
+            calls.push([command, data]);
+            return command === 'copy-to-clipboard' ? { success: true } : null;
         } }
     });
 }
@@ -62,4 +63,56 @@ test('mods view: the On/Off switch owns a fixed column and the pack text takes t
     assert.match(css, /\.mod-switch\s*\{[^}]*min-width:\s*64px/);
     assert.match(css, /\.mod-switch\s*\{[^}]*flex:\s*0 0 auto/);
     assert.match(css, /\.mod-info\s*\{[^}]*min-width:\s*0/);
+});
+
+test('mods view: the folded line lists every path the game does not have', async () => {
+    const paths = Array.from({ length: 10 }, (_, index) => `PS4/UI/NEW_FILE_${index}.BIN`);
+    const view = open([
+        { name: 'Ten', enabled: true, files: 10, size: 1024,
+            missingDestinationCount: 10, missingDestinations: paths }
+    ]);
+    await render(view);
+    const details = view.document.querySelector('.mod-adds');
+    assert.ok(details);
+    const items = [...details.querySelectorAll('li')];
+    assert.equal(items.length, 10);
+    assert.deepEqual(items.map(item => item.textContent), paths);
+    // Only a list cut at the backend's 4,096-path cap gets a "more" line.
+    assert.ok(!details.textContent.includes('Other missing paths'));
+    const css = fs.readFileSync(path.join(__dirname, '../../launcher-ui/assets/css/main.css'), 'utf8');
+    assert.match(css, /\.mod-adds-list\s*\{[^}]*max-height:\s*240px/);
+    assert.match(css, /\.mod-adds-list\s*\{[^}]*overflow:\s*auto/);
+});
+
+test('mods view: Copy list puts every added path on the clipboard one per line', async () => {
+    const paths = Array.from({ length: 10 }, (_, index) => `PS4/UI/NEW_FILE_${index}.BIN`);
+    const calls = [];
+    const view = open([
+        { name: 'Ten', enabled: true, files: 10, size: 1024,
+            missingDestinationCount: 10, missingDestinations: paths }
+    ], calls);
+    await render(view);
+    const details = view.document.querySelector('.mod-adds');
+    details.open = true;
+    const button = details.querySelector('.mod-adds-copy');
+    assert.equal(button.textContent, 'Copy list');
+    button.click();
+    await view.clock.advance(0);
+    const copy = calls.find(([command]) => command === 'copy-to-clipboard');
+    assert.ok(copy, JSON.stringify(calls));
+    assert.equal(copy[1].text, paths.join('\n'));
+    assert.deepEqual(view.toasts[0], ['Paths copied.', 'success']);
+});
+
+test('mods view: a list cut at 4,096 paths says how many more there are', async () => {
+    const paths = Array.from({ length: 4096 }, (_, index) => `PS4/UI/NEW_FILE_${index}.BIN`);
+    const view = open([
+        { name: 'Huge', enabled: true, files: 4100, size: 1024,
+            missingDestinationCount: 4100, missingDestinations: paths }
+    ]);
+    await render(view);
+    const details = view.document.querySelector('.mod-adds');
+    const items = [...details.querySelectorAll('li')];
+    assert.equal(items.length, 4097);
+    assert.equal(items[4096].textContent, 'Other missing paths: 4');
 });

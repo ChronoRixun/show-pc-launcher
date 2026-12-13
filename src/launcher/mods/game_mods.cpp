@@ -95,7 +95,7 @@ namespace game_mods
         constexpr std::size_t path_limit = 480;
         constexpr std::size_t entry_limit = 4096;
         constexpr std::size_t host_path_limit = 1024;
-        constexpr std::size_t missing_destination_preview = 3;
+        constexpr std::size_t missing_destination_limit = entry_limit; // the full list, bounded like the overlay
         constexpr auto no_op_reason =
             "This pack doesn't replace any game files. Add a \"files\" list to pack.json or put files in the game's folder layout (PS4/...).";
         constexpr auto folder_needs_update =
@@ -521,7 +521,7 @@ namespace game_mods
             {
                 if (mapping.kind != 'F' || mapping.folder || base_has_file(base / utils::string::utf8_to_path(mapping.path))) continue;
                 ++info.missing_destination_count;
-                if (info.missing_destinations.size() < missing_destination_preview)
+                if (info.missing_destinations.size() < missing_destination_limit)
                     info.missing_destinations.push_back(mapping.path);
             }
             info.no_op = info.missing_destination_count == entries.size();

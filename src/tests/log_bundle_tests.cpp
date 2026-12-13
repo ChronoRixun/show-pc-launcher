@@ -9,6 +9,7 @@
 #include <Windows.h>
 
 #include <filesystem>
+#include <chrono>
 #include <fstream>
 #include <stdexcept>
 #include <string_view>
@@ -46,6 +47,14 @@ namespace
         }
 
         fs::path output() const { return root / "output"; }
+
+        fs::path run_logs() const
+        {
+            const auto folder = root / "run" / "logs";
+            fs::create_directories(folder);
+            return folder;
+        }
+
 
         static void write(const fs::path& path, std::string_view bytes)
         {
@@ -96,6 +105,12 @@ namespace
             byte = static_cast<char>(value & 0xff);
         }
         return bytes;
+    }
+
+    // Sets a folder's last-write time a number of hours in the past, so the newest run folders are known.
+    void set_folder_time(const fs::path& path, const int hours)
+    {
+        fs::last_write_time(path, fs::file_time_type::clock::now() - std::chrono::hours(hours));
     }
 
     std::vector<std::string> zip_names(const fs::path& path)
@@ -317,4 +332,115 @@ TEST(log_bundle_reports_when_there_are_no_logs)
     CHECK(!result.success);
     CHECK(result.code == "no-logs");
     CHECK(result.path.empty());
+}
+
+TEST(log_bundle_includes_the_two_newest_show26_run_folders)
+{
+    bundle_fixture fixture;
+    bundle_fixture::write(fixture.logs() / "engine-20261210-180531-600-1.log", "engine\n");
+    const auto runs = fixture.run_logs();
+    // Two run folders share a time: the newer name wins the tie, and the older folder is left out.
+    bundle_fixture::write(runs / "20261210-120000-online-aaaaaaaa/a-game.log", "oldest\n");
+    set_folder_time(runs / "20261210-120000-online-aaaaaaaa", 30);
+    bundle_fixture::write(runs / "20261211-120000-online-bbbbbbbb/a-game.log", "second\n");
+    set_folder_time(runs / "20261211-120000-online-bbbbbbbb", 20);
+    bundle_fixture::write(runs / "20261212-120000-online-cccccccc/a-game.log", "newest\n");
+    set_folder_time(runs / "20261212-120000-online-cccccccc", 10);
+    // A plain file in the run root is not a run folder.
+    bundle_fixture::write(runs / "stray.log", "stray\n");
+
+    auto options = options_for(fixture);
+    options.run_logs_root = runs;
+    const auto result = support::create_bundle(options);
+    CHECK(result.success);
+    CHECK(has_name(result.files, "run/20261212-120000-online-cccccccc/a-game.log"));
+    CHECK(has_name(result.files, "run/20261211-120000-online-bbbbbbbb/a-game.log"));
+    CHECK(!has_name(result.files, "run/20261210-120000-online-aaaaaaaa/a-game.log"));
+    CHECK(!has_name(result.files, "run/stray.log"));
+    CHECK(has_name(zip_names(result.path), "logs/run/20261212-120000-online-cccccccc/a-game.log"));
+    const auto readme = zip_entry(result.path, "README.txt");
+    CHECK(has(readme, "Game run logs: 20261212-120000-online-cccccccc, 20261211-120000-online-bbbbbbbb"));
+}
+
+TEST(log_bundle_skips_a_linked_show26_run_folder)
+{
+    bundle_fixture fixture;
+    bundle_fixture::write(fixture.logs() / "engine-20261210-180531-610-1.log", "engine\n");
+    const auto runs = fixture.run_logs();
+    bundle_fixture::write(fixture.root / "elsewhere" / "a-game.log", "linked\n");
+    // CreateSymbolicLinkW is not in every SDK's headers the test project uses; the runtime has it.
+    using create_symbolic_link = unsigned char(*)(const wchar_t*, const wchar_t*, unsigned long);
+    const auto create_link = reinterpret_cast<create_symbolic_link>(
+        GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateSymbolicLinkW"));
+    // 1 | 2: a directory link that needs no elevation when Developer Mode is on.
+    const bool linked = create_link && create_link((runs / "20261212-000000-online-link0000").c_str(),
+        (fixture.root / "elsewhere").c_str(), 1 | 2) != 0;
+
+    auto options = options_for(fixture);
+    options.run_logs_root = runs;
+    const auto result = support::create_bundle(options);
+    CHECK(result.success);
+    CHECK(!linked || !has_name(result.files, "run/20261212-000000-online-link0000/a-game.log"));
+    CHECK(has(zip_entry(result.path, "README.txt"), "Game run logs: none found"));
+}
+
+TEST(log_bundle_tail_trims_show26_run_logs_before_launcher_logs)
+{
+    bundle_fixture fixture;
+    constexpr std::size_t chunk = 3 * 1024 * 1024;
+    const auto engine_name = std::string("engine-20261210-180531-620-1.log");
+    const auto engine = noise(chunk, 11);
+    bundle_fixture::write(fixture.logs() / engine_name, engine);
+    bundle_fixture::write(fixture.logs() / "prepare-20261210-180531-620-1.log", noise(chunk, 12));
+    // 20 MB, so only its last part can be kept; the run log makes way before either launcher log.
+    const auto runs = fixture.run_logs();
+    const auto id = std::string("20261212-170237-online-h3sdxvw4");
+    bundle_fixture::write(runs / id / "a-game.log", noise(20 * 1024 * 1024, 13));
+
+    auto options = options_for(fixture);
+    options.run_logs_root = runs;
+    const auto result = support::create_bundle(options);
+    CHECK(result.success);
+    CHECK(fs::file_size(result.path) <= 9000000);
+    CHECK(has_name(result.trimmed, "run/" + id + "/a-game.log"));
+    CHECK(!has_name(result.trimmed, engine_name));
+    CHECK(!has_name(result.trimmed, "prepare-20261210-180531-620-1.log"));
+    CHECK(zip_entry(result.path, "logs/" + engine_name) == engine);
+    const auto game = zip_entry(result.path, "logs/run/" + id + "/a-game.log");
+    CHECK(game.starts_with(std::string("[... earlier lines trimmed by the launcher ...]\n")));
+    CHECK(has(zip_entry(result.path, "README.txt"), "logs/run/" + id + "/a-game.log"));
+}
+
+TEST(log_bundle_redacts_show26_run_logs)
+{
+    bundle_fixture fixture;
+    bundle_fixture::write(fixture.logs() / "engine-20261210-180531-630-1.log", "engine\n");
+    const auto runs = fixture.run_logs();
+    const auto id = std::string("20261212-170237-online-h3sdxvw4");
+    bundle_fixture::write(runs / id / "a-game.log",
+        "open " + guest + "\\Games\\app0\nplayer FixtureUser on FIXTURE-PC\n");
+    auto options = options_for(fixture);
+    options.run_logs_root = runs;
+
+    const auto result = support::create_bundle(options);
+    CHECK(result.success);
+    const auto entry = zip_entry(result.path, "logs/run/" + id + "/a-game.log");
+    CHECK(!entry.empty());
+    CHECK(!has(lower_copy(entry), lower_copy("FixtureUser")));
+    CHECK(!has(lower_copy(entry), lower_copy("FIXTURE-PC")));
+    CHECK(has(entry, "%USERPROFILE%\\Games\\app0"));
+    CHECK(has(entry, "player %USERNAME% on %COMPUTERNAME%"));
+}
+
+TEST(log_bundle_says_when_no_show26_run_logs_were_found)
+{
+    bundle_fixture fixture;
+    bundle_fixture::write(fixture.logs() / "engine-20261210-180531-640-1.log", "engine\n");
+    auto options = options_for(fixture);
+    // A missing run/logs folder is not an error.
+    options.run_logs_root = fixture.root / "missing" / "run" / "logs";
+    const auto result = support::create_bundle(options);
+    CHECK(result.success);
+    CHECK(result.files == std::vector<std::string>({"engine-20261210-180531-640-1.log"}));
+    CHECK(has(zip_entry(result.path, "README.txt"), "Game run logs: none found"));
 }
