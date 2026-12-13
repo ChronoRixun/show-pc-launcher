@@ -522,3 +522,19 @@ TEST(show26_cleanup_retries_disposable_files_without_duplicating_archives)
     CHECK(!fs::exists(zip));
     CHECK(std::distance(fs::directory_iterator(f.install / "archive"), fs::directory_iterator{}) == 1);
 }
+
+TEST(show26_warns_only_when_the_data_root_is_too_deep_for_prepare)
+{
+    const auto synthetic = [](const std::size_t length)
+    {
+        std::wstring text = L"D:\\";
+        text.append(length - text.size(), L'a');
+        return fs::path(std::move(text));
+    };
+    CHECK(synthetic(80).wstring().size() == 80);
+    CHECK(!show26_install::path_too_long(L"C:\\show-pc"));
+    CHECK(!show26_install::path_too_long(synthetic(80)));
+    CHECK(show26_install::path_too_long(synthetic(81)) == 81);
+    // The player's failing install: a 105-character data root.
+    CHECK(show26_install::path_too_long(synthetic(105)) == 105);
+}

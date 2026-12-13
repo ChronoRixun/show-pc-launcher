@@ -22,6 +22,16 @@ namespace show26_install
         using utils::string::utf8_to_path;
         constexpr auto journal = "launcher-selection.json";
 
+        // Prepare copies "data\games\show26\prepared\<64-hex key>\libs\
+        // libSceAppDbShellCoreClientForSystemService.prx" (143 characters) and adds ".build-xxxxxxxx\"
+        // (16) while it runs: 159 characters below the data root. Windows without long paths stops at
+        // 259, so data root + "\" + 159 <= 259 means the data root must be at most 99 characters.
+        constexpr std::size_t setup_path_bytes = 159;
+        constexpr std::size_t max_path_bytes = 259;
+        constexpr std::size_t max_data_root = max_path_bytes - 1 - setup_path_bytes;
+        static_assert(max_data_root == 99);
+        static_assert(path_warning_length < max_data_root);
+
         rapidjson::Document record(const fs::path& path, const std::uint64_t max = 64 * 1024)
         {
             const auto bytes = versions::read_record(path, max);
@@ -563,6 +573,13 @@ namespace show26_install
     }
 
     fs::path root(const fs::path& data) { return data / "data" / "games" / "show26"; }
+
+    std::optional<std::size_t> path_too_long(const fs::path& data_root)
+    {
+        // The plain path, without any \\?\ prefix: that prefix is what long-path builds would add.
+        const auto length = data_root.wstring().size();
+        return length > path_warning_length ? std::optional<std::size_t>(length) : std::nullopt;
+    }
 
     selection read(const fs::path& install)
     {

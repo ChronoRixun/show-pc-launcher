@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.5
+
+- MLB The Show 26: **Set up** warns before Prepare when the launcher folder path is too long for Windows, and names the folder to move, for example to `C:\show-pc`.
+
 ## 1.9.4
 
 - Support: **Save logs for support** on MLB The Show 26 now includes the game's own run logs (the newest two runs), and the ZIP's README names them.

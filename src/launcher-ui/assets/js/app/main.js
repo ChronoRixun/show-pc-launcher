@@ -1053,6 +1053,10 @@
         }
         $('show26-setup-start').disabled = tile.setupBusy || !tile.inputs.dump;
         $('show26-runtime-clear').disabled = tile.setupBusy || !runtime;
+        const deepFolder = tile.game.deepFolder;
+        $('show26-deep-folder').hidden = !deepFolder;
+        $('show26-deep-folder').textContent = deepFolder
+            ? t('show26.deepFolder', { length: deepFolder.length, path: deepFolder.path }) : '';
         $('show26-setup-destination').textContent = t(runtime || (!packageVersion && tile.game.manualPackage) ?
             'show26.manualDestination' : 'show26.destination');
         $('show26-fresh-run-row').hidden = !tile.game.runtimePath || !!packageVersion;

@@ -3,6 +3,7 @@
 #include "show26.hpp"
 
 #include <optional>
+#include <cstddef>
 #include <vector>
 
 namespace show26_install
@@ -26,6 +27,11 @@ namespace show26_install
         void confirm();
         std::vector<std::string> retained_versions() const;
     };
+
+    // Windows without long paths stops at 259 characters. Prepare's deepest path is 159 characters
+    // below the data root, so a data root over 99 characters can fail; warn with a margin at 80.
+    inline constexpr std::size_t path_warning_length = 80;
+    std::optional<std::size_t> path_too_long(const fs::path& data_root);
 
     fs::path root(const fs::path& data);
     selection read(const fs::path& install);

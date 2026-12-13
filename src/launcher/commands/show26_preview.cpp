@@ -1586,6 +1586,17 @@ namespace commands::show26_preview
             add_text(response, "runtimeVersion", managed ? managed.version : selected.version, a);
             add_text(response, "runtimePath", path_to_utf8(managed ? sets::folder(cache_root(), managed.version) : selected.runtime), a);
             add_text(response, "sourcePath", path_to_utf8(managed ? state.dump : selected.dump), a);
+            if (const auto length = show26_install::path_too_long(data_root()))
+            {
+                // Portable data lives beside show-pc.exe, so the player moves that folder; an install
+                // keeps its data under %LOCALAPPDATA%, which is the folder to move.
+                const auto folder = utils::properties::is_portable() ? data_root().parent_path() : data_root();
+                rapidjson::Value deep(rapidjson::kObjectType);
+                add_text(deep, "path", path_to_utf8(folder), a);
+                deep.AddMember("length", static_cast<std::uint64_t>(*length), a);
+                deep.AddMember("limit", static_cast<unsigned>(show26_install::path_warning_length), a);
+                response.AddMember("deepFolder", deep, a);
+            }
             if (ready && active != task::cards)
             {
                 const auto content = managed ? show26::read_managed_card_content(install) :

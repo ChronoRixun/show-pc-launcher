@@ -2310,6 +2310,14 @@ else:
             expect(show26["art"], {"card": "show26-card.png", "banner": "show23-banner.png", "thumb": "show26-thumb.png"})
             page(launcher, "!!document.querySelector('#show26 img')")
             expect(launcher.command("get-show26")["setUp"], False)
+            # The test data root includes this checkout's path. Warn exactly when it passes the same
+            # 80-character limit, and name the folder that holds show-pc.exe (portable data is beside it).
+            root = str(data)
+            deep = launcher.command("get-show26").get("deepFolder")
+            if len(root) > 80:
+                expect(deep, {"path": str(data.parent_path()), "length": len(root), "limit": 80})
+            else:
+                expect(deep, None)
             click(launcher, "settings")
             click(launcher, "check-parts")
             available = settings(launcher, "available")

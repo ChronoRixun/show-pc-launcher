@@ -183,6 +183,34 @@ test('Show 26 Setup takes a typed or pasted app0 folder like the folder picker',
     assert.equal(setup.payload.dump, 'T:\\Pasted app0');
 });
 
+test('Show 26 setup warns about a data folder path too long for Prepare', async () => {
+    const path = 'D:\\Show PC';
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        const view = open({ deepFolder: { path, length: 105, limit: 80 } }, { 'get-settings': { language } });
+        await view.clock.advance(0);
+        view.id('setup-open').click();
+        const warning = view.id('show26-deep-folder');
+        assert.equal(warning.hidden, false);
+        assert.equal(warning.textContent,
+            view.window.LauncherI18n.t('show26.deepFolder', { length: 105, path }));
+        assert.ok(warning.textContent.includes(path), warning.textContent);
+        assert.ok(warning.textContent.includes('105'), warning.textContent);
+        assert.ok(warning.textContent.includes('C:\\show-pc'), warning.textContent);
+        // The warning does not stop Set up: choosing a dump still enables Continue.
+        const field = view.id('show26-dump-path');
+        field.value = 'Q:\\Dump app0';
+        field.dispatchEvent(new view.window.Event('change'));
+        await view.clock.advance(0);
+        assert.equal(view.id('show26-setup-start').disabled, false);
+        assert.equal(warning.hidden, false);
+    }
+    const short = open({}, {});
+    await short.clock.advance(0);
+    short.id('setup-open').click();
+    assert.equal(short.id('show26-deep-folder').hidden, true);
+    assert.equal(short.id('show26-deep-folder').textContent, '');
+});
+
 test('show26 setup shows and copies accepted metadata in receipt order', async () => {
     const acceptances = [
         'accepted: sce_sys/param.json differs only in pubtools',
