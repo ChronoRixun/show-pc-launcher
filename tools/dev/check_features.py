@@ -3559,6 +3559,7 @@ def discord_presence(work, exe, env, name):
     instance = f"{name}-discord"
     data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
     root = work / "discord-presence"
+    root.mkdir(parents=True, exist_ok=True)
     install = data / "fixture-install"
     engine_log = root / "engine.json"
     shutil.copytree(CEF, data / "data/cef/release")
