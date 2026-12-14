@@ -1,0 +1,26 @@
+# Privacy
+
+The launcher does not send game paths, game files, saves, content packs or diagnostics. Diagnostics are displayed locally and can be copied to the clipboard.
+
+| Address | When |
+| --- | --- |
+| `https://api.github.com/repos/ChronoRixun/show-pc-launcher/releases/latest` on Stable, or `https://api.github.com/repos/ChronoRixun/show-pc-launcher/releases?per_page=30` on Beta | Startup for tagged release builds, a channel change, or a player-requested update check |
+| `https://releases.aethyrion.org/v1/<repository>.json` and `<repository>.json.sig` | Before each of the GitHub release checks listed here: the [signed release index](release-index.md) of the launcher, MLB The Show 20, 23, 24 and 26 repositories. Nothing is sent but the request. When it can't be used, the launcher asks `api.github.com` as listed |
+| `https://github.com/ChronoRixun/show-pc-launcher/releases/download/<tag>/<asset>` | After the player approves an update. Assets are `launcher.json`, `SHA256SUMS.txt` and `show-pc-<version>-win64-native-portable.zip` |
+| `https://api.github.com/repos/ChronoRixun/show23-pc/releases?per_page=30` | When the player chooses Check for updates: the MLB The Show 23 engine and server releases (`set-v<version>`) |
+| `https://github.com/ChronoRixun/show23-pc/releases/download/set-v<version>/<asset>` | `set.json` after that check; the engine, server and profile ZIPs only after the player chooses Download |
+| `https://api.github.com/repos/ChronoRixun/show24-pc/releases?per_page=30` | When the player chooses Check for updates: the MLB The Show 24 engine and server releases (`set-v<version>`) |
+| `https://github.com/ChronoRixun/show24-pc/releases/download/set-v<version>/<asset>` | `set.json` after that check; the engine, server and profile ZIPs only after the player chooses Download |
+| `https://release-assets.githubusercontent.com/…` and `https://objects.githubusercontent.com/…` | When GitHub redirects a release asset download |
+| `https://github.com/ChronoRixun/show-pc-launcher/releases/tag/v<version>` | Opens the offered version's release page in the default browser when requested from the updater |
+| `https://mlb23.theshow.com/apis/items.json?type=mlb_card&page=<n>` and the picture addresses that list names | Only when the player chooses Download special cards. The bundled server makes these requests, at least 750 ms apart, with a generic user agent and nothing about the player |
+
+Release ZIPs of 32 MiB or larger use four parallel connections by default when the server supports byte ranges. Set `SHOW_PC_DOWNLOAD_CONNECTIONS` to a value from 1 to 8 before starting the launcher to change that. Smaller ZIPs and servers without range support use one connection. Interrupted downloads can continue when the server supports ranges and reports the same strong ETag and file size. The launcher checks each ZIP against its release SHA-256 before use and sets no bandwidth cap on release downloads.
+
+On the developer test page, head-to-head uses a direct connection to the other player's PC at the address the joiner typed or pasted and on the chosen port (3450 by default). The launchers exchange the match data parts (versions, hashes and counts, no paths), the player name and the launcher version. The game engines then talk to each other directly.
+
+The public head-to-head beta pairs players and relays match data through `showpc.aethyrion.org`, with no ports to open on either player's PC.
+
+With **Play online** on, the MLB The Show 24 local server contacts the same pairing service at `showpc.aethyrion.org:10030`. It checks the service's certificate against a fixed fingerprint. It sends the online name, a player ID made for that service, and the match data needed to pair players and record results. During online Play, the launcher checks abandoned-match status over loopback with the local server. With the switch off, the local server does not contact the pairing service.
+
+The embedded interface uses `http://show-pc.invalid/` internally. CEF serves that origin from local files and native commands. The default browser and Windows handle their own networking, including certificate validation. Play starts the game's local server on this PC (MLB The Show 23 on 127.0.0.1, MLB The Show 24 on 127.0.0.24) and the game talks only to it. Use `-offline` at startup or enable **Offline mode** in Settings and restart to disable the launcher's release contacts and the card import.
