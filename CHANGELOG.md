@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.8
+
+- Discord can now show which MLB The Show game you're playing and for how long, with our art. It is on by default in Settings > General; turn **Show what you're playing on Discord** off to stop it.
+
 ## 1.9.7
 
 - MLB The Show 26: a **Mods** page for game packages that support mods. Add mod folders or ZIPs, switch packs on and off, order them, and remove them. Play writes the enabled packs' overlay for the game and its local server.

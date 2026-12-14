@@ -24,6 +24,8 @@
         confirmingClose: false, location: 'installed', startup: {},
         checking: false, savingChannel: false, maximized: false, diagnostics: '',
         supportLogPath: '', savingLogs: false,
+        // The one-time Discord presence notice, shown after Play until the player dismisses it.
+        presenceNotice: false,
         updateBar: null
     };
 
@@ -353,6 +355,7 @@
             setUp && !ready ? t('inPlace.runtimeMissing') :
             [game.firstStart && t('play.firstStart'), game.updated && !versionNote && t('play.baseOnly')].filter(Boolean).join(' ');
         status('game-source-notice', [sourceMessage, versionNote].filter(Boolean).join(' '));
+        $('discord-presence-notice').hidden = !state.presenceNotice;
         paintHomeRuntime(tile);
         const locked = state.startup.waiting || state.startup.deferred;
         const runtimeLocked = owner => phaseActive(owner) || owner.game.runtimeInUse || owner.repairing ||
@@ -1672,6 +1675,7 @@
             ? saved.resolution : '1080p';
         paintRenderSize();
         $('fullscreen').checked = !!saved.fullscreen;
+        $('discord-presence').checked = saved.discordPresence !== false;
         $('player-name').value = saved.playerName || '';
         status('player-name-status', replacedNameNotice());
         $('offline-status').hidden = !saved.offline;
@@ -2258,6 +2262,13 @@
             finally { state.savingResolution = false; }
         });
         bind('fullscreen', 'change', () => save('fullscreen', String($('fullscreen').checked)));
+        bind('discord-presence', 'change', () => save('discordPresence', String($('discord-presence').checked)));
+        bind('discord-presence-notice-dismiss', 'click', async () => {
+            state.presenceNotice = false;
+            if (state.settings) state.settings.discordPresenceNotice = false;
+            paintHome();
+            await run('save-setting', { key: 'discordPresenceNotice', value: 'dismissed' });
+        });
         bind('unlock-all-cards', 'change', async () => {
             const toggle = $('unlock-all-cards');
             const tile = cur();
@@ -2834,6 +2845,11 @@
                 tile.play = { result: typeof started === 'string' && /^busy[A-Za-z]*$/.test(started) ? started : 'busy' };
                 if (isCurrent(tile)) renderPlayResult();
                 return;
+            }
+            // The one-time Discord notice: this Play is the first since the update, and presence is on.
+            if (state.settings.discordPresence !== false && state.settings.discordPresenceNotice === true) {
+                state.presenceNotice = true;
+                if (isCurrent(tile)) paintHome();
             }
             await followPlay(tile);
         } finally {

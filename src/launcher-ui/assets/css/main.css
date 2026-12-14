@@ -668,3 +668,6 @@ svg.icon { width: 16px; height: 16px; }
 .versus-tools { margin-bottom: 16px; }
 .versus-help { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: var(--text-2); font-size: 13px; }
 #versus-match .actions { margin-top: 12px; }
+
+#discord-presence-notice:not([hidden]) { display: flex; align-items: center; gap: 8px; }
+#discord-presence-notice span { flex: 1; }

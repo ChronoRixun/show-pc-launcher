@@ -1257,6 +1257,11 @@
                 "matches": "The update matches the base game’s title and content ID.",
                 "different": "The update’s title or content ID differs from the base game.",
                 "offlineUpdate": "The update supports offline play. The local card-mode server currently requires version 1.00."
+            },
+            "discord": {
+                "presence": "Show what you're playing on Discord",
+                "presenceHelp": "Shares the MLB The Show game you are playing and your play time with the Discord app on this PC. Nothing else is shared.",
+                "notice": "Discord now shows which MLB The Show game you're playing. Turn it off in Settings."
             }
         },
         "fr": {
@@ -2506,6 +2511,11 @@
                 "matches": "La mise à jour correspond au titre et à l’identifiant de contenu du jeu de base.",
                 "different": "Le titre ou l’identifiant de contenu de la mise à jour diffère de celui du jeu de base.",
                 "offlineUpdate": "La mise à jour prend en charge le jeu hors ligne. Le serveur local du mode cartes exige actuellement la version 1.00."
+            },
+            "discord": {
+                "presence": "Afficher ce que vous jouez sur Discord",
+                "presenceHelp": "Partage avec l’application Discord de ce PC le jeu MLB The Show auquel vous jouez et votre temps de jeu. Rien d’autre n’est partagé.",
+                "notice": "Discord affiche désormais à quel jeu MLB The Show vous jouez. Désactivez-le dans les paramètres."
             }
         },
         "es": {
@@ -3755,6 +3765,11 @@
                 "matches": "La actualización coincide con el título y el identificador de contenido del juego base.",
                 "different": "El título o el identificador de contenido de la actualización es distinto del juego base.",
                 "offlineUpdate": "La actualización permite jugar sin conexión. El servidor local del modo de cartas requiere por ahora la versión 1.00."
+            },
+            "discord": {
+                "presence": "Mostrar lo que estás jugando en Discord",
+                "presenceHelp": "Comparte con la aplicación Discord de este PC el juego de MLB The Show que estás jugando y tu tiempo de juego. No se comparte nada más.",
+                "notice": "Discord ahora muestra a qué juego de MLB The Show estás jugando. Desactívalo en Ajustes."
             }
         },
         "ru": {
@@ -4975,6 +4990,11 @@
                 "matches": "Обновление соответствует игре и идентификатору содержимого основной версии.",
                 "different": "Игра или идентификатор содержимого обновления отличаются от основной версии.",
                 "offlineUpdate": "Обновление поддерживает автономную игру. Для локального сервера карточного режима пока требуется версия 1.00."
+            },
+            "discord": {
+                "presence": "Показывать в Discord, во что вы играете",
+                "presenceHelp": "Передаёт приложению Discord на этом компьютере, в какую игру MLB The Show вы играете, и время игры. Больше ничего не передаётся.",
+                "notice": "Теперь Discord показывает, в какую игру MLB The Show вы играете. Отключить можно в настройках."
             }
         }
     };

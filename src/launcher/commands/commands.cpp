@@ -19,6 +19,7 @@
 #include "support_commands.hpp"
 #include "ui_commands.hpp"
 #include "cef/cef_ui.hpp"
+#include "presence/presence.hpp"
 #include "show23/setup_run.hpp"
 #include "show23/play_session.hpp"
 #include "show23/card_import.hpp"
@@ -627,6 +628,10 @@ namespace commands
                     utils::string::path_to_utf8(bundled.file.path), a), a);
                 response.AddMember("language", json(utils::properties::load(property_keys::LANGUAGE).value_or("en"), a), a);
                 response.AddMember("channel", rapidjson::StringRef(release_channel::channel_name(release_source::current_channel())), a);
+                const auto presence_on = presence::enabled_from(utils::properties::load(property_keys::DISCORD_PRESENCE));
+                response.AddMember("discordPresence", presence_on, a);
+                response.AddMember("discordPresenceNotice", presence::notice_pending(
+                    presence_on, utils::properties::load(property_keys::DISCORD_PRESENCE_NOTICE)), a);
             });
 
             ui.add_command("save-setting", [](const rapidjson::Value& request, rapidjson::Document& response)
@@ -674,6 +679,14 @@ namespace commands
                         return;
                     }
                 }
+                else if (key == "discordPresence" && (value == "true" || value == "false"))
+                {
+                    utils::properties::store(property_keys::DISCORD_PRESENCE, value);
+                    // Turning it off clears what is shown at once; turning it on takes effect at the next Play.
+                    if (value == "false") presence::shared().stopped();
+                }
+                else if (key == "discordPresenceNotice" && value == "dismissed")
+                    utils::properties::store(property_keys::DISCORD_PRESENCE_NOTICE, value);
                 else
                 {
                     response.SetBool(false);
@@ -1239,12 +1252,14 @@ namespace commands
             last_play = {};
             skipped_mods.clear();
             online_notice.clear();
+            // Discord presence's elapsed timer starts when the player pressed Play.
+            const auto play_start = presence::now_unix();
             const auto name = show23::normalize_player_name(requested_name).value_or(show23::load_player_name().name);
             const bool pause_import = importing_cards.load();
             play_status = checking;
             try
             {
-                play_worker = std::jthread([this, name, pause_import, versus = std::move(versus)]
+                play_worker = std::jthread([this, name, pause_import, play_start, versus = std::move(versus)]
                 {
                     show23::play_result outcome{"paths"};
                     bool verified{};
@@ -1332,10 +1347,18 @@ namespace commands
                                         std::lock_guard lock(verify.mutex);
                                         server_stop_file = utils::string::path_to_utf8(request.server_stop_file);
                                     }
-                                    options.phase = [this](auto phase)
+                                    options.phase = [this, play_start](const show23::play_phase next)
                                     {
+                                        // The engine is up: show the game on Discord until Play ends.
+                                        if (const auto which = presence::game_of(descriptor.key))
+                                        {
+                                            if (next == show23::play_phase::playing)
+                                                presence::shared().started(*which, play_start);
+                                            else if (next == show23::play_phase::stopping)
+                                                presence::shared().stopped();
+                                        }
                                         // A stop the player asked for still shows the server saving.
-                                        if (!play_stop.load() || phase == show23::play_phase::saving) play_status = phase;
+                                        if (!play_stop.load() || next == show23::play_phase::saving) play_status = next;
                                     };
                                     // The checking phase prevents a new import from starting during selection.
                                     if (online_refusal) outcome = {online_refusal};
@@ -1390,6 +1413,7 @@ namespace commands
                     last_play = play_stop.load() ? show23::play_result{"stopped"} : std::move(outcome);
                     active_versus_result.clear();
                     play_status = idle;
+                    presence::shared().stopped();
                     resume_after_play_or_match();
                 });
                 if (pause_import)
@@ -1659,6 +1683,8 @@ namespace commands
         for (auto& [key, session] : sessions()) session.stop_workers();
         match_commands::stop_workers();
         game_channel_commands::stop_workers();
+        // The launcher is going: take any activity off the player's Discord first.
+        presence::shared().shutdown();
     }
 
     void register_all_commands(cef::cef_ui& ui)

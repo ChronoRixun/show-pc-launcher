@@ -18,6 +18,7 @@
 #include "updater/release_source.hpp"
 #include "updater/show26_packages.hpp"
 #include "updater/show26_sets.hpp"
+#include "presence/presence.hpp"
 #include "versioned_start.hpp"
 
 #include <utils/flags.hpp>
@@ -115,6 +116,8 @@ namespace commands::show26_preview
         std::optional<show26::render_size> pending_render;
         bool render_waiting_for_play{};
         std::stop_source play_stop;
+        // Discord presence's elapsed timer starts when the player pressed Play.
+        std::int64_t play_started_at{};
         std::jthread worker;
         update_notice::check_window checks;
         bool checking_channel{}, check_failed{}, check_note{};
@@ -734,7 +737,11 @@ namespace commands::show26_preview
             if (operation == task::play)
             {
                 std::lock_guard lock(mutex);
-                if (!stop_token.stop_requested()) phase = confirming ? "confirming" : "playing";
+                if (!stop_token.stop_requested())
+                {
+                    phase = confirming ? "confirming" : "playing";
+                    if (!confirming) presence::shared().started(presence::game::show26, play_started_at);
+                }
             }
             const auto follow_cards = [&](bool finished)
             {
@@ -1189,7 +1196,11 @@ namespace commands::show26_preview
                 }
                 state = std::move(confirmed);
                 std::lock_guard lock(mutex);
-                if (!stop.stop_requested()) phase = "playing";
+                if (!stop.stop_requested())
+                {
+                    phase = "playing";
+                    presence::shared().started(presence::game::show26, play_started_at);
+                }
             };
             const auto result = invoke(runtime, runtime.play, args, stop, operation, false, confirm,
                 state.trial && eligible, mods.manifest);
@@ -1548,6 +1559,8 @@ namespace commands::show26_preview
                     cards_result = completed.cards_complete ? "complete" : stop_token.stop_requested() ? "canceled" : "failed";
                 results[static_cast<std::size_t>(operation)] = std::move(completed);
                 phase = "idle";
+                // Only the end of a Show 26 Play takes its activity off Discord, not other Show 26 tasks.
+                if (operation == task::play) presence::shared().stopped();
                 if (operation != task::render && pending_render && stop_token.stop_requested())
                     results[static_cast<std::size_t>(task::render)] = {"The Show 26 operation was cancelled."};
                 if (operation != task::render && pending_render && !stop_token.stop_requested())
@@ -1591,7 +1604,11 @@ namespace commands::show26_preview
                 channel_error.clear();
                 channel_import_error = {};
             }
-            if (operation == task::play) phase = "preparing";
+            if (operation == task::play)
+            {
+                play_started_at = presence::now_unix();
+                phase = "preparing";
+            }
             return true;
         }
 
@@ -2358,6 +2375,7 @@ namespace commands::show26_preview
             response.SetBool(active == task::play);
             if (active != task::play) return;
             phase = "stopping";
+            presence::shared().stopped();
             play_stop.request_stop();
         });
     }

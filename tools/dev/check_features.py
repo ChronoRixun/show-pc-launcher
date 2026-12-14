@@ -3394,6 +3394,253 @@ def test_env_hooks(work, exe, env, name):
     return {"hooks": True, "engine": engine_vars, "log": lines, "refused": message, "innings": innings}
 
 
+DISCORD_PIPE_DUPLEX = 0x00000003
+DISCORD_PIPE_OVERLAPPED = 0x40000000
+DISCORD_ERROR_IO_PENDING = 997
+DISCORD_ERROR_PIPE_CONNECTED = 535
+DISCORD_WAIT_OBJECT_0 = 0
+
+
+class DiscordOverlapped(ctypes.Structure):
+    _fields_ = [("Internal", ctypes.c_size_t), ("InternalHigh", ctypes.c_size_t),
+                ("Offset", wintypes.DWORD), ("OffsetHigh", wintypes.DWORD), ("hEvent", wintypes.HANDLE)]
+
+
+class FakeDiscordPipe:
+    """A Discord RPC pipe of the check's own (name in LAUNCHER_FIXTURE_DISCORD_PIPE plus 0): answers the
+    handshake with READY and keeps every frame it receives. pywin32 is not available, so ctypes only."""
+
+    def __init__(self):
+        self.base = f"\\\\.\\pipe\\show-pc-fixture-discord-ipc-{uuid.uuid4().hex[:10]}-"
+        self.frames = []
+        self.connections = 0
+        self._lock = threading.Condition()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32 = self._k32
+        k32.CreateNamedPipeW.restype = wintypes.HANDLE
+        k32.CreateNamedPipeW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                                         wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p)
+        k32.ConnectNamedPipe.argtypes = (wintypes.HANDLE, ctypes.POINTER(DiscordOverlapped))
+        k32.CreateEventW.restype = wintypes.HANDLE
+        k32.CreateEventW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR)
+        k32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        k32.GetOverlappedResult.argtypes = (wintypes.HANDLE, ctypes.POINTER(DiscordOverlapped),
+                                           ctypes.POINTER(wintypes.DWORD), wintypes.BOOL)
+        k32.ReadFile.argtypes = (wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+                                 ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(DiscordOverlapped))
+        k32.WriteFile.argtypes = (wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+                                  ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(DiscordOverlapped))
+        k32.CancelIoEx.argtypes = (wintypes.HANDLE, ctypes.POINTER(DiscordOverlapped))
+        k32.DisconnectNamedPipe.argtypes = (wintypes.HANDLE,)
+        k32.ResetEvent.argtypes = (wintypes.HANDLE,)
+        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+    def start(self):
+        self._thread.start()
+        return self
+
+    def close(self):
+        self._stop.set()
+        self._thread.join(timeout=5)
+
+    def wait_frames(self, count, timeout=15):
+        with self._lock:
+            return self._lock.wait_for(lambda: len(self.frames) >= count, timeout)
+
+    def frames_snapshot(self):
+        with self._lock:
+            return list(self.frames)
+
+    def _note_connection(self):
+        with self._lock:
+            self.connections += 1
+            self._lock.notify_all()
+
+    def _record(self, op, payload):
+        with self._lock:
+            self.frames.append({"op": op, "json": json.loads(payload)})
+            self._lock.notify_all()
+
+    def _read(self, pipe, event):
+        buffer = ctypes.create_string_buffer(65536)
+        done = wintypes.DWORD()
+        overlapped = DiscordOverlapped()
+        overlapped.hEvent = event
+        self._k32.ResetEvent(event)
+        started = self._k32.ReadFile(pipe, buffer, 65536, ctypes.byref(done), ctypes.byref(overlapped))
+        if not started:
+            if ctypes.get_last_error() != DISCORD_ERROR_IO_PENDING:
+                return None
+            if self._k32.WaitForSingleObject(event, 100) != DISCORD_WAIT_OBJECT_0:
+                self._k32.CancelIoEx(pipe, ctypes.byref(overlapped))
+                self._k32.WaitForSingleObject(event, 100)
+                self._k32.GetOverlappedResult(pipe, ctypes.byref(overlapped), ctypes.byref(done), True)
+                return b""
+            if not self._k32.GetOverlappedResult(pipe, ctypes.byref(overlapped), ctypes.byref(done), False):
+                return None
+        return buffer.raw[:done.value]
+
+    def _write(self, pipe, event, data):
+        done = wintypes.DWORD()
+        overlapped = DiscordOverlapped()
+        overlapped.hEvent = event
+        self._k32.ResetEvent(event)
+        started = self._k32.WriteFile(pipe, data, len(data), ctypes.byref(done), ctypes.byref(overlapped))
+        if not started:
+            if ctypes.get_last_error() != DISCORD_ERROR_IO_PENDING:
+                return False
+            if self._k32.WaitForSingleObject(event, 1000) != DISCORD_WAIT_OBJECT_0:
+                self._k32.CancelIoEx(pipe, ctypes.byref(overlapped))
+                self._k32.WaitForSingleObject(event, 100)
+                self._k32.GetOverlappedResult(pipe, ctypes.byref(overlapped), ctypes.byref(done), True)
+                return False
+            if not self._k32.GetOverlappedResult(pipe, ctypes.byref(overlapped), ctypes.byref(done), False):
+                return False
+        return done.value == len(data)
+
+    def _serve_client(self, pipe, event):
+        reply = json.dumps({"cmd": "DISPATCH", "evt": "READY", "data": {"v": 1}, "nonce": None},
+                           separators=(",", ":")).encode("utf-8")
+        if not self._write(pipe, event, struct.pack("<II", 1, len(reply)) + reply):
+            return
+        inbox = b""
+        while not self._stop.is_set():
+            chunk = self._read(pipe, event)
+            if chunk is None:
+                return
+            if not chunk:
+                continue
+            inbox += chunk
+            while len(inbox) >= 8:
+                op, length = struct.unpack("<II", inbox[:8])
+                if length > 64 * 1024 or len(inbox) < 8 + length:
+                    break
+                payload = inbox[8:8 + length]
+                inbox = inbox[8 + length:]
+                self._record(op, payload)
+                if op == 3:  # PING wants a PONG with the same body.
+                    self._write(pipe, event, struct.pack("<II", 4, len(payload)) + payload)
+
+    def _serve(self):
+        k32 = self._k32
+        while not self._stop.is_set():
+            pipe = k32.CreateNamedPipeW(self.base + "0", DISCORD_PIPE_DUPLEX | DISCORD_PIPE_OVERLAPPED,
+                                        0, 1, 65536, 65536, 0, None)
+            if pipe == wintypes.HANDLE(-1).value:
+                return
+            event = k32.CreateEventW(None, True, False, None)
+            overlapped = DiscordOverlapped()
+            overlapped.hEvent = event
+            connected = bool(k32.ConnectNamedPipe(pipe, ctypes.byref(overlapped)))
+            if not connected:
+                error = ctypes.get_last_error()
+                connected = error == DISCORD_ERROR_PIPE_CONNECTED
+                if not connected and error == DISCORD_ERROR_IO_PENDING:
+                    while not self._stop.is_set() and k32.WaitForSingleObject(event, 100) != DISCORD_WAIT_OBJECT_0:
+                        pass
+                    done = wintypes.DWORD()
+                    connected = bool(k32.GetOverlappedResult(pipe, ctypes.byref(overlapped), ctypes.byref(done), False))
+            if connected:
+                self._note_connection()
+                self._serve_client(pipe, event)
+            k32.CancelIoEx(pipe, None)
+            k32.DisconnectNamedPipe(pipe)
+            k32.CloseHandle(pipe)
+            k32.CloseHandle(event)
+
+
+def discord_presence(work, exe, env, name):
+    """Discord presence: while the fixture (Show 23's stand-in) plays, the launcher's own worker connects
+    to a fake Discord pipe named by LAUNCHER_FIXTURE_DISCORD_PIPE, sends the handshake and one
+    SET_ACTIVITY with the game's name, art and buttons, and clears it on Stop. With the pipe gone, Play
+    still works; turning the setting off clears and sends nothing."""
+    instance = f"{name}-discord"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "discord-presence"
+    install = data / "fixture-install"
+    engine_log = root / "engine.json"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    stage_bundle(data / "fixture-bundle")
+    port, first, second = available_ports()
+    server = FakeDiscordPipe().start()
+    env = dict(env, LAUNCHER_FIXTURE_DISCORD_PIPE=server.base,
+               LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine_log),
+               LAUNCHER_FIXTURE_SERVER_OUTPUT=str(root / "server.json"),
+               LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}", LAUNCHER_FIXTURE_MULTI_PROCESS="1")
+    result = {"instance": instance, "frames": None, "clear": None}
+    try:
+        with session(instance, port, exe, env) as launcher:
+            expect(launcher.command("setup-fixture", {"kind": "folder", "install": str(install)}), {"busy": True})
+            launcher.wait_command("get-fixture-setup", lambda state: not state["busy"])
+            launcher.wait_command("get-fixture", lambda state: not state["checkingRuntime"] and state["ready"])
+
+            settings = launcher.command("get-settings")
+            expect(settings["discordPresence"], True)
+            expect(settings["discordPresenceNotice"], True)
+
+            expect(launcher.command("play-fixture", {"playerName": "Fixture_Player"}), True)
+            assert launcher.wait_command("get-fixture-play", lambda state: state["phase"] == "playing")["phase"] == "playing"
+            assert server.wait_frames(2, 15), server.frames_snapshot()
+            frames = server.frames_snapshot()
+            assert [frame["op"] for frame in frames[:2]] == [0, 1], frames
+            expect(frames[0]["json"], {"v": 1, "client_id": "1581873832975794228"})
+            set_activity = frames[1]["json"]
+            expect(set_activity["cmd"], "SET_ACTIVITY")
+            expect(set_activity["args"]["pid"], launcher.pid)
+            activity = set_activity["args"]["activity"]
+            expect(activity["details"], "Playing MLB The Show 23")
+            assert isinstance(activity["timestamps"]["start"], int) and activity["timestamps"]["start"] > 0, activity
+            expect(activity["assets"]["large_image"], "show23")
+            expect(activity["assets"]["large_text"], "MLB The Show 23")
+            expect(activity["assets"]["small_image"], "launcher")
+            expect(activity["assets"]["small_text"], "show-pc launcher")
+            expect([button["label"] for button in activity["buttons"]], ["Get the launcher", "Join the community"])
+            expect([button["url"] for button in activity["buttons"]],
+                   ["https://github.com/ChronoRixun/show-pc-launcher/releases/latest",
+                    "https://discord.gg/JBuaZCGhxF"])
+            shared = json.dumps(set_activity)
+            assert "Fixture_Player" not in shared and str(install).lower() not in shared.lower(), shared
+            result["frames"] = frames
+
+            expect(launcher.command("stop-fixture-play"), True)
+            launcher.wait_command("get-fixture-play", lambda state: state["phase"] == "idle")
+            assert server.wait_frames(3, 15), server.frames_snapshot()
+            clear = server.frames_snapshot()[2]["json"]
+            expect(clear["cmd"], "SET_ACTIVITY")
+            expect(clear["args"], {"pid": launcher.pid})
+            assert "activity" not in clear["args"], clear
+            result["clear"] = clear
+
+            # With no pipe any more, Play still works; the worker logs one line and waits for the next Play.
+            server.close()
+            expect(launcher.command("play-fixture", {"playerName": "Fixture_Player"}), True)
+            assert launcher.wait_command("get-fixture-play", lambda state: state["phase"] == "playing")["phase"] == "playing"
+            expect(launcher.command("stop-fixture-play"), True)
+            launcher.wait_command("get-fixture-play", lambda state: state["phase"] == "idle")
+
+            # Setting off: the launcher saves it and clears; the notice is remembered once dismissed.
+            expect(launcher.command("save-setting", {"key": "discordPresence", "value": "false"}), True)
+            settings = launcher.command("get-settings")
+            expect(settings["discordPresence"], False)
+            expect(launcher.command("save-setting", {"key": "discordPresenceNotice", "value": "dismissed"}), True)
+            expect(launcher.command("save-setting", {"key": "discordPresence", "value": "true"}), True)
+            settings = launcher.command("get-settings")
+            expect(settings["discordPresence"], True)
+            expect(settings["discordPresenceNotice"], False)
+
+            # The failed connect above left one line in the launcher's log.
+            log_file = data / "data/logs/show-pc.log"
+            log = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else ""
+            assert "Discord presence:" in log, log
+            result["log"] = [line for line in log.splitlines() if "Discord presence:" in line]
+    finally:
+        server.close()
+    return result
+
+
 def declare_fixture_online(install, enabled=True):
     """Mark the installed server part the way the set assembler marks a pvp-online-v1 set (or unmark it)."""
     version = (install / "manifests/runtime.txt").read_text().strip()
@@ -6627,6 +6874,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
     show24_online_checks(report, work, exe, env, name)
     report.check("test-env-hooks", lambda: test_env_hooks(work, exe, env, name))
+    report.check("discord-presence", lambda: discord_presence(work, exe, env, name))
     report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
     report.check("mod-zip-import", lambda: mod_zip_import(work, exe, env, name, packager))
     report.check("show23-roster-saves", lambda: show23_roster_saves(work, exe, env, name))
