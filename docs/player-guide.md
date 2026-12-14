@@ -55,7 +55,7 @@ Diamond Dynasty uses the local server account. You start with a 26-player squad 
 
 ## Mods
 
-1. Set up MLB The Show 23 or 24 and install a runtime with mod support.
+1. Set up MLB The Show 23, 24 or 26 and install a version with mod support.
 2. Close the game, open its **Mods** page, then choose **Add ZIP** or **Add folder**.
 3. Turn packs on or off with their switches. Use the arrows to set the order.
    Packs lower in the list win when they replace the same path. Press **Play** to apply changes.

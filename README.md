@@ -43,7 +43,7 @@ PS5 (`PPSA30630`), version `01.018.000`: your own app0 folder. The launcher down
 
 ## Mods
 
-Set up MLB The Show 23 or 24 with a runtime that supports mods, close the game, open its **Mods** page and choose **Add ZIP** or **Add folder**. Packs lower in the list win when they replace the same path, and changes apply at the next Play. Never include the game's files in a shared pack. See [pack format and examples](docs/mods.md).
+Set up MLB The Show 23, 24 or 26 with a version that supports mods, close the game, open its **Mods** page and choose **Add ZIP** or **Add folder**. Packs lower in the list win when they replace the same path, and changes apply at the next Play. Never include the game's files in a shared pack. See [pack format and examples](docs/mods.md).
 
 ## Help
 
