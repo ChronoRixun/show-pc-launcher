@@ -187,4 +187,10 @@ TEST(show26_refuses_folder_entries_but_keeps_directory_redirects)
     const auto overlay = game_mods::build_overlay(fixture.install, fixture.base, error, nullptr, "show26");
     CHECK(overlay && overlay->manifest == "BBMODS1\nR\tPS5/UI/FRONTEND/FRONTEND.LANG_EN\tPS5/UI/FRONTEND/FRONTEND.LANG_EN\n");
     CHECK(overlay && overlay->skipped.size() == 1 && overlay->skipped[0].detail.code == "folderShow26");
+
+    // A keyless pack with a folder entry still gets Show 23's own folder-entry message there.
+    fixture.installed("KeylessFolder", mods_fixture::pack("", folder_json));
+    fixture.write("install/data/mods/KeylessFolder/heads/face.bin", "pack head");
+    const auto keyless = game_mods::list(fixture.install, fixture.base, "show23");
+    CHECK(find(keyless, "KeylessFolder") && find(keyless, "KeylessFolder")->detail.code == "folderNeedsUpdate");
 }
