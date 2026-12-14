@@ -28,8 +28,8 @@ On the MLB The Show 26 tile, Play starts the local server for Diamond Dynasty. P
 
 To set up or play from a Windows command prompt, follow manual/README.txt.
 
-Mods (MLB The Show 23 and 24)
-With a runtime that supports mods, close the game and open Mods on its tile.
+Mods (MLB The Show 23, 24 and 26)
+With a version that supports mods, close the game and open Mods on its tile.
 Choose Add ZIP or Add folder, turn packs on or off, and use the arrows to order
 them. A pack lower in the list wins when two packs replace the same game path.
 Changes apply the next time you press Play. Packs live in that game's data/mods
