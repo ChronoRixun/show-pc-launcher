@@ -462,5 +462,9 @@ launcher removes the manifest once the game and the server have stopped. An
 invalid enabled pack is skipped whole with its name and reason, which the Play
 page shows. Play is refused while a pack import is running.
 
-Show 26 has no roster packs, no Match data hashing and no online gating for
-packs; the Mods page lists packs only.
+On Show 26 the launcher has no roster-saves page and no roster warning, and it
+does no Match data hashing and no online gating for packs; the Mods page lists
+packs only. Packs can still replace the roster files
+`FRONTEND/STATS/PLAYERS.BIN`, `ROSTERS.BIN` and `STATS.BIN` and their live
+versions `PLAYERS_LIVE.BIN`, `ROSTERS_LIVE.BIN` and `STATS_LIVE.BIN` (these sit
+at the top of the app0 folder, without a `PS5/` prefix), like any other game file.

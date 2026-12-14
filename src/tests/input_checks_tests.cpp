@@ -2,6 +2,7 @@
 #include "test.hpp"
 #include "input_fixtures.hpp"
 #include "show23/input_checks.hpp"
+#include <utils/string.hpp>
 
 #include <Windows.h>
 #include <atomic>
@@ -85,6 +86,27 @@ namespace
     }
 }
 
+namespace
+{
+    std::optional<std::string> suggestion(const show23::checked_inputs& check)
+    {
+        const auto row = find(check, "base.metadata");
+        if (!row) return std::nullopt;
+        const auto field = row->values.find("suggest");
+        if (field == row->values.end()) return std::nullopt;
+        return std::get<std::string>(field->second);
+    }
+
+    // The suggestion names this folder (the checker shows the resolved path with backslashes).
+    bool suggests(const show23::checked_inputs& check, const fs::path& folder)
+    {
+        const auto shown = suggestion(check);
+        std::error_code error;
+        return shown && shown->find('/') == std::string::npos &&
+            fs::equivalent(utils::string::utf8_to_path(*shown), folder, error);
+    }
+}
+
 TEST(check_inputs_accepts_a_package_and_defers_its_executable)
 {
     fixture f;
@@ -156,7 +178,7 @@ TEST(check_inputs_rejects_folders_without_the_required_files)
     fs::remove(base / L"eboot.bin");
     CHECK(reason(f.check(base), "base.executable", "missing"));
     fs::remove(base / L"sce_sys" / L"param.sfo");
-    CHECK(reason(f.check(base), "base.metadata", "missing"));
+    CHECK(reason(f.check(base), "base.metadata", "folderMissing"));
     CHECK(state(f.check(base, std::nullopt, source_kind::package), "base.kind", finding_state::failed));
     CHECK(state(f.check(f.root / L"not-there"), "base.kind", finding_state::failed));
 }
@@ -244,4 +266,38 @@ TEST(check_inputs_probes_existing_destinations_without_leaving_a_file)
     fs::create_directory(destination);
     CHECK(f.check(base).passed());
     CHECK(fs::is_empty(destination));
+}
+
+TEST(check_inputs_explains_a_folder_without_metadata_and_suggests_the_game_folder)
+{
+    fixture f;
+    // The player picked the folder that holds the game folder: the one game folder inside is suggested.
+    const auto game = f.folder(L"Games/CUSA00000-app");
+    f.file(L"Games/notes.txt", "x");
+    f.file(L"Games/Other/readme.txt", "x");
+    const auto parent = f.check(f.root / L"Games", std::nullopt, source_kind::folder);
+    CHECK(state(parent, "base.metadata", finding_state::failed));
+    CHECK(reason(parent, "base.metadata", "folderMissing"));
+    CHECK(suggests(parent, game));
+
+    // The player picked sce_sys itself: its parent is suggested.
+    const auto inner = f.check(game / L"sce_sys", std::nullopt, source_kind::folder);
+    CHECK(reason(inner, "base.metadata", "folderMissing"));
+    CHECK(suggests(inner, game));
+
+    // Two game folders: no guess.
+    f.folder(L"Games/Second");
+    const auto two = f.check(f.root / L"Games", std::nullopt, source_kind::folder);
+    CHECK(reason(two, "base.metadata", "folderMissing"));
+    CHECK(!suggestion(two));
+
+    // Nothing usable nearby: the message without a suggestion.
+    f.file(L"Empty/readme.txt", "x");
+    const auto empty = f.check(f.root / L"Empty", std::nullopt, source_kind::folder);
+    CHECK(reason(empty, "base.metadata", "folderMissing"));
+    CHECK(!suggestion(empty));
+
+    // A package without metadata keeps its own reason.
+    const auto bare = f.file(L"bare.pkg", input_fixtures::package(""));
+    CHECK(!reason(f.check(bare, std::nullopt, source_kind::package), "base.metadata", "folderMissing"));
 }

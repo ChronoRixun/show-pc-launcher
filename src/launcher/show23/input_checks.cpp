@@ -5,6 +5,7 @@
 #include "sfo.hpp"
 
 #include <utils/properties.hpp>
+#include <utils/string.hpp>
 
 #include <algorithm>
 #include <limits>
@@ -52,9 +53,49 @@ namespace show23
             std::optional<std::uint64_t> needed;
         };
 
+        // A folder that holds the game's metadata file (no links followed). Only for the hint below.
+        bool holds_metadata(const fs::path& folder)
+        {
+            std::error_code error;
+            const auto status = fs::symlink_status(folder / L"sce_sys" / L"param.sfo", error);
+            return !error && fs::is_regular_file(status);
+        }
+
+        // The usual wrong picks: the sce_sys folder itself, or a folder holding the game folder.
+        // Looks only at the parent and the direct subfolders; empty when there is no single candidate.
+        std::string folder_hint(const fs::path& folder)
+        {
+            if (_wcsicmp(folder.filename().c_str(), L"sce_sys") == 0 && folder.has_parent_path() &&
+                folder.parent_path() != folder && holds_metadata(folder.parent_path()))
+                return utils::string::path_to_utf8(folder.parent_path());
+            std::error_code error;
+            fs::directory_iterator entries(folder, fs::directory_options::skip_permission_denied, error);
+            if (error) return {};
+            std::optional<fs::path> found;
+            std::size_t seen = 0;
+            for (const auto& entry : entries)
+            {
+                if (++seen > 512) return {};
+                std::error_code kind_error;
+                if (entry.is_symlink(kind_error) || !entry.is_directory(kind_error) || kind_error) continue;
+                if (!holds_metadata(entry.path())) continue;
+                if (found) return {};
+                found = entry.path();
+            }
+            return found ? utils::string::path_to_utf8(*found) : std::string{};
+        }
+
         std::optional<sfo_metadata> folder_metadata(checked_inputs& report, const std::string& prefix, const fs::path& folder)
         {
             const auto entry = input_paths::inspect(folder / L"sce_sys" / L"param.sfo", false, true);
+            if (entry.error == path_error::missing)
+            {
+                // A folder without sce_sys\param.sfo is almost always the wrong folder level, not a broken game.
+                finding_values values{{"reason", std::string("folderMissing")}};
+                if (auto hint = folder_hint(folder); !hint.empty()) values.emplace("suggest", std::move(hint));
+                add(report, prefix + ".metadata", failed, std::move(values));
+                return std::nullopt;
+            }
             if (entry.error != path_error::none)
             {
                 add(report, prefix + ".metadata", failed, {{"reason", std::string(path_reason(entry.error))}});

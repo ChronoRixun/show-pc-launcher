@@ -1303,6 +1303,10 @@
                 }[reason] || 'checks.badLayout', details);
             case 'metadata':
                 if (ok) return t('checks.metadata', details);
+                if (reason === 'folderMissing') {
+                    const missing = t('checks.metadataFolderMissing', details);
+                    return values.suggest ? missing + ' ' + t('checks.metadataFolderTry', { path: values.suggest }) : missing;
+                }
                 return t({
                     missing: 'checks.metadataMissing', encrypted: 'checks.metadataEncrypted', link: 'checks.metadataLink'
                 }[reason] || 'checks.metadataInvalid', details);
@@ -2869,10 +2873,10 @@
 
     // The online play notes on the patch-notes site, one page per launcher language.
     const onlineHelpPages = {
-        en: 'https://chronorixun.github.io/show-pc-patch-notes/online.html',
-        fr: 'https://chronorixun.github.io/show-pc-patch-notes/fr/online.html',
-        es: 'https://chronorixun.github.io/show-pc-patch-notes/es/online.html',
-        ru: 'https://chronorixun.github.io/show-pc-patch-notes/ru/online.html'
+        en: 'https://theshowpc.aethyrion.org/online.html',
+        fr: 'https://theshowpc.aethyrion.org/fr/online.html',
+        es: 'https://theshowpc.aethyrion.org/es/online.html',
+        ru: 'https://theshowpc.aethyrion.org/ru/online.html'
     };
 
     async function openOnlineHelp() {

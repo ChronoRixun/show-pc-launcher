@@ -272,6 +272,18 @@ test('check inputs: a failed finding is the headline and Unpack never starts', a
     assert.equal(view.document.activeElement, view.id('setup-retry'));
 });
 
+test('check inputs: a folder without game metadata says what to pick and suggests the game folder', async () => {
+    const view = open({ 'get-setup-inputs': setupResult({ check: stage('failed', [
+        finding('base.metadata', 'failed', { reason: 'folderMissing', suggest: 'D:\\Games\\CUSA00000-app' }),
+        finding('update.metadata', 'failed', { reason: 'folderMissing' })
+    ]) }) });
+    await submitChecklist(view);
+    const text = view.id('setup-findings').textContent;
+    assert.match(text, /Base game: no sce_sys\\param\.sfo in the selected folder\. Pick the game's top folder, the one that contains eboot\.bin and sce_sys\. Try this folder: D:\\Games\\CUSA00000-app/);
+    assert.match(text, /Update: no sce_sys\\param\.sfo in the selected folder\./);
+    assert.equal((text.match(/Try this folder/g) || []).length, 1);
+});
+
 test('setup: polling switches the running stage from Check inputs to Verify', async () => {
     let reply = { busy: true };
     const view = open({ 'get-setup-inputs': () => reply });
