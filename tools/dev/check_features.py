@@ -1135,6 +1135,7 @@ def show26_mods(work, exe, env, name):
     shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
     install = data / "data/games/show26"
     run, mods = install / "run", install / "data/mods"
+    echo = run / "play-mods.json"
     redirect = "R\tPS5/UI/FRONTEND/FRONTEND.LANG_EN\tPS5/UI/FRONTEND/FRONTEND.LANG_EN\n"
     evidence = {}
     with game_feed(feed, tag_prefix="") as (port, requests), session(
@@ -1151,7 +1152,7 @@ def show26_mods(work, exe, env, name):
             return result
 
         def mods_env():
-            return json.loads((run / "play-mods.json").read_bytes())["manifest"]
+            return json.loads(echo.read_bytes())["manifest"]
 
         def shown(condition, detail=""):
             deadline = time.monotonic() + 12
@@ -1182,11 +1183,14 @@ def show26_mods(work, exe, env, name):
         expect(listed["supported"], True)
         expect([(mod["name"], mod["enabled"]) for mod in listed["mods"]], [("Redirect", True)])
 
+        echo.unlink()
         control.write_text("hold")
         expect(launcher.command("play-show26", {"mode": "online"}), True)
-        # The package's first start is a trial ("confirming"); either way the game is running.
-        launcher.wait_command("get-show26-play", lambda value: value["phase"] in ("playing", "confirming"))
-        path = Path(json.loads((run / "play-mods.json").read_bytes())["manifest"])
+        launcher.wait_command("get-show26-play", lambda value:
+                              value["phase"] in ("playing", "confirming") and echo.is_file())
+        manifest = mods_env()
+        assert manifest, "The modded Play did not receive BB_MODS_MANIFEST"
+        path = Path(manifest)
         expect((path.parent, path.name.startswith(".overlay-")), (mods, True))
         expect(path.read_text(encoding="utf-8"), "BBMODS1\n" + redirect)
         try:
@@ -1207,6 +1211,7 @@ def show26_mods(work, exe, env, name):
 
         # Turn the pack off: Play leaves the variable unset again.
         expect(launcher.command("set-mod-enabled", {**game, "name": "Redirect", "enabled": False})["success"], True)
+        echo.unlink()
         play()
         expect(mods_env(), None)
     return evidence
@@ -1321,10 +1326,26 @@ def show26_update_and_play(work, exe, env, name, release=None):
             assert asked["body"].startswith(f"MLB The Show 26 {second} is available (about "), asked
             assert asked["body"].endswith("This is a large download."), asked
             expect(asked["buttons"], ["Update and play", "Play this version", "Cancel"])
+            launcher.evaluate("""(() => {
+                const send = window.executeCommand;
+                window.__updatePlayAccepted = null;
+                window.executeCommand = async (command, data) => {
+                    const reply = await send(command, data);
+                    if (command === 'play-show26') window.__updatePlayAccepted = reply === true;
+                    return reply;
+                };
+            })()""")
             choose(launcher, "Update and play")
-            launcher.wait_command("get-show26-play", lambda _: journal().get("current", {}).get("version") == second and
-                                  not journal().get("trial"), timeout=180)
-            launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle", timeout=60)
+            launcher.wait_command("get-show26-play", lambda _: launcher.evaluate(
+                "window.__updatePlayAccepted !== null || document.querySelector('#message-box.visible') !== null"),
+                timeout=180)
+            assert launcher.evaluate("window.__updatePlayAccepted === true"), (
+                launcher.command("get-game-channel", game),
+                launcher.evaluate("document.getElementById('message-box-content').textContent"))
+            played = launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle", timeout=60)
+            expect(played["message"], "")
+            state = journal()
+            expect((state["current"]["version"], state["trial"]), (second, None))
             shown(launcher, "$('game-update-badge').hidden && $('game-update-bar').hidden")
             # An explicit 403 immediately after a successful update leaves Settings' status intact.
             launcher.evaluate("document.getElementById('manage-updates').click()")

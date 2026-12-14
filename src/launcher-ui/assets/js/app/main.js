@@ -636,11 +636,8 @@
             if (isCurrent(tile)) $('mods').hidden = !tile.desc.features.rosterSaves;
             return;
         }
-        if (tile.game.modsKnown === false) {
-            watchShow26Mods(tile);
-            return;
-        }
-        const mods = tile.game.mods === true;
+        if (tile.game.modsKnown === false) watchShow26Mods(tile);
+        const mods = tile.game.modsKnown !== false && tile.game.mods === true;
         tile.desc.features.mods = mods;
         if (isCurrent(tile)) $('mods').hidden = !(mods || tile.desc.features.rosterSaves);
     }

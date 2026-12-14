@@ -49,8 +49,10 @@ if "--render-height" in flags:
     "scale": os.environ.get("KYTY_SHADOW_SCALE"), "reason": os.environ.get("KYTY_SHADOW_SCALE_REASON")}),
     encoding="utf-8")
 # The mod overlay variable, kept apart from the shadows echo the other checks read.
-(run / "play-mods.json").write_text(json.dumps({"manifest": os.environ.get("BB_MODS_MANIFEST")}),
-    encoding="utf-8")
+echo = run / "play-mods.json"
+temporary_echo = echo.with_suffix(".new")
+temporary_echo.write_text(json.dumps({"manifest": os.environ.get("BB_MODS_MANIFEST")}), encoding="utf-8")
+temporary_echo.replace(echo)
 if behavior == "hold":
     while control.read_text() == "hold":
         time.sleep(0.05)

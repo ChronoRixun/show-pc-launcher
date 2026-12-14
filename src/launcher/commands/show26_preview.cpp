@@ -1484,6 +1484,7 @@ namespace commands::show26_preview
         void probe_render_size(const std::string& fingerprint, const bool refresh)
         {
             if (refresh) checked_render_fingerprint.clear();
+            else if (active != task::none || fingerprint == render_fingerprint) return;
             if (fingerprint.empty() || fingerprint == checked_render_fingerprint ||
                 !probing_render_fingerprint.empty() || !versioned_start::unlocked()) return;
             probing_render_fingerprint = fingerprint;
@@ -1765,6 +1766,7 @@ namespace commands::show26_preview
             if (pending_render) return render_waiting_for_play ? "running" : "preparing";
             if (render_selection_changing()) return "preparing";
             if (fingerprint.empty()) return "setupRequired";
+            if (fingerprint == probing_render_fingerprint) return "checking";
             if (fingerprint != render_fingerprint)
                 return fingerprint == checked_render_fingerprint ? "unavailable" : "checking";
             if (render_requires_carry) return "needsCarry";
