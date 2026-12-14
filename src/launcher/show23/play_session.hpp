@@ -61,6 +61,9 @@ namespace show23
         std::optional<online_launch> online;
         // Not empty: the server gets --stop-file=<this path> and is stopped by creating the file.
         fs::path server_stop_file;
+        // Show 20 only, not empty: the player's own 1.08 update folder; the engine overlays its art
+        // (BB_SHOW20_OVERLAY_DIR) and the server serves the 1.08 art (--art-108). Both or neither.
+        fs::path art_overlay;
     };
 
     struct play_options

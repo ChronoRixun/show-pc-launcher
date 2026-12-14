@@ -15,4 +15,9 @@ namespace show20
     show23::launch_plan build_launch_plan(const show23::play_request& request, const show23::launch_paths& paths);
     std::vector<std::wstring> build_server_arguments(const show23::play_request& request,
         const std::filesystem::path& server_data, std::uint16_t port, bool prepare);
+
+    // The folder for play_request::art_overlay: the recorded 1.08 update, when the installed set declares
+    // art-overlay-108-v1 (`capable`), the record has an update that still holds PS4/LIVECONTENT, and the game
+    // runs 1.00. Otherwise empty, with `skipped` saying why when there is an update to mention.
+    std::filesystem::path art_overlay_folder(bool capable, const show23::game_record& record, std::string& skipped);
 }

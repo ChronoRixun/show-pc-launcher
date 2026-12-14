@@ -22,6 +22,7 @@
 #include "presence/presence.hpp"
 #include "show23/setup_run.hpp"
 #include "show23/play_session.hpp"
+#include "games/show20/show20.hpp"
 #include "show23/card_import.hpp"
 #include "show23/input_paths.hpp"
 #include "show23/server_paths.hpp"
@@ -1313,6 +1314,13 @@ namespace commands
                                         utils::properties::load(property_keys::FULLSCREEN) == "true", name,
                                         saved_resolution(), runtime.manifests[parts::index(parts::id::server)]->version};
                                     request.versus = versus;
+                                    if (&descriptor == &games::show20)
+                                    {
+                                        std::string skipped;
+                                        request.art_overlay = show20::art_overlay_folder(
+                                            parts::supports_art_overlay_108(runtime), *game.record, skipped);
+                                        if (!skipped.empty()) utils::logger::write("Show 20 1.08 art not used: {}", skipped);
+                                    }
                                     const char* online_refusal = nullptr;
                                     std::string online_code;
                                     if (&descriptor == &games::show24)

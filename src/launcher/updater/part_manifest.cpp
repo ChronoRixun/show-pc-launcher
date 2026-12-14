@@ -121,6 +121,7 @@ namespace parts
         const auto dd_modes = doc.FindMember("pvp_dd_modes_v1");
         const auto folder_files = doc.FindMember("mod_folder_files_v1");
         const auto faces = doc.FindMember("face_import_v1");
+        const auto art_108 = doc.FindMember("art_overlay_108_v1");
         std::vector<std::string_view> keys{"schema", "part", "version", "channel", "min_launcher", "files", "compatibility"};
         if (overlay != doc.MemberEnd()) keys.emplace_back("mod_overlay_v1");
         if (ratings != doc.MemberEnd()) keys.emplace_back("ratings_import_v1");
@@ -128,6 +129,7 @@ namespace parts
         if (dd_modes != doc.MemberEnd()) keys.emplace_back("pvp_dd_modes_v1");
         if (folder_files != doc.MemberEnd()) keys.emplace_back("mod_folder_files_v1");
         if (faces != doc.MemberEnd()) keys.emplace_back("face_import_v1");
+        if (art_108 != doc.MemberEnd()) keys.emplace_back("art_overlay_108_v1");
         const auto known_fields = object_has_keys(doc, keys);
         if (!known_fields ||
             !doc["schema"].IsUint() || doc["schema"].GetUint() != 1)
@@ -182,6 +184,12 @@ namespace parts
             if (*part != id::server || !faces->value.IsBool())
                 return invalid("Only the server manifest can declare face import support.");
             result.face_import = faces->value.GetBool();
+        }
+        if (art_108 != doc.MemberEnd())
+        {
+            if (*part != id::server || !art_108->value.IsBool())
+                return invalid("Only the server manifest can declare 1.08 art support.");
+            result.art_overlay_108 = art_108->value.GetBool();
         }
         const auto& files = doc["files"];
         if (!files.IsArray() || files.Empty() || files.Size() > maximum_files)

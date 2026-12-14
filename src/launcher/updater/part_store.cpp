@@ -165,6 +165,12 @@ namespace parts
         return runtime.error.empty() && server && server->face_import;
     }
 
+    bool supports_art_overlay_108(const installed_runtime& runtime)
+    {
+        const auto& server = runtime.manifests[index(id::server)];
+        return runtime.error.empty() && server && server->art_overlay_108;
+    }
+
     fs::path component_folder(const installed_runtime& runtime, const id part)
     {
         if (part == id::profile) return runtime.root / "tools" / "profile";

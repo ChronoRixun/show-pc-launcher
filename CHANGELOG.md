@@ -3,6 +3,7 @@
 ## 1.9.9
 
 - MLB The Show 26: the storage cleanup also removes old prepared copies that newer Show 26 tools name with a shorter folder name in deep launcher folders, so they no longer pile up.
+- MLB The Show 20: if you set the game up with your own 1.08 update, Play shows its newer art (Live Content, player photos and action shots) while 1.00 runs, once your Show 20 runtime set supports it. The launcher never downloads or copies 1.08 files.
 
 ## 1.9.8
 

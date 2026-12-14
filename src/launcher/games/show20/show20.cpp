@@ -105,6 +105,8 @@ namespace show20
             {L"TEMP", paths.logs.native()},
             {L"TMP", paths.logs.native()},
         };
+        // The player's own 1.08 update supplies its art while 1.00 runs (server --art-108 alongside).
+        if (!request.art_overlay.empty()) environment.push_back({L"BB_SHOW20_OVERLAY_DIR", request.art_overlay.native()});
         return {paths.executable, paths.executable.parent_path(), std::move(arguments), std::move(environment), L"BB_"};
     }
 
@@ -119,6 +121,30 @@ namespace show20
                 L"--port", std::to_wstring(port), L"--profile", L"player", L"--collection", L"fresh",
                 L"--starting-stubs", L"1000", L"--uniform", L"boston",
                 L"--roster-source", (request.base / "FRONTEND" / "STATS").native()});
+        if (!prepare && !request.art_overlay.empty()) arguments.emplace_back(L"--art-108");
         return arguments;
+    }
+
+    fs::path art_overlay_folder(const bool capable, const game_record& record, std::string& skipped)
+    {
+        skipped.clear();
+        if (!record.update) return {};
+        if (!capable)
+        {
+            skipped = "the installed runtime set has no 1.08 art support";
+            return {};
+        }
+        if (record.base.version != games::show20.playable_version)
+        {
+            skipped = "the game does not run " + std::string(games::show20.playable_version);
+            return {};
+        }
+        std::error_code error;
+        if (!fs::is_directory(record.update->path / "PS4" / "LIVECONTENT", error))
+        {
+            skipped = "the 1.08 update folder no longer holds PS4\\LIVECONTENT";
+            return {};
+        }
+        return record.update->path;
     }
 }

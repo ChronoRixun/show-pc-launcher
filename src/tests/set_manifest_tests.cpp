@@ -134,6 +134,38 @@ TEST(set_manifest_carries_show20_ratings_support_only_to_the_server)
     CHECK(!parts::supports_ratings_import(runtime));
 }
 
+TEST(set_manifest_carries_show20_art_overlay_108_only_to_the_server)
+{
+    std::string error;
+    const std::vector<parts::file> files{{"olserver.py", 1, std::string(64, 'a')}};
+    const auto with_art = set_json("0.2.9", "stable", {}, R"("capabilities":["ratings-import-v1","art-overlay-108-v1"],)");
+    auto show20 = with_art;
+    for (auto at = show20.find("show23"); at != show20.npos; at = show20.find("show23", at + 6))
+        show20.replace(at, 6, "show20");
+    const auto capable = set_manifest::parse(show20, error);
+    const auto other = set_manifest::parse(with_art, error);
+    const auto legacy = set_manifest::parse(set_json(), error);
+    CHECK(capable && capable->art_overlay_108 && capable->ratings_import);
+    CHECK(other && !other->art_overlay_108);
+    CHECK(legacy && !legacy->art_overlay_108);
+    if (!capable || !legacy) return;
+    parts::installed_runtime runtime;
+    for (const auto part : set_manifest::runtime_parts)
+    {
+        auto manifest = parts::parse(set_manifest::part_manifest_json(*capable, part, files), error);
+        CHECK(manifest && manifest->art_overlay_108 == (part == parts::id::server));
+        runtime.manifests[parts::index(part)] = std::move(manifest);
+    }
+    CHECK(parts::supports_art_overlay_108(runtime));
+    runtime.manifests[parts::index(parts::id::server)] =
+        parts::parse(set_manifest::part_manifest_json(*legacy, parts::id::server, files), error);
+    CHECK(!parts::supports_art_overlay_108(runtime));
+    // Only the server part may carry it.
+    auto engine = set_manifest::part_manifest_json(*capable, parts::id::emulator, files);
+    engine.insert(1, R"("art_overlay_108_v1":true,)");
+    CHECK(!parts::parse(engine, error));
+}
+
 TEST(set_manifest_writes_part_manifests_in_the_packager_format)
 {
     std::string error;

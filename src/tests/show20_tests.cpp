@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include "test.hpp"
 #include "games/show20/show20.hpp"
+#include "show23/setup_verification.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -51,4 +52,48 @@ TEST(show20_launch_uses_the_local_key_and_one_port)
         L"--uniform", L"boston", L"--roster-source", (base / L"FRONTEND" / L"STATS").native()};
     CHECK(!std::ranges::search(serve, options).empty());
     CHECK(std::ranges::find(serve, L"--innings") == serve.end());
+
+    // No 1.08 art folder: neither the engine setting nor the server flag.
+    CHECK(setting(L"BB_SHOW20_OVERLAY_DIR").empty());
+    CHECK(std::ranges::find(serve, L"--art-108") == serve.end());
+    // With one: both, and the key-generation run never gets the flag.
+    request.art_overlay = install / L"update 1.08";
+    const auto art_engine = game.build_launch_plan(request, paths);
+    const auto art_setting = std::ranges::find_if(art_engine.environment,
+        [](const auto& item) { return item.first == L"BB_SHOW20_OVERLAY_DIR"; });
+    CHECK(art_setting != art_engine.environment.end() && art_setting->second == request.art_overlay.native());
+    const auto art_serve = game.build_server_arguments(request, state, paths.server_port, false);
+    CHECK(std::ranges::find(art_serve, L"--art-108") != art_serve.end());
+    const auto art_prepare = game.build_server_arguments(request, state, paths.server_port, true);
+    CHECK(std::ranges::find(art_prepare, L"--art-108") == art_prepare.end());
+}
+
+TEST(show20_art_overlay_needs_the_capability_a_live_1_08_folder_and_1_00)
+{
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / fs::path(L"show20-art-" + std::to_wstring(GetCurrentProcessId()) +
+        L"-" + std::to_wstring(GetTickCount64()));
+    const auto update = root / L"update 1.08";
+    fs::create_directories(update / L"PS4" / L"LIVECONTENT");
+    show23::game_record record;
+    record.base.version = "1.00";
+    std::string skipped;
+
+    // No recorded update: nothing, and nothing to mention.
+    CHECK(show20::art_overlay_folder(true, record, skipped).empty() && skipped.empty());
+
+    record.update = show23::game_folder{update, "1.08"};
+    // Happy path: the recorded update folder.
+    CHECK(show20::art_overlay_folder(true, record, skipped) == update && skipped.empty());
+    // A set without art-overlay-108-v1 (0.1.4 and older).
+    CHECK(show20::art_overlay_folder(false, record, skipped).empty() && !skipped.empty());
+    // A game that does not run 1.00.
+    record.base.version = "1.08";
+    CHECK(show20::art_overlay_folder(true, record, skipped).empty() && !skipped.empty());
+    record.base.version = "1.00";
+    // The update folder lost PS4\LIVECONTENT (moved or deleted since Set up).
+    std::error_code error;
+    fs::remove_all(update / L"PS4", error);
+    CHECK(show20::art_overlay_folder(true, record, skipped).empty() && !skipped.empty());
+    fs::remove_all(root, error);
 }

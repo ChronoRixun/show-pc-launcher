@@ -43,6 +43,9 @@ namespace parts
         // as one mods manifest entry.
         bool mod_folder_files{};
         bool face_import{}; // face_import_v1 on the server part of a Show 24 set
+        // art_overlay_108_v1 on the server part of a Show 20 set: its engine and server can show the art of
+        // the player's own 1.08 update while 1.00 runs.
+        bool art_overlay_108{};
     };
 
     using install_set = std::array<std::optional<manifest>, all.size()>;
