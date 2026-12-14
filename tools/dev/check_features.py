@@ -1184,7 +1184,8 @@ def show26_mods(work, exe, env, name):
 
         control.write_text("hold")
         expect(launcher.command("play-show26", {"mode": "online"}), True)
-        launcher.wait_command("get-show26-play", lambda value: value["phase"] == "playing")
+        # The package's first start is a trial ("confirming"); either way the game is running.
+        launcher.wait_command("get-show26-play", lambda value: value["phase"] in ("playing", "confirming"))
         path = Path(json.loads((run / "play-mods.json").read_bytes())["manifest"])
         expect((path.parent, path.name.startswith(".overlay-")), (mods, True))
         expect(path.read_text(encoding="utf-8"), "BBMODS1\n" + redirect)
@@ -2678,7 +2679,8 @@ else:
             try:
                 expect(launcher.wait_command("get-game-channel", lambda state: state["phase"] == "available", game)["latest"],
                        unsupported)
-                expect(launcher.command("get-show26-render-size")["phase"], "checking")
+                # The tile may have checked the package already (its Mods button needs the answer): ask again.
+                expect(launcher.command("get-show26-render-size", {"refresh": True})["phase"], "checking")
                 expect(launcher.command("download-game-channel", {**game, "version": unsupported}), True)
             finally:
                 hold_probe.unlink()

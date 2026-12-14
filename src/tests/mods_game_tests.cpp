@@ -180,9 +180,9 @@ TEST(show26_refuses_folder_entries_but_keeps_directory_redirects)
         nullptr, &detail, false, "show26"));
     CHECK(detail.code == "folderShow26");
 
-    // Show 23 keeps its own folder-entry message.
+    // On Show 23 a pack that names Show 26 is refused for the game before its folder entry is read.
     const auto listed = game_mods::list(fixture.install, fixture.base, "show23");
-    CHECK(find(listed, "Folder") && find(listed, "Folder")->detail.code == "folderNeedsUpdate");
+    CHECK(find(listed, "Folder") && find(listed, "Folder")->detail.code == "gameMismatch");
 
     const auto overlay = game_mods::build_overlay(fixture.install, fixture.base, error, nullptr, "show26");
     CHECK(overlay && overlay->manifest == "BBMODS1\nR\tPS5/UI/FRONTEND/FRONTEND.LANG_EN\tPS5/UI/FRONTEND/FRONTEND.LANG_EN\n");
