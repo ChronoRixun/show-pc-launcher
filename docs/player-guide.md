@@ -81,7 +81,7 @@ Back up `data\profiles` together with the install's `manifests` folder to keep y
 
 ## MLB The Show 20
 
-MLB The Show 20 (PS4, `CUSA17357`) uses its own engine and local server set. Set up accepts an unpacked version 1.00 folder and an optional 1.08 update folder. Play uses the 1.00 base. The launcher has a separate **Settings > Updates** row and install folder for this game.
+MLB The Show 20 (PS4, `CUSA17357`) uses its own engine and local server set. Set up accepts an unpacked version 1.00 folder and an optional 1.08 update folder. Play uses the 1.00 base; with your own 1.08 update set up and a runtime set that supports it, Play also shows the 1.08 art (Live Content, player photos and action shots). The launcher has a separate **Settings > Updates** row and install folder for this game.
 
 ## MLB The Show 23
 

@@ -70,7 +70,7 @@ Play, Host and Join share a thirty-minute interval per game. They request a fres
 
 ## Show 20
 
-MLB The Show 20 (CUSA17357) uses its own engine and local server set. Set up accepts an unpacked version 1.00 folder and an optional 1.08 update folder. Play uses the 1.00 base. The launcher has a separate Settings > Updates row and install folder for this game.
+MLB The Show 20 (CUSA17357) uses its own engine and local server set. Set up accepts an unpacked version 1.00 folder and an optional 1.08 update folder. Play uses the 1.00 base. When the active set declares `art-overlay-108-v1` (carried as `art_overlay_108_v1` on the server part) and the recorded 1.08 folder still holds `PS4/LIVECONTENT`, Play passes that folder to the engine as `BB_SHOW20_OVERLAY_DIR` and starts the server with `--art-108`; otherwise neither, with one line in the launcher log. The launcher has a separate Settings > Updates row and install folder for this game.
 
 Show 20 server parts 0.1.1 and newer ship `card_import.py` next to `server.py` and list it in the server manifest. The launcher checks the active server version, manifest entry and script before enabling **Download special cards**. The 0.1.0 server still supports Play. Card import downloads the archived catalogue, preserves finished pages if interrupted and records completion under `data\import-cache\`. The first download can take about 30 minutes.
 
