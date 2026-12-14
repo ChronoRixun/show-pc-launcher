@@ -211,7 +211,7 @@ TEST(show26_set_fetches_only_the_changed_part_and_prunes_after_confirmation)
         set_fixture::put(install / "prepared" / name / "image.exe", "stand-in");
     // Not generations: Prepare's drafts and transaction files, other lengths, upper case.
     const std::array<std::string, 6> others{".b-1a2b3c4d", ".s-5e6f7a8b", ".switch", ".record-1",
-        std::string(20, 'c'), std::string(16, 'C')};
+        std::string(20, '9'), std::string(16, 'D')}; // (folder names ignore case on Windows: no letter of another name)
     for (const auto& name : others)
         set_fixture::put(install / "prepared" / name / "keep.txt", "not a generation");
     journal.dump = fixture.root.parent_path() / ("external-dump-" + versions::request_id());
