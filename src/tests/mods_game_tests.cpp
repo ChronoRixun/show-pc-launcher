@@ -13,7 +13,7 @@ namespace
     namespace fs = std::filesystem;
 
     constexpr auto redirect_json = R"("redirects":[{"path":"PS5/UI/FRONTEND/FRONTEND.LANG_EN",)"
-        R"("source":"PS5/UI/FRONTEND/FRONTEND.LANG_EN"}]";
+        R"("source":"PS5/UI/FRONTEND/FRONTEND.LANG_EN"}])";
     constexpr auto folder_json = R"("files":[{"path":"PS5/UI/FRONTEND","source":"heads"}])";
 
     struct mods_fixture

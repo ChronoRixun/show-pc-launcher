@@ -76,7 +76,7 @@ namespace commands::ui_commands
                 const auto location = show26_preview::mods_place();
                 if (location.installed) install = location.install;
             }
-            else if (const auto game = ctx.get_game_config_from_request(value)) install = game->get_install_path();
+            else if (const auto config = ctx.get_game_config_from_request(value)) install = config->get_install_path();
             if (!install) return;
             const auto directory = folder_actions::mod_folder(*install, name);
             if (!directory.directory) return;

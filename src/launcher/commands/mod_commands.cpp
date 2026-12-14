@@ -444,8 +444,9 @@ namespace commands::mod_commands
         cef_ui.add_command("start-face-import", [&ctx](const rapidjson::Value& value, rapidjson::Document& response)
         {
             const auto config = ctx.get_game_config_from_request(value);
-            const auto path = game_dir_or_fail(ctx, value, response);
-            if (!config || !path) return;
+            const auto target = target_from_request(ctx, value, response);
+            if (!config || !target) return;
+            const auto path = std::optional<std::filesystem::path>(target->install);
             const auto presence = config->descriptor.inspect(*path);
             if (&config->descriptor != &games::show24 || !presence.record || !presence.record->update)
             {
