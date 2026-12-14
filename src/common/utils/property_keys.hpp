@@ -20,7 +20,7 @@ namespace property_keys
     constexpr auto SHOW26_RENDER_SIZE = "show26-render-size";
     constexpr auto FULLSCREEN = "show23-fullscreen";
     constexpr auto INSTALL = "show23-install";
-    // Settings > General: share the running game with the Discord app on this PC (on unless "false").
+    // Settings > Game: share the running game with the Discord app on this PC (on unless "false").
     constexpr auto DISCORD_PRESENCE = "launcher-discord-presence";
     // The one-time Discord presence notice, remembered as "dismissed" once the player closes it.
     constexpr auto DISCORD_PRESENCE_NOTICE = "launcher-discord-presence-notice";

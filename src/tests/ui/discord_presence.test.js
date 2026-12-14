@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { page, test } = require('./harness');
 
-// Discord Rich Presence: Settings > General "Show what you're playing on Discord" in four languages,
+// Discord Rich Presence: Settings > Game "Show what you're playing on Discord" in four languages,
 // and the one-time notice on the game page after the first Play.
 
 const show23 = {

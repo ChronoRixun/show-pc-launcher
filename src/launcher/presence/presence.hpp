@@ -203,7 +203,7 @@ namespace presence
             + std::string(nonce) + "\"}";
     }
 
-    // Settings > General "Show what you're playing on Discord": on unless saved as "false".
+    // Settings > Game "Show what you're playing on Discord": on unless saved as "false".
     inline bool enabled_from(const std::optional<std::string>& saved)
     {
         return !saved || *saved != "false";
