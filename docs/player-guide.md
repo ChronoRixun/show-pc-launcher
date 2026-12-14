@@ -91,7 +91,7 @@ Without an import you have the Live roster cards from your game files, with play
 
 - Your own PC downloads the card list, and only the pictures your game files lack, from the publisher's public website (`mlb23.theshow.com`). With the 1.21 update that usually takes a few minutes. Without it most pictures must be downloaded, so the first import can take about an hour; the Cards panel shows how many pictures are left and about how long. Later imports fetch only what is new.
 - It adds about 1,775 special cards with their designed art, mostly taken from your own 1.21 update files, and 40 event packs (Chase Packs, Diamond Duos and the Lou Gehrig Day pack).
-- About 211 special cards are left out because they could not be matched to a player in the game's roster.
+- A small number of special cards are left out of the import because they can't be matched to a player in the game's roster.
 - Stop the game first, and turn off Offline mode. You can cancel; finished pages are kept and the next run continues. Use **Download special cards** again to refresh the import.
 
 The import is optional and runs only when you press the button. It uses a website run by the publisher, so please be aware of that site's terms before you use it. Nothing is sent to this project.

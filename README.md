@@ -52,8 +52,7 @@ For help and news, join [The Show PC Community on Discord](https://discord.gg/uJ
 ### Known limits
 
 - Frame rate: menus run smoothly, but games have small stutters and do not hold a steady 60 frames a second.
-- A full CPU game has not yet been played from start to finish in the release build.
-- About 211 MLB The Show 23 special cards are left out of the import because they could not be matched to a roster player.
+- A small number of MLB The Show 23 special cards are left out of the import because they can't be matched to a player in the game's roster.
 - MLB The Show 24: no Marketplace listings or Storylines. Online play is in beta: see [Show 24 online play](docs/player-guide.md#show-24-online-play-beta). Play runs 1.00 and Set up takes unpacked folders.
 - The game engines target 64-bit Windows. Trophy tracking is off in this release.
 - You need your own legally obtained copy of each game. Nothing here contains game files or card art.
