@@ -513,8 +513,8 @@ TEST(discord_presence_does_not_retry_a_broken_pipe_until_the_next_play)
 TEST(discord_presence_activity_can_carry_a_mode_for_phase_two)
 {
     // Phase 1 sends no type and no state: the plain activity is unchanged.
-    CHECK(presence::activity_json(presence::activity{presence::game::show24, 5})
-        == presence::activity_json(presence::game::show24, 5));
+    const presence::activity plain{presence::game::show24, 5};
+    CHECK(presence::activity_json(plain) == presence::activity_json(presence::game::show24, 5));
 
     presence::activity shown{presence::game::show26, 1700000000};
     shown.details = "Playing Diamond Dynasty";
@@ -532,5 +532,6 @@ TEST(discord_presence_activity_can_carry_a_mode_for_phase_two)
     // A new mode during the same game is a different activity, so the worker sends it.
     presence::activity same_game{presence::game::show26, 1700000000};
     CHECK(!(same_game == shown));
-    CHECK(same_game == presence::activity{presence::game::show26, 1700000000});
+    const presence::activity same_again{presence::game::show26, 1700000000};
+    CHECK(same_game == same_again);
 }
