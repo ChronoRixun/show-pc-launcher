@@ -3,6 +3,9 @@
 ## 1.9.8
 
 - Discord can now show which MLB The Show game you're playing and for how long, with our art. It is on by default in Settings > General; turn **Show what you're playing on Discord** off to stop it.
+- Set up: when the selected MLB The Show 20, 23 or 24 folder has no `sce_sys\param.sfo`, the check now says to pick the game's top folder (the one with `eboot.bin` and `sce_sys`) and, when it can tell, which folder to try.
+- The online play help opens the project's site at theshowpc.aethyrion.org.
+- Mods guide: MLB The Show 26 packs can replace roster files like any other file; only the roster-saves page and roster warning are missing on Show 26.
 
 ## 1.9.7
 
