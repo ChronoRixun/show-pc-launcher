@@ -290,10 +290,10 @@ test('show24 online: a failed online setup names the reason and how to play offl
 
 test('show24 online: More details opens the page for the launcher language', async () => {
     const pages = {
-        en: 'https://chronorixun.github.io/show-pc-patch-notes/online.html',
-        fr: 'https://chronorixun.github.io/show-pc-patch-notes/fr/online.html',
-        es: 'https://chronorixun.github.io/show-pc-patch-notes/es/online.html',
-        ru: 'https://chronorixun.github.io/show-pc-patch-notes/ru/online.html'
+        en: 'https://theshowpc.aethyrion.org/online.html',
+        fr: 'https://theshowpc.aethyrion.org/fr/online.html',
+        es: 'https://theshowpc.aethyrion.org/es/online.html',
+        ru: 'https://theshowpc.aethyrion.org/ru/online.html'
     };
     for (const language of LANGUAGES) {
         const view = open({

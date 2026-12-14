@@ -340,10 +340,10 @@ namespace commands::support_commands
         cef_ui.add_command("open-online-help", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
             constexpr std::string_view pages[] = {
-                "https://chronorixun.github.io/show-pc-patch-notes/online.html",
-                "https://chronorixun.github.io/show-pc-patch-notes/fr/online.html",
-                "https://chronorixun.github.io/show-pc-patch-notes/es/online.html",
-                "https://chronorixun.github.io/show-pc-patch-notes/ru/online.html"
+                "https://theshowpc.aethyrion.org/online.html",
+                "https://theshowpc.aethyrion.org/fr/online.html",
+                "https://theshowpc.aethyrion.org/es/online.html",
+                "https://theshowpc.aethyrion.org/ru/online.html"
             };
             const auto url = string_value(value, "url");
             if (utils::flags::has_flag("offline") ||
