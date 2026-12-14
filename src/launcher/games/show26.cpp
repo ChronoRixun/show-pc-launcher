@@ -62,6 +62,14 @@ namespace show26
                         listed[static_cast<unsigned>(*setting)] = true;
             support.shadow_scale = std::ranges::all_of(listed, [](bool value) { return value; });
         }
+        if (const auto capabilities = doc.FindMember("capabilities");
+            capabilities != doc.MemberEnd() && capabilities->value.IsArray())
+        {
+            support.mod_overlay = std::ranges::any_of(capabilities->value.GetArray(), [](const auto& entry)
+            {
+                return entry.IsString() && std::string_view(entry.GetString(), entry.GetStringLength()) == "mod-overlay-v1";
+            });
+        }
         return support;
     }
 

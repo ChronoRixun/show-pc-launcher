@@ -3,6 +3,7 @@
 #include "versioned_start.hpp"
 #include "ui_commands.hpp"
 #include "show26_preview.hpp"
+#include "games/show26.hpp"
 #include "cef/cef_ui.hpp"
 
 #include "folder_actions.hpp"
@@ -66,8 +67,16 @@ namespace commands::ui_commands
                 if (!member->value.IsString()) return;
                 name.emplace(member->value.GetString(), member->value.GetStringLength());
             }
-            const auto game = ctx.get_game_config_from_request(value);
-            const auto install = game ? game->get_install_path() : std::nullopt;
+            std::optional<std::filesystem::path> install;
+            const auto game = value.FindMember("game");
+            const bool is_show26 = game != value.MemberEnd() && game->value.IsString() &&
+                std::string_view(game->value.GetString(), game->value.GetStringLength()) == show26::key;
+            if (is_show26)
+            {
+                const auto location = show26_preview::mods_place();
+                if (location.installed) install = location.install;
+            }
+            else if (const auto game = ctx.get_game_config_from_request(value)) install = game->get_install_path();
             if (!install) return;
             const auto directory = folder_actions::mod_folder(*install, name);
             if (!directory.directory) return;

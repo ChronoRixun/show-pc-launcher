@@ -81,12 +81,13 @@ namespace game_mods
     std::filesystem::path mods_folder(const std::filesystem::path& game_dir);
 
     // The game's mods in load order. Folders the load order doesn't list yet (e.g. copied in by
-    // hand) are appended as enabled; entries whose folder is gone are dropped.
+    // hand) are appended as enabled; entries whose folder is gone are dropped. `game` is the tile's
+    // key: a pack's "game" field must match it, and a Show 26 pack must name "show26".
     std::vector<mod_info> list(const std::filesystem::path& game_dir, const std::filesystem::path& base = {},
                                std::string_view game = {}, bool folder_files = false);
 
     bool set_enabled(const std::filesystem::path& game_dir, const std::string& name, bool enabled, std::string& error,
-                     const std::filesystem::path& base = {}, bool folder_files = false);
+                     const std::filesystem::path& base = {}, bool folder_files = false, std::string_view game = {});
 
     // `names` is the complete new order, lowest priority first.
     bool set_order(const std::filesystem::path& game_dir, const std::vector<std::string>& names, std::string& error);
@@ -94,18 +95,23 @@ namespace game_mods
     // Imports one pack from a folder or ZIP with pack.json at the root or inside one wrapper. A ZIP
     // with WinZip AES entries needs the password; detail.code is "passwordRequired" without one
     // and "wrongPassword" for a wrong one. A pack with folder entries is refused with
-    // "folderNeedsUpdate" unless the runtime reads them (folder_files).
+    // "folderNeedsUpdate" unless the runtime reads them (folder_files). A pack whose "game" names
+    // another game is refused with "gameMismatch"; a Show 26 pack without "game": "show26" is
+    // refused with "gameRequired".
     std::optional<std::string> import(const std::filesystem::path& game_dir, const std::filesystem::path& source, bool is_zip, std::string& error,
                                       const std::filesystem::path& base = {}, const archive::secret* password = nullptr,
-                                      error_detail* detail = nullptr, bool folder_files = false);
+                                      error_detail* detail = nullptr, bool folder_files = false, std::string_view game = {});
 
     // A folder name for an imported pack: characters Windows refuses removed, no leading dots or
     // spaces, no trailing dots or spaces, at most 100 bytes without splitting a UTF-8 character.
     std::string sanitize_name(std::string name);
 
-    // Selected packs and records are in the same order. A pack is accepted as a whole.
+    // Selected packs and records are in the same order. A pack is accepted as a whole. `game` is the
+    // tile's key: a pack that names another game is skipped whole with the same reason the Mods page
+    // shows, and Show 26 requires "game": "show26".
     std::optional<overlay> build_overlay(const std::filesystem::path& game_dir, const std::filesystem::path& base,
-                                         std::string& error, const builtin_policy* policy = nullptr);
+                                         std::string& error, const builtin_policy* policy = nullptr,
+                                         std::string_view game = {});
 
     // A new, empty folder inside the mods folder (on the same volume) for generating the built-in
     // pack. The mods folder ignores it; the caller removes it when it does not publish it.

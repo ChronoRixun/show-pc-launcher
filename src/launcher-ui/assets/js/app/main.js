@@ -393,6 +393,7 @@
             || !!tile.cards.busy || !!state.settings.offline || !!state.settings.offlineSaved || !!tile.gameUpdate;
         if (tile.mods) $('mods').setAttribute('title', t('game.modsOn', tile.mods));
         else $('mods').removeAttribute('title');
+        $('mods').hidden = !(features.mods || features.rosterSaves);
         if (previewCards) paintPreviewCards(tile);
         $('stop-play').hidden = !active;
         // A server with a stop file may take up to 75 s to save a match result: say so after a second.
@@ -626,9 +627,49 @@
         }
     }
 
+    // The Show 26 Mods page exists only for a package whose capability list has mod-overlay-v1; a
+    // missing key or list keeps it hidden. get-show26 answers once the launcher has probed the
+    // package, so ask again until it does.
+    function applyShow26Mods(tile) {
+        if (!tile.game.setUp) {
+            tile.desc.features.mods = false;
+            if (isCurrent(tile)) $('mods').hidden = !tile.desc.features.rosterSaves;
+            return;
+        }
+        if (tile.game.modsKnown === false) {
+            watchShow26Mods(tile);
+            return;
+        }
+        const mods = tile.game.mods === true;
+        tile.desc.features.mods = mods;
+        if (isCurrent(tile)) $('mods').hidden = !(mods || tile.desc.features.rosterSaves);
+    }
+
+    function watchShow26Mods(tile) {
+        if (tile.watchingMods || !tile.desc.features.preview) return;
+        tile.watchingMods = true;
+        void (async () => {
+            try {
+                for (let attempt = 0; attempt < 40 && !tile.game.modsKnown; attempt++) {
+                    await sleep(250);
+                    const status = await run(tile.desc.commands.status);
+                    if (!status) return;
+                    tile.game = status;
+                    if (status.modsKnown) {
+                        applyShow26Mods(tile);
+                        return;
+                    }
+                }
+            } finally {
+                tile.watchingMods = false;
+            }
+        })().catch(console.error);
+    }
+
     async function gameState(tile = cur()) {
         tile.game = await run(tile.desc.commands.status) || {};
         tile.mods = null;
+        if (tile.desc.features.preview) applyShow26Mods(tile);
         paintHome();
         if (tile.game.checkingRuntime && !tile.followingRuntime) {
             tile.followingRuntime = true;

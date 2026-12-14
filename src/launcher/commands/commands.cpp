@@ -1355,7 +1355,8 @@ namespace commands
                                                 return show24::faces::play_check(pack, record, server_version, source);
                                             };
                                         }
-                                        if (supports_mods) overlay = game_mods::build_overlay(*install, request.base, details, &faces);
+                                        if (supports_mods) overlay = game_mods::build_overlay(*install, request.base, details, &faces,
+                                            descriptor.key);
                                         if (supports_mods && !overlay) outcome = {"modPack", 0, std::move(details)};
                                         else
                                         {

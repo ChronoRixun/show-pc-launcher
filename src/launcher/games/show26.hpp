@@ -41,6 +41,9 @@ namespace show26
         bool legacy{};
         // play26.py --capabilities lists "shadow_scale": ["auto", "on", "off"].
         bool shadow_scale{};
+        // "capabilities" lists "mod-overlay-v1". Only this string gates the Mods page and Play's overlay;
+        // a missing key or list means no overlay, whatever the package version.
+        bool mod_overlay{};
 
         bool supports(render_size size) const { return sizes[static_cast<unsigned>(size)]; }
         bool recognized() const { return reported || legacy; }

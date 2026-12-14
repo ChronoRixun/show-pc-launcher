@@ -100,6 +100,8 @@ namespace game_mods
             "This pack doesn't replace any game files. Add a \"files\" list to pack.json or put files in the game's folder layout (PS4/...).";
         constexpr auto folder_needs_update =
             "This mod uses folder entries. They work only with MLB The Show 24 on a Beta engine (set-v0.1.8-beta.4 or newer) for now.";
+        constexpr auto folder_needs_update_show26 =
+            "This mod uses folder entries. MLB The Show 26 does not read them; list the pack's files instead.";
 
         struct overlay_entry
         {
@@ -332,10 +334,46 @@ namespace game_mods
             return {value->value.GetString(), value->value.GetStringLength()};
         }
 
+        std::string_view game_title(const std::string_view key)
+        {
+            if (key == "show20") return "MLB The Show 20";
+            if (key == "show23") return "MLB The Show 23";
+            if (key == "show24") return "MLB The Show 24";
+            if (key == "show26") return "MLB The Show 26";
+            return key;
+        }
+
+        // The pack's own "game" field. A Show 26 pack must name "show26". On every other tile a pack
+        // that names a different game is refused; a pack without the field keeps working.
+        bool check_pack_game(const std::string_view game, const rapidjson::Value& document, mod_info& info)
+        {
+            if (game.empty()) return true;
+            const auto member = document.FindMember("game");
+            if (member == document.MemberEnd())
+            {
+                if (game != "show26") return true;
+                set_error(info.error, info.detail, "gameRequired",
+                    "This pack does not say which game it is for. Add \"game\": \"show26\" to its pack.json to use it with MLB The Show 26.");
+                return false;
+            }
+            if (!member->value.IsString())
+            {
+                set_error(info.error, info.detail, "gameShape", "pack.json 'game' must be a game name.");
+                return false;
+            }
+            const std::string named(member->value.GetString(), member->value.GetStringLength());
+            if (std::string_view(named) == game) return true;
+            set_error(info.error, info.detail, "gameMismatch",
+                std::format("This pack is for {}. This game is {}. A pack can only be used with the game it names.",
+                    game_title(named), game_title(game)),
+                {{"pack", std::string(game_title(named))}, {"tile", std::string(game_title(game))}});
+            return false;
+        }
+
         // A "files" entry may name a pack folder for any pack; Play gates it by the runtime. The
         // folder must map onto a folder of the playable base.
         bool read_pack(const std::filesystem::path& folder, const std::filesystem::path& base,
-                       mod_info& info, std::vector<overlay_entry>& entries)
+                       mod_info& info, std::vector<overlay_entry>& entries, std::string_view game)
         {
             const auto json = paths::inspect(folder / L"pack.json", false, true);
             if (!json.present || json.directory || json.error != paths::path_error::none)
@@ -371,6 +409,7 @@ namespace game_mods
             info.version = string_field(document, "version");
             info.author = string_field(document, "author");
             info.description = string_field(document, "description");
+            if (!check_pack_game(game, document, info)) return false;
 
             const bool auto_map = !document.HasMember("files") && !document.HasMember("redirects");
             std::vector<pack_path> paths_found;
@@ -508,11 +547,13 @@ namespace game_mods
             mod_info info{entry.name, entry.enabled};
             info.builtin = pack_order::is_builtin(entry.name);
             std::vector<overlay_entry> entries;
-            if (!read_pack(folder / utils::string::utf8_to_path(entry.name), base, info, entries)) return info;
+            if (!read_pack(folder / utils::string::utf8_to_path(entry.name), base, info, entries, game)) return info;
             if (!info.builtin && !folder_files &&
                 std::ranges::any_of(entries, [](const overlay_entry& value) { return value.folder; }))
             {
-                set_error(info.error, info.detail, "folderNeedsUpdate", folder_needs_update);
+                const bool show26 = game == "show26";
+                set_error(info.error, info.detail, show26 ? "folderShow26" : "folderNeedsUpdate",
+                    show26 ? folder_needs_update_show26 : folder_needs_update);
                 return info;
             }
             info.roster_warning = info.enabled && warn_about_rosters(game, entries);
@@ -646,7 +687,7 @@ namespace game_mods
     }
 
     bool set_enabled(const std::filesystem::path& game_dir, const std::string& name, const bool enabled, std::string& error,
-                     const std::filesystem::path& base, bool folder_files)
+                     const std::filesystem::path& base, bool folder_files, std::string_view game)
     {
         std::lock_guard lock(mutex_);
         const auto folder = mods_folder(game_dir);
@@ -660,7 +701,7 @@ namespace game_mods
 
         if (enabled)
         {
-            error = describe(folder, *entry, base, {}, folder_files).error;
+            error = describe(folder, *entry, base, game, folder_files).error;
             if (!error.empty()) return false;
         }
         entry->enabled = enabled;
@@ -707,7 +748,7 @@ namespace game_mods
 
     std::optional<std::string> import(const std::filesystem::path& game_dir, const std::filesystem::path& source, const bool is_zip, std::string& error,
                                       const std::filesystem::path& base, const archive::secret* password, error_detail* detail,
-                                      const bool folder_files)
+                                      const bool folder_files, const std::string_view game)
     {
         namespace paths = show23::input_paths;
         error_detail ignored_detail;
@@ -801,7 +842,7 @@ namespace game_mods
         }
         mod_info info;
         std::vector<overlay_entry> entries;
-        if (!read_pack(*root, base, info, entries))
+        if (!read_pack(*root, base, info, entries, game))
         {
             error = std::move(info.error);
             code = std::move(info.detail);
@@ -809,7 +850,9 @@ namespace game_mods
         }
         if (!folder_files && std::ranges::any_of(entries, [](const overlay_entry& entry) { return entry.folder; }))
         {
-            set_error(error, code, "folderNeedsUpdate", folder_needs_update);
+            const bool show26 = game == "show26";
+            set_error(error, code, show26 ? "folderShow26" : "folderNeedsUpdate",
+                show26 ? folder_needs_update_show26 : folder_needs_update);
             return std::nullopt;
         }
         std::error_code fs_error;
@@ -840,7 +883,7 @@ namespace game_mods
     }
 
     std::optional<overlay> build_overlay(const std::filesystem::path& game_dir, const std::filesystem::path& base,
-                                         std::string& error, const builtin_policy* policy)
+                                         std::string& error, const builtin_policy* policy, const std::string_view game)
     {
         std::lock_guard lock(mutex_);
         error.clear();
@@ -865,9 +908,11 @@ namespace game_mods
             const bool builtin = pack_order::is_builtin(pack.name);
             mod_info info;
             std::vector<overlay_entry> entries;
-            if (!read_pack(folder.path / utils::string::utf8_to_path(pack.name), base, info, entries))
+            if (!read_pack(folder.path / utils::string::utf8_to_path(pack.name), base, info, entries, game))
             {
-                result.skipped.push_back({pack.name, std::move(info.error)});
+                skipped_pack skip{pack.name, std::move(info.error)};
+                skip.detail = std::move(info.detail);
+                result.skipped.push_back(std::move(skip));
                 continue;
             }
             if (entries.empty())
@@ -878,9 +923,10 @@ namespace game_mods
             if (!builtin && !(policy && policy->folder_files) &&
                 std::ranges::any_of(entries, [](const overlay_entry& entry) { return entry.folder; }))
             {
-                skipped_pack skip{pack.name, folder_needs_update};
-                skip.code = "folderNeedsUpdate";
-                skip.detail = {"folderNeedsUpdate", {}};
+                const bool show26 = game == "show26";
+                skipped_pack skip{pack.name, show26 ? folder_needs_update_show26 : folder_needs_update};
+                skip.code = show26 ? "folderShow26" : "folderNeedsUpdate";
+                skip.detail = {skip.code, {}};
                 result.skipped.push_back(std::move(skip));
                 continue;
             }

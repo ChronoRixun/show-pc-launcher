@@ -114,6 +114,35 @@ TEST(show26_failed_render_probe_is_distinct_from_a_package_that_only_supports_fu
     CHECK(show26::read_render_support("0.1.8", "", true).recognized());
 }
 
+TEST(show26_mod_overlay_capability_is_the_exact_listed_string)
+{
+    // The published answer of a package that supports the overlay.
+    const auto listed = show26::read_render_support("0.1.15",
+        R"({"capabilities":["mod-overlay-v1"],"experimental_render_sizes":["900p","720p"],"gpu_info":1,)"
+        R"("render_sizes":["full","1080p","900p","720p"],"schema":1,"shadow_scale":["auto","on","off"]})", false);
+    CHECK(listed.recognized());
+    CHECK(listed.mod_overlay);
+
+    const auto missing = show26::read_render_support("0.1.15",
+        R"({"render_sizes":["full","1080p","900p","720p"],"experimental_render_sizes":["900p","720p"],"schema":1})", false);
+    CHECK(missing.recognized());
+    CHECK(!missing.mod_overlay);
+
+    const auto not_a_list = show26::read_render_support("0.1.15",
+        R"({"capabilities":"mod-overlay-v1","render_sizes":["full"],"experimental_render_sizes":[],"schema":1})", false);
+    CHECK(not_a_list.recognized());
+    CHECK(!not_a_list.mod_overlay);
+
+    const auto other_name = show26::read_render_support("0.1.15",
+        R"({"capabilities":["mod-overlay-v2",7],"render_sizes":["full"],"experimental_render_sizes":[],"schema":1})", false);
+    CHECK(!other_name.mod_overlay);
+
+    // A package too old to answer never claims the feature.
+    const auto legacy = show26::read_render_support("0.1.9", "", true);
+    CHECK(legacy.recognized());
+    CHECK(!legacy.mod_overlay);
+}
+
 TEST(show26_ignores_missing_or_malformed_metadata_acceptances)
 {
     preview_fixture fixture;

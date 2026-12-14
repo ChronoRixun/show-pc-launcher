@@ -4,12 +4,25 @@
 #include <utils/rapidjson_config.hpp>
 #include <rapidjson/document.h>
 
+#include <filesystem>
+
 namespace cef { class cef_ui; }
 
 namespace commands::show26_preview
 {
     void register_commands(cef::cef_ui& ui);
     void append_tile(rapidjson::Document& games);
+
+    // Where Show 26 content packs live and what they may use: the install root (packs under
+    // data/mods), the app0 folder recorded at Set up (validation base) and whether the selected
+    // package's capability list allows the overlay. `installed` is false until Set up has a run.
+    struct mods_location
+    {
+        std::filesystem::path install, base;
+        bool installed{};
+        bool overlay{};
+    };
+    mods_location mods_place();
     void channel_command(const char* command, const rapidjson::Value& request, rapidjson::Document& response);
     // -preload-stable for Show 26: resolves, downloads, verifies and assembles the newest stable set in
     // the package cache. No selection and no Set up. Returns an error (empty on success); `version`

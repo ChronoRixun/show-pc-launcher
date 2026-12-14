@@ -1118,6 +1118,99 @@ def show26_shadows(work, exe, env, name):
     return evidence
 
 
+def show26_mods(work, exe, env, name):
+    """Show 26 mods: the capability gate, BBMODS1 in data/mods with BB_MODS_MANIFEST, and its removal."""
+    version = "0.1.9"
+    feed, _ = show26_part_feed(version, b"mods fixture runtime", runnable=True)
+    game = {"game": "show26"}
+    dump = work / "mods-app0"
+    write(dump / "eboot.bin", b"synthetic executable")
+    write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
+    write(dump / "PS5/UI/FRONTEND/FRONTEND.LANG_EN", b"synthetic translated text")
+    control = work / "mods-play-mode.txt"
+    control.write_text("ready")
+    instance = name + "-s26-mods"
+    data = exe.parent / f"{brand.ROOT}-test-{instance}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    install = data / "data/games/show26"
+    run, mods = install / "run", install / "data/mods"
+    redirect = "R\tPS5/UI/FRONTEND/FRONTEND.LANG_EN\tPS5/UI/FRONTEND/FRONTEND.LANG_EN\n"
+    evidence = {}
+    with game_feed(feed, tag_prefix="") as (port, requests), session(
+            instance, available_ports()[0], exe,
+            dict(env, LAUNCHER_FIXTURE_PORT=str(port), LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))) as launcher:
+        def channel(phase):
+            return launcher.wait_command("get-game-channel", lambda value: value["phase"] == phase, game)
+
+        def play(mode="offline"):
+            expect(launcher.command("play-show26", {"mode": mode}), True)
+            result = launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
+            expect(result["message"], "")
+            expect(result.get("result", ""), "")
+            return result
+
+        def mods_env():
+            return json.loads((run / "play-mods.json").read_bytes())["manifest"]
+
+        def shown(condition, detail=""):
+            deadline = time.monotonic() + 12
+            while not launcher.evaluate(condition):
+                assert time.monotonic() < deadline, (condition, detail, mods_env())
+                time.sleep(0.1)
+
+        expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
+        expect(launcher.command("check-game-channel", game), True)
+        expect(channel("available")["latest"], version)
+        expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+        channel("ready")
+        expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
+        assert launcher.wait_command("get-show26-setup", lambda value: not value["busy"])["succeeded"]
+
+        # The package lists mod-overlay-v1: the Mods button appears on the tile.
+        shown("!document.getElementById('mods').hidden", "mods button")
+        # No enabled pack: Play leaves BB_MODS_MANIFEST unset and writes no manifest.
+        play()
+        expect(mods_env(), None)
+        assert not list(mods.glob(".overlay-*")), list(mods.glob(".overlay-*"))
+
+        write(mods / "Redirect/pack.json", json.dumps({
+            "game": "show26",
+            "redirects": [{"path": "PS5/UI/FRONTEND/FRONTEND.LANG_EN",
+                           "source": "PS5/UI/FRONTEND/FRONTEND.LANG_EN"}]}).encode("utf-8"))
+        listed = launcher.command("get-mods", game)
+        expect(listed["supported"], True)
+        expect([(mod["name"], mod["enabled"]) for mod in listed["mods"]], [("Redirect", True)])
+
+        control.write_text("hold")
+        expect(launcher.command("play-show26", {"mode": "online"}), True)
+        launcher.wait_command("get-show26-play", lambda value: value["phase"] == "playing")
+        path = Path(json.loads((run / "play-mods.json").read_bytes())["manifest"])
+        expect((path.parent, path.name.startswith(".overlay-")), (mods, True))
+        expect(path.read_text(encoding="utf-8"), "BBMODS1\n" + redirect)
+        try:
+            open(path, "ab")
+        except PermissionError:
+            pinned = True
+        else:
+            raise AssertionError("BB_MODS_MANIFEST was not pinned read-only")
+        control.write_text("ready")
+        state = launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
+        expect(state["message"], "")
+        deadline = time.monotonic() + 5
+        while path.exists():
+            assert time.monotonic() < deadline, path
+            time.sleep(0.1)
+        evidence = {"gate": "shown", "manifest": str(path), "records": "BBMODS1" + redirect, "pinned": pinned,
+                    "removedAfterStop": True, "unsetWithoutPacks": True}
+
+        # Turn the pack off: Play leaves the variable unset again.
+        expect(launcher.command("set-mod-enabled", {**game, "name": "Redirect", "enabled": False})["success"], True)
+        play()
+        expect(mods_env(), None)
+    return evidence
+
+
 def show26_update_and_play(work, exe, env, name, release=None):
     """Update and play for Show 26 (docs/game-channel.md#update-notice). Synthetic: a set-up 0.1.8 run and
     a newer 0.1.9 set built from the runnable stand-ins; Play finds the release and Update
@@ -6249,6 +6342,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
             show24_online_checks(report, work, exe, env, name)
             report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
             report.check("show24-face-import", lambda: show24_face_import(work, exe, env, name))
+            report.check("show26-mods", lambda: show26_mods(work, exe, env, name))
             report.check("user-folder-entry", lambda: user_folder_entry(work, exe, env, name))
             report.check("friend-match", lambda: friend_match(work, exe, env, name, packager))
         elif downloads_only:
@@ -6527,6 +6621,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show26-card-import", lambda: show26_card_import(work, exe, env, name))
     report.check("show26-render-update", lambda: show26_render_update(work, exe, env, name))
     report.check("show26-shadows", lambda: show26_shadows(work, exe, env, name))
+    report.check("show26-mods", lambda: show26_mods(work, exe, env, name))
     report.check("show26-update-and-play", lambda: show26_update_and_play(work, exe, env, name, show26_release))
     report.check("show26-shader-cache-inputs", lambda: show26_shader_cache_inputs(work))
     if multipart:

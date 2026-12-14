@@ -8,6 +8,8 @@
 #include "games/show26.hpp"
 #include "games/show26_card_progress.hpp"
 #include "games/show26_install.hpp"
+#include "mod_commands.hpp"
+#include "mods/game_mods.hpp"
 #include "show23/child_process.hpp"
 #include "show23/player_name.hpp"
 #include "tools/checked_download.hpp"
@@ -66,6 +68,9 @@ namespace commands::show26_preview
             std::string prepare_details{};
             downloaded_zip::result import_error{};
             std::optional<DWORD> exit_code{};
+            // Play: a refusal the page translates (play.<code>), and the packs it skipped whole.
+            std::string code{};
+            std::vector<game_mods::skipped_pack> skipped;
         };
         struct selection
         {
@@ -668,7 +673,8 @@ namespace commands::show26_preview
 
         outcome invoke(const show26::package& runtime, const fs::path& script,
             std::span<const std::wstring> args, std::stop_token stop_token, task operation = task::none,
-            bool keep_log = false, const std::function<void()>& started = {}, bool confirming = false)
+            bool keep_log = false, const std::function<void()>& started = {}, bool confirming = false,
+            const fs::path& mod_manifest = {})
         {
             if (stop_token.stop_requested()) return {};
             const auto logs = paths::ensure_directory(data_root() / "logs" / "show26");
@@ -713,6 +719,9 @@ namespace commands::show26_preview
                     utils::logger::write("Show 26 lighter shadows: {} ({})", choice.on ? "on" : "off", choice.reason);
                     for (auto& entry : show26::shadow_environment(choice)) environment.push_back(std::move(entry));
                 }
+                // The pinned overlay manifest, or unset when no enabled pack applies.
+                if (!mod_manifest.empty())
+                    environment.emplace_back(L"BB_MODS_MANIFEST", mod_manifest.native());
             }
             // Keep script scratch files on the validated launcher side of the dump boundary.
             environment.emplace_back(L"TEMP", logs.path.native());
@@ -771,6 +780,62 @@ namespace commands::show26_preview
             auto result = diagnostic(log, preparing, prepare_run);
             result.exit_code = code;
             return result;
+        }
+
+        // One Play's Show 26 mod overlay. The manifest lives in the 26 mods folder, pinned read-only
+        // (no other program can change or replace it) until play26 and everything it starts have
+        // stopped; then it is deleted. A Play with no enabled pack has an empty path and no manifest.
+        struct mod_session
+        {
+            fs::path manifest;
+            std::optional<paths::location> pin;
+            std::vector<game_mods::skipped_pack> skipped;
+
+            void close()
+            {
+                pin.reset();
+                if (manifest.empty()) return;
+                DeleteFileW(paths::extended(manifest).c_str());
+                manifest.clear();
+            }
+
+            ~mod_session() { close(); }
+        };
+
+        // Revalidates the enabled packs in load order and writes BBMODS1. `busy` reports a pack import
+        // still running (Play then refuses); a false return without busy is a whole-overlay refusal.
+        bool start_mods(const fs::path& dump, mod_session& session, std::string& error, bool& busy)
+        {
+            busy = mod_commands::import_active(show26::key);
+            if (busy) return false;
+            auto overlay = game_mods::build_overlay(install_root(), dump, error, nullptr, show26::key);
+            if (!overlay) return false;
+            for (const auto& pack : overlay->skipped)
+                utils::logger::write("show26: skipped mod {}: {}", pack.name, pack.reason);
+            session.skipped = std::move(overlay->skipped);
+            if (overlay->manifest.empty()) return true;
+            const auto folder = paths::inspect(game_mods::mods_folder(install_root()));
+            if (folder.error != paths::path_error::none || !folder.directory)
+            {
+                error = "The Show 26 mods folder is unsafe.";
+                return false;
+            }
+            const auto name = fs::path(".overlay-" + versions::request_id() + ".txt");
+            if (!paths::atomically_write(folder, name, overlay->manifest))
+            {
+                error = "Could not write the Show 26 mod manifest.";
+                return false;
+            }
+            session.manifest = folder.path / name;
+            auto checked = paths::inspect(session.manifest, false, true);
+            if (checked.error != paths::path_error::none || !checked.present || checked.directory || checked.links != 1)
+            {
+                session.close();
+                error = "Could not open the Show 26 mod manifest.";
+                return false;
+            }
+            session.pin = std::move(checked);
+            return true;
         }
 
         show26::render_support capabilities(const show26::package& runtime, const std::stop_token stop,
@@ -1085,6 +1150,23 @@ namespace commands::show26_preview
             }
             append_render_flags(args, support, render, false);
             args.push_back(mode);
+            // Removed when this call returns: after play26 and everything it started have stopped.
+            mod_session mods;
+            if (operation == task::play && support.mod_overlay)
+            {
+                std::string reason;
+                bool busy{};
+                if (!start_mods(dump.path, mods, reason, busy))
+                {
+                    if (busy)
+                    {
+                        outcome refused;
+                        refused.code = "busyMods";
+                        return refused;
+                    }
+                    return {reason};
+                }
+            }
             auto clean = utils::finally([&]
             {
                 if (receipt.empty()) return;
@@ -1110,7 +1192,7 @@ namespace commands::show26_preview
                 if (!stop.stop_requested()) phase = "playing";
             };
             const auto result = invoke(runtime, runtime.play, args, stop, operation, false, confirm,
-                state.trial && eligible);
+                state.trial && eligible, mods.manifest);
             // Play has released the install lock. Retry any earlier incomplete cleanup after an ordinary game.
             if (state.current && !state.trial)
             {
@@ -1366,9 +1448,25 @@ namespace commands::show26_preview
             args.push_back(mode);
             auto check = args;
             check.insert(check.begin(), L"--dry-run");
-            const auto validated = invoke(runtime, runtime.play, check, stop_token);
-            if (!validated.message.empty() || stop_token.stop_requested()) return validated;
-            return invoke(runtime, runtime.play, args, stop_token, task::play);
+            const auto checked = invoke(runtime, runtime.play, check, stop_token);
+            if (!checked.message.empty() || stop_token.stop_requested()) return checked;
+            mod_session mods;
+            if (support.mod_overlay)
+            {
+                std::string reason;
+                bool importing{};
+                if (!start_mods(dump.path, mods, reason, importing))
+                {
+                    if (importing)
+                    {
+                        outcome refused;
+                        refused.code = "busyMods";
+                        return refused;
+                    }
+                    return {reason};
+                }
+            }
+            return invoke(runtime, runtime.play, args, stop_token, task::play, false, {}, false, mods.manifest);
         }
 
         outcome apply_render_size(const std::string& size, const std::stop_token stop)
@@ -1502,6 +1600,27 @@ namespace commands::show26_preview
             response.AddMember("busy", refusal.empty() && active == operation, a);
             add_text(response, "message", refusal.empty() ? report.message : refusal, a);
             add_text(response, "log", refusal.empty() ? report.log : "", a);
+            if (operation == task::play && refusal.empty())
+            {
+                // A refusal the page translates (play.<code>), and the packs Play skipped whole.
+                add_text(response, "result", report.code, a);
+                if (!report.skipped.empty())
+                {
+                    const auto& first = report.skipped.front();
+                    response.AddMember("modsSkipped", static_cast<unsigned>(report.skipped.size()), a);
+                    add_text(response, "modName", first.name, a);
+                    add_text(response, "modReason", first.reason, a);
+                    if (first.no_op) response.AddMember("modNoOp", true, a);
+                    if (!first.code.empty()) add_text(response, "modCode", first.code, a);
+                    if (!first.other.empty()) add_text(response, "modOther", first.other, a);
+                    if (!first.detail.values.empty())
+                    {
+                        rapidjson::Value values(rapidjson::kObjectType);
+                        for (const auto& [key, text] : first.detail.values) add_text(values, key.c_str(), text, a);
+                        response.AddMember("modValues", values, a);
+                    }
+                }
+            }
             if (operation == task::cards)
             {
                 const bool running = refusal.empty() && active == task::cards;
@@ -1616,6 +1735,13 @@ namespace commands::show26_preview
                 }
                 response.AddMember("cardContent", cards, a);
             }
+            // The Mods page appears only for a package that declares "mod-overlay-v1"; probe the
+            // package in the background so the page can decide without waiting for Settings.
+            const auto fingerprint = ready_marker ? (managed ? managed.fingerprint : selected.fingerprint) : std::string{};
+            if (ready_marker) probe_render_size(fingerprint, false);
+            const bool mods_known = !fingerprint.empty() && fingerprint == render_fingerprint;
+            response.AddMember("modsKnown", mods_known, a);
+            response.AddMember("mods", mods_known && render_capabilities.mod_overlay, a);
             if (ready_marker && !ready)
                 add_text(response, "runtimeError", runtime.error.empty() ? "Run Verify Files or Set up again." : runtime.error, a);
         }
@@ -1705,6 +1831,26 @@ namespace commands::show26_preview
             shadows.AddMember("auto", automatic, a);
             response.AddMember("shadows", shadows, a);
         }
+    }
+
+    mods_location mods_place()
+    {
+        std::lock_guard lock(mutex);
+        mods_location location;
+        location.install = install_root();
+        const auto state = persistent::read(location.install);
+        const auto selected = read_selection();
+        // The app0 folder recorded at Set up: the managed selection's dump, or the legacy run's
+        // preview26.json inputs (show26.json) when the managed selection has none.
+        location.base = !state.dump.empty() ? state.dump : selected.dump;
+        if (!state.valid) return location;
+        const auto& managed = state.selected();
+        location.installed = managed ? regular(location.install / "run" / "preview26.json") : prepared(selected);
+        const auto fingerprint = managed ? managed.fingerprint : selected.fingerprint;
+        location.overlay = !fingerprint.empty() && fingerprint == render_fingerprint &&
+            render_capabilities.mod_overlay;
+        if (location.installed) probe_render_size(fingerprint, false);
+        return location;
     }
 
     bool busy() { std::lock_guard lock(mutex); return active != task::none || checking_channel; }
@@ -2020,7 +2166,8 @@ namespace commands::show26_preview
         add_text(tile, "titleId", show26::title_id, a);
         add_text(tile, "playableVersion", show26::game_version, a);
         const auto selected = read_selection();
-        const auto managed = persistent::read(install_root()).selected().version;
+        const auto state = persistent::read(install_root());
+        const auto managed = state.selected().version;
         add_text(tile, "state", active == task::play ? "playing" : active == task::setup ? "settingUp" :
             (!managed.empty() && regular(install_root() / "run" / "preview26.json")) || prepared(selected)
             ? "setUp" : selected.run_id.empty() && managed.empty() ? "notSetUp" : "missing", a);
@@ -2033,6 +2180,13 @@ namespace commands::show26_preview
         features.AddMember("preview", true, a);
         features.AddMember("runtimeChannel", true, a);
         features.AddMember("versus", false, a);
+        // The Mods page follows the package's "mod-overlay-v1" capability only, and the cached answer
+        // may arrive after this list: the page asks get-show26 again until it is known.
+        const auto fingerprint = state.selected() ? state.selected().fingerprint :
+            prepared(selected) ? selected.fingerprint : std::string{};
+        const bool known = !fingerprint.empty() && fingerprint == render_fingerprint;
+        features.AddMember("mods", known && render_capabilities.mod_overlay, a);
+        features.AddMember("modsKnown", known, a);
         tile.AddMember("features", features, a);
 
         rapidjson::Value commands(rapidjson::kObjectType);

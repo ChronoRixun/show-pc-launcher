@@ -1,4 +1,4 @@
-# Mod packs for MLB The Show 23 and 24
+# Mod packs for MLB The Show 23, 24 and 26
 
 ## Mod pack layout
 
@@ -30,6 +30,20 @@ destination. Source files override matching stock files, and children missing
 from the source fall back to the stock destination. A later entry can
 override an individual child. Redirects read the player's original files
 directly. Share the JSON alone when a pack only contains redirects.
+
+### The `game` key
+
+`pack.json` may name the game the pack belongs to: `show20`, `show23`,
+`show24` or `show26`. The launcher compares it with the game whose Mods page
+opens the pack.
+
+- On MLB The Show 26 the key is required. A pack without it, or one naming
+  another game, is refused and the message says so.
+- On MLB The Show 23 and 24 a pack that names another game is refused, and the
+  message names both games. A pack without the key is still accepted, so packs
+  made before the key existed keep working. The same check applies when a pack
+  is imported, listed, enabled, or revalidated before Play; a pack already in
+  the list shows the message and a play skips it whole.
 
 To ship your own translated text or artwork, put the files inside the pack
 and add a `files` array. Each entry has the game-relative `path` and the
@@ -418,3 +432,35 @@ that the game record, the installed server version and the roster source
 still match the import. If a check fails, the runtime lacks
 `mod-folder-files-v1` or another enabled pack replaces a roster file, Play
 skips the whole face pack and says why. The face pack is never used in part.
+
+## MLB The Show 26
+
+Show 26 packs live in `data/mods` under the install folder, which is
+`data/games/show26/data/mods` under the launcher's data folder (for example
+`%LOCALAPPDATA%\show-pc\data\games\show26\data\mods`, or beside `show-pc.exe`
+in a portable install). The Mods page writes and reads that folder. A pack's
+redirects and added files are validated against the PS5 app0 folder recorded at
+**Set up**.
+
+The Mods page appears only when the selected Show 26 package declares
+`mod-overlay-v1` in its `--capabilities` answer. A package that does not list
+the capability, or lists no capability list at all, has no Mods page and no
+overlay; this is not decided by a version number. When the page is open, each
+`pack.json` must name `"game": "show26"` (see above).
+
+Show 26 reads file (`F`) and base-redirect (`R`) records. It does not read
+folder entries: a folder entry is refused when the pack is added and skipped
+when Play revalidates an existing pack, with a message that says Show 26 does
+not read them. A redirect whose source is a whole folder still merges that
+folder as it does on the other games.
+
+Play revalidates the enabled packs in load order, writes the engine's
+`BBMODS1` manifest inside the Show 26 `data/mods` folder, pins it read-only,
+and gives the path in `BB_MODS_MANIFEST` to `play26.py`, the game and the local
+server. With no enabled pack that applies, the variable is left unset. The
+launcher removes the manifest once the game and the server have stopped. An
+invalid enabled pack is skipped whole with its name and reason, which the Play
+page shows. Play is refused while a pack import is running.
+
+Show 26 has no roster packs, no Match data hashing and no online gating for
+packs; the Mods page lists packs only.

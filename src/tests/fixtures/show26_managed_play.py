@@ -20,6 +20,8 @@ if sys.argv[1:] == ["--capabilities"]:
     if version in ("0.1.9", "0.1.11", "0.1.12") or version.endswith("fixture.1"):
         capabilities = {"schema": 1, "render_sizes": ["full", "1080p", "900p", "720p"],
                         "experimental_render_sizes": ["900p", "720p"]}
+        # These stand-ins also carry the mod overlay, so the Mods page and Play's BBMODS1 are checked.
+        capabilities["capabilities"] = ["mod-overlay-v1"]
         # 0.1.12 stands in for a package with the Lighter shadows option.
         if version == "0.1.12":
             capabilities["shadow_scale"] = ["auto", "on", "off"]
@@ -45,6 +47,9 @@ if "--render-height" in flags:
 (run / "play-args.json").write_text(json.dumps(flags + [mode]), encoding="utf-8")
 (run / "play-env.json").write_text(json.dumps({
     "scale": os.environ.get("KYTY_SHADOW_SCALE"), "reason": os.environ.get("KYTY_SHADOW_SCALE_REASON")}),
+    encoding="utf-8")
+# The mod overlay variable, kept apart from the shadows echo the other checks read.
+(run / "play-mods.json").write_text(json.dumps({"manifest": os.environ.get("BB_MODS_MANIFEST")}),
     encoding="utf-8")
 if behavior == "hold":
     while control.read_text() == "hold":

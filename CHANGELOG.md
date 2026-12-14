@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.7
+
+- MLB The Show 26: a **Mods** page for game packages that support mods. Add mod folders or ZIPs, switch packs on and off, order them, and remove them. Play writes the enabled packs' overlay for the game and its local server.
+- Mod packs can say which game they are for with a `game` field in `pack.json`. A Show 26 pack must name `show26`; on MLB The Show 23 and 24 a pack that names another game is refused and the message names both games. Packs without the key keep working on Show 23 and 24.
+- MLB The Show 26 does not read folder entries in a pack; the launcher says so instead of loading the pack.
+
 ## 1.9.6
 
 - Internal: a command-line mode used to build offline bundles; nothing changes for players.
