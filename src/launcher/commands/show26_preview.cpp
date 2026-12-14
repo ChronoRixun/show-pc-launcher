@@ -1481,10 +1481,12 @@ namespace commands::show26_preview
             return {};
         }
 
-        void probe_render_size(const std::string& fingerprint, const bool refresh)
+        // `automatic`: the tile and the Mods page asking early. Those never start a probe while another Show 26
+        // task runs or when the answer is already known; Settings asks as before.
+        void probe_render_size(const std::string& fingerprint, const bool refresh, const bool automatic = false)
         {
             if (refresh) checked_render_fingerprint.clear();
-            else if (active != task::none || fingerprint == render_fingerprint) return;
+            else if (automatic && (active != task::none || fingerprint == render_fingerprint)) return;
             if (fingerprint.empty() || fingerprint == checked_render_fingerprint ||
                 !probing_render_fingerprint.empty() || !versioned_start::unlocked()) return;
             probing_render_fingerprint = fingerprint;
@@ -1739,7 +1741,7 @@ namespace commands::show26_preview
             // The Mods page appears only for a package that declares "mod-overlay-v1"; probe the
             // package in the background so the page can decide without waiting for Settings.
             const auto fingerprint = ready_marker ? (managed ? managed.fingerprint : selected.fingerprint) : std::string{};
-            if (ready_marker) probe_render_size(fingerprint, false);
+            if (ready_marker) probe_render_size(fingerprint, false, true);
             const bool mods_known = !fingerprint.empty() && fingerprint == render_fingerprint;
             response.AddMember("modsKnown", mods_known, a);
             response.AddMember("mods", mods_known && render_capabilities.mod_overlay, a);
@@ -1851,7 +1853,7 @@ namespace commands::show26_preview
         const auto fingerprint = managed ? managed.fingerprint : selected.fingerprint;
         location.overlay = !fingerprint.empty() && fingerprint == render_fingerprint &&
             render_capabilities.mod_overlay;
-        if (location.installed) probe_render_size(fingerprint, false);
+        if (location.installed) probe_render_size(fingerprint, false, true);
         return location;
     }
 
