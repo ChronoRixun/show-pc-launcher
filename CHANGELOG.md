@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.9
+
+- MLB The Show 26: the storage cleanup also removes old prepared copies that newer Show 26 tools name with a shorter folder name in deep launcher folders, so they no longer pile up.
+
 ## 1.9.8
 
 - Discord can now show which MLB The Show game you're playing and for how long, with our art. It is on by default in Settings > Game; turn **Show what you're playing on Discord** off to stop it.

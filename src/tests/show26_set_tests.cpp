@@ -200,6 +200,20 @@ TEST(show26_set_fetches_only_the_changed_part_and_prunes_after_confirmation)
     set_fixture::put(install / ".install26.lock", "");
     for (const auto& key : {journal.current.input_key, previous_key, stale_key})
         set_fixture::put(install / "prepared" / key / "image.exe", "stand-in");
+    // Short generation names (the Show 26 long-path fix): the shortest unique prefix of the full key, 16 to 56
+    // lowercase hex in steps of 8. Kept when the current or previous key starts with it.
+    const auto current_short = journal.current.input_key.substr(0, 16);       // a 16-hex current
+    const auto previous_collision = previous_key.substr(0, 24);               // a 24-hex name after a collision
+    const auto stale_short = stale_key.substr(0, 16);                         // a 16-hex stale generation
+    const auto collision_other = journal.current.input_key.substr(0, 16) + std::string(8, 'f'); // prefixes no key
+    const auto unknown_short = std::string(16, 'e');                          // prefixes no key
+    for (const auto& name : {current_short, previous_collision, stale_short, collision_other, unknown_short})
+        set_fixture::put(install / "prepared" / name / "image.exe", "stand-in");
+    // Not generations: Prepare's drafts and transaction files, other lengths, upper case.
+    const std::array<std::string, 6> others{".b-1a2b3c4d", ".s-5e6f7a8b", ".switch", ".record-1",
+        std::string(20, 'c'), std::string(16, 'C')};
+    for (const auto& name : others)
+        set_fixture::put(install / "prepared" / name / "keep.txt", "not a generation");
     journal.dump = fixture.root.parent_path() / ("external-dump-" + versions::request_id());
     CHECK(show26_install::write(install, journal));
     const auto cleaned = show26_install::cleanup(install, fixture.root);
@@ -213,6 +227,12 @@ TEST(show26_set_fetches_only_the_changed_part_and_prunes_after_confirmation)
     CHECK(fs::exists(install / "prepared" / journal.current.input_key));
     CHECK(fs::exists(install / "prepared" / previous_key));
     CHECK(!fs::exists(install / "prepared" / stale_key));
+    CHECK(fs::exists(install / "prepared" / current_short));
+    CHECK(fs::exists(install / "prepared" / previous_collision));
+    CHECK(!fs::exists(install / "prepared" / stale_short));
+    CHECK(!fs::exists(install / "prepared" / collision_other));
+    CHECK(!fs::exists(install / "prepared" / unknown_short));
+    for (const auto& name : others) CHECK(fs::exists(install / "prepared" / name / "keep.txt"));
     std::swap(journal.current, journal.previous);
     CHECK(show26_install::write(install, journal));
     CHECK(show26::verify_package(show26::read_package(second.package)).empty());

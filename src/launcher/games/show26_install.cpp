@@ -71,6 +71,22 @@ namespace show26_install
             return hash.size() == 64 && hash.find_first_not_of("0123456789abcdef") == hash.npos;
         }
 
+        // A prepared generation's folder under prepared/: its full 64-hex input key or, from the Show 26 tools
+        // with the long-path fix, the shortest unique prefix of that key (16 to 56 lowercase hex, in steps of 8)
+        // when the full name would not fit. The keys themselves are always stored in full. Prepare's own
+        // entries (.b-*, .s-*, .switch, .record-*) and anything else are not generations and are left alone.
+        bool generation_name(const std::string_view name)
+        {
+            return name.size() >= 16 && name.size() <= 64 && name.size() % 8 == 0 &&
+                name.find_first_not_of("0123456789abcdef") == name.npos;
+        }
+
+        // The generation folder `name` belongs to `key` (a full input key; empty: no generation).
+        bool names_key(const std::string_view name, const std::string_view key)
+        {
+            return digest(key) && key.starts_with(name);
+        }
+
         bool schema_one(const rapidjson::Value& document)
         {
             const auto& schema = get(document, "schema");
@@ -802,7 +818,8 @@ namespace show26_install
         for (fs::directory_iterator it(prepared.path, error), end; !error && it != end; it.increment(error))
         {
             const auto name = path_to_utf8(it->path().filename());
-            if (!digest(name) || name == state.current.input_key || name == state.previous.input_key) continue;
+            if (!generation_name(name) || names_key(name, state.current.input_key) ||
+                names_key(name, state.previous.input_key)) continue;
             if (!discard(it->path(), install, result.retry)) result.retry = true;
         }
         if (error) result.retry = true;
