@@ -26,6 +26,8 @@
         supportLogPath: '', savingLogs: false,
         // The one-time Discord presence notice, shown after Play until the player dismisses it.
         presenceNotice: false,
+        // The administrator notice stays dismissed for this run only; the next start shows it again.
+        administratorNoticeDismissed: false,
         updateBar: null
     };
 
@@ -356,6 +358,12 @@
             [game.firstStart && t('play.firstStart'), game.updated && !versionNote && t('play.baseOnly')].filter(Boolean).join(' ');
         status('game-source-notice', [sourceMessage, versionNote].filter(Boolean).join(' '));
         $('discord-presence-notice').hidden = !state.presenceNotice;
+        // Running as administrator and an unwritable data folder are start-up facts, shown on Home.
+        $('administrator-notice').hidden = !state.settings.elevated || state.administratorNoticeDismissed;
+        const dataWritable = state.settings.dataWritable;
+        $('data-folder-notice').hidden = dataWritable !== false;
+        if (dataWritable === false)
+            $('data-folder-notice-text').textContent = t('notice.dataFolder', { folder: state.settings.dataFolder || '' });
         paintHomeRuntime(tile);
         const locked = state.startup.waiting || state.startup.deferred;
         const runtimeLocked = owner => phaseActive(owner) || owner.game.runtimeInUse || owner.repairing ||
@@ -2272,6 +2280,11 @@
             if (state.settings) state.settings.discordPresenceNotice = false;
             paintHome();
             await run('save-setting', { key: 'discordPresenceNotice', value: 'dismissed' });
+        });
+        bind('administrator-notice-dismiss', 'click', () => {
+            // Hidden for this run only: the next start as administrator says it again.
+            state.administratorNoticeDismissed = true;
+            paintHome();
         });
         bind('unlock-all-cards', 'change', async () => {
             const toggle = $('unlock-all-cards');

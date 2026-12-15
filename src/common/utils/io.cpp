@@ -3,6 +3,8 @@
 #include "finally.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <format>
 #include <fstream>
 #include <optional>
 
@@ -117,6 +119,29 @@ namespace utils::io
     bool directory_exists(const std::filesystem::path& directory)
     {
         return std::filesystem::is_directory(directory);
+    }
+
+    bool folder_is_writable(const std::filesystem::path& folder)
+    {
+        try
+        {
+            std::error_code ec;
+            std::filesystem::create_directories(folder, ec);
+            if (!std::filesystem::is_directory(folder, ec)) return false;
+
+            static std::atomic_uint counter{};
+            const auto name = std::format("write-check-{}-{}-{}.tmp", GetCurrentProcessId(),
+                GetTickCount64(), counter.fetch_add(1));
+            const auto file = folder / name;
+
+            const bool written = write_file(file, "show-pc");
+            const bool removed = remove_file(file);
+            return written && removed;
+        }
+        catch (...)
+        {
+            return false;
+        }
     }
 
     bool directory_is_empty(const std::filesystem::path& directory)

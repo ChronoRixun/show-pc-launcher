@@ -5773,8 +5773,18 @@ def release_index_fallback(work, exe, env, name, packager):
             assert not any(path.endswith(".zip") for path in requests), requests
             assert not visible_windows(launcher.pid)
             results["bothFail"] = {"checkFailed": failed["checkFailed"], "error": failed["error"], "notice": failed["update"]}
-        log = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else ""
-        lines = [line.split("release index: ", 1)[1] for line in log.splitlines() if "release index: " in line]
+        # The launcher logs while it shuts down, and it writes the log through a buffered stream; on a
+        # loaded machine the last line can land a moment after the process exits. Read until the note
+        # we need is there, for at most five seconds.
+        deadline = time.monotonic() + 5
+        while True:
+            log = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else ""
+            lines = [line.split("release index: ", 1)[1] for line in log.splitlines() if "release index: " in line]
+            if any(line.startswith(f"{source.repo}: used, sequence 5") for line in lines):
+                break
+            if time.monotonic() > deadline:
+                break
+            time.sleep(0.2)
         assert any(line.startswith(f"{source.repo}: used, sequence 5") for line in lines), lines
         assert sum(f"{source.repo}: not used, the signature does not verify; asking GitHub" in line for line in lines) >= 2, lines
         assert str(data) not in log and "127.0.0.1" not in "\n".join(lines), lines

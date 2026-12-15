@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.10
+
+- Opening the launcher "as administrator" now says so on the game page: it doesn't need administrator rights, and files it creates that way can be blocked when the launcher is opened normally. Close it and open it normally.
+- If the launcher can't write to its data folder, the game page says which folder and what to do: move the whole launcher folder somewhere you own and open it from there, or fix that folder's permissions.
+
 ## 1.9.9
 
 - MLB The Show 26: the storage cleanup also removes old prepared copies that newer Show 26 tools name with a shorter folder name in deep launcher folders, so they no longer pile up.

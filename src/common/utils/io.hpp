@@ -16,6 +16,9 @@ namespace utils::io
     std::size_t file_size(const std::filesystem::path& file);
     bool create_directory(const std::filesystem::path& directory);
     bool directory_exists(const std::filesystem::path& directory);
+    // Whether a file can be written in the folder and removed again. Creates the folder when it is
+    // missing, so a missing folder is writable rather than a refusal. Never throws.
+    bool folder_is_writable(const std::filesystem::path& folder);
     bool directory_is_empty(const std::filesystem::path& directory);
     std::vector<std::filesystem::path> list_files(const std::filesystem::path& directory, bool recursive = false);
     void copy_folder(const std::filesystem::path& src, const std::filesystem::path& target);

@@ -1,5 +1,6 @@
 #include "logger.hpp"
 #include <brand.hpp>
+#include "flags.hpp"
 #include "nt.hpp"
 #include "test_instance.hpp"
 
@@ -15,8 +16,24 @@ namespace utils::logger
 
         std::ofstream& get_stream()
         {
-            static auto log_file_stream =
-                std::ofstream(brand::log_file, std::ios_base::out | std::ios_base::trunc);
+            static std::ofstream log_file_stream;
+            static bool started{};
+
+            // A failed open is retried on the next line: a security scanner can hold the fresh file (or
+            // its folder) for a moment. Once the file is open, the mode is never used again, so a retry
+            // cannot truncate lines this run has already written.
+            if (!started)
+            {
+                // Only the launcher's own process may start a new log file. The browser's child
+                // processes are the same executable (see is_subprocess in launcher/main.cpp), and a
+                // truncating open in one of them would erase the lines the launcher already wrote.
+                const bool main_process = !flags::has_flag("-" LAUNCHER_BRAND_SUBPROCESS_SWITCH);
+                log_file_stream.clear();
+                log_file_stream.open(brand::log_file, std::ios_base::out |
+                    (main_process ? std::ios_base::trunc : std::ios_base::app));
+                started = log_file_stream.is_open();
+            }
+
             return log_file_stream;
         }
 

@@ -36,6 +36,8 @@
 #include "updater/release_source.hpp"
 
 #include <utils/flags.hpp>
+#include <utils/io.hpp>
+#include <utils/nt.hpp>
 #include <utils/properties.hpp>
 #include <utils/property_keys.hpp>
 #include <utils/string.hpp>
@@ -584,6 +586,30 @@ namespace commands
             report.stages.front() = {show23::stage_state::failed, {{id, show23::finding_state::failed, {}}}};
             return report;
         }
+
+        // Whether the launcher can write to the folder its data lives in. Asked once per run: the player
+        // is told at startup, and a folder that stops being writable later is unusual.
+        struct data_folder_state
+        {
+            bool writable{};
+            std::string folder;
+        };
+
+        const data_folder_state& data_folder()
+        {
+            static const data_folder_state state = []
+            {
+                data_folder_state result;
+                const auto root = utils::properties::get_appdata_path();
+                result.folder = utils::string::path_to_utf8(root);
+                result.writable = utils::io::folder_is_writable(root / "user");
+                if (!result.writable)
+                    utils::logger::write("launcher: cannot write to the data folder {}", result.folder);
+                return result;
+            }();
+            return state;
+        }
+
         void register_settings(cef::cef_ui& ui)
         {
             ui.add_command("use-this-copy", [](const auto&, rapidjson::Document& response)
@@ -633,6 +659,11 @@ namespace commands
                 response.AddMember("discordPresence", presence_on, a);
                 response.AddMember("discordPresenceNotice", presence::notice_pending(
                     presence_on, utils::properties::load(property_keys::DISCORD_PRESENCE_NOTICE)), a);
+                // A launcher opened "as administrator" writes files the normal start then cannot open.
+                response.AddMember("elevated", utils::nt::is_elevated(), a);
+                const auto& folder = data_folder();
+                response.AddMember("dataWritable", folder.writable, a);
+                response.AddMember("dataFolder", json(folder.folder, a), a);
             });
 
             ui.add_command("save-setting", [](const rapidjson::Value& request, rapidjson::Document& response)

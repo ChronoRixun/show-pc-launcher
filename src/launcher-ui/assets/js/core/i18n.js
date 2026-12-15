@@ -1264,6 +1264,10 @@
                 "presence": "Show what you're playing on Discord",
                 "presenceHelp": "Shares the MLB The Show game you are playing and your play time with the Discord app on this PC. Nothing else is shared.",
                 "notice": "Discord now shows which MLB The Show game you're playing. Turn it off in Settings."
+            },
+            "notice": {
+                "administrator": "The launcher is running as administrator. It doesn't need to, and files it creates now may be blocked when you open it normally. Close it and open it normally.",
+                "dataFolder": "The launcher can't write to {{folder}}. Move the whole launcher folder to a folder you own (for example C:\\Users\\<you>\\show-pc) and open it from there, or fix that folder's permissions."
             }
         },
         "fr": {
@@ -2520,6 +2524,10 @@
                 "presence": "Afficher ce que vous jouez sur Discord",
                 "presenceHelp": "Partage avec l’application Discord de ce PC le jeu MLB The Show auquel vous jouez et votre temps de jeu. Rien d’autre n’est partagé.",
                 "notice": "Discord affiche désormais à quel jeu MLB The Show vous jouez. Désactivez-le dans les paramètres."
+            },
+            "notice": {
+                "administrator": "Le lanceur est exécuté en tant qu’administrateur. Ce n’est pas nécessaire, et les fichiers qu’il crée maintenant risquent d’être bloqués lorsque vous l’ouvrez normalement. Fermez-le et ouvrez-le normalement.",
+                "dataFolder": "Le lanceur ne peut pas écrire dans {{folder}}. Déplacez tout le dossier du lanceur vers un dossier qui vous appartient (par exemple C:\\Users\\<vous>\\show-pc) et ouvrez-le depuis là, ou corrigez les autorisations de ce dossier."
             }
         },
         "es": {
@@ -3776,6 +3784,10 @@
                 "presence": "Mostrar lo que estás jugando en Discord",
                 "presenceHelp": "Comparte con la aplicación Discord de este PC el juego de MLB The Show que estás jugando y tu tiempo de juego. No se comparte nada más.",
                 "notice": "Discord ahora muestra a qué juego de MLB The Show estás jugando. Desactívalo en Ajustes."
+            },
+            "notice": {
+                "administrator": "El lanzador se está ejecutando como administrador. No hace falta, y los archivos que cree ahora pueden quedar bloqueados cuando lo abras normalmente. Ciérralo y ábrelo normalmente.",
+                "dataFolder": "El lanzador no puede escribir en {{folder}}. Mueve toda la carpeta del lanzador a una carpeta tuya (por ejemplo C:\\Users\\<tú>\\show-pc) y ábrelo desde allí, o corrige los permisos de esa carpeta."
             }
         },
         "ru": {
@@ -5003,6 +5015,10 @@
                 "presence": "Показывать в Discord, во что вы играете",
                 "presenceHelp": "Передаёт приложению Discord на этом компьютере, в какую игру MLB The Show вы играете, и время игры. Больше ничего не передаётся.",
                 "notice": "Теперь Discord показывает, в какую игру MLB The Show вы играете. Отключить можно в настройках."
+            },
+            "notice": {
+                "administrator": "Лаунчер запущен с правами администратора. Это не требуется, а созданные сейчас файлы могут оказаться заблокированы при обычном запуске. Закройте его и запустите обычным способом.",
+                "dataFolder": "Лаунчер не может записать в {{folder}}. Перенесите всю папку лаунчера в свою папку (например C:\\Users\\<вы>\\show-pc) и запустите его оттуда или исправьте права на эту папку."
             }
         }
     };

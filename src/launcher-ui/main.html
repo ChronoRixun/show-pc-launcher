@@ -154,6 +154,13 @@
                             <span data-i18n="discord.notice">Discord now shows which MLB The Show game you're playing. Turn it off in Settings.</span>
                             <button type="button" class="icon-btn" id="discord-presence-notice-dismiss" data-i18n-aria="common.dismiss" aria-label="Dismiss"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-close"></use></svg></button>
                         </div>
+                        <div class="status-line game-source-notice" id="administrator-notice" role="status" hidden>
+                            <span data-i18n="notice.administrator">The launcher is running as administrator. It doesn't need to, and files it creates now may be blocked when you open it normally. Close it and open it normally.</span>
+                            <button type="button" class="icon-btn" id="administrator-notice-dismiss" data-i18n-aria="common.dismiss" aria-label="Dismiss"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-close"></use></svg></button>
+                        </div>
+                        <div class="status-line game-source-notice" id="data-folder-notice" role="status" hidden>
+                            <span id="data-folder-notice-text"></span>
+                        </div>
                         <div id="home-runtime-download" class="home-runtime-download" tabindex="-1" hidden>
                             <div class="cards-progress-row" id="home-runtime-progress-row" hidden>
                                 <label id="home-runtime-progress-label" for="home-runtime-progress"></label>
