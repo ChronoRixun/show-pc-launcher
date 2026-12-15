@@ -3684,6 +3684,8 @@ def show23_online(work, exe, env, name, packager):
             if case == "off":
                 expect(launcher.command("set-show23-online", {"enabled": False}), True)
             offered = case != "legacy"
+            # Ending a Play or re-marking the set can start a runtime check; Play waits for it.
+            launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
             online = launcher.command("get-show23")["online"]
             expect(online, {"offered": True, "enabled": case != "off", "connected": True}
                    if offered else {"offered": False})

@@ -51,7 +51,7 @@ test('show23 online: default on, no name required, saves independently of Show 2
     assert.equal(toggle.disabled, false);
     assert.equal(id('online-status').hidden, true);
     assert.equal(id('online-more-details').hidden, true);
-    assert.match(id('online-help').textContent, /Play with Friends/);
+    assert.match(id('online-help').textContent, /Play vs\. Friends/);
     toggle.checked = false;
     toggle.dispatchEvent(new window.Event('change', { bubbles: true }));
     await clock.advance(0);
