@@ -36,7 +36,7 @@ namespace parts
         std::array<std::string, all.size()> compatibility;
         bool mod_overlay{};
         bool ratings_import{};
-        // The server part of a Show 24 set with the pvp-online-v1 capability (pvp_online_v1).
+        // The server part of a Show 23 or Show 24 set with the pvp-online-v1 capability (pvp_online_v1).
         bool pvp_online{};
         bool pvp_dd_modes{}; // pvp_dd_modes_v1 on the server part of a Show 24 set
         // mod_folder_files_v1 on the emulator and server parts of a Show 24 set: both read a pack folder

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.11
+
+- MLB The Show 23 gets a "Play online" switch (on by default) for engine and server sets that support online play, and Play with Friends passes the player's account to the game.
+
 ## 1.9.10
 
 - Opening the launcher "as administrator" now says so on the game page: it doesn't need administrator rights, and files it creates that way can be blocked when the launcher is opened normally. Close it and open it normally.

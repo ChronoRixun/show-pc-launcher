@@ -24,7 +24,8 @@ namespace property_keys
     constexpr auto DISCORD_PRESENCE = "launcher-discord-presence";
     // The one-time Discord presence notice, remembered as "dismissed" once the player closes it.
     constexpr auto DISCORD_PRESENCE_NOTICE = "launcher-discord-presence-notice";
-    // The Show 24 "Play online" switch (games/show24/online.hpp); on unless saved as "false".
+    // Independent "Play online" switches, on unless saved as "false".
+    constexpr auto SHOW23_PLAY_ONLINE = "show23-play-online";
     constexpr auto SHOW24_PLAY_ONLINE = "show24-play-online";
     // Set once when this launcher version first starts; keeps an older install's switch off.
     constexpr auto SHOW24_PLAY_ONLINE_DEFAULT = "show24-play-online-default";

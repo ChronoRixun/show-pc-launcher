@@ -454,21 +454,26 @@
         });
     }
 
-    // MLB The Show 24 "Play online": offered only when the game's engine and server set supports online
+    // Show 23 and Show 24 "Play online": offered only when the game's engine and server set supports online
     // play (pvp-online-v1); hidden otherwise. The switch applies at the next Play.
     function paintOnline(tile, active) {
         const online = tile.game.online;
         const panel = $('online-panel');
         panel.hidden = !online?.offered;
         if (panel.hidden) return;
+        const show23 = tile.desc.key === 'show23';
+        const help = $('online-help');
+        help.dataset.i18n = show23 ? 'online.help23' : 'online.help';
+        help.textContent = t(help.dataset.i18n);
+        $('online-more-details').hidden = show23;
         const toggle = $('online-play');
-        if (!tile.savingOnline) toggle.checked = online.enabled === true;
+        if (!tile.savingOnline) toggle.checked = show23 ? online.enabled !== false : online.enabled === true;
         toggle.disabled = active || !!tile.startingPlay || !!tile.savingOnline;
         const name = state.settings.playerName;
         status('online-status', tile.onlineSaveFailed ? t('settings.saveError') :
             !online.connected ? t('online.needsOnline') :
             active ? t('online.nextPlay') :
-            online.enabled && !name ? t('online.needsName') : '');
+            !show23 && online.enabled && !name ? t('online.needsName') : '');
         const input = $('online-name');
         if (document.activeElement !== input) input.value = name || '';
     }
@@ -2391,7 +2396,7 @@
             tile.savingOnline = true;
             toggle.disabled = true;
             try {
-                tile.onlineSaveFailed = await run('set-show24-online', { enabled }) !== true;
+                tile.onlineSaveFailed = await run(`set-${tile.desc.key}-online`, { enabled }) !== true;
                 if (!tile.onlineSaveFailed && tile.game.online) tile.game.online = { ...tile.game.online, enabled };
             } finally {
                 tile.savingOnline = false;

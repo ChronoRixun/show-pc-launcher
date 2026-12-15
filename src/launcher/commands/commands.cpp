@@ -912,7 +912,7 @@ namespace commands
                     response.AddMember("runtimeUnavailable", true, response.GetAllocator());
                 if (const auto blocked = shared_install_block())
                     response.AddMember("sharedInstallBlock", rapidjson::StringRef(blocked), response.GetAllocator());
-                if (&descriptor == &games::show24)
+                if (&descriptor == &games::show23 || &descriptor == &games::show24)
                 {
                     // The "Play online" switch: offered only for a set with pvp-online-v1.
                     auto& a = response.GetAllocator();
@@ -921,7 +921,7 @@ namespace commands
                     online.AddMember("offered", offered, a);
                     if (offered)
                     {
-                        online.AddMember("enabled", show24::online::enabled(), a);
+                        online.AddMember("enabled", show24::online::enabled(descriptor), a);
                         online.AddMember("connected", show24::online::connected(game_channel_commands::offline_mode()), a);
                     }
                     response.AddMember("online", online, a);
@@ -1067,9 +1067,11 @@ namespace commands
                 response.SetBool(removed);
             });
 
-            if (&descriptor == &games::show24) ui.add_command("set-show24-online", [this](const rapidjson::Value& value, rapidjson::Document& response)
+            if (&descriptor == &games::show23 || &descriptor == &games::show24)
+                ui.add_command(&descriptor == &games::show23 ? "set-show23-online" : "set-show24-online",
+                    [this](const rapidjson::Value& value, rapidjson::Document& response)
             {
-                // The switch applies at the next Play: it does not change while Show 24 plays.
+                // The switch applies at the next Play: it does not change during Play.
                 const auto valid = value.IsObject() && value.HasMember("enabled") && value["enabled"].IsBool();
                 const auto wanted = valid && value["enabled"].GetBool();
                 std::lock_guard lock(verify.mutex);
@@ -1078,7 +1080,7 @@ namespace commands
                     response.SetBool(false);
                     return;
                 }
-                response.SetBool(show24::online::store_enabled(wanted));
+                response.SetBool(show24::online::store_enabled(descriptor, wanted));
             });
 
             if (&descriptor == &games::show24) ui.add_command("get-show24-match", [this](const auto&, rapidjson::Document& response)
@@ -1212,22 +1214,26 @@ namespace commands
             });
         }
 
-        // Show 24 on a set with pvp-online-v1: the server always stops through a file in the launcher's
-        // own run folder; with the switch on, the launcher online and a network, Play also gets the online
-        // variables. Online play never blocks Play: a reason it cannot be used is kept as online_notice and
-        // the Play carries on offline. Returns why Play cannot start at all (a play.* key), or nullptr.
-        const char* choose_online(show23::play_request& request, const parts::installed_runtime& runtime,
+        // A capable set always stops through a file. Show 23 uses the set's pairing configuration.
+        // Show 24 also needs a service and a valid name, or Play continues with an offline notice.
+        const char* choose_online(const games::game_descriptor& game, show23::play_request& request,
+                                  const parts::installed_runtime& runtime,
                                   const show23::fs::path& engine_executable, std::string& notice)
         {
             const auto connected = [] { return show24::online::connected(game_channel_commands::offline_mode()); };
             const auto capable = parts::supports_pvp_online(runtime);
-            const auto enabled = capable && show24::online::enabled();
+            const auto enabled = capable && show24::online::enabled(game);
             const auto pick = show24::online::choose(capable, enabled, enabled && connected());
             if (!pick.stop_file) return nullptr;
             const auto run = show23::input_paths::ensure_directory(utils::properties::get_appdata_path() / "data" / "run");
             if (run.error != show23::input_paths::path_error::none || !run.directory) return "paths";
-            request.server_stop_file = run.path / std::format("show24-server-stop-{}-{}.txt", GetCurrentProcessId(), GetTickCount64());
+            request.server_stop_file = run.path / std::format("{}-server-stop-{}-{}.txt", game.key, GetCurrentProcessId(), GetTickCount64());
             if (!pick.online) return nullptr;
+            if (&game == &games::show23)
+            {
+                request.online = show23::online_launch{{}, request.player_name};
+                return nullptr;
+            }
             // Online play is not refused: the caller shows the notice and Play continues offline.
             if (!show24::online::valid_name(request.player_name))
             {
@@ -1354,8 +1360,9 @@ namespace commands
                                     }
                                     const char* online_refusal = nullptr;
                                     std::string online_code;
-                                    if (&descriptor == &games::show24)
-                                        online_refusal = choose_online(request, runtime, engine / descriptor.engine_executable, online_code);
+                                    if (&descriptor == &games::show23 || &descriptor == &games::show24)
+                                        online_refusal = choose_online(descriptor, request, runtime,
+                                            engine / descriptor.engine_executable, online_code);
                                     if (!online_code.empty())
                                     {
                                         std::lock_guard lock(verify.mutex);
@@ -1364,7 +1371,7 @@ namespace commands
                                     const auto supports_mods = descriptor.mods && parts::supports_mod_overlay(runtime);
                                     show23::play_options options;
                                     options.ports = descriptor.ports;
-                                    options.online_match = &online_match;
+                                    if (&descriptor == &games::show24) options.online_match = &online_match;
                                     options.server_stop_wait = show24::online::stop_wait;
                                     options.online_timeout = show24::online::runtime_env_timeout;
                                     options.stop = [this] { return play_stop.load(); };

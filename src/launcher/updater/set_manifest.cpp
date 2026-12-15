@@ -97,7 +97,8 @@ namespace set_manifest
             }
             result.mod_overlay = listed.contains("mod-overlay-v1");
             result.ratings_import = result.game == "show20" && listed.contains("ratings-import-v1");
-            result.pvp_online = result.game == "show24" && listed.contains("pvp-online-v1");
+            result.pvp_online = (result.game == "show23" || result.game == "show24") &&
+                listed.contains("pvp-online-v1");
             result.pvp_dd_modes = result.game == "show24" && listed.contains("pvp-dd-modes-v1");
             result.mod_folder_files = result.game == "show24" && listed.contains("mod-folder-files-v1");
             result.face_import = result.game == "show24" && listed.contains("face-import-v1");

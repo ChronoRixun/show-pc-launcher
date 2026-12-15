@@ -3654,6 +3654,80 @@ def declare_fixture_online(install, enabled=True):
     write(path, json.dumps(manifest).encode("ascii"))
 
 
+def show23_online(work, exe, env, name, packager):
+    """Check legacy Play, account lookup, a failed lookup and a saved opt-out on loopback."""
+    instance = f"{name}-s23online"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "show23-online"
+    install = playable_show23_install(show23_028_install.write_install(root, packager, "0.2.8"))
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    player = "Online_Fixture"
+    write(data / "user/properties.json", json.dumps(
+        {"show23-install": str(install), "show23-player-name": player}).encode())
+    engine_log, server_log, query_log = root / "engine.json", root / "server.json", root / "online.json"
+    stopped = Path(str(server_log) + ".stopped")
+    mode = root / "online-mode.txt"
+    port, first, second = available_ports()
+    env = dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine_log), LAUNCHER_FIXTURE_SERVER_OUTPUT=str(server_log),
+               LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}", LAUNCHER_FIXTURE_SHOW23_CONNECTED="1",
+               LAUNCHER_FIXTURE_ONLINE_OUTPUT=str(query_log), LAUNCHER_FIXTURE_ONLINE_MODE_FILE=str(mode))
+    results = {}
+    with session(instance, port, exe, env) as launcher:
+        launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
+        for case in ("legacy", "default", "fail", "off"):
+            for path in (engine_log, server_log, query_log, stopped):
+                path.unlink(missing_ok=True)
+            write(mode, case.encode("ascii"))
+            if case == "default":
+                declare_fixture_online(install)
+            if case == "off":
+                expect(launcher.command("set-show23-online", {"enabled": False}), True)
+            offered = case != "legacy"
+            online = launcher.command("get-show23")["online"]
+            expect(online, {"offered": True, "enabled": case != "off", "connected": True}
+                   if offered else {"offered": False})
+            expect(launcher.command("play-show23", {"playerName": player}), True)
+            playing = launcher.wait_command("get-play", lambda state:
+                (state["phase"] == "playing" and engine_log.exists() and server_log.exists())
+                or state.get("result") not in (None, "stopped"))
+            expect(playing["phase"], "playing")
+            assert "onlineNotice" not in playing, playing
+            engine = json.loads(engine_log.read_bytes())
+            server = json.loads(server_log.read_bytes())
+            args = ["run", "--install", str(install)]
+            if offered:
+                stop_file = Path(playing["serverStopFile"])
+                expect(stop_file.parent, data / "data/run")
+                assert stop_file.is_absolute() and stop_file.match("show23-server-stop-*-*.txt"), stop_file
+                args.append(f"--stop-file={stop_file}")
+            if case == "off":
+                args.append("--online=off")
+            expect(server["argv"], args)
+            expect(query_log.exists(), case in ("default", "fail"))
+            if query_log.exists():
+                query = json.loads(query_log.read_bytes())
+                expect(query["argv"], ["friend-runtime-env", "--install", str(install)])
+                expect(query["environment"]["BB_USER_NAME"], player)
+                assert not any(key.startswith("SHOW24_") for key in query["environment"]), query
+            assert not any(key.startswith("SHOW24_") for key in server["environment"]), server
+            assert "--show24-pvp" not in engine["argv"], engine
+            expect(engine["environment"]["BB_USER_NAME"], player)
+            expect(engine["environment"].get("BB_LOCAL_ACCOUNT_ID"), "1234567" if case == "default" else None)
+            if case == "default":
+                expect(server["environment"]["BB_LOCAL_ACCOUNT_ID"], "1234567")
+            expect(launcher.command("stop-play"), True)
+            ended = launcher.wait_command("get-play", lambda state: state["phase"] == "idle", timeout=90)
+            expect(ended["result"], "stopped")
+            expect(stopped.exists(), offered)
+            if offered:
+                expect(ended["serverExitCode"], 0)
+                expect(json.loads(stopped.read_bytes()), {"stopFile": str(stop_file)})
+                assert not stop_file.exists(), stop_file
+            results[case] = {"server": args, "query": query_log.exists(), "stoppedByFile": stopped.exists()}
+    return results
+
+
 def show24_online(work, exe, env, name):
     """Show 24 online play against a loopback fake service: (c) a set without pvp-online-v1 offers no switch
     and plays exactly as before; (b) a capable set has Play online on by default for a new install, and with
@@ -6620,6 +6694,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
             report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
             report.check("mod-zip-import", lambda: mod_zip_import(work, exe, env, name, packager))
             report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
+            report.check("show23-online", lambda: show23_online(work, exe, env, name, packager))
             show24_online_checks(report, work, exe, env, name)
             report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
             report.check("show24-face-import", lambda: show24_face_import(work, exe, env, name))
@@ -6925,6 +7000,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("settings-per-game", lambda: settings_per_game(work, exe, env, name, packager))
     report.check("settings-channel-follow", lambda: settings_channel_follow(work, exe, env, name, packager))
     report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
+    report.check("show23-online", lambda: show23_online(work, exe, env, name, packager))
     show24_online_checks(report, work, exe, env, name)
     report.check("test-env-hooks", lambda: test_env_hooks(work, exe, env, name))
     report.check("discord-presence", lambda: discord_presence(work, exe, env, name))

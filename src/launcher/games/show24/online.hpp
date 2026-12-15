@@ -1,5 +1,6 @@
 #pragma once
 
+#include "games/game.hpp"
 #include "show23/child_process.hpp"
 
 #include <chrono>
@@ -61,11 +62,10 @@ namespace show24::online
     using property_load = std::function<std::optional<std::string>(const std::string&)>;
     using property_store = std::function<void(const std::string&, const std::string&)>;
 
-    // The saved switch (property show24-play-online): on for a new install (unset), off only when saved
-    // as "false". A setting a player already has is never changed.
-    bool enabled();
-    bool enabled(const property_load& load);
-    bool store_enabled(bool value);
+    // Show 23 and Show 24 each default to on. Only Show 24 migrates older installs.
+    bool enabled(const games::game_descriptor& game);
+    bool enabled(const property_load& load, const games::game_descriptor& game = games::show24);
+    bool store_enabled(const games::game_descriptor& game, bool value);
     // One-time migration for this launcher version: an install made earlier (property show24-install)
     // whose switch was never touched keeps its old, effectively off, setting. New installs stay on.
     void apply_default_once();
@@ -90,8 +90,10 @@ namespace show24::online
         std::string user_name;  // BB_USER_NAME
     };
     // friend-runtime-env's standard output: exactly the lines BB_LOCAL_ACCOUNT_ID=<decimal> and
-    // BB_USER_NAME=<expected name>, once each, with LF or CRLF endings. Anything else is refused.
-    std::optional<runtime_values> parse_runtime_env(std::string_view output, std::string_view expected_name);
+    // BB_USER_NAME=<name>, once each, with LF or CRLF endings. Show 23 can use the server's
+    // saved name and accepts only positive 31-bit accounts. Show 24 must echo the requested name.
+    std::optional<runtime_values> parse_runtime_env(std::string_view output, std::string_view expected_name,
+                                                    const games::game_descriptor& game = games::show24);
 
     struct abandoned_match
     {

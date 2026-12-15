@@ -29,13 +29,19 @@ namespace show24::online
             return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
         }
 
-        bool decimal_account(const std::string_view text)
+        bool decimal_account(const std::string_view text, bool show23)
         {
             if (text.empty() || text.size() > 20 || text.front() == '0') return false;
             if (!std::ranges::all_of(text, [](const char ch) { return ch >= '0' && ch <= '9'; })) return false;
             std::uint64_t value{};
             const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
-            return parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size() && value;
+            return parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size() && value &&
+                (!show23 || value <= 0x7fffffff);
+        }
+
+        const char* switch_key(const games::game_descriptor& game)
+        {
+            return &game == &games::show23 ? property_keys::SHOW23_PLAY_ONLINE : property_keys::SHOW24_PLAY_ONLINE;
         }
 
 #ifdef LAUNCHER_UPDATE_FIXTURE
@@ -78,15 +84,15 @@ namespace show24::online
         return {capable, capable && enabled && connected};
     }
 
-    bool enabled()
+    bool enabled(const games::game_descriptor& game)
     {
-        return enabled(utils::properties::load);
+        return enabled(utils::properties::load, game);
     }
 
-    bool enabled(const property_load& load)
+    bool enabled(const property_load& load, const games::game_descriptor& game)
     {
         // Only an explicit "false" turns it off: a new install has no saved switch and is on.
-        const auto saved = load(property_keys::SHOW24_PLAY_ONLINE);
+        const auto saved = load(switch_key(game));
         return !saved || *saved != "false";
     }
 
@@ -107,11 +113,11 @@ namespace show24::online
         store(property_keys::SHOW24_PLAY_ONLINE_DEFAULT, "1");
     }
 
-    bool store_enabled(const bool value)
+    bool store_enabled(const games::game_descriptor& game, const bool value)
     {
         const auto text = value ? "true" : "false";
-        utils::properties::store(property_keys::SHOW24_PLAY_ONLINE, text);
-        return utils::properties::load(property_keys::SHOW24_PLAY_ONLINE) == text;
+        utils::properties::store(switch_key(game), text);
+        return utils::properties::load(switch_key(game)) == text;
     }
 
     bool network_available()
@@ -146,7 +152,8 @@ namespace show24::online
     bool connected(const bool launcher_offline)
     {
 #ifdef LAUNCHER_UPDATE_FIXTURE
-        if (utils::test_instance::active() && fixture_variable("LAUNCHER_FIXTURE_SHOW24_PVP_SERVICE"))
+        if (utils::test_instance::active() && (fixture_variable("LAUNCHER_FIXTURE_SHOW24_PVP_SERVICE") ||
+            fixture_variable("LAUNCHER_FIXTURE_SHOW23_CONNECTED") == "1"))
             return utils::properties::load(property_keys::OFFLINE_MODE) != "true";
 #endif
 #ifdef LAUNCHER_BUILD_TEST_HOOKS
@@ -179,9 +186,11 @@ namespace show24::online
         return variables;
     }
 
-    std::optional<runtime_values> parse_runtime_env(std::string_view output, const std::string_view expected_name)
+    std::optional<runtime_values> parse_runtime_env(std::string_view output, const std::string_view expected_name,
+                                                    const games::game_descriptor& game)
     {
         if (output.size() > 1024) return std::nullopt;
+        const bool server_name = &game == &games::show23 && !valid_name(expected_name);
         std::optional<std::string> account, user;
         while (!output.empty())
         {
@@ -194,8 +203,9 @@ namespace show24::online
             if (equals == line.npos) return std::nullopt;
             const auto key = line.substr(0, equals);
             const auto value = line.substr(equals + 1);
-            if (key == "BB_LOCAL_ACCOUNT_ID" && !account && decimal_account(value)) account = std::string(value);
-            else if (key == "BB_USER_NAME" && !user && valid_name(value) && value == expected_name) user = std::string(value);
+            if (key == "BB_LOCAL_ACCOUNT_ID" && !account && decimal_account(value, &game == &games::show23)) account = std::string(value);
+            else if (key == "BB_USER_NAME" && !user && valid_name(value) && (server_name || value == expected_name))
+                user = std::string(value);
             else return std::nullopt;
         }
         if (!account || !user) return std::nullopt;

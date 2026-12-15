@@ -198,6 +198,14 @@ def import_faces(base, update, out, server_version):
     return 0
 
 
+def game_environment():
+    keys = {"BB_MODS_MANIFEST"}
+    if os.environ.get("LAUNCHER_FIXTURE_SHOW23_CONNECTED") == "1":
+        keys.update(("BB_USER_NAME", "BB_LOCAL_ACCOUNT_ID"))
+    return {key: value for key, value in os.environ.items()
+            if key.upper().startswith(("SHOW23_", "SHOW24_")) or key in keys}
+
+
 def friend_runtime_env(install):
     """What olserver.py friend-runtime-env prints for the switch on. LAUNCHER_FIXTURE_ONLINE_OUTPUT records
     the command line and the game variables; a file named by LAUNCHER_FIXTURE_ONLINE_MODE_FILE that says
@@ -205,12 +213,15 @@ def friend_runtime_env(install):
     output = os.environ.get("LAUNCHER_FIXTURE_ONLINE_OUTPUT")
     if output:
         record = {"argv": sys.argv[1:], "flags": sys.flags.dont_write_bytecode,
-                  "environment": {key: value for key, value in os.environ.items()
-                                  if key.upper().startswith(("SHOW23_", "SHOW24_")) or key == "BB_MODS_MANIFEST"}}
+                  "environment": game_environment()}
         Path(output).write_text(json.dumps(record), encoding="utf-8")
     mode = os.environ.get("LAUNCHER_FIXTURE_ONLINE_MODE_FILE")
     if mode and Path(mode).read_text(encoding="ascii").strip() == "fail":
         sys.exit("cannot configure the friend runtime: fixture friend key unreadable")
+    if (install / "data/games/CUSA35521/game.json").is_file():
+        print("BB_LOCAL_ACCOUNT_ID=1234567")
+        print(f"BB_USER_NAME={os.environ.get('BB_USER_NAME', 'ScoutLocal')}")
+        return 0
     if not os.environ.get("SHOW24_PVP_SERVICE") or not (install / "data/games/CUSA43942/game.json").is_file():
         sys.exit("cannot configure the friend runtime: friend play needs SHOW24_PVP_SERVICE")
     print("BB_LOCAL_ACCOUNT_ID=1234567")
@@ -225,6 +236,7 @@ def main():
     parser.add_argument("--launcher-result", type=Path)
     parser.add_argument("--pictures", action="store_true")
     parser.add_argument("--stop-file")
+    parser.add_argument("--online", choices=("off",))
     parser.add_argument("--base", type=Path)
     parser.add_argument("--update", type=Path)
     parser.add_argument("--out", type=Path)
@@ -272,8 +284,7 @@ def main():
         if output:
             # What the launcher passed: the command line and the game variables of the environment.
             record = {"argv": sys.argv[1:], "host": host, "ports": ports,
-                      "environment": {key: value for key, value in os.environ.items()
-                                      if key.upper().startswith(("SHOW23_", "SHOW24_")) or key == "BB_MODS_MANIFEST"}}
+                      "environment": game_environment()}
             Path(output).write_text(json.dumps(record), encoding="utf-8")
         sys.exit(serve(host, ports, args.stop_file))
     else:

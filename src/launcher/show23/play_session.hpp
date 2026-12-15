@@ -35,8 +35,8 @@ namespace show23
         std::string expected_digest;        // the fingerprint both players compared
     };
 
-    // Show 24 online play (games/show24/online.hpp): what the server and friend-runtime-env get on top of
-    // the game's own variables, and the name the runtime's answer must repeat.
+    // Extra variables for the local server and friend-runtime-env, and the expected player name.
+    // Show 23 can fall back to the name saved by the engine.
     struct online_launch
     {
         std::vector<environment_entry> server_variables;

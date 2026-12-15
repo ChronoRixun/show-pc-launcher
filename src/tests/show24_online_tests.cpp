@@ -205,13 +205,13 @@ TEST(show24_online_capability_reaches_only_the_show24_server_manifest)
     CHECK(beta_one && beta_one->pvp_online && !beta_one->pvp_dd_modes);
     CHECK(legacy && !legacy->pvp_online && !legacy->pvp_dd_modes);
     CHECK(!set_manifest::parse(show24_set(R"("pvp_dd_modes_v1":true,)"), error));
-    // Another game's set may list the name; it means nothing there.
+    // Show 23 also supports online play. Only Show 24 supports the additional DD modes.
     for (const std::string_view game : {"show20", "show23", "show26"})
     {
         auto json = show24_set(R"("capabilities":["pvp-online-v1","pvp-dd-modes-v1"],)");
         json.replace(json.find(R"("game":"show24")"), 15, std::format(R"("game":"{}")", game));
         const auto other = set_manifest::parse(json, error);
-        CHECK(other && !other->pvp_online && !other->pvp_dd_modes);
+        CHECK(other && other->pvp_online == (game == "show23") && !other->pvp_dd_modes);
         if (other)
             CHECK(set_manifest::part_manifest_json(*other, parts::id::server, files).find("pvp_dd_modes_v1") == std::string::npos);
     }

@@ -350,18 +350,28 @@ namespace show23
                                       &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
         if (!input) return {"logs"};
 
-        // The environment of `run` and friend-runtime-env: the game's variables, Show 24's online variables
-        // and the mod manifest (empty when no pack applies or for friend-runtime-env, so an inherited one
-        // never reaches the server).
         constexpr auto manifest_variable = L"BB_MODS_MANIFEST";
-        // Online play can fail after this point (friend-runtime-env); Play then continues offline, so
-        // the server and engine must see the offline environment from here on.
+        const bool show23_capable = &game == &games::show23 && !request.server_stop_file.empty();
+        const auto ignored_prefix = game.server_ignored_prefix ? game.server_ignored_prefix : L"";
         bool online = request.online.has_value();
+        std::optional<show24::online::runtime_values> online_values;
+        const auto apply_account = [&](std::vector<environment_entry>& environment)
+        {
+            if (!online_values) return;
+            set_variable(environment, L"BB_LOCAL_ACCOUNT_ID", utils::string::convert(online_values->account_id));
+            set_variable(environment, L"BB_USER_NAME", utils::string::convert(online_values->user_name));
+        };
         const auto server_environment = [&](bool with_manifest, const fs::path& manifest)
         {
             std::vector<environment_entry> environment;
             for (const auto& [name, value] : game.server_environment) environment.emplace_back(name, value);
-            if (online && request.online)
+            if (show23_capable && request.online)
+            {
+                if (show24::online::valid_name(request.online->name))
+                    environment.emplace_back(L"BB_USER_NAME", utils::string::convert(request.online->name));
+                apply_account(environment);
+            }
+            else if (online && request.online)
             {
                 for (const auto& entry : request.online->server_variables) set_variable(environment, entry.first, entry.second);
 #ifdef LAUNCHER_BUILD_TEST_HOOKS
@@ -374,14 +384,16 @@ namespace show23
             return environment;
         };
 
-        // Online play: the runtime's account and name, from the same server with the same arguments and
-        // variables, read on every Play and never kept. If setup fails, Play carries on offline and
-        // reports the reason instead of refusing to start.
-        std::optional<show24::online::runtime_values> online_values;
+        // Ask on each Play. Show 23 keeps the set's online policy if the account is unavailable.
         if (online && request.online)
         {
             const auto fallback = [&](const char* code, std::string errors = {})
             {
+                if (show23_capable)
+                {
+                    utils::logger::write("show23: friend-runtime-env unavailable ({})", code);
+                    return;
+                }
                 if (!errors.empty())
                     utils::logger::write("show24: online play could not start ({}): {}", code, errors);
                 online = false;
@@ -397,7 +409,7 @@ namespace show23
                     std::wstring(L"--install"), request.install.native()};
                 const auto environment = server_environment(true, {});
                 if (!query.start(python.path, script.path.parent_path(), args, input.get(), out.write.get(), err.write.get(),
-                    true, environment, game.server_ignored_prefix ? game.server_ignored_prefix : L""))
+                    true, environment, ignored_prefix))
                     fallback("onlineLaunch");
                 else
                 {
@@ -421,7 +433,7 @@ namespace show23
                     else if (*code) fallback("onlineExit", last_lines(std::move(errors)));
                     else
                     {
-                        online_values = show24::online::parse_runtime_env(output, request.online->name);
+                        online_values = show24::online::parse_runtime_env(output, request.online->name, game);
                         if (!online_values) fallback("onlineOutput", last_lines(std::move(errors)));
                     }
                 }
@@ -485,12 +497,13 @@ namespace show23
                     L"--install", request.install.native()};
             if (!prepare && !request.server_stop_file.empty())
                 args.push_back(L"--stop-file=" + request.server_stop_file.native());
+            if (!prepare && show23_capable && !request.online) args.emplace_back(L"--online=off");
             // gen-certs gets the game's own variables only, as before online play.
             std::vector<environment_entry> environment;
             if (prepare) for (const auto& [name, value] : game.server_environment) environment.emplace_back(name, value);
             else environment = server_environment(true, manifest);
             return output && child.start(python.path, script.path.parent_path(), args, input.get(), output.get(), true,
-                environment, game.server_ignored_prefix ? game.server_ignored_prefix : L"");
+                environment, ignored_prefix);
         };
         const auto ca = server_data.path / game.server_credentials;
         bool has_ca{};
@@ -537,7 +550,7 @@ namespace show23
             if (!plain_file(mod_manifest)) return {"modPack", 0, "Could not open the mod manifest."};
         }
         child_process server, engine;
-        auto* const match = online ? options.online_match : nullptr;
+        auto* const match = online && &game == &games::show24 ? options.online_match : nullptr;
         // A server with a stop file that has come up is stopped through the file: it may be settling a
         // finished online game. Before it listens there is nothing to settle, so it is stopped at once.
         bool server_listening{}, server_started{};
@@ -627,11 +640,7 @@ namespace show23
             plain_file(trophies) ? trophies.path.parent_path() : fs::path{}, options.ports.front()});
         if (!mod_manifest.path.empty())
             plan.environment.emplace_back(manifest_variable, mod_manifest.path.native());
-        if (online_values)
-        {
-            set_variable(plan.environment, L"BB_LOCAL_ACCOUNT_ID", utils::string::convert(online_values->account_id));
-            set_variable(plan.environment, L"BB_USER_NAME", utils::string::convert(online_values->user_name));
-        }
+        apply_account(plan.environment);
 #ifdef LAUNCHER_BUILD_TEST_HOOKS
         // Rehearsal builds: the engine variables of --test-env (names only in the log).
         if (const auto& extra = test_hooks::engine_variables(); !extra.empty())
