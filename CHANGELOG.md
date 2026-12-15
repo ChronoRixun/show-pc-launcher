@@ -4,6 +4,7 @@
 
 - Opening the launcher "as administrator" now says so on the game page: it doesn't need administrator rights, and files it creates that way can be blocked when the launcher is opened normally. Close it and open it normally.
 - If the launcher can't write to its data folder, the game page says which folder and what to do: move the whole launcher folder somewhere you own and open it from there, or fix that folder's permissions.
+- Support: **Save logs for support** can now choose what to include and shows the file list first. One click still saves the launcher logs and this game's latest run, redacted.
 
 ## 1.9.9
 

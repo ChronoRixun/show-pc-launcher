@@ -2,6 +2,7 @@
 #include "test.hpp"
 #include "support/log_bundle.hpp"
 #include "support/redact.hpp"
+#include "support/settings_files.hpp"
 
 #include <miniz.h>
 #include <versions/records.hpp>
@@ -444,3 +445,204 @@ TEST(log_bundle_says_when_no_show26_run_logs_were_found)
     CHECK(result.files == std::vector<std::string>({"engine-20261210-180531-640-1.log"}));
     CHECK(has(zip_entry(result.path, "README.txt"), "Game run logs: none found"));
 }
+
+// ---- Choose what to include: runs, age limit, settings allowlist, plan ----
+
+namespace
+{
+    bool offered(const std::vector<support::extra_file>& files, const std::string& name)
+    {
+        return std::any_of(files.begin(), files.end(), [&](const auto& file) { return file.name == name; });
+    }
+
+    std::vector<std::string> offered_names(const std::vector<support::extra_file>& files)
+    {
+        std::vector<std::string> names;
+        for (const auto& file : files) names.push_back(file.name);
+        return names;
+    }
+}
+
+TEST(log_bundle_plan_lists_the_same_files_the_bundle_writes)
+{
+    bundle_fixture fixture;
+    bundle_fixture::write(fixture.logs() / "engine-20261210-180531-700-1.log", "one\n");
+    bundle_fixture::write(fixture.logs() / "server-console-20261210-180531-700-1.log", "two\n");
+    bundle_fixture::write(fixture.root / "install" / "bbport.ini", "server 203.0.113.23\n");
+    auto options = options_for(fixture);
+    options.settings = {{"settings/bbport.ini", fixture.root / "install" / "bbport.ini", {}}};
+    options.settings_requested = true;
+
+    auto plan_options = options;
+    plan_options.plan = true;
+    const auto plan = support::create_bundle(plan_options);
+    CHECK(plan.success);
+    CHECK(plan.plan);
+    CHECK(plan.path.empty());
+    CHECK(!fs::exists(fixture.output()));
+    CHECK(plan.planned.size() == 3);
+    CHECK(plan.planned[0].name == "logs/engine-20261210-180531-700-1.log");
+    CHECK(plan.planned[2].name == "settings/bbport.ini");
+
+    const auto saved = support::create_bundle(options);
+    CHECK(saved.success);
+    const auto names = zip_names(saved.path);
+    CHECK(names.size() == 4); // README.txt and the three planned entries
+    std::uint64_t total = 0;
+    for (const auto& file : plan.planned)
+    {
+        CHECK(has_name(names, file.name));
+        CHECK(zip_entry(saved.path, file.name).size() == file.bundled);
+        total += file.bundled;
+    }
+    CHECK(total == plan.total_bytes);
+}
+
+TEST(log_bundle_runs_option_keeps_the_one_or_three_newest)
+{
+    bundle_fixture fixture;
+    for (const auto* suffix : {"20250101-010101-800-1", "20250102-020202-801-1",
+                               "20250103-030303-802-1", "20250104-040404-803-1"})
+        bundle_fixture::write(fixture.logs() / ("engine-" + std::string(suffix) + ".log"), "run\n");
+
+    auto one = options_for(fixture);
+    one.runs = 1;
+    const auto first = support::create_bundle(one);
+    CHECK(first.success);
+    CHECK(first.files.size() == 1);
+    CHECK(has_name(first.files, "engine-20250104-040404-803-1.log"));
+
+    auto three = options_for(fixture);
+    three.runs = 3;
+    const auto second = support::create_bundle(three);
+    CHECK(second.success);
+    CHECK(second.files.size() == 3);
+    CHECK(has_name(second.files, "engine-20250104-040404-803-1.log"));
+    CHECK(has_name(second.files, "engine-20250103-030303-802-1.log"));
+    CHECK(has_name(second.files, "engine-20250102-020202-801-1.log"));
+    CHECK(!has_name(second.files, "engine-20250101-010101-800-1.log"));
+}
+
+TEST(log_bundle_since_hours_excludes_old_runs_but_keeps_the_newest)
+{
+    // 2026-06-10T00:00:00Z: the newest run is recent, the other two are older than 24 hours.
+    constexpr std::int64_t now = 1781049600;
+    bundle_fixture fixture;
+    for (const auto* suffix : {"20250101-010101-810-1", "20260601-010101-811-1", "20260609-120000-812-1"})
+        bundle_fixture::write(fixture.logs() / ("engine-" + std::string(suffix) + ".log"), "run\n");
+    auto options = options_for(fixture);
+    options.runs = 5;
+    options.since_hours = 24;
+    options.unix_seconds = now;
+    const auto recent = support::create_bundle(options);
+    CHECK(recent.success);
+    CHECK(recent.files.size() == 1);
+    CHECK(has_name(recent.files, "engine-20260609-120000-812-1.log"));
+
+    // The newest run stays even when it is itself old; the one before it does not join.
+    bundle_fixture old_fixture;
+    bundle_fixture::write(old_fixture.logs() / "engine-20250101-010101-820-1.log", "old\n");
+    bundle_fixture::write(old_fixture.logs() / "engine-20250102-010101-821-1.log", "older\n");
+    auto old_options = options_for(old_fixture);
+    old_options.runs = 5;
+    old_options.since_hours = 24;
+    old_options.unix_seconds = now;
+    const auto old = support::create_bundle(old_options);
+    CHECK(old.success);
+    CHECK(old.files.size() == 1);
+    CHECK(has_name(old.files, "engine-20250102-010101-821-1.log"));
+}
+
+TEST(log_bundle_settings_allowlist_offers_only_ini_files_and_the_mods_list)
+{
+    bundle_fixture fixture;
+    const auto install = fixture.root / "install";
+    bundle_fixture::write(install / "data" / "profiles" / "default" / "engine" / "bbport.ini",
+        "[engine]\nserver 203.0.113.23:9000\nloopback 127.0.0.1\n");
+    bundle_fixture::write(install / "data" / "profiles" / "default" / "engine" / "input.ini", "pad\n");
+    // Never offered: a save, a certificate and the whole properties.json.
+    bundle_fixture::write(install / "data" / "profiles" / "default" / "save.dat", "save\n");
+    bundle_fixture::write(install / "data" / "profiles" / "default" / "server" / "ca.pem", "pem\n");
+    bundle_fixture::write(install / "data" / "profiles" / "default" / "properties.json", "{}\n");
+    bundle_fixture::write(install / "data" / "mods" / "Pack A" / "pack.json", "{}\n");
+    bundle_fixture::write(install / "data" / "mods" / "Pack B" / "pack.json", "{}\n");
+    bundle_fixture::write(install / "data" / "mods" / "load-order.txt", "-Pack A\n+Pack B\n");
+
+    support::settings_source source;
+    source.install = install;
+    source.mods = true;
+    const auto extras = support::settings_files(source);
+    CHECK(offered_names(extras) == std::vector<std::string>({
+        "settings/bbport.ini", "settings/input.ini", "settings/mods.txt"}));
+    CHECK(!offered(extras, "settings/save.dat"));
+    CHECK(!offered(extras, "settings/ca.pem"));
+    CHECK(!offered(extras, "settings/properties.json"));
+
+    bundle_fixture::write(fixture.logs() / "engine-20261210-180531-830-1.log", "engine\n");
+    auto options = options_for(fixture);
+    options.settings = extras;
+    options.settings_requested = true;
+    // A file over the 64 KiB cap is skipped, even when a caller offers it.
+    const auto big = install / "big.ini";
+    bundle_fixture::write(big, std::string(64 * 1024 + 1, 'x'));
+    options.settings.push_back({"settings/big.ini", big, {}});
+    const auto result = support::create_bundle(options);
+    CHECK(result.success);
+    const auto names = zip_names(result.path);
+    CHECK(has_name(names, "settings/bbport.ini"));
+    CHECK(has_name(names, "settings/input.ini"));
+    CHECK(has_name(names, "settings/mods.txt"));
+    CHECK(!has_name(names, "settings/big.ini"));
+    CHECK(!has_name(names, "settings/save.dat"));
+    CHECK(!has_name(names, "settings/ca.pem"));
+    CHECK(!has_name(names, "settings/properties.json"));
+
+    const auto ini = zip_entry(result.path, "settings/bbport.ini");
+    CHECK(has(ini, "server x.x.x.x:9000"));
+    CHECK(has(ini, "loopback 127.0.0.1"));
+    const auto mods = zip_entry(result.path, "settings/mods.txt");
+    CHECK(has(mods, "- Pack A"));
+    CHECK(has(mods, "+ Pack B"));
+    const auto readme = zip_entry(result.path, "README.txt");
+    CHECK(has(readme, "Settings files: included"));
+    CHECK(has(readme, "  settings/mods.txt - "));
+}
+
+TEST(log_bundle_settings_show26_render_shadow_and_selection)
+{
+    bundle_fixture fixture;
+    const auto root = fixture.root / "show26";
+    bundle_fixture::write(root / "selection.json", "{\"input_key\":\"" + std::string(64, 'a') + "\"}\n");
+    support::settings_source source;
+    source.show26 = true;
+    source.show26_root = root;
+    source.install = root;
+    source.render_size = "720";
+    source.shadows = "on";
+    const auto extras = support::settings_files(source);
+    CHECK(offered_names(extras) == std::vector<std::string>({
+        "settings/settings.txt", "settings/selection.json"}));
+    CHECK(has(extras.front().text, "Show 26 render size: 720"));
+    CHECK(has(extras.front().text, "Lighter shadows: on"));
+
+    source.render_size.clear();
+    source.shadows.clear();
+    const auto unset = support::settings_files(source);
+    CHECK(!unset.empty());
+    CHECK(has(unset.front().text, "Show 26 render size: not set"));
+    CHECK(has(unset.front().text, "Lighter shadows: not set"));
+}
+
+TEST(log_bundle_readme_says_when_settings_were_left_out)
+{
+    bundle_fixture fixture;
+    bundle_fixture::write(fixture.logs() / "engine-20261210-180531-840-1.log", "engine\n");
+    auto options = options_for(fixture);
+    const auto result = support::create_bundle(options);
+    CHECK(result.success);
+    const auto readme = zip_entry(result.path, "README.txt");
+    CHECK(has(readme, "Settings files: not included"));
+    CHECK(has(readme, "Redaction: home folder, user name and computer name; IPv4 addresses"));
+}
+
+

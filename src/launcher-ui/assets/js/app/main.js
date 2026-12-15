@@ -23,7 +23,7 @@
         page: 'game', settings: {}, parts: {}, games: [], tiles: {}, current: '',
         confirmingClose: false, location: 'installed', startup: {},
         checking: false, savingChannel: false, maximized: false, diagnostics: '',
-        supportLogPath: '', savingLogs: false,
+        supportLogPath: '', savingLogs: false, planningLogs: false,
         // The one-time Discord presence notice, shown after Play until the player dismisses it.
         presenceNotice: false,
         // The administrator notice stays dismissed for this run only; the next start shows it again.
@@ -1922,7 +1922,7 @@
         }
         if (games.some(tile => tile.desc.key === wanted)) select.value = wanted;
         else if (games.length) select.value = games[0].desc.key;
-        $('save-logs').disabled = state.savingLogs || !games.length;
+        paintSupportLogsBusy();
         if (!games.length) status('support-logs-status', t('support.logsNoGames'));
         else if ($('support-logs-status').textContent === t('support.logsNoGames')) status('support-logs-status', '');
     }
@@ -1933,17 +1933,17 @@
         await diagnostics();
     }
 
-    async function saveSupportLogs() {
+    async function saveSupportLogs(request) {
         if (state.savingLogs) return;
-        const game = $('support-logs-game').value;
-        if (!game) return;
+        const payload = request || { game: $('support-logs-game').value };
+        if (!payload.game) return;
         state.savingLogs = true;
-        $('save-logs').disabled = true;
-        $('save-logs-label').textContent = t('support.savingLogs');
         $('support-show-log').hidden = true;
+        $('save-logs-plan').hidden = true;
         status('support-logs-status', t('support.savingLogs'));
+        paintSupportLogsBusy();
         try {
-            const answer = await run('save-support-logs', { game });
+            const answer = await run('save-support-logs', payload);
             if (answer?.success) {
                 state.supportLogPath = answer.path || '';
                 const file = answer.name || String(answer.path || '').split(/[\\/]/).pop();
@@ -1951,17 +1951,99 @@
                 status('support-logs-status', t('support.savedLogs', { file, folder }));
                 $('support-show-log').hidden = !state.supportLogPath;
             } else {
-                const key = 'support.logsError.' + (answer?.code || 'generic');
-                const message = t(key);
-                status('support-logs-status', message === key ? t('support.logsError.generic') : message);
+                status('support-logs-status', supportLogError(answer));
             }
         } catch (error) {
             console.error(error);
             status('support-logs-status', t('support.logsError.generic'));
         } finally {
             state.savingLogs = false;
-            $('save-logs').disabled = !setupTiles().length;
-            $('save-logs-label').textContent = t('support.saveLogsButton');
+            paintSupportLogsBusy();
+        }
+    }
+
+    function supportLogError(answer) {
+        const key = 'support.logsError.' + (answer?.code || 'generic');
+        const message = t(key);
+        return message === key ? t('support.logsError.generic') : message;
+    }
+
+    function logBytes(bytes) {
+        const value = Number(bytes) || 0;
+        if (value < 1024) return `${value} B`;
+        if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KiB`;
+        return `${(value / (1024 * 1024)).toFixed(1)} MiB`;
+    }
+
+    function paintSupportLogsBusy() {
+        const busy = state.savingLogs || state.planningLogs;
+        const none = !setupTiles().length;
+        $('save-logs').disabled = busy || none;
+        $('save-logs-review').disabled = busy || none;
+        $('save-logs-plan-save').disabled = busy || none;
+        $('support-logs-game').disabled = busy || none;
+        $('support-logs-earlier').disabled = busy || none;
+        $('support-logs-settings').disabled = busy || none;
+        $('save-logs-label').textContent = state.savingLogs ? t('support.savingLogs') : t('support.saveLogsButton');
+        $('save-logs-review').textContent = state.planningLogs ? t('support.checkingLogs') : t('support.reviewLogs');
+    }
+
+    // What the panel asks for: the plain button sends only { game }.
+    function supportLogChoices() {
+        const request = { game: $('support-logs-game').value };
+        if ($('support-logs-earlier').checked) {
+            request.runs = 5;
+            request.sinceHours = 24;
+        }
+        if ($('support-logs-settings').checked) request.settings = true;
+        return request;
+    }
+
+    function hideSupportLogPlan() {
+        $('save-logs-plan').hidden = true;
+        $('save-logs-plan-list').textContent = '';
+        $('save-logs-plan-total').textContent = '';
+    }
+
+    function toggleSupportLogChoices() {
+        const panel = $('save-logs-options');
+        const open = panel.hidden;
+        panel.hidden = !open;
+        $('save-logs-choose').setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (!open) hideSupportLogPlan();
+    }
+
+    async function reviewSupportLogs() {
+        if (state.planningLogs || state.savingLogs) return;
+        const request = supportLogChoices();
+        if (!request.game) return;
+        request.plan = true;
+        state.planningLogs = true;
+        status('support-logs-status', t('support.checkingLogs'));
+        paintSupportLogsBusy();
+        try {
+            const answer = await run('save-support-logs', request);
+            if (answer?.success) {
+                const list = $('save-logs-plan-list');
+                list.textContent = '';
+                for (const file of answer.files || []) {
+                    const row = make('li', '');
+                    row.appendChild(make('span', '', file.name));
+                    row.appendChild(make('span', '', logBytes(file.bytes)));
+                    list.appendChild(row);
+                }
+                $('save-logs-plan-total').textContent = t('support.planTotal', { size: logBytes(answer.totalBytes) });
+                $('save-logs-plan').hidden = false;
+                status('support-logs-status', '');
+            } else {
+                status('support-logs-status', supportLogError(answer));
+            }
+        } catch (error) {
+            console.error(error);
+            status('support-logs-status', t('support.planError'));
+        } finally {
+            state.planningLogs = false;
+            paintSupportLogsBusy();
         }
     }
 
@@ -3032,11 +3114,22 @@
         bind('refresh-diagnostics', 'click', diagnostics);
         bind('open-logs', 'click', () => run('open-logs'));
         bind('copy-diagnostics', 'click', () => copy(state.diagnostics, 'support.copied'));
-        bind('save-logs', 'click', saveSupportLogs);
+        bind('save-logs', 'click', () => saveSupportLogs());
+        bind('save-logs-choose', 'click', toggleSupportLogChoices);
+        bind('save-logs-review', 'click', reviewSupportLogs);
+        bind('save-logs-plan-save', 'click', () => saveSupportLogs(supportLogChoices()));
+        bind('save-logs-plan-cancel', 'click', () => {
+            hideSupportLogPlan();
+            status('support-logs-status', '');
+            $('save-logs-choose').focus();
+        });
+        bind('support-logs-earlier', 'change', hideSupportLogPlan);
+        bind('support-logs-settings', 'change', hideSupportLogPlan);
         bind('support-show-log', 'click', showSupportLog);
         bind('support-logs-game', 'change', () => {
             state.supportLogPath = '';
             $('support-show-log').hidden = true;
+            hideSupportLogPlan();
             status('support-logs-status', '');
         });
         wireSetup();

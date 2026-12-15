@@ -28,6 +28,32 @@ namespace support
         std::string report;          // the Copy diagnostics text, included when present
     };
 
+    // One allowlisted settings file: a generated text, or a small existing file read whole. The bundle
+    // redacts it, skips a missing or larger-than-64-KiB file, and keeps it out of the size pass.
+    struct extra_file
+    {
+        std::string name;            // ZIP entry name, "settings/<file>"
+        std::filesystem::path path;  // read when not empty
+        std::string text;            // generated content when `path` is empty
+    };
+
+    // What the README says the player chose to include.
+    struct bundle_selection
+    {
+        std::size_t runs = 0;            // runs requested (1..5)
+        std::size_t since_hours = 0;     // 0: no age limit
+        bool settings = false;           // at least one settings file is in the bundle
+        bool settings_requested = false; // the player chose settings files
+    };
+
+    struct readme_file
+    {
+        std::string name;
+        std::uint64_t bundled{};
+        std::uint64_t original{};
+        bool trimmed{};
+    };
+
     struct bundle_options
     {
         std::filesystem::path logs_folder;
@@ -47,10 +73,22 @@ namespace support
         // 0: now (UTC). Tests pin it so the file name is known.
         std::int64_t unix_seconds{0};
         // Show 26 only: the game's own run logs, <show26 root>/run/logs/<run-id>/<file>. The newest
-        // `run_folders` plain run folders are read one level deep; a missing folder is not an error.
+        // `run_logs_folders` plain run folders are read one level deep; a missing folder is not an error.
         // Empty for the other games.
         std::filesystem::path run_logs_root;
-        std::size_t run_folders{2};
+        std::size_t run_logs_folders = 2;
+        // Runs to keep, newest first. Applies to the logs folder's runs and to the Show 26 run folders.
+        std::size_t runs = 3;
+        // 0: no age limit. Otherwise the newest run is always kept and only runs newer than this many
+        // hours join it.
+        std::size_t since_hours = 0;
+        // The allowlist in support/settings_files.hpp: generated text or small files to include beside
+        // the logs. Never game files, saves, keys or keys' certificates.
+        std::vector<extra_file> settings;
+        // True when the player asked for settings files, even if none of the allowlisted ones exist.
+        bool settings_requested = false;
+        // True: list what would be saved, write nothing, and need no output folder.
+        bool plan = false;
     };
 
     struct bundle_result
@@ -63,14 +101,11 @@ namespace support
         std::vector<std::string> files;   // included log names (README.txt not listed)
         std::vector<std::string> trimmed; // names whose content kept only its last part
         std::uint64_t zip_bytes{};
-    };
-
-    struct readme_file
-    {
-        std::string name;
-        std::uint64_t bundled{};
-        std::uint64_t original{};
-        bool trimmed{};
+        // With options.plan: the entries a save would write (README.txt excluded) and their sizes after
+        // trimming.
+        std::vector<readme_file> planned;
+        std::uint64_t total_bytes{};
+        bool plan{};
     };
 
     struct readme_run_logs
@@ -81,9 +116,11 @@ namespace support
         std::vector<std::string> ids;
     };
 
-    // A README for the included files. Saved time is UTC "YYYY-MM-DDTHH:MM:SSZ".
+    // A README for the included files. Saved time is UTC "YYYY-MM-DDTHH:MM:SSZ". `selection` names what
+    // the player chose to include (and what was left out); the default keeps the old wording minimal.
     std::string make_readme(const bundle_facts& facts, const std::vector<readme_file>& files,
-                            const std::string& saved_utc, const readme_run_logs& runs = {});
+                            const std::string& saved_utc, const readme_run_logs& runs = {},
+                            const bundle_selection& selection = {});
 
     // Collects, redacts, ZIPs and publishes the bundle. Returns the temporary name as its target on a
     // write error (`path` is then empty).

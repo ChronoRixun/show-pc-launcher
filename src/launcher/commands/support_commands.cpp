@@ -4,6 +4,7 @@
 
 #include "support/diagnostics.hpp"
 #include "support/log_bundle.hpp"
+#include "support/settings_files.hpp"
 #include "games/game.hpp"
 #include "games/show26.hpp"
 #include "games/show26_install.hpp"
@@ -18,9 +19,11 @@
 #include <utils/flags.hpp>
 #include <utils/gpu.hpp>
 #include <utils/properties.hpp>
+#include <utils/property_keys.hpp>
 #include <utils/string.hpp>
 #include <utils/test_instance.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cwchar>
 #include <optional>
@@ -44,6 +47,21 @@ namespace commands::support_commands
             const auto member = value.FindMember(key);
             if (member == value.MemberEnd() || !member->value.IsString()) return {};
             return {member->value.GetString(), member->value.GetStringLength()};
+        }
+
+        std::optional<int> int_value(const rapidjson::Value& value, const char* key)
+        {
+            if (!value.IsObject()) return std::nullopt;
+            const auto member = value.FindMember(key);
+            if (member == value.MemberEnd() || !member->value.IsInt()) return std::nullopt;
+            return member->value.GetInt();
+        }
+
+        bool bool_value(const rapidjson::Value& value, const char* key)
+        {
+            if (!value.IsObject()) return false;
+            const auto member = value.FindMember(key);
+            return member != value.MemberEnd() && member->value.IsBool() && member->value.GetBool();
         }
 
         rapidjson::Value text_value(const std::string& text, rapidjson::Document::AllocatorType& allocator)
@@ -149,6 +167,13 @@ namespace commands::support_commands
             bool set_up{};
             std::vector<std::string> prefixes;
             bool group_by_suffix{true};
+            // The settings allowlist (support/settings_files.hpp).
+            fs::path install;
+            fs::path show26_root;
+            bool show26{};
+            bool mods{};
+            std::string render_size;
+            std::string shadows;
         };
 
         std::pair<std::string, std::string> installed_runtime(const fs::path& install)
@@ -172,6 +197,8 @@ namespace commands::support_commands
             if (const auto install = game.install_folder())
             {
                 target.folder = *install / "data" / "logs";
+                target.install = *install;
+                target.mods = game.mods;
                 try
                 {
                     target.set_up = game.inspect(*install).state == show23::record_state::ready;
@@ -195,6 +222,12 @@ namespace commands::support_commands
             {
                 const auto root = show26_install::root(utils::properties::get_appdata_path());
                 target.run_logs_root = root / "run" / "logs";
+                target.show26 = true;
+                target.show26_root = root;
+                target.install = root;
+                target.mods = true;
+                target.render_size = utils::properties::load(property_keys::SHOW26_RENDER_SIZE).value_or("");
+                target.shadows = utils::properties::load(show26::shadow_property).value_or("");
                 const auto selected = show26_install::read(root).selected();
                 target.set_up = static_cast<bool>(selected);
                 target.runtime = selected.version;
@@ -300,11 +333,51 @@ namespace commands::support_commands
         options.facts.runtime_channel = target->runtime_channel;
         options.facts.report = diagnostics_text();
 
+        // Optional choices from the "Choose what to include" panel; without them the command saves
+        // exactly what the one-click button always did.
+        if (const auto runs = int_value(request, "runs"))
+        {
+            const auto wanted = std::clamp(*runs, 1, 5);
+            options.runs = static_cast<std::size_t>(wanted);
+            options.run_logs_folders = static_cast<std::size_t>(wanted);
+        }
+        if (const auto hours = int_value(request, "sinceHours"); hours && *hours > 0)
+            options.since_hours = static_cast<std::size_t>(*hours);
+        if (bool_value(request, "settings"))
+        {
+            support::settings_source source;
+            source.show26 = target->show26;
+            source.install = target->install;
+            source.show26_root = target->show26_root;
+            source.mods = target->mods;
+            source.render_size = target->render_size;
+            source.shadows = target->shadows;
+            options.settings = support::settings_files(source);
+            options.settings_requested = true;
+        }
+        options.plan = bool_value(request, "plan");
+
         const auto result = support::create_bundle(options);
         if (!result.success)
         {
             fail(result.code.empty() ? "write-failed" : result.code.c_str(),
                 result.error.empty() ? "The logs could not be saved." : result.error);
+            return;
+        }
+        if (result.plan)
+        {
+            response.AddMember("success", true, allocator);
+            response.AddMember("plan", true, allocator);
+            rapidjson::Value files(rapidjson::kArrayType);
+            for (const auto& file : result.planned)
+            {
+                rapidjson::Value item(rapidjson::kObjectType);
+                item.AddMember("name", text_value(file.name, allocator), allocator);
+                item.AddMember("bytes", file.bundled, allocator);
+                files.PushBack(item, allocator);
+            }
+            response.AddMember("files", files, allocator);
+            response.AddMember("totalBytes", result.total_bytes, allocator);
             return;
         }
         response.AddMember("success", true, allocator);
@@ -371,7 +444,8 @@ namespace commands::support_commands
                 support::copy_text(std::string(value["text"].GetString(), value["text"].GetStringLength()), cef_ui.get_window()));
         });
 
-        // { game } -> { success, path, name, folder, bytes, files, trimmed } or { success: false, code, error }.
+        // { game, runs?, sinceHours?, settings?, plan? } -> { success, path, name, folder, bytes, files, trimmed },
+        // { success, plan, files: [{ name, bytes }], totalBytes } for plan, or { success: false, code, error }.
         cef_ui.add_command("save-support-logs", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
             save_bundle(value, response);

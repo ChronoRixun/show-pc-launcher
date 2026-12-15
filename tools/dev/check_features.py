@@ -6863,12 +6863,54 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
                     assert profile.lower() not in readme.lower(), readme
                 return {"path": answer["path"], "files": names, "readme": readme.splitlines()[:8]}
 
+            def support_logs_choose():
+                # "Choose what to include": plan first (nothing written), then save two runs and the
+                # settings allowlist. Saves, certificates and properties.json never join the ZIP.
+                logs = install / "data" / "logs"
+                profile = os.environ.get("USERPROFILE", "")
+                for suffix in ("20991211-090000-22345-1", "20991212-090000-22346-1"):
+                    write(logs / f"engine-{suffix}.log", b"engine run\n")
+                    write(logs / f"server-console-{suffix}.log", b"server run\n")
+                engine = install / "data" / "profiles" / "default" / "engine"
+                write(engine / "bbport.ini",
+                      ("[engine]\nserver 198.51.100.7:9000\nloopback 127.0.0.1\n"
+                       f"profile {profile}\\Games\\Sample\n").encode("utf-8"))
+                write(engine / "input.ini", b"pad\n")
+                write(install / "data" / "profiles" / "default" / "_sd" / "save.dat", b"save\n")
+                write(install / "data" / "profiles" / "default" / "server" / "ca.pem",
+                      b"-----BEGIN CERTIFICATE-----\n")
+                write(install / "data" / "user" / "properties.json", b'{"secret": true}\n')
+                plan = launcher.command("save-support-logs",
+                                        {"game": "fixture", "runs": 2, "settings": True, "plan": True})
+                assert plan["success"] and plan["plan"], plan
+                names = [item["name"] for item in plan["files"]]
+                assert "settings/bbport.ini" in names and "settings/input.ini" in names, names
+                assert not any("save.dat" in name or ".pem" in name or "properties.json" in name
+                               for name in names), names
+                assert sum(item["bytes"] for item in plan["files"]) == plan["totalBytes"], plan
+                answer = launcher.command("save-support-logs",
+                                          {"game": "fixture", "runs": 2, "settings": True})
+                assert answer["success"], answer
+                with ZipFile(Path(answer["path"])) as archive:
+                    saved = archive.namelist()
+                    assert sorted(saved[1:]) == sorted(names), (saved, names)
+                    ini = archive.read("settings/bbport.ini").decode("utf-8")
+                    readme = archive.read("README.txt").decode("utf-8")
+                assert "server x.x.x.x:9000" in ini and "loopback 127.0.0.1" in ini, ini
+                assert "Settings files: included" in readme, readme
+                assert not any("save.dat" in name or ".pem" in name or "properties.json" in name
+                               for name in saved), saved
+                assert len([name for name in saved if name.startswith("logs/engine-")]) == 2, saved
+                if profile:
+                    assert profile.lower() not in ini.lower(), ini
+                return {"plan": plan["files"], "saved": saved, "readme": readme.splitlines()[:10]}
+
             for feature, check in (
                 ("test-instance-and-page", isolation), ("fixture-setup", setup), ("fixture-dry-run", fixture_dry_run),
                 ("fixture-play-start", play_start), ("fixture-commands-busy", busy),
                 ("fixture-play-stop", play_stop), ("fixture-verify-files", verify), ("show23-without-game", show23_no_game),
                 ("show23-offline-commands", show23_offline_commands), ("support-logs", support_logs),
-                ("support-logs-show26", support_logs_show26),
+                ("support-logs-show26", support_logs_show26), ("support-logs-choose", support_logs_choose),
             ):
                 report.check(feature, check)
     except Exception as error:

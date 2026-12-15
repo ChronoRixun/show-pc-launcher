@@ -1,6 +1,8 @@
 #include "std_include.hpp"
 #include "log_bundle.hpp"
+#include "settings_files.hpp"
 
+#include "mods/pack_order.hpp"
 #include "show23/input_paths.hpp"
 
 #include <brand.hpp>
@@ -299,8 +301,7 @@ namespace support
             for (const auto& [name, bytes] : files)
             {
                 if (!ok) break;
-                const auto entry = "logs/" + name;
-                ok = mz_zip_writer_add_mem(&zip, entry.c_str(), bytes.data(), bytes.size(),
+                ok = mz_zip_writer_add_mem(&zip, name.c_str(), bytes.data(), bytes.size(),
                     static_cast<mz_uint>(6)) != 0;
             }
             void* raw = nullptr;
@@ -310,6 +311,50 @@ namespace support
             mz_zip_writer_end(&zip);
             if (raw) mz_free(raw);
             return ok && !out.empty();
+        }
+
+        // A settings allowlist file: a regular file only, no links, read whole only when it fits the cap.
+        bool read_small(const fs::path& path, const std::uint64_t limit, std::string& text, std::uint64_t& size)
+        {
+            text.clear();
+            size = 0;
+            const auto attributes = GetFileAttributesW(show23::input_paths::extended(path).c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES ||
+                (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return false;
+            const auto file = CreateFileW(show23::input_paths::extended(path).c_str(), GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+            if (file == INVALID_HANDLE_VALUE) return false;
+            LARGE_INTEGER length{};
+            bool ok = GetFileSizeEx(file, &length) != FALSE && length.QuadPart >= 0 &&
+                static_cast<std::uint64_t>(length.QuadPart) <= limit;
+            if (ok)
+            {
+                text.resize(static_cast<std::size_t>(length.QuadPart));
+                std::size_t done = 0;
+                while (done < text.size())
+                {
+                    DWORD read = 0;
+                    const auto wanted = static_cast<DWORD>((std::min)(text.size() - done, std::size_t{1} << 16));
+                    if (!ReadFile(file, text.data() + done, wanted, &read, nullptr) || !read)
+                    {
+                        ok = false;
+                        break;
+                    }
+                    done += read;
+                }
+                if (ok) size = text.size();
+                else text.clear();
+            }
+            CloseHandle(file);
+            return ok;
+        }
+
+        std::int64_t unix_from_filetime(const std::uint64_t ticks)
+        {
+            constexpr std::uint64_t epoch_difference = 11'644'473'600ULL;
+            if (ticks < epoch_difference * 10'000'000ULL) return 0;
+            return static_cast<std::int64_t>((ticks - epoch_difference * 10'000'000ULL) / 10'000'000ULL);
         }
 
         bool resolve_output(const bundle_options& options, fs::path& folder, std::string& kind)
@@ -337,7 +382,8 @@ namespace support
     }
 
     std::string make_readme(const bundle_facts& facts, const std::vector<readme_file>& files,
-                            const std::string& saved_utc, const readme_run_logs& runs)
+                            const std::string& saved_utc, const readme_run_logs& runs,
+                            const bundle_selection& selection)
     {
         std::ostringstream out;
         out << LAUNCHER_BRAND_NAME " support logs\n";
@@ -351,10 +397,21 @@ namespace support
         out << "\n";
         out << "Windows: " << (facts.windows.empty() ? "unknown" : facts.windows) << "\n";
         out << "Graphics card: " << (facts.gpu.empty() ? "not detected" : facts.gpu) << "\n";
+        out << "Included: launcher logs and this game's newest run";
+        if (selection.runs > 1) out << " (up to " << selection.runs << " runs)";
+        if (selection.since_hours) out << "; earlier runs limited to the last " << selection.since_hours << " hours";
+        out << "\n";
+        out << "Settings files: ";
+        if (selection.settings) out << "included";
+        else if (selection.settings_requested) out << "not included (none of the allowlisted files were found)";
+        else out << "not included";
+        out << "\n";
+        out << "Redaction: home folder, user name and computer name; IPv4 addresses replaced with x.x.x.x "
+            "(127.0.0.1 kept)\n";
         out << "Files (" << files.size() << "):\n";
         for (const auto& file : files)
         {
-            out << "  logs/" << file.name << " - " << file.bundled << " bytes";
+            out << "  " << file.name << " - " << file.bundled << " bytes";
             if (file.trimmed) out << " (earlier lines trimmed; original " << file.original << " bytes)";
             out << "\n";
         }
@@ -453,21 +510,32 @@ namespace support
             return runs[a].key > runs[b].key;
         });
 
+        const std::int64_t saved = options.unix_seconds ? options.unix_seconds :
+            static_cast<std::int64_t>(std::time(nullptr));
+        const std::int64_t cutoff = options.since_hours
+            ? saved - static_cast<std::int64_t>(options.since_hours) * 3600 : 0;
+        const auto wanted = (std::min)((std::max)(options.runs, std::size_t{1}), std::size_t{5});
+
         std::vector<const candidate*> selected;
-        for (std::size_t i = 0; i < order.size() && i < 3; ++i)
+        std::size_t kept_runs = 0;
+        for (std::size_t i = 0; i < order.size() && kept_runs < wanted; ++i)
         {
+            // The newest run always goes in; older ones only when they are within `since_hours`.
+            if (kept_runs && cutoff && unix_from_filetime(runs[order[i]].order) < cutoff) continue;
             auto files = run_files[order[i]];
             std::sort(files.begin(), files.end(), [](const candidate* a, const candidate* b) { return a->name < b->name; });
             for (const auto* file : files) selected.push_back(file);
+            ++kept_runs;
         }
 
         struct entry
         {
-            std::string name;
+            std::string name; // a log's bare name, or a settings entry's full ZIP name
             std::string tail;
             bool trimmed{};
             std::uint64_t original{};
-            bool run_log{}; // a Show 26 run log, shrunk before any launcher log
+            bool run_log{};  // a Show 26 run log, shrunk before any launcher log
+            bool settings{}; // an allowlisted settings file, never shrunk
         };
         std::vector<entry> entries;
         for (const auto* file : selected)
@@ -498,9 +566,11 @@ namespace support
                 if (a.time != b.time) return a.time > b.time;
                 return a.name > b.name;
             });
-            const auto wanted = options.run_folders ? options.run_folders : std::size_t{2};
-            for (std::size_t i = 0; i < folders.size() && i < wanted; ++i)
+            const auto folder_wanted = (std::min)((std::max)(options.run_logs_folders, std::size_t{1}), std::size_t{5});
+            std::size_t kept_folders = 0;
+            for (std::size_t i = 0; i < folders.size() && kept_folders < folder_wanted; ++i)
             {
+                if (kept_folders && cutoff && unix_from_filetime(folders[i].time) < cutoff) continue;
                 std::vector<candidate> files;
                 collect_run_files(folders[i], files);
                 std::sort(files.begin(), files.end(), [](const candidate& a, const candidate& b)
@@ -518,14 +588,56 @@ namespace support
                     entries.push_back(std::move(item));
                     included = true;
                 }
+                ++kept_folders;
                 if (included) run_logs.ids.push_back(folders[i].name);
             }
         }
 
-        const std::int64_t saved = options.unix_seconds ? options.unix_seconds :
-            static_cast<std::int64_t>(std::time(nullptr));
+        // The caller's allowlist: small text files only, redacted like the logs, each capped at 64 KiB.
+        constexpr std::uint64_t settings_limit = 64 * 1024;
+        bool settings_included = false;
+        for (const auto& extra : options.settings)
+        {
+            entry item;
+            item.name = extra.name;
+            item.settings = true;
+            if (!extra.path.empty())
+            {
+                if (!read_small(extra.path, settings_limit, item.tail, item.original)) continue;
+            }
+            else
+            {
+                if (extra.text.size() > settings_limit) continue;
+                item.tail = extra.text;
+                item.original = extra.text.size();
+            }
+            item.tail = redact(item.tail, options.redactions);
+            entries.push_back(std::move(item));
+            settings_included = true;
+        }
+
         const auto saved_utc = utc_iso(saved);
         const auto stamp = utc_stamp(saved);
+
+        bundle_selection selection;
+        selection.runs = (std::min)(kept_runs, wanted);
+        selection.since_hours = options.since_hours;
+        selection.settings = settings_included;
+        selection.settings_requested = options.settings_requested;
+
+        if (options.plan)
+        {
+            result.success = true;
+            result.plan = true;
+            for (const auto& item : entries)
+            {
+                const auto name = item.settings ? item.name : "logs/" + item.name;
+                const auto bytes = item.tail.size() + (item.trimmed ? trim_marker.size() : 0);
+                result.planned.push_back({name, bytes, item.original, item.trimmed});
+                result.total_bytes += bytes;
+            }
+            return result;
+        }
 
         fs::path output;
         std::string folder_kind;
@@ -554,10 +666,11 @@ namespace support
                 std::string bytes;
                 if (trimmed) bytes.append(trim_marker);
                 bytes.append(item.tail, item.tail.size() - keep[i], keep[i]);
-                contents.emplace_back(item.name, std::move(bytes));
-                listing.push_back({item.name, contents.back().second.size(), item.original, trimmed});
+                const auto name = item.settings ? item.name : "logs/" + item.name;
+                contents.emplace_back(name, std::move(bytes));
+                listing.push_back({name, contents.back().second.size(), item.original, trimmed});
             }
-            auto readme = make_readme(options.facts, listing, saved_utc, run_logs);
+            auto readme = make_readme(options.facts, listing, saved_utc, run_logs, selection);
             readme = redact(readme, options.redactions);
             if (!build_zip(readme, contents, zip))
             {
@@ -576,7 +689,7 @@ namespace support
             std::size_t largest = 0;
             for (std::size_t i = 0; i < keep.size(); ++i)
             {
-                if (!entries[i].run_log || keep[i] <= minimum_tail || keep[i] < largest) continue;
+                if (entries[i].settings || !entries[i].run_log || keep[i] <= minimum_tail || keep[i] < largest) continue;
                 victim = i;
                 largest = keep[i];
             }
@@ -584,7 +697,7 @@ namespace support
             {
                 for (std::size_t i = 0; i < keep.size(); ++i)
                 {
-                    if (keep[i] <= minimum_tail || keep[i] < largest) continue;
+                    if (entries[i].settings || keep[i] <= minimum_tail || keep[i] < largest) continue;
                     victim = i;
                     largest = keep[i];
                 }
@@ -654,9 +767,42 @@ namespace support
         result.zip_bytes = zip.size();
         for (std::size_t i = 0; i < entries.size(); ++i)
         {
+            const bool trimmed = entries[i].trimmed || keep[i] < entries[i].tail.size();
+            result.total_bytes += keep[i] + (trimmed ? trim_marker.size() : 0);
+            if (entries[i].settings) continue;
             result.files.push_back(entries[i].name);
-            if (entries[i].trimmed || keep[i] < entries[i].tail.size()) result.trimmed.push_back(entries[i].name);
+            if (trimmed) result.trimmed.push_back(entries[i].name);
         }
         return result;
+    }
+
+    std::vector<extra_file> settings_files(const settings_source& source)
+    {
+        std::vector<extra_file> files;
+        if (source.show26)
+        {
+            std::ostringstream text;
+            text << "Show 26 render size: " << (source.render_size.empty() ? "not set" : source.render_size) << "\n";
+            text << "Lighter shadows: " << (source.shadows.empty() ? "not set" : source.shadows) << "\n";
+            files.push_back({"settings/settings.txt", {}, text.str()});
+            if (!source.show26_root.empty())
+                files.push_back({"settings/selection.json", source.show26_root / "selection.json", {}});
+        }
+        else if (!source.install.empty())
+        {
+            const auto engine = source.install / "data" / "profiles" / "default" / "engine";
+            files.push_back({"settings/bbport.ini", engine / "bbport.ini", {}});
+            files.push_back({"settings/input.ini", engine / "input.ini", {}});
+        }
+        if (source.mods)
+        {
+            std::ostringstream text;
+            const auto entries = pack_order::current(source.install / "data" / "mods");
+            text << "Mods (load order; + enabled, - disabled):\n";
+            if (entries.empty()) text << "none\n";
+            for (const auto& entry : entries) text << (entry.enabled ? "+ " : "- ") << entry.name << "\n";
+            files.push_back({"settings/mods.txt", {}, text.str()});
+        }
+        return files;
     }
 }
