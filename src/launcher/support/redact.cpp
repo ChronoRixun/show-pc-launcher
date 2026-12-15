@@ -303,8 +303,16 @@ namespace support
                 static const std::regex opponent("opponent " + name + ", id |matched with " + name + R"((?: \(|,))");
                 names.capture(opponent);
             }
+            if (line.find("DD Friend challenge from ") != line.npos)
+            {
+                // The frame announcement "[cN] -> DD Friend challenge from <name> (<n> bytes)" (no colon).
+                static const std::regex frame("DD Friend challenge from " + name + R"( \(\d+ bytes\))");
+                names.capture(frame);
+            }
             if (line.find("DD Friend: ") != line.npos)
             {
+                static const std::regex accepted("DD Friend: " + name + R"( (?:accepted|declined) \(\d+ bytes\))");
+                names.capture(accepted);
                 static const std::regex presence("DD Friend: (?:listed|present) as " + name + R"( \()");
                 static const std::regex challenge(
                     R"(DD Friend: (?:unreadable )?challenge (?:[0-9a-f]{8} (?:to|from)|from) )" + name +

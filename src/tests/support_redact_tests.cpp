@@ -255,3 +255,19 @@ TEST(support_redact_public_and_network_order_addresses)
     CHECK(support::redact("ctxId=1 addr=0xcb007107 port=10030 addr=0x7F4d4d4d", {}) ==
         "ctxId=1 addr=x.x.x.x port=10030 addr=0x7F4d4d4d");
 }
+
+TEST(support_redact_hides_show24_friend_frame_names)
+{
+    support::redactor privacy({});
+    const auto text = privacy.apply(
+        "  308.423 [c4] -> DD Friend: PlayerOne accepted (46 bytes)\n"
+        "  232.656 [c4] -> DD Friend challenge from PlayerTwo (413 bytes)\n"
+        "  233.001 DD Friend: challenge 1a2b3c4d from PlayerTwo, class 2\n"
+        "  240.100 [c4] -> DD Friend: PlayerThree declined (40 bytes)\n");
+    CHECK(text.find("PlayerOne") == std::string::npos);
+    CHECK(text.find("PlayerTwo") == std::string::npos);
+    CHECK(text.find("PlayerThree") == std::string::npos && text.find("DD Friend: Player C declined (40 bytes)") != std::string::npos);
+    CHECK(text.find("DD Friend: Player A accepted (46 bytes)") != std::string::npos);
+    CHECK(text.find("DD Friend challenge from Player B (413 bytes)") != std::string::npos);
+    CHECK(text.find("challenge 1a2b3c4d from Player B, class 2") != std::string::npos);
+}
