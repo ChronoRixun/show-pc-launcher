@@ -407,7 +407,8 @@ namespace support
         else out << "not included";
         out << "\n";
         out << "Redaction: home folder, user name and computer name; IPv4 addresses replaced with x.x.x.x "
-            "(127.0.0.1 kept)\n";
+            "except loopback (127.x.x.x). Player and team names become Player A, Player B, etc. "
+            "Account IDs become account-1, account-2, etc. Protocol bodies are removed.\n";
         out << "Files (" << files.size() << "):\n";
         for (const auto& file : files)
         {
@@ -537,13 +538,14 @@ namespace support
             bool run_log{};  // a Show 26 run log, shrunk before any launcher log
             bool settings{}; // an allowlisted settings file, never shrunk
         };
+        redactor privacy(options.redactions);
         std::vector<entry> entries;
         for (const auto* file : selected)
         {
             entry item;
             item.name = file->name;
             if (!read_tail(file->path, initial_tail, item.tail, item.trimmed, item.original)) continue;
-            item.tail = redact(item.tail, options.redactions);
+            item.tail = privacy.apply(item.tail);
             entries.push_back(std::move(item));
         }
         if (entries.empty())
@@ -584,7 +586,7 @@ namespace support
                     item.name = file.name;
                     item.run_log = true;
                     if (!read_tail(file.path, initial_tail, item.tail, item.trimmed, item.original)) continue;
-                    item.tail = redact(item.tail, options.redactions);
+                    item.tail = privacy.apply(item.tail);
                     entries.push_back(std::move(item));
                     included = true;
                 }
@@ -611,7 +613,7 @@ namespace support
                 item.tail = extra.text;
                 item.original = extra.text.size();
             }
-            item.tail = redact(item.tail, options.redactions);
+            item.tail = privacy.apply(item.tail);
             entries.push_back(std::move(item));
             settings_included = true;
         }
@@ -671,7 +673,7 @@ namespace support
                 listing.push_back({name, contents.back().second.size(), item.original, trimmed});
             }
             auto readme = make_readme(options.facts, listing, saved_utc, run_logs, selection);
-            readme = redact(readme, options.redactions);
+            readme = privacy.apply(readme);
             if (!build_zip(readme, contents, zip))
             {
                 result.code = "write-failed";

@@ -1,16 +1,13 @@
 #pragma once
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // Support > Copy diagnostics must not carry personal data: the report players paste into a public
 // GitHub issue never shows their user name, user profile folder, computer name or Linux home folder.
 // support::diagnostics runs every string of the report through redact(); a game's folder is shown by
 // its name only (folder_name). Pure string code: the native tests run it against fake profiles.
-//
-// Save logs for support adds two rules on top: every IPv4 address becomes x.x.x.x (127.0.0.1 stays
-// readable, so a loopback service address still says what it is), and the table of extra name/account-id
-// patterns below, empty until the game sessions supply the exact patterns.
 namespace support
 {
     struct redaction
@@ -19,15 +16,29 @@ namespace support
         std::string placeholder; // what to show instead ("%USERPROFILE%")
     };
 
-    // One regex -> replacement pair for names and account ids the game logs. Applied after the literal
-    // values, in table order; `replacement` follows std::regex_replace ($1 for a group).
+    // One instance per ZIP. Names and account numbers are assigned in first-seen order
+    // across all entries. No original values or mappings are saved outside this object.
+    class redactor
+    {
+    public:
+        explicit redactor(const std::vector<redaction>& literals);
+        std::string apply(const std::string& text);
+
+    private:
+        std::vector<redaction> literals_;
+        std::unordered_map<std::string, std::string> players_, accounts_;
+        std::string player(std::string name);
+        std::string account(std::string id);
+    };
+
+    // Optional caller-supplied regex replacements ($1 for a group).
     struct redaction_rule
     {
         std::string pattern;
         std::string replacement;
     };
 
-    // The extra rules for the game sessions' name and account-id formats. Empty for now.
+    // No additional stateless replacements are needed for game logs.
     const std::vector<redaction_rule>& extra_redaction_rules();
 
     // The redactions for this PC's values, longest first: the profile folder, the Linux home folder Wine
@@ -36,7 +47,7 @@ namespace support
     std::vector<redaction> make_redactions(const std::string& profile, const std::string& user, const std::string& computer,
                                            const std::string& unix_home);
 
-    // `text` with every occurrence of a redaction's value replaced. A value only matches as a whole:
+    // One standalone report, with fresh player and account labels. A value only matches as a whole:
     // the characters next to it must not be letters, digits or '_' ("Guest" hides "Guest's Sample" and
     // %USERPROFILE%\Games, not "Guestt"). One pass: placeholders are never matched again.
     std::string redact(const std::string& text, const std::vector<redaction>& redactions);

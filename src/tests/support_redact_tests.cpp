@@ -110,8 +110,7 @@ TEST(support_redact_masks_ipv4_addresses_but_keeps_loopback)
 
 TEST(support_redact_applies_the_extra_rule_table)
 {
-    // The shipped table is empty until the game sessions supply the exact formats; this proves the
-    // mechanism a later pattern goes through.
+    // Stateful game rules are separate from these optional caller-supplied replacements.
     CHECK(support::extra_redaction_rules().empty());
     const std::vector<support::redaction_rule> rules{
         {"acct-[0-9]{6}", "acct-<hidden>"},
@@ -123,3 +122,136 @@ TEST(support_redact_applies_the_extra_rule_table)
     CHECK(support::redact_with("text", {}, {{"(unclosed", "x"}}) == "text");
 }
 
+TEST(support_redact_engine_and_pairing_names_and_tags)
+{
+    support::redactor log({});
+    CHECK(log.apply("user_id=1 ('Player One') shadNet\r\nnpid='Player One#123' owner='PlayerTwo'\n"
+                    "handle='Player One ^abcd^' peer='PlayerTwo#1234' onlineId='PlayerTwo'") ==
+        "user_id=1 ('Player A') shadNet\r\nnpid='Player A' owner='Player B'\n"
+        "handle='Player A' peer='Player B' onlineId='Player B'");
+    CHECK(log.apply("DD Friend: the game uses 'Player One', pairing uses 'PlayerTwo'. Set BB_USER_NAME=Player One for both processes.") ==
+        "DD Friend: the game uses 'Player A', pairing uses 'Player B'. Set BB_USER_NAME=Player A for both processes.");
+    CHECK(log.apply("DD Friend: PlayerTwo has a new tag, shown as PlayerTwo#4821") ==
+        "DD Friend: Player B has a new tag, shown as Player B");
+    CHECK(log.apply("pairing: matched with PlayerTwo (host of 1a2b3c4d)\n"
+                    "pairing: joined 1a2b3c4d (quick); matched with Player One, host settings unusable") ==
+        "pairing: matched with Player B (host of 1a2b3c4d)\n"
+        "pairing: joined 1a2b3c4d (quick); matched with Player A, host settings unusable");
+    CHECK(log.apply("[c3] -> olGameSessionPlayerAnnounce (host, slot 600, player 0x058ee601, Player One, 71 bytes)") ==
+        "[c3] -> olGameSessionPlayerAnnounce (host, slot 600, player account-1, Player A, 71 bytes)");
+    CHECK(log.apply("[c3] -> olChallengeMatchResult (opponent PlayerTwo, id 0x01234567058ee602, team 0x1, pitcher 0x2)") ==
+        "[c3] -> olChallengeMatchResult (opponent Player B, id account-2, team 0x1, pitcher 0x2)");
+    CHECK(log.apply("ctxId=1 owner='PlayerTwo' accountId=0x1234567058EE602") ==
+        "ctxId=1 owner='Player B' accountId=account-2");
+    CHECK(log.apply("FriendQuery from 'PlayerTwo' FriendNew 'Player One' FriendLost 'PlayerTwo' FriendStatus 'PlayerTwo'") ==
+        "FriendQuery from 'Player B' FriendNew 'Player A' FriendLost 'Player B' FriendStatus 'Player B'");
+    CHECK(log.apply("'PlayerTwo' -> 203.0.113.7:10030") == "'Player B' -> x.x.x.x:10030");
+    CHECK(log.apply("Co-op: Friend: PlayerTwo is now your friend\nCo-op: Friend request: Friend request from Player One\n"
+                    "Co-op: Online: PlayerTwo is online\nCo-op: invitation 3f2c9a1e from PlayerTwo (unsupported)") ==
+        "Co-op: Friend: Player B is now your friend\nCo-op: Friend request: Friend request from Player A\n"
+        "Co-op: Online: Player B is online\nCo-op: invitation 3f2c9a1e from Player B (unsupported)");
+}
+
+TEST(support_redact_friend_presence_challenges_and_squads)
+{
+    support::redactor log({});
+    CHECK(log.apply("LOCAL SERVER READY 127.0.0.34:10000/10080 TLSv1.3; Player One account 1234567890") ==
+        "LOCAL SERVER READY 127.0.0.34:10000/10080 TLSv1.3; Player A account account-1");
+    CHECK(log.apply("DD Friend: this game calls its player 'Player One', the other player sees 'PlayerTwo'; "
+                    "start the runtime with BB_USER_NAME=PlayerTwo (olserver.py friend-runtime-env)") ==
+        "DD Friend: this game calls its player 'Player A', the other player sees 'Player B'; "
+        "start the runtime with BB_USER_NAME=Player B (olserver.py friend-runtime-env)");
+    CHECK(log.apply(" 12.345 DD Friend: listed as Player One (a1b2c3d4)\r\nDD Friend: present as PlayerTwo ^a1b2c3^ (a1b2c3d4)") ==
+        " 12.345 DD Friend: listed as Player A (a1b2c3d4)\r\nDD Friend: present as Player B (a1b2c3d4)");
+    for (const std::string sample : {
+        "challenge 0123abcd from PlayerTwo, class 1, game kind 9",
+        "challenge 0123abcd to PlayerTwo, class 1, game kind 9",
+        "challenge from PlayerTwo with other settings: Innings (83) = 1",
+        "unreadable challenge from PlayerTwo (challenge option 84)",
+        "challenge from PlayerTwo refused (innings 7)",
+        "PlayerTwo is in a game; the challenge is answered unavailable",
+        "knocks from the network of PlayerTwo ended without a game 3 times",
+        "knocks from PlayerTwo ended without a game 2 times",
+        "the server of PlayerTwo refused the challenge for unavailable"})
+    {
+        auto expected = sample;
+        expected.replace(sample.find("PlayerTwo"), 9, "Player B");
+        CHECK(log.apply("DD Friend: " + sample) == "DD Friend: " + expected);
+    }
+    CHECK(log.apply("DD Friend: PlayerTwo is listed under another tag; shown as PlayerTwo#4821") ==
+        "DD Friend: Player B is listed under another tag; shown as Player B");
+    CHECK(log.apply("DD Friend: a knock from PlayerTwo under another tag; shown as PlayerTwo#4821") ==
+        "DD Friend: a knock from Player B under another tag; shown as Player B");
+    CHECK(log.apply("DD squads bound: own 'Home Team' (first starter 'Alex Sample'), peer 'Away Team' (first starter 'Sam Example')") ==
+        "DD squads bound: own 'Player C' (first starter 'Alex Sample'), peer 'Player D' (first starter 'Sam Example')");
+}
+
+TEST(support_redact_labels_continue_after_z_and_restart_per_report)
+{
+    support::redactor log({});
+    for (int i = 1; i < 26; ++i) log.apply("npid='Player_" + std::to_string(i) + "'");
+    CHECK(log.apply("npid='Player_26' peer='Player_27'") == "npid='Player Z' peer='Player AA'");
+    CHECK(log.apply("owner='Player_27 ^abcd^'") == "owner='Player AA'");
+    CHECK(support::redact("owner='Player_27'", {}) == "owner='Player A'");
+    CHECK(support::redact("npid='FixtureUser Two#123'", windows_pc) == "npid='Player A'");
+}
+
+TEST(support_redact_account_fields_and_shared_constant)
+{
+    support::redactor log({});
+    CHECK(log.apply("accountId=42 AcctId=1234567890 account 42 BB_LOCAL_ACCOUNT_ID=1234567890") ==
+        "accountId=account-1 AcctId=account-2 account account-1 BB_LOCAL_ACCOUNT_ID=account-2");
+    CHECK(log.apply(R"({"player_id":42,"acct_id":"1234567890","accountId": "42","id" : 42,"slot":42})") ==
+        R"({"player_id":account-1,"acct_id":"account-2","accountId": "account-1","id" : account-1,"slot":42})");
+    CHECK(log.apply("81985527000000001 accountId=81985527000000001 account 81985529216486895 12345678901234567") ==
+        "account-3 accountId=account-3 account 81985529216486895 12345678901234567");
+    CHECK(log.apply("invite search: ids 0x1a2b3c4d 0x5e6f7a8b, key 0123456789abcdef0123456789abcdef, tail 03") ==
+        "invite search: ids account-4 account-5, key [body removed: 32 bytes], tail 03");
+    CHECK(log.apply("peer 0x5e6f7a8b player 0x1a2b3c4d match 1a2b3c4d game 1a2b3c4d fixture 1a2b3c4d") ==
+        "peer account-5 player account-4 match 1a2b3c4d game 1a2b3c4d fixture 1a2b3c4d");
+    const std::string digest(64, 'a');
+    CHECK(log.apply("PAIRING SHA-256 PIN " + digest) == "PAIRING SHA-256 PIN [body removed: 64 bytes]");
+    CHECK(log.apply("file SHA-256: " + digest) == "file SHA-256: " + digest);
+    CHECK(log.apply("show-pc launcher 1.9.10 " + digest) == "show-pc launcher 1.9.10 " + digest);
+}
+
+TEST(support_redact_protocol_bodies_count_printed_bytes)
+{
+    support::redactor log({});
+    CHECK(log.apply("[c3] <- olQueryService: 11 22 33 44 00 00 00 00 ... (120 bytes)\r\n"
+                    "[c4] <- olChatRegisterClient: 4d 3c 2b 1a 00 00 00 00 (no answer known)\n"
+                    "11 22 33 44 55 66 77") ==
+        "[c3] <- olQueryService: [body removed: 39 bytes]\r\n"
+        "[c4] <- olChatRegisterClient: [body removed: 23 bytes] (no answer known)\n"
+        "11 22 33 44 55 66 77");
+    CHECK(log.apply("olChatMessage tag 0x1a2b3c4d to 1234567890, 371 bytes: 0b0000000b506c617965724f6e650000") ==
+        "olChatMessage tag 0x1a2b3c4d to account-1, 371 bytes: [body removed: 32 bytes]");
+    CHECK(log.apply("H2H cancel (" + std::string(65536, 'f') + ")") == "H2H cancel ([body removed: 65536 bytes])");
+    CHECK(log.apply("[c3] <- request #12 player.info {\"name\":\"PlayerOne\"}\n"
+                    "[c4] reply body #47 arena_team.view: {\"id\":42}") ==
+        "[c3] <- request #12 player.info [body removed: 20 bytes]\n"
+        "[c4] reply body #47 arena_team.view: [body removed: 9 bytes]");
+    CHECK(log.apply("np_web_api_internal.cpp:2045 reqId=0x2 -> 1234 bytes: <PlayerOne/>") ==
+        "np_web_api_internal.cpp:2045 reqId=0x2 -> 1234 bytes: [body removed: 12 bytes]");
+}
+
+TEST(support_redact_web_paths_responses_and_headers)
+{
+    support::redactor log({});
+    CHECK(log.apply("[web] GET /v1/users/basicPresences?accountIds=42,77%2C42&v=2 -> 200 {\"id\":77}") ==
+        "[web] GET /v1/users/basicPresences?accountIds=account-1,account-2%2Caccount-1&v=2 -> 200 [body removed: 9 bytes]");
+    CHECK(log.apply("[web] POST /api?accountIds=77 body {} -> 201 []") ==
+        "[web] POST /api?accountIds=account-2 [body removed: 7 bytes] -> 201 [body removed: 2 bytes]");
+    CHECK(log.apply("header[0] cOoKiE: sample=1\r\nAuthorization: Bearer example\n") ==
+        "header[0] cOoKiE: [body removed: 8 bytes]\r\nAuthorization: [body removed: 14 bytes]\n");
+}
+
+TEST(support_redact_public_and_network_order_addresses)
+{
+    CHECK(support::redact("Show 24 relay: match a1b2c3d4: tunnel on 127.0.0.24:40001 to 203.0.113.7:40002; "
+                          "relay leg from 192.0.2.44:40003; peer 127.77.77.77 via pair.example.org:10030", {}) ==
+        "Show 24 relay: match a1b2c3d4: tunnel on 127.0.0.24:40001 to x.x.x.x:40002; "
+        "relay leg from x.x.x.x:40003; peer 127.77.77.77 via pair.example.org:10030");
+    CHECK(support::redact("ctxId=1 addr=0xcb007107 port=10030 addr=0x7F4d4d4d", {}) ==
+        "ctxId=1 addr=x.x.x.x port=10030 addr=0x7F4d4d4d");
+}

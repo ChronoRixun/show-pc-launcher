@@ -264,6 +264,40 @@ TEST(log_bundle_redacts_user_name_profile_and_computer_name)
     CHECK(has(readme, "%USERNAME%"));
 }
 
+TEST(log_bundle_shares_player_and_account_labels_across_every_entry)
+{
+    bundle_fixture fixture;
+    const std::string engine = "engine-20261210-180531-200-1.log";
+    const std::string server = "server-console-20261210-180531-200-1.log";
+    bundle_fixture::write(fixture.logs() / engine,
+        "npid='PlayerOne' accountId=42\r\npeer='PlayerTwo' accountId=77\r\n");
+    bundle_fixture::write(fixture.logs() / server,
+        "DD Friend: PlayerTwo#4821 is in a game; the challenge is answered unavailable\n"
+        "LOCAL SERVER READY 127.0.0.24:10000/10080 TLSv1.3; PlayerOne account 42\n"
+        "[web] GET /v1/users/basicPresences?accountIds=77 -> 200 {\"id\":77}\n");
+    auto options = options_for(fixture);
+    options.run_logs_root = fixture.run_logs();
+    const std::string run = "20261212-170237-online-h3sdxvw4";
+    bundle_fixture::write(options.run_logs_root / run / "game.log", "handle='PlayerTwo' AcctId=77");
+    options.settings.push_back({"settings/bbport.ini", {}, "BB_USER_NAME=PlayerTwo\naccountId=77"});
+    options.facts.report = "owner='PlayerTwo ^abcd^' account 77\n";
+
+    const auto result = support::create_bundle(options);
+    CHECK(result.success);
+    CHECK(zip_entry(result.path, "logs/" + engine) ==
+        "npid='Player A' accountId=account-1\r\npeer='Player B' accountId=account-2\r\n");
+    CHECK(zip_entry(result.path, "logs/" + server) ==
+        "DD Friend: Player B is in a game; the challenge is answered unavailable\n"
+        "LOCAL SERVER READY 127.0.0.24:10000/10080 TLSv1.3; Player A account account-1\n"
+        "[web] GET /v1/users/basicPresences?accountIds=account-2 -> 200 [body removed: 9 bytes]\n");
+    CHECK(zip_entry(result.path, "logs/run/" + run + "/game.log") == "handle='Player B' AcctId=account-2");
+    CHECK(zip_entry(result.path, "settings/bbport.ini") == "BB_USER_NAME=Player B\naccountId=account-2");
+    const auto readme = zip_entry(result.path, "README.txt");
+    CHECK(has(readme, "owner='Player B' account account-2\n"));
+    CHECK(has(readme, "Player A, Player B") && has(readme, "account-1, account-2"));
+    CHECK(has(readme, "except loopback") && has(readme, "Protocol bodies are removed"));
+}
+
 TEST(log_bundle_caps_the_zip_and_marks_trimmed_tails)
 {
     bundle_fixture fixture;
