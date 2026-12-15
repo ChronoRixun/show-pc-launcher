@@ -92,3 +92,34 @@ TEST(support_folder_name_keeps_only_the_last_part)
     CHECK(folder_name("E:\\") == "E:");
     CHECK(folder_name("Sample") == "Sample");
 }
+
+TEST(support_redact_masks_ipv4_addresses_but_keeps_loopback)
+{
+    const auto none = support::make_redactions("", "", "", "");
+    using support::redact;
+    CHECK(redact("server 203.0.113.23:9000", none) == "server x.x.x.x:9000");
+    CHECK(redact("255.255.255.255", none) == "x.x.x.x");
+    CHECK(redact("a 0.0.0.0 and 198.51.100.20", none) == "a x.x.x.x and x.x.x.x");
+    // Loopback stays readable, so a support log still says which local service it addressed.
+    CHECK(redact("loopback 127.0.0.1:3475", none) == "loopback 127.0.0.1:3475");
+    // Not an address: five groups, an octet over 255, or a longer number.
+    CHECK(redact("1.2.3.4.5", none) == "1.2.3.4.5");
+    CHECK(redact("999.1.1.1", none) == "999.1.1.1");
+    CHECK(redact("build 26200", none) == "build 26200");
+}
+
+TEST(support_redact_applies_the_extra_rule_table)
+{
+    // The shipped table is empty until the game sessions supply the exact formats; this proves the
+    // mechanism a later pattern goes through.
+    CHECK(support::extra_redaction_rules().empty());
+    const std::vector<support::redaction_rule> rules{
+        {"acct-[0-9]{6}", "acct-<hidden>"},
+        {"\\(id ([0-9]{4})\\)", "(id <hidden-$1>)"}};
+    CHECK(support::redact_with("player acct-123456 on 192.0.2.5", {}, rules) ==
+        "player acct-<hidden> on x.x.x.x");
+    CHECK(support::redact_with("key (id 4321)", {}, rules) == "key (id <hidden-4321>)");
+    // A malformed pattern hides nothing rather than failing the save.
+    CHECK(support::redact_with("text", {}, {{"(unclosed", "x"}}) == "text");
+}
+

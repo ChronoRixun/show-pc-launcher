@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.10
+
+- Support: **Save logs for support** can now choose what to include and shows the file list first. One click still saves the launcher logs and this game's latest run, redacted.
+
 ## 1.9.9
 
 - MLB The Show 26: the storage cleanup also removes old prepared copies that newer Show 26 tools name with a shorter folder name in deep launcher folders, so they no longer pile up.
