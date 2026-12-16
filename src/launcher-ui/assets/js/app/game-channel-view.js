@@ -48,8 +48,10 @@
                 { version: info.latest });
             case 'unpublished': return t(info.game === 'show26' ? 'show26.unpublished' : 'gameChannel.unpublished');
             case 'offline': return t('gameChannel.offline');
-            case 'error': return info.error === 'install-failed' ? t('gameChannel.installFailed') :
-                t('gameChannel.error', { error: info.error || '' });
+            case 'error':
+                if (info.game === 'show26' && info.code) return window.LauncherI18n.show26SetupError(info) || info.error;
+                return info.error === 'install-failed' ? t('gameChannel.installFailed') :
+                    t('gameChannel.error', { error: info.error || '' });
             default: return info.checkNote ? t('gameCheck.unavailable') : source || t(window.IS_OFFLINE ? 'gameChannel.offline' :
                 installed ? 'settings.notChecked' : 'settings.noVersion');
         }
@@ -244,7 +246,7 @@
                 const note = $('show26-update-note');
                 note.hidden = info.multipart ? !(info.phase === 'pending' && info.error) :
                     info.phase !== 'ready' || !info.hasRun;
-                note.textContent = info.multipart ? info.error || '' : t(info.reopen ? 'show26.reopenNote' :
+                note.textContent = info.multipart ? window.LauncherI18n.show26SetupError(info) || info.error || '' : t(info.reopen ? 'show26.reopenNote' :
                     info.carryOver ? 'show26.carryUpdateNote' : 'show26.updateNote', {
                     version: info.latest, previous: installed
                 });

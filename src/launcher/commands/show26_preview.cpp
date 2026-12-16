@@ -69,8 +69,8 @@ namespace commands::show26_preview
             std::string prepare_details{};
             downloaded_zip::result import_error{};
             std::optional<DWORD> exit_code{};
-            // Play: a refusal the page translates (play.<code>), and the packs it skipped whole.
-            std::string code{};
+            // Play uses play.<code>. Setup and Update supply the full key and, if needed, the saved path.
+            std::string code{}, path{};
             std::vector<game_mods::skipped_pack> skipped;
         };
         struct selection
@@ -103,7 +103,7 @@ namespace commands::show26_preview
         bool checked_cleanup{}, retry_cleanup{};
         std::optional<bool> archived_saves;
         constexpr auto cleanup_notice = "show26-cleanup-removed";
-        std::string channel_error;
+        persistent::selection_error channel_error;
         // The newest release needs a newer launcher: its version and min_launcher.
         std::string needs_version, needs_launcher;
         // The version a running Restore leaves (recorded as declined when it succeeds).
@@ -316,7 +316,7 @@ namespace commands::show26_preview
             offered_package = std::move(result.offer);
             offered_set = std::move(result.multipart);
             missing_parts = missing;
-            channel_error = std::move(result.error);
+            channel_error = {std::move(result.error), {}, {}};
             needs_version = std::move(result.needs_version);
             needs_launcher = std::move(result.needs_launcher);
             channel_import_error = {};
@@ -967,8 +967,8 @@ namespace commands::show26_preview
                               const fs::path& dump, const show26::package& runtime, const task operation,
                               const bool fresh, const std::stop_token stop)
         {
-            if (!state.valid || (!state.dump.empty() && !same_path(state.dump, dump)))
-                return {"This Show 26 install uses another PS5 app0 folder or its launcher selection is damaged."};
+            if (const auto error = persistent::check_selection(state, &dump); !error.code.empty())
+                return {.message = error.message, .code = error.code, .path = error.path};
             if (state.selected() && state.selected().version != runtime.version &&
                 release_channel::compare(runtime.version, state.selected().version) <= 0)
                 return {"Use Restore previous to switch to an earlier Show 26 set."};
@@ -1273,7 +1273,11 @@ namespace commands::show26_preview
                 clean_managed(install, version == "background");
                 return {};
             }
-            if (!state.valid) return {"The Show 26 launcher selection is damaged."};
+            if (const auto error = persistent::check_selection(state); !error.code.empty())
+            {
+                if (operation != task::setup && operation != task::update) return {error.message};
+                return {.message = error.message, .code = error.code};
+            }
             if (operation == task::restore) return restore_managed(install, state, selected, version, stop_token);
             const auto requested = operation == task::render ? show26::parse_render_size(version) : std::nullopt;
             if (state.selected() && operation != task::setup && operation != task::update)
@@ -1560,7 +1564,7 @@ namespace commands::show26_preview
                 }
                 if (operation == task::download || operation == task::update || operation == task::restore)
                 {
-                    channel_error = completed.message == "cancelled" ? "" : completed.message;
+                    channel_error = {completed.message == "cancelled" ? "" : completed.message, completed.code, completed.path};
                     channel_import_error = completed.import_error;
                 }
                 // The update notice leaves alone a version the player went back from (docs/game-channel.md#update-notice).
@@ -1613,7 +1617,7 @@ namespace commands::show26_preview
             }
             if (operation == task::download)
             {
-                channel_error.clear();
+                channel_error = {};
                 channel_import_error = {};
             }
             if (operation == task::play)
@@ -1621,6 +1625,12 @@ namespace commands::show26_preview
                 phase = "preparing";
             }
             return true;
+        }
+
+        void add_setup_error(rapidjson::Document& response, const std::string& code, const std::string& path)
+        {
+            if (!code.empty()) add_text(response, "code", code, response.GetAllocator());
+            if (!path.empty()) add_text(response, "path", path, response.GetAllocator());
         }
 
         void reply(task operation, rapidjson::Document& response, std::string_view refusal = {})
@@ -1679,6 +1689,7 @@ namespace commands::show26_preview
             }
             if (operation == task::setup)
             {
+                if (refusal.empty()) add_setup_error(response, report.code, report.path);
                 if (refusal.empty() && !report.prepare_details.empty())
                     add_text(response, "prepareDetails", report.prepare_details, a);
                 if (refusal.empty() && !report.metadata_acceptances.empty())
@@ -1904,7 +1915,7 @@ namespace commands::show26_preview
             checked_channel.reset();
             offered_package.reset();
             offered_set.reset();
-            channel_error.clear();
+            channel_error = {};
             check_failed = check_note = false;
             needs_version.clear();
             needs_launcher.clear();
@@ -2025,7 +2036,7 @@ namespace commands::show26_preview
         const bool cleaning = active == task::cleanup;
         const bool confirming = active == task::play && std::string_view(phase) == "confirming";
         const auto channel_phase = transferring ? "downloading" : checking ? "checking" : changing ? "preparing" : cleaning ? "cleaning" :
-            confirming ? "confirming" : state.trial ? "pending" : !channel_error.empty() ? "error" :
+            confirming ? "confirming" : state.trial ? "pending" : !channel_error.message.empty() ? "error" :
             !is_offline && (uses_sets ? set_available : available) ? "available" :
             (uses_sets ? set_ready : downloaded) ? "ready" : is_offline ? "offline" : unpublished ? "unpublished" :
             (offered_package || offered_set) ? "up-to-date" : "idle";
@@ -2046,7 +2057,8 @@ namespace commands::show26_preview
             (cached ? cached->set.version : ""), a);
         add_text(response, "latest", latest, a);
         add_text(response, "phase", channel_phase, a);
-        add_text(response, "error", channel_error, a);
+        add_text(response, "error", channel_error.message, a);
+        add_setup_error(response, channel_error.code, channel_error.path);
         response.AddMember("checkFailed", check_failed, a);
         response.AddMember("checkNote", check_note, a);
         if (!is_offline && !state.trial && uses_sets && set_available)
