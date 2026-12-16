@@ -3,6 +3,7 @@
 ## 1.9.11
 
 - MLB The Show 23 gets a "Play online" switch (on by default) for engine and server sets that support online play, and Play with Friends passes the player's account to the game.
+- Discord shows what you're doing in MLB The Show 26 (main menu, Exhibition vs. CPU, Diamond Dynasty) when the game reports it.
 
 ## 1.9.10
 

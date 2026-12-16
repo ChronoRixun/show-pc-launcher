@@ -3639,7 +3639,59 @@ def discord_presence(work, exe, env, name):
             result["log"] = [line for line in log.splitlines() if "Discord presence:" in line]
     finally:
         server.close()
+    result["show26"] = discord_show26_presence(root, data, instance, exe, env)
     return result
+
+
+def discord_show26_presence(root, data, instance, exe, env):
+    """Reuse the disposable launcher with a synthetic Show 26 package and a fresh private pipe."""
+    version = "0.1.9"
+    feed, _ = show26_part_feed(version, b"presence fixture runtime", runnable=True)
+    game = {"game": "show26"}
+    dump = root / "app0"
+    write(dump / "eboot.bin", b"synthetic executable")
+    write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
+    control = root / "play-mode.txt"
+    control.write_text("ready")
+    with game_feed(feed, tag_prefix="") as (port, _), contextlib.closing(FakeDiscordPipe().start()) as server, session(
+            instance, available_ports()[0], exe, dict(env, LAUNCHER_FIXTURE_PORT=str(port),
+            LAUNCHER_FIXTURE_DISCORD_PIPE=server.base, LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))) as launcher:
+        expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
+        expect(launcher.command("check-game-channel", game), True)
+        launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available", game)
+        expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+        launcher.wait_command("get-game-channel", lambda value: value["phase"] == "ready", game)
+        expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
+        assert launcher.wait_command("get-show26-setup", lambda value: not value["busy"])["succeeded"]
+
+        # Confirm the package before asking the stand-in to hold an ordinary Play open.
+        expect(launcher.command("save-setting", {"key": "discordPresence", "value": "false"}), True)
+        expect(launcher.command("play-show26", {"mode": "online"}), True)
+        expect(launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")["message"], "")
+        expect(server.frames_snapshot(), [])
+        expect(launcher.command("save-setting", {"key": "discordPresence", "value": "true"}), True)
+        control.write_text("hold")
+        try:
+            expect(launcher.command("play-show26", {"mode": "online"}), True)
+            launcher.wait_command("get-show26-play", lambda value: value["phase"] == "playing")
+            assert server.wait_frames(2), server.frames_snapshot()
+            expect(server.frames_snapshot()[1]["json"]["args"]["activity"]["details"], "Playing MLB The Show 26")
+            path = data / "data/games/show26/run/presence.json"
+            temp = path.with_suffix(".json.tmp")
+            temp.write_text(json.dumps({"v": 1, "game": "show26", "status_id": 9, "activity": "vsCpu",
+                                        "since": 1700000001}), encoding="utf-8")
+            temp.replace(path)
+            assert server.wait_frames(3), server.frames_snapshot()
+            card = server.frames_snapshot()[2]["json"]["args"]["activity"]
+            expect(card["details"], "Exhibition vs. CPU")
+            expect(card["timestamps"]["start"], 1700000001)
+            expect(card["assets"]["large_image"], "show26")
+        finally:
+            control.write_text("ready")
+        launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
+        assert server.wait_frames(4), server.frames_snapshot()
+        expect(server.frames_snapshot()[3]["json"]["args"], {"pid": launcher.pid})
+        return card
 
 
 def declare_fixture_online(install, enabled=True):
