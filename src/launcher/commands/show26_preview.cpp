@@ -118,6 +118,7 @@ namespace commands::show26_preview
         std::stop_source play_stop;
         // Discord presence's elapsed timer starts when the player pressed Play.
         std::int64_t play_started_at{};
+        presence::show26_mode::source play_presence;
         std::jthread worker;
         update_notice::check_window checks;
         bool checking_channel{}, check_failed{}, check_note{};
@@ -740,7 +741,8 @@ namespace commands::show26_preview
                 if (!stop_token.stop_requested())
                 {
                     phase = confirming ? "confirming" : "playing";
-                    if (!confirming) presence::shared().started(presence::game::show26, play_started_at);
+                    if (!confirming && script == runtime.play)
+                        presence::shared().started_show26(play_started_at, play_presence);
                 }
             }
             const auto follow_cards = [&](bool finished)
@@ -1199,7 +1201,7 @@ namespace commands::show26_preview
                 if (!stop.stop_requested())
                 {
                     phase = "playing";
-                    presence::shared().started(presence::game::show26, play_started_at);
+                    presence::shared().started_show26(play_started_at, play_presence);
                 }
             };
             const auto result = invoke(runtime, runtime.play, args, stop, operation, false, confirm,
@@ -1519,7 +1521,17 @@ namespace commands::show26_preview
             if (active != task::none || (checking_channel && operation != task::play) || !versioned_start::unlocked())
                 return false;
             if (worker.joinable()) worker.join();
-            if (operation == task::play) play_stop = std::stop_source{};
+            if (operation == task::play)
+            {
+                play_stop = std::stop_source{};
+                play_started_at = presence::now_unix();
+                play_presence = {};
+                if (mode == L"online")
+                {
+                    GetSystemTimeAsFileTime(&play_presence.started);
+                    play_presence.file = install_root() / "run" / "presence.json";
+                }
+            }
             worker = std::jthread([operation, dump = std::move(dump), runtime = std::move(runtime),
                 mode = std::move(mode), fresh_run, version = std::move(version), consent = std::move(consent),
                 download_version = std::move(download_version), files = std::move(files)]
@@ -1606,7 +1618,6 @@ namespace commands::show26_preview
             }
             if (operation == task::play)
             {
-                play_started_at = presence::now_unix();
                 phase = "preparing";
             }
             return true;

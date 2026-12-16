@@ -1,19 +1,20 @@
 #pragma once
 
-// Discord Rich Presence for the launcher (phase 1): while a game runs, the player's Discord profile
+// Discord Rich Presence for the launcher: while a game runs, the player's Discord profile
 // shows "Playing MLB The Show <n>", the time since Play, our own art for that game and two buttons.
 // The activity is driven by the existing Play start and end of each game; a single worker thread sends
 // only on state changes, never blocks the UI or Play, and gives up on the next Play after any pipe
 // error. Nothing is sent while no game is running, and the setting (on by default) can turn it off.
 //
-// What goes over the local pipe: the game's name, the Play start time, the art asset keys and the two
-// button URLs. No player or online name, path, PC name, account or mod information.
+// The pipe carries the game name, optional Show 26 mode, start time, art keys and two button URLs.
+// No player or online name, path, PC name, account or mod information.
 
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 
 #include "discord_ipc.hpp"
+#include "show26_mode.hpp"
 
 #include <utils/logger.hpp>
 #include <utils/properties.hpp>
@@ -100,8 +101,7 @@ namespace presence
         competing = 5,
     };
 
-    // What Discord shows while a game runs. Phase 1 fills only the game and the start; phase 2 can add the
-    // mode (details), the sub-mode or format (state) and the type without changing the worker or the pipe.
+    // What Discord shows while a game runs. Show 26 can replace the details and timer during Play.
     struct activity
     {
         game which{game::show23};
@@ -273,6 +273,7 @@ namespace presence
         std::chrono::milliseconds send_timeout{1000};
         // Whether the setting is on, asked at each Play start; null: on.
         std::function<bool()> enabled;
+        std::function<std::string()> language;
         // One line per pipe error; null: nothing logged.
         std::function<void(std::string_view)> log;
     };
@@ -284,6 +285,7 @@ namespace presence
         result.pipe_base = pipe_base_for(utils::test_instance::active());
         result.pid = GetCurrentProcessId();
         result.enabled = [] { return enabled_from(utils::properties::load(property_keys::DISCORD_PRESENCE)); };
+        result.language = [] { return utils::properties::load(property_keys::LANGUAGE).value_or("en"); };
         result.log = [](const std::string_view line) { utils::logger::write("{}", line); };
         return result;
     }
@@ -323,7 +325,12 @@ namespace presence
             started(activity{which, start_unix});
         }
 
-        // Play started, or (phase 2) the mode changed while it runs: show `shown`. Sent only if it differs.
+        void started_show26(const std::int64_t start_unix, show26_mode::source source)
+        {
+            queue(request::set, activity{game::show26, start_unix}, std::move(source));
+        }
+
+        // Play started or the mode changed. Sent only if it differs.
         void started(activity shown)
         {
             queue(request::set, std::move(shown));
@@ -390,13 +397,14 @@ namespace presence
         std::condition_variable wake_;
         request pending_{request::none};
         activity pending_activity_;
+        show26_mode::source pending_source_;
         bool busy_{};
         std::string error_;
         std::atomic_bool present_{};
         activity current_;
         unsigned long long nonce_{};
 
-        void queue(const request kind, activity shown)
+        void queue(const request kind, activity shown, show26_mode::source source = {})
         {
             if (!ready_)
             {
@@ -406,6 +414,7 @@ namespace presence
                 std::lock_guard lock(mutex_);
                 pending_ = kind;
                 pending_activity_ = std::move(shown);
+                pending_source_ = std::move(source);
                 busy_ = true;
             }
             wake_.notify_one();
@@ -507,9 +516,26 @@ namespace presence
             }
         }
 
+        void poll_show26(discord_ipc::connection& pipe, const show26_mode::source& source,
+                         const std::int64_t play_start, const std::stop_token stop)
+        {
+            if (!enabled()) return;
+            const auto card = show26_mode::read(source, config_.language ? config_.language() : "en");
+            if (!card) return;
+            {
+                std::lock_guard lock(mutex_);
+                if (pending_ != request::none || stop.stop_requested()) return;
+            }
+            set_activity(pipe, activity{game::show26, card->since ? card->since : play_start,
+                std::string(card->details)});
+        }
+
         void run(const std::stop_token stop)
         {
             discord_ipc::connection pipe;
+            show26_mode::source source;
+            std::int64_t play_start{};
+            unsigned ticks{};
             for (;;)
             {
                 request kind{request::none};
@@ -529,18 +555,32 @@ namespace presence
                         return;
                     }
                     kind = pending_;
-                    shown = std::move(pending_activity_);
-                    pending_ = request::none;
+                    if (kind != request::none)
+                    {
+                        shown = std::move(pending_activity_);
+                        source = std::move(pending_source_);
+                        play_start = shown.start_unix;
+                        ticks = 0;
+                        pending_ = request::none;
+                    }
                 }
                 switch (kind)
                 {
                 case request::set: set_activity(pipe, shown); break;
                 case request::clear: clear_activity(pipe); break;
-                case request::none: keep_alive(pipe); break;
+                case request::none:
+                    keep_alive(pipe);
+                    // Only poll an active connection. A pipe failure still waits for the next Play.
+                    if (present_ && !source.file.empty() && ++ticks == 3)
+                    {
+                        ticks = 0;
+                        poll_show26(pipe, source, play_start, stop);
+                    }
+                    break;
                 }
                 {
                     std::lock_guard lock(mutex_);
-                    busy_ = false;
+                    busy_ = pending_ != request::none;
                 }
                 wake_.notify_all();
             }

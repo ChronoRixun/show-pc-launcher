@@ -6,6 +6,8 @@
 #include <array>
 #include <chrono>
 #include <cstdlib>
+#include <fstream>
+#include <versions/records.hpp>
 #include <string>
 #include <thread>
 #include <vector>
@@ -534,4 +536,149 @@ TEST(discord_presence_activity_can_carry_a_mode_for_phase_two)
     CHECK(!(same_game == shown));
     const presence::activity same_again{presence::game::show26, 1700000000};
     CHECK(same_game == same_again);
+}
+
+namespace
+{
+    constexpr auto menu = R"({"v":1,"game":"show26","status_id":9,"activity":null,"since":111})";
+    constexpr auto cpu = R"({"v":1,"game":"show26","status_id":9,"activity":"vsCpu","since":112})";
+    constexpr auto dynasty = R"({"v":1,"game":"show26","status_id":13,"activity":null,"since":113})";
+    constexpr auto unknown = R"({"v":1,"game":"show26","status_id":9,"activity":"future1","since":114})";
+
+    struct mode_fixture
+    {
+        const std::filesystem::path root = std::filesystem::temp_directory_path() / ("presence-" + versions::request_id());
+        presence::show26_mode::source source{root / "presence.json"};
+
+        mode_fixture() { std::filesystem::create_directory(root); }
+        ~mode_fixture()
+        {
+            std::error_code ignored;
+            std::filesystem::remove(source.file, ignored);
+            std::filesystem::remove(root, ignored);
+        }
+
+        void put(const std::string_view text) const
+        {
+            std::ofstream file(source.file, std::ios::binary);
+            file << text;
+            file.close();
+            CHECK(file.good());
+        }
+    };
+}
+
+TEST(discord_show26_localized_modes)
+{
+    using presence::show26_mode::parse;
+    const auto check = [](std::string_view input, std::string_view language, std::string_view label, int since)
+    {
+        const auto result = parse(input, language);
+        CHECK(result && result->details == label && result->since == since);
+    };
+    check(menu, "en", "Main Menu", 111);
+    check(cpu, "en", "Exhibition vs. CPU", 112);
+    check(dynasty, "en", "Diamond Dynasty", 113);
+    check(menu, "es", "Menú principal", 111);
+    check(cpu, "es", "Exhibición contra la CPU", 112);
+    check(dynasty, "es", "Diamond Dynasty", 113);
+    check(menu, "fr", "Menu principal", 111);
+    check(cpu, "fr", "Match d'exhibition contre l'IA", 112);
+    check(menu, "ru", "Главное меню", 111);
+    check(cpu, "ru", "Выставочный матч против ИИ", 112);
+    check(unknown, "en", "", 0);
+    check(R"({"v":1,"game":"show26","status_id":77,"activity":null,"since":1})", "en", "", 0);
+    check(R"({"v":1,"game":"show26","status_id":13,"activity":"vsCpu","since":1})", "en", "", 0);
+}
+
+TEST(discord_show26_rejects_incomplete_or_invalid_updates)
+{
+    using presence::show26_mode::parse;
+    CHECK(!parse("", "en"));
+    CHECK(!parse(R"({"v":1,"game":"show26",)", "en"));
+    CHECK(!parse(R"({"v":1,"game":"show26","status_id":9,"since":1})", "en"));
+    CHECK(!parse(std::string(menu) + std::string(160, ' '), "en"));
+    CHECK(!parse(std::string(menu) + '\0' + "ignored", "en"));
+    const auto invalid = [](std::string_view field, std::string_view replacement)
+    {
+        std::string input(menu);
+        input.replace(input.find(field), field.size(), replacement);
+        CHECK(!parse(input, "en"));
+    };
+    invalid("\"v\":1", "\"v\":2");
+    invalid("\"v\":1", "\"v\":1.0");
+    invalid("show26", "show24");
+    invalid("9", "9.5");
+    invalid("9", "\"9\"");
+    invalid("null", "false");
+    invalid("null", "\"\"");
+    invalid("null", "\"bad-id\"");
+    invalid("null", "\"vsCpu\\u0000\"");
+    invalid("null", "\"123456789012345678901234567890123\"");
+    invalid("111", "0");
+    invalid("111", "-1");
+    invalid("111", "1.5");
+    invalid("111", "111,\"since\":112");
+}
+
+TEST(discord_show26_reads_only_this_plays_file)
+{
+    using presence::show26_mode::read;
+    mode_fixture fixture;
+    const auto missing = read(fixture.source, "en");
+    CHECK(missing && missing->details.empty());
+    fixture.put(cpu);
+    const auto fresh = read(fixture.source, "en");
+    CHECK(fresh && fresh->details == "Exhibition vs. CPU" && fresh->since == 112);
+    fixture.source.started = {0xffffffffu, 0x7fffffffu};
+    const auto stale = read(fixture.source, "en");
+    CHECK(stale && stale->details.empty() && !stale->since);
+    fixture.source.started = {};
+    fixture.put("{");
+    CHECK(!read(fixture.source, "en"));
+    fixture.put(std::string(menu) + std::string(160, ' '));
+    CHECK(!read(fixture.source, "en"));
+}
+
+TEST(discord_show26_polls_mode_and_restarts_timer)
+{
+    mode_fixture fixture;
+    fixture.put(menu);
+    const auto base = unique_pipe_base();
+    std::atomic_bool enabled{true};
+    fake_discord server(base);
+    presence::options options;
+    options.pipe_base = base;
+    options.enabled = [&] { return enabled.load(); };
+    options.language = [] { return "es"; };
+    presence::worker worker(options);
+    worker.started_show26(100, fixture.source);
+    const auto expect = [&](std::size_t count, std::string_view details, int start)
+    {
+        CHECK(server.wait_frames(count, 6000ms));
+        const auto frames = server.frames();
+        CHECK(frames.size() == count);
+        if (frames.size() != count) return;
+        const auto& json = frames.back().json;
+        CHECK(contains(json, "\"details\":\"" + std::string(details) + "\""));
+        CHECK(contains(json, "\"timestamps\":{\"start\":" + std::to_string(start) + "}"));
+        CHECK(contains(json, "\"large_image\":\"show26\""));
+        CHECK(!contains(json, "\"type\"") && !contains(json, "\"state\""));
+    };
+    expect(2, "Playing MLB The Show 26", 100);
+    expect(3, "Menú principal", 111);
+    fixture.put(R"({"v":1,"game":"show26","status_id":9,"activity":null,"since":115})");
+    expect(4, "Menú principal", 115);
+    fixture.put(unknown);
+    expect(5, "Playing MLB The Show 26", 100);
+    enabled = false;
+    worker.stopped();
+    CHECK(server.wait_frames(6, 3000ms));
+    CHECK(worker.wait_idle());
+    fixture.put(cpu);
+    worker.started_show26(116, fixture.source);
+    CHECK(worker.wait_idle());
+    CHECK(!worker.present());
+    CHECK(server.connections() == 1);
+    CHECK(server.frames().size() == 6);
 }

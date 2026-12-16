@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.11
+
+- Discord shows what you're doing in MLB The Show 26 (main menu, Exhibition vs. CPU, Diamond Dynasty) when the game reports it.
+
 ## 1.9.10
 
 - Opening the launcher "as administrator" now says so on the game page: it doesn't need administrator rights, and files it creates that way can be blocked when the launcher is opened normally. Close it and open it normally.
