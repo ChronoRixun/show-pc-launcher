@@ -6,6 +6,7 @@
 - Discord shows what you're doing in MLB The Show 26 (main menu, Exhibition vs. CPU, Diamond Dynasty) when the game reports it.
 - MLB The Show 26 now explains, in your language, when Set up is pointed at a different PS5 app0 folder than the one it was set up with, and names that folder.
 - A desktop or Start menu shortcut you delete is no longer put back each time the launcher starts. **Use this copy for shortcuts** in Settings still creates both.
+- **Save logs for support** now also hides text you typed in a game's text prompts (team names, messages).
 
 ## 1.9.10
 
