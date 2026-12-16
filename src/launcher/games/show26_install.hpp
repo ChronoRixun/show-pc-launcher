@@ -35,6 +35,11 @@ namespace show26_install
 
     fs::path root(const fs::path& data);
     selection read(const fs::path& install);
+    struct selection_error
+    {
+        std::string message, code, path;
+    };
+    selection_error check_selection(const selection& state, const fs::path* requested_dump = nullptr);
     bool write(const fs::path& install, const selection& state);
     std::string prepared_key(const fs::path& install, const show26::package& package);
     bool valid_receipt(const fs::path& receipt, const slot& trial, const fs::path& run, std::string_view mode);

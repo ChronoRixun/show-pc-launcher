@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.11
+
+- MLB The Show 26 now explains, in your language, when Set up is pointed at a different PS5 app0 folder than the one it was set up with, and names that folder.
+
 ## 1.9.10
 
 - Opening the launcher "as administrator" now says so on the game page: it doesn't need administrator rights, and files it creates that way can be blocked when the launcher is opened normally. Close it and open it normally.

@@ -231,6 +231,46 @@ test('show26 setup shows and copies accepted metadata in receipt order', async (
     assert.deepEqual([...view.id('setup-metadata-lines').children].map(row => row.textContent), acceptances);
 });
 
+for (const language of ['en', 'es']) {
+    test('show26 setup explains the saved app0 and damaged selection in ' + language, async () => {
+        const path = 'Q:\\Juegos & más\\<b>app0</b>';
+        const other = language === 'en'
+            ? `Set up uses the PS5 app0 folder chosen the first time: ${path}. Put your game files back in that folder, then choose Set up again.`
+            : `La configuración usa la carpeta app0 de PS5 que elegiste la primera vez: ${path}. Vuelve a poner los archivos del juego en esa carpeta y elige «Volver a configurar».`;
+        const damaged = language === 'en'
+            ? "The launcher's Show 26 setup record could not be read. Choose Set up again; if this keeps happening, save logs for support."
+            : 'No se pudo leer el registro de configuración de Show 26 que guardó el iniciador. Elige «Volver a configurar». Si el problema persiste, elige «Guardar registros» en Soporte.';
+        for (const [fields, expected] of [
+            [{ code: 'show26.otherApp0', path }, other],
+            [{ code: 'show26.selectionDamaged' }, damaged],
+            [{}, 'Original message']
+        ]) {
+            const view = open({ sourcePath: 'R:\\app0' }, {
+                'get-settings': { language },
+                'setup-show26': { busy: true, step: 0 },
+                'get-show26-setup': { busy: false, step: 0, message: 'Original message', ...fields }
+            });
+            await view.clock.advance(0);
+            view.id('setup-open').click();
+            view.id('show26-setup-start').click();
+            await view.clock.advance(200);
+            const note = view.id('setup-stop-note');
+            assert.equal(note.hidden, false);
+            assert.equal(note.textContent, expected);
+            assert.equal(note.children.length, 0);
+        }
+    });
+}
+
+test('show26 update shows the localized setup error in Settings', async () => {
+    const view = open({}, {
+        'get-settings': { language: 'es' },
+        'get-game-channel': { game: 'show26', phase: 'error', error: 'Original message', code: 'show26.selectionDamaged' }
+    });
+    await view.clock.advance(0);
+    assert.match(view.id('game-channel-status-show26').textContent, /«Volver a configurar».*«Guardar registros»/);
+});
+
 test('show26 setup copies full mismatch hashes and accepted lines from a refused Prepare', async () => {
     const accepted = 'accepted: sce_sys/param.json differs only in pubtools';
     const message = 'Prepare failed: eboot.bin SHA-256 does not match the supported dump';

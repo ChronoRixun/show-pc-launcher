@@ -31,6 +31,8 @@
                 "verifyPackage": "Verify package",
                 "progress": "{{done}} of {{total}} ({{percent}})",
                 "gameError": "Check your PS5 game folder",
+                "otherApp0": "Set up uses the PS5 app0 folder chosen the first time: {{path}}. Put your game files back in that folder, then choose Set up again.",
+                "selectionDamaged": "The launcher's Show 26 setup record could not be read. Choose Set up again; if this keeps happening, save logs for support.",
                 "downloadError": "The package download could not finish",
                 "verifyError": "The package could not be verified",
                 "prepareError": "The game could not be prepared",
@@ -1317,6 +1319,8 @@
                 "verifyPackage": "Vérifier le paquet",
                 "progress": "{{done}} sur {{total}} ({{percent}})",
                 "gameError": "Vérifiez le dossier de votre jeu PS5",
+                "otherApp0": "La configuration utilise le dossier app0 PS5 choisi la première fois : {{path}}. Remettez les fichiers du jeu dans ce dossier, puis choisissez « Configurer à nouveau ».",
+                "selectionDamaged": "Impossible de lire la configuration de Show 26 enregistrée par le lanceur. Choisissez « Configurer à nouveau ». Si le problème persiste, enregistrez les journaux pour le support.",
                 "downloadError": "Le téléchargement du paquet a échoué",
                 "verifyError": "Le paquet n’a pas pu être vérifié",
                 "prepareError": "Le jeu n’a pas pu être préparé",
@@ -2593,6 +2597,8 @@
                 "verifyPackage": "Verificar paquete",
                 "progress": "{{done}} de {{total}} ({{percent}})",
                 "gameError": "Revisa la carpeta de tu juego de PS5",
+                "otherApp0": "La configuración usa la carpeta app0 de PS5 que elegiste la primera vez: {{path}}. Vuelve a poner los archivos del juego en esa carpeta y elige «Volver a configurar».",
+                "selectionDamaged": "No se pudo leer el registro de configuración de Show 26 que guardó el iniciador. Elige «Volver a configurar». Si el problema persiste, elige «Guardar registros» en Soporte.",
                 "downloadError": "No se pudo completar la descarga del paquete",
                 "verifyError": "No se pudo verificar el paquete",
                 "prepareError": "No se pudo preparar el juego",
@@ -3869,6 +3875,8 @@
                 "verifyPackage": "Проверка пакета",
                 "progress": "{{done}} из {{total}} ({{percent}})",
                 "gameError": "Проверьте папку игры для PS5",
+                "otherApp0": "Для настройки используется папка app0 для PS5, которую вы выбрали в первый раз: {{path}}. Верните файлы игры в эту папку и выберите «Настроить заново».",
+                "selectionDamaged": "Не удалось прочитать данные о настройке Show 26, сохранённые лаунчером. Выберите «Настроить заново». Если проблема повторится, выберите «Сохранить журналы» в разделе «Поддержка».",
                 "downloadError": "Не удалось завершить загрузку пакета",
                 "verifyError": "Не удалось проверить пакет",
                 "prepareError": "Не удалось подготовить игру",
@@ -5110,6 +5118,12 @@
         return interpolate(value, variables);
     }
 
+    function show26SetupError(reply) {
+        if (reply?.code === 'show26.otherApp0' && reply.path) return t(reply.code, { path: reply.path });
+        if (reply?.code === 'show26.selectionDamaged') return t(reply.code);
+        return '';
+    }
+
     function setLanguage(language) {
         currentLanguage = translations[language] ? language : 'en';
         document.documentElement.lang = currentLanguage;
@@ -5174,6 +5188,7 @@
         setLanguage,
         getLanguage,
         getGameText,
+        show26SetupError,
         downloadProgress,
         applyStaticTranslations
     };

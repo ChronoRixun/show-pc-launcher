@@ -619,6 +619,17 @@ namespace show26_install
         return result;
     }
 
+    selection_error check_selection(const selection& state, const fs::path* requested_dump)
+    {
+        if (!state.valid)
+            return {"The Show 26 launcher selection is damaged.", "show26.selectionDamaged", {}};
+        if (requested_dump && !state.dump.empty() &&
+            !(paths::contains(state.dump, *requested_dump) && paths::contains(*requested_dump, state.dump)))
+            return {"This Show 26 install uses another PS5 app0 folder or its launcher selection is damaged.",
+                "show26.otherApp0", path_to_utf8(state.dump)};
+        return {};
+    }
+
     bool write(const fs::path& install, const selection& state)
     {
         const auto dir = paths::ensure_directory(install);

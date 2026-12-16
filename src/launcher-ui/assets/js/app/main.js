@@ -1421,8 +1421,9 @@
             busy && extraction ? t('package.progress', {
             elapsed: extraction.elapsed, written: spaceText(extraction.written), expected: spaceText(extraction.expected)
         }) : '');
-        $('setup-stop-note').hidden = preview ? !reply?.message : tile.sourceKind === 'package';
-        $('setup-stop-note').textContent = preview ? reply?.message || '' : t('setup.stopNote');
+        const note = preview ? window.LauncherI18n.show26SetupError(reply) || reply?.message || '' : t('setup.stopNote');
+        $('setup-stop-note').hidden = preview ? !note : tile.sourceKind === 'package';
+        $('setup-stop-note').textContent = note;
         $('setup-alert').hidden = busy || finished;
         window.DownloadedFile?.render($('setup-zip-import'), { ...reply, blocked: busy && tile.importingDownload }, {
             enabled: preview && !finished && (step === 1 || !busy),
@@ -2602,7 +2603,8 @@
                 paintUpdateBar();
                 if (!await run('update-show26-package', { version: target })) return fail(t('gameUpdate.reasonBusy'));
                 const after = await follow();
-                if (after.phase === 'error' || after.error) return fail(after.error || t('gameUpdate.reasonUnknown'));
+                if (after.phase === 'error' || after.error)
+                    return fail(window.LauncherI18n.show26SetupError(after) || after.error || t('gameUpdate.reasonUnknown'));
                 await gameState(tile);
                 if (!tile.game.ready) return fail(t('gameUpdate.reasonUnknown'));
             } else {

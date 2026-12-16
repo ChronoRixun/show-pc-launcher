@@ -263,6 +263,28 @@ TEST(show26_set_rejects_collisions_bad_archives_and_cancelled_assembly)
     CHECK(!fs::exists(show26_sets::folder(fixture.root, version)));
 }
 
+TEST(show26_setup_distinguishes_a_different_app0_from_a_damaged_selection)
+{
+    set_fixture fixture;
+    const auto install = fixture.root / "install";
+    const auto other = fixture.root / "other" / "app0";
+    show26_install::selection state;
+    state.dump = fixture.root / L"Juegos & m\u00e1s" / "app0";
+    CHECK(show26_install::check_selection(show26_install::read(install), &other).code.empty());
+    CHECK(show26_install::write(install, state));
+    const auto saved = show26_install::read(install);
+    const auto same = show26_install::check_selection(saved, &state.dump);
+    CHECK(same.code.empty() && same.message.empty());
+    const auto mismatch = show26_install::check_selection(saved, &other);
+    CHECK(mismatch.code == "show26.otherApp0");
+    CHECK(mismatch.path == utils::string::path_to_utf8(state.dump));
+
+    set_fixture::put(install / "launcher-selection.json", "{");
+    const auto damaged = show26_install::check_selection(show26_install::read(install));
+    CHECK(damaged.code == "show26.selectionDamaged");
+    CHECK(damaged.path.empty());
+}
+
 TEST(show26_trial_reopens_pending_and_only_exact_ready_receipts_confirm)
 {
     set_fixture fixture;
