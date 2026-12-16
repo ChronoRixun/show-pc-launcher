@@ -5,6 +5,7 @@
 - MLB The Show 23 gets a "Play online" switch (on by default) for engine and server sets that support online play, and Play with Friends passes the player's account to the game.
 - Discord shows what you're doing in MLB The Show 26 (main menu, Exhibition vs. CPU, Diamond Dynasty) when the game reports it.
 - MLB The Show 26 now explains, in your language, when Set up is pointed at a different PS5 app0 folder than the one it was set up with, and names that folder.
+- A desktop or Start menu shortcut you delete is no longer put back each time the launcher starts. **Use this copy for shortcuts** in Settings still creates both.
 
 ## 1.9.10
 

@@ -51,3 +51,30 @@ TEST(shortcut_startup_creates_only_absent_or_broken_links)
     std::error_code ignored;
     fs::remove_all(root, ignored);
 }
+
+TEST(shortcut_deleted_by_the_player_is_not_recreated_at_startup)
+{
+    namespace fs = std::filesystem;
+    const auto root = fs::absolute("build") / ("shortcut-deleted-" + std::to_string(GetCurrentProcessId()) +
+        "-" + std::to_string(GetTickCount64()));
+    fs::create_directories(root);
+    const auto link = root / "launcher.lnk";
+    const auto here = root / "current.exe";
+    std::ofstream(here).put('1');
+    const auto read_target = [&](const fs::path&) { return here; };
+
+    // Never created here: startup creates it once.
+    CHECK(show23::should_write_shortcut(link, false, read_target, false));
+    // Created before and now missing: the player deleted it, so startup leaves it alone.
+    CHECK(!show23::should_write_shortcut(link, false, read_target, true));
+    // "Use this copy for shortcuts" still writes it.
+    CHECK(show23::should_write_shortcut(link, true, read_target, true));
+    // A shortcut that is still there but points at a launcher that is gone is still repaired.
+    std::ofstream(link).put('3');
+    const auto gone = [&](const fs::path&) { return root / "moved.exe"; };
+    CHECK(show23::should_write_shortcut(link, false, gone, true));
+    CHECK(!show23::should_write_shortcut(link, false, read_target, true));
+
+    std::error_code ignored;
+    fs::remove_all(root, ignored);
+}

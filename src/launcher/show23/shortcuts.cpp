@@ -14,7 +14,7 @@ namespace show23
     namespace fs = std::filesystem;
 
     bool should_write_shortcut(const fs::path& shortcut, bool explicit_choice,
-        const std::function<fs::path(const fs::path&)>& read_target)
+        const std::function<fs::path(const fs::path&)>& read_target, const bool created_before)
     {
         const auto absent = [](const fs::file_status& state, const std::error_code& error)
         {
@@ -23,7 +23,7 @@ namespace show23
 
         std::error_code error;
         const auto link = fs::symlink_status(shortcut, error);
-        if (absent(link, error)) return true;
+        if (absent(link, error)) return explicit_choice || !created_before;
         if (error || !fs::is_regular_file(link)) return false;
         if (explicit_choice) return true;
 
@@ -56,7 +56,11 @@ namespace show23
             {
                 if (folder.empty()) return false;
                 const auto link = folder / brand::shortcut_file;
-                if (!should_write_shortcut(link, explicit_choice, utils::com::read_shortcut_target)) return false;
+                bool created_before{};
+                try { created_before = utils::properties::load(created_key) == "true"; }
+                catch (...) {}
+                if (!should_write_shortcut(link, explicit_choice, utils::com::read_shortcut_target, created_before))
+                    return false;
 
                 std::error_code error;
                 fs::create_directories(folder, error);
