@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.11
+
+- **Save logs for support** now also hides text you typed in a game's text prompts (team names, messages).
+
 ## 1.9.10
 
 - Opening the launcher "as administrator" now says so on the game page: it doesn't need administrator rights, and files it creates that way can be blocked when the launcher is opened normally. Close it and open it normally.

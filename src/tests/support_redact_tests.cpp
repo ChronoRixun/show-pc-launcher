@@ -152,6 +152,18 @@ TEST(support_redact_engine_and_pairing_names_and_tags)
         "Co-op: Online: Player B is online\nCo-op: invitation 3f2c9a1e from Player B (unsupported)");
 }
 
+TEST(support_redact_typed_text_from_game_prompts)
+{
+    support::redactor log({});
+    CHECK(log.apply("Runtime: ImeDialog text: Home Team") == "Runtime: ImeDialog text: [text removed]");
+    CHECK(log.apply("[t7] Runtime: ImeDialog text: gg: see you at 192.0.2.7, PlayerTwo\r\nnext") ==
+        "[t7] Runtime: ImeDialog text: [text removed]\r\nnext");
+    CHECK(log.apply("Runtime: ImeDialog text: \xC3\xA1rbitro ni\xC3\xB1o") == "Runtime: ImeDialog text: [text removed]");
+    CHECK(log.apply("Runtime: ImeDialog cancelled") == "Runtime: ImeDialog cancelled");
+    CHECK(log.apply("Runtime: ImeDialog opened: shown on screen; keyboard Enter or Cross accepts, Esc or Circle cancels") ==
+        "Runtime: ImeDialog opened: shown on screen; keyboard Enter or Cross accepts, Esc or Circle cancels");
+}
+
 TEST(support_redact_friend_presence_challenges_and_squads)
 {
     support::redactor log({});

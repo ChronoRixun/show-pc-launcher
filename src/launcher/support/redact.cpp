@@ -411,6 +411,16 @@ namespace support
         }
     }
 
+    // Text a player typed in a game's text prompt (team names, chat, anything), which the engines echo as
+    // "Runtime: ImeDialog text: <text>". The whole value goes, whatever it contains.
+    static void remove_typed_text(std::string& line)
+    {
+        static constexpr std::string_view marker = "ImeDialog text: ";
+        const auto at = line.find(marker);
+        if (at == line.npos || at + marker.size() == line.size()) return;
+        line.replace(at + marker.size(), line.npos, "[text removed]");
+    }
+
     const std::vector<redaction_rule>& extra_redaction_rules()
     {
         static const std::vector<redaction_rule> rules;
@@ -489,6 +499,7 @@ namespace support
             const auto next = lf == text.npos ? end : lf + 1;
             const auto content = end > at && text[end - 1] == '\r' ? end - 1 : end;
             auto line = redact_values(text.substr(at, content - at), literals_);
+            remove_typed_text(line);
             remove_bodies(line);
             remove_hex(line);
 
