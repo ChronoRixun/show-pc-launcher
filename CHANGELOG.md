@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.11
+
+- A desktop or Start menu shortcut you delete is no longer put back each time the launcher starts. **Use this copy for shortcuts** in Settings still creates both.
+
 ## 1.9.10
 
 - Opening the launcher "as administrator" now says so on the game page: it doesn't need administrator rights, and files it creates that way can be blocked when the launcher is opened normally. Close it and open it normally.
