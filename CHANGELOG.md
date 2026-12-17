@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.13
+
+- MLB The Show 26: a newer version is offered in Settings > Updates and on the sidebar even while an earlier update is still waiting to be confirmed by playing it. Installing the newer one replaces the waiting update; **Restore** still goes back to the version you last played.
+
 ## 1.9.12
 
 - MLB The Show 20 and 24: if you downloaded the engine and server in Settings > Updates but it isn't installed yet, the game page now offers **Install engine and server**, and the Settings row points you there instead of to a button that wasn't shown.
