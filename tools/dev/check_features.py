@@ -1420,6 +1420,100 @@ def show26_update_and_play(work, exe, env, name, release=None):
     return evidence
 
 
+def show26_newer_while_pending(work, exe, env, name):
+    """A newer download can replace an unconfirmed trial. Restore still targets the confirmed run."""
+    first, trial, newer = "0.1.15-beta.2", "0.1.15-beta.3", "0.1.15-beta.7"
+    game = {"game": "show26"}
+    instance = name + "-s26-pending"
+    data = exe.parent / f"{brand.ROOT}-test-{instance}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    selection = data / "data/games/show26/launcher-selection.json"
+    dump = work / "show26-pending/app0"
+    write(dump / "eboot.bin", b"synthetic executable")
+    write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
+    control = dump.parent / "play-mode.txt"
+    control.write_text("ready")
+
+    def beta(version):
+        feed, _ = show26_part_feed(version, version.encode(), runnable=True)
+        assets = feed.sets[version]
+        index = json.loads(assets["set.json"])
+        index["channel"] = "beta"
+        assets["set.json"] = json.dumps(index).encode()
+        return feed
+
+    def selected(pending):
+        state = json.loads(selection.read_bytes())
+        expect((state["current"]["version"], state["trial"] and state["trial"]["version"]), (first, pending))
+
+    def wait(predicate, description, command="get-game-channel", timeout=60):
+        try:
+            return launcher.wait_command(command, predicate, game if command == "get-game-channel" else None, timeout)
+        except TimeoutError as error:
+            page = launcher.evaluate("""(() => {
+                const row = document.querySelector('[data-game-group=show26]');
+                return {row: row?.innerText, buttons: [...(row?.querySelectorAll('button') || [])]
+                    .map(b => [b.textContent, b.hidden, b.disabled]),
+                    badge: document.querySelector('#show26 .nav-update-status')?.outerHTML};
+            })()""")
+            raise AssertionError((description, page, launcher.command("get-game-channel", game))) from error
+
+    def shown(expression):
+        script = ("(() => { const $ = id => document.getElementById(id); "
+                  "const badge = $('show26')?.querySelector('.nav-update-status'); return !!(" + expression + "); })()")
+        wait(lambda _: launcher.evaluate(script), expression)
+
+    def download(version):
+        expect(launcher.command("check-game-channel", game), True)
+        wait(lambda s: s["phase"] == "available" and s["latest"] == version, version)
+        expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+        wait(lambda s: s["phase"] == "ready", "ready")
+
+    fixture = beta(first)
+    with game_feed(fixture, tag_prefix="") as (port, _), session(instance, available_ports()[0], exe, dict(
+            env, LAUNCHER_FIXTURE_PORT=str(port), LAUNCHER_FIXTURE_SHOW26_PLAY=str(control),
+            LAUNCHER_FIXTURE_UPDATE_NOTICE="1")) as launcher:
+        expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
+        expect(launcher.command("set-game-channel", {**game, "channel": "beta"}), True)
+        download(first)
+        expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": first})["busy"], True)
+        setup = wait(lambda s: not s["busy"], "setup", "get-show26-setup", 120)
+        assert setup["succeeded"], setup
+        expect(launcher.command("play-show26", {"mode": "online"}), True)
+        expect(wait(lambda s: s["phase"] == "idle", "play", "get-show26-play")["message"], "")
+        selected(None)
+        fixture.sets.update(beta(trial).sets)
+        download(trial)
+        expect(launcher.command("update-show26-package", {"version": trial}), True)
+        wait(lambda s: s["phase"] == "pending", trial)
+        selected(trial)  # No Play receipt for this update.
+
+        fixture.sets.update(beta(newer).sets)
+        launcher.evaluate("document.getElementById('show26').click()")
+        launcher.evaluate("document.getElementById('manage-updates').click()")
+        launcher.evaluate("window.GameChannelView.checkGame('show26')")
+        offer = launcher.command("get-game-channel", game)
+        expect((offer["phase"], offer["latest"]), ("available", newer))
+        shown("$('game-channel-download-show26').getClientRects().length && !$('game-channel-download-show26').disabled"
+              f" && $('game-channel-download-show26').textContent === 'Download {newer}'")
+        shown(f"badge && !badge.hidden && badge.title === 'Update available · {newer}'")
+        shown(f"!$('show26-confirmation').hidden && $('show26-confirmation').textContent.includes('{trial}')")
+        launcher.evaluate("document.getElementById('game-channel-download-show26').click()")
+        shown("$('settings-update-show26') && !$('settings-update-show26').disabled")
+        launcher.evaluate("document.getElementById('settings-update-show26').click()")
+        pending = wait(lambda s: s["phase"] == "pending" and s["trialVersion"] == newer, newer)
+        selected(newer)
+        expect(pending["restore"], first)
+        shown("!$('settings-restore-show26').hidden && !$('settings-restore-show26').disabled"
+              f" && $('settings-restore-show26').innerText.includes('{first}')")
+        launcher.evaluate("document.getElementById('settings-restore-show26').click()")
+        wait(lambda s: not s["busy"] and not s["trialVersion"], "restore")
+        selected(None)
+        assert not visible_windows(launcher.pid)
+    return {"confirmed": first, "pending": trial, "offered": offer["latest"], "restored": pending["restore"]}
+
+
 def show26_downloaded_zip(work, exe, env, name):
     version = "0.1.97"
     fixture, parts = show26_part_feed(version, b"runtime")
@@ -7146,6 +7240,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show26-shadows", lambda: show26_shadows(work, exe, env, name))
     report.check("show26-mods", lambda: show26_mods(work, exe, env, name))
     report.check("show26-update-and-play", lambda: show26_update_and_play(work, exe, env, name, show26_release))
+    report.check("show26-newer-while-pending", lambda: show26_newer_while_pending(work, exe, env, name))
     report.check("show26-shader-cache-inputs", lambda: show26_shader_cache_inputs(work))
     if multipart:
         show26_multipart_checks(report, work, exe, env, name, multipart)
