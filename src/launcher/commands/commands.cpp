@@ -907,7 +907,7 @@ namespace commands
                 response.AddMember("cardImporting", card_importing, response.GetAllocator());
                 // A set-up game with no engine and server and no launcher bundle to stage at Play: the page
                 // offers the install from Home (downloading the set if needed) instead of a verification error.
-                // A set downloaded from Settings > Updates does not change that: only that Home action installs it.
+                // A set downloaded from Settings > Updates keeps that offer; Play would also stage it (runtimeFresh).
                 if (set_up && !status.current.value_or(parts::runtime_check{}).ready &&
                     game_channel::release_of(launcher_bundle(descriptor)).empty() && parts::runtime_selection_missing(*install))
                     response.AddMember("runtimeUnavailable", true, response.GetAllocator());

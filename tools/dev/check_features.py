@@ -5448,18 +5448,31 @@ def home_runtime_after_settings_download(work, exe, env, name):
         downloaded = launcher.wait_command("get-game-channel", lambda s: not s["busy"] and s["phase"] != "downloading", game,
                                            timeout=60)
         assert not (install / "manifests/runtime.txt").exists(), "a Settings download must not install"
-        expect((downloaded["phase"], downloaded["installed"], downloaded["cached"], downloaded["firstInstall"]),
-               ("up-to-date", "", version, True))
+        # The game page must still offer the install (the player-facing bug: the download hid it).
         status = launcher.wait_command("get-show24", lambda s: not s["checkingRuntime"])
         expect(status.get("runtimeUnavailable"), True)
+        # Play would stage the downloaded set as well, so both routes stay open.
+        expect((status["ready"], status.get("runtimeFresh"), status.get("runtimeFreshSource")), (False, True, "channel"))
+        expect((downloaded["phase"], downloaded["installed"], downloaded["cached"], downloaded.get("firstInstall")),
+               ("up-to-date", "", version, True))
         launcher.evaluate("document.getElementById('show24').click()")
 
         def shown(expression):
-            return launcher.wait_command("get-games", lambda _: launcher.evaluate(
-                "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"), timeout=35)
+            try:
+                return launcher.wait_command("get-games", lambda _: launcher.evaluate(
+                    "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"), timeout=35)
+            except TimeoutError:
+                page = launcher.evaluate(
+                    "(() => { const $ = id => document.getElementById(id); return JSON.stringify({"
+                    "section: !$('home-runtime-download').hidden, action: $('home-runtime-action').textContent, "
+                    "actionHidden: $('home-runtime-action').hidden, actionDisabled: $('home-runtime-action').disabled, "
+                    "status: $('home-runtime-status').textContent, play: !$('play').disabled, "
+                    "channel: window.GameChannelView?.info('show24') || null}); })()")
+                raise AssertionError(f"Never held: {expression}. Page: {page}. "
+                                     f"Game: {launcher.command('get-show24')}") from None
 
         shown("!$('home-runtime-download').hidden && !$('home-runtime-action').disabled && "
-              "$('home-runtime-action').textContent.includes('Install engine and server 0.1.1-beta.1') && $('play').disabled")
+              "$('home-runtime-action').textContent.includes('Install engine and server 0.1.1-beta.1') && !$('play').disabled")
         zips = len([path for path in requests if path.endswith(".zip")])
         launcher.evaluate("document.getElementById('home-runtime-action').click()")
         active = launcher.wait_command("get-show24", lambda s: s["ready"], timeout=60)

@@ -211,12 +211,14 @@ test('A set downloaded from Settings before any install is offered on Home, and 
         key: 'show24', displayName: 'MLB The Show 24', features: { runtimeChannel: true },
         commands: { status: 'get-show24', setup: 'setup-show24', setupStatus: 'get-show24-setup' }
     };
-    const missing = { ready: false, setUp: true, runtimeUnavailable: true, folder: 'Q:/Fixture/Show24' };
+    // Play would stage the downloaded set too (runtimeFresh), so both routes stay open.
+    const missing = { ready: false, setUp: true, runtimeUnavailable: true, runtimeFresh: true,
+        runtimeFreshSource: 'channel', folder: 'Q:/Fixture/Show24' };
     let ready = false;
     const view = open({
         'get-settings': { offline: false, channel: 'stable' },
         'get-games': [show24],
-        'get-show24': () => ready ? { ...missing, ready: true, runtimeUnavailable: false } : missing,
+        'get-show24': () => ready ? { ...missing, ready: true, runtimeUnavailable: false, runtimeFresh: false } : missing,
         'check-game-channel': () => true,
         'get-game-channel': () => channel({
             game: 'show24', installed: ready ? version : '', bundled: '', cached: ready ? '' : version,
@@ -229,7 +231,8 @@ test('A set downloaded from Settings before any install is offered on Home, and 
         '0.1.6 is downloaded but not installed yet. On the game page, choose Install engine and server 0.1.6.');
     assert.equal(view.id('home-runtime-download').hidden, false);
     assert.equal(view.id('home-runtime-action').textContent, 'Install engine and server 0.1.6');
-    assert.equal(view.id('play').disabled, true);
+    assert.equal(view.id('home-runtime-action').disabled, false);
+    assert.equal(view.id('play').disabled, false);
     view.id('home-runtime-action').click();
     await view.clock.advance(0);
     const request = view.sent('download-game-channel')[0].payload;
