@@ -882,6 +882,23 @@ namespace game_mods
         return name;
     }
 
+    std::optional<std::string> build_overlay(const std::filesystem::path& root, const std::vector<std::string>& files)
+    {
+        if (files.empty() || files.size() > entry_limit) return std::nullopt;
+        const auto prefix = utils::string::path_to_utf8(root).size() + 2;
+        path_names destinations;
+        std::string result = "BBMODS1\n";
+        for (const auto& path : files)
+        {
+            const auto target = relative_path(path);
+            const auto source = "files/" + path;
+            if (!target || !relative_path(source) || prefix + source.size() >= host_path_limit ||
+                !destinations.insert(target->native()).second) return std::nullopt;
+            result += std::format("F\t{}\t{}\n", path, source);
+        }
+        return result;
+    }
+
     std::optional<overlay> build_overlay(const std::filesystem::path& game_dir, const std::filesystem::path& base,
                                          std::string& error, const builtin_policy* policy, const std::string_view game)
     {

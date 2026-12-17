@@ -64,10 +64,11 @@ SERVER_FILES = {
                "content/CUSA43942/r21/manifest.json", "content/CUSA43942/r19/manifest.json",
                "content/CUSA43942/r7/manifest.json"),
 }
+SERVER_FILES["show24intl"] = SERVER_FILES["show24"]
 SERVER_FILES["show21"] = SERVER_FILES["show22"] = SERVER_FILES["show20"]
 
 
-def stage_bundle(data, version=None, game="show23", *, server_script=None, card_importer=None, flags=None):
+def stage_bundle(data, version=None, game="show23", *, server_script=None, card_importer=None, flags=None, edition_builder=None):
     """A synthetic runtime in a data folder; flags adds capability fields to the named part manifests."""
     version = version or (ROOT / "tools/release-version.txt").read_text().strip()
     emulator = {name: b"Synthetic fixture\n" for name in (
@@ -92,6 +93,8 @@ def stage_bundle(data, version=None, game="show23", *, server_script=None, card_
         "server": ("server", server),
         "profile": ("tools/profile", {"defaults.txt": b"Synthetic fixture\n"}),
     }
+    if edition_builder is not None:
+        layouts["profile"][1]["edition/build_overlay.py"] = edition_builder
     for part, (directory, files) in layouts.items():
         manifest = {
             "schema": 1, "part": part, "version": version, "channel": "beta" if "-" in version else "stable",
@@ -341,7 +344,7 @@ def settings_per_game(work, exe, env, name, packager):
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
             f"document.querySelectorAll('#game-list [data-game]').length === {len(games)}"))
         launcher.evaluate("document.getElementById('settings').click()")
-        channels = len(set(games) & {"show23", "show20", "show21", "show22", "show24", "show26"})
+        channels = len(set(games) & {"show23", "show20", "show21", "show22", "show24", "show24intl", "show26"})
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
             f"document.querySelectorAll('#game-channels .game-group').length === {channels} && "
             "document.getElementById('game-channel-status-show23').textContent === 'From the install folder' && "
@@ -361,11 +364,11 @@ def settings_per_game(work, exe, env, name, packager):
                "primary": ["game-channel-download-show23", "settings-update-runtime"], "restore": "settings-rollback-runtime"}
     shared = {"launcher": ["launcher-settings-update", "switch-stable", "retry-launcher-version"], "shared": ["check-parts"], "tables": 0}
     with session(instance, available_ports()[0], exe, env) as launcher:
-        games = ["show23", "show20", "show21", "show22", "show24", "show26", "fixture"]
+        games = ["show23", "show20", "show21", "show22", "show24", "show24intl", "show26", "fixture"]
         tile = next(tile for tile in launcher.command("get-games") if tile["key"] == "show20")
         expect(tile["updateVersion"], "1.08")
         all_games = settings(launcher, "six-games", games)
-        expect(all_games, {**shared, "tiles": ["show20", "show23", "show21", "show22", "show24", "show26", "fixture"], "groups": [
+        expect(all_games, {**shared, "tiles": ["show20", "show23", "show21", "show22", "show24", "show24intl", "show26", "fixture"], "groups": [
             runtime, {"game": "show20", "heading": "MLB The Show 20", "channel": "game-channel-show20",
                       "version": "Engine and server · —", "restore": "settings-rollback-runtime-show20",
                       "primary": ["game-channel-download-show20", "settings-update-runtime-show20"]},
@@ -375,6 +378,9 @@ def settings_per_game(work, exe, env, name, packager):
             {"game": "show24", "heading": "MLB The Show 24", "channel": "game-channel-show24",
                       "version": "Engine and server · —", "restore": "settings-rollback-runtime-show24",
                       "primary": ["game-channel-download-show24", "settings-update-runtime-show24"]},
+            {"game": "show24intl", "heading": "MLB The Show 24 International Classic", "channel": "game-channel-show24intl",
+             "version": "Engine and server · —", "restore": "settings-rollback-runtime-show24intl",
+             "primary": ["game-channel-download-show24intl", "settings-update-runtime-show24intl"]},
             {"game": "show26", "heading": "MLB The Show 26", "channel": "game-channel-show26",
              "version": "Package version · —", "restore": "settings-restore-show26",
              "primary": ["game-channel-download-show26"]}]})
@@ -407,7 +413,7 @@ def settings_channel_follow(work, exe, env, name, packager):
     shutil.copytree(CEF, data / "data/cef/release")
     shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
     write(data / "user/properties.json", (json.dumps({"launcher-update-channel": "beta"}, indent=2) + "\n").encode())
-    games = ("show23", "show20", "show21", "show22", "show24", "show26")
+    games = ("show23", "show20", "show21", "show22", "show24", "show24intl", "show26")
     rows = "JSON.stringify(Object.fromEntries(%s.map(game => [game, {value: document.getElementById('game-channel-' + game)?.value, " \
            "follow: document.getElementById('game-channel-' + game)?.querySelectorAll('option')[0]?.textContent}])))" % json.dumps(list(games))
 
@@ -485,7 +491,7 @@ def tiles_independent(work, exe, env, name, packager):
                     "!document.getElementById('play').hidden && !document.getElementById('play').disabled")
     with session(instance, port, exe, env) as launcher:
         games = launcher.command("get-games")
-        expect([game["key"] for game in games], ["show23", "show20", "show21", "show22", "show24", "show26", "fixture"])
+        expect([game["key"] for game in games], ["show23", "show20", "show21", "show22", "show24", "show24intl", "show26", "fixture"])
         launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
         page(f"document.querySelectorAll('#game-list [data-game]').length === {len(games)} && " + show23_ready)
         expect(text("games-caption").lower(), "games")
@@ -2517,7 +2523,7 @@ else:
         flags = ("-fixture-capture-window",) if capture else ()
         with session(instance, port, exe, run_env, flags=flags) as launcher:
             shown = launcher.command("get-games")
-            expect([tile["key"] for tile in shown], ["show23", "show20", "show21", "show22", "show24", "show26", "fixture"])
+            expect([tile["key"] for tile in shown], ["show23", "show20", "show21", "show22", "show24", "show24intl", "show26", "fixture"])
             show26 = next(tile for tile in shown if tile["key"] == "show26")
             expect((show26["titleId"], show26["features"]["versus"]), ("PPSA30630", False))
             expect(show26["art"], {"card": "show26-card.png", "banner": "show23-banner.png", "thumb": "show26-thumb.png"})
@@ -2906,7 +2912,7 @@ def show26_update_layout(launcher, capture):
             launcher.evaluate("document.getElementById('settings-updates').scrollIntoView()")
             measured = launcher.evaluate(geometry)
             rows = {row["game"]: row for row in measured}
-            assert rows.keys() == {"show20", "show23", "show21", "show22", "show24", "show26"}, measured
+            assert rows.keys() == {"show20", "show23", "show21", "show22", "show24", "show24intl", "show26"}, measured
             assert rows["show20"]["notes"] == [] and rows["show20"]["details"]["height"] == 0, rows["show20"]
             assert "settings-runtime-note" in rows["show23"]["notes"] and rows["show23"]["actions"], rows["show23"]
             assert "settings-rollback-runtime-show24" in rows["show24"]["notes"] and rows["show24"]["actions"], rows["show24"]
@@ -2986,7 +2992,7 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
     flags = ("-fixture-capture-window",) if capture else ()
     with session(instance, port, exe, env, flags=flags) as launcher:
         games = launcher.command("get-games")
-        expect([game["key"] for game in games], ["show23", "show20", "show21", "show22", "show24", "show26", "fixture"])
+        expect([game["key"] for game in games], ["show23", "show20", "show21", "show22", "show24", "show24intl", "show26", "fixture"])
         tile = next(game for game in games if game["key"] == "show24")
         expect((tile["displayName"], tile["titleId"], tile["state"]), ("MLB The Show 24", "CUSA43942", "notSetUp"))
         expect(tile["art"], {"card": "show24-card.png", "banner": "show23-banner.png", "thumb": "show24-thumb.png"})
@@ -5204,6 +5210,123 @@ def show23_card_pictures(work, exe, env, name, packager, *, capture=None, confir
     return {"instance": instance, "panel": seen, "screenshots": shots}
 
 
+def show24intl_pilot(work, exe, env, name):
+    """Exercise both server policies and a required, locally generated overlay in isolated installs."""
+    builder = b"""
+import argparse, hashlib, json, os, sys
+from pathlib import Path
+parser = argparse.ArgumentParser()
+parser.add_argument('--game', type=Path, required=True)
+parser.add_argument('--out', type=Path, required=True)
+args = parser.parse_args()
+with Path(os.environ['LAUNCHER_FIXTURE_BUILDS']).open('a') as counter:
+    counter.write('x')
+path = 'PS4/asset.bin'
+source = args.game / path
+if not source.exists():
+    print('Synthetic progress')
+    sys.exit('Synthetic input missing')
+payload = b'overlay'
+target = args.out / 'files' / path
+target.parent.mkdir(parents=True, exist_ok=True)
+target.write_bytes(payload)
+pack = {'edition': 'intl-classic', 'revision': 'fixture-r1',
+        'base': [{'path': path, 'sha256': hashlib.sha256(source.read_bytes()).hexdigest()}],
+        'files': [{'path': path, 'size': len(payload), 'sha256': hashlib.sha256(payload).hexdigest()}]}
+(args.out / 'pack.json').write_text(json.dumps(pack))
+"""
+    for offline in (True, False):
+        instance = f"{name}-intl-{int(offline)}"
+        root = work / instance
+        data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+        base, install, stock = root / "base ü", root / "pilot install", root / "stock install"
+        engine, server, builds = root / "engine.json", root / "server.json", root / "builds"
+        refs = root / "references.json"
+        write(refs, json.dumps({"base": show24_game_folder(base, False),
+                                "update": show24_game_folder(root / "update", True)}).encode())
+        shutil.copytree(CEF, data / "data/cef/release")
+        shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+        write(data / "user/properties.json", json.dumps({"show24intl-runtime-channel": "beta"}).encode())
+        bundle = data / "show24intl-bundle"
+        flags = {"profile": {"edition": "intl-classic"}, "server": {"offline_only_v1": offline}}
+        stage_bundle(bundle, "0.1.0", "show24intl", flags=flags, edition_builder=builder)
+        assets = RUNTIME_SET["build"](bundle, "0.1.0", "show24intl", "1.9.13",
+                                      capabilities=["offline-only-v1"] if offline else [])
+        write(bundle / "set.json", assets["set.json"])
+        port, first, second = available_ports()
+        local = dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine), LAUNCHER_FIXTURE_SERVER_OUTPUT=str(server),
+                     LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}", LAUNCHER_FIXTURE_SERVER_HOST="127.0.0.24",
+                     LAUNCHER_FIXTURE_SHOW24_REFERENCE=str(refs), LAUNCHER_FIXTURE_BUILDS=str(builds),
+                     BB_EDITION="stale", BB_EDITION_TEAMS="99", BB_MODS_MANIFEST="stale")
+        with session(instance, port, exe, local) as launcher:
+            tile = next(row for row in launcher.command("get-games") if row["key"] == "show24intl")
+            assert not tile["features"]["mods"] and tile["features"]["runtimeChannel"], tile
+            expect(launcher.command("get-game-channel", {"game": "show24intl"})["channel"], "beta")
+            expect(launcher.command("get-game-channel", {"game": "show24"})["channel"], "stable")
+
+            def setup(key, target):
+                expect(launcher.command("setup-" + key, {"kind": "folder", "base": str(base),
+                                                         "install": str(target)}), {"busy": True})
+                return launcher.wait_command(f"get-{key}-setup", lambda row: not row["busy"])["stages"]
+
+            expect(setup("show24", stock)["finish"]["state"], "done")
+            write(stock / "data/profiles/default/engine/user/fixture.txt", b"untouched")
+            for folder in (stock, install):
+                write(folder / "data/mods/load-order.txt", b"+Other\n")
+                write(folder / "data/mods/Other/pack.json", b'{"redirects":[{"path":"PS4/asset.bin","source":"CROSS/asset.bin"}]}')
+            before = tree_digest(stock)
+            for target in (stock, stock / "inside", root, base / "inside"):
+                checks = setup("show24intl", target)["check"]["findings"]
+                assert any(item["id"] == "install.overlap" and item["state"] == "failed" for item in checks), checks
+            expect(setup("show24intl", install)["finish"]["state"], "done")
+            launcher.wait_command("get-show24intl", lambda state: state["ready"] and not state["checkingRuntime"])
+            out = install / "data/edition-pack/0.1.0"
+            overlay = out / "files/PS4/asset.bin"
+            manifest = out / "overlay.txt"
+
+            def play(count):
+                engine.unlink(missing_ok=True)
+                expect(launcher.command("play-show24intl", {}), True)
+                state = launcher.wait_command("get-show24intl-play", lambda row:
+                    (row["phase"] == "playing" and engine.exists()) or "result" in row)
+                assert state["phase"] == "playing", state
+                trace = json.loads(engine.read_bytes())
+                values = trace["environment"]
+                expect(values["BB_EDITION"], "intl-classic")
+                assert "BB_EDITION_TEAMS" not in values and "--show24-pvp" not in trace["argv"], trace
+                expect(Path(values["BB_MODS_MANIFEST"]), manifest)
+                expect(Path(values["BB_GPU_USER_DIR"]), install / "data/profiles/default/engine/user")
+                expect(manifest.read_bytes(), b"BBMODS1\nF\tPS4/asset.bin\tfiles/PS4/asset.bin\n")
+                expect(overlay.read_bytes(), b"overlay")
+                expect(builds.read_text(), "x" * count)
+                expect(server.exists(), not offline)
+                expect("--local-service-ca" in trace["argv"], not offline)
+                expect(launcher.command("stop-show24intl-play"), True)
+                launcher.wait_command("get-show24intl-play", lambda row: row["phase"] == "idle")
+
+            play(1)
+            if offline:
+                modified = manifest.stat().st_mtime_ns
+                play(1)
+                overlay.write_bytes(b"damaged")
+                play(2)
+                expect(manifest.stat().st_mtime_ns, modified)
+                source = base / "PS4/asset.bin"
+                source.write_bytes(b"new")
+                play(3)
+                source.unlink()
+                engine.unlink()
+                expect(launcher.command("play-show24intl", {}), True)
+                refused = launcher.wait_command("get-show24intl-play", lambda row: "result" in row)
+                expect(refused["result"], "editionFailed")
+                assert not engine.exists()
+                report = launcher.command("get-support-diagnostics")["text"]
+                assert "fixture-r1" in report and "Synthetic input missing" in report, report
+            expect(tree_digest(stock), before)
+            assert not visible_windows(launcher.pid)
+    return {"serverPolicies": 2, "successfulPlays": 5, "refusals": 1}
+
+
 def offline_exhibition(work, exe, env, name, year):
     """Set up a synthetic base, prepare it and run only the stand-in engine."""
     game = f"show{year}"
@@ -7278,6 +7401,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show23-versions-source", lambda: show23_versions_source(work, exe, env, name, packager))
     for year in (21, 22):
         report.check(f"show{year}-offline", lambda year=year: offline_exhibition(work, exe, env, name, year))
+    report.check("show24intl-pilot", lambda: show24intl_pilot(work, exe, env, name))
     report.check("tiles-independent", lambda: tiles_independent(work, exe, env, name, packager))
     report.check("settings-per-game", lambda: settings_per_game(work, exe, env, name, packager))
     report.check("settings-channel-follow", lambda: settings_channel_follow(work, exe, env, name, packager))

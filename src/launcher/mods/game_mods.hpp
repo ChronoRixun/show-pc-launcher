@@ -106,6 +106,9 @@ namespace game_mods
     // spaces, no trailing dots or spaces, at most 100 bytes without splitting a UTF-8 character.
     std::string sanitize_name(std::string name);
 
+    // A required, verified file list under <root>/files. Never consult player load order.
+    std::optional<std::string> build_overlay(const std::filesystem::path& root, const std::vector<std::string>& files);
+
     // Selected packs and records are in the same order. A pack is accepted as a whole. `game` is the
     // tile's key: a pack that names another game is skipped whole with the same reason the Mods page
     // shows, and Show 26 requires "game": "show26".

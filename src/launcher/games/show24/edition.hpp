@@ -1,0 +1,22 @@
+#pragma once
+
+#include "show24.hpp"
+
+namespace show24::edition
+{
+    std::optional<fs::path> install_folder();
+    show23::game_presence inspect_game(const fs::path& install);
+    show23::setup_report setup(const show23::setup_request&, const show23::setup_options&, const show23::setup_progress&);
+    show23::play_result play(const show23::play_request&, const show23::play_options&);
+    show23::launch_plan build_launch_plan(const show23::play_request&, const show23::launch_paths&);
+    fs::path manifest_path(const show23::play_request&);
+    std::string diagnostics(const fs::path& install);
+
+    struct pack
+    {
+        std::string revision, manifest, fingerprint;
+        std::vector<show23::input_paths::location> pins;
+    };
+
+    std::optional<pack> verify_pack(const fs::path& out, const fs::path& base, const std::function<bool()>& cancel = {});
+}

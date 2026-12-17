@@ -2,6 +2,8 @@
 #include <brand.hpp>
 #include "diagnostics.hpp"
 #include "report_rules.hpp"
+#include "games/show24/edition.hpp"
+#include "log_bundle.hpp"
 #include "games/game.hpp"
 #include "updater/launcher_update.hpp"
 #include "updater/part_store.hpp"
@@ -113,6 +115,12 @@ namespace support
         };
         if (games::show21_listed()) add_runtime(games::show21);
         if (games::show22_listed()) add_runtime(games::show22);
+        if (games::show24intl_listed())
+        {
+            add_runtime(games::show24intl);
+            if (const auto install = games::show24intl.install_folder())
+                report += redact(show24::edition::diagnostics(*install), current_redactions());
+        }
         const auto show24_install = games::show24.install_folder();
         for (const auto* name : {"pvp-events.json", "pvp-battle-royale.json"})
         {

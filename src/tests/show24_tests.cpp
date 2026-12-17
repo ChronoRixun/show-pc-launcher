@@ -4,6 +4,8 @@
 #include "games/dry_run.hpp"
 #include "games/game.hpp"
 #include "games/show24/show24.hpp"
+#include "games/show24/edition.hpp"
+#include "presence/presence.hpp"
 #include "show23/input_paths.hpp"
 #include "updater/game_channel.hpp"
 
@@ -327,4 +329,79 @@ TEST(show24_references_parse_strictly)
     // Without the fixture override (none outside a test instance) the descriptor's references apply.
     const auto active = show24::active_references();
     CHECK(active && active->base_executable.size == games::show24.base.executable.size);
+}
+
+TEST(show24intl_is_a_hidden_base_only_pilot_with_no_presence_or_player_mods)
+{
+    const auto& game = games::show24intl;
+    CHECK(!games::show24intl_listed() && !presence::game_of(game.key));
+    CHECK(std::string_view(game.key) == "show24intl" && std::string_view(game.title_id) == "CUSA43942");
+    CHECK(!*game.update.version && !game.mods && !game.roster_saves && !game.versus && !game.card_import);
+    CHECK(game.base.executable.sha256 == games::show24.base.executable.sha256);
+    CHECK(std::string_view(game.runtime_repo) == "ChronoRixun/show24intl-pc");
+    for (const auto offline : {false, true})
+    {
+        play_request request{};
+        request.install = LR"(C:\Pilot)";
+        request.server_version = "0.1.0";
+        request.offline_only = offline;
+        request.online.emplace();
+        const auto plan = game.build_launch_plan(request, test_launch_paths());
+        CHECK((std::ranges::find(plan.arguments, L"--local-service-ca") == plan.arguments.end()) == offline);
+        CHECK(std::ranges::find(plan.arguments, L"--show24-pvp") == plan.arguments.end());
+        CHECK(plan.ignored_environment_prefix == L"BB_");
+        const auto env = [&](const wchar_t* key) -> std::wstring
+        {
+            for (const auto& [name, value] : plan.environment) if (name == key) return value;
+            return {};
+        };
+        CHECK(env(L"BB_EDITION") == L"intl-classic" && env(L"BB_EDITION_TEAMS").empty());
+        CHECK(fs::path(env(L"BB_MODS_MANIFEST")).lexically_normal() ==
+              request.install / "data" / "edition-pack" / "0.1.0" / "overlay.txt");
+    }
+}
+
+TEST(show24intl_setup_rejects_overlapping_roots_before_writes)
+{
+    fixture f;
+    f.options.inputs.game = &games::show24intl;
+    f.request.update.reset();
+    const auto stock = f.root / "stock";
+    f.options.other_install = [&] { return std::optional(stock); };
+    for (const auto& target : {stock, stock / "child", f.root, f.request.base / "child"})
+    {
+        f.request.install = target;
+        const auto result = run_setup(f.request, f.options);
+        CHECK(has(result.stages.front().findings, "install.overlap", finding_state::failed));
+        CHECK(!fs::exists(f.marker()) && !fs::exists(f.record()));
+    }
+    f.request.install = f.root / "edition";
+    CHECK(run_setup(f.request, f.options).finished());
+    CHECK(games::show24intl.inspect(f.request.install).state == record_state::ready);
+    CHECK(!fs::exists(stock));
+}
+
+TEST(show24intl_requires_matching_source_and_output_hashes_and_safe_paths)
+{
+    fixture f;
+    const auto out = f.root / "pack";
+    const auto target = out / "files" / "test.bin";
+    const auto valid = [&](std::string path, unsigned size)
+    {
+        write(out / "pack.json", std::string(R"({"edition":"intl-classic","revision":"1","base":[{"path":"eboot.bin","sha256":")") +
+            std::string(abc_hash) + R"("}],"files":[{"path":")" + path + R"(","size":)" + std::to_string(size) +
+            R"(,"sha256":")" + std::string(abc_hash) + R"("}]})");
+        return show24::edition::verify_pack(out, f.request.base).has_value();
+    };
+    write(target, "abc");
+    write(out / "outside", "abc");
+    CHECK(valid("test.bin", 3));
+    CHECK(!valid("../outside", 3));
+    CHECK(!valid("C:/outside", 3));
+    CHECK(!valid("test.bin", 2));
+    write(target, "xyz");
+    CHECK(!valid("test.bin", 3));
+    write(target, "abc");
+    write(f.request.base / "eboot.bin", "xyz");
+    CHECK(!valid("test.bin", 3));
 }

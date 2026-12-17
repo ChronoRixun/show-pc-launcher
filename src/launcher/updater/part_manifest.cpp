@@ -122,6 +122,7 @@ namespace parts
         const auto folder_files = doc.FindMember("mod_folder_files_v1");
         const auto faces = doc.FindMember("face_import_v1");
         const auto art_108 = doc.FindMember("art_overlay_108_v1");
+        const auto edition = doc.FindMember("edition");
         const auto offline = doc.FindMember("offline_only_v1");
         std::vector<std::string_view> keys{"schema", "part", "version", "channel", "min_launcher", "files", "compatibility"};
         if (overlay != doc.MemberEnd()) keys.emplace_back("mod_overlay_v1");
@@ -132,6 +133,7 @@ namespace parts
         if (faces != doc.MemberEnd()) keys.emplace_back("face_import_v1");
         if (art_108 != doc.MemberEnd()) keys.emplace_back("art_overlay_108_v1");
         if (offline != doc.MemberEnd()) keys.emplace_back("offline_only_v1");
+        if (edition != doc.MemberEnd()) keys.emplace_back("edition");
         const auto known_fields = object_has_keys(doc, keys);
         if (!known_fields ||
             !doc["schema"].IsUint() || doc["schema"].GetUint() != 1)
@@ -192,6 +194,12 @@ namespace parts
             if (*part != id::server || !art_108->value.IsBool())
                 return invalid("Only the server manifest can declare 1.08 art support.");
             result.art_overlay_108 = art_108->value.GetBool();
+        }
+        if (edition != doc.MemberEnd())
+        {
+            if (*part != id::profile || field(edition->value) != "intl-classic")
+                return invalid("Unknown runtime edition or misplaced edition marker.");
+            result.international_classic = true;
         }
         if (offline != doc.MemberEnd())
         {

@@ -43,6 +43,8 @@ namespace show23
         std::function<bool(const std::string&)> remember_unpacker;
         std::function<bool()> cancel;
         bool require_preview{};
+        // Resolve after acquiring the shared setup lock, before probing the destination.
+        std::function<std::optional<fs::path>()> other_install;
     };
 
     using setup_progress = std::function<void(const setup_report&)>;

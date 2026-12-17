@@ -117,6 +117,22 @@ def check_show24_wave2_server(staging, engine, stage):
         write(server, name, b"fixture\n")
     stage(staging / "legacy-show24", "0.1.7-beta.3", engine, server, game="show24")
 
+    recipe = staging / "authored"
+    write(recipe, "build_overlay.py", b"# Synthetic edition builder\n")
+    write(recipe, "recipe.json", b"{}")
+    pilot = staging / "pilot"
+    stage(pilot, "0.1.0", engine, server, game="show24intl", edition=recipe, min_launcher="1.9.13")
+    build = runpy.run_path(str(REPO / "tools/package-runtime.py"))["build"]
+    for capabilities in ([], ["offline-only-v1"]):
+        assets = build(pilot, "0.1.0", "show24intl", "1.9.13", capabilities=capabilities)
+        listing = json.loads(assets["set.json"])
+        assert listing["game"] == "show24intl" and listing["min_launcher"] == "1.9.13"
+        assert len(listing["parts"]) == 3 and listing.get("capabilities", []) == capabilities
+    profile = json.loads((pilot / "manifests/0.1.0/profile.json").read_bytes())
+    assert profile["edition"] == "intl-classic"
+    assert {entry["path"] for entry in profile["files"]} >= {"edition/build_overlay.py", "edition/recipe.json"}
+    print("International Classic stages the required recipe with either server policy")
+
     tag = "0.1.7-beta.4"
     added = {"pvp_match.py", "br_draft.py", "SOURCE.txt"}
     for name in added:

@@ -7,6 +7,7 @@
 #include "updater/part_store.hpp"
 #include "mods/game_mods.hpp"
 #include "games/show24/online.hpp"
+#include "games/show24/edition.hpp"
 #include "test_hooks/test_env.hpp"
 
 #include <WS2tcpip.h>
@@ -320,7 +321,7 @@ namespace show23
 
     const char* phase_name(play_phase phase)
     {
-        return std::array{"idle", "checking", "preparing", "certificates", "server", "playing", "stopping", "saving"}[static_cast<std::size_t>(phase)];
+        return std::array{"idle", "checking", "preparing", "certificates", "server", "playing", "stopping", "saving", "editionBuild"}[static_cast<std::size_t>(phase)];
     }
 
     static play_result run_game(const games::game_descriptor& game, const play_request& request, const play_options& options)
@@ -386,6 +387,8 @@ namespace show23
                 for (const auto& [name, value] : test_hooks::server_variables()) set_variable(environment, name, value);
 #endif
             }
+            if (with_manifest && &game == &games::show24intl)
+                environment.emplace_back(manifest_variable, show24::edition::manifest_path(request).native());
             if (with_manifest && (&game == &games::show23 || &game == &games::show24))
                 environment.emplace_back(manifest_variable, manifest.native());
             return environment;

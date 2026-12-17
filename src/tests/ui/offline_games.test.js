@@ -22,7 +22,21 @@ test('The normal game list does not add the hidden demos', async () => {
     const view = open();
     await view.clock.advance(0);
     assert.ok(view.id('show23'));
-    assert.ok(!view.id('show21') && !view.id('show22'));
+    assert.ok(!view.id('show21') && !view.id('show22') && !view.id('show24intl'));
+});
+
+test('International Classic explains the pilot on Home and Setup and offers no Mods page', async () => {
+    const view = open('24intl');
+    await view.clock.advance(0);
+    view.id('show24intl').click();
+    await view.clock.advance(0);
+    const note = 'International Classic pilot: offline Exhibition with 16 national teams. Other modes are not available yet.';
+    assert.equal(view.id('offline-demo').textContent, note);
+    assert.equal(view.id('mods').hidden, true);
+    view.id('setup-open').click();
+    await view.clock.advance(0);
+    assert.ok(view.id('setup-lede').textContent.includes(note));
+    assert.equal(view.id('setup-update').hidden, true);
 });
 
 for (const year of [21, 22]) {

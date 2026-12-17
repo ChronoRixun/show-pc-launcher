@@ -32,6 +32,7 @@ namespace games
         std::span<const char* const> files;
         // Only a version-gated server can omit card_import.py in its older parts.
         std::string_view minimum_card_server{};
+        bool international_classic{};
 
         template <std::size_t Count>
         constexpr server_requirements(const std::array<const char*, Count>& required,
@@ -142,6 +143,8 @@ namespace games
     bool show21_listed();
     extern const game_descriptor show22;
     bool show22_listed();
+    extern const game_descriptor show24intl;
+    bool show24intl_listed();
 #ifdef LAUNCHER_UPDATE_FIXTURE
     extern const game_descriptor fixture;
 #endif

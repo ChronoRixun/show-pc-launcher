@@ -311,7 +311,8 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
     const bool online_query = python && args.size() == 6 && std::wstring_view(args[1]) == L"-B";
     // A server of a pvp-online-v1 set: "run --install <install> --stop-file=<path>".
     const bool stop_option = python && (args.size() == 6 || args.size() == 7) && !online_query;
-    if ((python && !prepare && !online_query && !stop_option && args.size() != 5) || (engine && args.size() != 12 && !(args.size() == 13 && std::wstring_view(args[12]) == L"--show24-pvp")))
+    const bool pilot_offline = engine && args.size() == 10 && environment(L"BB_EDITION") == L"intl-classic";
+    if ((python && !prepare && !online_query && !stop_option && args.size() != 5) || (engine && !pilot_offline && args.size() != 12 && !(args.size() == 13 && std::wstring_view(args[12]) == L"--show24-pvp")))
         return 90;
 
     const auto cwd = fs::current_path();
@@ -326,7 +327,7 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
     std::uint16_t port_a{}, port_b{};
     if (!(std::ifstream(install / "test-modes") >> server_mode >> engine_mode >> port_a >> port_b >> prepare_mode >> game_key))
         return 92;
-    const bool show24 = game_key == "show24";
+    const bool show24 = game_key == "show24" || game_key == "show24intl";
     const auto& game = show24 ? games::show24 : games::show23;
     const auto cache = install / game.engine_cache / cache_key;
 
@@ -371,11 +372,11 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> args)
     if (engine)
     {
         if (!is(2, L"--content-profile") || !is(4, L"--app0") || !is(6, L"--user") || !is(8, L"--timeout") ||
-            !is(9, L"0") || !is(10, show24 ? L"--local-service-ca" : L"--show23-local-ca") ||
+            !is(9, L"0") || (!pilot_offline && !is(10, show24 ? L"--local-service-ca" : L"--show23-local-ca")) ||
             !fs::equivalent(cwd, image.parent_path()) ||
             !fs::equivalent(fs::path(args[1]), cache / "boot-linked.bin") ||
             !fs::equivalent(fs::path(args[3]), cache / "content.bin") || !fs::equivalent(fs::path(args[5]), base) ||
-            !fs::equivalent(fs::path(args[7]), native / "user") || !fs::equivalent(fs::path(args[11]), expected_ca))
+            !fs::equivalent(fs::path(args[7]), native / "user") || (!pilot_offline && !fs::equivalent(fs::path(args[11]), expected_ca)))
             return 91;
         if (environment(L"SystemDrive").empty() || environment(L"SystemRoot").empty() ||
             environment(L"BB_FULLSCREEN") != (engine_mode == "windowed" ? L"0" : L"1") ||
@@ -1193,6 +1194,21 @@ TEST(show24_capable_set_with_the_switch_off_adds_only_the_stop_file)
     CHECK(read(f.profile() / "engine-online") == "|Local Batter");
     CHECK(read(f.profile() / "engine-pvp-argument") == "no");
     CHECK(read(f.profile() / "server-stopped-by-file") == "yes");
+}
+
+TEST(show24intl_play_starts_the_local_service_only_for_server_sets)
+{
+    for (const bool offline : {false, true})
+    {
+        play_fixture f(games::show24intl);
+        f.modes("listen", "success");
+        f.request.offline_only = offline;
+        const auto result = run_game_play(f.game, f.request, f.options);
+        CHECK(result.message == std::string_view("finished"));
+        CHECK(f.pid("engine-pid") && !f.pid("online-pid"));
+        CHECK(bool(f.pid("server-pid")) == !offline);
+        CHECK(fs::exists(f.ca()) == !offline);
+    }
 }
 
 TEST(show24_set_without_the_capability_starts_the_server_as_before)

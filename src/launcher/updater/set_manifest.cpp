@@ -170,6 +170,11 @@ namespace set_manifest
         string(release_channel::channel_name(set.channel));
         writer.Key("min_launcher");
         string(set.min_launcher);
+        if (part == parts::id::profile && set.game == "show24intl")
+        {
+            writer.Key("edition");
+            string("intl-classic");
+        }
         if (part == parts::id::emulator && set.mod_overlay)
         {
             writer.Key("mod_overlay_v1");

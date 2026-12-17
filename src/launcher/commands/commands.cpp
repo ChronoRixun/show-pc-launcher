@@ -106,6 +106,9 @@ namespace commands
         constexpr command_names show22_commands{"get-show22", "setup-show22", "get-show22-setup",
             "cancel-show22-setup", "play-show22", "get-show22-play", "stop-show22-play", "verify-show22",
             "get-show22-verify", "repair-show22-runtime", "change-show22-runtime", "get-show22-runtime-repair"};
+        constexpr command_names show24intl_commands{"get-show24intl", "setup-show24intl", "get-show24intl-setup",
+            "cancel-show24intl-setup", "play-show24intl", "get-show24intl-play", "stop-show24intl-play", "verify-show24intl",
+            "get-show24intl-verify", "repair-show24intl-runtime", "change-show24intl-runtime", "get-show24intl-runtime-repair"};
         constexpr command_names fixture_commands{"get-fixture", "setup-fixture", "get-fixture-setup",
             "cancel-fixture-setup", "play-fixture", "get-fixture-play", "stop-fixture-play", "verify-fixture",
             "get-fixture-verify", "repair-fixture-runtime", "change-fixture-runtime", "get-fixture-runtime-repair"};
@@ -130,7 +133,8 @@ namespace commands
                     &descriptor == &games::show24 ? show24_commands :
                     &descriptor == &games::show20 ? show20_commands :
                     &descriptor == &games::show21 ? show21_commands :
-                    &descriptor == &games::show22 ? show22_commands : fixture_commands;
+                    &descriptor == &games::show22 ? show22_commands :
+                    &descriptor == &games::show24intl ? show24intl_commands : fixture_commands;
             }
 
             task verify;
@@ -213,6 +217,7 @@ namespace commands
                 if (games::show20_listed()) entries.try_emplace(games::show20.key, games::show20);
                 if (games::show21_listed()) entries.try_emplace(games::show21.key, games::show21);
                 if (games::show22_listed()) entries.try_emplace(games::show22.key, games::show22);
+                if (games::show24intl_listed()) entries.try_emplace(games::show24intl.key, games::show24intl);
 #ifdef LAUNCHER_UPDATE_FIXTURE
                 if (utils::test_instance::active()) entries.try_emplace(games::fixture.key, games::fixture);
 #endif
@@ -1352,6 +1357,12 @@ namespace commands
                                 std::string details;
                                 verified = parts::verify_play_runtime(runtime, launcher_update::running_version(), details,
                                     descriptor.server_script);
+                                if (verified && runtime.manifests[parts::index(parts::id::profile)]->international_classic !=
+                                    descriptor.server_files.international_classic)
+                                {
+                                    verified = false;
+                                    details = "The active runtime belongs to another edition.";
+                                }
                                 if (verified)
                                 {
                                     const auto server_folder = parts::component_folder(runtime, parts::id::server);
@@ -1471,7 +1482,7 @@ namespace commands
                     last_play = play_stop.load() ? show23::play_result{"stopped"} : std::move(outcome);
                     active_versus_result.clear();
                     play_status = idle;
-                    presence::shared().stopped();
+                    if (presence::game_of(descriptor.key)) presence::shared().stopped();
                     resume_after_play_or_match();
                 });
                 if (pause_import)

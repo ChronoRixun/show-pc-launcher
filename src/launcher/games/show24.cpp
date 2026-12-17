@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include "game.hpp"
 #include "show24/show24.hpp"
+#include "show24/edition.hpp"
 
 #include <utils/test_instance.hpp>
 
@@ -97,4 +98,34 @@ namespace games
         .build_launch_plan = ::show24::build_launch_plan,
         .roster_saves = roster_save_layout{"savedata/1/CUSA43942", true},
     };
+
+    bool show24intl_listed()
+    {
+#ifdef LAUNCHER_HIDE_SHOW24INTL_TILE
+        return utils::test_instance::active();
+#else
+        return true;
+#endif
+    }
+
+    // Same base and local service. Serialize setup with Show 24 while checking both roots,
+    // and share its activity lock because the two servers bind the same address.
+    constexpr game_descriptor show24intl = []
+    {
+        auto game = show24;
+        game.key = "show24intl";
+        game.display_name = "MLB The Show 24 International Classic";
+        game.update.version = "";
+        game.update.metadata_version = "";
+        game.runtime_repo = "ChronoRixun/show24intl-pc";
+        game.server_files.international_classic = true;
+        game.card_import = game.unlock_all_cards = game.mods = false;
+        game.roster_saves.reset();
+        game.install_folder = ::show24::edition::install_folder;
+        game.inspect = ::show24::edition::inspect_game;
+        game.setup = ::show24::edition::setup;
+        game.play = ::show24::edition::play;
+        game.build_launch_plan = ::show24::edition::build_launch_plan;
+        return game;
+    }();
 }

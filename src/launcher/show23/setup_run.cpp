@@ -222,6 +222,17 @@ namespace show23
             start(check);
             std::unique_lock lock(setup_lock(title), std::try_to_lock);
             if (!lock.owns_lock()) return fail("check.busy");
+            if (options.other_install)
+            {
+                if (const auto saved = options.other_install())
+                {
+                    const auto root = inspect(*saved, true);
+                    const auto target = inspect(request.install, true);
+                    if (root.error != path_error::none || target.error != path_error::none ||
+                        contains(root.path, target.path) || contains(target.path, root.path))
+                        return fail("install.overlap");
+                }
+            }
             auto checked = check_inputs(request, options.inputs);
             row().state = checked.passed() ? stage_state::done : stage_state::failed;
             row().findings = std::move(checked.findings);

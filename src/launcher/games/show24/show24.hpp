@@ -29,6 +29,8 @@ namespace show24
     std::optional<references> parse_references(std::string_view json);
 
     // The install folder this launcher uses for Show 24 (property show24-install).
+    std::optional<fs::path> saved_install(const char* key);
+    bool save_install(const char* key, const fs::path& install);
     std::optional<fs::path> install_folder();
     bool remember_install(const fs::path& install);
 

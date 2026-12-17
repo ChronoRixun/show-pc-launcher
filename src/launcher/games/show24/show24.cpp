@@ -146,7 +146,12 @@ namespace show24
 
     std::optional<fs::path> install_folder()
     {
-        const auto saved = utils::properties::load(install_property);
+        return saved_install(install_property);
+    }
+
+    std::optional<fs::path> saved_install(const char* key)
+    {
+        const auto saved = utils::properties::load(key);
         if (!saved) return std::nullopt;
         const auto path = utils::string::utf8_to_path(*saved);
         return is_local_path(path) ? std::optional(path) : std::nullopt;
@@ -154,11 +159,16 @@ namespace show24
 
     bool remember_install(const fs::path& install)
     {
+        return save_install(install_property, install);
+    }
+
+    bool save_install(const char* key, const fs::path& install)
+    {
         const auto properties = input_paths::inspect(utils::properties::get_appdata_path() / "user" / "properties.json", true);
         if (properties.error != input_paths::path_error::none || properties.directory || properties.links > 1) return false;
         const auto path = utils::string::path_to_utf8(install);
-        utils::properties::store(install_property, path);
-        return utils::properties::load(install_property) == path;
+        utils::properties::store(key, path);
+        return utils::properties::load(key) == path;
     }
 
     game_presence inspect(const fs::path& install)
@@ -179,6 +189,7 @@ namespace show24
         options.base = chosen->base;
         options.update = chosen->update;
         options.remember = remember_install;
+        if (games::show24intl_listed()) options.other_install = games::show24intl.install_folder;
         return run_setup(request, options, progress);
     }
 

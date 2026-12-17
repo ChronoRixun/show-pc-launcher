@@ -357,7 +357,7 @@
             setUp && !ready ? t('inPlace.runtimeMissing') :
             [game.firstStart && t('play.firstStart'), game.updated && !versionNote && t('play.baseOnly')].filter(Boolean).join(' ');
         status('game-source-notice', [sourceMessage, versionNote].filter(Boolean).join(' '));
-        $('discord-presence-notice').hidden = !state.presenceNotice;
+        $('discord-presence-notice').hidden = !state.presenceNotice || tile.desc.key === 'show24intl';
         // Running as administrator and an unwritable data folder are start-up facts, shown on Home.
         $('administrator-notice').hidden = !state.settings.elevated || state.administratorNoticeDismissed;
         const dataWritable = state.settings.dataWritable;
@@ -430,7 +430,7 @@
         if (more.parentElement.hidden) setGameMore(false);
         $('home-before').hidden = preview || setUp || missing;
         const baseOnly = tile.desc.updateVersion === '';
-        status('offline-demo', baseOnly ? t('game.offlineDemo') : '');
+        status('offline-demo', baseOnly ? t(tile.desc.key === 'show24intl' ? 'game.intlPilot' : 'game.offlineDemo') : '');
         $('home-update').hidden = baseOnly;
         $('home-install-step').textContent = baseOnly ? '2' : '3';
         $('home-update-label').textContent = baseOnly ? '' : t('game.beforeUpdate', { version: tile.desc.updateVersion });
@@ -1067,7 +1067,7 @@
         $('setup-progress').hidden = true;
         $('setup-title').textContent = t('setup.title', { game: tile.desc.displayName });
         const baseOnly = tile.desc.updateVersion === '';
-        $('setup-lede').textContent = baseOnly ? t('setup.baseOnly') + ' ' + t('game.offlineDemo') : t('setup.intro');
+        $('setup-lede').textContent = baseOnly ? t('setup.baseOnly') + ' ' + t(tile.desc.key === 'show24intl' ? 'game.intlPilot' : 'game.offlineDemo') : t('setup.intro');
         $('setup-update').hidden = baseOnly;
         $('setup-install-step').textContent = baseOnly ? '2' : '3';
         $('setup-update-label').textContent = baseOnly ? '' : t('setup.update', { version: tile.desc.updateVersion });
@@ -2960,7 +2960,7 @@
                 return;
             }
             // The one-time Discord notice: this Play is the first since the update, and presence is on.
-            if (state.settings.discordPresence !== false && state.settings.discordPresenceNotice === true) {
+            if (tile.desc.key !== 'show24intl' && state.settings.discordPresence !== false && state.settings.discordPresenceNotice === true) {
                 state.presenceNotice = true;
                 if (isCurrent(tile)) paintHome();
             }

@@ -133,6 +133,32 @@ namespace
     };
 }
 
+TEST(show24intl_runtime_requires_its_profile_and_builder_through_rollback)
+{
+    fixture old("0.2.0"), next("0.2.1");
+    auto pilot = show23_server;
+    pilot.international_classic = true;
+    CHECK(!parts::stage_bundled_runtime(old.bundle, old.install, next.version, pilot));
+    const auto mark = [](const fixture& f)
+    {
+        const auto path = f.bundle / "manifests" / f.version / "profile.json";
+        write(path, read(path).insert(1, R"("edition":"intl-classic",)"));
+    };
+    mark(old);
+    CHECK(!parts::stage_bundled_runtime(old.bundle, old.install, next.version, pilot));
+    for (auto* f : {&old, &next})
+    {
+        f->part("profile", "tools/profile", {"defaults.txt", parts::edition_builder});
+        mark(*f);
+    }
+    CHECK(!parts::stage_bundled_runtime(old.bundle, old.install, next.version, show23_server));
+    CHECK(parts::stage_bundled_runtime(old.bundle, old.install, next.version, pilot));
+    CHECK(!parts::inspect_bundled_runtime(next.bundle, old.install, next.version, show23_server).ready);
+    CHECK(parts::change_runtime(next.bundle, old.install, next.version, pilot, parts::runtime_change::update).empty());
+    CHECK(parts::change_runtime(next.bundle, old.install, next.version, pilot, parts::runtime_change::rollback).empty());
+    CHECK(parts::inspect_bundled_runtime(old.bundle, old.install, next.version, pilot).ready);
+}
+
 TEST(runtime_update_commits_a_verified_slot_and_preserves_the_previous_one)
 {
     fixture old("0.2.0"), next("0.2.1");

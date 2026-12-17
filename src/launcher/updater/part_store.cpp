@@ -273,6 +273,9 @@ namespace parts
                 return file.path == path && file.size != 0;
             });
         };
+        const auto& profile = runtime.manifests[index(id::profile)];
+        if (profile && profile->international_classic && !listed(id::profile, edition_builder))
+            return "The International Classic profile is missing its pack builder.";
         for (const auto* path : {brand::engine_executable, "MANIFEST.tsv", "bbport.ini", "input.ini", brand::engine_preparer,
                                 "prep/prepare.py", "prep/link_modules.py", "prep/link_libc.py", "prep/content_profile.py"})
             if (!listed(id::emulator, path)) return std::format("The game engine manifest does not cover {}.", path);

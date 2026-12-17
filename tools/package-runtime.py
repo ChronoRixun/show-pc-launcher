@@ -97,7 +97,7 @@ def build(runtime, version, game, min_launcher, previous=None, *, mod_overlay=Fa
     if capabilities:
         if any(not CAPABILITY.fullmatch(name) for name in capabilities) or len(set(capabilities)) != len(capabilities):
             raise ValueError("Capabilities must be unique lowercase identifiers of 1 to 64 letters, digits or hyphens.")
-        if "mod-overlay-v1" in capabilities and game not in ("show23", "show24"):
+        if "mod-overlay-v1" in capabilities and game not in ("show23", "show24", "show24intl"):
             raise ValueError("mod-overlay-v1 applies to Show 23 and Show 24.")
         for name in ("mod-folder-files-v1", "face-import-v1"):
             if name in capabilities and game != "show24":
@@ -116,6 +116,8 @@ def build(runtime, version, game, min_launcher, previous=None, *, mod_overlay=Fa
         earlier = {entry["part"]: entry for entry in listed["parts"]}
     assets, entries = {}, []
     for part, files in read_runtime(runtime).items():
+        if part == "profile" and (game == "show24intl") != bool(dict(files).get("edition/build_overlay.py")):
+            raise ValueError("Only show24intl requires the edition builder in its profile.")
         data = part_zip(files)
         sha = digest(data)
         kept = earlier.get(part)

@@ -13,7 +13,7 @@ namespace show24::online { class match_poller; }
 namespace show23
 {
     // saving: a server with a stop file is still finishing after about a second (a match result).
-    enum class play_phase { idle, checking, preparing, certificates, server, playing, stopping, saving };
+    enum class play_phase { idle, checking, preparing, certificates, server, playing, stopping, saving, editionBuild };
 
     struct play_result
     {

@@ -107,9 +107,16 @@ namespace parts
 #endif
         }
 
+        bool matching_edition(const installed_runtime& runtime, const server_layout required)
+        {
+            const auto& profile = runtime.manifests[index(id::profile)];
+            return (profile && profile->international_classic) == required.files.international_classic;
+        }
+
         bool complete_layout(const installed_runtime& runtime, const server_layout required)
         {
-            return play_layout_error(runtime, required.script).empty() && lists_server_files(runtime, required.files);
+            return matching_edition(runtime, required) && play_layout_error(runtime, required.script).empty() &&
+                lists_server_files(runtime, required.files);
         }
 
         bool copy_file_checked(const fs::path& source, const fs::path& target)
@@ -488,7 +495,7 @@ namespace parts
                 lhs.ratings_import == rhs.ratings_import && lhs.pvp_online == rhs.pvp_online &&
                 lhs.pvp_dd_modes == rhs.pvp_dd_modes && lhs.mod_folder_files == rhs.mod_folder_files &&
                 lhs.face_import == rhs.face_import && lhs.art_overlay_108 == rhs.art_overlay_108 &&
-                lhs.offline_only == rhs.offline_only &&
+                lhs.international_classic == rhs.international_classic && lhs.offline_only == rhs.offline_only &&
                 std::ranges::is_permutation(lhs.files, rhs.files, [](const auto& left, const auto& right)
                 {
                     return left.path == right.path && left.size == right.size && left.sha256 == right.sha256;
@@ -651,7 +658,8 @@ namespace parts
     {
         const auto active = read_runtime(install);
         std::string verification;
-        if (verify_play_runtime(active, launcher_version, verification, required.script))
+        if (!matching_edition(active, required)) verification = "The active runtime belongs to another edition.";
+        else if (verify_play_runtime(active, launcher_version, verification, required.script))
         {
             runtime_check status{true, false, false, {}};
             const auto source = read_runtime(bundle);
@@ -693,7 +701,12 @@ namespace parts
                                const server_layout required)
     {
         std::string verification;
-        if (verify_play_runtime(read_runtime(install), launcher_version, verification, required.script)) return true;
+        const auto ready = [&]
+        {
+            const auto active = read_runtime(install);
+            return matching_edition(active, required) && verify_play_runtime(active, launcher_version, verification, required.script);
+        };
+        if (ready()) return true;
         if (!runtime_selection_missing(install) || !separate_roots(bundle, install)) return false;
         const auto source = read_runtime(bundle);
         if (!frozen_source(source, launcher_version, required)) return false;
@@ -703,7 +716,7 @@ namespace parts
         if (inspect_fresh(bundle, install, release, launcher_version).state == fresh_state::invalid) return false;
 
         const runtime_lease lease(install, true, "stage");
-        if (verify_play_runtime(read_runtime(install), launcher_version, verification, required.script)) return true;
+        if (ready()) return true;
         if (!lease) return false;
         if (!server_state_error(install, server_version).empty()) return false;
         const auto fresh = inspect_fresh(bundle, install, release, launcher_version);
@@ -823,7 +836,7 @@ namespace parts
             supports_mod_folder_files(active) == supports_mod_folder_files(source) &&
             supports_face_import(active) == supports_face_import(source) &&
             supports_art_overlay_108(active) == supports_art_overlay_108(source) &&
-            offline_only(active) == offline_only(source) &&
+            matching_edition(active, required) && offline_only(active) == offline_only(source) &&
             verify_play_runtime(active, launcher_version, verification, required.script)) return {};
         if (const auto error = repair_error(install, source, active, release, launcher_version); !error.empty()) return error;
         if (runtime_process_running(active.root)) return "in-use";

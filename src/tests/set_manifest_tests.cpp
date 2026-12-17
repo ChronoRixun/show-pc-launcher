@@ -206,7 +206,7 @@ TEST(offline_only_is_carried_by_the_active_server_manifest)
 {
     std::string error;
     const std::vector<parts::file> files{{"fixture.bin", 1, std::string(64, 'a')}};
-    for (const auto* game : {"show21", "show22"})
+    for (const auto* game : {"show21", "show22", "show24intl"})
     {
         auto json = set_json("0.2.9", "stable", {}, R"("capabilities":["offline-only-v1"],)");
         json.replace(json.find("show23"), 6, game);
@@ -218,6 +218,7 @@ TEST(offline_only_is_carried_by_the_active_server_manifest)
         {
             auto& manifest = active.manifests[parts::index(part)];
             manifest = parts::parse(set_manifest::part_manifest_json(*set, part, files), error);
+            CHECK(manifest && manifest->international_classic == (part == parts::id::profile && set->game == "show24intl"));
             CHECK(manifest && manifest->offline_only == (part == parts::id::server));
         }
         CHECK(parts::offline_only(active));

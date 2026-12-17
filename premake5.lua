@@ -201,7 +201,7 @@ if _OPTIONS["update-fixture"] then defines {"LAUNCHER_UPDATE_FIXTURE"} end
 if _OPTIONS["test-hooks"] then defines {"LAUNCHER_BUILD_TEST_HOOKS"} end
 if _OPTIONS["hide-show24-tile"] then defines {"LAUNCHER_HIDE_SHOW24_TILE"} end
 if _OPTIONS["hide-show20-tile"] then defines {"LAUNCHER_HIDE_SHOW20_TILE"} end
-defines {"LAUNCHER_HIDE_SHOW21_TILE", "LAUNCHER_HIDE_SHOW22_TILE"}
+defines {"LAUNCHER_HIDE_SHOW21_TILE", "LAUNCHER_HIDE_SHOW22_TILE", "LAUNCHER_HIDE_SHOW24INTL_TILE"}
 kind "WindowedApp"
 language "C++"
 
@@ -262,7 +262,7 @@ filter {}
 
 -- Native unit tests are independent of the browser and exercise synthetic fixtures.
 project "show-pc-tests"
-defines {"LAUNCHER_HIDE_SHOW21_TILE", "LAUNCHER_HIDE_SHOW22_TILE"}
+defines {"LAUNCHER_HIDE_SHOW21_TILE", "LAUNCHER_HIDE_SHOW22_TILE", "LAUNCHER_HIDE_SHOW24INTL_TILE"}
 dependson {"show-pc-bootstrap"}
 if _OPTIONS["update-fixture"] then defines {"LAUNCHER_UPDATE_FIXTURE"} end
 if _OPTIONS["test-hooks"] then defines {"LAUNCHER_BUILD_TEST_HOOKS"} end
@@ -274,6 +274,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/games/show26_card_progress.cpp",
        "./src/launcher/games/show26_install.cpp",
        "./src/launcher/games/show21.cpp", "./src/launcher/games/show22.cpp",
+       "./src/launcher/games/show24/edition.cpp",
        "./src/launcher/games/show20.cpp", "./src/launcher/games/show20/show20.cpp",
        "./src/launcher/commands/game_status.cpp",
        "./src/launcher/updater/versioned_update_files.cpp", "./src/launcher/updater/release_channel.cpp",

@@ -47,6 +47,7 @@ namespace parts
         // the player's own 1.08 update while 1.00 runs.
         bool art_overlay_108{};
         bool offline_only{};
+        bool international_classic{};
     };
 
     using install_set = std::array<std::optional<manifest>, all.size()>;

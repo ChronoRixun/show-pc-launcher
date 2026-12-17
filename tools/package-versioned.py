@@ -123,6 +123,7 @@ GAMES = {
 # The offline sets still carry the same server part and embedded Python.
 GAMES["show21"] = GAMES["show20"].copy()
 GAMES["show22"] = GAMES["show20"].copy()
+GAMES["show24intl"] = GAMES["show24"].copy()
 
 
 def copy_engine(package_root, target, notices, kept=frozenset()):
@@ -196,7 +197,9 @@ def copy_file(source, destination):
 
 
 def stage_runtime(release, tag, engine, server, manual_mode=None, server_license=None, game="show23",
-                  *, min_launcher=None):
+                  *, min_launcher=None, edition=None):
+    if (game == "show24intl") != (edition is not None):
+        raise ValueError("Supply --edition only and always for show24intl.")
     layout = GAMES[game]
     tag_version = version(tag, layout["floor"])
     floor = min_launcher or tag
@@ -221,6 +224,14 @@ def stage_runtime(release, tag, engine, server, manual_mode=None, server_license
     profile = runtime / PARTS["profile"]
     profile.mkdir(parents=True)
     (profile / "defaults.txt").write_bytes(b"The game creates its profile at first start.\n")
+    if edition is not None:
+        # A dedicated recipe source directory, never a generated pack.
+        recipe = tree(edition)
+        if not recipe.get("build_overlay.py") or not recipe["build_overlay.py"].stat().st_size or any(
+                name.lower() == "pack.json" or name.lower().startswith("files/") for name in recipe):
+            raise ValueError("Expected build_overlay.py and authored recipe data only.")
+        for name, source in recipe.items():
+            copy_file(source, profile / "edition" / name)
     for part, folder in PARTS.items():
         files = tree(runtime / folder)
         if len(files) > 2048 or any(len(name) > 200 or " " in name for name in files):
@@ -228,6 +239,7 @@ def stage_runtime(release, tag, engine, server, manual_mode=None, server_license
         entries = [{"path": name, "size": path.stat().st_size, "sha256": digest(path)} for name, path in files.items()]
         save_json(manifests / (part + ".json"), {
             "schema": 1, "part": part, "version": tag, "channel": channel,
+            **({"edition": "intl-classic"} if edition and part == "profile" else {}),
             "min_launcher": floor, "files": entries, "compatibility": {
                 "launcher": ">=" + floor, **{other: "=" + tag for other in PARTS if other != part},
             },
@@ -384,6 +396,7 @@ if __name__ == "__main__":
     parser.add_argument("--runtime-version", help="Version of the bundled Show 23 runtime (required to package)")
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--server", type=Path, required=True)
+    parser.add_argument("--edition", type=Path, help="show24intl only. Folder with build_overlay.py and authored recipe data")
     parser.add_argument("--manual-mode", type=Path)
     parser.add_argument("--server-license", type=Path)
     parser.add_argument("--out", type=Path, default=REPO / "dist")
@@ -392,6 +405,8 @@ if __name__ == "__main__":
                         help="With --stage-only: the game whose runtime is staged (the launcher package carries show23)")
     args = parser.parse_args()
     try:
+        if args.edition and args.game != "show24intl":
+            raise ValueError("--edition requires --game show24intl.")
         if args.game != "show23" and not args.stage_only:
             raise ValueError("Only the Show 23 runtime travels in the launcher package; stage other games with --stage-only.")
         if args.stage_only and not args.version:
@@ -407,7 +422,7 @@ if __name__ == "__main__":
             with staging(args.out.parent) as root:
                 bundle = root / "bundle"
                 stage_runtime(bundle, args.version, args.engine, args.server, args.manual_mode, args.server_license,
-                              args.game, min_launcher=args.min_launcher)
+                              args.game, min_launcher=args.min_launcher, edition=args.edition)
                 bundle.rename(args.out)
             print(f"Staged runtime {args.version} in {args.out}")
         else:
