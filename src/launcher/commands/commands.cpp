@@ -905,10 +905,11 @@ namespace commands
                         descriptor.key, launcher_bundle(descriptor), *install));
                 write_game_status(response, install, game, status, first_start);
                 response.AddMember("cardImporting", card_importing, response.GetAllocator());
-                // No launcher bundle and no downloaded set: nothing to install yet (Show 24 until its
-                // engine and server are published); the page says so instead of a verification error.
+                // A set-up game with no engine and server and no launcher bundle to stage at Play: the page
+                // offers the install from Home (downloading the set if needed) instead of a verification error.
+                // A set downloaded from Settings > Updates does not change that: only that Home action installs it.
                 if (set_up && !status.current.value_or(parts::runtime_check{}).ready &&
-                    game_channel::release_of(bundle_root(descriptor)).empty() && parts::runtime_selection_missing(*install))
+                    game_channel::release_of(launcher_bundle(descriptor)).empty() && parts::runtime_selection_missing(*install))
                     response.AddMember("runtimeUnavailable", true, response.GetAllocator());
                 if (const auto blocked = shared_install_block())
                     response.AddMember("sharedInstallBlock", rapidjson::StringRef(blocked), response.GetAllocator());

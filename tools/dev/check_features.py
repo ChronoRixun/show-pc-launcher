@@ -5415,6 +5415,61 @@ def home_runtime_download(work, exe, env, name):
             "active": active["ready"], "zipRequests": [path for path in requests if path.endswith(".zip")]}
 
 
+def home_runtime_after_settings_download(work, exe, env, name):
+    """Set up with no runtime, then download the set from Settings (no install): Home still offers the install."""
+    instance = f"{name}-home-runtime-settings"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "home-runtime-settings"
+    base, install = root / "base", root / "install"
+    references = root / "references.json"
+    write(references, json.dumps({"base": show24_game_folder(base, False),
+                                  "update": show24_game_folder(root / "patch", True)}).encode("ascii"))
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    version = "0.1.1-beta.1"
+    draft = root / "draft"
+    stage_bundle(draft, version, game="show24")
+    source = SimpleNamespace(repo="ChronoRixun/show24-pc",
+                             sets={version: RUNTIME_SET["build"](draft, version, "show24", "1.1.0")}, tampered={})
+    cdp, first, second = available_ports()
+    game = {"game": "show24"}
+    with game_feed(source) as (feed, requests), session(instance, cdp, exe, dict(
+            env, LAUNCHER_FIXTURE_PORT=str(feed), LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}",
+            LAUNCHER_FIXTURE_SHOW24_REFERENCE=str(references))) as launcher:
+        expect(launcher.command("set-game-channel", {**game, "channel": "beta"}), True)
+        expect(launcher.command("setup-show24", {"kind": "folder", "base": str(base),
+                                                 "install": str(install)}), {"busy": True})
+        setup = launcher.wait_command("get-show24-setup", lambda s: not s["busy"], timeout=40)
+        expect(setup["stages"]["finish"]["state"], "done")
+        # The player downloads the set from Settings > Updates: a plain download installs nothing.
+        expect(launcher.command("check-game-channel", game), True)
+        launcher.wait_command("get-game-channel", lambda s: s["phase"] == "available", game)
+        expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+        downloaded = launcher.wait_command("get-game-channel", lambda s: not s["busy"] and s["phase"] != "downloading", game,
+                                           timeout=60)
+        assert not (install / "manifests/runtime.txt").exists(), "a Settings download must not install"
+        expect((downloaded["phase"], downloaded["installed"], downloaded["cached"], downloaded["firstInstall"]),
+               ("up-to-date", "", version, True))
+        status = launcher.wait_command("get-show24", lambda s: not s["checkingRuntime"])
+        expect(status.get("runtimeUnavailable"), True)
+        launcher.evaluate("document.getElementById('show24').click()")
+
+        def shown(expression):
+            return launcher.wait_command("get-games", lambda _: launcher.evaluate(
+                "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"), timeout=35)
+
+        shown("!$('home-runtime-download').hidden && !$('home-runtime-action').disabled && "
+              "$('home-runtime-action').textContent.includes('Install engine and server 0.1.1-beta.1') && $('play').disabled")
+        zips = len([path for path in requests if path.endswith(".zip")])
+        launcher.evaluate("document.getElementById('home-runtime-action').click()")
+        active = launcher.wait_command("get-show24", lambda s: s["ready"], timeout=60)
+        shown("$('home-runtime-download').hidden && !$('play').disabled")
+        expect((install / "manifests/runtime.txt").read_text().strip(), version)
+        expect(len([path for path in requests if path.endswith(".zip")]), zips)  # installed from the download
+        assert not visible_windows(launcher.pid)
+    return {"version": version, "phaseAfterSettingsDownload": downloaded["phase"], "active": active["ready"]}
+
+
 @contextlib.contextmanager
 def preload_stable_feed(directory, releases):
     """A loopback feed of game release lists and their assets, for the hidden -preload-stable mode.
@@ -7065,6 +7120,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show20-card-import", lambda: show20_card_import(work, exe, env, name))
     report.check("show20-ratings-queue", lambda: show20_ratings_queue(work, exe, env, name))
     report.check("home-runtime-download", lambda: home_runtime_download(work, exe, env, name))
+    report.check("home-runtime-after-settings-download", lambda: home_runtime_after_settings_download(work, exe, env, name))
     report.check("game-update-notice", lambda: game_update_notice(work, exe, env, name, packager))
     report.check("release-index-fallback", lambda: release_index_fallback(work, exe, env, name, packager))
     report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))

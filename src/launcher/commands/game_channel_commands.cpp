@@ -289,7 +289,10 @@ namespace commands::game_channel_commands
             const auto active = install.empty() ? std::string{} : game_channel::release_of(install);
             const auto launcher_bundle = state->hooks.launcher_bundle();
             const auto bundled = game_channel::release_of(launcher_bundle);
-            const auto selected = install.empty() ? game_channel::select_bundle(game, launcher_bundle) : launcher_bundle;
+            // Set up with no engine and server and no launcher bundle (staged at Play): the newest downloaded
+            // set waits for the game page's install action (commands.cpp runtimeUnavailable).
+            const bool first_install = !install.empty() && bundled.empty() && parts::runtime_selection_missing(install);
+            const auto selected = install.empty() || first_install ? game_channel::select_bundle(game, launcher_bundle) : launcher_bundle;
             const auto cached = selected != launcher_bundle ? game_channel::release_of(selected) : std::string{};
             const auto json = [&a](const std::string& text)
             {
@@ -303,6 +306,7 @@ namespace commands::game_channel_commands
             response.AddMember("installed", json(active), a);
             response.AddMember("bundled", json(bundled), a);
             response.AddMember("cached", json(cached), a);
+            response.AddMember("firstInstall", first_install, a);
             response.AddMember("phase", json(state->working && state->phase != "downloading" &&
                 state->phase != "installing" ? "checking" : state->phase), a);
             response.AddMember("busy", state->working, a);

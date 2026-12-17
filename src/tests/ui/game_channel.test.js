@@ -204,6 +204,42 @@ test('Home runtime download automatically checks the selected channel, installs 
     assert.equal(view.id('home-runtime-download').hidden, true);
 });
 
+test('A set downloaded from Settings before any install is offered on Home, and Settings points there', async () => {
+    // The game is set up with no engine and server; 0.1.6 was downloaded from Settings > Updates (not installed).
+    const version = '0.1.6';
+    const show24 = {
+        key: 'show24', displayName: 'MLB The Show 24', features: { runtimeChannel: true },
+        commands: { status: 'get-show24', setup: 'setup-show24', setupStatus: 'get-show24-setup' }
+    };
+    const missing = { ready: false, setUp: true, runtimeUnavailable: true, folder: 'Q:/Fixture/Show24' };
+    let ready = false;
+    const view = open({
+        'get-settings': { offline: false, channel: 'stable' },
+        'get-games': [show24],
+        'get-show24': () => ready ? { ...missing, ready: true, runtimeUnavailable: false } : missing,
+        'check-game-channel': () => true,
+        'get-game-channel': () => channel({
+            game: 'show24', installed: ready ? version : '', bundled: '', cached: ready ? '' : version,
+            firstInstall: !ready, channel: 'stable', phase: 'up-to-date', latest: version, missing: 0
+        }),
+        'download-game-channel': () => { ready = true; return true; }
+    });
+    await view.clock.advance(0);
+    assert.equal(view.id('game-channel-status-show24').textContent,
+        '0.1.6 is downloaded but not installed yet. On the game page, choose Install engine and server 0.1.6.');
+    assert.equal(view.id('home-runtime-download').hidden, false);
+    assert.equal(view.id('home-runtime-action').textContent, 'Install engine and server 0.1.6');
+    assert.equal(view.id('play').disabled, true);
+    view.id('home-runtime-action').click();
+    await view.clock.advance(0);
+    const request = view.sent('download-game-channel')[0].payload;
+    assert.equal(request.version, version);
+    assert.equal(request.activate, true);
+    await view.clock.advance(400);
+    assert.equal(view.id('play').disabled, false);
+    assert.equal(view.id('home-runtime-download').hidden, true);
+});
+
 test('Home runtime download can be canceled and the same version remains available', async () => {
     const view = missingRuntime();
     await view.clock.advance(0);

@@ -25,7 +25,7 @@
 
     function line(info, installed, source) {
         if (!installed && info.cached && ['idle', 'offline', 'unpublished', 'up-to-date'].includes(info.phase))
-            return t('gameChannel.cachedForSetup', { version: info.cached });
+            return t(info.firstInstall ? 'gameChannel.cachedForInstall' : 'gameChannel.cachedForSetup', { version: info.cached });
         switch (info.phase) {
             case 'checking': return t('gameChannel.checking');
             case 'installing': return t('gameChannel.installing');
