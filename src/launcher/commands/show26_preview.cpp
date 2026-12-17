@@ -1009,21 +1009,11 @@ namespace commands::show26_preview
             const auto result = invoke(runtime, runtime.prepare, args, stop, operation, migrate);
             if (!result.message.empty() || stop.stop_requested()) return result;
             const auto input = persistent::prepared_key(root, runtime);
-            if (input.empty() || (migrate && !carried(run, &legacy, runtime.version)))
+            if (!state.stage({runtime.version, runtime.fingerprint, input}, !legacy.run_id.empty()) ||
+                (migrate && !carried(run, &legacy, runtime.version)))
                 return {"Preparation did not publish a verified Show 26 selection or carry-over receipt.", result.log};
 
             state.dump = dump;
-            if (state.current.version == runtime.version && !state.trial)
-                state.current = {runtime.version, runtime.fingerprint, input};
-            else
-            {
-                state.trial = {runtime.version, runtime.fingerprint, input};
-                if (!state.current && !legacy.run_id.empty())
-                {
-                    state.previous = {};
-                    state.previous_legacy = true;
-                }
-            }
             if (operation == task::setup) advance(step::finish);
             if (!persistent::write(root, state)) return {"Could not save the pending Show 26 package selection."};
             {
@@ -1036,7 +1026,7 @@ namespace commands::show26_preview
         outcome restore_managed(const fs::path& root, persistent::selection state, const selection& legacy,
                                 const std::string& expected, const std::stop_token stop)
         {
-            const auto rollback = state.trial ? state.current : state.previous;
+            const auto rollback = state.rollback();
             if (rollback)
             {
                 if (rollback.version != expected) return {"The Show 26 restore target has changed."};
@@ -1048,12 +1038,7 @@ namespace commands::show26_preview
                 if (!result.message.empty() || stop.stop_requested()) return result;
                 const auto key = persistent::prepared_key(root, package);
                 if (key.empty()) return {"The previous Show 26 set did not publish a prepared selection."};
-                if (!state.trial)
-                {
-                    state.previous = state.current;
-                    state.previous_legacy = false;
-                }
-                state.current = {package.version, package.fingerprint, key};
+                state.restore({package.version, package.fingerprint, key});
             }
             else
             {
@@ -1065,8 +1050,8 @@ namespace commands::show26_preview
                 if (auto error = show26::verify_package(package); !error.empty()) return {std::move(error)};
                 if (state.current) state.previous = std::exchange(state.current, {});
                 state.previous_legacy = false;
+                state.trial = {};
             }
-            state.trial = {};
             if (!persistent::write(root, state)) return {"Could not save the restored Show 26 selection."};
             return {};
         }
@@ -1215,7 +1200,7 @@ namespace commands::show26_preview
                     std::lock_guard lock(mutex);
                     retry = retry_cleanup || !checked_cleanup;
                 }
-                if (confirmed || (retry && persistent::can_clean(state))) clean_managed(root, !confirmed);
+                if (confirmed || (retry && persistent::can_clean(state))) clean_managed(root, true);
             }
             if (confirmation_failed) return {"Show 26 started, but the trial could not be confirmed."};
             return result;
@@ -1991,19 +1976,22 @@ namespace commands::show26_preview
         const bool uses_sets = offered_set || state.selected() || (cached_set &&
             (!cached || release_channel::compare(cached_set->version, cached->set.version) >= 0) &&
             (!offered_package || release_channel::compare(cached_set->version, offered_package->set.version) >= 0));
-        const auto set_ready = cached_set && newer(cached_set->version);
-        const auto set_available = offered_set && newer(offered_set->set.version) &&
-            (!cached_set || release_channel::compare(offered_set->set.version, cached_set->version) > 0);
+        const auto cached_notice = game_channel_commands::load_notice(show26::key);
+        const auto usable = cached_notice && cached_notice->channel == selected ? cached_notice : std::nullopt;
+        const auto refused = game_channel_commands::declined_version(show26::key);
+        const auto sets_status = persistent::set_channel(state,
+            {installed_version, cached_set ? cached_set->version : "", launcher, refused},
+            offered_set ? offered_set->set.version : "", offered_package ? std::nullopt : usable, is_offline);
         const auto available = !uses_sets && offered_package && newer(offered_package->set.version) &&
             (!cached || release_channel::compare(offered_package->set.version, cached->set.version) > 0);
-        const auto rollback = state.trial ? state.current : state.previous;
+        const auto rollback = state.rollback();
         const auto restore = rollback ? rollback.version :
             state.previous_legacy && prepared(installed) && prepared_images(installed) ? installed.version : std::string{};
-        const bool has_run = state.current || !installed.run_id.empty();
+        const bool has_run = state.selected() || !installed.run_id.empty();
         const auto version = field(request, "version");
         if (action == "update")
         {
-            response.SetBool(state.valid && uses_sets && !state.trial && set_ready && has_run &&
+            response.SetBool(uses_sets && sets_status.ready && has_run &&
                 version == cached_set->version && begin(task::update, {}, {}, {}, false, version));
             return;
         }
@@ -2016,10 +2004,10 @@ namespace commands::show26_preview
         }
         if (action == "download")
         {
-            const bool matches = uses_sets ? set_available && version == offered_set->set.version :
+            const bool matches = uses_sets ? sets_status.available && version == offered_set->set.version :
                 available && version == offered_package->set.version;
             auto files = downloaded_zip_commands::selection(request);
-            response.SetBool(!is_offline && matches && !state.trial &&
+            response.SetBool(!is_offline && matches &&
                 (!downloaded_zip_commands::manual(request) || !files.empty()) &&
                 begin(task::download, {}, {}, {}, false, {}, {}, {}, std::move(files)));
             return;
@@ -2036,13 +2024,12 @@ namespace commands::show26_preview
         const bool cleaning = active == task::cleanup;
         const bool confirming = active == task::play && std::string_view(phase) == "confirming";
         const auto channel_phase = transferring ? "downloading" : checking ? "checking" : changing ? "preparing" : cleaning ? "cleaning" :
-            confirming ? "confirming" : state.trial ? "pending" : !channel_error.message.empty() ? "error" :
-            !is_offline && (uses_sets ? set_available : available) ? "available" :
-            (uses_sets ? set_ready : downloaded) ? "ready" : is_offline ? "offline" : unpublished ? "unpublished" :
+            confirming ? "confirming" : sets_status.phase == "pending" ? "pending" : !channel_error.message.empty() ? "error" :
+            uses_sets && !sets_status.phase.empty() ? sets_status.phase.c_str() : !is_offline && available ? "available" :
+            !uses_sets && downloaded ? "ready" : is_offline ? "offline" : unpublished ? "unpublished" :
             (offered_package || offered_set) ? "up-to-date" : "idle";
         const auto latest = uses_sets ?
-            (state.trial ? state.trial.version : (set_available || transferring) && offered_set ? offered_set->set.version :
-             cached_set ? cached_set->version : installed_version) :
+            (transferring && offered_set ? offered_set->set.version : sets_status.latest) :
             ((available || transferring) && offered_package ? offered_package->set.version :
              cached ? cached->set.version : installed_version);
         if (!kept_bytes && !cleaning)
@@ -2053,6 +2040,7 @@ namespace commands::show26_preview
         add_text(response, "setting", channel_setting(), a);
         add_text(response, "channel", release_channel::channel_name(selected), a);
         add_text(response, "installed", installed_version, a);
+        add_text(response, "trialVersion", state.trial.version, a);
         add_text(response, "bundled", uses_sets ? (cached_set ? cached_set->version : "") :
             (cached ? cached->set.version : ""), a);
         add_text(response, "latest", latest, a);
@@ -2061,9 +2049,9 @@ namespace commands::show26_preview
         add_setup_error(response, channel_error.code, channel_error.path);
         response.AddMember("checkFailed", check_failed, a);
         response.AddMember("checkNote", check_note, a);
-        if (!is_offline && !state.trial && uses_sets && set_available)
+        if (sets_status.available)
             downloaded_zip_commands::status(response, a, downloaded_zip::assets(offered_set->set.parts), channel_import_error);
-        if (!is_offline && !state.trial && available)
+        if (!is_offline && available)
         {
             const auto& set = offered_package->set;
             downloaded_zip_commands::status(response, a,
@@ -2090,7 +2078,7 @@ namespace commands::show26_preview
         }
         response.AddMember("reopen", reopen, a);
         response.AddMember("carryOver", downloaded && cached->carry_over && !reopen, a);
-        response.AddMember("missing", uses_sets ? (set_available ? missing_parts : 0) :
+        response.AddMember("missing", uses_sets ? (sets_status.available ? missing_parts : 0) :
             (available ? packages::missing_bytes(root, offered_package->set) : 0), a);
         response.AddMember("done", transferring ? bytes_done : 0, a);
         response.AddMember("total", transferring ? bytes_total : 0, a);
@@ -2104,49 +2092,15 @@ namespace commands::show26_preview
         add_text(response, "needsLauncher", needs_launcher, a);
         add_text(response, "needsVersion", needs_version, a);
 
-        // The tile's update notice: a multipart set can be updated and played in one go once the game is set up.
-        const auto cached_notice = game_channel_commands::load_notice(show26::key);
-        const auto usable = cached_notice && cached_notice->channel == selected ? cached_notice : std::nullopt;
-        const auto outgrown = usable && !usable->needs_launcher.empty() &&
-            !update_notice::needs_newer_launcher(*usable, launcher);
-        const bool updatable = !is_offline && state.valid && state.selected() && has_run && !state.trial;
-        std::string kind, notice_version, notice_needs;
-        std::uint64_t notice_size{};
-        const auto newer_than_cached = [&](const std::string& version)
-        {
-            return newer(version) && (!cached_set || release_channel::compare(version, cached_set->version) > 0);
-        };
-        if (updatable && usable && !outgrown && usable->needs_launcher.empty() && !usable->version.empty() &&
-            newer_than_cached(usable->version))
-        {
-            kind = "available";
-            notice_version = usable->version;
-            notice_size = offered_set && offered_set->set.version == notice_version ? missing_parts : usable->size;
-        }
-        else if (updatable && set_ready)
-        {
-            kind = "ready";
-            notice_version = cached_set->version;
-        }
-        else if (updatable && usable && !outgrown && !usable->needs_launcher.empty() && newer_than_cached(usable->version))
-        {
-            kind = "needsLauncher";
-            notice_version = usable->version;
-            notice_needs = usable->needs_launcher;
-        }
-        const auto refused = game_channel_commands::declined_version(show26::key);
-        if (update_notice::declined(notice_version, refused))
-        {
-            kind.clear();
-            notice_version.clear();
-            notice_size = 0;
-        }
+        auto update = active == task::none && !checking ? sets_status.notice : update_notice::notice{};
+        if (update.kind == "available" && offered_set && offered_set->set.version == update.version)
+            update.size = missing_parts;
         rapidjson::Value notice(rapidjson::kObjectType);
-        add_text(notice, "kind", kind, a);
+        add_text(notice, "kind", update.kind, a);
         add_text(notice, "declined", refused, a);
-        add_text(notice, "version", notice_version, a);
-        notice.AddMember("size", notice_size, a);
-        add_text(notice, "minLauncher", notice_needs, a);
+        add_text(notice, "version", update.version, a);
+        notice.AddMember("size", update.size, a);
+        add_text(notice, "minLauncher", update.min_launcher, a);
         notice.AddMember("due", state.valid && state.selected() && game_channel_commands::notice_due(cached_notice, selected), a);
         notice.AddMember("checkedAt", usable ? usable->checked_at : 0, a);
         notice.AddMember("playAfter", checks.play_after(update_notice::now_ms(), usable), a);

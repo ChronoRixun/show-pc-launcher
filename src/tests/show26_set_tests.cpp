@@ -285,6 +285,82 @@ TEST(show26_setup_distinguishes_a_different_app0_from_a_damaged_selection)
     CHECK(damaged.path.empty());
 }
 
+TEST(show26_pending_trial_offers_and_stages_only_newer_sets)
+{
+    set_fixture f;
+    f.fill();
+    const auto install = f.root / "managed";
+    const auto current = f.offer("0.1.15-beta.2");
+    const auto trial = f.offer("0.1.15-beta.3");
+    const auto next = f.offer("0.1.15-beta.7");
+    const auto fetch = [&](const show26_sets::offer& offer)
+    {
+        const auto result = show26_sets::fetch(f.root, offer, {}, copy_download);
+        CHECK(result.error.empty());
+        const auto package = show26::read_package(result.package);
+        return show26_install::slot{package.version, package.fingerprint, std::string(64, 'a')};
+    };
+    show26_install::selection state;
+    state.dump = f.root / "dump";
+    state.current = fetch(current);
+    state.trial = fetch(trial);
+    CHECK(show26_install::write(install, state));
+    const auto beta = release_channel::channel::beta;
+    const auto status = [&](const std::string& version, bool live = true, bool offline = false,
+                            std::string_view declined = {})
+    {
+        const auto cache = show26_sets::newest(f.root, beta, "1.9.12");
+        CHECK(cache.has_value());
+        const update_notice::entry saved{beta, version, {}, 2048, 1};
+        return show26_install::set_channel(state, {state.current.version, cache ? cache->version : "", "1.9.12", declined},
+            live ? version : "", saved, offline);
+    };
+    for (const auto& candidate : {current.set.version, trial.set.version})
+    {
+        const auto same = status(candidate);
+        CHECK(same.phase == "pending" && same.latest == trial.set.version);
+        CHECK(!same.available && !same.ready && same.notice.kind.empty());
+    }
+    const auto saved = status(next.set.version, false);
+    CHECK(saved.phase == "pending" && !saved.available && saved.notice.kind == "available");
+    const auto offline = status(next.set.version, true, true);
+    CHECK(offline.phase == "pending" && !offline.available && offline.notice.kind.empty());
+    CHECK(status(next.set.version, true, false, next.set.version).notice.kind.empty());
+    state.valid = false;
+    const auto damaged = status(next.set.version);
+    CHECK(!damaged.available && !damaged.ready && damaged.notice.kind.empty());
+    state.valid = true;
+    const auto offer = status(next.set.version);
+    CHECK(offer.phase == "available" && offer.latest == next.set.version && offer.available);
+    CHECK(offer.notice.kind == "available" && offer.notice.version == next.set.version);
+    const auto downloaded = fetch(next);
+    const auto ready = status(next.set.version);
+    CHECK(ready.phase == "ready" && ready.latest == next.set.version && ready.ready && !ready.available);
+    CHECK(ready.notice.kind == "ready" && ready.notice.version == next.set.version);
+
+    // Prepare failed to publish a selection for the new package.
+    const auto package = show26::read_package(show26_sets::folder(f.root, downloaded.version));
+    CHECK(!state.stage({package.version, package.fingerprint, show26_install::prepared_key(install, package)}, false));
+    CHECK(state.trial.version == trial.set.version && show26_install::read(install).trial.version == trial.set.version);
+    CHECK(state.stage(downloaded, false));
+    CHECK(show26_install::write(install, state));
+    state = show26_install::read(install);
+    CHECK(state.current.version == current.set.version && state.trial.version == next.set.version);
+    CHECK(status(next.set.version).phase == "pending");
+    auto restored = state;
+    CHECK(restored.rollback().version == current.set.version);
+    restored.restore(restored.rollback());
+    CHECK(!restored.trial && restored.current.version == current.set.version);
+    state.confirm();
+    CHECK(!state.trial && state.current.version == next.set.version && state.previous.version == current.set.version);
+
+    show26_install::selection migrated;
+    CHECK(migrated.stage(fetch(trial), true));
+    CHECK(migrated.stage(downloaded, true));
+    migrated.confirm();
+    CHECK(migrated.previous_legacy && !migrated.previous);
+}
+
 TEST(show26_trial_reopens_pending_and_only_exact_ready_receipts_confirm)
 {
     set_fixture fixture;
@@ -407,6 +483,25 @@ namespace
         return file && DeviceIoControl(file.get(), FSCTL_SET_REPARSE_POINT, buffer.data(),
             static_cast<DWORD>(buffer.size()), nullptr, 0, &used, nullptr);
     }
+}
+
+TEST(show26_confirmation_cleanup_keeps_a_newer_download_and_its_parts)
+{
+    cleanup_fixture f;
+    auto pending = f.journal;
+    pending.trial = pending.current;
+    pending.current = std::exchange(pending.previous, {});
+    CHECK(show26_install::write(f.install, pending));
+    f.zip(1, {"server/olserver.py"}, "new server");
+    const auto next = f.offer("0.1.9");
+    const auto result = show26_sets::fetch(f.packages, next, {}, copy_download);
+    CHECK(result.error.empty());
+    pending.confirm();
+    CHECK(show26_install::write(f.install, pending));
+    const auto cleaned = f.clean();
+    CHECK(cleaned.kept.has_value() && !cleaned.retry);
+    CHECK(show26_sets::cached(f.packages, next.set.version).has_value());
+    CHECK(show26_sets::missing_bytes(f.packages, next.set) == 0);
 }
 
 TEST(show26_cleanup_removes_accounted_and_unused_legacy_packages_only_after_two_confirmations)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "show26.hpp"
+#include "updater/update_notice.hpp"
 
 #include <optional>
 #include <cstddef>
@@ -24,9 +25,22 @@ namespace show26_install
         bool valid{true};
 
         const slot& selected() const { return trial ? trial : current; }
+        const slot& rollback() const { return trial ? current : previous; }
+        bool stage(slot prepared, bool has_legacy);
+        void restore(slot prepared);
         void confirm();
         std::vector<std::string> retained_versions() const;
     };
+
+    struct set_update
+    {
+        std::string phase, latest;
+        bool available{}, ready{};
+        update_notice::notice notice;
+    };
+
+    set_update set_channel(const selection& state, update_notice::local here, std::string_view offer,
+                           const std::optional<update_notice::entry>& saved, bool offline);
 
     // Windows without long paths stops at 259 characters. Prepare's deepest path is 159 characters
     // below the data root, so a data root over 99 characters can fail; warn with a margin at 80.
@@ -55,5 +69,5 @@ namespace show26_install
     bool can_clean(const selection& state);
     bool has_archives(const fs::path& install);
     std::uint64_t kept_bytes(const fs::path& install, const fs::path& packages);
-    cleanup_result cleanup(const fs::path& install, const fs::path& packages, bool keep_newer = false);
+    cleanup_result cleanup(const fs::path& install, const fs::path& packages, bool keep_newer = true);
 }

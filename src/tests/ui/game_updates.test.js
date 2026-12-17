@@ -470,6 +470,56 @@ test('game updates: Friend Match Host and Join ask first; Cancel hosts nothing',
     assert.equal(view.sent('join-versus').length, 1);
 });
 
+test('game updates: Show 26 keeps the trial visible alongside a newer download and Update', async () => {
+    const trialVersion = '0.1.15-beta.3';
+    const model = channelModel('show26', { active: '0.1.15-beta.2', offered: '0.1.15-beta.7', live: true });
+    const view = open({ games: [show26], channels: { show26: model }, replies: {
+        'get-game-channel': () => ({ ...model.info(), multipart: true, hasRun: true, trialVersion,
+            requiresOnline: true, restore: model.active, phase: model.notice ? model.info().phase : 'pending' })
+    } });
+    await view.clock.advance(0);
+    const badge = view.id('show26').querySelector('.nav-update-status');
+    const confirmation = view.id('show26-confirmation');
+    const download = () => view.id('game-channel-download-show26');
+    assert.equal(badge.hidden, false);
+    assert.equal(badge.getAttribute('title'), 'Update available · ' + model.offered);
+    assert.ok(view.id('game-channel-status-show26').textContent.includes(model.offered));
+    assert.equal(download().hidden, false);
+    assert.equal(download().disabled, false);
+    assert.equal(download().textContent, 'Download ' + model.offered);
+    assert.equal(confirmation.hidden, false);
+    assert.ok(confirmation.textContent.startsWith(trialVersion + ' is ready to try.'));
+    assert.match(confirmation.textContent, /local Diamond Dynasty server/);
+    download().click();
+    await view.clock.until(() => view.id('settings-update-show26'), 5000, 'Update');
+    assert.equal(view.sent('download-game-channel')[0].payload.version, model.offered);
+    assert.ok(view.id('game-channel-status-show26').textContent.includes(model.offered));
+    assert.ok(confirmation.textContent.includes(trialVersion));
+    model.downloaded = false;
+    model.offered = trialVersion;
+    model.notice = '';
+    await view.window.GameChannelView.reread();
+    assert.equal(badge.hidden, true);
+    assert.equal(download().hidden, true);
+    assert.equal(view.id('game-channel-status-show26').hidden, true);
+    assert.equal(confirmation.hidden, false);
+    assert.ok(confirmation.textContent.includes(trialVersion));
+});
+
+test('game updates: Show 26 refreshes a saved offer before downloading over a trial', async () => {
+    const model = channelModel('show26', { active: '0.1.15-beta.2', offered: '0.1.15-beta.7' });
+    const view = open({ games: [show26], channels: { show26: model }, choices: ['Update and play'], replies: {
+        'get-game-channel': () => model.live ? model.info() :
+            { ...model.info(), phase: 'pending', trialVersion: '0.1.15-beta.3', latest: '0.1.15-beta.3' }
+    } });
+    await view.clock.advance(0);
+    assert.equal(view.id('game-channel-download-show26').hidden, true);
+    view.id('play').click();
+    await view.clock.until(() => view.sent('play-show26').length, 20000, 'Play');
+    const commands = ['check-game-channel', 'download-game-channel', 'update-show26-package', 'play-show26'];
+    assert.deepEqual(order(view, commands), commands);
+});
+
 test('game updates: Show 26 names the large download and switches with its own command', async () => {
     const model = channelModel('show26', { offered: '0.1.11', size: 1.8 * 1024 ** 3, live: true });
     const view = open({ games: [show26], channels: { show26: model }, choices: ['Update and play'] });

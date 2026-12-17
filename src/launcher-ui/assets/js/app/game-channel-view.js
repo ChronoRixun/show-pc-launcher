@@ -23,6 +23,11 @@
         return mb >= 1 ? t('gameChannel.mb', { size: mb.toFixed(mb >= 100 ? 0 : 1) }) : t('gameChannel.kb', { size: Math.max(1, Math.round((bytes || 0) / 1024)) });
     }
 
+    function pendingTrial(info) {
+        return t(info.requiresOnline ? 'show26.pendingOnline' : 'show26.pending',
+            { version: info.trialVersion || info.latest });
+    }
+
     function line(info, installed, source) {
         if (!installed && info.cached && ['idle', 'offline', 'unpublished', 'up-to-date'].includes(info.phase))
             return t(info.firstInstall ? 'gameChannel.cachedForInstall' : 'gameChannel.cachedForSetup', { version: info.cached });
@@ -44,8 +49,7 @@
             case 'cleaning': return t('show26.cleaning');
             case 'preparing': return t('show26.preparingUpdate');
             case 'confirming': return t('play.confirming');
-            case 'pending': return t(info.requiresOnline ? 'show26.pendingOnline' : 'show26.pending',
-                { version: info.latest });
+            case 'pending': return pendingTrial(info);
             case 'unpublished': return t(info.game === 'show26' ? 'show26.unpublished' : 'gameChannel.unpublished');
             case 'offline': return t('gameChannel.offline');
             case 'error':
@@ -240,9 +244,9 @@
                 restore.disabled = !!info.blocked;
                 restore.textContent = info.restore ? t('show26.restore') + ' (' + info.restore + ')' : '';
                 const confirmation = $('show26-confirmation');
-                const confirmationText = confirming ? message : '';
+                const confirmationText = confirming ? message : info.trialVersion ? pendingTrial(info) : '';
                 if (confirmation.textContent !== confirmationText) confirmation.textContent = confirmationText;
-                confirmation.hidden = !confirming;
+                confirmation.hidden = !confirmationText;
                 const note = $('show26-update-note');
                 note.hidden = info.multipart ? !(info.phase === 'pending' && info.error) :
                     info.phase !== 'ready' || !info.hasRun;

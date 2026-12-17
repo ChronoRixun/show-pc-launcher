@@ -572,6 +572,55 @@ namespace show26_install
         };
     }
 
+    set_update set_channel(const selection& state, update_notice::local here, const std::string_view offer,
+                           const std::optional<update_notice::entry>& saved, const bool offline)
+    {
+        set_update result;
+        // A saved notice can light the badge. Only a live offer can supply the ZIPs.
+        if (state.trial) here.active = state.trial.version;
+        const auto newer = [&](const std::string_view version)
+        {
+            return !version.empty() && (here.active.empty() || release_channel::compare(version, here.active) > 0);
+        };
+        result.available = state.valid && !offline && newer(offer) &&
+            (here.newest.empty() || release_channel::compare(offer, here.newest) > 0);
+        result.ready = state.valid && newer(here.newest);
+        if (result.available) result.phase = "available";
+        else if (result.ready) result.phase = "ready";
+        else if (state.trial) result.phase = "pending";
+        result.latest = result.available ? offer :
+            result.phase == "pending" || here.newest.empty() ? here.active : here.newest;
+        if (state.valid && !offline && state.selected()) result.notice = update_notice::classify(saved, here);
+        return result;
+    }
+
+    bool selection::stage(slot prepared, const bool has_legacy)
+    {
+        if (prepared.input_key.empty()) return false;
+        if (current.version == prepared.version && !trial) current = std::move(prepared);
+        else
+        {
+            trial = std::move(prepared);
+            if (!current && has_legacy)
+            {
+                previous = {};
+                previous_legacy = true;
+            }
+        }
+        return true;
+    }
+
+    void selection::restore(slot prepared)
+    {
+        if (!trial)
+        {
+            previous = current;
+            previous_legacy = false;
+        }
+        current = std::move(prepared);
+        trial = {};
+    }
+
     void selection::confirm()
     {
         if (!trial) return;
