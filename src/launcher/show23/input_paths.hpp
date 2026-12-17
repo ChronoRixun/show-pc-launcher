@@ -58,6 +58,11 @@ namespace show23::input_paths
     location inspect(const fs::path& path, bool allow_missing = false, bool read_file = false, bool allow_writers = false);
     bool contains(const fs::path& directory, const fs::path& path);
     bool read_at(HANDLE file, std::uint64_t offset, std::span<char> out);
+    struct folder_totals
+    {
+        std::uint64_t files{}, bytes{};
+    };
+    std::optional<folder_totals> game_data_totals(const fs::path& folder, const std::function<bool()>& cancel);
     std::optional<std::uint64_t> folder_size(const fs::path& folder, bool skip_reparse = false,
                                              const std::function<bool()>& cancel = {});
     bool probe(const fs::path& existing, bool creating_folder);

@@ -52,7 +52,7 @@
             features: { ...(legacy.features || {}), ...(game.features || {}) },
             commands: { ...(legacy.commands || {}), ...(game.commands || {}) },
             displayName: game.displayName || legacy.displayName || game.key,
-            updateVersion: game.updateVersion || show23Game.updateVersion
+            updateVersion: game.updateVersion ?? show23Game.updateVersion
         };
     }
 
@@ -429,7 +429,11 @@
         more.parentElement.hidden = $('setup-again').hidden && $('remove-game-copy').hidden;
         if (more.parentElement.hidden) setGameMore(false);
         $('home-before').hidden = preview || setUp || missing;
-        $('home-update-label').textContent = t('game.beforeUpdate', { version: tile.desc.updateVersion });
+        const baseOnly = tile.desc.updateVersion === '';
+        status('offline-demo', baseOnly ? t('game.offlineDemo') : '');
+        $('home-update').hidden = baseOnly;
+        $('home-install-step').textContent = baseOnly ? '2' : '3';
+        $('home-update-label').textContent = baseOnly ? '' : t('game.beforeUpdate', { version: tile.desc.updateVersion });
 
         if (features.cardImport && supportsCards) paintCards();
         paintGameList();
@@ -1062,8 +1066,11 @@
         $('setup-picker').hidden = false;
         $('setup-progress').hidden = true;
         $('setup-title').textContent = t('setup.title', { game: tile.desc.displayName });
-        $('setup-lede').textContent = t('setup.intro');
-        $('setup-update-label').textContent = t('setup.update', { version: tile.desc.updateVersion });
+        const baseOnly = tile.desc.updateVersion === '';
+        $('setup-lede').textContent = baseOnly ? t('setup.baseOnly') + ' ' + t('game.offlineDemo') : t('setup.intro');
+        $('setup-update').hidden = baseOnly;
+        $('setup-install-step').textContent = baseOnly ? '2' : '3';
+        $('setup-update-label').textContent = baseOnly ? '' : t('setup.update', { version: tile.desc.updateVersion });
         setupInputsChanged();
         if (focusId) $(focusId).focus();
     }
@@ -1475,7 +1482,7 @@
             showStage(tile, null);
             const payload = {
                 kind: tile.sourceKind, base: tile.inputs.base,
-                update: tile.inputs.update, install: tile.inputs.install,
+                ...(tile.desc.updateVersion ? { update: tile.inputs.update } : {}), install: tile.inputs.install,
                 displayedUnpacker: $('setup-unpacker-path').value
             };
             for (;;) {

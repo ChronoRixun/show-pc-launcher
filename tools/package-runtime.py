@@ -92,6 +92,8 @@ def build(runtime, version, game, min_launcher, previous=None, *, mod_overlay=Fa
     check_version(version)
     check_version(min_launcher)
     capabilities = [*capabilities, "mod-overlay-v1"] if mod_overlay else list(capabilities)
+    if game in ("show21", "show22") and "offline-only-v1" not in capabilities:
+        raise ValueError(f"{game} needs --capability offline-only-v1.")
     if capabilities:
         if any(not CAPABILITY.fullmatch(name) for name in capabilities) or len(set(capabilities)) != len(capabilities):
             raise ValueError("Capabilities must be unique lowercase identifiers of 1 to 64 letters, digits or hyphens.")

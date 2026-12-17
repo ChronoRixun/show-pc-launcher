@@ -201,3 +201,28 @@ TEST(set_manifest_preserves_strings_exactly_when_serializing_json)
     CHECK(std::string_view(path.GetString(), path.GetStringLength()) == name);
     CHECK(!parts::parse(bytes, error));
 }
+
+TEST(offline_only_is_carried_by_the_active_server_manifest)
+{
+    std::string error;
+    const std::vector<parts::file> files{{"fixture.bin", 1, std::string(64, 'a')}};
+    for (const auto* game : {"show21", "show22"})
+    {
+        auto json = set_json("0.2.9", "stable", {}, R"("capabilities":["offline-only-v1"],)");
+        json.replace(json.find("show23"), 6, game);
+        const auto set = set_manifest::parse(json, error);
+        CHECK(set && set->offline_only);
+        if (!set) return;
+        parts::installed_runtime active;
+        for (const auto part : set_manifest::runtime_parts)
+        {
+            auto& manifest = active.manifests[parts::index(part)];
+            manifest = parts::parse(set_manifest::part_manifest_json(*set, part, files), error);
+            CHECK(manifest && manifest->offline_only == (part == parts::id::server));
+        }
+        CHECK(parts::offline_only(active));
+        active.manifests[parts::index(parts::id::server)].reset();
+        CHECK(!parts::offline_only(active));
+    }
+    CHECK(!set_manifest::parse(set_json(), error)->offline_only);
+}

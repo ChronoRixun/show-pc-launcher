@@ -72,6 +72,23 @@ def check_show20_card_manifest(staging, engine, stage):
                  "progression.py", "protocol.py", "rosters.py", "shop.py", "showdown_entry.py", "python/python.exe",
                  "LICENSE.txt", "vendor/Crypto/__init__.py"):
         write(server, name, b"fixture\n")
+    for game in ("show21", "show22"):
+        release = staging / game
+        stage(release, "0.1.0", engine, server, game=game, min_launcher="1.9.13")
+        assert (release / "runtime/0.1.0/emulator/SOURCE.txt").is_file()
+        build = runpy.run_path(str(REPO / "tools/package-runtime.py"))["build"]
+        assets = build(release, "0.1.0", game, "1.9.13", capabilities=["offline-only-v1"])
+        manifest = json.loads(assets["set.json"])
+        assert manifest["game"] == game and manifest["capabilities"] == ["offline-only-v1"]
+        assert manifest["min_launcher"] == "1.9.13"
+        assert [part["part"] for part in manifest["parts"]] == ["emulator", "server", "profile"]
+        try:
+            build(release, "0.1.0", game, "1.9.13")
+        except ValueError as error:
+            assert "offline-only-v1" in str(error)
+        else:
+            raise AssertionError(f"{game} packaged without offline-only-v1")
+        print(f"{game} stages the three-part offline demo")
     old, new = staging / "old-show20", staging / "new-show20"
     stage(old, "0.1.0", engine, server, game="show20")
     try:

@@ -64,6 +64,7 @@ namespace show23
         // Show 20 only, not empty: the player's own 1.08 update folder; the engine overlays its art
         // (BB_SHOW20_OVERLAY_DIR) and the server serves the 1.08 art (--art-108). Both or neither.
         fs::path art_overlay;
+        bool offline_only{};
     };
 
     struct play_options

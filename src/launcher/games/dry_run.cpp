@@ -24,7 +24,8 @@ namespace games
         const auto profile = install / "data" / "profiles" / "default";
         const auto cache = install / game.engine_cache / "<cache-key>";
         const auto native = [](std::filesystem::path path) { return path.make_preferred(); };
-        const show23::play_request request{install, base, {}, {}, engine, false, {}, show23::default_resolution, {}};
+        show23::play_request request{install, base, {}, {}, engine, false, {}, show23::default_resolution, {}};
+        request.offline_only = parts::offline_only(runtime);
         const auto plan = game.build_launch_plan(request, {
             native(engine / game.engine_executable), native(cache / "boot-linked.bin"), native(cache / "content.bin"),
             native(base), native(profile / "engine"), native(profile / "engine" / "user"),
@@ -81,6 +82,8 @@ namespace games
             if (key == L"show23") game = &show23;
             if (key == L"show24" && show24_listed()) game = &show24;
             if (key == L"show20" && show20_listed()) game = &show20;
+            if (key == L"show21" && show21_listed()) game = &show21;
+            if (key == L"show22" && show22_listed()) game = &show22;
 #ifdef LAUNCHER_UPDATE_FIXTURE
             if (key == L"fixture" && utils::test_instance::active()) game = &fixture;
 #endif

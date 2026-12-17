@@ -247,6 +247,8 @@ namespace commands::support_commands
             if (key == games::show23.key) return descriptor_target(games::show23);
             if (key == games::show24.key && games::show24_listed()) return descriptor_target(games::show24);
             if (key == games::show20.key && games::show20_listed()) return descriptor_target(games::show20);
+            if (key == games::show21.key && games::show21_listed()) return descriptor_target(games::show21);
+            if (key == games::show22.key && games::show22_listed()) return descriptor_target(games::show22);
             if (key == show26::key) return show26_target();
 #ifdef LAUNCHER_UPDATE_FIXTURE
             if (key == games::fixture.key && utils::test_instance::active()) return descriptor_target(games::fixture);

@@ -138,6 +138,10 @@ namespace games
     bool show24_listed();
     extern const game_descriptor show20;
     bool show20_listed();
+    extern const game_descriptor show21;
+    bool show21_listed();
+    extern const game_descriptor show22;
+    bool show22_listed();
 #ifdef LAUNCHER_UPDATE_FIXTURE
     extern const game_descriptor fixture;
 #endif

@@ -48,6 +48,8 @@ namespace presence
     enum class game
     {
         show20,
+        show21,
+        show22,
         show23,
         show24,
         show26,
@@ -57,6 +59,8 @@ namespace presence
     inline std::optional<game> game_of(const std::string_view key)
     {
         if (key == "show20") return game::show20;
+        if (key == "show21") return game::show21;
+        if (key == "show22") return game::show22;
         if (key == "show23" || key == "fixture") return game::show23;
         if (key == "show24") return game::show24;
         if (key == "show26") return game::show26;
@@ -68,6 +72,8 @@ namespace presence
         switch (which)
         {
         case game::show20: return "MLB The Show 20";
+        case game::show21: return "MLB The Show 21";
+        case game::show22: return "MLB The Show 22";
         case game::show23: return "MLB The Show 23";
         case game::show24: return "MLB The Show 24";
         case game::show26: return "MLB The Show 26";
@@ -81,6 +87,8 @@ namespace presence
         switch (which)
         {
         case game::show20: return "show20";
+        case game::show21: return "show21";
+        case game::show22: return "show22";
         case game::show23: return "show23";
         case game::show24: return "show24";
         case game::show26: return "show26";

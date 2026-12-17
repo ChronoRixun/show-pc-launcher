@@ -100,6 +100,12 @@ namespace commands
         constexpr command_names show20_commands{"get-show20", "setup-show20", "get-show20-setup",
             "cancel-show20-setup", "play-show20", "get-show20-play", "stop-show20-play", "verify-show20",
             "get-show20-verify", "repair-show20-runtime", "change-show20-runtime", "get-show20-runtime-repair"};
+        constexpr command_names show21_commands{"get-show21", "setup-show21", "get-show21-setup",
+            "cancel-show21-setup", "play-show21", "get-show21-play", "stop-show21-play", "verify-show21",
+            "get-show21-verify", "repair-show21-runtime", "change-show21-runtime", "get-show21-runtime-repair"};
+        constexpr command_names show22_commands{"get-show22", "setup-show22", "get-show22-setup",
+            "cancel-show22-setup", "play-show22", "get-show22-play", "stop-show22-play", "verify-show22",
+            "get-show22-verify", "repair-show22-runtime", "change-show22-runtime", "get-show22-runtime-repair"};
         constexpr command_names fixture_commands{"get-fixture", "setup-fixture", "get-fixture-setup",
             "cancel-fixture-setup", "play-fixture", "get-fixture-play", "stop-fixture-play", "verify-fixture",
             "get-fixture-verify", "repair-fixture-runtime", "change-fixture-runtime", "get-fixture-runtime-repair"};
@@ -122,7 +128,9 @@ namespace commands
             {
                 return &descriptor == &games::show23 ? show23_commands :
                     &descriptor == &games::show24 ? show24_commands :
-                    &descriptor == &games::show20 ? show20_commands : fixture_commands;
+                    &descriptor == &games::show20 ? show20_commands :
+                    &descriptor == &games::show21 ? show21_commands :
+                    &descriptor == &games::show22 ? show22_commands : fixture_commands;
             }
 
             task verify;
@@ -203,6 +211,8 @@ namespace commands
                 entries.try_emplace(games::show23.key, games::show23);
                 if (games::show24_listed()) entries.try_emplace(games::show24.key, games::show24);
                 if (games::show20_listed()) entries.try_emplace(games::show20.key, games::show20);
+                if (games::show21_listed()) entries.try_emplace(games::show21.key, games::show21);
+                if (games::show22_listed()) entries.try_emplace(games::show22.key, games::show22);
 #ifdef LAUNCHER_UPDATE_FIXTURE
                 if (utils::test_instance::active()) entries.try_emplace(games::fixture.key, games::fixture);
 #endif
@@ -1351,6 +1361,7 @@ namespace commands
                                         server.python, server.script, engine,
                                         utils::properties::load(property_keys::FULLSCREEN) == "true", name,
                                         saved_resolution(), runtime.manifests[parts::index(parts::id::server)]->version};
+                                    request.offline_only = parts::offline_only(runtime);
                                     request.versus = versus;
                                     if (&descriptor == &games::show20)
                                     {
@@ -1361,7 +1372,7 @@ namespace commands
                                     }
                                     const char* online_refusal = nullptr;
                                     std::string online_code;
-                                    if (&descriptor == &games::show23 || &descriptor == &games::show24)
+                                    if (!request.offline_only && (&descriptor == &games::show23 || &descriptor == &games::show24))
                                         online_refusal = choose_online(descriptor, request, runtime,
                                             engine / descriptor.engine_executable, online_code);
                                     if (!online_code.empty())

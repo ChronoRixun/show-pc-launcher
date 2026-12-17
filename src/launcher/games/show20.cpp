@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include "game.hpp"
 #include "show20/show20.hpp"
+#include "show20/server_files.hpp"
 
 #include <utils/test_instance.hpp>
 
@@ -23,9 +24,6 @@ namespace games
         static_assert(module_names.size() == base.modules.size());
         // The unpacked 01.08 update carries no sce_module.
         constexpr ::show23::folder_reference patch{{6'112'086'633, 44'786'488, 694'270'821}, {}, false};
-        constexpr std::array server_files{"launcher_server.py", "cards.py", "collection_content.py", "conquest.py", "cpu.py", "dd.py",
-            "exchanges.py", "moments.py", "moment_content.py", "pack_types.py", "progression.py", "protocol.py",
-            "rosters.py", "shop.py", "showdown_entry.py", "vendor/Crypto/", "card_import.py"};
     }
 
     bool show20_listed()
@@ -69,7 +67,7 @@ namespace games
         .preparer = "prepare.py",
         .server_python = "python/python.exe",
         .server_script = "server.py",
-        .server_files = {server_files, "0.1.1"},
+        .server_files = {::show20::server_files, "0.1.1"},
         .ports = {10200, 0},
         .server_host = "127.0.0.1",
         .server_environment = {},

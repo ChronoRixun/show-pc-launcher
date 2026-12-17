@@ -127,7 +127,7 @@ namespace show23::input_paths
             return true;
         }
 
-        bool sum_folder(const fs::path& path, std::uint64_t& sum, unsigned depth, bool skip_reparse,
+        bool sum_folder(const fs::path& path, folder_totals& totals, unsigned depth, bool skip_reparse, bool game_data,
                         const std::function<bool()>& cancel)
         {
             if (depth == 256) return false;
@@ -147,17 +147,19 @@ namespace show23::input_paths
                 }
                 if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
                 {
+                    if (game_data && depth == 0 && !_wcsicmp(entry.cFileName, L"sce_sys")) continue;
                     const auto child = path / name;
                     BY_HANDLE_FILE_INFORMATION info{};
                     location pin;
                     if (!inode(child, info, pin, false) || !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
-                        !sum_folder(child, sum, depth + 1, skip_reparse, cancel)) return false;
+                        !sum_folder(child, totals, depth + 1, skip_reparse, game_data, cancel)) return false;
                 }
                 else
                 {
                     const auto length = (static_cast<std::uint64_t>(entry.nFileSizeHigh) << 32) | entry.nFileSizeLow;
-                    if (length > (std::numeric_limits<std::uint64_t>::max)() - sum) return false;
-                    sum += length;
+                    if (length > (std::numeric_limits<std::uint64_t>::max)() - totals.bytes) return false;
+                    totals.bytes += length;
+                    ++totals.files;
                 }
             } while (FindNextFileW(search, &entry));
             return GetLastError() == ERROR_NO_MORE_FILES;
@@ -334,8 +336,16 @@ namespace show23::input_paths
     {
         const auto root = inspect(folder);
         if (root.error != path_error::none || !root.directory) return std::nullopt;
-        std::uint64_t size = 0;
-        return sum_folder(root.path, size, 0, skip_reparse, cancel) ? std::optional(size) : std::nullopt;
+        folder_totals totals;
+        return sum_folder(root.path, totals, 0, skip_reparse, false, cancel) ? std::optional(totals.bytes) : std::nullopt;
+    }
+
+    std::optional<folder_totals> game_data_totals(const fs::path& folder, const std::function<bool()>& cancel)
+    {
+        const auto root = inspect(folder);
+        if (root.error != path_error::none || !root.directory) return std::nullopt;
+        folder_totals totals;
+        return sum_folder(root.path, totals, 0, false, true, cancel) ? std::optional(totals) : std::nullopt;
     }
 
     bool probe(const fs::path& existing, const bool creating_folder)

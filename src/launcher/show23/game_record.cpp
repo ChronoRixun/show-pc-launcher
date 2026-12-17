@@ -136,6 +136,7 @@ namespace show23
         source_path = read_path(field(field(doc, "base"), "path"));
         const auto& schema = field(doc, "schema");
         const bool updated = doc.HasMember("update");
+        if (updated && !*game.update.version) return std::nullopt;
         const auto mode = string(field(doc, "mode"));
         const auto created = string(field(doc, "created_utc"));
         if (doc.MemberCount() != (updated ? 6u : 5u) || !schema.IsInt() || schema.GetInt() != 1 ||

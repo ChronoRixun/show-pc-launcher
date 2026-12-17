@@ -120,6 +120,9 @@ GAMES = {
                "server_extra": {"card_import.py", "april_content.py", "may_content.py", "topps_content.py"},
                "manual": False, "notices": False},
 }
+# The offline sets still carry the same server part and embedded Python.
+GAMES["show21"] = GAMES["show20"].copy()
+GAMES["show22"] = GAMES["show20"].copy()
 
 
 def copy_engine(package_root, target, notices, kept=frozenset()):
@@ -164,7 +167,7 @@ def copy_engine(package_root, target, notices, kept=frozenset()):
 
 def copy_server(source, target, manual_mode, game="show23", *, require_card_importer=False):
     files = tree(source)
-    roots = {"python", "vendor"} if game == "show20" else {"python", "vendor", "tables", "replies", "content"}
+    roots = {"python", "vendor"} if game in ("show20", "show21", "show22") else {"python", "vendor", "tables", "replies", "content"}
     required = GAMES[game]["server"]
     if require_card_importer and "card_import.py" not in files:
         raise ValueError("Show 20 server 0.1.1 and newer need card_import.py.")

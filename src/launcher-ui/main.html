@@ -139,6 +139,7 @@
                                 <button type="button" class="btn btn-ghost" id="migration-card-dismiss" data-i18n="migration.ok">OK</button>
                             </div>
                         </section>
+                        <p class="status-line game-source-notice" id="offline-demo" hidden></p>
                         <p class="status-line" id="play-saving" role="status" hidden></p>
                         <section id="play-result" class="panel" aria-live="polite" hidden>
                             <p id="play-result-text"></p>
@@ -185,8 +186,8 @@
                             <h2 class="section-h" data-i18n="game.before">Before you start</h2>
                             <ol class="before-list">
                                 <li><span class="step-num" aria-hidden="true">1</span><div><strong data-i18n="game.beforeGame">Your copy of the game</strong><p data-i18n="game.beforeGameHelp">Use your unpacked game folder where it is.</p></div></li>
-                                <li><span class="step-num" aria-hidden="true">2</span><div><strong id="home-update-label">The 1.21 update</strong> <span class="faint" data-i18n="setup.optionalInline">(optional)</span><p data-i18n="game.beforeUpdateHelp">Choose its unpacked folder if you have it.</p></div></li>
-                                <li><span class="step-num" aria-hidden="true">3</span><div><strong data-i18n="game.beforeInstall">An install folder</strong><p data-i18n="game.beforeInstallHelp">On a local drive with at least 2 GiB free.</p></div></li>
+                                <li id="home-update"><span class="step-num" aria-hidden="true">2</span><div><strong id="home-update-label">The 1.21 update</strong> <span class="faint" data-i18n="setup.optionalInline">(optional)</span><p data-i18n="game.beforeUpdateHelp">Choose its unpacked folder if you have it.</p></div></li>
+                                <li><span class="step-num" id="home-install-step" aria-hidden="true">3</span><div><strong data-i18n="game.beforeInstall">An install folder</strong><p data-i18n="game.beforeInstallHelp">On a local drive with at least 2 GiB free.</p></div></li>
                             </ol>
                         </section>
                         <section class="panel cards-panel" id="cards-panel" aria-labelledby="cards-title">
@@ -330,12 +331,12 @@
                                     <button type="button" class="btn btn-ghost" id="setup-unpacker-clear" data-i18n="common.clear">Clear</button>
                                 </div>
                             </div>
-                            <div class="field">
+                            <div class="field" id="setup-update">
                                 <label class="field-label" for="update-path"><span class="step-num" aria-hidden="true">2</span><span id="setup-update-label">1.21 update</span><span class="opt" data-i18n="setup.optional">Optional</span></label>
                                 <div class="row update-choice"><input id="update-path" class="path" type="text" data-i18n-placeholder="setup.noUpdate" placeholder="No update chosen" readonly><button type="button" class="btn btn-secondary" id="update-package"><span data-i18n="setup.pickUpdate">Choose update package</span></button><button type="button" class="btn btn-secondary" id="update-folder"><span data-i18n="setup.pickUpdateFolder">Choose folder</span></button><button type="button" class="btn btn-ghost" id="update-clear" disabled><span data-i18n="common.clear">Clear</span></button></div>
                             </div>
                             <div class="field">
-                                <label class="field-label" for="install-path"><span class="step-num" aria-hidden="true">3</span><span data-i18n="setup.install">Install folder</span></label>
+                                <label class="field-label" for="install-path"><span id="setup-install-step" class="step-num" aria-hidden="true">3</span><span data-i18n="setup.install">Install folder</span></label>
                                 <div class="row"><input class="path" id="install-path" type="text" data-i18n-placeholder="setup.noInstall" placeholder="No install folder chosen" readonly><button type="button" class="btn btn-secondary" id="install-folder"><span data-i18n="setup.browse">Browse…</span></button></div>
                                 <p class="hint" data-i18n="setup.installHint">Choose a destination on a local drive.</p>
                             </div>

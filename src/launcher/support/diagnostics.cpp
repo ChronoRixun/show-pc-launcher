@@ -104,6 +104,15 @@ namespace support
             const auto& item = runtime.manifests[parts::index(part)];
             report += std::format("{}: {}\n", parts::display_name(part), item ? item->version : "not installed");
         }
+        const auto add_runtime = [&](const games::game_descriptor& game)
+        {
+            const auto install = game.install_folder();
+            const auto active = install ? parts::read_runtime(*install) : parts::installed_runtime{};
+            const auto& engine = active.manifests[parts::index(parts::id::emulator)];
+            report += std::format("{}: {}\n", game.display_name, engine ? engine->version : "not installed");
+        };
+        if (games::show21_listed()) add_runtime(games::show21);
+        if (games::show22_listed()) add_runtime(games::show22);
         const auto show24_install = games::show24.install_folder();
         for (const auto* name : {"pvp-events.json", "pvp-battle-royale.json"})
         {

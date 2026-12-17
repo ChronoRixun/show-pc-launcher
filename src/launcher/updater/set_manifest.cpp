@@ -102,6 +102,7 @@ namespace set_manifest
             result.pvp_dd_modes = result.game == "show24" && listed.contains("pvp-dd-modes-v1");
             result.mod_folder_files = result.game == "show24" && listed.contains("mod-folder-files-v1");
             result.face_import = result.game == "show24" && listed.contains("face-import-v1");
+            result.offline_only = listed.contains("offline-only-v1");
             result.art_overlay_108 = result.game == "show20" && listed.contains("art-overlay-108-v1");
         }
         const auto& packages = doc["parts"];
@@ -203,6 +204,11 @@ namespace set_manifest
         if (part == parts::id::server && set.art_overlay_108)
         {
             writer.Key("art_overlay_108_v1");
+            writer.Bool(true);
+        }
+        if (part == parts::id::server && set.offline_only)
+        {
+            writer.Key("offline_only_v1");
             writer.Bool(true);
         }
         writer.Key("files");

@@ -262,7 +262,8 @@ namespace show23
     {
         std::vector<std::wstring> arguments{paths.boot.native(), L"--content-profile", paths.content.native(),
             L"--app0", paths.base.native(), L"--user", paths.user.native(),
-            L"--timeout", L"0", L"--show23-local-ca", paths.certificate.native()};
+            L"--timeout", L"0"};
+        if (!request.offline_only) arguments.insert(arguments.end(), {L"--show23-local-ca", paths.certificate.native()});
         std::vector<environment_entry> environment{
             {L"BB_CONFIG", (paths.engine_profile / "bbport.ini").native()},
             {L"BB_INPUT_CONFIG", (paths.engine_profile / "input.ini").native()},
@@ -338,11 +339,17 @@ namespace show23
             !plain_file(exe) || !plain_file(preparer) || !plain_file(python) || !plain_file(script) || !plain_file(source))
             return {"paths"};
 
-        const winsock network;
-        const auto host = server_address(game);
-        if (!network.ready || !host) return {"network"};
-        for (const auto port : options.ports)
-            if (port && !available(host, port)) return {"port", port};
+        const bool use_server = !request.offline_only;
+        std::optional<winsock> network;
+        std::uint32_t host{};
+        if (use_server)
+        {
+            network.emplace();
+            host = server_address(game);
+            if (!network->ready || !host) return {"network"};
+            for (const auto port : options.ports)
+                if (port && !available(host, port)) return {"port", port};
+        }
         if (stopped()) return {"stopped"};
 
         SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
@@ -353,7 +360,7 @@ namespace show23
         constexpr auto manifest_variable = L"BB_MODS_MANIFEST";
         const bool show23_capable = &game == &games::show23 && !request.server_stop_file.empty();
         const auto ignored_prefix = game.server_ignored_prefix ? game.server_ignored_prefix : L"";
-        bool online = request.online.has_value();
+        bool online = use_server && request.online.has_value();
         std::optional<show24::online::runtime_values> online_values;
         const auto apply_account = [&](std::vector<environment_entry>& environment)
         {
@@ -507,12 +514,13 @@ namespace show23
         };
         const auto ca = server_data.path / game.server_credentials;
         bool has_ca{};
+        if (use_server)
         {
             const auto initial_ca = inspect(ca, true);
             if (initial_ca.error != path_error::none || initial_ca.directory) return {"certificate"};
             has_ca = initial_ca.present;
         }
-        if (!has_ca)
+        if (use_server && !has_ca)
         {
             phase(play_phase::certificates);
             const auto log = logs.path / ("server-certs-" + suffix);
@@ -531,7 +539,7 @@ namespace show23
 
         if (stopped()) return {"stopped"};
         const auto server_log = logs.path / ("server-console-" + suffix);
-        if (!parts::remember_server_state_version(request.install, request.server_version))
+        if (use_server && !parts::remember_server_state_version(request.install, request.server_version))
             return {"runtime", 0, "Could not record the local server's progress version."};
         fs::path manifest_file;
         const auto remove_mod_manifest = utils::finally([&]
@@ -591,42 +599,46 @@ namespace show23
             stop_processes();
             if (match) match->join();
         });
-        phase(play_phase::server);
-        // A stop file left from an earlier session must not stop this one (the server removes it too).
-        if (!request.server_stop_file.empty()) DeleteFileW(extended(request.server_stop_file).c_str());
-        if (!run_server(server, false, server_log, mod_manifest.path)) return {"serverLaunch"};
-        server_started = true;
-        const auto deadline = clock::now() + options.ready_timeout;
-        while (!stopped() && server.running() && clock::now() < deadline)
+        location certificate;
+        if (use_server)
         {
-            if (owns_listeners(server.id(), host, options.ports) &&
-                std::ranges::all_of(options.ports, [host](auto port) { return !port || connected(host, port); }))
+            phase(play_phase::server);
+            // A stop file left from an earlier session must not stop this one (the server removes it too).
+            if (!request.server_stop_file.empty()) DeleteFileW(extended(request.server_stop_file).c_str());
+            if (!run_server(server, false, server_log, mod_manifest.path)) return {"serverLaunch"};
+            server_started = true;
+            const auto deadline = clock::now() + options.ready_timeout;
+            while (!stopped() && server.running() && clock::now() < deadline)
             {
-                server_listening = true;
-                break;
+                if (owns_listeners(server.id(), host, options.ports) &&
+                    std::ranges::all_of(options.ports, [host](auto port) { return !port || connected(host, port); }))
+                {
+                    server_listening = true;
+                    break;
+                }
+                Sleep(100);
             }
-            Sleep(100);
-        }
-        if (stopped()) return {"stopped"};
-        if (!server.running())
-        {
-            const auto code = server.exit_code().value_or(0);
-            stop_server();
-            return {"serverExit", code, tail(server_log)};
-        }
-        if (!server_listening)
-        {
-            stop_server();
-            return {"serverTimeout", 0, tail(server_log)};
-        }
+            if (stopped()) return {"stopped"};
+            if (!server.running())
+            {
+                const auto code = server.exit_code().value_or(0);
+                stop_server();
+                return {"serverExit", code, tail(server_log)};
+            }
+            if (!server_listening)
+            {
+                stop_server();
+                return {"serverTimeout", 0, tail(server_log)};
+            }
 
-        const auto certificate = inspect(ca, false, true);
-        if (!plain_file(certificate) || !certificate.length)
-        {
-            stop_server();
-            return {"certificate", 0, tail(server_log)};
+            certificate = inspect(ca, false, true);
+            if (!plain_file(certificate) || !certificate.length)
+            {
+                stop_server();
+                return {"certificate", 0, tail(server_log)};
+            }
+            if (stopped()) return {"stopped"};
         }
-        if (stopped()) return {"stopped"};
 
         if (match) match->start(options.ports.back());
         const auto engine_log = logs.path / ("engine-" + suffix);
@@ -656,14 +668,14 @@ namespace show23
                 return {"engineLaunch"};
         }
         phase(play_phase::playing);
-        while (engine.running() && server.running() && !stopped()) Sleep(50);
+        while (engine.running() && (!use_server || server.running()) && !stopped()) Sleep(50);
         const auto engine_running = engine.running();
         const auto code = engine.exit_code();
         const auto server_code = server.exit_code().value_or(0);
         phase(play_phase::stopping);
         stop_processes();
         if (stopped()) return {"stopped"};
-        if (engine_running && !code) return {"serverExit", server_code, tail(server_log)};
+        if (use_server && engine_running && !code) return {"serverExit", server_code, tail(server_log)};
         if (!code) return {"engineLaunch"};
         if (!*code) return {"finished"};
         return {"engineExit", *code, tail(engine_log)};
@@ -710,7 +722,7 @@ namespace show23
         const activity_lock held(activity::play, options.activity_wait);
         if (!held) return activity_refusal(activity_lock::holder());
 #ifdef LAUNCHER_UPDATE_FIXTURE
-        if (utils::test_instance::active())
+        if (!request.offline_only && utils::test_instance::active())
         {
             auto configured = options;
             if (!fixture_ports(configured)) return {"port"};
@@ -723,7 +735,7 @@ namespace show23
     play_result run_game_play(const games::game_descriptor& game, const play_request& request, const play_options& options)
     {
 #ifdef LAUNCHER_UPDATE_FIXTURE
-        if (utils::test_instance::active())
+        if (!request.offline_only && utils::test_instance::active())
         {
             auto configured = options;
             if (!fixture_ports(configured)) return {"port"};

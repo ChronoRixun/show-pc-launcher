@@ -2,6 +2,7 @@
 #include "test.hpp"
 #include "input_fixtures.hpp"
 #include "show23/input_checks.hpp"
+#include "show23/setup_run.hpp"
 #include <utils/string.hpp>
 
 #include <Windows.h>
@@ -300,4 +301,63 @@ TEST(check_inputs_explains_a_folder_without_metadata_and_suggests_the_game_folde
     // A package without metadata keeps its own reason.
     const auto bare = f.file(L"bare.pkg", input_fixtures::package(""));
     CHECK(!reason(f.check(bare, std::nullopt, source_kind::package), "base.metadata", "folderMissing"));
+}
+
+TEST(offline_demos_check_the_title_content_and_base_build_and_refuse_other_inputs)
+{
+    for (const auto* game : {&games::show21, &games::show22})
+    {
+        fixture f;
+        f.options.game = game;
+        const auto check = [&](const char* title, const char* version, const char* content)
+        {
+            return f.check(f.folder(L"base", input_fixtures::sfo(false, title, version, content)), {}, source_kind::folder);
+        };
+        CHECK(check(game->title_id, "01.00", game->content_id).passed());
+        CHECK(state(check("CUSA00000", "01.00", game->content_id), "base.title", finding_state::failed));
+        CHECK(state(check(game->title_id, "01.01", game->content_id), "base.version", finding_state::failed));
+        CHECK(state(check(game->title_id, "01.00", "SYNTHETIC-ID"), "base.content", finding_state::failed));
+        for (const auto& request : {show23::setup_request{source_kind::package},
+                                    show23::setup_request{source_kind::folder, {}, L"update"}})
+        {
+            const auto report = game->setup(request, {}, {});
+            CHECK(report.stages.front().state == show23::stage_state::failed);
+            CHECK(report.stages.front().findings.front().id == "check.selection");
+        }
+    }
+}
+
+TEST(offline_demos_require_eight_digests_and_both_data_floors_without_package_metadata)
+{
+    for (const auto* game : {&games::show21, &games::show22})
+    {
+        fixture f;
+        const auto base = f.folder(L"base", "abc");
+        f.file(L"base/PS4/ffmpeg.prx", "abc");
+        for (const auto* name : game->module_names) f.file(fs::path(L"base/sce_module") / name, "abc");
+        auto reference = game->base.folder;
+        reference.modules.fill(f.options.base);
+        reference.required = {f.options.base, f.options.base, 7, 21};
+        const auto valid = [&]
+        {
+            std::vector<show23::finding> findings;
+            show23::verify_folder(base, false, f.options.base, reference, findings, *game);
+            return show23::findings_pass(findings);
+        };
+        CHECK(valid());
+        f.file(L"base/sce_sys/extra.bin", "ignored");
+        ++reference.required.files;
+        CHECK(!valid());
+        --reference.required.files;
+        ++reference.required.bytes;
+        CHECK(!valid());
+        --reference.required.bytes;
+        for (const auto* file : {L"base/sce_sys/param.sfo", L"base/PS4/ffmpeg.prx", L"base/sce_module/libc.prx", L"base/eboot.bin"})
+        {
+            f.file(file, "abd");
+            CHECK(!valid());
+            f.file(file, "abc");
+        }
+        CHECK(valid());
+    }
 }

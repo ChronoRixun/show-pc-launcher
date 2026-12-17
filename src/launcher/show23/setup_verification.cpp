@@ -56,25 +56,37 @@ namespace show23
                 record.executable_sha256 = *digest;
             }
         }
-        entry("sce_sys/param.sfo", false, true);
-        entry(update ? "PATCHLIST.BIN" : "FILELIST.BIN", false, true);
-        if (!update) entry("BOOT", true);
+        const auto& required = reference.required;
+        const auto check_file = [&](const std::string& path, const std::string& name, const executable_reference& expected)
+        {
+            const auto file = entry(path.c_str(), false, true);
+            if (!file.present || file.directory || file.error != input_paths::path_error::none) return;
+            if (file.length != expected.size)
+            {
+                add("moduleSize", failed, {{"name", name}, {"actual", file.length}, {"expected", expected.size}});
+                return;
+            }
+            const auto digest = input_paths::sha256(file, cancel);
+            if (!digest) add("entry", failed, {{"name", name}});
+            else if (*digest != expected.sha256) add("moduleDigest", required.files ? failed : notice, {{"name", name}});
+        };
+        if (required.files)
+        {
+            check_file("sce_sys/param.sfo", "sce_sys/param.sfo", required.metadata);
+            check_file("PS4/ffmpeg.prx", "PS4/ffmpeg.prx", required.ffmpeg);
+        }
+        else
+        {
+            entry("sce_sys/param.sfo", false, true);
+            entry(update ? "PATCHLIST.BIN" : "FILELIST.BIN", false, true);
+            if (!update) entry("BOOT", true);
+        }
         if (reference.has_modules) entry("sce_module", true);
         for (std::size_t i = 0; reference.has_modules && i < game.module_names.size() && i < reference.modules.size(); ++i)
         {
             if (cancel && cancel()) return record;
             const std::string name = game.module_names[i];
-            const auto module = entry(("sce_module/" + name).c_str(), false, true);
-            if (!module.present || module.directory || module.error != input_paths::path_error::none) continue;
-            const auto& expected = reference.modules[i];
-            if (module.length != expected.size)
-            {
-                add("moduleSize", failed, {{"name", name}, {"actual", module.length}, {"expected", expected.size}});
-                continue;
-            }
-            const auto digest = input_paths::sha256(module, cancel);
-            if (!digest) add("entry", failed, {{"name", name}});
-            else if (*digest != expected.sha256) add("moduleDigest", notice, {{"name", name}});
+            check_file("sce_module/" + name, name, reference.modules[i]);
         }
         for (std::size_t i = 0; i < game.directory_names.size() && i < record.directories.size(); ++i)
         {
@@ -94,7 +106,13 @@ namespace show23
             add("directory", *size < expected ? failed : *size > expected ? notice : passed,
                 {{"name", name}, {"difference", difference}, {"actual", *size}});
         }
-        if (!input_paths::folder_size(folder.path, false, cancel)) add("tree", failed);
+        if (required.files)
+        {
+            const auto totals = input_paths::game_data_totals(folder.path, cancel);
+            if (!totals) add("tree", failed);
+            else if (totals->files < required.files || totals->bytes < required.bytes) add("incompleteBase", failed);
+        }
+        else if (!input_paths::folder_size(folder.path, false, cancel)) add("tree", failed);
         return record;
     }
 

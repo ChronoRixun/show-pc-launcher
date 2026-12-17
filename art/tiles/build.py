@@ -32,7 +32,7 @@ BROWSERS = [os.environ.get("LAUNCHER_ART_BROWSER", ""),
             os.path.join(os.environ.get("ProgramFiles", ""), "Google", "Chrome", "Application", "chrome.exe"),
             os.path.join(os.environ.get("ProgramFiles(x86)", ""), "Microsoft", "Edge", "Application", "msedge.exe")]
 # The games the launcher lists, by the year their art is drawn for.
-LISTED = {"20": "show20", "23": "show23", "24": "show24", "26": "show26"}
+LISTED = {"20": "show20", "21": "show21", "22": "show22", "23": "show23", "24": "show24", "26": "show26"}
 
 FONT_B64 = base64.b64encode(open(FONT, "rb").read()).decode()
 FONT_CSS = ("@font-face{font-family:'OswaldTile';font-weight:200 700;"

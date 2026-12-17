@@ -85,10 +85,6 @@ namespace show20
             {L"BB_INPUT_CONFIG", (paths.engine_profile / "input.ini").native()},
             {L"BB_USER_DIR", paths.user.native()},
             {L"BB_GPU_USER_DIR", paths.user.native()},
-            {L"BB_SHOW20_LOCAL", L"1"},
-            {L"BB_SHOW20_PORT", std::to_wstring(paths.server_port ? paths.server_port : games::show20.ports.front())},
-            {L"BB_SHOW20_PUBLIC_KEY", paths.certificate.native()},
-            {L"BB_SHOW20_CONTENT_DIR", (paths.certificate.parent_path().parent_path() / "content").native()},
             {L"BB_SHOW20_CLAMP_CACHE", L"1"},
             {L"BB_SHOW20_COMPUTE_PIPE", L"1"},
             {L"BB_VBLANK_HZ", L"60"},
@@ -105,8 +101,18 @@ namespace show20
             {L"TEMP", paths.logs.native()},
             {L"TMP", paths.logs.native()},
         };
+        if (!request.offline_only)
+        {
+            environment.insert(environment.end(), {
+                {L"BB_SHOW20_LOCAL", L"1"},
+                {L"BB_SHOW20_PORT", std::to_wstring(paths.server_port ? paths.server_port : games::show20.ports.front())},
+                {L"BB_SHOW20_PUBLIC_KEY", paths.certificate.native()},
+                {L"BB_SHOW20_CONTENT_DIR", (paths.certificate.parent_path().parent_path() / "content").native()},
+            });
+        }
         // The player's own 1.08 update supplies its art while 1.00 runs (server --art-108 alongside).
-        if (!request.art_overlay.empty()) environment.push_back({L"BB_SHOW20_OVERLAY_DIR", request.art_overlay.native()});
+        if (!request.offline_only && !request.art_overlay.empty())
+            environment.push_back({L"BB_SHOW20_OVERLAY_DIR", request.art_overlay.native()});
         return {paths.executable, paths.executable.parent_path(), std::move(arguments), std::move(environment), L"BB_"};
     }
 

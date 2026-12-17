@@ -55,6 +55,13 @@ newoption {
     description = "List the MLB The Show 20 tile only in test instances (by default every build lists it)."
 }
 
+for _, year in ipairs({"21", "22"}) do
+    newoption {
+        trigger = "hide-show" .. year .. "-tile",
+        description = "List the MLB The Show " .. year .. " tile only in test instances (default)."
+    }
+end
+
 if _OPTIONS["update-fixture"] then
     assert(os.getenv("LAUNCHER_BUILD_UPDATE_FIXTURE") == "1", "Explicit fixture build approval is required.")
 end
@@ -194,6 +201,7 @@ if _OPTIONS["update-fixture"] then defines {"LAUNCHER_UPDATE_FIXTURE"} end
 if _OPTIONS["test-hooks"] then defines {"LAUNCHER_BUILD_TEST_HOOKS"} end
 if _OPTIONS["hide-show24-tile"] then defines {"LAUNCHER_HIDE_SHOW24_TILE"} end
 if _OPTIONS["hide-show20-tile"] then defines {"LAUNCHER_HIDE_SHOW20_TILE"} end
+defines {"LAUNCHER_HIDE_SHOW21_TILE", "LAUNCHER_HIDE_SHOW22_TILE"}
 kind "WindowedApp"
 language "C++"
 
@@ -254,6 +262,7 @@ filter {}
 
 -- Native unit tests are independent of the browser and exercise synthetic fixtures.
 project "show-pc-tests"
+defines {"LAUNCHER_HIDE_SHOW21_TILE", "LAUNCHER_HIDE_SHOW22_TILE"}
 dependson {"show-pc-bootstrap"}
 if _OPTIONS["update-fixture"] then defines {"LAUNCHER_UPDATE_FIXTURE"} end
 if _OPTIONS["test-hooks"] then defines {"LAUNCHER_BUILD_TEST_HOOKS"} end
@@ -264,6 +273,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/games/show24.cpp", "./src/launcher/games/show24/show24.cpp", "./src/launcher/games/show24/online.cpp", "./src/launcher/games/show24/faces.cpp", "./src/launcher/test_hooks/test_env.cpp", "./src/launcher/games/show26.cpp",
        "./src/launcher/games/show26_card_progress.cpp",
        "./src/launcher/games/show26_install.cpp",
+       "./src/launcher/games/show21.cpp", "./src/launcher/games/show22.cpp",
        "./src/launcher/games/show20.cpp", "./src/launcher/games/show20/show20.cpp",
        "./src/launcher/commands/game_status.cpp",
        "./src/launcher/updater/versioned_update_files.cpp", "./src/launcher/updater/release_channel.cpp",

@@ -97,3 +97,37 @@ TEST(show20_art_overlay_needs_the_capability_a_live_1_08_folder_and_1_00)
     CHECK(show20::art_overlay_folder(true, record, skipped).empty() && !skipped.empty());
     fs::remove_all(root, error);
 }
+
+TEST(offline_demos_are_hidden_isolated_and_launch_without_a_local_service)
+{
+    CHECK(!games::show21_listed() && !games::show22_listed());
+    for (const auto* game : {&games::show21, &games::show22})
+    {
+        const auto first = game == &games::show21;
+        CHECK(std::string_view(game->key) == (first ? "show21" : "show22"));
+        CHECK(std::string_view(game->title_id) == (first ? "CUSA25016" : "CUSA29733"));
+        CHECK(std::string_view(game->runtime_repo) == (first ? "ChronoRixun/show21-pc" : "ChronoRixun/show22-pc"));
+        CHECK(game->base.folder.required.files == (first ? 54255u : 60545u));
+        CHECK(game->base.folder.required.bytes == (first ? 89466126814ull : 48290360373ull));
+        CHECK(!game->setup_packages && !*game->update.version && !game->card_import && !game->mods && !game->versus);
+        show23::play_request request{};
+        CHECK(std::string_view(game->play(request, {}).message) == "offlineRequired");
+        request.offline_only = true;
+        show23::launch_paths paths{};
+        paths.boot = L"boot-linked.bin";
+        paths.certificate = L"secret.pem";
+        paths.server_port = 10200;
+        const auto plan = game->build_launch_plan(request, paths);
+        CHECK(plan.arguments.front() == paths.boot.native());
+        CHECK(std::ranges::find(plan.arguments, paths.certificate.native()) == plan.arguments.end());
+        CHECK(plan.ignored_environment_prefix == L"BB_");
+        CHECK(std::ranges::none_of(plan.environment, [](const auto& entry)
+        {
+            return entry.first.ends_with(L"_LOCAL") || entry.first.ends_with(L"_PORT") ||
+                entry.first.ends_with(L"_PUBLIC_KEY") || entry.first.ends_with(L"_CONTENT_DIR");
+        }));
+    }
+    CHECK(std::string_view(games::show21.activity_mutex) != games::show22.activity_mutex);
+    CHECK(std::string_view(games::show21.setup_mutex) != games::show22.setup_mutex);
+    CHECK(std::string_view(games::show21.engine_cache) != games::show22.engine_cache);
+}
