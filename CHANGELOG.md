@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.12
+
+- MLB The Show 20 and 24: if you downloaded the engine and server in Settings > Updates but it isn't installed yet, the game page now offers **Install engine and server**, and the Settings row points you there instead of to a button that wasn't shown.
+
 ## 1.9.11
 
 - MLB The Show 23 gets a "Play online" switch (on by default) for engine and server sets that support online play, and Play with Friends passes the player's account to the game.
