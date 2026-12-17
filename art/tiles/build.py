@@ -59,6 +59,14 @@ YEARS = {
         name="MLB The Show 26", bg=("#081634", "#0E2250", "#050C20"), light=False,
         num_fill="#FFFFFF", num_shadow="#C8102E", num_echo="#C8102E", text="#D5DDEE",
         accent="#D71E3A", accent2="#FFFFFF", line="#F2F5FB", cone="#C9D6F5"),
+    "21": dict(  # Show 21: charcoal with teal-cyan smoke and paint, a bright gold accent, white numerals
+        name="MLB The Show 21", bg=("#16181B", "#23282C", "#0B0C0E"), light=False,
+        num_fill="#F4F7F8", num_shadow="#1E8F96", num_echo="#7FE3F0", text="#CFE7EA",
+        accent="#F2D21B", accent2="#4CC3C8", line="#E8F2F3", cone="#A6EEF5"),
+    "22": dict(  # Show 22: red on red with light motion streaks and white numerals
+        name="MLB The Show 22", bg=("#B3161B", "#D42027", "#6A0B0F"), light=False,
+        num_fill="#FFFFFF", num_shadow="#5A090D", num_echo="#FFC9C9", text="#FFE6E6",
+        accent="#FFFFFF", accent2="#FFC9C9", line="#FFF1F1", cone="#FFC2C2"),
 }
 
 W, H = 512, 768
@@ -344,7 +352,55 @@ def texture_26(p, uid, w=W, h=H, seed=26):
     return "".join(out)
 
 
-TEXTURES = {"20": texture_20, "23": texture_23, "24": texture_24, "26": texture_26}
+def smoke_layer(uid, name, w, h, rgb, seed, cx, cy, r, freq=(0.006, 0.011), opacity=0.9):
+    """One coloured smoke cloud faded by a radial mask (the recipe of texture_20)."""
+    return f"""
+  <defs>
+    <filter id="{uid}{name}" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="{freq[0]} {freq[1]}" numOctaves="5" seed="{seed}"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 {rgb[0]}  0 0 0 0 {rgb[1]}  0 0 0 0 {rgb[2]}  2.6 0 0 0 -1.05"/>
+    </filter>
+    <radialGradient id="{uid}{name}g" cx="{cx}" cy="{cy}" r="{r}"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient>
+    <mask id="{uid}{name}m"><rect width="{w}" height="{h}" fill="url(#{uid}{name}g)"/></mask>
+  </defs>
+  <rect width="{w}" height="{h}" filter="url(#{uid}{name})" mask="url(#{uid}{name}m)" opacity="{opacity}"/>"""
+
+
+def texture_21(p, uid, w=W, h=H, seed=21):
+    # Charcoal with teal smoke, teal paint strokes and a few gold flecks.
+    rng = random.Random(seed)
+    s = w / W
+    out = [smoke_layer(uid, "smT", w, h, (0.20, 0.70, 0.74), seed, 0.95, 0.30, 0.85),
+           smoke_layer(uid, "smT2", w, h, (0.12, 0.45, 0.48), seed + 4, 0.05, 0.90, 0.80, opacity=0.8)]
+    strokes = [(-0.12, 0.30, 0.42, 0.20, 70, "#4CC3C8", 0.85), (0.62, 0.62, 1.12, 0.50, 80, "#4CC3C8", 0.80),
+               (0.55, 0.12, 1.10, 0.22, 34, "#7FE3F0", 0.75), (-0.10, 0.82, 0.32, 0.94, 40, "#1E8F96", 0.85)]
+    for x0, y0, x1, y1, wd, col, op in strokes:
+        out.append(brush_stroke(rng, x0 * w, y0 * h, x1 * w, y1 * h, wd * s, col, op, uid))
+    for _ in range(30):
+        col = "#F2D21B" if rng.random() < 0.25 else ("#7FE3F0" if rng.random() < 0.5 else "#4CC3C8")
+        out.append(f'<circle cx="{rng.uniform(0, w):.1f}" cy="{rng.uniform(0, h):.1f}" r="{rng.uniform(1, 4) * s:.1f}" '
+                   f'fill="{col}" opacity="{rng.uniform(0.5, 0.9):.2f}"/>')
+    return "".join(out)
+
+
+def texture_22(p, uid, w=W, h=H, seed=22):
+    # Red on red: a darker red wedge, a lighter corner and light motion streaks sweeping across.
+    rng = random.Random(seed)
+    s = w / W
+    out = [f'<polygon points="0,{h * 0.62:.1f} {w},{h * 0.34:.1f} {w},{h * 0.52:.1f} 0,{h * 0.86:.1f}" fill="#7A0D12" opacity="0.55"/>',
+           f'<polygon points="0,0 {w * 0.55:.1f},0 0,{h * 0.30:.1f}" fill="#E8333A" opacity="0.35"/>']
+    for _ in range(34):
+        y = rng.uniform(0, h)
+        x0 = rng.uniform(-0.2 * w, 0.7 * w)
+        ln = rng.uniform(0.15, 0.6) * w
+        wd = rng.uniform(1, 5) * s
+        col = "#FFFFFF" if rng.random() < 0.45 else "#FF8A8A"
+        out.append(f'<line x1="{x0:.1f}" y1="{y:.1f}" x2="{x0 + ln:.1f}" y2="{y - ln * 0.18:.1f}" stroke="{col}" '
+                   f'stroke-width="{wd:.1f}" stroke-linecap="round" stroke-opacity="{rng.uniform(0.10, 0.35):.2f}"/>')
+    return "".join(out)
+
+
+TEXTURES = {"20": texture_20, "21": texture_21, "22": texture_22, "23": texture_23, "24": texture_24, "26": texture_26}
 
 
 # ---------------------------------------------------------------- card / thumb
