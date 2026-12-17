@@ -2806,12 +2806,15 @@
     function renderPlayResult() {
         const tile = cur();
         const current = tile.play;
-        const result = current.message || (current.result === 'runtimeInUse' ? t('runtimeRepair.inUse') :
+        const editionRefusal = tile.desc.key === 'show24intl' && current.result === 'engineExit' && current.code === 1
+            ? current.log?.split(/[\r\n]+/).find(line => line.startsWith('ERROR: International Classic')) : '';
+        const result = editionRefusal ? t('play.editionVersionRequired') :
+            current.message || (current.result === 'runtimeInUse' ? t('runtimeRepair.inUse') :
             current.result ? t('play.' + current.result, { code: current.code, port: current.code }) : '');
         // After the stop wait the server had to be stopped: say so plainly.
         const message = [result, current.serverStopTimedOut && t('play.serverStopTimedOut')].filter(Boolean).join(' ');
         status('play-result-text', message);
-        status('play-result-log', current.log);
+        status('play-result-log', editionRefusal ? [...editionRefusal].slice(0, 300).join('') : current.log);
         $('play-result').hidden = !message;
         // Show 24's face import is skipped whole with a code the page translates; a pack with folder
         // entries on an engine that cannot read them, or one over the entry limit, uses mods.errors.
