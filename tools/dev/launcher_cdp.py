@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import http.client
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -23,10 +24,21 @@ PAGE = f"http://{brand.UI_HOST}/main.html"
 LOOPBACK = "127.0.0.1"
 MAX_FRAME = 16 * 1024 * 1024
 
+try:
+    TIMEOUT_SCALE = float(os.environ.get("LAUNCHER_CHECK_TIMEOUT_SCALE", "1.0"))
+except ValueError:
+    TIMEOUT_SCALE = 1.0
+if not math.isfinite(TIMEOUT_SCALE) or TIMEOUT_SCALE < 1.0:
+    TIMEOUT_SCALE = 1.0
+
+
+def scaled(seconds):
+    return seconds * TIMEOUT_SCALE
+
 
 class WebSocket:
     def __init__(self, port, path):
-        self.socket = socket.create_connection((LOOPBACK, port), timeout=15)
+        self.socket = socket.create_connection((LOOPBACK, port), timeout=scaled(15))
         self.input = self.socket.makefile("rb")
         key = base64.b64encode(os.urandom(16)).decode("ascii")
         expected = base64.b64encode(hashlib.sha1(
@@ -130,7 +142,7 @@ class Launcher:
         Path(output).write_bytes(base64.b64decode(encoded, validate=True))
 
     def wait_command(self, name, predicate, payload=None, timeout=20):
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + scaled(timeout)
         while True:
             result = self.command(name, payload)
             if predicate(result):
@@ -141,43 +153,99 @@ class Launcher:
 
 
 def targets(port):
-    with contextlib.closing(http.client.HTTPConnection(LOOPBACK, port, timeout=2)) as client:
+    with contextlib.closing(http.client.HTTPConnection(LOOPBACK, port, timeout=scaled(2))) as client:
         client.request("GET", "/json/list")
         response = client.getresponse()
         if response.status != 200:
-            raise ConnectionError(f"Could not list debugging targets: {response.status}")
-        return json.loads(response.read(MAX_FRAME))
+            raise ConnectionError(f"HTTP {response.status} {response.reason}")
+        pages = json.loads(response.read(MAX_FRAME))
+        if not isinstance(pages, list) or any(not isinstance(page, dict) for page in pages):
+            raise ValueError("Expected a list of debugging targets.")
+        return pages
 
 
-def attach(name, port, process=None, timeout=25):
-    deadline = time.monotonic() + timeout
+def attach(name, port, process=None, timeout=60):
+    started = time.monotonic()
+    deadline = started + scaled(timeout)
+    step = "/json/list"
+    last_listing = "not attempted"
+    last_urls = None
+    found_page = False
+    bridge = "not attempted"
+    last_reply = "none received"
+
+    def failure():
+        if process is None:
+            state = "unknown (attached without a process handle)"
+        elif (exit_code := process.poll()) is None:
+            state = "still alive"
+        else:
+            state = f"exited with code {exit_code}"
+        return (f"The test launcher did not expose its page on loopback port {port}. "
+                f"Waited {time.monotonic() - started:.1f} seconds. Process: {state}. Stalled at {step}. "
+                f"Last /json/list outcome: {last_listing}. Target URLs from the last valid reply: {last_urls!r}. "
+                f"Expected page found: {'yes' if found_page else 'no'}. "
+                f"get-test-instance: {bridge}. Last reply: {last_reply}.")
+
     while time.monotonic() < deadline:
         if process and process.poll() is not None:
-            raise RuntimeError(f"The test launcher exited with code {process.returncode}.")
+            raise RuntimeError(failure())
+        step = "/json/list"
         try:
             pages = targets(port)
-        except (OSError, http.client.HTTPException):
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            if isinstance(error, ConnectionRefusedError):
+                last_listing = f"connection refused ({error})"
+            elif isinstance(error, TimeoutError):
+                last_listing = f"timeout ({error})"
+            else:
+                last_listing = f"{type(error).__name__}: {error}"
             time.sleep(0.15)
             continue
+        last_listing = "HTTP 200"
+        last_urls = [page.get("url") for page in pages]
+        step = "finding the expected page"
         for page in pages:
-            path = urlsplit(page.get("webSocketDebuggerUrl", "")).path
-            if page.get("url") != PAGE or not re.fullmatch(r"/devtools/page/[a-fA-F0-9-]+", path):
+            if page.get("url") != PAGE:
                 continue
-            connection = WebSocket(port, path)
-            launcher = Launcher(connection)
+            found_page = True
+            step = "finding the page's WebSocket debugger URL"
+            debugger_url = page.get("webSocketDebuggerUrl")
+            if not isinstance(debugger_url, str):
+                continue
             try:
-                identity = launcher.evaluate(
-                    "typeof window.executeCommand === 'function' ? window.executeCommand('get-test-instance') : null")
+                path = urlsplit(debugger_url).path
+            except ValueError:
+                continue
+            if not re.fullmatch(r"/devtools/page/[a-fA-F0-9-]+", path):
+                continue
+            step = "opening the page's debugging WebSocket"
+            try:
+                connection = WebSocket(port, path)
+            except (OSError, ValueError) as error:
+                step = f"{step} ({type(error).__name__}: {error})"
+                continue
+            with contextlib.ExitStack() as attempt:
+                attempt.callback(connection.close)
+                launcher = Launcher(connection)
+                step = "get-test-instance"
+                try:
+                    identity = launcher.evaluate(
+                        "typeof window.executeCommand === 'function' ? window.executeCommand('get-test-instance') : null")
+                except (OSError, RuntimeError, ValueError) as error:
+                    bridge = f"no reply ({type(error).__name__}: {error})"
+                    continue
                 if identity == name.lower():
+                    attempt.pop_all()
                     return launcher
+                last_reply = repr(identity)
+                if len(last_reply) > 200:
+                    last_reply = last_reply[:197] + "..."
+                bridge = "missing reply" if identity is None else "wrong instance"
                 if identity is not None:
-                    raise RuntimeError(f"The debugging port belongs to a different instance: {identity!r}")
-            except BaseException:
-                connection.close()
-                raise
-            connection.close()
+                    raise RuntimeError(failure())
         time.sleep(0.15)
-    raise TimeoutError(f"The test launcher did not expose its page on loopback port {port}.")
+    raise TimeoutError(failure())
 
 
 @contextlib.contextmanager
@@ -210,7 +278,7 @@ def session(name, port, exe=None, env=None, *, flags=()):
         finally:
             if process:
                 try:
-                    process.wait(timeout=6)
+                    process.wait(timeout=scaled(6))
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
