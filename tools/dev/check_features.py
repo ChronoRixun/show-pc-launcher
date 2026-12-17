@@ -31,7 +31,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 import feature_runs
 import winzip_aes
-from launcher_cdp import LOOPBACK, session
+from launcher_cdp import LOOPBACK, TIMEOUT_SCALE, scaled, session
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import launcher_brand as brand  # noqa: E402
 from update_e2e_game import feed as game_feed  # noqa: E402
@@ -378,7 +378,7 @@ def settings_per_game(work, exe, env, name, packager):
         launcher.call("Page.addScriptToEvaluateOnNewDocument", source=only_show23)
         launcher.call("Page.reload")
         # Until the page has loaded again there is no window.executeCommand to wait with.
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + scaled(20)
         while True:
             with contextlib.suppress(RuntimeError):  # the old page's context may go away mid-call
                 if launcher.evaluate("document.readyState === 'complete' && typeof window.executeCommand === 'function' "
@@ -844,7 +844,7 @@ def show26_render_update(work, exe, env, name, *, capture=None):
                 expect(result["message"], "")
 
             def shown(condition, label=None):
-                deadline = time.monotonic() + 12
+                deadline = time.monotonic() + scaled(12)
                 while not launcher.evaluate(condition):
                     assert time.monotonic() < deadline, (condition, rendered(), journal())
                     time.sleep(0.1)
@@ -887,7 +887,7 @@ def show26_render_update(work, exe, env, name, *, capture=None):
             assert not (run / "play-args.json").exists()
             shown(f"!{select}.disabled && !{select}.options[3].disabled",
                   "fresh-pending" if fresh else "update-pending")
-            deadline = time.monotonic() + 12
+            deadline = time.monotonic() + scaled(12)
             while capability_trace.read_text().splitlines().count(second) < prior_probes + 2:
                 assert time.monotonic() < deadline, capability_trace.read_text()
                 time.sleep(0.1)
@@ -986,7 +986,7 @@ def show26_shadows(work, exe, env, name):
                         json.loads((run / "play-env.json").read_bytes()))
 
             def shown(condition):
-                deadline = time.monotonic() + 12
+                deadline = time.monotonic() + scaled(12)
                 while not launcher.evaluate(condition):
                     assert time.monotonic() < deadline, (condition, launcher.command("get-show26-render-size"))
                     time.sleep(0.1)
@@ -1094,7 +1094,7 @@ def show26_shadows(work, exe, env, name):
             with open_session(port, card) as launcher:
                 # A fresh launcher draws its game list a moment after the page loads: wait for the tile.
                 tile = "document.querySelector('#game-list [data-game=show26]')"
-                deadline = time.monotonic() + 12
+                deadline = time.monotonic() + scaled(12)
                 while not launcher.evaluate(f"!!{tile}"):
                     assert time.monotonic() < deadline, "no MLB The Show 26 tile in the game list"
                     time.sleep(0.1)
@@ -1104,7 +1104,7 @@ def show26_shadows(work, exe, env, name):
                 state = launcher.wait_command("get-show26-render-size",
                                               lambda value: value["shadows"]["offered"] and not value["shadows"]["auto"]["checking"])
                 expect((state["value"], state["shadows"]["value"], "autoSize" in state), ("1080p", "auto", False))
-                deadline = time.monotonic() + 12
+                deadline = time.monotonic() + scaled(12)
                 while launcher.evaluate(f"{auto_line}.textContent") != line:
                     assert time.monotonic() < deadline, launcher.evaluate(f"{auto_line}.textContent")
                     time.sleep(0.1)
@@ -1155,7 +1155,7 @@ def show26_mods(work, exe, env, name):
             return json.loads(echo.read_bytes())["manifest"]
 
         def shown(condition, detail=""):
-            deadline = time.monotonic() + 12
+            deadline = time.monotonic() + scaled(12)
             while not launcher.evaluate(condition):
                 assert time.monotonic() < deadline, (condition, detail, mods_env())
                 time.sleep(0.1)
@@ -1202,7 +1202,7 @@ def show26_mods(work, exe, env, name):
         control.write_text("ready")
         state = launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
         expect(state["message"], "")
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + scaled(5)
         while path.exists():
             assert time.monotonic() < deadline, path
             time.sleep(0.1)
@@ -1775,7 +1775,7 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
         def render_shot(label, condition):
             if capture:
                 launcher.evaluate("document.getElementById('settings').click()")
-                deadline = time.monotonic() + 8
+                deadline = time.monotonic() + scaled(8)
                 while not launcher.evaluate(condition):
                     assert time.monotonic() < deadline, condition
                     time.sleep(0.1)
@@ -1890,7 +1890,7 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 control.write_text("hold")
                 expect(launcher.command("play-show26", {"mode": "offline"}), True)
                 launcher.wait_command("get-show26-play", lambda value: value["phase"] == "playing")
-                deadline = time.monotonic() + 5
+                deadline = time.monotonic() + scaled(5)
                 while not (run / "play-args.json").is_file():
                     assert time.monotonic() < deadline
                     time.sleep(0.05)
@@ -2207,7 +2207,7 @@ def show26_card_completion(exe, env, name, dump):
                 f"document.getElementById('{button}').disabled"))
             notice = confirm_card_download(launcher, button)
             expect(bool(notice), changed)
-            deadline = time.monotonic() + 12
+            deadline = time.monotonic() + scaled(12)
             while True:
                 line = launcher.evaluate(f"{status}.textContent")
                 dates = {f"{dt.day} {dt:%b %Y}" for dt in (before, datetime.now())}
@@ -3447,7 +3447,7 @@ class FakeDiscordPipe:
 
     def wait_frames(self, count, timeout=15):
         with self._lock:
-            return self._lock.wait_for(lambda: len(self.frames) >= count, timeout)
+            return self._lock.wait_for(lambda: len(self.frames) >= count, scaled(timeout))
 
     def frames_snapshot(self):
         with self._lock:
@@ -3879,10 +3879,10 @@ def show24_online(work, exe, env, name):
         assert not match_requests.exists(), match_requests
         return 0
 
-    def wait_match_count(path, count, timeout=10):
-        start = time.monotonic()
+    def wait_match_count(path, count, *, within=None):
+        deadline = time.monotonic() + (scaled(10) if within is None else within)
         while not path.exists() or len(path.read_bytes().splitlines()) < count:
-            if time.monotonic() - start >= timeout:
+            if time.monotonic() >= deadline:
                 raise AssertionError(f"Timed out waiting for {count} entries in {path.name}")
             time.sleep(0.02)
 
@@ -4046,7 +4046,7 @@ def show24_online(work, exe, env, name):
             time.sleep(0.02)
         assert stop_file.exists(), "The stop file was delayed by the hung match request"
         stop_file_ms = round((time.monotonic() - stop_start) * 1000, 1)
-        wait_match_count(match_disconnects, 2, timeout=0.7)
+        wait_match_count(match_disconnects, 2, within=0.7)
         page(launcher, match_banner + ".hidden")
         expect(launcher.command("get-show24-match"), {"state": "none"})
         launcher.wait_command("get-show24-play", lambda state: state["phase"] == "saving", timeout=20)
@@ -4077,13 +4077,13 @@ def show24_online(work, exe, env, name):
             const buttons = [...document.querySelectorAll('#message-box.visible button')];
             buttons.find(button => button.textContent === 'Stop and close').click();
         })()""")
-        wait_match_count(match_disconnects, 3, timeout=0.7)
+        wait_match_count(match_disconnects, 3, within=0.7)
         closing = page(launcher, "document.getElementById('play-saving').textContent.includes("
                        "'The launcher closes when this is done.')", timeout=20)
         assert launcher.process.poll() is None, "The launcher closed before the server finished"
         launcher.screenshot(work / "show24-online-closing.png")
         expect(launcher.command("get-show24-play")["phase"], "saving")
-        launcher.process.wait(timeout=90)
+        launcher.process.wait(timeout=scaled(90))
         expect(json.loads(stopped_marker.read_bytes()), {"stopFile": str(stop_file)})
         results["show24-online-on"] = {"server": variables, "engine": {
             key: engine["environment"][key] for key in ("BB_LOCAL_ACCOUNT_ID", "BB_USER_NAME")}, "closed": True,
@@ -5333,7 +5333,7 @@ def show20_ratings_queue(work, exe, env, name):
             with contextlib.suppress(OSError, RuntimeError):
                 launcher.evaluate("""[...document.querySelectorAll('#message-box.visible button')]
                     .find(button => button.textContent === 'Stop and close').click(); null""")
-            expect(launcher.process.wait(timeout=6), 0)
+            expect(launcher.process.wait(timeout=scaled(6)), 0)
             assert not running(child), child
 
         pending = request.read_bytes()
@@ -5903,8 +5903,8 @@ def release_index_fallback(work, exe, env, name, packager):
             results["bothFail"] = {"checkFailed": failed["checkFailed"], "error": failed["error"], "notice": failed["update"]}
         # The launcher logs while it shuts down, and it writes the log through a buffered stream; on a
         # loaded machine the last line can land a moment after the process exits. Read until the note
-        # we need is there, for at most five seconds.
-        deadline = time.monotonic() + 5
+        # we need is there or the wait expires.
+        deadline = time.monotonic() + scaled(5)
         while True:
             log = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else ""
             lines = [line.split("release index: ", 1)[1] for line in log.splitlines() if "release index: " in line]
@@ -7149,6 +7149,8 @@ def main():
     parser.add_argument("--min-free-gb", type=float, default=feature_runs.MIN_FREE_BYTES / 1024 ** 3,
                         help="Refuse to start with less free space than this on the output drive (default %(default)s)")
     args = parser.parse_args()
+    if TIMEOUT_SCALE > 1.0:
+        print(f"Timeouts scaled x{TIMEOUT_SCALE} (LAUNCHER_CHECK_TIMEOUT_SCALE)", flush=True)
     global SCREENSHOTS
     SCREENSHOTS = args.screenshots.resolve() if args.screenshots else None
     out = args.out.resolve()

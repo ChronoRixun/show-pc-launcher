@@ -25,6 +25,8 @@ python -B src/tests/package_golden.py
 
 [Build CI](.github/workflows/build.yml) generates with `.\generate.bat --update-fixture` and `LAUNCHER_BUILD_UPDATE_FIXTURE=1` for `python -B tools/dev/check_features.py`. The feature suite runs fixture launcher instances. Keep their files and processes separate from the player's launcher. Record which checks used real windows or hardware.
 
+On a busy PC, set `LAUNCHER_CHECK_TIMEOUT_SCALE` to stretch the harness deadlines (for example, `2` doubles them). Rerun only the failing checks.
+
 ## What belongs in Git
 
 The repository holds our code and our words, never anything from the games. These rules apply to every new contribution.
