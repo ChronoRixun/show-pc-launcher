@@ -176,7 +176,17 @@ def check_show24_wave2_server(staging, engine, stage):
     write(recipe, "build_overlay.py", b"# Synthetic edition builder\n")
     write(recipe, "recipe.json", b"{}")
     pilot = staging / "pilot"
-    stage(pilot, "0.1.0", engine, server, game="show24intl", edition=recipe, min_launcher="1.9.13")
+    classic_server = staging / "classic-server"
+    shutil.copytree(server, classic_server)
+    write(classic_server, "face_import.py", b"fixture\n")
+    stage(pilot, "0.1.0", engine, classic_server, game="show24intl", edition=recipe, min_launcher="1.9.13")
+    assert (pilot / "runtime/0.1.0/server/face_import.py").read_bytes() == b"fixture\n"
+    try:
+        stage(staging / "show24-face-import", "0.1.7-beta.3", engine, classic_server, game="show24")
+    except ValueError as error:
+        assert "face_import.py" in str(error), error
+    else:
+        raise AssertionError("The Show 24 staging accepted the International Classic server's extra file")
     build = runpy.run_path(str(REPO / "tools/package-runtime.py"))["build"]
     for capabilities in ([], ["offline-only-v1"]):
         assets = build(pilot, "0.1.0", "show24intl", "1.9.13", capabilities=capabilities)

@@ -125,7 +125,8 @@ GAMES["show21"] = {**GAMES["show20"], "base": (
     "CUSA25016", 35_551_414, "9ffac9b25df0cf0674fcbfa5ef7aacc82efef252d4efd0561be21c1eb0bd7661")}
 GAMES["show22"] = {**GAMES["show20"], "base": (
     "CUSA29733", 38_000_697, "e12d9c755385948776b5c7af88852a9b9fdd356a94a461c7b8332258be3ffeae")}
-GAMES["show24intl"] = GAMES["show24"].copy()
+# The International Classic carries a published Show 24 server part unchanged, face import included.
+GAMES["show24intl"] = {**GAMES["show24"], "server_extra": GAMES["show24"]["server_extra"] | {"face_import.py"}}
 
 
 def offline_wrapper(game, base):
