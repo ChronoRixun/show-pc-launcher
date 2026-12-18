@@ -10,8 +10,11 @@ There is one index per repository. Each one has a detached signature next to it:
 | --- | --- | --- |
 | `ChronoRixun/show-pc-launcher` | `show-pc-launcher.json` | `show-pc-launcher.json.sig` |
 | `ChronoRixun/show20-pc` | `show20-pc.json` | `show20-pc.json.sig` |
+| `ChronoRixun/show21-pc` | `show21-pc.json` | `show21-pc.json.sig` |
+| `ChronoRixun/show22-pc` | `show22-pc.json` | `show22-pc.json.sig` |
 | `ChronoRixun/show23-pc` | `show23-pc.json` | `show23-pc.json.sig` |
 | `ChronoRixun/show24-pc` | `show24-pc.json` | `show24-pc.json.sig` |
+| `ChronoRixun/show24IC-pc` | `show24IC-pc.json` | `show24IC-pc.json.sig` |
 | `ChronoRixun/show26-pc` | `show26-pc.json` | `show26-pc.json.sig` |
 
 The `.sig` file is the base64 text of a 64-byte Ed25519 signature over the exact bytes of the `.json` file. Trailing white space is allowed. The launcher compiles in two public keys, "current" and "next" (`src/launcher/updater/release_index_keys.hpp`), and accepts a signature made with either key. Signing can then move to the next key without a launcher release, and a later release retires the old key. The private keys stay offline on the maintainer's PC and are never stored on the web host.

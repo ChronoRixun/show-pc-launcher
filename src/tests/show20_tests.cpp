@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <utils/test_instance.hpp>
 
 TEST(show20_launch_uses_the_local_key_and_one_port)
 {
@@ -98,9 +99,22 @@ TEST(show20_art_overlay_needs_the_capability_a_live_1_08_folder_and_1_00)
     fs::remove_all(root, error);
 }
 
-TEST(offline_demos_are_hidden_isolated_and_launch_without_a_local_service)
+TEST(offline_demos_are_listed_unless_hidden_by_build_options)
 {
-    CHECK(!games::show21_listed() && !games::show22_listed());
+#ifdef LAUNCHER_HIDE_SHOW21_TILE
+    CHECK(games::show21_listed() == utils::test_instance::active());
+#else
+    CHECK(games::show21_listed());
+#endif
+#ifdef LAUNCHER_HIDE_SHOW22_TILE
+    CHECK(games::show22_listed() == utils::test_instance::active());
+#else
+    CHECK(games::show22_listed());
+#endif
+}
+
+TEST(offline_demos_are_isolated_and_launch_without_a_local_service)
+{
     for (const auto* game : {&games::show21, &games::show22})
     {
         const auto first = game == &games::show21;

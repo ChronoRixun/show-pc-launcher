@@ -119,7 +119,7 @@ namespace games
         game.thumb_art = "show24intl-thumb.png";
         game.update.version = "";
         game.update.metadata_version = "";
-        game.runtime_repo = "ChronoRixun/show24intl-pc";
+        game.runtime_repo = "ChronoRixun/show24IC-pc";
         game.server_files.international_classic = true;
         game.card_import = game.unlock_all_cards = game.mods = false;
         game.roster_saves.reset();

@@ -937,8 +937,8 @@ def upload(args, log=print, fetch=None, sleep=None):
     return commands, urls
 
 
-REPOS = ("ChronoRixun/show-pc-launcher", "ChronoRixun/show20-pc", "ChronoRixun/show23-pc", "ChronoRixun/show24-pc",
-         "ChronoRixun/show26-pc")
+REPOS = ("ChronoRixun/show-pc-launcher", "ChronoRixun/show20-pc", "ChronoRixun/show21-pc", "ChronoRixun/show22-pc",
+         "ChronoRixun/show23-pc", "ChronoRixun/show24-pc", "ChronoRixun/show24IC-pc", "ChronoRixun/show26-pc")
 
 
 def resign_all(args, log=print):

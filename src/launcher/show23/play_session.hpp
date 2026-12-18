@@ -115,6 +115,10 @@ namespace show23
                                       const std::function<void()>& slow = {}, const std::function<bool()>& cut = {});
     bool local_server_ports_available(const games::game_descriptor& game = games::show23);
     const char* phase_name(play_phase phase);
+    // How long Play waits for the local server's ports. Under Wine a first start can build the
+    // server's roster cache over a slow drive link (about 90 s measured), so it waits longer there.
+    std::chrono::milliseconds server_ready_timeout(bool wine);
+
     play_result run_play(const play_request& request, const play_options& options);
     // Play for another game's descriptor: its own activity lock is the caller's. A test instance of a
     // fixture build may move the server's ports (LAUNCHER_FIXTURE_SERVER_PORTS).

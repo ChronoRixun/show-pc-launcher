@@ -631,7 +631,8 @@ namespace show23
             if (!server_listening)
             {
                 stop_server();
-                return {"serverTimeout", 0, tail(server_log)};
+                const auto waited = std::chrono::ceil<std::chrono::seconds>(options.ready_timeout).count();
+                return {"serverTimeout", static_cast<std::uint32_t>(waited), tail(server_log)};
             }
 
             certificate = inspect(ca, false, true);
@@ -747,6 +748,11 @@ namespace show23
         }
 #endif
         return run_game(game, request, options);
+    }
+
+    std::chrono::milliseconds server_ready_timeout(const bool wine)
+    {
+        return wine ? std::chrono::seconds(300) : std::chrono::seconds(60);
     }
 
 #ifdef LAUNCHER_UPDATE_FIXTURE

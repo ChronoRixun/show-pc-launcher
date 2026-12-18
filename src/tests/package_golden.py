@@ -2,8 +2,10 @@
 import csv
 import difflib
 import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -40,6 +42,16 @@ def fixture(root):
     write(root, "build/runtime/x64/Release/cef/libcef.dll", b"browser fixture")
     write(root, "src/launcher-ui/main.html", b"<title>Fixture</title>\n")
     engine = root / "engine"
+    fixture_engine(engine)
+    server = root / "server"
+    for path in ("olserver.py", "roster_decode.py", "card_import.py", "python/python.exe", "tables/ol-messages.csv",
+                 "replies/fixture.bin", "manual_mode.py", "LICENSE.txt"):
+        write(server, path, path.encode() + b"\n")
+    return engine, server
+
+
+def fixture_engine(engine, wrapper=b"prepare.py\n", source=b"SOURCE.txt\n"):
+    engine.mkdir(exist_ok=True)
     payload = ("bb-probe.exe", "bbport.ini", "input.ini", "LICENSE", "prepare.py", "prep/prepare.py",
                "prep/link_modules.py", "prep/link_libc.py", "prep/content_profile.py", "play.py",
                "LICENSES/fixture.txt", "SOURCE.txt")
@@ -47,14 +59,9 @@ def fixture(root):
         writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
         writer.writerow(("file", "sha256", "msys2_package", "license"))
         for path in payload:
-            data = path.encode() + b"\n"
+            data = {"prepare.py": wrapper, "SOURCE.txt": source}.get(path, path.encode() + b"\n")
             write(engine, path, data)
             writer.writerow((path, hashlib.sha256(data).hexdigest(), "", "fixture"))
-    server = root / "server"
-    for path in ("olserver.py", "roster_decode.py", "card_import.py", "python/python.exe", "tables/ol-messages.csv",
-                 "replies/fixture.bin", "manual_mode.py", "LICENSE.txt"):
-        write(server, path, path.encode() + b"\n")
-    return engine, server
 
 
 def check(name, actual):
@@ -65,23 +72,54 @@ def check(name, actual):
         raise AssertionError("\n".join(diff))
 
 
-def check_show20_card_manifest(staging, engine, stage):
-    server = staging / "show20-server"
-    for name in ("server.py", "launcher_server.py", "cards.py", "conquest.py", "cpu.py", "dd.py",
-                 "collection_content.py", "exchanges.py", "moments.py", "moment_content.py", "pack_types.py",
-                 "progression.py", "protocol.py", "rosters.py", "shop.py", "showdown_entry.py", "python/python.exe",
-                 "LICENSE.txt", "vendor/Crypto/__init__.py"):
-        write(server, name, b"fixture\n")
-    for game in ("show21", "show22"):
+def check_offline_text(release, game, title, assets):
+    source = "runtime/0.1.0/emulator/SOURCE.txt"
+    base = "The base is tag show23-0.2.0 of https://github.com/ChronoRixun/show24-pc"
+    # Include extensionless notices, all three parts, the slot manifests and the set metadata.
+    files = {p.relative_to(release).as_posix(): p.read_bytes() for p in release.rglob("*")
+             if p.is_file() and p.suffix.lower() not in {".exe", ".dll", ".pyd", ".zip", ".cat"}}
+    files.update({name: data for name, data in assets.items() if not name.endswith(".zip")})
+    for path, data in files.items():
+        for number, line in enumerate(data.decode("utf-8", errors="surrogateescape").splitlines(), 1):
+            if path == source and line == base:
+                continue
+            for match in re.findall(r"(?:show|mlb)[ _-]*\d\d|(?:CUSA|PPSA)\d{5}", line, re.I):
+                name = re.sub(r"[ _-]", "", match.lower())
+                assert name in (game, f"mlb{game[4:]}", title.lower()), f"{game}: {path}:{number}: {match}"
+    lines = files[source].decode("ascii").splitlines()
+    assert lines[:2] == [f"Show {game[4:]} engine source", f"https://github.com/ChronoRixun/{game}-pc tag set-v0.1.0"]
+    assert lines.count(base) == 1
+
+
+def check_offline_wrappers(staging, engine, server, stage):
+    # Pin the 1.00 references independently of the packaging code.
+    expected = {
+        "show21": ("CUSA25016", "01.00", 35_551_414, "9ffac9b25df0cf0674fcbfa5ef7aacc82efef252d4efd0561be21c1eb0bd7661"),
+        "show22": ("CUSA29733", "01.00", 38_000_697, "e12d9c755385948776b5c7af88852a9b9fdd356a94a461c7b8332258be3ffeae"),
+    }
+    actual = {}
+    build = runpy.run_path(str(REPO / "tools/package-runtime.py"))["build"]
+    for game in expected:
         release = staging / game
         stage(release, "0.1.0", engine, server, game=game, min_launcher="1.9.13")
-        assert (release / "runtime/0.1.0/emulator/SOURCE.txt").is_file()
-        build = runpy.run_path(str(REPO / "tools/package-runtime.py"))["build"]
+        emulator = release / "runtime/0.1.0/emulator"
+        wrapper = emulator / "prepare.py"
+        fields = runpy.run_path(str(wrapper))
+        actual[game] = tuple(fields[key] for key in ("TITLE", "APP_VER", "EB_SIZE", "EB_SHA"))
+        with (emulator / "MANIFEST.tsv").open(encoding="utf-8", newline="") as stream:
+            inventory = {row["file"]: row["sha256"] for row in csv.DictReader(stream, delimiter="\t")}
+        assert inventory["prepare.py"] == hashlib.sha256(wrapper.read_bytes()).hexdigest()
+        source = (emulator / "SOURCE.txt").read_bytes()
+        assert inventory["SOURCE.txt"] == hashlib.sha256(source).hexdigest()
         assets = build(release, "0.1.0", game, "1.9.13", capabilities=["offline-only-v1"])
+        check_offline_text(release, game, expected[game][0], assets)
         manifest = json.loads(assets["set.json"])
         assert manifest["game"] == game and manifest["capabilities"] == ["offline-only-v1"]
         assert manifest["min_launcher"] == "1.9.13"
         assert [part["part"] for part in manifest["parts"]] == ["emulator", "server", "profile"]
+        with ZipFile(BytesIO(assets[manifest["parts"][0]["name"]])) as archive:
+            assert archive.read("prepare.py") == wrapper.read_bytes()
+            assert archive.read("SOURCE.txt") == source
         try:
             build(release, "0.1.0", game, "1.9.13")
         except ValueError as error:
@@ -89,8 +127,25 @@ def check_show20_card_manifest(staging, engine, stage):
         else:
             raise AssertionError(f"{game} packaged without offline-only-v1")
         print(f"{game} stages the three-part offline demo")
+    assert actual == expected, actual
+    print("Show 21 and Show 22 wrappers, source notices and staged text match their games")
+
+
+def check_show20_card_manifest(staging, stage):
+    engine = staging / "show20-engine"
+    wrapper = (REPO / "tools/show20-runtime/prepare.py").read_bytes()
+    fixture_engine(engine, wrapper, b"Show 20 engine source\nhttps://github.com/ChronoRixun/show20-pc\n")
+    server = staging / "show20-server"
+    for name in ("server.py", "launcher_server.py", "cards.py", "conquest.py", "cpu.py", "dd.py",
+                 "collection_content.py", "exchanges.py", "moments.py", "moment_content.py", "pack_types.py",
+                 "progression.py", "protocol.py", "rosters.py", "shop.py", "showdown_entry.py", "python/python.exe",
+                 "LICENSE.txt", "vendor/Crypto/__init__.py"):
+        write(server, name, b"fixture\n")
+    check_offline_wrappers(staging, engine, server, stage)
     old, new = staging / "old-show20", staging / "new-show20"
     stage(old, "0.1.0", engine, server, game="show20")
+    assert (old / "runtime/0.1.0/emulator/prepare.py").read_bytes() == wrapper
+    assert (old / "runtime/0.1.0/emulator/SOURCE.txt").read_bytes() == (engine / "SOURCE.txt").read_bytes()
     try:
         stage(staging / "missing-show20-importer", "0.1.1", engine, server, game="show20")
     except ValueError as error:
@@ -217,7 +272,6 @@ def main():
     scratch = REPO / "build"
     scratch.mkdir(exist_ok=True)
     with packager["staging"](scratch) as root:
-        (root / "engine").mkdir()
         engine, server = fixture(root)
         package.__globals__["REPO"] = root
         out = root / "out"
@@ -227,7 +281,7 @@ def main():
             check("portable-paths.txt", ("\n".join(paths) + "\n").encode())
             check("portable-inventory.txt", archive.read(f"{ARCHIVE}/{brand.ROOT}/versions/{TAG}/version.txt"))
         print(f"{len(paths)} package paths and the sealed inventory match the golden files")
-        check_set_capabilities(root, check_show20_card_manifest(root, engine, packager["stage_runtime"]))
+        check_set_capabilities(root, check_show20_card_manifest(root, packager["stage_runtime"]))
         check_show24_wave2_server(root, engine, packager["stage_runtime"])
         check_test_hooks_refused(root, package, engine, server)
 

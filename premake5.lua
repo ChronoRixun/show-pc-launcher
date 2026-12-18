@@ -58,8 +58,19 @@ newoption {
 for _, year in ipairs({"21", "22"}) do
     newoption {
         trigger = "hide-show" .. year .. "-tile",
-        description = "List the MLB The Show " .. year .. " tile only in test instances (default)."
+        description = "List the MLB The Show " .. year .. " tile only in test instances (by default every build lists it)."
     }
+end
+
+newoption {
+    trigger = "hide-show24intl-tile",
+    description = "List the International Classic tile only in test instances (by default every build lists it)."
+}
+
+local function offline_tile_options()
+    if _OPTIONS["hide-show21-tile"] then defines {"LAUNCHER_HIDE_SHOW21_TILE"} end
+    if _OPTIONS["hide-show22-tile"] then defines {"LAUNCHER_HIDE_SHOW22_TILE"} end
+    if _OPTIONS["hide-show24intl-tile"] then defines {"LAUNCHER_HIDE_SHOW24INTL_TILE"} end
 end
 
 if _OPTIONS["update-fixture"] then
@@ -201,7 +212,7 @@ if _OPTIONS["update-fixture"] then defines {"LAUNCHER_UPDATE_FIXTURE"} end
 if _OPTIONS["test-hooks"] then defines {"LAUNCHER_BUILD_TEST_HOOKS"} end
 if _OPTIONS["hide-show24-tile"] then defines {"LAUNCHER_HIDE_SHOW24_TILE"} end
 if _OPTIONS["hide-show20-tile"] then defines {"LAUNCHER_HIDE_SHOW20_TILE"} end
-defines {"LAUNCHER_HIDE_SHOW21_TILE", "LAUNCHER_HIDE_SHOW22_TILE", "LAUNCHER_HIDE_SHOW24INTL_TILE"}
+offline_tile_options()
 kind "WindowedApp"
 language "C++"
 
@@ -249,6 +260,7 @@ includedirs {"./src/common", "./src/launcher", "%{prj.location}/src"}
 resincludedirs {"$(ProjectDir)src"}
 files {"./src/bootstrap/**.hpp", "./src/bootstrap/**.cpp", "./src/common/versions/**.hpp",
        "./src/common/versions/**.cpp", "./src/common/utils/named_mutex.cpp",
+       "./src/common/utils/wine_mount.cpp",
        "./src/launcher/resource/resource.rc", "./src/launcher/resource/app.manifest",
        "./src/launcher/resource/icon.ico"}
 links {"user32", "shell32", "comctl32", "bcrypt"}
@@ -262,7 +274,7 @@ filter {}
 
 -- Native unit tests are independent of the browser and exercise synthetic fixtures.
 project "show-pc-tests"
-defines {"LAUNCHER_HIDE_SHOW21_TILE", "LAUNCHER_HIDE_SHOW22_TILE", "LAUNCHER_HIDE_SHOW24INTL_TILE"}
+offline_tile_options()
 dependson {"show-pc-bootstrap"}
 if _OPTIONS["update-fixture"] then defines {"LAUNCHER_UPDATE_FIXTURE"} end
 if _OPTIONS["test-hooks"] then defines {"LAUNCHER_BUILD_TEST_HOOKS"} end

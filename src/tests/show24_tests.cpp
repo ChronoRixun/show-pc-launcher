@@ -8,6 +8,7 @@
 #include "presence/presence.hpp"
 #include "show23/input_paths.hpp"
 #include "updater/game_channel.hpp"
+#include <utils/test_instance.hpp>
 
 #include <atomic>
 #include <fstream>
@@ -331,10 +332,14 @@ TEST(show24_references_parse_strictly)
     CHECK(active && active->base_executable.size == games::show24.base.executable.size);
 }
 
-TEST(show24intl_is_a_hidden_base_only_pilot_with_its_own_art_and_presence)
+TEST(show24intl_is_listed_as_a_base_only_edition_with_its_own_art_and_presence)
 {
     const auto& game = games::show24intl;
-    CHECK(!games::show24intl_listed());
+#ifdef LAUNCHER_HIDE_SHOW24INTL_TILE
+    CHECK(games::show24intl_listed() == utils::test_instance::active());
+#else
+    CHECK(games::show24intl_listed());
+#endif
     CHECK(presence::game_of(game.key) == presence::game::show24intl);
     CHECK(presence::title_of(presence::game::show24intl) == game.display_name);
     CHECK(std::string_view(game.card_art) == "show24intl-card.png");
@@ -343,7 +348,7 @@ TEST(show24intl_is_a_hidden_base_only_pilot_with_its_own_art_and_presence)
     CHECK(std::string_view(game.key) == "show24intl" && std::string_view(game.title_id) == "CUSA43942");
     CHECK(!*game.update.version && !game.mods && !game.roster_saves && !game.versus && !game.card_import);
     CHECK(game.base.executable.sha256 == games::show24.base.executable.sha256);
-    CHECK(std::string_view(game.runtime_repo) == "ChronoRixun/show24intl-pc");
+    CHECK(std::string_view(game.runtime_repo) == "ChronoRixun/show24IC-pc");
     for (const auto offline : {false, true})
     {
         play_request request{};

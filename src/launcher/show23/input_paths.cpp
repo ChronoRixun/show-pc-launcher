@@ -2,6 +2,7 @@
 #include "input_paths.hpp"
 
 #include <utils/cryptography.hpp>
+#include <utils/wine_mount.hpp>
 
 #include <algorithm>
 #include <array>
@@ -106,7 +107,8 @@ namespace show23::input_paths
             const auto desired = read_data ? GENERIC_READ : FILE_READ_ATTRIBUTES;
             const auto sharing = !read_data ? FILE_SHARE_READ | FILE_SHARE_WRITE :
                 allow_writers ? FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE : FILE_SHARE_READ;
-            handle pin(CreateFileW(extended(path).c_str(), desired, sharing, nullptr, OPEN_EXISTING,
+            const auto full = extended(path);
+            handle pin(CreateFileW(full.c_str(), desired, sharing, nullptr, OPEN_EXISTING,
                                    FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr));
             if (!pin)
             {
@@ -118,7 +120,7 @@ namespace show23::input_paths
                 result.error = path_error::access;
                 return false;
             }
-            if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+            if ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && !utils::nt::is_wine_mount(full.c_str(), pin.get()))
             {
                 result.error = path_error::reparse;
                 return false;
@@ -140,7 +142,8 @@ namespace show23::input_paths
                 if (cancel && cancel()) return false;
                 const std::wstring_view name(entry.cFileName);
                 if (name == L"." || name == L"..") continue;
-                if (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+                if ((entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+                    !utils::nt::is_wine_mount(extended(path / name).c_str()))
                 {
                     if (skip_reparse) continue;
                     return false;
@@ -355,12 +358,14 @@ namespace show23::input_paths
         handle parent;
         if (creating_folder)
         {
-            parent = handle(CreateFileW(extended(existing).c_str(), FILE_ADD_SUBDIRECTORY,
+            const auto full = extended(existing);
+            parent = handle(CreateFileW(full.c_str(), FILE_ADD_SUBDIRECTORY,
                 FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                 FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
             if (!parent) return false;
             BY_HANDLE_FILE_INFORMATION info{};
-            if (!GetFileInformationByHandle(parent.get(), &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            if (!GetFileInformationByHandle(parent.get(), &info) ||
+                ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && !utils::nt::is_wine_mount(full.c_str())))
                 return false;
         }
 

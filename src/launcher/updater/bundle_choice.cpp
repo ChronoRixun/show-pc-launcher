@@ -3,6 +3,7 @@
 #include "part_store.hpp"
 
 #include <Windows.h>
+#include <utils/wine_mount.hpp>
 
 // Choosing among a game's bundle folders, and naming where its active runtime came from. Kept apart
 // from game_channel.cpp (downloads, settings) so that the native tests can use it on plain folders.
@@ -14,7 +15,7 @@ namespace game_channel
         {
             const auto attributes = GetFileAttributesW(path.c_str());
             return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
-                !(attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+                (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT) || utils::nt::is_wine_mount(path.c_str()));
         }
     }
 

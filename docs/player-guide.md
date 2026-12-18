@@ -4,10 +4,13 @@ This guide has the details behind the short [README](../README.md): what each ga
 
 ## The games at a glance
 
+The launcher lists games by year and opens on the last game you selected or played. If that game is no longer listed or you haven't selected one yet, it opens on the first game you've set up, or on MLB The Show 23 if none are set up.
+
+- The **MLB The Show 20** tile uses its own engine and server set, with its own **Settings > Updates** row and install folder ([MLB The Show 20](#mlb-the-show-20)).
+- The **MLB The Show 21** and **MLB The Show 22** tiles offer offline Exhibition demos. Each needs your own unpacked 1.00 game folder.
 - The **MLB The Show 23** tile includes Setup, Play, Diamond Dynasty against the local server and optional special-card import. Its engine and server come with the launcher.
 - The **MLB The Show 24** tile includes Setup and Play with Diamond Dynasty against the local server. Its engine and server are not in the launcher download: the launcher downloads them from the [show24-pc releases](https://github.com/ChronoRixun/show24-pc/releases) when you ask it to ([MLB The Show 24](#mlb-the-show-24)).
 - The **MLB The Show 26** tile downloads its package during setup and uses your own PS5 game files. See [MLB The Show 26](#mlb-the-show-26).
-- The **MLB The Show 20** tile uses its own engine and server set, with its own **Settings > Updates** row and install folder ([MLB The Show 20](#mlb-the-show-20)).
 
 The Cards panel can import special cards from the publisher's public website with a compatible local server.
 

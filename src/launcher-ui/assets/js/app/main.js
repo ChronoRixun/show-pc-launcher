@@ -57,6 +57,7 @@
     }
 
     const cur = () => state.tiles[state.current];
+    const windowsOnly = tile => tile.desc.key === 'show26' && tile.desc.wine === true;
     const isCurrent = tile => tile === cur();
     const tiles = () => state.games.map(game => state.tiles[game.key]);
     const phaseActive = tile => !!(tile.play.phase && tile.play.phase !== 'idle');
@@ -137,6 +138,7 @@
     }
 
     function tileSummary(tile) {
+        if (windowsOnly(tile)) return { tone: 'warn', key: 'show26.windowsOnly' };
         const game = tile.game;
         if (phaseActive(tile)) return { tone: 'accent', key: 'play.' + tile.play.phase };
         if (game.ready) return { tone: 'ok', key: 'game.ready' };
@@ -154,9 +156,7 @@
         const list = $('game-list');
         list.textContent = '';
         const several = state.games.length > 1;
-        const show20 = state.tiles.show20;
-        const sidebarGames = show20 ? [show20.desc, ...state.games.filter(game => game.key !== 'show20')] : state.games;
-        for (const desc of sidebarGames) {
+        for (const desc of state.games) {
             const button = make('button', 'nav nav-item nav-game');
             button.type = 'button';
             button.id = desc.key;
@@ -241,7 +241,7 @@
         }
     }
 
-    async function loadGames() {
+    async function loadGames(preferred) {
         let listed = null;
         try { listed = await run('get-games'); }
         catch (error) { console.error(error); }
@@ -255,14 +255,24 @@
             if (tile.page === 'versus' && !desc.features.versus) tile.page = 'game';
             state.tiles[desc.key] = tile;
         }
-        if (!state.tiles[state.current]) state.current = state.games[0].key;
+        // Use the setup records in list order, independent of when runtime checks finish.
+        state.current = (state.games.find(game => game.key === (preferred ?? state.current)) ||
+            state.games.find(game => game.state === 'setUp') ||
+            state.games.find(game => game.key === show23Game.key) || state.games[0]).key;
         renderGameList();
         paintTile();
     }
 
-    async function selectGame(key) {
+    // Keep quick selections in order without delaying navigation or Play.
+    let savingGame = Promise.resolve();
+    function rememberGame(key) {
+        savingGame = savingGame.then(() => run('save-setting', { key: 'lastGame', value: key })).catch(console.error);
+    }
+
+    async function selectGame(key, { remember = true } = {}) {
         const tile = state.tiles[key];
         if (!tile) return;
+        if (remember) rememberGame(key);
         if (key === state.current) {
             await returnHome();
             return;
@@ -333,13 +343,15 @@
         const preview = !!features.preview;
         const previewBusy = preview && (game.busy || tile.setupBusy || tile.verifying || tile.startingCards || tile.cards.busy);
         const ready = !!game.ready;
-        const canPlay = ready || !!game.runtimeFresh;
+        const unsupported = windowsOnly(tile);
+        const canPlay = !unsupported && (ready || !!game.runtimeFresh);
         const setUp = ready || !!game.setUp;
         const missing = !!game.gameMissing;
         const phase = tile.play.phase || 'idle';
         const active = phase !== 'idle';
         $('match-data-open').hidden = !features.matchData || !state.settings.developerVersus;
         $('game-state').textContent = t(active ? 'play.' + phase : ready ? 'game.ready' : setUp ? 'inPlace.gameSetUp' : missing ? 'inPlace.gameMissing' : 'game.notReady');
+        $('game-pill').hidden = unsupported;
         $('game-pill').className = setUp ? 'pill ok' : 'pill warn';
         $('game-state-dot').className = setUp ? 'dot ok' : 'dot warn';
         $('home-hero').classList.toggle('is-unset', !setUp);
@@ -356,7 +368,7 @@
             game.runtimeError ? t('runtimeRepair.problem', { detail: game.runtimeError }) :
             setUp && !ready ? t('inPlace.runtimeMissing') :
             [game.firstStart && t('play.firstStart'), game.updated && !versionNote && t('play.baseOnly')].filter(Boolean).join(' ');
-        status('game-source-notice', [sourceMessage, versionNote].filter(Boolean).join(' '));
+        status('game-source-notice', unsupported ? '' : [sourceMessage, versionNote].filter(Boolean).join(' '));
         $('discord-presence-notice').hidden = !state.presenceNotice || tile.desc.key === 'show24intl';
         // Running as administrator and an unwritable data folder are start-up facts, shown on Home.
         $('administrator-notice').hidden = !state.settings.elevated || state.administratorNoticeDismissed;
@@ -414,7 +426,7 @@
         status('play-saving', saving ? [t('play.savingHelp'), state.closePending && t('play.closingAfterSave')]
             .filter(Boolean).join(' ') : '');
         paintShow24Match(tile);
-        $('verify').disabled = !!locked || !!previewBusy || active || !!game.checkingRuntime || !!tile.cards.busy || tile.verifying ||
+        $('verify').disabled = windowsOnly(tile) || !!locked || !!previewBusy || active || !!game.checkingRuntime || !!tile.cards.busy || tile.verifying ||
             !!tile.gameUpdate;
         $('remove-game-copy').hidden = !features.removeCopy || !game.installedCopy || active || !!tile.cards.busy;
         $('play').classList.toggle('btn-primary', canPlay);
@@ -423,7 +435,7 @@
         else $('play').removeAttribute('data-autofocus');
         const setupUnavailable = active || !!tile.cards.busy || !!game.checkingRuntime;
         $('setup-open').hidden = setupUnavailable || setUp;
-        $('setup-open').disabled = $('setup-again').disabled = !!previewBusy || !!locked;
+        $('setup-open').disabled = $('setup-again').disabled = unsupported || !!previewBusy || !!locked;
         $('setup-again').hidden = setupUnavailable || !setUp;
         const more = $('game-more');
         more.parentElement.hidden = $('setup-again').hidden && $('remove-game-copy').hidden;
@@ -440,7 +452,8 @@
         paintUpdateBadge();
         paintHomeVersions();
         const meta = $('game-meta');
-        meta.textContent = '';
+        meta.textContent = unsupported ? t('show26.windowsOnly') : '';
+        if (unsupported) return;
         const path = game.folder || game.runtimePath;
         if (!setUp && !(preview && path)) {
             if (!missing) meta.textContent = t(preview ? 'show26.intro' : 'game.intro');
@@ -1077,7 +1090,7 @@
 
     function openSetup(packageVersion = '') {
         const tile = cur();
-        if (tile.setupBusy) return;
+        if (windowsOnly(tile) || tile.setupBusy) return;
         if (tile.desc.features.preview) {
             tile.inputs = { dump: tile.game.sourcePath || '', runtime: '', freshRun: false, packageVersion };
             tile.setupView = 'picker';
@@ -1545,6 +1558,7 @@
 
     async function verify() {
         const tile = cur();
+        if (windowsOnly(tile)) return;
         const commands = tile.desc.commands;
         tile.verifying = true;
         $('verify').disabled = true;
@@ -2890,7 +2904,7 @@
         state.closePending = true;
         const owner = tiles().find(tile => tile.play?.phase && tile.play.phase !== 'idle') ||
             tiles().find(tile => tile.followingPlay);
-        if (owner && !isCurrent(owner)) await selectGame(owner.desc.key);
+        if (owner && !isCurrent(owner)) await selectGame(owner.desc.key, { remember: false });
         else if (owner && state.page !== 'game') showPage('game');
         if (owner) followPlay(owner).catch(console.error);
         paintHome();
@@ -2940,7 +2954,7 @@
 
     async function startPlay(mode) {
         const tile = cur();
-        if (tile.followingPlay || tile.startingPlay ||
+        if (windowsOnly(tile) || tile.followingPlay || tile.startingPlay ||
             (tile.desc.features.preview && (tile.cards.busy || tile.startingCards))) return;
         tile.startingPlay = true;
         paintHome();
@@ -2962,6 +2976,7 @@
                 if (isCurrent(tile)) renderPlayResult();
                 return;
             }
+            if (isCurrent(tile)) rememberGame(tile.desc.key);
             // The one-time Discord notice: this Play is the first since the update, and presence is on.
             if (tile.desc.key !== 'show24intl' && state.settings.discordPresence !== false && state.settings.discordPresenceNotice === true) {
                 state.presenceNotice = true;
@@ -3124,6 +3139,7 @@
         });
         bind('mods-back', 'click', () => returnHome('mods'));
         bind('versus-open', 'click', async () => {
+            rememberGame(state.current);
             showPage('versus', 'versus-back');
             await window.VersusView?.open(cur().desc.key);
         });
@@ -3185,7 +3201,7 @@
             paintSettings();
             state.startup = await run('get-startup') || {};
             paintStartup();
-            await loadGames();
+            await loadGames(state.settings.lastGame || '');
             await Promise.all([...tiles().map(tile => gameState(tile)), refreshParts()]);
         } catch (error) {
             console.error(error);

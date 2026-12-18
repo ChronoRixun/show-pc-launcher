@@ -6,6 +6,7 @@
 #include "show23/input_paths.hpp"
 
 #include <format>
+#include <utils/wine_mount.hpp>
 
 namespace parts
 {
@@ -77,7 +78,7 @@ namespace parts
                 const auto error = GetLastError();
                 return allow_missing && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND);
             }
-            if (attributes & FILE_ATTRIBUTE_REPARSE_POINT) return false;
+            if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) && !utils::nt::is_wine_mount(current.c_str())) return false;
         }
         return true;
     }

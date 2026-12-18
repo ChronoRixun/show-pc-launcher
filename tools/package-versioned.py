@@ -120,13 +120,36 @@ GAMES = {
                "server_extra": {"card_import.py", "april_content.py", "may_content.py", "topps_content.py"},
                "manual": False, "notices": False},
 }
-# The offline sets still carry the same server part and embedded Python.
-GAMES["show21"] = GAMES["show20"].copy()
-GAMES["show22"] = GAMES["show20"].copy()
+# The offline sets share Show 20's engine inputs and server, but verify their own 01.00 base.
+GAMES["show21"] = {**GAMES["show20"], "base": (
+    "CUSA25016", 35_551_414, "9ffac9b25df0cf0674fcbfa5ef7aacc82efef252d4efd0561be21c1eb0bd7661")}
+GAMES["show22"] = {**GAMES["show20"], "base": (
+    "CUSA29733", 38_000_697, "e12d9c755385948776b5c7af88852a9b9fdd356a94a461c7b8332258be3ffeae")}
 GAMES["show24intl"] = GAMES["show24"].copy()
 
 
-def copy_engine(package_root, target, notices, kept=frozenset()):
+def offline_wrapper(game, base):
+    """Use the unchanged Show 20 wrapper as the template, including its cache and SFO checks."""
+    title, size, sha = base
+    template = Path(__file__).with_name("show20-runtime") / "prepare.py"
+    source = template.read_text(encoding="utf-8").replace("Show 20", f"Show {game[4:]}")
+    if 'TITLE = "CUSA17357"' not in source:
+        raise ValueError("Unexpected title in the Show 20 preparation wrapper.")
+    source = source.replace("CUSA17357", title)
+    for key, value in (("EB_SIZE", f"{size:_}"), ("EB_SHA", f'"{sha}"')):
+        source, count = re.subn(rf"^{key} = .+$", f"{key} = {value}", source, flags=re.MULTILINE)
+        if count != 1:
+            raise ValueError(f"Expected one {key} in the Show 20 preparation wrapper.")
+    return source.encode("utf-8")
+
+
+def offline_source(game, tag):
+    template = Path(__file__).with_name("show20-runtime") / "SOURCE.txt.in"
+    return template.read_text(encoding="ascii").format(
+        year=game[4:], tag=f" tag set-v{tag}", base_reference="Its").encode("ascii")
+
+
+def copy_engine(package_root, target, notices, kept=frozenset(), *, replacements=None):
     files = tree(package_root)
     inventory_path = files.pop("MANIFEST.tsv", None)
     if inventory_path is None:
@@ -152,6 +175,9 @@ def copy_engine(package_root, target, notices, kept=frozenset()):
         copy_file(files[name], installed)
         if digest(installed) != checksum:
             raise ValueError(f"The engine file changed while it was being copied: {name}")
+        if replacements and name in replacements:
+            installed.write_bytes(replacements[name])
+            checksum = digest(installed)
         output.append((name, checksum, dependency or "", license_name or ""))
     with (target / "MANIFEST.tsv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
@@ -208,9 +234,13 @@ def stage_runtime(release, tag, engine, server, manual_mode=None, server_license
     runtime = release / "runtime" / tag
     manifests = release / "manifests" / tag
     manifests.mkdir(parents=True)
+    replacements = {}
+    if "base" in layout:
+        replacements["prepare.py"] = offline_wrapper(game, layout["base"])
+        replacements["SOURCE.txt"] = offline_source(game, tag)
     # The original part key and path are kept for existing manifests and release interfaces.
     copy_engine(engine, runtime / PARTS["emulator"], release / "LICENSES/engine" if layout["notices"] else None,
-                layout["engine_kept"])
+                layout["engine_kept"], replacements=replacements)
     server_target = runtime / PARTS["server"]
     copy_server(server, server_target, manual_mode, game,
                 require_card_importer=game == "show20" and tag_version >= version("0.1.1", layout["floor"]))

@@ -35,7 +35,7 @@ function open(replies = {}) {
     const backend = {
         'get-settings': { playerName: 'Player', language: 'en', offline: false, channel: 'stable' },
         'get-launcher-update': { enabled: false },
-        'get-games': [show23, show24, show20],
+        'get-games': [show20, show23, show24],
         'get-show23': { ready: true, setUp: true, version: '1.00', folder: 'Q:\\Fixture\\Show23' },
         'get-show24': { ready: true, setUp: true, version: '1.00', folder: 'Q:\\Fixture\\Show24' },
         'get-show20': { ready: false, setUp: false, folder: '' },

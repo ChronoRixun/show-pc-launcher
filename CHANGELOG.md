@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.9.15-beta.2 (Beta)
+
+- Under Proton, Play now waits up to 5 minutes for a game's local server, which can need over a minute the first time it starts. Before, Play stopped after 60 seconds with "The local server did not answer on both ports". Nothing changes on Windows.
+
+## 1.9.15-beta.1 (Beta)
+
+- Steam Deck, Linux and Proton: game, install and launcher folders on Linux drives (Z:) are now accepted for MLB The Show 20 to 24. Windows junctions and links are still refused.
+- Under Proton, the MLB The Show 26 tile says it is Windows only, with Set up, Play and Verify Files turned off.
+- Nothing changes on Windows.
+
+## 1.9.14
+
+- Games are now listed in order (20, 21, 22, 23, 24, 26), and the launcher opens on the last game you played or selected.
+- MLB The Show 21 and MLB The Show 22 get their own tiles: a 0.1.0 tech demo for offline Exhibition, set up from your own unpacked 1.00 game folder. Diamond Dynasty is next. At the main menu the game shows a network error message: choose **OK** to continue.
+
 ## 1.9.13
 
 - MLB The Show 26: a newer version is offered in Settings > Updates and on the sidebar even while an earlier update is still waiting to be confirmed by playing it. Installing the newer one replaces the waiting update; **Restore** still goes back to the version you last played.

@@ -15,6 +15,7 @@
 #include <utils/logger.hpp>
 #include <utils/properties.hpp>
 #include <utils/string.hpp>
+#include <utils/wine_mount.hpp>
 
 #include <limits>
 
@@ -33,7 +34,7 @@ namespace game_channel
         {
             const auto attributes = GetFileAttributesW(path.c_str());
             return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
-                !(attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+                (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT) || utils::nt::is_wine_mount(path.c_str()));
         }
 
         bool plain_file(const fs::path& path)

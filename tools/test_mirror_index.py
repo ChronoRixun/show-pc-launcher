@@ -415,7 +415,7 @@ class Tool(unittest.TestCase):
             for name, function in originals.items():
                 setattr(mirror, name, function)
         self.assertEqual(code, 0, output)
-        self.assertEqual([name for name, _ in calls], ["build", "sign", "verify"] * 5 + ["upload"] + ["check_live"] * 5)
+        self.assertEqual([name for name, _ in calls], ["build", "sign", "verify"] * len(mirror.REPOS) + ["upload"] + ["check_live"] * len(mirror.REPOS))
         self.assertEqual([args["repo"] for name, args in calls if name == "build"], list(mirror.REPOS))
         signing = [args for name, args in calls if name == "sign"]
         self.assertTrue(all(args["key"].endswith("key-1.key.pem") and args["pass_dpapi"].endswith("key-1.pass.dpapi")
@@ -424,7 +424,7 @@ class Tool(unittest.TestCase):
         self.assertEqual([Path(name).name for name in upload["files"]], [f"{mirror.repo_name(repo)}.json" for repo in mirror.REPOS])
         self.assertEqual(upload["base_url"], mirror.BASE_URL)
         written = log.read_text(encoding="utf-8").splitlines()
-        self.assertTrue(written[0].endswith("resign-all: 5 repositories, key key-1") and written[-1].endswith("resign-all: done"))
+        self.assertTrue(written[0].endswith(f"resign-all: {len(mirror.REPOS)} repositories, key key-1") and written[-1].endswith("resign-all: done"))
         # A failure is logged and stops the run with a non-zero exit.
         mirror.build = lambda args, log=print: (_ for _ in ()).throw(mirror.Failure("gh failed"))
         try:
