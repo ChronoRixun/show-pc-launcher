@@ -341,7 +341,7 @@ TEST(discord_presence_json_is_what_discord_expects)
         == "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":4321},\"nonce\":\"8\"}");
 
     const std::array games{presence::game::show20, presence::game::show21, presence::game::show22,
-        presence::game::show23, presence::game::show24, presence::game::show26};
+        presence::game::show23, presence::game::show24, presence::game::show24intl, presence::game::show26};
     for (const auto which : games)
     {
         const auto title = std::string(presence::title_of(which));
@@ -358,9 +358,11 @@ TEST(discord_presence_json_is_what_discord_expects)
     CHECK(presence::image_of(presence::game::show21) == "show21");
     CHECK(presence::image_of(presence::game::show22) == "show22");
     CHECK(presence::image_of(presence::game::show24) == "show24");
+    CHECK(presence::image_of(presence::game::show24intl) == "show24intl");
     CHECK(presence::image_of(presence::game::show26) == "show26");
     CHECK(presence::details_of(presence::game::show21) == "Playing MLB The Show 21");
     CHECK(presence::details_of(presence::game::show22) == "Playing MLB The Show 22");
+    CHECK(presence::details_of(presence::game::show24intl) == "Playing MLB The Show 24 International Classic");
     CHECK(presence::details_of(presence::game::show26) == "Playing MLB The Show 26");
 
     CHECK(presence::game_of("show20") == presence::game::show20);
@@ -368,6 +370,7 @@ TEST(discord_presence_json_is_what_discord_expects)
     CHECK(presence::game_of("show22") == presence::game::show22);
     CHECK(presence::game_of("show23") == presence::game::show23);
     CHECK(presence::game_of("show24") == presence::game::show24);
+    CHECK(presence::game_of("show24intl") == presence::game::show24intl);
     CHECK(presence::game_of("show26") == presence::game::show26);
     CHECK(presence::game_of("fixture") == presence::game::show23);
     CHECK(!presence::game_of("something-else"));

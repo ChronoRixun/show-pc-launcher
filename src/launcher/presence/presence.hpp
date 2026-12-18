@@ -52,6 +52,7 @@ namespace presence
         show22,
         show23,
         show24,
+        show24intl,
         show26,
     };
 
@@ -63,6 +64,7 @@ namespace presence
         if (key == "show22") return game::show22;
         if (key == "show23" || key == "fixture") return game::show23;
         if (key == "show24") return game::show24;
+        if (key == "show24intl") return game::show24intl;
         if (key == "show26") return game::show26;
         return std::nullopt;
     }
@@ -76,6 +78,7 @@ namespace presence
         case game::show22: return "MLB The Show 22";
         case game::show23: return "MLB The Show 23";
         case game::show24: return "MLB The Show 24";
+        case game::show24intl: return "MLB The Show 24 International Classic";
         case game::show26: return "MLB The Show 26";
         }
         return "MLB The Show";
@@ -91,6 +94,7 @@ namespace presence
         case game::show22: return "show22";
         case game::show23: return "show23";
         case game::show24: return "show24";
+        case game::show24intl: return "show24intl";
         case game::show26: return "show26";
         }
         return "launcher";

@@ -331,10 +331,15 @@ TEST(show24_references_parse_strictly)
     CHECK(active && active->base_executable.size == games::show24.base.executable.size);
 }
 
-TEST(show24intl_is_a_hidden_base_only_pilot_with_no_presence_or_player_mods)
+TEST(show24intl_is_a_hidden_base_only_pilot_with_its_own_art_and_presence)
 {
     const auto& game = games::show24intl;
-    CHECK(!games::show24intl_listed() && !presence::game_of(game.key));
+    CHECK(!games::show24intl_listed());
+    CHECK(presence::game_of(game.key) == presence::game::show24intl);
+    CHECK(presence::title_of(presence::game::show24intl) == game.display_name);
+    CHECK(std::string_view(game.card_art) == "show24intl-card.png");
+    CHECK(std::string_view(game.thumb_art) == "show24intl-thumb.png");
+    CHECK(std::string_view(game.banner_art) == games::show24.banner_art);
     CHECK(std::string_view(game.key) == "show24intl" && std::string_view(game.title_id) == "CUSA43942");
     CHECK(!*game.update.version && !game.mods && !game.roster_saves && !game.versus && !game.card_import);
     CHECK(game.base.executable.sha256 == games::show24.base.executable.sha256);

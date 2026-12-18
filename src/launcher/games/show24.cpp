@@ -115,6 +115,8 @@ namespace games
         auto game = show24;
         game.key = "show24intl";
         game.display_name = "MLB The Show 24 International Classic";
+        game.card_art = "show24intl-card.png";
+        game.thumb_art = "show24intl-thumb.png";
         game.update.version = "";
         game.update.metadata_version = "";
         game.runtime_repo = "ChronoRixun/show24intl-pc";
