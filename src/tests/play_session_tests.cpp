@@ -604,8 +604,16 @@ TEST(play_times_out_and_stops_an_unready_server)
     f.options.ready_timeout = std::chrono::milliseconds(600);
     const auto result = run_play(f.request, f.options);
     CHECK(result.message == std::string_view("serverTimeout"));
+    CHECK(result.number == 1);
     CHECK(f.terminated("server-pid"));
     CHECK(!f.pid("engine-pid"));
+}
+
+TEST(play_server_wait_is_longer_only_under_wine)
+{
+    CHECK(show23::server_ready_timeout(false) == std::chrono::seconds(60));
+    CHECK(show23::server_ready_timeout(true) == std::chrono::seconds(300));
+    CHECK(show23::play_options{}.ready_timeout == show23::server_ready_timeout(false));
 }
 
 TEST(play_includes_only_the_last_twenty_log_lines_for_a_fast_failure)

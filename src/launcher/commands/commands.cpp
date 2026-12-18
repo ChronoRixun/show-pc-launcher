@@ -1387,6 +1387,7 @@ namespace commands
                                     const auto supports_mods = descriptor.mods && parts::supports_mod_overlay(runtime);
                                     show23::play_options options;
                                     options.ports = descriptor.ports;
+                                    options.ready_timeout = show23::server_ready_timeout(utils::nt::is_wine_environment());
                                     if (&descriptor == &games::show24) options.online_match = &online_match;
                                     options.server_stop_wait = show24::online::stop_wait;
                                     options.online_timeout = show24::online::runtime_env_timeout;
