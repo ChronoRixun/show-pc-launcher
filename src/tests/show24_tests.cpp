@@ -410,3 +410,25 @@ TEST(show24intl_requires_matching_source_and_output_hashes_and_safe_paths)
     write(f.request.base / "eboot.bin", "xyz");
     CHECK(!valid("test.bin", 3));
 }
+
+TEST(show24intl_accepts_hard_linked_base_but_rejects_hard_linked_output)
+{
+    fixture f;
+    const auto out = f.root / "pack";
+    const auto source = f.request.base / "input.bin";
+    const auto target = out / "files" / "test.bin";
+    write(source, "abc");
+    write(target, "abc");
+    write(out / "pack.json", std::string(R"({"edition":"intl-classic","revision":"1","base":[{"path":"input.bin","sha256":")") +
+        std::string(abc_hash) + R"("}],"files":[{"path":"test.bin","size":3,"sha256":")" + std::string(abc_hash) + R"("}]})");
+
+    CHECK(show24::edition::verify_pack(out, f.request.base).has_value());
+    const auto input_link = source.parent_path() / "input-link.bin";
+    CHECK(CreateHardLinkW(input_link.c_str(), source.c_str(), nullptr));
+    CHECK(show24::edition::verify_pack(out, f.request.base).has_value());
+    CHECK(fs::remove(input_link));
+
+    const auto output_link = target.parent_path() / "output-link.bin";
+    CHECK(CreateHardLinkW(output_link.c_str(), target.c_str(), nullptr));
+    CHECK(!show24::edition::verify_pack(out, f.request.base).has_value());
+}

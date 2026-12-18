@@ -22,9 +22,14 @@ namespace show24::edition
         constexpr auto property = "show24intl-install";
         constexpr auto status_file = "edition-status.txt";
 
+        bool readable_input(const paths::location& file)
+        {
+            return file.error == paths::path_error::none && file.present && !file.directory;
+        }
+
         bool plain(const paths::location& file)
         {
-            return file.error == paths::path_error::none && file.present && !file.directory && file.links == 1;
+            return readable_input(file) && file.links == 1;
         }
 
         std::string read(const fs::path& path, std::size_t limit)
@@ -186,7 +191,7 @@ namespace show24::edition
                 const auto target = paths::relative_child(input ? base : out / "files", utils::string::utf8_to_path(path));
                 if (!target) return {};
                 auto file = paths::inspect(*target, false, true);
-                if (!plain(file)) return {};
+                if (!(input ? readable_input(file) : plain(file))) return {};
                 if (!input)
                 {
                     const auto size = entry.FindMember("size");
