@@ -31,7 +31,10 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def dll_imports(executable, clang):
+def dll_imports(executable, clang, overrides=None):
+    """DLLs the executable needs. `overrides` maps lowercase DLL names to files used instead of
+    MSYS2's (for example an own FFmpeg build); their own imports are followed the same way."""
+    overrides = overrides or {}
     names = {}
     pending = [executable]
     system = Path(os.environ["SystemRoot"]) / "System32"
@@ -39,7 +42,7 @@ def dll_imports(executable, clang):
         image = pending.pop()
         report = subprocess.check_output([clang / "bin/llvm-readobj.exe", "--coff-imports", image], text=True)
         for name in re.findall(r"^\s*Name: (.*?\.dll)\s*$", report, re.M | re.I):
-            dll = clang / "bin" / name
+            dll = overrides.get(name.casefold(), clang / "bin" / name)
             if dll.is_file():
                 key = name.casefold()
                 if key not in names:
@@ -64,7 +67,18 @@ def package_files(msys, names):
         yield database.name, ", ".join(license_names), selected, licenses
 
 
-def stage_engine(engine, msys, target):
+FFMPEG_DLLS = ("avcodec-63.dll", "avformat-63.dll", "avutil-61.dll", "swresample-7.dll", "swscale-10.dll")
+
+
+def msys2_name(database):
+    """mingw-w64-clang-x86_64-ffmpeg-9.1-1 -> ffmpeg"""
+    return re.sub(r"-[^-]+-[^-]+$", "", database.removeprefix("mingw-w64-clang-x86_64-"))
+
+
+def stage_engine(engine, msys, target, ffmpeg=None, msys2_notices=None):
+    """`ffmpeg`: folder with the five FFmpeg DLLs of an own build plus its notices in licenses/
+    (used instead of MSYS2's ffmpeg). `msys2_notices`: folder with <package>/ licence files for
+    MSYS2 packages that ship none. Every shipped DLL must end up with a notice."""
     clang = msys / "clang64"
     executable = engine / "out/bb-probe.exe"
     target.mkdir(parents=True)
@@ -92,10 +106,34 @@ def stage_engine(engine, msys, target):
                 for source in sorted(component.glob("LICENSE*")):
                     if source.is_file():
                         copy(source, notices / component.name / source.name)
-    dlls = dll_imports(executable, clang)
+    overrides = {}
+    if ffmpeg:
+        for name in FFMPEG_DLLS:
+            if not (ffmpeg / name).is_file():
+                raise SystemExit(f"--ffmpeg folder lacks {name}")
+            overrides[name] = ffmpeg / name
+        own = sorted(path for path in (ffmpeg / "licenses").glob("*") if path.is_file())
+        if not own:
+            raise SystemExit("--ffmpeg folder has no licenses/ notices")
+        for source in own:
+            copy(source, notices / source.name)
+    dlls = dll_imports(executable, clang, overrides)
+    if ffmpeg:
+        # The override only works when the engine links these exact names (FFmpeg major versions).
+        unused = sorted(name for name in overrides if name not in dlls)
+        if unused:
+            raise SystemExit(f"--ffmpeg: the engine does not import {', '.join(unused)}; "
+                             "it links a different FFmpeg version than the folder provides")
     dependency = {}
     missing_notices = []
-    for name, license_name, selected, licenses in package_files(msys, dlls):
+    for key in overrides:
+        if key in dlls:
+            copy(dlls[key], target / dlls[key].name)
+            dependency[dlls[key].name] = ("FFmpeg (own LGPL build, see licenses/FFMPEG-BUILD.txt)", "LGPL-2.1-or-later")
+    for name, license_name, selected, licenses in package_files(msys, {k: v for k, v in dlls.items()
+                                                                       if k not in overrides}):
+        if ffmpeg and msys2_name(name) == "ffmpeg":
+            raise SystemExit(f"--ffmpeg: MSYS2's {name} would still be shipped ({', '.join(sorted(selected))})")
         for key in sorted(selected):
             dll = dlls[key]
             copy(dll, target / dll.name)
@@ -104,16 +142,18 @@ def stage_engine(engine, msys, target):
             relative = source.relative_to(clang / "share/licenses")
             copy(source, notices / "msys2" / relative)
         if not licenses:
-            missing_notices.append(f"{name}: {license_name}")
+            supplied = msys2_notices / msys2_name(name) if msys2_notices else None
+            texts = sorted(path for path in supplied.glob("*") if path.is_file()) if supplied else []
+            for source in texts:
+                copy(source, notices / "msys2" / msys2_name(name) / source.name)
+            if not texts:
+                missing_notices.append(f"{name}: {license_name} ({', '.join(sorted(selected))})")
     if len(dependency) != len(dlls):
         raise ValueError(f"Unknown DLL packages: {sorted(set(p.name for p in dlls.values()) - dependency.keys())}")
     if missing_notices:
-        copy(REPO / "LICENSE", notices / "GPL-3.0.txt")
-        (notices / "msys2-packages-without-notice.txt").write_text(
-            "The installed MSYS2 packages below declare these licences in their package metadata.\n"
-            "Collect the corresponding upstream notices before distribution.\n\n"
-            + "\n".join(missing_notices) + "\n", encoding="utf-8", newline="\n"
-        )
+        searched = f"--msys2-notices searched {msys2_notices}" if msys2_notices else "no --msys2-notices folder given"
+        raise SystemExit("Shipped DLLs without a licence notice (add them with --msys2-notices or"
+                         f" replace the package; {searched}):\n  " + "\n  ".join(missing_notices))
     files = sorted(path for path in target.rglob("*") if path.is_file())
     with (target / "MANIFEST.tsv").open("w", encoding="utf-8", newline="") as output:
         manifest = csv.writer(output, delimiter="\t", lineterminator="\n")
@@ -156,9 +196,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("engine", "msys", "server", "server-license", "python-zip", "out"):
         parser.add_argument(f"--{name}", required=True, type=Path)
+    parser.add_argument("--ffmpeg", type=Path, help="own FFmpeg build: the five DLLs and licenses/ notices")
+    parser.add_argument("--msys2-notices", type=Path, help="<package>/ licence files for MSYS2 packages without any")
     args = parser.parse_args()
     args.out.mkdir()
-    stage_engine(args.engine, args.msys, args.out / "engine")
+    stage_engine(args.engine, args.msys, args.out / "engine", args.ffmpeg, args.msys2_notices)
     stage_server(args.server, args.server_license, args.python_zip, args.out / "server")
 
 
