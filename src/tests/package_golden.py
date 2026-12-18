@@ -5,6 +5,7 @@ import hashlib
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -49,7 +50,7 @@ def fixture(root):
     return engine, server
 
 
-def fixture_engine(engine, wrapper=b"prepare.py\n"):
+def fixture_engine(engine, wrapper=b"prepare.py\n", source=b"SOURCE.txt\n"):
     engine.mkdir(exist_ok=True)
     payload = ("bb-probe.exe", "bbport.ini", "input.ini", "LICENSE", "prepare.py", "prep/prepare.py",
                "prep/link_modules.py", "prep/link_libc.py", "prep/content_profile.py", "play.py",
@@ -58,7 +59,7 @@ def fixture_engine(engine, wrapper=b"prepare.py\n"):
         writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
         writer.writerow(("file", "sha256", "msys2_package", "license"))
         for path in payload:
-            data = wrapper if path == "prepare.py" else path.encode() + b"\n"
+            data = {"prepare.py": wrapper, "SOURCE.txt": source}.get(path, path.encode() + b"\n")
             write(engine, path, data)
             writer.writerow((path, hashlib.sha256(data).hexdigest(), "", "fixture"))
 
@@ -69,6 +70,25 @@ def check(name, actual):
         diff = difflib.unified_diff(expected.decode().splitlines(), actual.decode().splitlines(),
                                     fromfile=name, tofile="package output", lineterm="")
         raise AssertionError("\n".join(diff))
+
+
+def check_offline_text(release, game, title, assets):
+    source = "runtime/0.1.0/emulator/SOURCE.txt"
+    base = "The base is tag show23-0.2.0 of https://github.com/ChronoRixun/show24-pc"
+    # Include extensionless notices, all three parts, the slot manifests and the set metadata.
+    files = {p.relative_to(release).as_posix(): p.read_bytes() for p in release.rglob("*")
+             if p.is_file() and p.suffix.lower() not in {".exe", ".dll", ".pyd", ".zip", ".cat"}}
+    files.update({name: data for name, data in assets.items() if not name.endswith(".zip")})
+    for path, data in files.items():
+        for number, line in enumerate(data.decode("utf-8", errors="surrogateescape").splitlines(), 1):
+            if path == source and line == base:
+                continue
+            for match in re.findall(r"(?:show|mlb)[ _-]*\d\d|(?:CUSA|PPSA)\d{5}", line, re.I):
+                name = re.sub(r"[ _-]", "", match.lower())
+                assert name in (game, f"mlb{game[4:]}", title.lower()), f"{game}: {path}:{number}: {match}"
+    lines = files[source].decode("ascii").splitlines()
+    assert lines[:2] == [f"Show {game[4:]} engine source", f"https://github.com/ChronoRixun/{game}-pc tag set-v0.1.0"]
+    assert lines.count(base) == 1
 
 
 def check_offline_wrappers(staging, engine, server, stage):
@@ -82,7 +102,6 @@ def check_offline_wrappers(staging, engine, server, stage):
     for game in expected:
         release = staging / game
         stage(release, "0.1.0", engine, server, game=game, min_launcher="1.9.13")
-        assert (release / "runtime/0.1.0/emulator/SOURCE.txt").is_file()
         emulator = release / "runtime/0.1.0/emulator"
         wrapper = emulator / "prepare.py"
         fields = runpy.run_path(str(wrapper))
@@ -90,13 +109,17 @@ def check_offline_wrappers(staging, engine, server, stage):
         with (emulator / "MANIFEST.tsv").open(encoding="utf-8", newline="") as stream:
             inventory = {row["file"]: row["sha256"] for row in csv.DictReader(stream, delimiter="\t")}
         assert inventory["prepare.py"] == hashlib.sha256(wrapper.read_bytes()).hexdigest()
+        source = (emulator / "SOURCE.txt").read_bytes()
+        assert inventory["SOURCE.txt"] == hashlib.sha256(source).hexdigest()
         assets = build(release, "0.1.0", game, "1.9.13", capabilities=["offline-only-v1"])
+        check_offline_text(release, game, expected[game][0], assets)
         manifest = json.loads(assets["set.json"])
         assert manifest["game"] == game and manifest["capabilities"] == ["offline-only-v1"]
         assert manifest["min_launcher"] == "1.9.13"
         assert [part["part"] for part in manifest["parts"]] == ["emulator", "server", "profile"]
         with ZipFile(BytesIO(assets[manifest["parts"][0]["name"]])) as archive:
             assert archive.read("prepare.py") == wrapper.read_bytes()
+            assert archive.read("SOURCE.txt") == source
         try:
             build(release, "0.1.0", game, "1.9.13")
         except ValueError as error:
@@ -105,13 +128,13 @@ def check_offline_wrappers(staging, engine, server, stage):
             raise AssertionError(f"{game} packaged without offline-only-v1")
         print(f"{game} stages the three-part offline demo")
     assert actual == expected, actual
-    print("Show 21 and Show 22 emulator wrappers match their 1.00 title and eboot references")
+    print("Show 21 and Show 22 wrappers, source notices and staged text match their games")
 
 
 def check_show20_card_manifest(staging, stage):
     engine = staging / "show20-engine"
     wrapper = (REPO / "tools/show20-runtime/prepare.py").read_bytes()
-    fixture_engine(engine, wrapper)
+    fixture_engine(engine, wrapper, b"Show 20 engine source\nhttps://github.com/ChronoRixun/show20-pc\n")
     server = staging / "show20-server"
     for name in ("server.py", "launcher_server.py", "cards.py", "conquest.py", "cpu.py", "dd.py",
                  "collection_content.py", "exchanges.py", "moments.py", "moment_content.py", "pack_types.py",
@@ -122,6 +145,7 @@ def check_show20_card_manifest(staging, stage):
     old, new = staging / "old-show20", staging / "new-show20"
     stage(old, "0.1.0", engine, server, game="show20")
     assert (old / "runtime/0.1.0/emulator/prepare.py").read_bytes() == wrapper
+    assert (old / "runtime/0.1.0/emulator/SOURCE.txt").read_bytes() == (engine / "SOURCE.txt").read_bytes()
     try:
         stage(staging / "missing-show20-importer", "0.1.1", engine, server, game="show20")
     except ValueError as error:

@@ -1,0 +1,7 @@
+Show {year} engine source
+https://github.com/ChronoRixun/show{year}-pc{tag}
+The engine/BASE file and engine/patches/ series identify the base and changes.
+engine/build.sh applies the changes and builds the engine.
+The base is tag show23-0.2.0 of https://github.com/ChronoRixun/show24-pc
+{base_reference} LICENSE holds the GPL text.
+See MANIFEST.tsv for the MSYS2 runtime dependencies and their versions.

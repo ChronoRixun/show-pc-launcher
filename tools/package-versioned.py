@@ -142,7 +142,13 @@ def offline_wrapper(game, base):
     return source.encode("utf-8")
 
 
-def copy_engine(package_root, target, notices, kept=frozenset(), *, wrapper=None):
+def offline_source(game, tag):
+    template = Path(__file__).with_name("show20-runtime") / "SOURCE.txt.in"
+    return template.read_text(encoding="ascii").format(
+        year=game[4:], tag=f" tag set-v{tag}", base_reference="Its").encode("ascii")
+
+
+def copy_engine(package_root, target, notices, kept=frozenset(), *, replacements=None):
     files = tree(package_root)
     inventory_path = files.pop("MANIFEST.tsv", None)
     if inventory_path is None:
@@ -168,8 +174,8 @@ def copy_engine(package_root, target, notices, kept=frozenset(), *, wrapper=None
         copy_file(files[name], installed)
         if digest(installed) != checksum:
             raise ValueError(f"The engine file changed while it was being copied: {name}")
-        if name == "prepare.py" and wrapper is not None:
-            installed.write_bytes(wrapper)
+        if replacements and name in replacements:
+            installed.write_bytes(replacements[name])
             checksum = digest(installed)
         output.append((name, checksum, dependency or "", license_name or ""))
     with (target / "MANIFEST.tsv").open("w", encoding="utf-8", newline="") as stream:
@@ -225,9 +231,13 @@ def stage_runtime(release, tag, engine, server, manual_mode=None, server_license
     runtime = release / "runtime" / tag
     manifests = release / "manifests" / tag
     manifests.mkdir(parents=True)
+    replacements = {}
+    if "base" in layout:
+        replacements["prepare.py"] = offline_wrapper(game, layout["base"])
+        replacements["SOURCE.txt"] = offline_source(game, tag)
     # The original part key and path are kept for existing manifests and release interfaces.
     copy_engine(engine, runtime / PARTS["emulator"], release / "LICENSES/engine" if layout["notices"] else None,
-                layout["engine_kept"], wrapper=offline_wrapper(game, layout["base"]) if "base" in layout else None)
+                layout["engine_kept"], replacements=replacements)
     server_target = runtime / PARTS["server"]
     copy_server(server, server_target, manual_mode, game,
                 require_card_importer=game == "show20" and tag_version >= version("0.1.1", layout["floor"]))

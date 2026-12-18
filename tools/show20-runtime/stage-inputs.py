@@ -79,15 +79,9 @@ def stage_engine(engine, msys, target):
         "input.ini": "# Default keyboard and controller bindings are supplied by the engine.\n",
     }.items():
         (target / name).write_bytes(contents.encode("ascii"))
-    (target / "SOURCE.txt").write_bytes(
-        b"Show 20 engine source\n"
-        b"https://github.com/ChronoRixun/show20-pc\n"
-        b"The engine/BASE file and engine/patches/ series identify the base and changes.\n"
-        b"engine/build.sh applies the changes and builds the engine.\n"
-        b"The base is tag show23-0.2.0 of https://github.com/ChronoRixun/show24-pc\n"
-        b"(commit f27ab5fc7a0e8a1f8b6026a00ca6161cfba7f090), whose LICENSE holds the GPL text.\n"
-        b"See MANIFEST.tsv for the MSYS2 runtime dependencies and their versions.\n"
-    )
+    source = (HERE / "SOURCE.txt.in").read_text(encoding="ascii").format(
+        year=20, tag="", base_reference="(commit f27ab5fc7a0e8a1f8b6026a00ca6161cfba7f090), whose")
+    (target / "SOURCE.txt").write_bytes(source.encode("ascii"))
     notices = target / "licenses"
     for source in sorted((engine / "packaging/windows/licenses").glob("*.txt")):
         copy(source, notices / source.name)
