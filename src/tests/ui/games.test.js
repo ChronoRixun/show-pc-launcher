@@ -74,6 +74,7 @@ test('Wine replaces Show 26 setup with a Windows only notice', async () => {
     assert.equal(view.id('game-meta').textContent, 'MLB The Show 26 is Windows only.');
     assert.equal(view.id('setup-open').disabled, true);
     assert.equal(view.id('play').disabled, true);
+    assert.equal(view.id('verify').disabled, true);
     view.document.dispatchEvent(new view.window.CustomEvent('show26-package-setup', { detail: { version: '1.0.0' } }));
     await view.clock.advance(0);
     assert.equal(view.id('setup').hidden, true);

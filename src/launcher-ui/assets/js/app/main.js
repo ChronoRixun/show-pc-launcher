@@ -426,7 +426,7 @@
         status('play-saving', saving ? [t('play.savingHelp'), state.closePending && t('play.closingAfterSave')]
             .filter(Boolean).join(' ') : '');
         paintShow24Match(tile);
-        $('verify').disabled = !!locked || !!previewBusy || active || !!game.checkingRuntime || !!tile.cards.busy || tile.verifying ||
+        $('verify').disabled = windowsOnly(tile) || !!locked || !!previewBusy || active || !!game.checkingRuntime || !!tile.cards.busy || tile.verifying ||
             !!tile.gameUpdate;
         $('remove-game-copy').hidden = !features.removeCopy || !game.installedCopy || active || !!tile.cards.busy;
         $('play').classList.toggle('btn-primary', canPlay);
@@ -1558,6 +1558,7 @@
 
     async function verify() {
         const tile = cur();
+        if (windowsOnly(tile)) return;
         const commands = tile.desc.commands;
         tile.verifying = true;
         $('verify').disabled = true;
