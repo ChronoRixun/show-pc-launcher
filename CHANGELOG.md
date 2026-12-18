@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.15-beta.2 (Beta)
+
+- Under Proton, Play now waits up to 5 minutes for a game's local server, which can need over a minute the first time it starts. Before, Play stopped after 60 seconds with "The local server did not answer on both ports". Nothing changes on Windows.
+
 ## 1.9.15-beta.1 (Beta)
 
 - Steam Deck, Linux and Proton: game, install and launcher folders on Linux drives (Z:) are now accepted for MLB The Show 20 to 24. Windows junctions and links are still refused.
