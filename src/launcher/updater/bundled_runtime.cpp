@@ -14,6 +14,7 @@
 #include <utils/cryptography.hpp>
 #include <utils/finally.hpp>
 #include <utils/logger.hpp>
+#include <utils/wine_mount.hpp>
 
 #ifdef LAUNCHER_UPDATE_FIXTURE
 #include <versions/update_fixture.hpp>
@@ -213,7 +214,9 @@ namespace parts
             for (; !error && entry != end; entry.increment(error))
             {
                 const auto attributes = GetFileAttributesW(entry->path().c_str());
-                if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+                if (attributes == INVALID_FILE_ATTRIBUTES ||
+                    ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) && !utils::nt::is_wine_mount(entry->path().c_str())))
+                    return false;
                 if (attributes & FILE_ATTRIBUTE_DIRECTORY) continue;
                 if (listed.erase(entry->path().lexically_relative(absolute).make_preferred()) != 1) return false;
             }
@@ -263,7 +266,8 @@ namespace parts
                 const std::wstring_view name(entry.cFileName);
                 if (name.starts_with(L'.') || !(entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
                 if (result != fresh_state::empty || fs::path(name) != release ||
-                    (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) return fresh_state::invalid;
+                    ((entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+                     !utils::nt::is_wine_mount(extended(runtime.path / name).c_str()))) return fresh_state::invalid;
                 result = fresh_state::complete;
             } while (FindNextFileW(search, &entry));
             return GetLastError() == ERROR_NO_MORE_FILES ? result : fresh_state::invalid;

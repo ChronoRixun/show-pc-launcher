@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.15 (in progress)
+
+- Steam Deck, Linux and Proton: game and install folders on Linux drives (Z:) are accepted for MLB The Show 20 to 24. Windows junctions and links are still refused. MLB The Show 26 says it is Windows only.
+
 ## 1.9.14
 
 - Games are now listed in order (20, 21, 22, 23, 24, 26), and the launcher opens on the last game you played or selected.

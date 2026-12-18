@@ -26,6 +26,7 @@
 #include <utils/http.hpp>
 #include <utils/logger.hpp>
 #include <utils/named_mutex.hpp>
+#include <utils/nt.hpp>
 #include <utils/properties.hpp>
 #include <utils/property_keys.hpp>
 #include <utils/string.hpp>
@@ -2160,6 +2161,7 @@ namespace commands::show26_preview
         auto& a = games.GetAllocator();
         rapidjson::Value tile(rapidjson::kObjectType);
         add_text(tile, "key", show26::key, a);
+        tile.AddMember("wine", utils::nt::is_wine_environment(), a);
         add_text(tile, "displayName", show26::title, a);
         add_text(tile, "titleId", show26::title_id, a);
         add_text(tile, "playableVersion", show26::game_version, a);

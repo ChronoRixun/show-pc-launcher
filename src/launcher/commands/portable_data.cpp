@@ -4,6 +4,7 @@
 
 #include <brand.hpp>
 #include <utils/properties.hpp>
+#include <utils/wine_mount.hpp>
 
 namespace commands
 {
@@ -36,8 +37,10 @@ namespace commands
                 const auto child = relative / name;
                 const auto path = paths::relative_child(root, child);
                 if (!path) return false;
-                const auto attrs = GetFileAttributesW(paths::extended(*path).c_str());
-                if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+                const auto full = paths::extended(*path);
+                const auto attrs = GetFileAttributesW(full.c_str());
+                if (attrs == INVALID_FILE_ATTRIBUTES ||
+                    ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) && !utils::nt::is_wine_mount(full.c_str()))) return false;
                 const bool directory = (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
                 const bool skip = name == brand::portable_marker || name == L"data-moved.marker" ||
                     name.extension() == L".log" || child == fs::path(L"user") / L"cef-data" || child == L"updates";

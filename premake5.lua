@@ -254,6 +254,7 @@ includedirs {"./src/common", "./src/launcher", "%{prj.location}/src"}
 resincludedirs {"$(ProjectDir)src"}
 files {"./src/bootstrap/**.hpp", "./src/bootstrap/**.cpp", "./src/common/versions/**.hpp",
        "./src/common/versions/**.cpp", "./src/common/utils/named_mutex.cpp",
+       "./src/common/utils/wine_mount.cpp",
        "./src/launcher/resource/resource.rc", "./src/launcher/resource/app.manifest",
        "./src/launcher/resource/icon.ico"}
 links {"user32", "shell32", "comctl32", "bcrypt"}

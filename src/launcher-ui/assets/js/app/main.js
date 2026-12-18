@@ -57,6 +57,7 @@
     }
 
     const cur = () => state.tiles[state.current];
+    const windowsOnly = tile => tile.desc.key === 'show26' && tile.desc.wine === true;
     const isCurrent = tile => tile === cur();
     const tiles = () => state.games.map(game => state.tiles[game.key]);
     const phaseActive = tile => !!(tile.play.phase && tile.play.phase !== 'idle');
@@ -137,6 +138,7 @@
     }
 
     function tileSummary(tile) {
+        if (windowsOnly(tile)) return { tone: 'warn', key: 'show26.windowsOnly' };
         const game = tile.game;
         if (phaseActive(tile)) return { tone: 'accent', key: 'play.' + tile.play.phase };
         if (game.ready) return { tone: 'ok', key: 'game.ready' };
@@ -341,13 +343,15 @@
         const preview = !!features.preview;
         const previewBusy = preview && (game.busy || tile.setupBusy || tile.verifying || tile.startingCards || tile.cards.busy);
         const ready = !!game.ready;
-        const canPlay = ready || !!game.runtimeFresh;
+        const unsupported = windowsOnly(tile);
+        const canPlay = !unsupported && (ready || !!game.runtimeFresh);
         const setUp = ready || !!game.setUp;
         const missing = !!game.gameMissing;
         const phase = tile.play.phase || 'idle';
         const active = phase !== 'idle';
         $('match-data-open').hidden = !features.matchData || !state.settings.developerVersus;
         $('game-state').textContent = t(active ? 'play.' + phase : ready ? 'game.ready' : setUp ? 'inPlace.gameSetUp' : missing ? 'inPlace.gameMissing' : 'game.notReady');
+        $('game-pill').hidden = unsupported;
         $('game-pill').className = setUp ? 'pill ok' : 'pill warn';
         $('game-state-dot').className = setUp ? 'dot ok' : 'dot warn';
         $('home-hero').classList.toggle('is-unset', !setUp);
@@ -364,7 +368,7 @@
             game.runtimeError ? t('runtimeRepair.problem', { detail: game.runtimeError }) :
             setUp && !ready ? t('inPlace.runtimeMissing') :
             [game.firstStart && t('play.firstStart'), game.updated && !versionNote && t('play.baseOnly')].filter(Boolean).join(' ');
-        status('game-source-notice', [sourceMessage, versionNote].filter(Boolean).join(' '));
+        status('game-source-notice', unsupported ? '' : [sourceMessage, versionNote].filter(Boolean).join(' '));
         $('discord-presence-notice').hidden = !state.presenceNotice;
         // Running as administrator and an unwritable data folder are start-up facts, shown on Home.
         $('administrator-notice').hidden = !state.settings.elevated || state.administratorNoticeDismissed;
@@ -431,7 +435,7 @@
         else $('play').removeAttribute('data-autofocus');
         const setupUnavailable = active || !!tile.cards.busy || !!game.checkingRuntime;
         $('setup-open').hidden = setupUnavailable || setUp;
-        $('setup-open').disabled = $('setup-again').disabled = !!previewBusy || !!locked;
+        $('setup-open').disabled = $('setup-again').disabled = unsupported || !!previewBusy || !!locked;
         $('setup-again').hidden = setupUnavailable || !setUp;
         const more = $('game-more');
         more.parentElement.hidden = $('setup-again').hidden && $('remove-game-copy').hidden;
@@ -448,7 +452,8 @@
         paintUpdateBadge();
         paintHomeVersions();
         const meta = $('game-meta');
-        meta.textContent = '';
+        meta.textContent = unsupported ? t('show26.windowsOnly') : '';
+        if (unsupported) return;
         const path = game.folder || game.runtimePath;
         if (!setUp && !(preview && path)) {
             if (!missing) meta.textContent = t(preview ? 'show26.intro' : 'game.intro');
@@ -1085,7 +1090,7 @@
 
     function openSetup(packageVersion = '') {
         const tile = cur();
-        if (tile.setupBusy) return;
+        if (windowsOnly(tile) || tile.setupBusy) return;
         if (tile.desc.features.preview) {
             tile.inputs = { dump: tile.game.sourcePath || '', runtime: '', freshRun: false, packageVersion };
             tile.setupView = 'picker';
@@ -2945,7 +2950,7 @@
 
     async function startPlay(mode) {
         const tile = cur();
-        if (tile.followingPlay || tile.startingPlay ||
+        if (windowsOnly(tile) || tile.followingPlay || tile.startingPlay ||
             (tile.desc.features.preview && (tile.cards.busy || tile.startingCards))) return;
         tile.startingPlay = true;
         paintHome();

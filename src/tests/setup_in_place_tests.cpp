@@ -11,6 +11,7 @@
 #include <atomic>
 #include <fstream>
 #include <utils/finally.hpp>
+#include <utils/wine_mount.hpp>
 #include <winioctl.h>
 
 namespace
@@ -392,6 +393,31 @@ TEST(verify_runs_the_executable_hash_again_and_failed_publication_leaves_no_mark
     CHECK(f.run().finished());
 }
 
+TEST(wine_mount_accepts_only_self_pointing_deck_paths)
+{
+    using namespace utils::nt;
+    constexpr mount_id id{7, 0x100000002ull};
+    for (const auto path : {LR"(Z:\)", LR"(Z:\home)", LR"(Z:\home\deck)", LR"(Z:\run)", LR"(Z:\run\media)"})
+        CHECK(same_wine_mount(true, IO_REPARSE_TAG_MOUNT_POINT, path, id, path, id));
+    constexpr auto path = LR"(Z:\home)";
+    CHECK(same_wine_mount(true, IO_REPARSE_TAG_MOUNT_POINT, path, id, LR"(z:\HOME)", id));
+    CHECK(!same_wine_mount(false, IO_REPARSE_TAG_MOUNT_POINT, path, id, path, id));
+    CHECK(!same_wine_mount(true, IO_REPARSE_TAG_SYMLINK, path, id, path, id));
+    CHECK(!same_wine_mount(true, 0x80000042, path, id, path, id));
+    CHECK(!same_wine_mount(true, IO_REPARSE_TAG_MOUNT_POINT, path, id, LR"(Z:\mnt)", id));
+    CHECK(!same_wine_mount(true, IO_REPARSE_TAG_MOUNT_POINT, path, id, path, {8, id.index}));
+    CHECK(!same_wine_mount(true, IO_REPARSE_TAG_MOUNT_POINT, path, id, path, {7, 2}));
+    CHECK(!same_wine_mount(true, IO_REPARSE_TAG_MOUNT_POINT, path, id, path, {7, id.index + 1}));
+    CHECK(!same_wine_mount(true, IO_REPARSE_TAG_MOUNT_POINT, {}, id, {}, id));
+}
+
+TEST(wine_mount_refuses_c_drive_link_to_linux_mount_root)
+{
+    using namespace utils::nt;
+    constexpr mount_id id{7, 42};
+    CHECK(!same_wine_mount(true, IO_REPARSE_TAG_MOUNT_POINT, LR"(C:\Games)", id, LR"(Z:\mnt\d)", id));
+}
+
 TEST(verify_refuses_junctions_and_setup_does_not_write_through_install_junctions)
 {
     fixture f;
@@ -399,6 +425,7 @@ TEST(verify_refuses_junctions_and_setup_does_not_write_through_install_junctions
     write(outside / "extra", "data");
     const auto link = f.request.base / "PS4" / "linked";
     CHECK(junction(link, outside));
+    CHECK(input_paths::inspect(link).error == input_paths::path_error::reparse);
     std::vector<finding> findings;
     verify_folder(f.request.base, false, f.options.inputs.base, f.options.base, findings);
     CHECK(has(findings, "verify.tree", finding_state::failed));

@@ -60,6 +60,66 @@ function session() {
     return play;
 }
 
+function show26Page(wine, status = {}, otherGames = []) {
+    const preview = {
+        key: 'show26', displayName: 'MLB The Show 26', wine, features: { preview: true },
+        commands: { status: 'get-show26', play: 'play-show26', playStatus: 'get-show26-play', setup: 'setup-show26' }
+    };
+    return open({ 'get-games': [preview, ...otherGames], 'get-show26': status, 'get-show26-play': { phase: 'idle' } });
+}
+
+test('Wine replaces Show 26 setup with a Windows only notice', async () => {
+    const view = show26Page(true);
+    await view.clock.advance(0);
+    assert.equal(view.id('game-meta').textContent, 'MLB The Show 26 is Windows only.');
+    assert.equal(view.id('setup-open').disabled, true);
+    assert.equal(view.id('play').disabled, true);
+    view.document.dispatchEvent(new view.window.CustomEvent('show26-package-setup', { detail: { version: '1.0.0' } }));
+    await view.clock.advance(0);
+    assert.equal(view.id('setup').hidden, true);
+    assert.equal(view.id('game-page').hidden, false);
+});
+
+test('Wine disables Show 26 replay and setup again but leaves Show 23 playable', async () => {
+    const view = show26Page(true, ready('Q:\\Fixture\\Show26'), [show23]);
+    await view.clock.advance(0);
+    view.id('show26').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('play').disabled, true);
+    assert.equal(view.id('show26-play-offline').disabled, true);
+    assert.equal(view.id('setup-again').disabled, true);
+    assert.equal(view.id('game-meta').textContent, 'MLB The Show 26 is Windows only.');
+    view.id('show23').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('play').disabled, false);
+    assert.equal(view.id('setup-again').disabled, false);
+    assert.doesNotMatch(view.id('game-meta').textContent, /Windows only/);
+});
+
+test('Show 26 keeps setup and play without Wine', async () => {
+    const fresh = show26Page();
+    await fresh.clock.advance(0);
+    assert.equal(fresh.id('setup-open').disabled, false);
+    assert.match(fresh.id('game-meta').textContent, /Set up MLB The Show 26/);
+    const installed = show26Page(false, ready('Q:\\Fixture\\Show26'));
+    await installed.clock.advance(0);
+    assert.equal(installed.id('setup-again').disabled, false);
+    assert.equal(installed.id('play').disabled, false);
+});
+
+test('Wine notice is translated in every Show 26 language', async () => {
+    const view = show26Page(true);
+    await view.clock.advance(0);
+    const i18n = view.window.LauncherI18n;
+    const english = i18n.t('show26.windowsOnly');
+    for (const language of ['fr', 'es', 'ru']) {
+        i18n.setLanguage(language);
+        const notice = i18n.t('show26.windowsOnly');
+        assert.match(notice, /MLB The Show 26.*Windows/, language);
+        assert.notEqual(notice, english, language);
+    }
+});
+
 test('games: the list uses descriptor order and the selected game’s art', async () => {
     const view = open();
     await view.clock.advance(0);

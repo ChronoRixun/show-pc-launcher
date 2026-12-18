@@ -1,6 +1,7 @@
 #include "records.hpp"
 #include "bootstrap_update_fixture.hpp"
 #include "update_fixture.hpp"
+#include <utils/wine_mount.hpp>
 
 #include <Windows.h>
 #include <bcrypt.h>
@@ -93,14 +94,16 @@ namespace versions
                 if (name.empty() || name == L"." || name == L".." || name.back() == L'.' || name.back() == L' ' ||
                     name.find_first_of(L":<>\"|?*") != name.npos) return file_status::invalid;
                 current /= *at;
-                const auto attributes = GetFileAttributesW(extended(current).c_str());
+                const auto full = extended(current);
+                const auto attributes = GetFileAttributesW(full.c_str());
                 const auto leaf = std::next(at) == relative.end();
                 if (attributes == INVALID_FILE_ATTRIBUTES)
                 {
                     const auto status = classify(GetLastError());
                     return allow_missing_leaf && leaf && status == file_status::missing ? file_status::ok : status;
                 }
-                if (attributes & FILE_ATTRIBUTE_REPARSE_POINT) return file_status::invalid;
+                if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) && !utils::nt::is_wine_mount(full.c_str()))
+                    return file_status::invalid;
                 if (!leaf && !(attributes & FILE_ATTRIBUTE_DIRECTORY)) return file_status::invalid;
                 if (leaf && leaf_attributes) *leaf_attributes = attributes;
             }

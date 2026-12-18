@@ -246,15 +246,6 @@ namespace utils::nt
         }
     }
 
-    bool is_wine_environment()
-    {
-        static const auto result = []() -> bool {
-            const library ntdll("ntdll.dll");
-            return ntdll.get_proc<void*>("wine_get_version") != nullptr;
-        }();
-        return result;
-    }
-
     void raise_hard_exception()
     {
         int data = false;
