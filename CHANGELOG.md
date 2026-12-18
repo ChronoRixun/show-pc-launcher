@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.15-beta.3 (Beta)
+
+- MLB The Show 24 International Classic gets its own tile: an offline Exhibition demo with 16 national teams. Set it up from your own unpacked 1.00 MLB The Show 24 game folder; it keeps its own install, settings and saves.
+
 ## 1.9.15-beta.2 (Beta)
 
 - Under Proton, Play now waits up to 5 minutes for a game's local server, which can need over a minute the first time it starts. Before, Play stopped after 60 seconds with "The local server did not answer on both ports". Nothing changes on Windows.
