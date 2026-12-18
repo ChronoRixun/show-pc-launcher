@@ -1,8 +1,10 @@
 # Changelog
 
-## 1.9.15 (in progress)
+## 1.9.15-beta.1 (Beta)
 
-- Steam Deck, Linux and Proton: game and install folders on Linux drives (Z:) are accepted for MLB The Show 20 to 24. Windows junctions and links are still refused. MLB The Show 26 says it is Windows only.
+- Steam Deck, Linux and Proton: game, install and launcher folders on Linux drives (Z:) are now accepted for MLB The Show 20 to 24. Windows junctions and links are still refused.
+- Under Proton, the MLB The Show 26 tile says it is Windows only, with Set up, Play and Verify Files turned off.
+- Nothing changes on Windows.
 
 ## 1.9.14
 
