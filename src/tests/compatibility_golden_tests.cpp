@@ -154,6 +154,26 @@ TEST(play_engine_launch_plan_matches_028)
     CHECK(show23::build_launch_plan(defaults, paths).environment == default_environment);
 }
 
+TEST(get_games_lists_years_in_order_then_the_optional_fixture)
+{
+    struct session
+    {
+        int year;
+        void write_tile(rapidjson::Value& tile, rapidjson::Document::AllocatorType&) const { tile.SetInt(year); }
+    };
+    std::map<std::string_view, session> sessions{
+        {"show23", {23}}, {"show24", {24}}, {"show20", {20}}, {"show21", {21}}, {"show22", {22}}, {"fixture", {0}}};
+    const auto preview = [](rapidjson::Document& games) { games.PushBack(26, games.GetAllocator()); };
+    rapidjson::Document response;
+    commands::write_game_tiles(response, sessions, preview);
+    CHECK(json_text(response) == "[20,21,22,23,24,26,0]");
+
+    sessions.erase("fixture");
+    sessions.erase("show21");
+    commands::write_game_tiles(response, sessions, preview);
+    CHECK(json_text(response) == "[20,22,23,24,26]");
+}
+
 TEST(get_show23_json_matches_028)
 {
     using show23::record_state;

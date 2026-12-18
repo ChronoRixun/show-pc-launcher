@@ -201,6 +201,7 @@ test('show24 online: no name asks for one before Play, and the field validates a
         'play-show24': true
     });
     await show(view);
+    const nameSaves = () => view.sent('save-setting').filter(item => item.payload.key === 'playerName');
     assert.equal(view.id('online-status').textContent, 'Save an online name to play online.');
     assert.equal(view.id('online-name').value, '');
     // The field refuses what the server would refuse, while typing and on save.
@@ -209,11 +210,11 @@ test('show24 online: no name asks for one before Play, and the field validates a
     assert.match(view.id('online-name-status').textContent, /space/);
     view.id('save-online-name').click();
     await view.clock.advance(0);
-    assert.equal(view.sent('save-setting').length, 0);
+    assert.equal(nameSaves().length, 0);
     view.id('online-name').value = 'ab';
     view.id('save-online-name').click();
     await view.clock.advance(0);
-    assert.equal(view.sent('save-setting').length, 0);
+    assert.equal(nameSaves().length, 0);
     // Play first asks for a name, as for any game without one.
     view.id('play').click();
     await view.clock.advance(0);
@@ -226,7 +227,7 @@ test('show24 online: no name asks for one before Play, and the field validates a
     view.id('online-name').value = 'Second-Name';
     view.id('save-online-name').click();
     await view.clock.advance(0);
-    assert.equal(JSON.stringify(view.sent('save-setting').at(-1).payload), '{"key":"playerName","value":"Second-Name"}');
+    assert.equal(nameSaves().at(-1).payload.value, 'Second-Name');
     assert.equal(view.id('online-name-status').textContent, 'Player name saved.');
     assert.equal(view.id('player-name').value, 'Second-Name');
 });

@@ -77,14 +77,14 @@ test('game channel: Show 20 has its own row and offers the cached set for offlin
     };
     const view = open({
         'get-settings': { offline: true, channel: 'stable' },
-        'get-games': [show23, show20],
+        'get-games': [show20, show23],
         'get-game-channel': ({ game }) => game === 'show20'
             ? channel({ game, installed: '', bundled: '', cached: '0.1.0', phase: 'offline' })
             : channel()
     });
     await view.clock.advance(0);
     assert.deepEqual(view.id('game-channels').querySelectorAll('[data-game-group]').map(row => row.dataset.gameGroup),
-        ['show23', 'show20']);
+        ['show20', 'show23']);
     assert.equal(view.id('game-channel-status-show20').textContent, '0.1.0 is available offline. Set up the game to use it.');
     assert.equal(view.id('game-channel-download-show20').hidden, true);
 });

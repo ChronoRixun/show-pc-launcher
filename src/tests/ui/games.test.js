@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { page, test } = require('./harness');
 
-// get-games as the native launcher returns it in a test instance: Show 23 and the synthetic fixture.
+// A reduced list with Show 23 and the synthetic fixture.
 const show23 = {
     key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521', state: 'setUp',
     art: { card: 'show23-card.png', banner: 'show23-banner.png', thumb: 'show23-thumb.png' },
@@ -60,7 +60,7 @@ function session() {
     return play;
 }
 
-test('games: the list comes from the descriptors with Show 23 first and its art', async () => {
+test('games: the list uses descriptor order and the selected game’s art', async () => {
     const view = open();
     await view.clock.advance(0);
     const buttons = view.id('game-list').querySelectorAll('[data-game]');
@@ -77,6 +77,26 @@ test('games: the list comes from the descriptors with Show 23 first and its art'
     assert.equal(view.id('hero-card-blank').hidden, true);
     assert.match(view.id('home-hero').style.backgroundImage, /show23-banner\.png.*show23-banner-2x\.png/);
     assert.equal(view.sent('get-show23').length >= 1 && view.sent('get-fixture').length >= 1, true, 'each tile reads its own state');
+});
+
+test('games: playing the default tile remembers it without a sidebar click', async () => {
+    const settings = { playerName: 'Player', offline: true };
+    const backend = {
+        'get-settings': () => ({ ...settings }),
+        'save-setting': (_, { key, value }) => { settings[key] = value; return true; },
+        'play-show23': true
+    };
+    const view = open(backend);
+    await view.clock.advance(0);
+    assert.equal(settings.lastGame, undefined);
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.equal(settings.lastGame, 'show23');
+    const reopened = open({ ...backend, 'get-games': [
+        { key: 'show20', state: 'setUp', commands: { status: 'get-show20' } }, show23, fixture
+    ] });
+    await reopened.clock.advance(0);
+    assert.equal(reopened.id('home-hero').dataset.game, 'show23');
 });
 
 test('games: a tile with a card but no thumb shows the card in the sidebar', async () => {
@@ -189,6 +209,23 @@ test('games: Show 23 Play leaves the fixture tile alone', async () => {
     assert.equal(view.id('play-result').hidden, true);
     assert.equal(view.sent('play-fixture').length, 0);
     assert.equal(view.sent('get-fixture-play').length, 0, 'the fixture tile never polled a session it did not start');
+});
+
+test('games: showing the saving game on close preserves the player’s last selection', async () => {
+    const view = open({
+        'play-show23': true, 'get-play': { phase: 'saving' },
+        'get-close-work': { play: true }, 'close': { pending: true }
+    });
+    view.window.showMessageBox = async () => 1;
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(0);
+    view.id('fixture').click();
+    await view.clock.advance(0);
+    await view.window.requestLauncherClose();
+    await view.clock.advance(0);
+    assert.equal(view.id('home-hero').dataset.game, 'show23');
+    assert.equal(view.sent('save-setting').filter(row => row.payload.key === 'lastGame').at(-1).payload.value, 'fixture');
 });
 
 test('games: setup runs per tile and each tile keeps its Set up view', async () => {

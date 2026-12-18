@@ -1,30 +1,80 @@
 const assert = require('node:assert/strict');
 const { page, test } = require('./harness');
 
-function open(hidden = []) {
-    // get-games puts Show 23 first, followed by the other titles in key order.
-    const games = [23, 20, 21, 22, 24, 26].filter(year => !hidden.includes(year)).map(year => ({
+function open(hidden = [], setUp = [], settings = {}) {
+    const games = [20, 21, 22, 23, 24, 26].filter(year => !hidden.includes(year)).map(year => ({
         key: 'show' + year, displayName: 'MLB The Show ' + year,
+        state: setUp.includes(year) ? 'setUp' : 'notSetUp',
         commands: { status: 'get-show' + year },
         ...([21, 22].includes(year) ? { updateVersion: '', features: { setupPackages: false } } : {})
     }));
     const view = page({
         scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/launcher-update.js', 'ui/message-box.js', 'app/main.js'],
-        backend: { handle(command) {
+        backend: { handle(command, payload) {
             if (command === 'get-games') return games;
-            if (command === 'get-settings') return { language: 'en' };
-            if (command.startsWith('get-show')) return { ready: false, setUp: false };
+            if (command === 'get-settings') return { language: 'en', ...settings };
+            if (command === 'save-setting') { settings[payload.key] = payload.value; return true; }
+            const game = games.find(game => game.commands.status === command);
+            if (game) return { ready: false, setUp: game.state === 'setUp' };
         } }
     });
     return { ...view, id: id => view.document.getElementById(id) };
 }
 
-test('Home opens on Show 23 and lists both demos after it in the sidebar', async () => {
+test('Fresh Home opens on Show 23 with the sidebar in year order', async () => {
     const view = open();
     await view.clock.advance(0);
     assert.equal(view.id('home-hero').dataset.game, 'show23');
     assert.deepEqual(Array.from(view.id('game-list').children, tile => tile.dataset.game),
-        ['show20', 'show23', 'show21', 'show22', 'show24', 'show26']);
+        ['show20', 'show21', 'show22', 'show23', 'show24', 'show26']);
+    assert.equal(view.id('show23').getAttribute('aria-current'), 'page');
+});
+
+test('Sidebar navigation moves from Show 23 to 22 and saves only on activation', async () => {
+    const settings = {};
+    const view = open([], [], settings);
+    await view.clock.advance(0);
+    const nav = view.window.FocusNav;
+    const buttons = [...view.id('game-list').children];
+    nav.setRectSource(element => {
+        const index = buttons.indexOf(element);
+        const top = index < 0 ? 400 : index * 52;
+        return { left: 0, top, width: 150, height: 52, right: 150, bottom: top + 52 };
+    });
+    view.id('show23').focus();
+    nav.press('ArrowUp', 'key');
+    assert.equal(view.document.activeElement.id, 'show22');
+    await view.clock.advance(0);
+    assert.equal(settings.lastGame, undefined);
+    nav.press('Enter', 'pad');
+    await view.clock.advance(0);
+    assert.equal(view.id('home-hero').dataset.game, 'show22');
+    assert.equal(settings.lastGame, 'show22');
+});
+
+test('Home picks the earliest set-up game, even without a runtime, and remembers explicit selections', async () => {
+    const settings = {};
+    const view = open([], [24, 21, 23], settings);
+    await view.clock.advance(0);
+    assert.equal(view.id('home-hero').dataset.game, 'show21');
+    assert.equal(settings.lastGame, undefined);
+    view.id('show24').click();
+    view.id('show26').click();
+    await view.clock.advance(0);
+    assert.equal(settings.lastGame, 'show26');
+    const reopened = open([], [20, 21], settings);
+    await reopened.clock.advance(0);
+    assert.equal(reopened.id('home-hero').dataset.game, 'show26');
+    assert.equal(reopened.id('show26').getAttribute('aria-current'), 'page');
+});
+
+test('Home ignores a hidden or unknown last game and uses the usual fallbacks', async () => {
+    const hidden = open([21], [21, 24, 26], { lastGame: 'show21' });
+    await hidden.clock.advance(0);
+    assert.equal(hidden.id('home-hero').dataset.game, 'show24');
+    const unknown = open([], [], { lastGame: 'constructor' });
+    await unknown.clock.advance(0);
+    assert.equal(unknown.id('home-hero').dataset.game, 'show23');
 });
 
 for (const hidden of [[21], [22], [21, 22]]) {

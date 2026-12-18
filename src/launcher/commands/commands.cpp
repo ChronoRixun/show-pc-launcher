@@ -9,6 +9,7 @@
 #include "migration_commands.hpp"
 #include "migration/import.hpp"
 #include "games/show23/fingerprint.hpp"
+#include "games/show26.hpp"
 #include "games/show24/faces.hpp"
 #include "games/show24/online.hpp"
 #include "mods/game_mods.hpp"
@@ -664,6 +665,7 @@ namespace commands
                 response.AddMember("bundledUnpacker", json(bundled.error ? std::string{} :
                     utils::string::path_to_utf8(bundled.file.path), a), a);
                 response.AddMember("language", json(utils::properties::load(property_keys::LANGUAGE).value_or("en"), a), a);
+                response.AddMember("lastGame", json(utils::properties::load(property_keys::LAST_GAME).value_or(""), a), a);
                 response.AddMember("channel", rapidjson::StringRef(release_channel::channel_name(release_source::current_channel())), a);
                 const auto presence_on = presence::enabled_from(utils::properties::load(property_keys::DISCORD_PRESENCE));
                 response.AddMember("discordPresence", presence_on, a);
@@ -682,6 +684,8 @@ namespace commands
                 const auto value = string(request, "value");
                 if (key == "language" && (value == "en" || value == "fr" || value == "es" || value == "ru"))
                     utils::properties::store(property_keys::LANGUAGE, value);
+                else if (key == "lastGame" && (sessions().contains(value) || value == show26::key))
+                    utils::properties::store(property_keys::LAST_GAME, value);
                 else if (key == "playerName")
                 {
                     const auto name = show23::normalize_player_name(value);
@@ -1848,25 +1852,7 @@ namespace commands
         });
         ui.add_command("get-games", [](const auto&, rapidjson::Document& response)
         {
-            response.SetArray();
-            auto& a = response.GetAllocator();
-            // Show 23 first, then the other games in key order, and the synthetic fixture last.
-            std::vector<game_session*> ordered{&sessions().at(games::show23.key)};
-            for (auto& [key, session] : sessions())
-                if (&session.descriptor != &games::show23 && key != "fixture") ordered.push_back(&session);
-            for (auto* session : ordered)
-            {
-                rapidjson::Value tile;
-                session->write_tile(tile, a);
-                response.PushBack(tile, a);
-            }
-            show26_preview::append_tile(response);
-            if (const auto fixture = sessions().find("fixture"); fixture != sessions().end())
-            {
-                rapidjson::Value tile;
-                fixture->second.write_tile(tile, a);
-                response.PushBack(tile, a);
-            }
+            write_game_tiles(response, sessions(), show26_preview::append_tile);
         });
         ui.add_command("confirm-launcher-started", [&ui](const auto&, auto&)
         {

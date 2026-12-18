@@ -154,9 +154,7 @@
         const list = $('game-list');
         list.textContent = '';
         const several = state.games.length > 1;
-        const show20 = state.tiles.show20;
-        const sidebarGames = show20 ? [show20.desc, ...state.games.filter(game => game.key !== 'show20')] : state.games;
-        for (const desc of sidebarGames) {
+        for (const desc of state.games) {
             const button = make('button', 'nav nav-item nav-game');
             button.type = 'button';
             button.id = desc.key;
@@ -241,7 +239,7 @@
         }
     }
 
-    async function loadGames() {
+    async function loadGames(preferred) {
         let listed = null;
         try { listed = await run('get-games'); }
         catch (error) { console.error(error); }
@@ -255,14 +253,24 @@
             if (tile.page === 'versus' && !desc.features.versus) tile.page = 'game';
             state.tiles[desc.key] = tile;
         }
-        if (!state.tiles[state.current]) state.current = state.games[0].key;
+        // Use the setup records in list order, independent of when runtime checks finish.
+        state.current = (state.games.find(game => game.key === (preferred ?? state.current)) ||
+            state.games.find(game => game.state === 'setUp') ||
+            state.games.find(game => game.key === show23Game.key) || state.games[0]).key;
         renderGameList();
         paintTile();
     }
 
-    async function selectGame(key) {
+    // Keep quick selections in order without delaying navigation or Play.
+    let savingGame = Promise.resolve();
+    function rememberGame(key) {
+        savingGame = savingGame.then(() => run('save-setting', { key: 'lastGame', value: key })).catch(console.error);
+    }
+
+    async function selectGame(key, { remember = true } = {}) {
         const tile = state.tiles[key];
         if (!tile) return;
+        if (remember) rememberGame(key);
         if (key === state.current) {
             await returnHome();
             return;
@@ -2887,7 +2895,7 @@
         state.closePending = true;
         const owner = tiles().find(tile => tile.play?.phase && tile.play.phase !== 'idle') ||
             tiles().find(tile => tile.followingPlay);
-        if (owner && !isCurrent(owner)) await selectGame(owner.desc.key);
+        if (owner && !isCurrent(owner)) await selectGame(owner.desc.key, { remember: false });
         else if (owner && state.page !== 'game') showPage('game');
         if (owner) followPlay(owner).catch(console.error);
         paintHome();
@@ -2959,6 +2967,7 @@
                 if (isCurrent(tile)) renderPlayResult();
                 return;
             }
+            if (isCurrent(tile)) rememberGame(tile.desc.key);
             // The one-time Discord notice: this Play is the first since the update, and presence is on.
             if (state.settings.discordPresence !== false && state.settings.discordPresenceNotice === true) {
                 state.presenceNotice = true;
@@ -3121,6 +3130,7 @@
         });
         bind('mods-back', 'click', () => returnHome('mods'));
         bind('versus-open', 'click', async () => {
+            rememberGame(state.current);
             showPage('versus', 'versus-back');
             await window.VersusView?.open(cur().desc.key);
         });
@@ -3182,7 +3192,7 @@
             paintSettings();
             state.startup = await run('get-startup') || {};
             paintStartup();
-            await loadGames();
+            await loadGames(state.settings.lastGame || '');
             await Promise.all([...tiles().map(tile => gameState(tile)), refreshParts()]);
         } catch (error) {
             console.error(error);

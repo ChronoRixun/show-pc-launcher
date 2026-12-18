@@ -2,6 +2,7 @@
 
 ## 1.9.14
 
+- Games are now listed in order (20, 21, 22, 23, 24, 26), and the launcher opens on the last game you played or selected.
 - MLB The Show 21 and MLB The Show 22 get their own tiles: a 0.1.0 tech demo for offline Exhibition, set up from your own unpacked 1.00 game folder. Diamond Dynasty is next. At the main menu the game shows a network error message: choose **OK** to continue.
 
 ## 1.9.13

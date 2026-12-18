@@ -1,6 +1,6 @@
 # show-pc launcher
 
-A Windows launcher for PC ports of MLB The Show games. Play your own copies of **MLB The Show 20**, **MLB The Show 23** and **MLB The Show 24** (PS4) and **MLB The Show 26** (PS5) on PC. Each game has its own tile. The launcher sets each game up from your own game files and starts a native game engine and local Diamond Dynasty server. It is an unofficial, non-commercial fan project. It is not affiliated with or endorsed by Sony Interactive Entertainment, San Diego Studio, Major League Baseball or the MLB Players Association. The launcher never downloads or distributes game files: you need your own copy of each game you play.
+A Windows launcher for PC ports of MLB The Show games. Play your own copies of **MLB The Show 20**, **21**, **22**, **23** and **24** (PS4) and **MLB The Show 26** (PS5) on PC. Each game has its own tile. The launcher sets each game up from your own game files and starts a native game engine. Games with Diamond Dynasty also use a local server. It is an unofficial, non-commercial fan project. It is not affiliated with or endorsed by Sony Interactive Entertainment, San Diego Studio, Major League Baseball or the MLB Players Association. The launcher never downloads or distributes game files: you need your own copy of each game you play.
 
 Download the newest release from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases/latest).
 
@@ -28,6 +28,10 @@ The launcher offers updates in the bar at the top of its window (**Update**).
 ### MLB The Show 20
 
 PS4 (`CUSA17357`), version 1.00 as an unpacked folder; the 1.08 update folder is optional, and Play uses the 1.00 base. Show 20 has its own engine and server set and its own **Settings > Updates** row. [Show 20 details](docs/player-guide.md#mlb-the-show-20).
+
+### MLB The Show 21 and 22
+
+Each PS4 demo offers offline Exhibition and requires your own unpacked version 1.00 game folder.
 
 ### MLB The Show 23
 
