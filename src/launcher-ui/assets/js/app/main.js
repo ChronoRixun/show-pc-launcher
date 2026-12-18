@@ -442,7 +442,7 @@
         if (more.parentElement.hidden) setGameMore(false);
         $('home-before').hidden = preview || setUp || missing;
         const baseOnly = tile.desc.updateVersion === '';
-        status('offline-demo', baseOnly ? t(tile.desc.key === 'show24intl' ? 'game.intlPilot' : 'game.offlineDemo') : '');
+        status('offline-demo', baseOnly ? t(tile.desc.key === 'show24intl' ? 'game.intlDemo' : 'game.offlineDemo') : '');
         $('home-update').hidden = baseOnly;
         $('home-install-step').textContent = baseOnly ? '2' : '3';
         $('home-update-label').textContent = baseOnly ? '' : t('game.beforeUpdate', { version: tile.desc.updateVersion });
@@ -1080,7 +1080,7 @@
         $('setup-progress').hidden = true;
         $('setup-title').textContent = t('setup.title', { game: tile.desc.displayName });
         const baseOnly = tile.desc.updateVersion === '';
-        $('setup-lede').textContent = baseOnly ? t('setup.baseOnly') + ' ' + t(tile.desc.key === 'show24intl' ? 'game.intlPilot' : 'game.offlineDemo') : t('setup.intro');
+        $('setup-lede').textContent = baseOnly ? t('setup.baseOnly') + ' ' + t(tile.desc.key === 'show24intl' ? 'game.intlDemo' : 'game.offlineDemo') : t('setup.intro');
         $('setup-update').hidden = baseOnly;
         $('setup-install-step').textContent = baseOnly ? '2' : '3';
         $('setup-update-label').textContent = baseOnly ? '' : t('setup.update', { version: tile.desc.updateVersion });

@@ -133,12 +133,12 @@ function openWith(year, replies = {}) {
     return { ...view, id: id => view.document.getElementById(id) };
 }
 
-test('International Classic explains the pilot on Home and Setup and offers no Mods page', async () => {
+test('International Classic explains the demo on Home and Setup and offers no Mods page', async () => {
     const view = openWith('24intl');
     await view.clock.advance(0);
     view.id('show24intl').click();
     await view.clock.advance(0);
-    const note = 'International Classic pilot: offline Exhibition with 16 national teams. Other modes are not available yet.';
+    const note = 'International Classic demo: offline Exhibition with 16 national teams. Other modes are switched off.';
     assert.equal(view.id('offline-demo').textContent, note);
     assert.equal(view.id('mods').hidden, true);
     view.id('setup-open').click();
