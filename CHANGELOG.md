@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.14
+
+- MLB The Show 21 and MLB The Show 22 get their own tiles: a 0.1.0 tech demo for offline Exhibition, set up from your own unpacked 1.00 game folder. Diamond Dynasty is next. At the main menu the game shows a network error message: choose **OK** to continue.
+
 ## 1.9.13
 
 - MLB The Show 26: a newer version is offered in Settings > Updates and on the sidebar even while an earlier update is still waiting to be confirmed by playing it. Installing the newer one replaces the waiting update; **Restore** still goes back to the version you last played.
