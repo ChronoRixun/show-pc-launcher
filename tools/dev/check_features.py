@@ -7020,6 +7020,18 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
 
     report.check("show23-dry-run", show23_dry_run)
 
+    def offline_dry_run(year):
+        # A test instance lists even hidden tiles. Exercise the default gate without one.
+        folder = work / f"Uncreated Show {year} install"
+        plan = dry_run(f"show{year}", folder, test=False)
+        title = {21: "CUSA25016", 22: "CUSA29733"}[year]
+        assert title in Path(plan["arguments"][0]).parts, plan
+        assert not folder.exists()
+        return plan
+
+    for year in (21, 22):
+        report.check(f"show{year}-dry-run", lambda year=year: offline_dry_run(year))
+
     def dummy_engine_exit():
         guest = work / "guest args.txt"
         guest_text = 'fixture argument\n"quoted value"\né\n'

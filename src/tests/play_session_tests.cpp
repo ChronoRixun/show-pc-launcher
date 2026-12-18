@@ -14,6 +14,7 @@
 #include <utils/string.hpp>
 #include <utils/property_keys.hpp>
 #include <utils/test_instance.hpp>
+#include <algorithm>
 #include <atomic>
 #include <fstream>
 #include <future>
@@ -517,6 +518,24 @@ TEST(show24_online_match_http_limits_and_timeout)
     CHECK(!roundtrip("HTTP/1.1 302 Found\r\nLocation: /other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").first);
     const auto [timed_out, elapsed] = roundtrip({});
     CHECK(!timed_out && elapsed >= std::chrono::milliseconds(1500) && elapsed < std::chrono::seconds(5));
+}
+
+TEST(launch_plans_keep_the_readback_settings_for_player_faces)
+{
+    // Dropping the 256x512 target leaves player faces black even with small-buffer readback enabled.
+    for (const auto* game : {&games::show20, &games::show23, &games::show24})
+    {
+        const auto plan = game->build_launch_plan({}, {});
+        const auto setting = [&](const wchar_t* name) -> std::wstring
+        {
+            const auto entry = std::ranges::find_if(plan.environment, [&](const auto& item) { return item.first == name; });
+            return entry == plan.environment.end() ? L"" : entry->second;
+        };
+        CHECK(setting(L"BB_READBACK_TARGETS") == L"256x512");
+        CHECK(setting(L"BB_READBACK_SMALL_BUFFERS") == L"1");
+        CHECK(setting(L"BB_READBACK_SMALL_GATE") == L"1");
+        CHECK(setting(L"BB_READBACK_SMALL_MAX") == L"4096");
+    }
 }
 
 TEST(play_generates_the_ca_uses_exact_arguments_and_stops_server_after_success)

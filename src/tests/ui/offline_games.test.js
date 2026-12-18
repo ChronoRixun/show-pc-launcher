@@ -1,12 +1,13 @@
 const assert = require('node:assert/strict');
 const { page, test } = require('./harness');
 
-function open(year) {
-    const games = [{ key: 'show23', displayName: 'MLB The Show 23' }];
-    if (year) games.push({
-        key: 'show' + year, displayName: 'MLB The Show ' + year, updateVersion: '',
-        features: { setupPackages: false }, commands: { status: 'get-show' + year }
-    });
+function open(hidden = []) {
+    // get-games puts Show 23 first, followed by the other titles in key order.
+    const games = [23, 20, 21, 22, 24, 26].filter(year => !hidden.includes(year)).map(year => ({
+        key: 'show' + year, displayName: 'MLB The Show ' + year,
+        commands: { status: 'get-show' + year },
+        ...([21, 22].includes(year) ? { updateVersion: '', features: { setupPackages: false } } : {})
+    }));
     const view = page({
         scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/launcher-update.js', 'ui/message-box.js', 'app/main.js'],
         backend: { handle(command) {
@@ -18,19 +19,30 @@ function open(year) {
     return { ...view, id: id => view.document.getElementById(id) };
 }
 
-test('The normal game list does not add the hidden demos', async () => {
+test('Home opens on Show 23 and lists both demos after it in the sidebar', async () => {
     const view = open();
     await view.clock.advance(0);
-    assert.ok(view.id('show23'));
-    assert.ok(!view.id('show21') && !view.id('show22'));
+    assert.equal(view.id('home-hero').dataset.game, 'show23');
+    assert.deepEqual(Array.from(view.id('game-list').children, tile => tile.dataset.game),
+        ['show20', 'show23', 'show21', 'show22', 'show24', 'show26']);
 });
+
+for (const hidden of [[21], [22], [21, 22]]) {
+    test('Home respects the build hiding Show ' + hidden.join(' and '), async () => {
+        const view = open(hidden);
+        await view.clock.advance(0);
+        for (const year of [21, 22]) assert.equal(!!view.id('show' + year), !hidden.includes(year));
+    });
+}
 
 for (const year of [21, 22]) {
     test('Show ' + year + ' explains offline Exhibition and only takes a base folder', async () => {
-        const view = open(year);
+        const view = open();
         await view.clock.advance(0);
         view.id('show' + year).click();
         await view.clock.advance(0);
+        assert.equal(view.id('home-hero').dataset.game, 'show' + year);
+        assert.equal(view.id('offline-demo').hidden, false);
         assert.equal(view.id('home-update').hidden, true);
         const note = view.id('offline-demo').textContent;
         assert.match(note, /0\.1\.0 tech demo: offline Exhibition\. Diamond Dynasty is next\./);
