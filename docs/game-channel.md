@@ -104,6 +104,8 @@ The portable package still carries one Show 23 runtime so that Setup works offli
 
 ## Publishing a set
 
+For Show 20, 21 and 22, `tools/package-versioned.py --stage-only --game <game>` stages `emulator/prepare.py` with the selected game's title ID, `eboot.bin` size and SHA-256. Use the same `--game` when packaging the set.
+
 `tools/package-runtime.py --runtime <slot-shaped runtime folder> --version <set version> [--game show24] --out <new folder> [--previous <earlier set.json>]` writes `set.json`, the part ZIPs and `SHA256SUMS.txt`. Output is deterministic: the same inputs give the same bytes. With `--previous`, a part whose ZIP is byte-identical to the earlier set's keeps its earlier part version and asset name. Upload every file of the output folder to the `set-v<version>` release.
 
 Use `--capability NAME` once for each capability in the set. Names must be unique and contain 1 to 64 lowercase ASCII letters, digits or hyphens. `--mod-overlay` adds `mod-overlay-v1` for Show 23 and Show 24. Give that capability only once. Any set that declares capabilities requires `--min-launcher 1.5.0` or later because older launchers reject the `capabilities` field. For Show 20, `--capability ratings-import-v1` declares support for the separate Live ratings import used by launcher 1.6.3.
