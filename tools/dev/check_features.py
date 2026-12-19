@@ -7618,6 +7618,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("friend-match", lambda: friend_match(work, exe, env, name, packager))
     report.check("show23-play-after-cards", lambda: show23_play_after_cards(work, exe, env, name, packager))
     report.check("show23-card-pictures", lambda: show23_card_pictures(work, exe, env, name, packager))
+    report.check("signed-test-kit", lambda: signed_test_kit(work, exe, env, name, packager))
     return finish_run(report, work, keep_run)
 
 

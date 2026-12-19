@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.15-beta.4 (Beta)
+
+- Test kits for MLB The Show 20 to 24 and International Classic: when we ask you to try a fix, download its kit ZIP and choose **Use a downloaded file…** on the game's row in **Settings > Updates**. The launcher accepts only kits signed for this project, asks before it installs one, and marks it **Test build**. **Restore previous engine and server** goes back to the version you had, and your saves stay as they are.
+- **Settings > Updates** stays on the game's row after you choose a downloaded file. Before, it could jump to the player name.
+
 ## 1.9.15-beta.3 (Beta)
 
 - MLB The Show 24 International Classic gets its own tile: an offline Exhibition demo with 16 national teams. Set it up from your own unpacked 1.00 MLB The Show 24 game folder; it keeps its own install, settings and saves.
