@@ -25,6 +25,7 @@ namespace archive
         bool directory;
         std::uint64_t compressed_size;
         std::optional<aes_entry> aes{};
+        unsigned method{};
     };
 
     struct zip_limits
@@ -109,6 +110,7 @@ namespace archive
 
         zip_open open(const std::filesystem::path& source, const zip_limits& limits = {});
         mz_uint count();
+        bool has_name(const char* name);
         std::optional<zip_entry> entry(mz_uint index, bool plain_files_only = false, entry_issue* issue = nullptr,
                                        entry_options options = {});
         // Checks the password against an AES entry, then authenticates its ciphertext.

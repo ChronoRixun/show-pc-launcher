@@ -51,5 +51,6 @@ namespace set_manifest
                             std::string* needs_launcher = nullptr);
 
     // The part manifest an assembled set gets, in the byte format tools/package-versioned.py writes.
-    std::string part_manifest_json(const manifest& set, parts::id part, const std::vector<parts::file>& files);
+    std::string part_manifest_json(const manifest& set, parts::id part, const std::vector<parts::file>& files,
+                                   std::string_view kit_base = {});
 }

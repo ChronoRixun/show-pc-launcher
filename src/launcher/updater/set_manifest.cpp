@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "set_manifest.hpp"
+#include "test_kit.hpp"
 
 #include <initializer_list>
 #include <unordered_set>
@@ -137,6 +138,7 @@ namespace set_manifest
     {
         if (needs_launcher) needs_launcher->clear();
         if (set.game != game) return "The runtime set belongs to another game.";
+        if (test_kit::reserved_version(set.version)) return "Test kits must be installed from a downloaded file.";
         if (set.version != release_version || (set.channel == release_channel::channel::beta) != prerelease)
             return "The runtime set does not match its release.";
         if (selected == release_channel::channel::stable && set.channel == release_channel::channel::beta)
@@ -149,8 +151,13 @@ namespace set_manifest
         return {};
     }
 
-    std::string part_manifest_json(const manifest& set, const parts::id part, const std::vector<parts::file>& files)
+    std::string part_manifest_json(const manifest& set, const parts::id part, const std::vector<parts::file>& files,
+                                   std::string_view kit_base)
     {
+        const auto version_for = [&](parts::id id) -> std::string_view
+        {
+            return id == parts::id::server && !kit_base.empty() ? kit_base : std::string_view(set.version);
+        };
         rapidjson::StringBuffer buffer;
         rapidjson::PrettyWriter<rapidjson::StringBuffer> writer(buffer);
         writer.SetIndent(' ', 2);
@@ -165,9 +172,9 @@ namespace set_manifest
         writer.Key("part");
         string(parts::name(part));
         writer.Key("version");
-        string(set.version);
+        string(version_for(part));
         writer.Key("channel");
-        string(release_channel::channel_name(set.channel));
+        string(release_channel::is_prerelease(version_for(part)) ? "beta" : "stable");
         writer.Key("min_launcher");
         string(set.min_launcher);
         if (part == parts::id::profile && set.game == "show24intl")
@@ -238,7 +245,7 @@ namespace set_manifest
         {
             if (other == part) continue;
             writer.Key(parts::name(other));
-            string("=" + set.version);
+            string("=" + std::string(version_for(other)));
         }
         writer.EndObject();
         writer.EndObject();

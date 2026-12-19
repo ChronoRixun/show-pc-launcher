@@ -415,6 +415,15 @@ TEST(runtime_update_retries_each_inactive_publication_state)
     }
 }
 
+TEST(runtime_restore_does_not_require_an_external_bundle)
+{
+    fixture old("0.2.0"), next("0.2.1");
+    CHECK(parts::stage_bundled_runtime(old.bundle, old.install, old.version, show23_server));
+    CHECK(parts::change_runtime(next.bundle, old.install, next.version, show23_server, parts::runtime_change::update).empty());
+    CHECK(parts::change_runtime({}, old.install, next.version, show23_server, parts::runtime_change::rollback, old.version).empty());
+    CHECK(read(old.install / "manifests/runtime.txt") == "0.2.0\n");
+}
+
 TEST(runtime_rollback_refuses_an_older_server_after_the_floor_advances)
 {
     fixture old("0.2.0"), next("0.2.1");

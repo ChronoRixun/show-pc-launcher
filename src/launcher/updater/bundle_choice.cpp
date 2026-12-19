@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include "game_channel.hpp"
 #include "part_store.hpp"
+#include "test_kit.hpp"
 
 #include <Windows.h>
 #include <utils/wine_mount.hpp>
@@ -40,7 +41,7 @@ namespace game_channel
             const auto name = entry->path().filename().string();
             if (!name.starts_with(prefix)) continue;
             const auto version = name.substr(prefix.size());
-            if (!parts::is_version(version) || !plain_directory(entry->path())) continue;
+            if (!parts::is_version(version) || test_kit::reserved_version(version) || !plain_directory(entry->path())) continue;
             if (release_of(entry->path()) != version) continue;
             if (!release.empty())
             {

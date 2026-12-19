@@ -295,7 +295,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/updater/set_manifest.cpp", "./src/launcher/updater/show26_packages.cpp",
        "./src/launcher/updater/show26_sets.cpp", "./src/launcher/updater/update_notice.cpp",
        "./src/launcher/updater/runtime_archive.cpp", "./src/launcher/tools/archive.cpp",
-       "./src/launcher/tools/checked_download.cpp", "./src/launcher/updater/downloaded_zip.cpp",
+       "./src/launcher/tools/checked_download.cpp", "./src/launcher/updater/downloaded_zip.cpp", "./src/launcher/updater/test_kit.cpp",
        "./src/launcher/commands/portable_data.cpp", "./src/launcher/commands/folder_actions.cpp",
        "./src/launcher/support/redact.cpp", "./src/launcher/support/report_rules.cpp",
        "./src/launcher/support/log_bundle.cpp",

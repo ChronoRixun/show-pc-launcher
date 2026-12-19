@@ -1,4 +1,5 @@
 #include "std_include.hpp"
+#include "test_kit.hpp"
 #include <brand.hpp>
 #include "part_store.hpp"
 #include "release_channel.hpp"
@@ -147,14 +148,23 @@ namespace parts
             });
         }
 
+        fs::path runtime_manifests(const installed_runtime& source)
+        {
+            return source.root.parent_path().parent_path() / "manifests" / source.root.filename();
+        }
+
         bool frozen_source(const installed_runtime& source, std::string_view launcher_version, const server_layout required)
         {
             if (!complete_layout(source, required)) return false;
             const auto release = source.root.filename();
+            const auto version = release.string();
+            const auto kit = test_kit::receipt(runtime_manifests(source), version);
+            if (test_kit::reserved_version(version) && !kit) return false;
             if (!std::ranges::all_of(runtime_parts, [&](const auto part)
             {
                 const auto& manifest = source.manifests[index(part)];
-                return manifest && fs::path(manifest->version) == release &&
+                const auto expected = kit && part == id::server ? kit->base : version;
+                return manifest && manifest->version == expected &&
                     release_channel::compare(launcher_version, manifest->min_launcher) >= 0;
             })) return false;
             std::string verification;
@@ -239,6 +249,15 @@ namespace parts
                 const auto bytes = manifest_bytes(expected / file);
                 if (!bytes || bytes != manifest_bytes(actual / file)) return false;
                 listed.emplace(file);
+            }
+            if (test_kit::reserved_version(expected.filename().string()))
+            {
+                for (const auto* file : {test_kit::manifest_name, test_kit::signature_name})
+                {
+                    const auto bytes = manifest_bytes(expected / file);
+                    if (!bytes || bytes != manifest_bytes(actual / file)) return false;
+                    listed.emplace(file);
+                }
             }
             return exact_inventory(actual, std::move(listed));
         }
@@ -374,6 +393,10 @@ namespace parts
                 const auto file = std::string(name(part)) + ".json";
                 if (!copy_file_checked(bundle / "manifests" / release / file, stage / "manifests" / release / file)) return false;
             }
+            if (test_kit::reserved_version(release))
+                for (const auto* file : {test_kit::manifest_name, test_kit::signature_name})
+                    if (!copy_file_checked(bundle / "manifests" / release / file, stage / "manifests" / release / file))
+                        return false;
             std::string verification;
             return exact_manifests(stage / "manifests" / release, bundle / "manifests" / release) &&
                 verify_runtime(read_runtime(stage, release), launcher_version, verification);
@@ -767,11 +790,31 @@ namespace parts
         return publish_marker();
     }
 
-    std::string change_runtime(const fs::path& bundle, const fs::path& install, std::string_view launcher_version,
-                               const server_layout required, runtime_change action, std::string_view expected)
+    std::string retained_runtime(const fs::path& install)
     {
-        // An activation never stages into its source or claims a folder without an active slot.
-        if (!separate_roots(bundle, install) || read_runtime(install).root.empty())
+        if (install.empty()) return {};
+        return previous_runtime(install, read_runtime(install).root.filename().string());
+    }
+
+    std::string kit_base_error(const fs::path& install, std::string_view base,
+                               std::string_view launcher_version, const server_layout required)
+    {
+        if (install.empty()) return "Set up the game before using a test kit.";
+        const auto active = read_runtime(install);
+        if (active.root.filename().string() != base) return "This test kit needs installed runtime " + std::string(base) + ".";
+        if (!frozen_source(active, launcher_version, required) || !exact_runtime_files(active))
+            return "The previous runtime could not be verified for Restore.";
+        if (!server_state_error(install, active.manifests[index(id::server)]->version).empty())
+            return "The previous server cannot open this install's progress.";
+        return {};
+    }
+
+    std::string change_runtime(const fs::path& bundle, const fs::path& install, std::string_view launcher_version,
+                               const server_layout required, runtime_change action, std::string_view expected, std::string_view kit_base)
+    {
+        // Restore reads its source from install history and does not need a separate bundle.
+        const auto updating = action == runtime_change::update;
+        if ((updating && !separate_roots(bundle, install)) || install.empty() || read_runtime(install).root.empty())
             return "Choose an existing game install.";
         const runtime_lease lease(install, true, action == runtime_change::update ? "update" : "restore");
         if (!lease) return lease.busy() ? "in-use" : "Could not lock the game runtime.";
@@ -782,7 +825,6 @@ namespace parts
         if (runtime_process_running(active.root)) return "in-use";
 
         const auto current = active.root.filename().string();
-        const auto updating = action == runtime_change::update;
         const auto previous = updating ? std::string{} : previous_runtime(install, current);
         if (!updating && previous.empty()) return "There is no previous runtime to restore.";
         const auto target = updating ? read_runtime(bundle) : read_runtime(install, previous);
@@ -790,6 +832,14 @@ namespace parts
         const auto selection = target.root.filename().string();
         if (!expected.empty() && selection != expected) return "The offered runtime changed. Check again.";
         if (!frozen_source(target, launcher_version, required)) return "The selected runtime failed verification or is incompatible.";
+        if (updating && test_kit::reserved_version(selection))
+        {
+            const auto proof = test_kit::receipt(runtime_manifests(target), selection);
+            if (!proof || kit_base.empty() || proof->base != kit_base) return "Confirm this test kit before installing it.";
+            if (const auto error = kit_base_error(install, kit_base, launcher_version, required); !error.empty()) return error;
+            if (!test_kit::same_server(*target.manifests[index(id::server)], *active.manifests[index(id::server)]))
+                return "This test kit changes the local server. Choose a kit that keeps the same server.";
+        }
         if (const auto error = server_state_error(install, target.manifests[index(id::server)]->version); !error.empty())
             return error;
         if (runtime_process_running(install / "runtime" / selection)) return "in-use";

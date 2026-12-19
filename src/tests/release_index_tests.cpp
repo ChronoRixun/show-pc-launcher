@@ -2,12 +2,14 @@
 #include "test.hpp"
 
 #include "updater/release_index.hpp"
+#include "updater/test_kit.hpp"
 #include "updater/release_resolver.hpp"
 
 #include <array>
 #include <map>
 
 #include <tomcrypt.h>
+#include <utils/finally.hpp>
 
 // The signed release index (docs/release-index.md) against synthetic indexes signed with test keys
 // made here, and an in-memory index host and GitHub.
@@ -60,6 +62,76 @@ namespace
         CHECK(ed25519_sign(body.empty() ? &empty : reinterpret_cast<const unsigned char*>(body.data()),
                            static_cast<unsigned long>(body.size()), signature.data(), &length, &imported) == CRYPT_OK);
         return base64(signature.data(), signature.size()) + "\n";
+    }
+
+    TEST(test_kit_separates_signatures_and_checks_signed_description)
+    {
+        const std::string body = R"({"schema":1,"kind":"show-pc-test-kit","game":"show23","version":"0.2.9-0.test.1","base":"0.2.8","title":"Fixture test","created":"2026-12-09T00:00:00Z","set":{"size":123,"sha256":")" +
+            std::string(64, 'a') + "\"}}";
+        const std::array<release_index::public_key, 1> public_keys{current.pub};
+        const auto kit_signature = sign(current, std::string(test_kit::domain) + body);
+        const auto result = test_kit::verify(body, kit_signature, public_keys);
+        CHECK(result && result->base == "0.2.8" && result->title == "Fixture test");
+        CHECK(!release_index::verify(body, kit_signature, public_keys));
+        CHECK(!test_kit::verify(body, sign(current, body), public_keys));
+        CHECK(!test_kit::verify(body, sign(stranger, std::string(test_kit::domain) + body), public_keys));
+        CHECK(!test_kit::verify(body + "\n", kit_signature, public_keys));
+        CHECK(!test_kit::verify(body, "", public_keys));
+
+        for (const auto& [from, to] : std::array{
+            std::pair{"show23", "show26"}, std::pair{"0.2.8", "0.2.7"},
+            std::pair{"Fixture test", "\\u0000"}, std::pair{"\"size\":123", "\"size\":123,\"size\":123"},
+            std::pair{"\"size\":123", "\"size\":999999999"}})
+        {
+            auto invalid = body;
+            invalid.replace(invalid.find(from), std::strlen(from), to);
+            CHECK(!test_kit::verify(invalid, sign(current, std::string(test_kit::domain) + invalid), public_keys));
+        }
+    }
+
+    TEST(test_kit_refuses_unsafe_or_unsigned_outer_archives)
+    {
+        namespace fs = std::filesystem;
+        const auto folder = fs::temp_directory_path() / ("kit-test-" + std::to_string(GetCurrentProcessId()) +
+            "-" + std::to_string(GetTickCount64()));
+        fs::create_directory(folder);
+        const auto clean = utils::finally([&] { fs::remove_all(folder); });
+        const auto check = [&](const char* name, const std::array<const char*, 6>& entries, const char* error)
+        {
+            const auto path = folder / name;
+            mz_zip_archive writer{};
+            std::FILE* file{};
+            CHECK(_wfopen_s(&file, path.c_str(), L"wb") == 0);
+            if (!file) return;
+            CHECK(mz_zip_writer_init_cfile(&writer, file, 0));
+            for (const auto* entry : entries)
+                CHECK(mz_zip_writer_add_mem(&writer, entry, "fixture", 7, MZ_NO_COMPRESSION));
+            CHECK(mz_zip_writer_finalize_archive(&writer));
+            CHECK(mz_zip_writer_end(&writer));
+            std::fclose(file);
+
+            test_kit::package package;
+            CHECK(package.open(path, "show23", "1.9.15") == test_kit::package::kind::refused);
+            CHECK(package.error.find(error) != package.error.npos);
+            CHECK(fs::is_regular_file(path));
+        };
+        check("unsafe.zip", {"kit.json", "kit.json.sig", "set.json", "a.zip", "b.zip", "../fixture.zip"}, "file list");
+        check("duplicate.zip", {"kit.json", "kit.json.sig", "set.json", "a.zip", "A.zip", "c.zip"}, "file list");
+        check("bad-signature.zip", {"kit.json", "kit.json.sig", "set.json", "a.zip", "b.zip", "c.zip"}, "signature");
+        check("unsigned.zip", {"kit.json", "set.json", "a.zip", "b.zip", "c.zip", "extra.zip"}, "file list");
+    }
+
+    TEST(test_kit_versions_follow_only_their_base)
+    {
+        CHECK(test_kit::version_for("0.1.8-beta.9.test.1", "0.1.8-beta.9"));
+        CHECK(test_kit::version_for("0.1.7-0.test.1", "0.1.6"));
+        CHECK(!test_kit::version_for("0.1.7-0.test.01", "0.1.6"));
+        CHECK(!test_kit::version_for("0.1.7-0.test.0", "0.1.6"));
+        CHECK(!test_kit::version_for("0.1.8-beta.9.test.1", "0.1.8-beta.10"));
+        CHECK(!test_kit::version_for("0.1.7-1.test.1", "0.1.6"));
+        CHECK(!test_kit::version_for("0.1.7-0.test.1", "0.1.7"));
+        CHECK(release_channel::compare("0.1.8-beta.9.test.1", "0.1.8-beta.10") < 0);
+        CHECK(release_channel::compare("0.1.7-0.test.1", "0.1.7-beta.1") < 0);
     }
 
     std::string asset(const std::string& tag, const std::string& name, const std::string& owner = repo)

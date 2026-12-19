@@ -486,6 +486,11 @@ namespace archive
         return mz_zip_reader_get_num_files(&zip_);
     }
 
+    bool zip_reader::has_name(const char* name)
+    {
+        return mz_zip_reader_locate_file(&zip_, name, nullptr, 0) >= 0;
+    }
+
     std::optional<zip_entry> zip_reader::entry(const mz_uint index, const bool plain_files_only, entry_issue* issue,
                                                const entry_options options)
     {
@@ -555,7 +560,7 @@ namespace archive
         if (directory && info.m_uncomp_size != 0) return refuse(entry_problem::unsafe, name);
         auto relative = zip_path(name, directory);
         if (!relative) return refuse(entry_problem::unsafe, name);
-        return zip_entry{std::move(name), std::move(*relative), info.m_uncomp_size, directory, info.m_comp_size, aes};
+        return zip_entry{std::move(name), std::move(*relative), info.m_uncomp_size, directory, info.m_comp_size, aes, info.m_method};
     }
 
     aes_check zip_reader::unlock(const mz_uint index, const std::string_view password, aes_key& key,

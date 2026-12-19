@@ -879,8 +879,12 @@ namespace commands
                             parts::repair_bundled_runtime(bundle, install, version, {descriptor.server_files, descriptor.server_script});
                         checked = inspect_play_runtime(install, descriptor);
                         if (action && error.empty())
-                            game_channel_commands::record_runtime_change(descriptor.key,
-                                *action == parts::runtime_change::rollback, left);
+                        {
+                            const bool restored = *action == parts::runtime_change::rollback;
+                            if (!restored || !game_channel::active_kit(install, left, descriptor.key))
+                                game_channel_commands::record_runtime_change(descriptor.key, restored, left);
+                            game_channel::prune_kits(install, descriptor.key);
+                        }
                     }
                     catch (...) { error = "Could not change the runtime."; }
                     std::lock_guard completed(verify.mutex);

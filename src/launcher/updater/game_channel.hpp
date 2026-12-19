@@ -13,6 +13,7 @@
 #include <vector>
 
 namespace games { struct game_descriptor; }
+namespace test_kit { class package; }
 
 // A game's runtime update channel and package cache (docs/game-channel.md). The channel turns a
 // published runtime set into a bundle folder with the slot shape; part_store.hpp activates bundles.
@@ -98,8 +99,15 @@ namespace game_channel
     // Removes assembled sets other than `keep` and cached ZIPs that no kept set lists.
     void prune(const fs::path& root, std::string_view game, const std::vector<std::string>& keep);
 
+    bool active_kit(const fs::path& install, std::string_view version, std::string_view game);
+    void prune_kits(const fs::path& install, std::string_view game);
+    std::string install_kit(test_kit::package& kit, const games::game_descriptor& game, const fs::path& install,
+                            std::string_view launcher_version, const cancel_check& cancelled);
+
     // Assembles `set` from verified ZIPs (emulator, server, profile) into set_folder(root, ...).
     // Empty on success, also when that set is already assembled with the same set.json.
     std::string assemble(const fs::path& root, const set_manifest::manifest& set, std::string_view set_json,
-                         const std::array<fs::path, set_manifest::runtime_parts.size()>& zips, std::string_view launcher_version);
+                         const std::array<fs::path, set_manifest::runtime_parts.size()>& zips, std::string_view launcher_version,
+                         const test_kit::package* kit = nullptr, const parts::manifest* base_server = nullptr,
+                         const cancel_check& cancelled = {});
 }

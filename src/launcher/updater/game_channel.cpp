@@ -3,6 +3,7 @@
 #include "part_store.hpp"
 #include "release_source.hpp"
 #include "runtime_archive.hpp"
+#include "test_kit.hpp"
 #include "games/game.hpp"
 #include "versioned_update_files.hpp"
 #include "tools/checked_download.hpp"
@@ -13,6 +14,7 @@
 #include <utils/http.hpp>
 #include <utils/io.hpp>
 #include <utils/logger.hpp>
+#include <utils/named_mutex.hpp>
 #include <utils/properties.hpp>
 #include <utils/string.hpp>
 #include <utils/wine_mount.hpp>
@@ -35,6 +37,25 @@ namespace game_channel
             const auto attributes = GetFileAttributesW(path.c_str());
             return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
                 (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT) || utils::nt::is_wine_mount(path.c_str()));
+        }
+
+        std::string kit_mutex(std::string_view game)
+        {
+            return "show-pc-test-kits-" + std::string(game);
+        }
+
+        fs::path kits_root()
+        {
+            return utils::properties::get_appdata_path() / "test-kits";
+        }
+
+        fs::path kit_source(const fs::path& install, std::string_view game)
+        {
+            const auto version = parts::read_runtime(install).root.filename().string();
+            if (!active_kit(install, version, game)) return {};
+            const auto root = kits_root();
+            const auto bundle = set_folder(root, game, version);
+            return plain_directory(root) && plain_directory(bundle) && release_of(bundle) == version ? bundle : fs::path{};
         }
 
         bool plain_file(const fs::path& path)
@@ -166,6 +187,8 @@ namespace game_channel
         const auto newest = select_bundle(game, launcher_bundle);
         auto status = parts::inspect_bundled_runtime(newest, install, launcher_version, {game.server_files, game.server_script});
         if (status.ready || status.fresh || status.repairable) return status;
+        const auto kit = kit_source(install, game.key);
+        if (!kit.empty()) return parts::inspect_bundled_runtime(kit, install, launcher_version, {game.server_files, game.server_script});
         const auto active = release_of(install);
         const auto matching = active.empty() ? fs::path{} : select_bundle(packages_root(), game.key, launcher_bundle, active);
         if (matching.empty() || matching == newest) return status;
@@ -175,6 +198,8 @@ namespace game_channel
 
     fs::path repair_bundle(const games::game_descriptor& game, const fs::path& launcher_bundle, const fs::path& install)
     {
+        const auto kit = kit_source(install, game.key);
+        if (!kit.empty()) return kit;
         const auto active = release_of(install);
         auto matching = active.empty() ? fs::path{} : select_bundle(packages_root(), game.key, launcher_bundle, active);
         return matching.empty() ? select_bundle(game, launcher_bundle) : matching;
@@ -253,6 +278,11 @@ namespace game_channel
         const auto& release = *outcome.chosen;
         std::string url;
         const auto* asset = allowed_asset(game, release, release_source::set_file, url);
+        if (release.find(test_kit::manifest_name) || release.find(test_kit::signature_name))
+        {
+            result.error = "A normal release cannot include test kit files.";
+            return result;
+        }
         if (!asset || !asset->size || asset->size > set_limit)
         {
             result.error = "The runtime set release has no usable set.json.";
@@ -311,7 +341,8 @@ namespace game_channel
     }
 
     std::string assemble(const fs::path& root, const set_manifest::manifest& set, std::string_view set_json,
-                         const std::array<fs::path, set_manifest::runtime_parts.size()>& zips, std::string_view launcher_version)
+                         const std::array<fs::path, set_manifest::runtime_parts.size()>& zips, std::string_view launcher_version,
+                         const test_kit::package* kit, const parts::manifest* base_server, const cancel_check& cancelled)
     {
         namespace paths = show23::input_paths;
         const auto install = paths::inspect(root);
@@ -326,16 +357,29 @@ namespace game_channel
             {
                 const auto existing = read_limited(target / release_source::set_file, set_limit);
                 std::string verification;
-                if (existing == set_json && parts::verify_runtime(parts::read_runtime(target), launcher_version, verification))
+                const auto records = target / "manifests" / set.version;
+                const bool same_kit = !kit || (read_limited(records / test_kit::manifest_name, 4096) == kit->body &&
+                    read_limited(records / test_kit::signature_name, 128) == kit->signature);
+                if (existing == set_json && same_kit && parts::verify_runtime(parts::read_runtime(target), launcher_version, verification))
                     return {};
+                if (kit) return "This test kit version is already in use. Choose a kit with a new version.";
             }
         }
 
+        std::array<paths::location, set_manifest::runtime_parts.size()> zip_pins;
         std::array<runtime_archive, set_manifest::runtime_parts.size()> archives;
         std::uint64_t expanded{};
         for (std::size_t i = 0; i < archives.size(); ++i)
         {
             auto& package = archives[i];
+            if (kit)
+            {
+                auto& file = zip_pins[i];
+                file = paths::inspect(zips[i], false, true);
+                if (file.error != paths::path_error::none || file.links != 1 ||
+                    file.length != set.packages[i].size || paths::sha256(file, cancelled) != set.packages[i].sha256)
+                    return "A test kit file changed during staging.";
+            }
             if (auto failure = package.load(zips[i], set, set_manifest::runtime_parts[i]); !failure.empty()) return failure;
             if (package.expanded_size() > (std::numeric_limits<std::uint64_t>::max)() - expanded)
                 return "A runtime package has an invalid expanded size.";
@@ -365,11 +409,15 @@ namespace game_channel
             {
                 const auto part = set_manifest::runtime_parts[i];
                 auto& package = archives[i];
-                if (auto failure = package.extract(parts::component_folder(layout, part)); !failure.empty())
+                if (auto failure = package.extract(parts::component_folder(layout, part), cancelled); !failure.empty())
                     return failure;
-                const auto json = set_manifest::part_manifest_json(set, part, package.files());
+                const auto json = set_manifest::part_manifest_json(set, part, package.files(),
+                    kit ? std::string_view(kit->info.base) : std::string_view{});
                 std::string parse_error;
-                if (!parts::parse(json, parse_error)) return "An assembled part manifest is invalid: " + parse_error;
+                const auto parsed = parts::parse(json, parse_error);
+                if (!parsed) return "An assembled part manifest is invalid: " + parse_error;
+                if (kit && part == parts::id::server && (!base_server || !test_kit::same_server(*parsed, *base_server)))
+                    return "This test kit changes the local server. Choose a kit that keeps the same server.";
                 const auto manifest = fs::path("manifests") / set.version / (std::string(parts::name(part)) + ".json");
                 if (!write_record(manifest, json)) return "Could not write an assembled part manifest.";
             }
@@ -377,8 +425,15 @@ namespace game_channel
                 !write_record(release_source::set_file, set_json))
                 return "Could not write the assembled runtime set records.";
 
+            if (kit)
+            {
+                const auto records = fs::path("manifests") / set.version;
+                if (!write_record(records / test_kit::manifest_name, kit->body) ||
+                    !write_record(records / test_kit::signature_name, kit->signature))
+                    return "Could not record the test kit signature.";
+            }
             std::string verification;
-            if (!parts::verify_runtime(parts::read_runtime(staging.path), launcher_version, verification))
+            if (!parts::verify_runtime(parts::read_runtime(staging.path), launcher_version, verification, cancelled))
                 return "The assembled runtime set failed verification: " + verification;
         }
         bool replace{};
@@ -390,6 +445,7 @@ namespace game_channel
         }
         if (replace)
         {
+            if (kit) return "This test kit version is already in use.";
             std::error_code error;
             fs::remove_all(target, error);
             if (error) return "Could not replace an earlier copy of runtime set " + set.version + ".";
@@ -401,6 +457,74 @@ namespace game_channel
         cut("game-after-publish");
         utils::logger::write("runtime set: assembled {} {}", set.game, set.version);
         return {};
+    }
+
+    bool active_kit(const fs::path& install, std::string_view version, std::string_view game)
+    {
+        if (install.empty() || !test_kit::reserved_version(version)) return false;
+        const auto info = test_kit::receipt(install / "manifests" / std::string(version), version);
+        return info && info->game == game;
+    }
+
+    void prune_kits(const fs::path& install, std::string_view game)
+    {
+        if (install.empty()) return;
+        const utils::named_mutex cache(kit_mutex(game));
+        if (!cache.try_lock()) return;
+        const auto unlock = utils::finally([&] { cache.unlock(); });
+        const auto root = kits_root();
+        if (!plain_directory(root)) return;
+        const auto active = parts::read_runtime(install).root.filename().string();
+        const auto previous = parts::retained_runtime(install);
+        if (active.empty()) return;
+        const auto prefix = std::string(game) + "-";
+        std::error_code error;
+        for (fs::directory_iterator it(root, error), end; !error && it != end; it.increment(error))
+        {
+            const auto name = it->path().filename().string();
+            if (!name.starts_with(prefix)) continue;
+            const auto version = name.substr(prefix.size());
+            if (!test_kit::reserved_version(version) || version == active || version == previous ||
+                !plain_directory(it->path())) continue;
+            std::error_code remove_error;
+            fs::remove_all(it->path(), remove_error);
+        }
+    }
+
+    std::string install_kit(test_kit::package& kit, const games::game_descriptor& game, const fs::path& install,
+                            std::string_view launcher_version, const cancel_check& cancelled)
+    {
+        namespace paths = show23::input_paths;
+        const parts::server_layout layout{game.server_files, game.server_script};
+        if (kit.info.game != game.key || install.empty()) return "This test kit belongs to another game.";
+        if (const auto error = parts::kit_base_error(install, kit.info.base, launcher_version, layout); !error.empty())
+            return error;
+        const auto base = parts::read_runtime(install, kit.info.base);
+        const auto& server = base.manifests[parts::index(parts::id::server)];
+        if (!server) return "The previous local server is unavailable.";
+
+        const utils::named_mutex cache(kit_mutex(game.key));
+        if (!cache.try_lock()) return "Another test kit operation is using this game.";
+        const auto unlock = utils::finally([&] { cache.unlock(); });
+        const auto root = paths::ensure_directory(kits_root());
+        if (!root.directory || root.error != paths::path_error::none)
+            return "Could not open the test kit cache.";
+        std::uint64_t bytes{};
+        for (const auto& part : kit.set.packages) bytes += part.size;
+        if (!space_for(root.path, bytes, 0)) return "There is not enough disk space for this test kit.";
+        const auto scratch = root.path / (".parts-" + unique_suffix());
+        if (!CreateDirectoryW(paths::extended(scratch).c_str(), nullptr)) return "Could not prepare test kit files.";
+        const auto clean = utils::finally([&] { std::error_code error; fs::remove_all(scratch, error); });
+        std::array<fs::path, set_manifest::runtime_parts.size()> zips;
+        if (!kit.copy_parts(scratch, zips, cancelled)) return "Could not copy the verified test kit files.";
+        if (const auto error = assemble(root.path, kit.set, kit.set_json, zips, launcher_version, &kit, &*server, cancelled);
+            !error.empty()) return error;
+        const auto bundle = set_folder(root.path, game.key, kit.info.version);
+        const auto result = cancelled && cancelled() ? "The test kit was canceled." :
+            parts::change_runtime(bundle, install, launcher_version, layout, parts::runtime_change::update,
+                                  kit.info.version, kit.info.base);
+        prune_kits(install, game.key);
+        return result;
     }
 
     fetch_result fetch(const games::game_descriptor& game, const offer& found, std::string_view launcher_version,

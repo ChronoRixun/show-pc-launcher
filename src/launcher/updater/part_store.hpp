@@ -93,7 +93,10 @@ namespace parts
     // Empty on success. A version supplied by the caller binds the confirmation to its offer.
     std::string change_runtime(const std::filesystem::path& bundle, const std::filesystem::path& install,
                                std::string_view launcher_version, server_layout required, runtime_change action,
-                               std::string_view expected = {});
+                               std::string_view expected = {}, std::string_view kit_base = {});
+    std::string retained_runtime(const std::filesystem::path& install);
+    std::string kit_base_error(const std::filesystem::path& install, std::string_view base,
+                               std::string_view launcher_version, server_layout required);
     // Empty on success, "in-use" if leased, an active-slot image is running, or a replacement is blocked by a lock.
     std::string repair_bundled_runtime(const std::filesystem::path& bundle, const std::filesystem::path& install,
                                        std::string_view launcher_version, server_layout required);

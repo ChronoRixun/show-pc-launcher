@@ -7,6 +7,8 @@
 #include "show23/game_record.hpp"
 #include "updater/game_channel.hpp"
 #include "updater/launcher_update.hpp"
+#include "updater/test_kit.hpp"
+#include <versions/records.hpp>
 
 #include <utils/flags.hpp>
 #include <utils/logger.hpp>
@@ -45,6 +47,9 @@ namespace commands::game_channel_commands
             bool download_canceled{};
             std::atomic_bool cancel{};
             std::jthread worker;
+            std::unique_ptr<test_kit::package> kit;
+            std::filesystem::path kit_install;
+            std::string kit_ticket, kit_phase, kit_error;
         };
 
         std::map<std::string, channel_state, std::less<>>& states()
@@ -287,6 +292,9 @@ namespace commands::game_channel_commands
             const auto& game = *state->hooks.game;
             const auto install = install_of(*state);
             const auto active = install.empty() ? std::string{} : game_channel::release_of(install);
+            const bool kit_access = test_kit::supported_game(game.key) && !active.empty() &&
+                game.inspect(install).state == show23::record_state::ready;
+            const bool kit_blocked = kit_access && !state->hooks.idle();
             const auto launcher_bundle = state->hooks.launcher_bundle();
             const auto bundled = game_channel::release_of(launcher_bundle);
             // Set up with no engine and server and no launcher bundle (staged at Play): the newest downloaded
@@ -304,6 +312,9 @@ namespace commands::game_channel_commands
             response.AddMember("setting", json(game_channel::channel_setting(game)), a);
             response.AddMember("channel", rapidjson::StringRef(release_channel::channel_name(game_channel::channel_for(game))), a);
             response.AddMember("installed", json(active), a);
+            response.AddMember("kitAccess", kit_access, a);
+            response.AddMember("kitBlocked", kit_blocked, a);
+            response.AddMember("testBuild", game_channel::active_kit(install, active, game.key), a);
             response.AddMember("bundled", json(bundled), a);
             response.AddMember("cached", json(cached), a);
             response.AddMember("firstInstall", first_install, a);
@@ -390,6 +401,112 @@ namespace commands::game_channel_commands
                 }
             });
             if (started) state->checks.last_attempt = now;
+            response.SetBool(started);
+        });
+
+        ui.add_command("game-test-kit", [](const rapidjson::Value& request, rapidjson::Document& response)
+        {
+            auto* state = find(request);
+            response.SetBool(false);
+            if (!state || !test_kit::supported_game(state->hooks.game->key)) return;
+            const auto action = string(request, "action");
+            const bool changes = action == "inspect" || action == "confirm";
+            if (changes && !state->hooks.idle()) return;
+            const auto ticket = string(request, "ticket");
+            const auto install = changes ? install_of(*state) : std::filesystem::path{};
+            std::lock_guard lock(state->mutex);
+
+            if (action == "status")
+            {
+                response.SetObject();
+                auto& a = response.GetAllocator();
+                const auto add = [&](const char* name, const std::string& value)
+                {
+                    response.AddMember(rapidjson::StringRef(name), rapidjson::Value(value, a), a);
+                };
+                const bool checking = state->working && (state->kit_phase == "ordinary" || state->kit_phase == "confirm");
+                add("phase", checking ? "checking" : state->kit_phase);
+                add("error", state->kit_error);
+                if (state->kit && state->kit_phase == "confirm")
+                {
+                    add("ticket", state->kit_ticket);
+                    add("title", state->kit->info.title);
+                    add("version", state->kit->info.version);
+                    add("base", state->kit->info.base);
+                }
+                return;
+            }
+            if (action == "cancel" && state->kit && ticket == state->kit_ticket)
+            {
+                state->kit.reset();
+                state->kit_phase.clear();
+                state->kit_ticket.clear();
+                response.SetBool(true);
+                return;
+            }
+            if (state->working || install.empty() || !changes ||
+                state->hooks.game->inspect(install).state != show23::record_state::ready) return;
+
+            if (action == "inspect")
+            {
+                auto files = downloaded_zip_commands::selection(request);
+                if (files.size() != 1) return;
+                state->kit.reset();
+                state->kit_ticket.clear();
+                state->kit_error.clear();
+                state->kit_phase = "checking";
+                const bool started = start(*state, [state, install, source = std::move(files.front())]
+                {
+                    auto kit = std::make_unique<test_kit::package>();
+                    std::string phase = "error", error;
+                    try
+                    {
+                        const auto& game = *state->hooks.game;
+                        const auto launcher = launcher_update::running_version();
+                        const auto kind = kit->open(source, game.key, launcher, [&] { return state->cancel.load(); });
+                        if (kind == test_kit::package::kind::ordinary) phase = "ordinary";
+                        else if (kind == test_kit::package::kind::refused) error = std::move(kit->error);
+                        else
+                        {
+                            error = parts::kit_base_error(install, kit->info.base, launcher, {game.server_files, game.server_script});
+                            if (error.empty()) phase = "confirm";
+                        }
+                    }
+                    catch (...) { error = "Could not check this test kit."; }
+                    std::lock_guard done(state->mutex);
+                    if (phase == "confirm")
+                    {
+                        state->kit = std::move(kit);
+                        state->kit_install = install;
+                        state->kit_ticket = versions::request_id();
+                    }
+                    state->kit_phase = std::move(phase);
+                    state->kit_error = std::move(error);
+                });
+                if (!started) state->kit_phase = "error";
+                response.SetBool(started);
+                return;
+            }
+
+            if (!state->kit || state->kit_phase != "confirm" || ticket != state->kit_ticket || install != state->kit_install) return;
+            auto kit = std::move(state->kit);
+            state->kit_ticket.clear();
+            state->kit_phase = "installing";
+            const bool started = start(*state, [state, install, kit = std::move(kit)]
+            {
+                std::string error;
+                try
+                {
+                    error = game_channel::install_kit(*kit, *state->hooks.game, install, launcher_update::running_version(),
+                                                      [&] { return state->cancel.load(); });
+                    if (error.empty()) state->hooks.changed();
+                }
+                catch (...) { error = "Could not install this test kit."; }
+                std::lock_guard done(state->mutex);
+                state->kit_phase = error.empty() ? "installed" : "error";
+                state->kit_error = std::move(error);
+            });
+            if (!started) state->kit_phase = "error";
             response.SetBool(started);
         });
 
