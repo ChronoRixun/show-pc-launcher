@@ -340,8 +340,8 @@ svg { flex: none; }
   color: inherit; font: inherit; text-align: left; text-decoration: underline;
   text-underline-offset: 2px; cursor: pointer;
 }
-.update-link:not(:disabled):hover { color: var(--text-1); }
-.update-link:disabled { opacity: .6; }
+.update-link:not(:disabled):not([aria-disabled="true"]):hover { color: var(--text-1); }
+.update-link:disabled, .update-link[aria-disabled="true"] { opacity: .6; }
 .download-file .update-link + .update-link { margin-inline-start: 12px; }
 .download-file-copy { margin: 0 0 4px; white-space: pre-line; overflow-wrap: anywhere; }
 #setup-zip-import:not([hidden]) { display: block; }

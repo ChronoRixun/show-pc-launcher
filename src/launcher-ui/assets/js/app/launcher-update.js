@@ -62,13 +62,17 @@
             use.addEventListener('click', async () => {
                 if (controls.picking || use.disabled) return;
                 const { info, choose } = controls;
-                controls.picking = use.disabled = true;
+                controls.picking = true;
+                // Keep it focusable: the confirmation returns the focus here instead of the top of the page.
+                use.setAttribute('aria-disabled', 'true');
                 try {
                     const files = await pickDownloads(info);
                     if (files.length) await choose(files);
                 } finally {
                     controls.picking = false;
+                    use.removeAttribute('aria-disabled');
                     use.disabled = !!controls.info.blocked;
+                    if (document.activeElement === document.body) use.focus({ preventScroll: true });
                 }
             });
             page.addEventListener('click', () => controls.release());
@@ -89,7 +93,7 @@
         if (copy.textContent !== message) copy.textContent = message;
         copy.hidden = !message;
         use.textContent = t('downloadedFile.use');
-        use.disabled = !!info.blocked || !!controls.picking;
+        use.disabled = !!info.blocked;
         page.textContent = t('downloadedFile.release');
         page.hidden = !info.releasePage || !!window.IS_OFFLINE;
     }

@@ -746,9 +746,15 @@ test('test kit: keyboard Escape and pad A on the default Cancel leave the runtim
         view.window.FocusNav.sync();
         assert.equal(view.document.activeElement.textContent, 'Cancel');
         view.window.FocusNav.press(input === 'key' ? 'Escape' : 'Enter', input);
+        // The page moves the focus as soon as the box closes, before the launcher has answered.
+        view.window.FocusNav.sync();
+        assert.ok(view.document.activeElement === button, 'the focus returns to the game it was opened from');
         await view.clock.advance(0);
         assert.equal(view.sent('game-test-kit').at(-1).payload.action, 'cancel');
         assert.equal(view.sent('download-game-channel').length, 0);
+        assert.ok(view.document.activeElement === button, 'the focus stays there');
+        assert.equal(button.disabled, false);
+        assert.equal(button.getAttribute('aria-disabled'), null);
     }
 });
 
