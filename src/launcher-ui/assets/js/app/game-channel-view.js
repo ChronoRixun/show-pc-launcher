@@ -172,7 +172,8 @@
             const source = window.launcherRuntimeSource?.(game) || {};
             const version = $('game-channel-version-' + game.key);
             const preview = game.features.preview;
-            version.textContent = t(preview ? 'show26.packageVersion' : 'gameChannel.name') + ' · ' + (installed || '—');
+            version.textContent = t(preview ? 'show26.packageVersion' : 'gameChannel.name') + ' · ' + (installed || '—') +
+                (info.testBuild ? ' · ' + t('testKit.label') : '');
             const status = $('game-channel-status-' + game.key);
             const message = line(info, installed, source.text);
             const confirming = preview && ['pending', 'confirming'].includes(info.phase);
@@ -211,9 +212,11 @@
             slot.textContent = '';
             slot.appendChild(wrap);
             slot.appendChild(download);
-            window.DownloadedFile?.render($('game-channel-import-' + game.key), info, {
+            window.DownloadedFile?.render($('game-channel-import-' + game.key), info.kitAccess ?
+                { ...info, blocked: info.busy || info.kitBlocked } : info, {
                 enabled: ['available', 'error'].includes(info.phase) && !info.busy,
-                choose: files => fetchSet(game.key, files, info.latest),
+                local: !!info.kitAccess,
+                choose: files => useDownloadedFile(game, files, info),
                 release: () => run('open-game-release', { game: game.key, version: info.latest })
             });
             if (preview) {
@@ -377,6 +380,43 @@
         if (!state.channels[key]?.update?.due) return state.channels[key];
         if (!await run('check-game-channel', { game: key, background: true })) return state.channels[key];
         return followGame(key);
+    }
+
+    async function useDownloadedFile(game, files, info) {
+        const ordinary = () => fetchSet(game.key, files, info.latest);
+        if (!info.kitAccess || files.length !== 1) return ordinary();
+        const kit = (action, data) => run('game-test-kit', { game: game.key, action, ...data });
+        const receipt = async phase => {
+            for (;;) {
+                const reply = await kit('status');
+                if (reply?.phase !== phase) return reply;
+                await sleep(POLL_MS);
+            }
+        };
+        const failure = reply => window.showToast(reply?.error || t('testKit.failed'), 'error');
+        if (!await kit('inspect', { downloadFiles: files })) return failure();
+        const offer = await receipt('checking');
+        if (offer?.phase === 'ordinary') {
+            if (info.downloadAssets?.length && !window.IS_OFFLINE) return ordinary();
+            return failure({ error: t('testKit.noOffer') });
+        }
+        if (offer?.phase !== 'confirm') return failure(offer);
+
+        const consent = await window.showMessageBox(t('testKit.label'), t('testKit.confirm', {
+            title: offer.title, game: game.displayName, version: offer.version, base: offer.base
+        }), [{ label: t('common.cancel'), cancel: true, focus: true }, t('testKit.install')]);
+        if (consent !== 1) {
+            await kit('cancel', { ticket: offer.ticket });
+            return;
+        }
+        if (!await kit('confirm', { ticket: offer.ticket })) {
+            await kit('cancel', { ticket: offer.ticket });
+            return failure();
+        }
+        const result = await receipt('installing');
+        await followGame(game.key);
+        if (result?.phase !== 'installed') return failure(result);
+        document.dispatchEvent(new CustomEvent('game-runtime-ready', { detail: { game: game.key } }));
     }
 
     async function fetchSet(key, files, offeredVersion, activate = false) {

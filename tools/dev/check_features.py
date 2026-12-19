@@ -6137,6 +6137,159 @@ def game_update_notice(work, exe, env, name, packager):
     return results
 
 
+def signed_test_kit(work, exe, env, name, packager):
+    """Use a fixture-signed kit with the stand-in engine and keep the server floor through Restore."""
+    instance = f"{name}-kit"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    base, kit_version, next_version = "0.2.8", "0.2.9-0.test.1", "0.2.9"
+    install = playable_show23_install(show23_028_install.write_install(work / "kit-install", packager, base))
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", json.dumps({"show23-install": str(install),
+        "show23-runtime-channel": "stable", "show23-player-name": "Fixture_Player"}).encode())
+    kit_assets = RUNTIME_SET["build"](install, kit_version, "show23", "1.1.0")
+    assert [name for name in kit_assets if name.endswith(".zip")]
+    tool = runpy.run_path(str(ROOT / "tools/package-test-kit.py"))
+    mirror = tool["MIRROR"]
+    seed = hashlib.sha256(b"show-pc release index fixture key").digest()
+
+    def signed_zip(path, assets, base_version=base):
+        set_bytes = assets["set.json"]
+        runtime = json.loads(set_bytes)
+        body = json.dumps({"schema": 1, "kind": "show-pc-test-kit", "game": runtime["game"],
+            "version": runtime["version"], "base": base_version, "title": "Fixture test kit",
+            "created": "2026-12-09T00:00:00Z",
+            "set": {"size": len(set_bytes), "sha256": hashlib.sha256(set_bytes).hexdigest()}}).encode()
+        signature = base64.b64encode(mirror["ed25519_sign"](seed, tool["DOMAIN"] + body)) + b"\n"
+        with ZipFile(path, "x", ZIP_STORED) as archive:
+            archive.writestr("kit.json", body)
+            archive.writestr("kit.json.sig", signature)
+            archive.writestr("set.json", set_bytes)
+            for part in runtime["parts"]:
+                archive.writestr(part["name"], assets[part["name"]])
+        return path
+
+    kit = signed_zip(work / "test-show23-fixture.zip", kit_assets)
+    wrong_base = signed_zip(work / "wrong-base.zip",
+        RUNTIME_SET["build"](install, "0.2.8-0.test.1", "show23", "1.1.0"), "0.2.7")
+    changed = dict(kit_assets)
+    changed_set = json.loads(changed["set.json"])
+    part = changed_set["parts"][1]
+    changed_zip = BytesIO()
+    with ZipFile(BytesIO(changed[part["name"]])) as source_zip, ZipFile(changed_zip, "w", ZIP_STORED) as replacement:
+        for name in source_zip.namelist():
+            contents = source_zip.read(name)
+            replacement.writestr(name, contents + b"\n# Fixture change\n" if name == "olserver.py" else contents)
+    changed[part["name"]] = changed_zip.getvalue()
+    part.update(size=len(changed_zip.getvalue()), sha256=hashlib.sha256(changed_zip.getvalue()).hexdigest())
+    changed["set.json"] = json.dumps(changed_set).encode()
+    changed_server = signed_zip(work / "changed-server.zip", changed)
+
+    draft = work / "regular-set"
+    stage_bundle(draft, next_version)
+    source = SimpleNamespace(repo=GAME_REPO, sets={next_version: RUNTIME_SET["build"](
+        draft, next_version, "show23", "1.1.0")}, tampered={})
+    trace = work / "kit-engine.json"
+    port, first, second = available_ports()
+    run_env = dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(trace), LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}")
+    floor = install / "manifests/server-state-version.txt"
+    selected = install / "manifests/runtime.txt"
+    write(data / "fixture-mode", (base + "\n").encode())
+
+    def play(launcher, version):
+        expect(launcher.command("play-show23", {"skipUpdate": True}), True)
+        launcher.wait_command("get-play", lambda row: row["phase"] == "playing" and trace.is_file(), timeout=120)
+        report = json.loads(trace.read_bytes())
+        expect(Path(report["argv"][0]).parent.parent.name, version)
+        expect(visible_windows(launcher.pid) + visible_windows(report["pid"]), [])
+        expect(launcher.command("stop-play"), True)
+        launcher.wait_command("get-play", lambda row: row["phase"] == "idle", timeout=30)
+        trace.unlink()
+
+    game = {"game": "show23"}
+
+    def request(launcher, action, **fields):
+        return launcher.command("game-test-kit", {**game, "action": action, **fields})
+
+    def ready(launcher):
+        return launcher.wait_command("get-show23", lambda row: row["ready"] and not row["checkingRuntime"])
+
+    def kit_result(launcher, phases):
+        answer = launcher.wait_command("game-test-kit", lambda row: row["phase"] in phases,
+                                       payload={**game, "action": "status"})
+        launcher.wait_command("get-game-channel", lambda row: not row["busy"], payload=game)
+        return answer
+
+    with game_feed(source) as (feed, requests):
+        run_env["LAUNCHER_FIXTURE_PORT"] = str(feed)
+        interrupted = dict(run_env, LAUNCHER_FIXTURE_KILL_AT="runtime-update-after-history")
+        count = len(requests)
+        with session(instance, port, exe, interrupted, flags=("--update-fixture",)) as launcher:
+            ready(launcher)
+            count = len(requests)
+            channel = launcher.command("get-game-channel", game)
+            expect((channel["channel"], channel["kitAccess"]), ("stable", True))
+            expect(request(launcher, "inspect", downloadFiles=[str(wrong_base)]), True)
+            expect(kit_result(launcher, ("error",))["error"], "This test kit needs installed runtime 0.2.7.")
+            expect(request(launcher, "inspect", downloadFiles=[str(changed_server)]), True)
+            rejected = kit_result(launcher, ("confirm", "error"))
+            expect(request(launcher, "confirm", ticket=rejected["ticket"]), True)
+            assert "changes the local server" in kit_result(launcher, ("error",))["error"]
+            expect(selected.read_text().strip(), base)
+            expect(request(launcher, "inspect", downloadFiles=[str(kit)]), True)
+            offer = kit_result(launcher, ("confirm", "error"))
+            expect(offer["phase"], "confirm")
+            expect((offer["title"], offer["version"], offer["base"]), ("Fixture test kit", kit_version, base))
+            expect(request(launcher, "confirm", ticket="stale"), False)
+            expect(selected.read_text().strip(), base)
+            expect(request(launcher, "confirm", ticket=offer["ticket"]), True)
+            expect(launcher.process.wait(timeout=scaled(90)), 111)
+            expect(selected.read_text().strip(), base)
+        with session(instance, available_ports()[0], exe, run_env) as launcher:
+            ready(launcher)
+            expect(request(launcher, "inspect", downloadFiles=[str(kit)]), True)
+            offer = kit_result(launcher, ("confirm", "error"))
+            expect(request(launcher, "confirm", ticket=offer["ticket"]), True)
+            result = kit_result(launcher, ("installed", "error"))
+            expect(result["phase"], "installed")
+            ready(launcher)
+            expect(launcher.command("get-game-channel", game)["testBuild"], True)
+            expect(len(requests), count)
+            play(launcher, kit_version)
+            expect(floor.read_text().strip(), base)
+        with session(instance, available_ports()[0], exe, run_env) as launcher:
+            status = ready(launcher)
+            expect(status["runtimeRollbackVersion"], base)
+            damaged = install / "runtime" / kit_version / "emulator/bbport.ini"
+            original = damaged.read_bytes()
+            damaged.write_bytes(b"Fixture damage")
+            expect(launcher.command("verify-show23"), True)
+            launcher.wait_command("get-verify", lambda row: not row["busy"])
+            launcher.wait_command("get-show23", lambda row: row.get("runtimeRepairable"))
+            expect(launcher.command("repair-runtime"), True)
+            launcher.wait_command("get-runtime-repair", lambda row: not row["busy"] and row["success"])
+            expect(damaged.read_bytes(), original)
+            ready(launcher)
+            expect(launcher.command("change-runtime", {"operation": "rollback", "version": base}), True)
+            launcher.wait_command("get-runtime-repair", lambda row: not row["busy"] and row["success"])
+            ready(launcher)
+            play(launcher, base)
+            expect(selected.read_text().strip(), base)
+            expect(launcher.command("get-game-channel", game)["update"]["kind"], "")
+            assert not (data / "test-kits" / ("show23-" + kit_version)).exists()
+            expect(launcher.command("check-game-channel", game), True)
+            launcher.wait_command("get-game-channel", lambda row: row["phase"] == "available", payload=game)
+            expect(launcher.command("download-game-channel", {**game, "version": next_version}), True)
+            launcher.wait_command("get-game-channel", lambda row: row["phase"] == "ready", payload=game)
+            launcher.wait_command("get-show23", lambda row: row.get("runtimeUpdateVersion") == next_version)
+            expect(launcher.command("change-runtime", {"operation": "update", "version": next_version}), True)
+            launcher.wait_command("get-runtime-repair", lambda row: not row["busy"] and row["success"])
+            expect(selected.read_text().strip(), next_version)
+        assert all(kit.name not in path and kit_version not in path for path in requests), requests
+    return {"kit": kit_version, "restored": base, "updated": next_version, "kitNetworkRequests": 0,
+            "recoveredAfterInterruption": True, "repairedActiveKit": True}
+
+
 def release_index_fallback(work, exe, env, name, packager):
     """The signed release index (docs/release-index.md) against the fixture game feed, from Home's Check
     for updates: (a) a signed index while GitHub's API answers 403: the update is found through the index
@@ -7084,7 +7237,7 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
 
 
 def run(out, packager, multipart=None, multipart_only=False, downloads_only=False, mods_only=False, cards_only=False,
-        show20_staged_sets=None, show26_release=None, keep_run=False):
+        show20_staged_sets=None, show26_release=None, keep_run=False, test_kit_only=False):
     work = out / f"run-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     name = work.name
@@ -7092,11 +7245,13 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     top = work / "launcher"
     top.mkdir()
     exe = top / brand.ENTRY
-    if multipart_only or downloads_only or mods_only or cards_only:
+    if multipart_only or downloads_only or mods_only or cards_only or test_kit_only:
         shutil.copyfile(RELEASE / exe.name, exe)
         env = fixture_environment()
         env["LAUNCHER_FIXTURE_MULTI_PROCESS"] = "1"
-        if cards_only:
+        if test_kit_only:
+            report.check("signed-test-kit", lambda: signed_test_kit(work, exe, env, name, packager))
+        elif cards_only:
             report.check("show20-card-import", lambda: show20_card_import(work, exe, env, name))
             report.check("show20-ratings-queue", lambda: show20_ratings_queue(work, exe, env, name))
             report.check("show23-card-pictures", lambda: show23_card_pictures(work, exe, env, name, packager))
@@ -7515,6 +7670,7 @@ def main():
     parser.add_argument("--capture-script", type=Path, help="Path to the window capture command")
     parser.add_argument("--show26-fixtures", type=Path, help="Read-only Show 26 out/fixture-017 directory")
     parser.add_argument("--show26-multipart-only", action="store_true", help="Run only the Show 26 multipart checks")
+    parser.add_argument("--test-kit-only", action="store_true", help="Run only the signed test kit fixture")
     parser.add_argument("--downloads-only", action="store_true", help="Run only release download and resume checks")
     parser.add_argument("--mods-only", action="store_true", help="Run only the Show 23 and 24 runtime checks for mods")
     parser.add_argument("--cards-only", action="store_true", help="Run only card import checks, without Play")
@@ -7566,7 +7722,7 @@ def main():
                                 confirmation_packager=args.show23_packager.resolve() if args.card_confirmation_capture else None)
     return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None,
                args.show26_multipart_only, args.downloads_only, args.mods_only, args.cards_only, args.show20_staged_sets,
-               args.show26_release.resolve() if args.show26_release else None, args.keep_run)
+               args.show26_release.resolve() if args.show26_release else None, args.keep_run, args.test_kit_only)
 
 
 if __name__ == "__main__":

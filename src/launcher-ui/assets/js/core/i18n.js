@@ -591,6 +591,13 @@
                 "restore": "Restore",
                 "close": "Close"
             },
+            "testKit": {
+                "label": "Test build",
+                "confirm": "{{title}}\n{{game}} · {{version}}\n\nRestore previous engine and server brings back {{base}}.",
+                "install": "Install test build",
+                "failed": "The test kit could not be used. Check that the game is ready and try again.",
+                "noOffer": "Choose a test kit or check for an update first."
+            },
             "downloadedFile": {
                 "use": "Use a downloaded file…",
                 "pick": "Choose downloaded ZIP files",
@@ -1923,6 +1930,13 @@
                 "stableFooter": "Canal stable",
                 "betaFooter": "Canal bêta"
             },
+            "testKit": {
+                "label": "Version de test",
+                "confirm": "{{title}}\n{{game}} · {{version}}\n\nRestaurer le moteur et le serveur précédents permet de revenir à {{base}}.",
+                "install": "Installer la version de test",
+                "failed": "Impossible d’utiliser ce kit de test. Vérifiez que le jeu est prêt, puis réessayez.",
+                "noOffer": "Choisissez un kit de test ou recherchez d’abord une mise à jour."
+            },
             "downloadedFile": {
                 "use": "Utiliser un fichier téléchargé…",
                 "pick": "Choisir les fichiers ZIP téléchargés",
@@ -3212,6 +3226,13 @@
                 "reasonUnknown": "no termino",
                 "stableFooter": "Canal estable",
                 "betaFooter": "Canal beta"
+            },
+            "testKit": {
+                "label": "Versión de prueba",
+                "confirm": "{{title}}\n{{game}} · {{version}}\n\nRestaurar el motor y el servidor anteriores vuelve a {{base}}.",
+                "install": "Instalar versión de prueba",
+                "failed": "No se pudo usar el kit de prueba. Comprueba que el juego esté listo e inténtalo de nuevo.",
+                "noOffer": "Elige un kit de prueba o busca primero una actualización."
             },
             "downloadedFile": {
                 "use": "Usar un archivo descargado…",
@@ -5016,6 +5037,13 @@
                     "generic": "Не удалось сохранить журналы. Повторите попытку."
                 },
                 "error": "Не удалось загрузить запрошенные сведения."
+            },
+            "testKit": {
+                "label": "Тестовая сборка",
+                "confirm": "{{title}}\n{{game}} · {{version}}\n\nВосстановление предыдущего движка и сервера вернёт версию {{base}}.",
+                "install": "Установить тестовую сборку",
+                "failed": "Не удалось использовать тестовый комплект. Убедитесь, что игра готова, и повторите попытку.",
+                "noOffer": "Выберите тестовый комплект или сначала проверьте наличие обновлений."
             },
             "downloadedFile": {
                 "use": "Использовать скачанный файл…",

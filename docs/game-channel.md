@@ -102,6 +102,14 @@ The Show 26 row uses **Download** for the missing parts and **Update** to prepar
 
 The portable package still carries one Show 23 runtime so that Setup works offline, labelled with the Show 23 runtime version given explicitly (`--runtime-version`, required), never with the launcher version.
 
+## PS4 test kits
+
+A test kit is one stored ZIP under 2 GiB, with exactly `kit.json`, `kit.json.sig`, `set.json` and the three part ZIPs named by `set.json`. The schema 1 kit description has kind `show-pc-test-kit`, game, version, base, a plain title of up to 80 characters, an ISO UTC `created` timestamp, and a `set` object containing size and SHA-256 for the exact `set.json` bytes. The signature uses the release-index keys over the UTF-8 bytes `show-pc-test-kit-v1\n` followed by the exact kit description. The set authenticates its parts.
+
+The base must match the installed set. Use `X.Y.Z-beta.N.test.K` on `X.Y.Z-beta.N` or `X.Y.(Z+1)-0.test.K` on stable `X.Y.Z`. The kit must keep the base server files and capabilities. Its server manifest retains the base version so the progress floor allows Restore after Play. Kit bundles are kept separately from channel bundles.
+
+Build with `python -B tools/package-test-kit.py --folder <set-folder> --base <installed-version> --title <title> --key <key.pem> --pass-file <passphrase-file> --out <kit.zip>`. The tool also accepts `--pass-dpapi`. Use its suggested `test-<game>-<slug>` pre-release tag so release discovery skips it.
+
 ## Publishing a set
 
 For Show 20, 21 and 22, `tools/package-versioned.py --stage-only --game <game>` stages `emulator/prepare.py` with the selected game's title ID, `eboot.bin` size and SHA-256. Use the same `--game` when packaging the set.

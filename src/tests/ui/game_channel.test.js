@@ -15,7 +15,7 @@ const fixture = { ...show23, key: 'fixture', displayName: 'Fixture', features: {
 const channel = extra => ({ game: 'show23', setting: '', channel: 'stable', installed: '0.2.9', bundled: '0.2.9',
     phase: 'idle', busy: false, latest: '', missing: 0, done: 0, total: 0, error: '', checkedAt: 0, ...extra });
 
-function open(replies = {}) {
+function open(replies = {}, { modal = false } = {}) {
     const requests = [];
     const backend = {
         'get-settings': { playerName: 'Player', language: 'en', offline: false, channel: 'stable' },
@@ -30,7 +30,7 @@ function open(replies = {}) {
     };
     const view = page({
         scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/mods-view.js', 'app/launcher-update.js',
-                  'app/game-channel-view.js', 'app/main.js'],
+                  'app/game-channel-view.js', 'app/main.js', ...(modal ? ['ui/message-box.js'] : [])],
         backend: { handle(command, payload) {
             requests.push({ command, payload });
             const reply = backend[command];
@@ -703,6 +703,70 @@ test('game channel: a downloaded ZIP is picked and a mismatch shows the expected
     view.id('game-channel-import-show23').querySelectorAll('button')[1].click();
     await view.clock.advance(0);
     assert.equal(view.sent('open-game-release').at(-1).payload.game, 'show23');
+});
+
+test('test kit: idle Settings picker offers Restore and cancels without an install', async () => {
+    const view = open({
+        'get-game-channel': channel({ kitAccess: true }),
+        'browse-zip-files': ['Q:\\kit.zip'],
+        'game-test-kit': ({ action }) => action === 'status' ?
+            { phase: 'confirm', title: 'Fixture test', ticket: 'local', base: '0.2.9', version: '0.2.10-0.test.1' } : true
+    });
+    await view.clock.advance(0);
+    const box = view.id('game-channel-import-show23');
+    assert.equal(box.hidden, false);
+    box.querySelector('button').click();
+    await view.clock.advance(0);
+    const [title, message, buttons] = view.messages.at(-1);
+    assert.equal(title, 'Test build');
+    assert.match(message, /Fixture test\nMLB The Show 23 · 0\.2\.10-0\.test\.1/);
+    assert.match(message, /Restore previous engine and server brings back 0\.2\.9/);
+    assert.equal(buttons[0].focus, true);
+    assert.equal(buttons[0].cancel, true);
+    assert.deepEqual(view.sent('game-test-kit').map(({ payload }) => payload.action), ['inspect', 'status', 'cancel']);
+    assert.equal(view.sent('download-game-channel').length, 0);
+});
+
+test('test kit: keyboard Escape and pad A on the default Cancel leave the runtime alone', async () => {
+    for (const input of ['key', 'pad']) {
+        const view = open({
+            'get-game-channel': channel({ kitAccess: true, testBuild: true }),
+            'browse-zip-files': ['Q:\\kit.zip'],
+            'game-test-kit': ({ action }) => action === 'status' ?
+                { phase: 'confirm', title: 'Fixture test', ticket: 'local', base: '0.2.9', version: '0.2.10-0.test.1' } : true
+        }, { modal: true });
+        await view.clock.advance(0);
+        view.id('settings').click();
+        await view.clock.advance(0);
+        assert.match(view.id('game-channel-version-show23').textContent, /Test build/);
+        const button = view.id('game-channel-import-show23').querySelector('button');
+        button.focus();
+        button.click();
+        await view.clock.advance(0);
+        view.window.FocusNav.sync();
+        assert.equal(view.document.activeElement.textContent, 'Cancel');
+        view.window.FocusNav.press(input === 'key' ? 'Escape' : 'Enter', input);
+        await view.clock.advance(0);
+        assert.equal(view.sent('game-test-kit').at(-1).payload.action, 'cancel');
+        assert.equal(view.sent('download-game-channel').length, 0);
+    }
+});
+
+test('test kit: ordinary release ZIP continues through the original download command', async () => {
+    const view = open({
+        'get-game-channel': channel({ kitAccess: true, phase: 'available', latest: '0.2.10',
+            downloadAssets: [{ name: 'ordinary.zip', size: 100 }] }),
+        'browse-zip-files': ['Q:\\ordinary.zip'],
+        'game-test-kit': ({ action }) => action === 'status' ? { phase: 'ordinary' } : true,
+        'download-game-channel': true
+    });
+    await view.clock.advance(0);
+    view.id('game-channel-import-show23').querySelector('button').click();
+    await view.clock.advance(0);
+    const request = view.sent('download-game-channel').at(-1).payload;
+    assert.equal(request.version, '0.2.10');
+    assert.deepEqual(Array.from(request.downloadFiles), ['Q:\\ordinary.zip']);
+    assert.equal(view.messages.length, 0);
 });
 
 test('launcher update: Settings and the home banner offer the release ZIP picker', async () => {

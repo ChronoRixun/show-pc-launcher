@@ -790,17 +790,14 @@ def check_live(args, log=print):
 
 # ---- sign, verify, upload, keygen ----
 
-def sign(args, log=print):
-    index = Path(args.index)
-    body = index.read_bytes()
-    parse_index(body)
+def sign_message(args, message_file, body):
     tool = find_openssl(args.openssl)
     if bool(args.pass_file) == bool(args.pass_dpapi):
         raise Failure("give exactly one of --pass-file and --pass-dpapi")
 
     def run(pass_path):
         signature = openssl(tool, "pkeyutl", "-sign", "-rawin", "-inkey", str(args.key), "-passin", f"file:{pass_path}",
-                            "-in", str(index))
+                            "-in", str(message_file))
         der = openssl(tool, "pkey", "-in", str(args.key), "-passin", f"file:{pass_path}", "-pubout", "-outform", "DER")
         return signature, der
 
@@ -814,8 +811,16 @@ def sign(args, log=print):
     public = der[12:]
     if not ed25519_verify(public, body, signature):
         raise Failure("the new signature does not verify")
+    return base64.b64encode(signature) + b"\n", public
+
+
+def sign(args, log=print):
+    index = Path(args.index)
+    body = index.read_bytes()
+    parse_index(body)
+    signature, public = sign_message(args, index, body)
     target = index.with_name(index.name + ".sig")
-    target.write_bytes(base64.b64encode(signature) + b"\n")
+    target.write_bytes(signature)
     log(f"wrote {target} (public key {base64.b64encode(public).decode()})")
     return target
 

@@ -39,10 +39,10 @@
         return files;
     }
 
-    function renderDownloads(box, info, { choose, release, showAssets = false, enabled = true } = {}) {
+    function renderDownloads(box, info, { choose, release, showAssets = false, enabled = true, local = false } = {}) {
         if (!box) return;
         const assets = info?.downloadAssets || [];
-        box.hidden = !enabled || !assets.length || !!window.IS_OFFLINE;
+        box.hidden = !(local || (enabled && assets.length && !window.IS_OFFLINE));
         if (box.hidden) return;
         let controls = fileControls.get(box);
         if (!controls) {
@@ -91,7 +91,7 @@
         use.textContent = t('downloadedFile.use');
         use.disabled = !!info.blocked || !!controls.picking;
         page.textContent = t('downloadedFile.release');
-        page.hidden = !info.releasePage;
+        page.hidden = !info.releasePage || !!window.IS_OFFLINE;
     }
 
     window.DownloadedFile = { render: renderDownloads };

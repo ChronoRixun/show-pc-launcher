@@ -163,6 +163,12 @@ Stable selects final native releases and Beta includes native pre-releases. The 
 
 **Restore previous engine and server** on the game's row in **Settings > Updates** is available while the retained version is compatible with your progress. Starting a newer local server can close that rollback window. **Repair runtime** restores damaged files from a matching bundle. See [Release manifests](release-manifest.md).
 
+### Try a test kit
+
+For a supported PS4 game you already set up, download the test kit ZIP in your browser. In **Settings → Updates**, under that game, choose **Use a downloaded file…** and select the ZIP. The launcher shows the kit’s title, version and the release you can restore. You stay on your current update channel.
+
+The kit must be made for the engine and server version you have installed. While you try the kit, the version in Settings says **Test build**. To go back, choose **Restore previous engine and server**. A newer regular update can also replace the kit.
+
 ## Reporting problems
 
 In the launcher, choose **Community** in the sidebar or **Open Discord** on the **Support** page to visit The Show PC Community.
