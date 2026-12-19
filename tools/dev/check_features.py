@@ -6194,7 +6194,6 @@ def signed_test_kit(work, exe, env, name, packager):
     run_env = dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(trace), LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}")
     floor = install / "manifests/server-state-version.txt"
     selected = install / "manifests/runtime.txt"
-    write(data / "fixture-mode", (base + "\n").encode())
 
     def play(launcher, version):
         expect(launcher.command("play-show23", {"skipUpdate": True}), True)
@@ -6222,9 +6221,7 @@ def signed_test_kit(work, exe, env, name, packager):
 
     with game_feed(source) as (feed, requests):
         run_env["LAUNCHER_FIXTURE_PORT"] = str(feed)
-        interrupted = dict(run_env, LAUNCHER_FIXTURE_KILL_AT="runtime-update-after-history")
-        count = len(requests)
-        with session(instance, port, exe, interrupted, flags=("--update-fixture",)) as launcher:
+        with session(instance, port, exe, run_env, flags=("-offline",)) as launcher:
             ready(launcher)
             count = len(requests)
             channel = launcher.command("get-game-channel", game)
@@ -6242,11 +6239,13 @@ def signed_test_kit(work, exe, env, name, packager):
             expect((offer["title"], offer["version"], offer["base"]), ("Fixture test kit", kit_version, base))
             expect(request(launcher, "confirm", ticket="stale"), False)
             expect(selected.read_text().strip(), base)
-            expect(request(launcher, "confirm", ticket=offer["ticket"]), True)
-            expect(launcher.process.wait(timeout=scaled(90)), 111)
-            expect(selected.read_text().strip(), base)
-        with session(instance, available_ports()[0], exe, run_env) as launcher:
-            ready(launcher)
+            # Hold this fixture's pointer open across the commit, then retry the same signed kit.
+            with selected.open("rb"):
+                expect(request(launcher, "confirm", ticket=offer["ticket"]), True)
+                blocked = kit_result(launcher, ("installed", "error"))
+                expect(blocked["error"], "Could not select the new runtime.")
+                expect(selected.read_text().strip(), base)
+                assert (install / "runtime" / kit_version).is_dir()
             expect(request(launcher, "inspect", downloadFiles=[str(kit)]), True)
             offer = kit_result(launcher, ("confirm", "error"))
             expect(request(launcher, "confirm", ticket=offer["ticket"]), True)
@@ -6287,7 +6286,7 @@ def signed_test_kit(work, exe, env, name, packager):
             expect(selected.read_text().strip(), next_version)
         assert all(kit.name not in path and kit_version not in path for path in requests), requests
     return {"kit": kit_version, "restored": base, "updated": next_version, "kitNetworkRequests": 0,
-            "recoveredAfterInterruption": True, "repairedActiveKit": True}
+            "repairedActiveKit": True, "recoveredAfterBlockedCommit": True}
 
 
 def release_index_fallback(work, exe, env, name, packager):
