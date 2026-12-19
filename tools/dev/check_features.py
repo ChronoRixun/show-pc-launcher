@@ -338,7 +338,8 @@ def settings_per_game(work, exe, env, name, packager):
             channel: group.querySelector('select')?.id,
             version: group.querySelector('[id^="game-channel-version-"]')?.textContent,
             primary: [...group.querySelectorAll('.update-controls button')].map(button => button.id),
-            restore: group.querySelector('.update-details button')?.id})),
+            // Downloaded-file actions are nested before the row's own Restore button.
+            restore: group.querySelector('.update-details > button')?.id})),
         shared: [...document.getElementById('check-parts').parentNode.querySelectorAll('button')].map(button => button.id),
         tiles: [...document.querySelectorAll('#game-list [data-game]')].map(tile => tile.dataset.game)})"""
 
