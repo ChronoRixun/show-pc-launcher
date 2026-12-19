@@ -4,9 +4,11 @@
 #include "updater/release_channel.hpp"
 
 #include <array>
+#include <charconv>
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <regex>
 #include <set>
 #include <sstream>
 
@@ -107,6 +109,254 @@ namespace show26
             if (inputs["render_height"].GetUint() == 720) return render_size::p720;
         }
         return render_size::full;
+    }
+
+    namespace
+    {
+        constexpr auto pipeline_manifest = "PPSA30630_01.018.000.kpm";
+
+        std::string bounded_play_log(HANDLE file, std::size_t limit)
+        {
+            LARGE_INTEGER size{};
+            if (!GetFileSizeEx(file, &size) || size.QuadPart <= 0 ||
+                static_cast<std::uint64_t>(size.QuadPart) > limit) return {};
+            std::string text(static_cast<std::size_t>(size.QuadPart), '\0');
+            if (!show23::input_paths::read_at(file, 0, text) || !text.ends_with('\n') ||
+                text.find('\0') != text.npos) return {};
+            return text;
+        }
+
+        std::string_view next_log_line(std::string_view& text)
+        {
+            const auto end = text.find('\n');
+            auto line = text.substr(0, end);
+            text = end == text.npos ? std::string_view{} : text.substr(end + 1);
+            if (line.ends_with('\r')) line.remove_suffix(1);
+            return line;
+        }
+
+        std::string log_path(const fs::path& path)
+        {
+            auto text = utils::string::path_to_utf8(path);
+            std::replace(text.begin(), text.end(), '\\', '/');
+            return text;
+        }
+
+        bool nonzero_decimal(std::string_view text)
+        {
+            std::int64_t number{};
+            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+            return error == std::errc{} && end == text.data() + text.size() && number != 0;
+        }
+
+        std::string play_log_leaf(std::string_view wrapper, const fs::path& run, std::wstring_view mode)
+        {
+            constexpr std::string_view run_logs = "Run logs ", game_pid = "Game PID ",
+                failed = "Play failed:", side_a = "Play failed: side a exited with code ";
+            const auto folder_prefix = log_path(run / "logs") + '/';
+            const std::regex leaf_format("[0-9]{8}-[0-9]{6}-" + utils::string::convert(std::wstring(mode)) +
+                "-[a-z0-9_]{8}");
+            std::string leaf, folder;
+            bool game{};
+            while (!wrapper.empty())
+            {
+                const auto line = next_log_line(wrapper);
+                // The newer wrapper can diagnose the game files both before launch and after exit.
+                if (line.starts_with("Warning: some game files are missing") ||
+                    line.starts_with("The game files could not be checked:")) return {};
+                auto normalized = std::string(line);
+                std::replace(normalized.begin(), normalized.end(), '\\', '/');
+                auto entry = std::string_view(normalized);
+                if (entry.starts_with(run_logs))
+                {
+                    entry.remove_prefix(run_logs.size());
+                    if (!leaf.empty() || !entry.starts_with(folder_prefix)) return {};
+                    leaf = entry.substr(folder_prefix.size());
+                    if (leaf.size() > 32 || !std::regex_match(leaf, leaf_format)) return {};
+                    folder = entry;
+                }
+                else if (entry.starts_with(game_pid))
+                {
+                    entry.remove_prefix(game_pid.size());
+                    const auto separator = entry.find(". Log ");
+                    const auto pid = entry.substr(0, separator);
+                    if (leaf.empty() || game || separator == entry.npos || pid.empty() ||
+                        pid.find_first_not_of("0123456789") != pid.npos || !nonzero_decimal(pid) ||
+                        entry.substr(separator + 6) != folder + "/a-game.log") return {};
+                    game = true;
+                }
+                else if (entry.starts_with(failed))
+                {
+                    const auto separator = entry.find(". See ", side_a.size());
+                    if (!game || !entry.starts_with(side_a) || separator == entry.npos ||
+                        !nonzero_decimal(entry.substr(side_a.size(), separator - side_a.size())) ||
+                        entry.substr(separator + 6) != folder || !wrapper.empty()) return {};
+                    return leaf;
+                }
+            }
+            return {};
+        }
+
+        bool unchanged_since_launch(HANDLE file, const FILETIME& started)
+        {
+            FILETIME created{}, written{};
+            return GetFileTime(file, &created, nullptr, &written) &&
+                CompareFileTime(&created, &started) <= 0 && CompareFileTime(&written, &started) <= 0;
+        }
+
+        bool packaged_preflight(HANDLE stamp, const FILETIME& started)
+        {
+            if (!unchanged_since_launch(stamp, started)) return false;
+            // A valid stamp field makes play26.py verify the packaged file before it starts the game.
+            const auto text = bounded_play_log(stamp, 1024 * 1024);
+            rapidjson::Document doc;
+            doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(text.data(), text.size());
+            if (!doc.IsObject() || !doc.HasMember("inputs") || !doc["inputs"].IsObject()) return false;
+            const auto& inputs = doc["inputs"];
+            const auto field = [&](const char* name) -> std::string_view
+            {
+                const auto item = inputs.FindMember(name);
+                if (item == inputs.MemberEnd() || !item->value.IsString()) return {};
+                return {item->value.GetString(), item->value.GetStringLength()};
+            };
+            const auto digest = field("pipeline_sha256");
+            return field("title") == title_id && field("version") == game_version &&
+                digest.size() == 64 && digest.find_first_not_of("0123456789abcdef") == digest.npos;
+        }
+
+        bool fresh(HANDLE file, const FILETIME& started, const FILETIME& finished)
+        {
+            FILETIME created{}, written{};
+            return GetFileTime(file, &created, nullptr, &written) &&
+                CompareFileTime(&created, &started) >= 0 && CompareFileTime(&written, &created) >= 0 &&
+                CompareFileTime(&written, &finished) <= 0;
+        }
+
+        bool local_manifest_failure(std::string_view game, const fs::path& run)
+        {
+            using namespace std::string_view_literals;
+            constexpr auto manifest = "Pipeline manifest: "sv;
+            const auto shipped = log_path(run / "assets" / "pipelines" / pipeline_manifest);
+            const auto rejected = std::string(manifest) + "ignoring _PipelineCache/" + pipeline_manifest + " (another format)";
+            const auto load_suffix = " in " + shipped + " (loaded in ";
+            static const std::regex counts("[1-9][0-9]{0,9} modules, [1-9][0-9]{0,9} pipelines");
+            static const std::regex load_time("[0-9]{1,10}\\.[0-9] ms\\)");
+            static const std::regex release(
+                "\\[kyty-startup\\] manifest_release monotonic_ns=[0-9]{1,20} result=partial elapsed_s="
+                "[0-9]{1,10}\\.[0-9]{2} jobs_finished=([1-9][0-9]{0,9}) jobs_total=\\1");
+            static const std::regex startup_pipelines(
+                "Pipeline manifest: startup modules [0-9]{1,10} built, [0-9]{1,10} cached, 0 failed; "
+                "graphics pipelines [0-9]{1,10} built, [0-9]{1,10} known, 0 failed; "
+                "compute pipelines [0-9]{1,10} built, [0-9]{1,10} cached, 0 failed");
+            static const std::regex idle(
+                "Pipeline manifest: idle at [0-9]{1,10}\\.[0-9] s: [0-9]{1,10} modules compiled \\([0-9]{1,10} ms\\), "
+                "[0-9]{1,10} compiled already, 0 failed, 0 waiting for their shaders; [0-9]{1,10} pipelines and "
+                "[0-9]{1,10} compute pipelines created \\([0-9]{1,10} ms\\), [0-9]{1,10} created already, 0 failed; "
+                "0 compute failed; 0 records dropped after a fatal error");
+            enum class marker { release, unresolved, totals, partial, failure, done };
+            auto expected = marker::release;
+            bool shipped_loaded{}, local_rejected{};
+            std::string jobs;
+            while (!game.empty())
+            {
+                const auto line = next_log_line(game);
+                if (line.starts_with(manifest) && line.find(" pipelines in ") != line.npos)
+                {
+                    auto normalized = std::string(line.substr(manifest.size()));
+                    std::replace(normalized.begin(), normalized.end(), '\\', '/');
+                    const auto load = normalized.find(load_suffix);
+                    if (expected != marker::release || shipped_loaded || load == normalized.npos ||
+                        !std::regex_match(normalized.begin(), normalized.begin() + load, counts) ||
+                        !std::regex_match(normalized.begin() + load + load_suffix.size(), normalized.end(), load_time))
+                        return false;
+                    shipped_loaded = true;
+                }
+                else if (line.starts_with("Pipeline manifest: ignoring"))
+                {
+                    auto normalized = std::string(line);
+                    std::replace(normalized.begin(), normalized.end(), '\\', '/');
+                    if (expected != marker::release || local_rejected || normalized != rejected) return false;
+                    local_rejected = true;
+                }
+                else if (line.starts_with("[kyty-startup] manifest_release"))
+                {
+                    std::match_results<std::string_view::const_iterator> match;
+                    if (expected != marker::release || !shipped_loaded || !local_rejected ||
+                        !std::regex_match(line.begin(), line.end(), match, release))
+                        return false;
+                    jobs = match[1].str();
+                    expected = marker::unresolved;
+                }
+                else if (line.starts_with("[kyty-startup] unresolved"))
+                {
+                    if (expected != marker::unresolved ||
+                        line != "[kyty-startup] unresolved modules=0 graphics_dependencies=0 unsupported=0 unreadable=1")
+                        return false;
+                    expected = marker::totals;
+                }
+                else if (line.starts_with("Pipeline manifest: startup modules"))
+                {
+                    if (expected != marker::totals || !std::regex_match(line.begin(), line.end(), startup_pipelines))
+                        return false;
+                    expected = marker::partial;
+                }
+                else if (line.starts_with("[kyty-startup] preparation_failed"))
+                {
+                    if (expected != marker::partial || line != "[kyty-startup] preparation_failed reason=partial jobs_finished=" +
+                        jobs + " jobs_total=" + jobs) return false;
+                    expected = marker::failure;
+                }
+                else if (line.find("Shader preparation incomplete. Verify the game files and retry.") != line.npos)
+                {
+                    if (expected != marker::failure) return false;
+                    expected = marker::done;
+                }
+                else if (line.starts_with("Pipeline manifest: idle at"))
+                {
+                    if (!std::regex_match(line.begin(), line.end(), idle)) return false;
+                }
+                else if (line.starts_with("Pipeline manifest: stopped at") ||
+                    line.starts_with("Pipeline manifest: left out") || line.starts_with("Pipeline manifest: dropping") ||
+                    (line.starts_with(manifest) && line.find(" failed:") != line.npos) ||
+                    line.find("draw or dispatch skipped") != line.npos ||
+                    line.find("skipped while") != line.npos || line.find("compile dropped") != line.npos ||
+                    line.find("compile ahead dropped") != line.npos ||
+                    line.find("pipeline manifest record dropped") != line.npos || line.find("Shader preparation ") != line.npos)
+                    return false;
+            }
+            return expected == marker::done;
+        }
+    }
+
+    play_diagnostic diagnose_managed_play(const fs::path& run, std::wstring_view mode, HANDLE wrapper_log,
+        const FILETIME& started, const FILETIME& finished) noexcept
+    {
+        try
+        {
+            namespace paths = show23::input_paths;
+            if (mode != L"online" && mode != L"offline") return play_diagnostic::none;
+            const auto wrapper = bounded_play_log(wrapper_log, 256 * 1024);
+            const auto leaf = play_log_leaf(wrapper, run, mode);
+            if (leaf.empty()) return play_diagnostic::none;
+
+            // Use only the validated leaf. The paths printed by the wrapper are corroboration.
+            const auto folder = run / "logs" / leaf;
+            const auto game = paths::inspect(folder / "a-game.log", false, true);
+            if (game.error != paths::path_error::none || game.directory || game.links != 1 ||
+                !fresh(game.pins[game.pins.size() - 2].get(), started, finished) ||
+                !fresh(game.pins.back().get(), started, finished)) return play_diagnostic::none;
+            const auto cache = paths::inspect(run / "_PipelineCache" / pipeline_manifest);
+            if (cache.error != paths::path_error::none || cache.directory || cache.links != 1 ||
+                !unchanged_since_launch(cache.pins.back().get(), started))
+                return play_diagnostic::none;
+            const auto stamp = paths::inspect(run / "preview26.json", false, true);
+            if (stamp.error != paths::path_error::none || stamp.directory || stamp.links != 1 ||
+                !packaged_preflight(stamp.pins.back().get(), started)) return play_diagnostic::none;
+            const auto log = bounded_play_log(game.pins.back().get(), 2 * 1024 * 1024);
+            if (local_manifest_failure(log, run)) return play_diagnostic::local_pipeline_manifest_unreadable;
+        }
+        catch (const std::exception&) {} // The original Play outcome remains available.
+        return play_diagnostic::none;
     }
 
     std::optional<render_size> automatic_render_size(const utils::gpu::detection& card, const render_support& support)

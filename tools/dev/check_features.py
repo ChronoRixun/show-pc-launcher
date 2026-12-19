@@ -1439,6 +1439,57 @@ def show26_update_and_play(work, exe, env, name, release=None):
     return evidence
 
 
+def show26_play_diagnostic(work, exe, env, name):
+    """Exercise the managed wrapper, request log, Play response and UI without a real game."""
+    version, game = "0.1.9", {"game": "show26"}
+    instance = name + "-s26-cache"
+    data = exe.parent / f"{brand.ROOT}-test-{instance}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    dump = work / "show26-diagnostic/app0"
+    write(dump / "eboot.bin", b"synthetic executable")
+    write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
+    write(dump / "fixture-pipeline", b"synthetic packaged manifest")
+    control = dump.parent / "play-mode.txt"
+    control.write_text("ready")
+    fixture, _ = show26_part_feed(version, b"synthetic engine", runnable=True)
+    results = {}
+    with game_feed(fixture, tag_prefix="") as (port, _), session(instance, available_ports()[0], exe, dict(
+            env, LAUNCHER_FIXTURE_PORT=str(port), LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))) as launcher:
+        expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
+        expect(launcher.command("check-game-channel", game), True)
+        launcher.wait_command("get-game-channel", lambda s: s["phase"] == "available", game, 60)
+        expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+        launcher.wait_command("get-game-channel", lambda s: s["phase"] == "ready", game, 60)
+        expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
+        setup = launcher.wait_command("get-show26-setup", lambda s: not s["busy"], timeout=120)
+        assert setup["succeeded"], setup
+        cache = data / "data/games/show26/run/_PipelineCache/PPSA30630_01.018.000.kpm"
+        write(cache, b"synthetic unreadable manifest")
+        launcher.wait_command("get-show26", lambda s: s.get("ready"))
+        launcher.evaluate("document.querySelector('#game-list [data-game=show26]').click()")
+        previous = ""
+        for behavior, button, code in (("cache-rejected", "show26-play-offline", "localPipelineManifestUnreadable"),
+                                       ("compile-failed", "play", "")):
+            control.write_text(behavior)
+            launcher.wait_command("get-show26", lambda _: launcher.evaluate(
+                f"!document.getElementById('{button}').disabled"))
+            launcher.evaluate(f"document.getElementById('{button}').click()")
+            reply = launcher.wait_command("get-show26-play", lambda s: s["phase"] == "idle" and
+                                          s.get("log") and s["log"] != previous, timeout=60)
+            previous = reply["log"]
+            expect(reply["result"], code)
+            assert reply["message"].startswith("Play failed: side a exited with code 7."), reply
+            launcher.wait_command("get-show26-play", lambda _: launcher.evaluate(
+                "document.getElementById('play-result-text').textContent").endswith(reply["message"]))
+            text = launcher.evaluate("document.getElementById('play-result-text').textContent")
+            expect("Move only " + cache.name in text, bool(code))
+            expect(cache.read_bytes(), b"synthetic unreadable manifest")
+            results[behavior] = reply
+        assert not visible_windows(launcher.pid)
+    return results
+
+
 def show26_newer_while_pending(work, exe, env, name):
     """A newer download can replace an unconfirmed trial. Restore still targets the confirmed run."""
     first, trial, newer = "0.1.15-beta.2", "0.1.15-beta.3", "0.1.15-beta.7"
@@ -7610,6 +7661,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show26-mods", lambda: show26_mods(work, exe, env, name))
     report.check("show26-update-and-play", lambda: show26_update_and_play(work, exe, env, name, show26_release))
     report.check("show26-newer-while-pending", lambda: show26_newer_while_pending(work, exe, env, name))
+    report.check("show26-play-diagnostic", lambda: show26_play_diagnostic(work, exe, env, name))
     report.check("show26-shader-cache-inputs", lambda: show26_shader_cache_inputs(work))
     if multipart:
         show26_multipart_checks(report, work, exe, env, name, multipart)

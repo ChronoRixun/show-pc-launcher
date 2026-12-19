@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Windows.h>
+
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -54,6 +56,11 @@ namespace show26
     std::vector<std::wstring> render_flags(const render_support& support, render_size size,
         bool prepare, bool clear_inherited = false);
     render_size prepared_render_size(const fs::path& run);
+
+    enum class play_diagnostic { none, local_pipeline_manifest_unreadable };
+    // Only called after a managed Play's Python wrapper exits with its failure status.
+    play_diagnostic diagnose_managed_play(const fs::path& run, std::wstring_view mode, HANDLE wrapper_log,
+        const FILETIME& started, const FILETIME& finished) noexcept;
 
     // Video memory limits (MiB) for the launcher's automatic choices.
     inline constexpr std::uint64_t small_card_mib = 7168;

@@ -2822,11 +2822,17 @@
         const current = tile.play;
         const editionRefusal = tile.desc.key === 'show24intl' && current.result === 'engineExit' && current.code === 1
             ? current.log?.split(/[\r\n]+/).find(line => line.startsWith('ERROR: International Classic')) : '';
+        const localManifestFailure = current.result === 'localPipelineManifestUnreadable';
         const result = editionRefusal ? t('play.editionVersionRequired') :
             current.message || (current.result === 'runtimeInUse' ? t('runtimeRepair.inUse') :
-            current.result ? t('play.' + current.result, { code: current.code, port: current.code }) : '');
+            current.result && !localManifestFailure ? t('play.' + current.result, { code: current.code, port: current.code }) : '');
+        const pipelineAdvice = tile.desc.key === 'show26' && !windowsOnly(tile) && !current.busy &&
+            localManifestFailure && t('play.localPipelineManifestUnreadable', {
+                folder: String.raw`data\games\show26\run\_PipelineCache`,
+                file: 'PPSA30630_01.018.000.kpm'
+            });
         // After the stop wait the server had to be stopped: say so plainly.
-        const message = [result, current.serverStopTimedOut && t('play.serverStopTimedOut')].filter(Boolean).join(' ');
+        const message = [pipelineAdvice, result, current.serverStopTimedOut && t('play.serverStopTimedOut')].filter(Boolean).join(' ');
         status('play-result-text', message);
         status('play-result-log', editionRefusal ? [...editionRefusal].slice(0, 300).join('') : current.log);
         $('play-result').hidden = !message;

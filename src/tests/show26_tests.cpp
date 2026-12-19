@@ -6,8 +6,10 @@
 #include "games/show26.hpp"
 #include "games/show26_install.hpp"
 #include "games/show26_card_progress.hpp"
+#include "show23/input_paths.hpp"
 #include "updater/show26_packages.hpp"
 #include "tools/archive.hpp"
+#include <utils/string.hpp>
 #include <versions/records.hpp>
 
 namespace
@@ -44,6 +46,177 @@ namespace
 
         void seal() { put("SHA256SUMS.txt", sums); }
     };
+
+    struct play_log_fixture
+    {
+        using path = std::filesystem::path;
+        static constexpr auto stamp =
+            R"({"inputs":{"title":"PPSA30630","version":"01.018.000","pipeline_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}})";
+        const path root = std::filesystem::temp_directory_path() /
+            (L"show26 caf\u00e9 logs " + utils::string::convert(versions::request_id()));
+        const path run = root / "run";
+        const path local = run / "_PipelineCache/PPSA30630_01.018.000.kpm";
+        const path wrapper = root / "request.log";
+        const std::string mode;
+        const path session;
+        const path log;
+        FILETIME started{};
+
+        explicit play_log_fixture(std::string mode, std::string_view inputs = stamp) : mode(std::move(mode)),
+            session(run / "logs" / ("20261219-123456-" + this->mode + "-abcde_12")), log(session / "a-game.log")
+        {
+            put(run / "preview26.json", std::string(inputs) + '\n');
+            put(local, "synthetic unreadable manifest");
+            GetSystemTimeAsFileTime(&started);
+            put(log, game_text());
+            put(wrapper, wrapper_text());
+        }
+
+        ~play_log_fixture()
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(root, ignored);
+        }
+
+        static void put(const path& file, std::string_view bytes)
+        {
+            std::filesystem::create_directories(file.parent_path());
+            std::ofstream(file, std::ios::binary) << bytes;
+        }
+
+        std::string wrapper_text() const
+        {
+            const auto folder = utils::string::path_to_utf8(session);
+            return "Run logs " + folder + "\r\nGame PID 123. Log " +
+                utils::string::path_to_utf8(log) + "\r\n" + std::string(9000, ' ') +
+                "\r\nPlay failed: side a exited with code 7. See " + folder + "\r\n";
+        }
+
+        std::string game_text() const
+        {
+            auto asset = utils::string::path_to_utf8(run / "assets/pipelines/PPSA30630_01.018.000.kpm");
+            std::replace(asset.begin(), asset.end(), '\\', '/');
+            return "Pipeline manifest: 2 modules, 1 pipelines in " + asset + " (loaded in 0.3 ms)\n"
+                "Pipeline manifest: ignoring _PipelineCache\\PPSA30630_01.018.000.kpm (another format)\n"
+                "[kyty-startup] manifest_release monotonic_ns=123 result=partial elapsed_s=0.45 jobs_finished=3 jobs_total=3\n"
+                "[kyty-startup] unresolved modules=0 graphics_dependencies=0 unsupported=0 unreadable=1\n"
+                "Pipeline manifest: startup modules 1 built, 1 cached, 0 failed; graphics pipelines 1 built, "
+                "0 known, 0 failed; compute pipelines 0 built, 0 cached, 0 failed\n"
+                "[kyty-startup] preparation_failed reason=partial jobs_finished=3 jobs_total=3\n"
+                "Error: Shader preparation incomplete. Verify the game files and retry.\n";
+        }
+
+        show26::play_diagnostic diagnose(FILETIME since) const
+        {
+            FILETIME finished{};
+            GetSystemTimeAsFileTime(&finished);
+            const auto file = show23::input_paths::inspect(wrapper, false, true);
+            CHECK(file.error == show23::input_paths::path_error::none && !file.pins.empty());
+            if (file.pins.empty()) return show26::play_diagnostic::none;
+            return show26::diagnose_managed_play(run, utils::string::convert(mode), file.pins.back().get(),
+                since, finished);
+        }
+
+        show26::play_diagnostic diagnose() const { return diagnose(started); }
+    };
+}
+
+TEST(show26_managed_play_matches_only_the_local_primary_pipeline_manifest)
+{
+    for (const auto mode : {"online", "offline"})
+    {
+        play_log_fixture fixture(mode);
+        CHECK(fixture.diagnose() == show26::play_diagnostic::local_pipeline_manifest_unreadable);
+        CHECK(versions::read_record(fixture.local) == "synthetic unreadable manifest");
+        CHECK(versions::read_record(fixture.log) == fixture.game_text());
+        CHECK(versions::read_record(fixture.wrapper, 256 * 1024) == fixture.wrapper_text());
+    }
+}
+
+TEST(show26_managed_play_refuses_ambiguous_wrapper_evidence)
+{
+    play_log_fixture fixture("offline");
+    const auto wrapper = fixture.wrapper_text();
+    const auto game = wrapper.find("Game PID");
+    const auto failure = wrapper.find("Play failed:");
+    const auto changed = [&](std::string_view from, std::string_view to)
+    {
+        auto result = wrapper;
+        result.replace(result.find(from), from.size(), to);
+        return result;
+    };
+    for (const auto& invalid : {
+        wrapper.substr(game), wrapper.substr(0, failure), wrapper.substr(0, wrapper.size() - 1),
+        wrapper.substr(0, game) + wrapper, wrapper.substr(0, failure) + wrapper.substr(game),
+        wrapper + wrapper.substr(failure),
+        changed("a-game.log", "b-game.log"), changed("a-game.log", "../a-game.log"),
+        changed("-offline-", "-online-"), changed("-offline-", "-offline-../"),
+        changed("code 7", "code 0"), changed("side a", "side b"),
+        changed("side a exited with code 7", "local server exited"),
+        changed("side a exited with code 7", "Some game files are missing or damaged"),
+        "Warning: some game files are missing or have the wrong size: synthetic\n" + wrapper,
+        "The game files could not be checked: synthetic\n" + wrapper,
+        std::string(256 * 1024, ' ') + "\n" + wrapper})
+    {
+        fixture.put(fixture.wrapper, invalid);
+        CHECK(fixture.diagnose() == show26::play_diagnostic::none);
+    }
+}
+
+TEST(show26_managed_play_refuses_other_shader_failures_or_incomplete_evidence)
+{
+    play_log_fixture fixture("online");
+    const auto game = fixture.game_text();
+    const auto changed = [&](std::string_view from, std::string_view to)
+    {
+        auto result = game;
+        result.replace(result.find(from), from.size(), to);
+        return result;
+    };
+    for (const auto& invalid : {game.substr(0, game.size() - 1), game.substr(game.find('\n') + 1),
+        game + game, changed("another format", "truncated"),
+        changed(".kpm (another format)", ".shared.kpm (another format)"),
+        changed("_PipelineCache", "peer/_PipelineCache"),
+        changed("01.018.000.kpm (another format)", "01.019.000.kpm (another format)"),
+        changed("loaded in 0.3 ms", "loaded in 0.3 ms, 1 records left out"),
+        changed("result=partial", "result=skipped"), changed("reason=partial", "reason=timeout"),
+        changed("jobs_finished=3", "jobs_finished=2"), changed("unreadable=1", "unreadable=2"),
+        changed("modules=0", "modules=1"), changed("graphics_dependencies=0", "graphics_dependencies=1"),
+        changed("unsupported=0", "unsupported=1"), changed("1 cached, 0 failed", "1 cached, 1 failed"),
+        changed("1 built, 0 known, 0 failed", "1 built, 0 known, 1 failed"),
+        changed("0 cached, 0 failed\n", "0 cached, 1 failed\n"),
+        changed("assets/pipelines", "assets/other"),
+        changed("Pipeline manifest: startup modules", "Unrelated startup modules"),
+        changed("Shader preparation incomplete.", "Another error occurred."),
+        "Pipeline manifest: ignoring packaged wrong-version.kpm (expected exact title and APP_VER)\n" + game,
+        game + "Pipeline manifest: dropping compute pipeline: synthetic compile failure\n",
+        game + "Pipeline manifest: left out 1 pipelines of synthetic.kpm\n",
+        game + "Shader preparation timed out.\n"})
+    {
+        fixture.put(fixture.log, invalid);
+        CHECK(fixture.diagnose() == show26::play_diagnostic::none);
+    }
+}
+
+TEST(show26_managed_play_requires_fresh_plain_files_and_packaged_preflight)
+{
+    namespace fs = std::filesystem;
+    play_log_fixture fixture("online");
+    const FILETIME later{fixture.started.dwLowDateTime, fixture.started.dwHighDateTime + 1};
+    CHECK(fixture.diagnose(later) == show26::play_diagnostic::none);
+
+    const auto actual = fixture.root / "old.log";
+    fs::rename(fixture.log, actual);
+    CHECK(fixture.diagnose() == show26::play_diagnostic::none);
+    CHECK(CreateHardLinkW(fixture.log.c_str(), actual.c_str(), nullptr));
+    CHECK(fixture.diagnose() == show26::play_diagnostic::none);
+    fs::remove(fixture.log);
+    fs::rename(actual, fixture.log);
+
+    fs::remove(fixture.local);
+    CHECK(fixture.diagnose() == show26::play_diagnostic::none);
+    play_log_fixture no_preflight("online", R"({"inputs":{"title":"PPSA30630","version":"01.018.000"}})");
+    CHECK(no_preflight.diagnose() == show26::play_diagnostic::none);
 }
 
 TEST(show26_reads_metadata_acceptances_in_app0_path_order)

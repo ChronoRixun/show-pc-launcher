@@ -315,6 +315,48 @@ test('show26 setup scrubs profile paths in the message, fallback log tail and lo
             '%USERPROFILE%\\AppData\\launcher\\prepare.log'].join('\n'));
 });
 
+test('show26 Play displays localized pipeline advice alongside the original failure', async () => {
+    const message = 'Play failed: side a exited with code 7. See synthetic run logs.';
+    const log = 'D:\\Launcher Data\\logs\\show26\\request.log';
+    const typed = 'localPipelineManifestUnreadable';
+    const ready = { ready: true, setUp: true, version: '01.018.000', runtimeVersion: '0.1.9' };
+    for (const [language, close, moveOnly, play] of [
+        ['en', 'Close the game', 'Move only', 'press Play again'],
+        ['fr', 'Fermez le jeu', 'Déplacez uniquement', 'appuyez de nouveau sur Jouer'],
+        ['es', 'Cierra el juego', 'Mueve solo', 'vuelve a pulsar Jugar'],
+        ['ru', 'Закройте игру', 'Переместите только', 'снова нажмите «Играть»']
+    ]) {
+        for (const [button, mode] of [['play', 'online'], ['show26-play-offline', 'offline']]) {
+            const view = open(ready, {
+                'get-settings': { language },
+                'play-show26': true,
+                'get-show26-play': { phase: 'idle', result: typed, message, log }
+            });
+            await view.clock.advance(0);
+            view.id(button).click();
+            await view.clock.advance(0);
+            const text = view.id('play-result-text').textContent;
+            assert.ok(text.includes(close), language);
+            assert.ok(text.includes(moveOnly + ' PPSA30630_01.018.000.kpm'), language);
+            assert.ok(text.includes('data\\games\\show26\\run\\_PipelineCache'), language);
+            assert.ok(text.includes(play), language);
+            assert.ok(text.endsWith(message), language);
+            assert.equal(view.id('play-result-log').textContent, log);
+            assert.deepEqual(view.requests.filter(({ command }) => command === 'play-show26')
+                .map(({ payload }) => payload.mode), [mode]);
+        }
+    }
+    const view = open(ready, {
+        'play-show26': true,
+        'get-show26-play': { phase: 'idle', message, log }
+    });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('play-result-text').textContent, message);
+    assert.equal(view.id('play-result-log').textContent, log);
+});
+
 test('show26 Play launches the local server and Play offline requests offline mode', async () => {
     const view = open({ ready: true, setUp: true, version: '01.018.000', runtimeVersion: '0.1.0-preview.1',
         cardContent: { catalogue: true, pictures: 8 } }, {

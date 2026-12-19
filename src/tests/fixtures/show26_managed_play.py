@@ -59,6 +59,27 @@ if behavior == "hold":
     sys.exit(0)
 if behavior == "fail":
     sys.exit("Play failed: stand-in stopped before readiness")
+if behavior in ("cache-rejected", "compile-failed"):
+    import tempfile
+
+    assert "pipeline_sha256" in inputs
+    (run / "logs").mkdir(exist_ok=True)
+    logs = Path(tempfile.mkdtemp(prefix=datetime.now().strftime("%Y%m%d-%H%M%S-") + mode + "-", dir=run / "logs"))
+    log = logs / "a-game.log"
+    print(f"Run logs {logs}", flush=True)
+    print(f"Game PID {os.getpid()}. Log {log}", flush=True)
+    name = "PPSA30630_01.018.000.kpm"
+    failed = int(behavior == "compile-failed")
+    log.write_text(
+        f"Pipeline manifest: 2 modules, 1 pipelines in {run / 'assets/pipelines' / name} (loaded in 0.3 ms)\n"
+        f"Pipeline manifest: ignoring _PipelineCache/{name} (another format)\n"
+        "[kyty-startup] manifest_release monotonic_ns=123 result=partial elapsed_s=0.45 jobs_finished=3 jobs_total=3\n"
+        "[kyty-startup] unresolved modules=0 graphics_dependencies=0 unsupported=0 unreadable=1\n"
+        f"Pipeline manifest: startup modules 1 built, 1 cached, {failed} failed; graphics pipelines 1 built, "
+        "0 known, 0 failed; compute pipelines 0 built, 0 cached, 0 failed\n"
+        "[kyty-startup] preparation_failed reason=partial jobs_finished=3 jobs_total=3\n"
+        "Error: Shader preparation incomplete. Verify the game files and retry.\n", encoding="utf-8")
+    sys.exit(f"Play failed: side a exited with code 7. See {logs}")
 if behavior == "exit":
     sys.exit(0)
 if behavior == "wait":

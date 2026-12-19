@@ -73,6 +73,7 @@ namespace commands::show26_preview
             // Play uses play.<code>. Setup and Update supply the full key and, if needed, the saved path.
             std::string code{}, path{};
             std::vector<game_mods::skipped_pack> skipped;
+            show26::play_diagnostic play_diagnostic{};
         };
         struct selection
         {
@@ -679,14 +680,17 @@ namespace commands::show26_preview
         outcome invoke(const show26::package& runtime, const fs::path& script,
             std::span<const std::wstring> args, std::stop_token stop_token, task operation = task::none,
             bool keep_log = false, const std::function<void()>& started = {}, bool confirming = false,
-            const fs::path& mod_manifest = {})
+            const fs::path& mod_manifest = {}, const fs::path& managed_run = {})
         {
             if (stop_token.stop_requested()) return {};
             const auto logs = paths::ensure_directory(data_root() / "logs" / "show26");
             if (logs.error != paths::path_error::none || !logs.directory) return {"Could not create the Show 26 log folder."};
             const auto log = logs.path / (versions::request_id() + ".log");
+            const auto output_path = paths::extended(log);
+            const bool diagnose = operation == task::play && script == runtime.play && !managed_run.empty() &&
+                !args.empty() && !utils::nt::is_wine_environment();
             SECURITY_ATTRIBUTES inherited{sizeof(inherited), nullptr, TRUE};
-            const paths::handle output(CreateFileW(paths::extended(log).c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherited,
+            const paths::handle output(CreateFileW(output_path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherited,
                 CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
             const paths::handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                 &inherited, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
@@ -733,6 +737,8 @@ namespace commands::show26_preview
             environment.emplace_back(L"TMP", logs.path.native());
             show23::child_process child;
             const auto log_path = path_to_utf8(log);
+            FILETIME launched{};
+            if (diagnose) GetSystemTimeAsFileTime(&launched);
             if (!input || !output || !child.start(runtime.python, runtime.root, command, input.get(), output.get(),
                 true, environment, server_ignored_prefix)) return {"Could not start the Show 26 package's bundled Python.", log_path};
 
@@ -789,6 +795,17 @@ namespace commands::show26_preview
             const auto prepare_run = preparing && operation == task::setup && args.size() >= 2 ? fs::path(args[1]) : fs::path{};
             auto result = diagnostic(log, preparing, prepare_run);
             result.exit_code = code;
+            if (diagnose && code == 1 && !stop_token.stop_requested())
+            {
+                FILETIME finished{};
+                GetSystemTimeAsFileTime(&finished);
+                // The original output handle and the log folder pins still prevent replacement.
+                const paths::handle play_log(CreateFileW(output_path.c_str(), GENERIC_READ,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+                if (play_log)
+                    result.play_diagnostic = show26::diagnose_managed_play(managed_run, args.back(), play_log.get(),
+                        launched, finished);
+            }
             return result;
         }
 
@@ -1191,7 +1208,7 @@ namespace commands::show26_preview
                 }
             };
             const auto result = invoke(runtime, runtime.play, args, stop, operation, false, confirm,
-                state.trial && eligible, mods.manifest);
+                state.trial && eligible, mods.manifest, run);
             // Play has released the install lock. Retry any earlier incomplete cleanup after an ordinary game.
             if (state.current && !state.trial)
             {
@@ -1543,6 +1560,8 @@ namespace commands::show26_preview
                 catch (const std::exception&) { completed.message = "Could not complete the Show 26 preview operation."; }
 
                 std::unique_lock lock(mutex);
+                if (operation == task::play && play_stop.stop_requested())
+                    completed.play_diagnostic = show26::play_diagnostic::none;
                 if (operation == task::setup)
                 {
                     setup_done = setup_step == step::finish && completed.message.empty();
@@ -1629,8 +1648,9 @@ namespace commands::show26_preview
             add_text(response, "log", refusal.empty() ? report.log : "", a);
             if (operation == task::play && refusal.empty())
             {
-                // A refusal the page translates (play.<code>), and the packs Play skipped whole.
-                add_text(response, "result", report.code, a);
+                // A diagnostic or refusal the page translates (play.<code>), and the packs Play skipped whole.
+                add_text(response, "result", report.play_diagnostic == show26::play_diagnostic::local_pipeline_manifest_unreadable
+                    ? "localPipelineManifestUnreadable" : report.code, a);
                 if (!report.skipped.empty())
                 {
                     const auto& first = report.skipped.front();

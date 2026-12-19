@@ -78,6 +78,8 @@ def prepare():
     manifest, sums = package / "show26-package.json", package / "SHA256SUMS.txt"
     version = json.loads(manifest.read_bytes())["version"]
     inputs = {"dump": str(dump), "title": "PPSA30630", "version": "01.018.000", "h2h": False}
+    if (dump / "fixture-pipeline").exists():
+        inputs["pipeline_sha256"] = sha(dump / "fixture-pipeline")
     inputs["dump_metadata"] = {"sce_sys/param.json": {"sha256": sha(dump / "sce_sys/param.json"),
         "acceptance": "accepted: sce_sys/param.json differs only in pubtools"}}
     if (dump / "eboot.bin").read_bytes() == b"refused executable":
@@ -167,7 +169,7 @@ def prepare():
     replacements = {run / name: contents for name, contents in prepared.items()
                     if prior_files.get(name) != prepared_hashes[name] or not active_matches}
     replacements[stamp] = json.dumps({"inputs": inputs, "cache_inputs": cache_hashes,
-                                      "prepared_files": prepared_hashes}).encode()
+                                      "prepared_files": prepared_hashes}).encode() + b"\n"
     replacements[selection] = json.dumps({"schema": 1, "input_key": key,
         "inventory_sha256": hashlib.sha256(replacements[stamp]).hexdigest(),
         "package": {"version": version, "path": str(package), "manifest_sha256": sha(manifest),

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.15-beta.5 (Beta)
+
+- If MLB The Show 26 stops while preparing shaders and the logs identify an unreadable local cache file, the launcher tells you which file to back up before trying Play again. It leaves your files in place.
+
 ## 1.9.15-beta.4 (Beta)
 
 - Test kits for MLB The Show 20 to 24 and International Classic: when we ask you to try a fix, download its kit ZIP and choose **Use a downloaded file…** on the game's row in **Settings > Updates**. The launcher accepts only kits signed for this project, asks before it installs one, and marks it **Test build**. **Restore previous engine and server** goes back to the version you had, and your saves stay as they are.
