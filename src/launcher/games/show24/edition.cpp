@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "edition.hpp"
+#include "originals.hpp"
 #include "mods/game_mods.hpp"
 #include "updater/part_store.hpp"
 
@@ -82,34 +83,12 @@ namespace show24::edition
 
         bool build(const play_request& request, const play_options& options, const fs::path& out, std::string& reason)
         {
-            const auto script = paths::inspect(request.engine.parent_path() / "tools/profile" / parts::edition_builder, false, true);
-            const auto python = paths::inspect(request.python, false, true);
-            const auto logs = paths::inspect(request.install / "data/logs");
-            if (!plain(script) || !plain(python) || !logs.directory || !safe_output(out)) return false;
+            if (!safe_output(out)) return false;
             if (options.phase) options.phase(play_phase::editionBuild);
-            const auto log = logs.path / std::format("edition-{}-{}.log", GetCurrentProcessId(), GetTickCount64());
-            SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
-            child_process child;
-            {
-                const paths::handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                    &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-                const paths::handle sink(CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                    &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-                const paths::handle output(CreateFileW(paths::extended(log).c_str(), GENERIC_WRITE, FILE_SHARE_READ,
-                    &inherit, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
-                const std::vector<std::wstring> args{L"-B", L"-X", L"utf8", L"-u", script.path.native(),
-                    L"--game", request.base.native(), L"--out", out.native()};
-                if (!input || !sink || !output || !child.start(python.path, script.path.parent_path(), args, input.get(),
-                    sink.get(), output.get(), true, {}, L"BB_")) return false;
-            }
-            while (child.running() && !(options.stop && options.stop())) Sleep(30);
-            const auto code = child.exit_code();
-            if (!child.stop() || !code || *code)
-            {
-                reason = line(read(log, 4096));
-                return false;
-            }
-            return true;
+            std::vector<std::wstring> args{L"--game", request.base.native(), L"--out", out.native()};
+            const auto modern = !request.edition_originals.empty();
+            if (modern) args.insert(args.end(), {L"--originals", request.edition_originals.native()});
+            return originals::run_builder(request, options, std::move(args), "edition", modern, reason) == 0;
         }
     }
 
@@ -163,10 +142,13 @@ namespace show24::edition
         auto plan = show24::build_launch_plan(request, paths);
         plan.environment.emplace_back(L"BB_EDITION", L"intl-classic");
         plan.environment.emplace_back(L"BB_MODS_MANIFEST", manifest_path(request).native());
+        if (!request.edition_originals.empty())
+            plan.environment.emplace_back(L"BB_EDITION_ORIGINALS", request.edition_originals.native());
         return plan;
     }
 
-    std::optional<pack> verify_pack(const fs::path& out, const fs::path& base, const std::function<bool()>& cancel)
+    std::optional<pack> verify_pack(const fs::path& out, const fs::path& base, const std::function<bool()>& cancel,
+                                    const bool require_plain_base, std::span<const originals::outcome::pinned_file> store_files)
     {
         const auto bytes = read(out / "pack.json", 4 * 1024 * 1024);
         rapidjson::Document doc;
@@ -190,8 +172,15 @@ namespace show24::edition
                     entry.MemberCount() != (input ? 2u : 3u)) return {};
                 const auto target = paths::relative_child(input ? base : out / "files", utils::string::utf8_to_path(path));
                 if (!target) return {};
+                if (input && !store_files.empty())
+                {
+                    // The caller still holds the verified store files open.
+                    const auto pinned = std::ranges::find(store_files, path, &originals::outcome::pinned_file::path);
+                    if (pinned == store_files.end() || pinned->sha256 != hash) return {};
+                    continue;
+                }
                 auto file = paths::inspect(*target, false, true);
-                if (!(input ? readable_input(file) : plain(file))) return {};
+                if (!(input && !require_plain_base ? readable_input(file) : plain(file))) return {};
                 if (!input)
                 {
                     const auto size = entry.FindMember("size");
@@ -232,6 +221,15 @@ namespace show24::edition
         // Assembled manifests carry the selected set version, including reused part ZIPs.
         if (!parts::is_version(request.server_version) || request.engine.parent_path().filename() != request.server_version)
             return {"editionInvalid"};
+        const auto runtime = parts::read_runtime(request.install);
+        const auto uses_store = !originals::marker(runtime).empty();
+        if (uses_store)
+        {
+            const auto install = paths::inspect(request.install);
+            const auto base = paths::inspect(request.base);
+            if (!install.directory || !base.directory || paths::contains(install.path, base.path) ||
+                paths::contains(base.path, install.path)) return {"originalsError"};
+        }
         const auto manifest = manifest_path(request);
         const auto root = paths::ensure_directory(manifest.parent_path().parent_path());
         const auto out = paths::ensure_directory(manifest.parent_path());
@@ -240,9 +238,25 @@ namespace show24::edition
         const auto digest = paths::sha256(executable, options.stop);
         const auto refs = active_references();
         if (!digest || !refs || *digest != refs->base_executable.sha256) return {"editionInvalid"};
+        request.edition_originals.clear();
+        originals::outcome originals_result;
+        if (uses_store)
+        {
+            const auto spec = originals::read_marker(runtime);
+            originals_result = spec ? originals::prepare(request, *spec, {}, options) : originals::outcome{"error"};
+            if (options.originals_status) options.originals_status(originals_result);
+            if (options.stop && options.stop()) return {"stopped"};
+            const std::string_view state = originals_result.status;
+            if (state != "complete")
+                return {state == "missing" ? "originalsMissing" : state == "space" ? "originalsSpace" : "originalsError",
+                    0, originals_result.reason};
+            request.edition_originals = originals::store(request.install);
+        }
+        const auto use_originals = !request.edition_originals.empty();
+        const auto& pack_base = use_originals ? request.edition_originals : request.base;
         const auto prefix = request.server_version + "\n" + *digest + "\n";
         const auto receipt = out.path / "verified.txt";
-        auto current = verify_pack(out.path, request.base, options.stop);
+        auto current = verify_pack(out.path, pack_base, options.stop, use_originals, originals_result.pins);
         if (!current || read(receipt, 512) != prefix + current->fingerprint)
         {
             current.reset();
@@ -257,7 +271,7 @@ namespace show24::edition
                 paths::atomically_write(root, status_file, revision + " build refused: " + reason);
                 return {"editionFailed", 0, reason};
             }
-            current = verify_pack(out.path, request.base, options.stop);
+            current = verify_pack(out.path, pack_base, options.stop, use_originals, originals_result.pins);
             if (!current || !paths::atomically_write(out, receipt.filename(), prefix + current->fingerprint))
             {
                 paths::atomically_write(root, status_file, field_revision(out.path) + " verification failed");

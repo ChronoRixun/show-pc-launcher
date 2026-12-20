@@ -61,6 +61,7 @@
     const isCurrent = tile => tile === cur();
     const tiles = () => state.games.map(game => state.tiles[game.key]);
     const phaseActive = tile => !!(tile.play.phase && tile.play.phase !== 'idle');
+    const playPhaseKey = phase => phase === 'editionOriginals' ? 'originals.checking' : 'play.' + phase;
     const cardsSupported = tile => tile.cards.supported ?? (tile.desc.key === show23Game.key);
     const runtimeActionId = (desc, id) => desc.features.versions ? id : id + '-' + desc.key;
 
@@ -140,7 +141,7 @@
     function tileSummary(tile) {
         if (windowsOnly(tile)) return { tone: 'warn', key: 'show26.windowsOnly' };
         const game = tile.game;
-        if (phaseActive(tile)) return { tone: 'accent', key: 'play.' + tile.play.phase };
+        if (phaseActive(tile)) return { tone: 'accent', key: playPhaseKey(tile.play.phase) };
         if (game.ready) return { tone: 'ok', key: 'game.ready' };
         if (game.setUp) return { tone: 'ok', key: 'inPlace.gameSetUp' };
         if (game.gameMissing) return { tone: 'warn', key: 'inPlace.gameMissing' };
@@ -349,8 +350,12 @@
         const missing = !!game.gameMissing;
         const phase = tile.play.phase || 'idle';
         const active = phase !== 'idle';
+        const originals = game.originals;
+        const originalsBlocked = originals?.busy || originals?.state === 'missing';
         $('match-data-open').hidden = !features.matchData || !state.settings.developerVersus;
-        $('game-state').textContent = t(active ? 'play.' + phase : ready ? 'game.ready' : setUp ? 'inPlace.gameSetUp' : missing ? 'inPlace.gameMissing' : 'game.notReady');
+        $('game-state').textContent = t(active ? playPhaseKey(phase) : originals?.busy ? 'originals.checking' :
+            originals?.state === 'missing' ? 'originals.filesMissing' : ready ? 'game.ready' :
+            setUp ? 'inPlace.gameSetUp' : missing ? 'inPlace.gameMissing' : 'game.notReady');
         $('game-pill').hidden = unsupported;
         $('game-pill').className = setUp ? 'pill ok' : 'pill warn';
         $('game-state-dot').className = setUp ? 'dot ok' : 'dot warn';
@@ -391,7 +396,7 @@
         const updateAction = $('launcher-update-action');
         if (window.LauncherUpdate.status?.state === 'ready') updateAction.disabled = restartBlocked();
         $('play').disabled = previewBusy || !canPlay || locked || active || tile.startingPlay ||
-            (game.runtimeInUse && !game.cardImporting) || tile.repairing || !!shared;
+            (game.runtimeInUse && !game.cardImporting) || tile.repairing || !!shared || !!originalsBlocked || !!tile.originalsAction;
         $('play').hidden = active;
         $('show26-play-offline').hidden = !preview || !setUp || active;
         $('show26-play-offline').disabled = $('play').disabled;
@@ -431,7 +436,7 @@
         $('remove-game-copy').hidden = !features.removeCopy || !game.installedCopy || active || !!tile.cards.busy;
         $('play').classList.toggle('btn-primary', canPlay);
         $('play').classList.toggle('btn-secondary', !canPlay);
-        if (canPlay && !active) $('play').setAttribute('data-autofocus', '');
+        if (canPlay && !active && !originalsBlocked) $('play').setAttribute('data-autofocus', '');
         else $('play').removeAttribute('data-autofocus');
         const setupUnavailable = active || !!tile.cards.busy || !!game.checkingRuntime;
         $('setup-open').hidden = setupUnavailable || setUp;
@@ -451,6 +456,7 @@
         paintGameList();
         paintUpdateBadge();
         paintHomeVersions();
+        paintOriginals(tile);
         const meta = $('game-meta');
         meta.textContent = unsupported ? t('show26.windowsOnly') : '';
         if (unsupported) return;
@@ -461,6 +467,8 @@
         }
         const fields = [make('span', '', t('game.versionLine', { version: gameVersion(tile) || t('game.unknown') }))];
         if (path) fields.push(make('span', 'mono', path));
+        if (tile.desc.key === 'show24intl' && game.baseFolder)
+            fields.push(make('span', 'mono', t('originals.base', { path: game.baseFolder })));
         fields.forEach((field, index) => {
             if (index) {
                 const separator = make('i', 'sep');
@@ -469,6 +477,88 @@
             }
             meta.appendChild(field);
         });
+    }
+
+    const originalsGroups = ['rosters', 'logos', 'uniforms', 'menus'];
+    let originalsListKey;
+
+    function originalsDescription(file) {
+        const found = file.found || t('originals.' + file.state);
+        const extra = file.sourceState ? ' · ' + t('originals.source', { state: t('originals.' + file.sourceState) }) : '';
+        return file.where + '\n' + found + extra;
+    }
+
+    function paintOriginals(tile) {
+        const isEdition = tile.desc.key === 'show24intl';
+        const data = isEdition && tile.game.originals;
+        const duringPlay = isEdition && tile.play.phase === 'editionOriginals';
+        const busy = data?.busy || duringPlay;
+        const files = data?.files || [];
+        const menu = isEdition && editionMenuFile(editionRefusalLine(tile));
+        const panel = $('originals-panel');
+        $('originals-mods-note').hidden = !isEdition;
+        panel.hidden = !(busy || menu || (data && data.state !== 'complete'));
+        if (panel.hidden) return;
+        const meter = $('originals-progress');
+        meter.hidden = !busy;
+        if (busy && data?.bytesTotal) {
+            meter.max = data.bytesTotal;
+            meter.value = data.bytesDone;
+        } else meter.removeAttribute('value');
+        const message = busy ? (data?.filesTotal ? t('originals.progress', { done: data.filesDone, total: data.filesTotal }) :
+            t('originals.checking')) : files.length ? t(files.length === 1 ? 'originals.missingOne' : 'originals.missingCount',
+            { count: files.length }) :
+            menu ? t('originals.menu', { file: menu }) : t('originals.' + data.state);
+        if ($('originals-status').textContent !== message) $('originals-status').textContent = message;
+        $('originals-base').textContent = t('originals.base', { path: tile.game.baseFolder || '—' });
+        const cancel = $('originals-cancel');
+        cancel.hidden = !data?.cancelable;
+        for (const id of ['originals-recheck', 'originals-folder', 'originals-copy'])
+            $(id).disabled = !!(busy || tile.originalsAction || phaseActive(tile) || tile.game.runtimeInUse);
+        $('originals-copy').hidden = !files.length;
+        const list = $('originals-list');
+        list.hidden = !files.length;
+        const groups = originalsGroups.map(key => [t('originals.' + key),
+            files.filter(file => file.group === key).map(originalsDescription)]);
+        const key = JSON.stringify(groups);
+        if (key === originalsListKey) return;
+        originalsListKey = key;
+        list.textContent = '';
+        list.scrollTop = 0;
+        for (const [label, descriptions] of groups) {
+            if (!descriptions.length) continue;
+            list.appendChild(make('h3', 'section-h', label));
+            const contents = make('ul');
+            for (const description of descriptions) contents.appendChild(make('li', '', description));
+            list.appendChild(contents);
+        }
+    }
+
+    async function checkOriginals(pick) {
+        const tile = cur();
+        const button = $(pick ? 'originals-folder' : 'originals-recheck');
+        if (tile.desc.key !== 'show24intl' || tile.originalsAction || button.disabled) return;
+        tile.originalsAction = true;
+        paintHome();
+        try {
+            const source = pick ? await run('browse-folder') : '';
+            if ((pick && !source) || !isCurrent(tile) || state.page !== 'game') return;
+            if (await run('check-show24intl-originals', { source }) !== true) {
+                window.showToast(t('play.busy'), 'error');
+                return;
+            }
+            await gameState(tile);
+            if (tile.game.originals?.state === 'complete' && editionMenuFile(editionRefusalLine(tile))) {
+                tile.play = {};
+                if (isCurrent(tile)) renderPlayResult();
+            }
+        } finally {
+            tile.originalsAction = false;
+            if (isCurrent(tile) && state.page === 'game') {
+                paintHome();
+                ($('originals-panel').hidden ? $('play') : button).focus();
+            }
+        }
     }
 
     // Show 23 and Show 24 "Play online": offered only when the game's engine and server set supports online
@@ -701,14 +791,15 @@
         tile.mods = null;
         if (tile.desc.features.preview) applyShow26Mods(tile);
         paintHome();
-        if (tile.game.checkingRuntime && !tile.followingRuntime) {
+        const checking = () => tile.game.checkingRuntime || (tile.game.originals?.busy && !phaseActive(tile));
+        if (checking() && !tile.followingRuntime) {
             tile.followingRuntime = true;
             try {
                 do {
                     await sleep(250);
                     tile.game = await run(tile.desc.commands.status) || {};
                     paintHome();
-                } while (tile.game.checkingRuntime);
+                } while (checking());
                 if (tile.game.ready && tile.desc.features.versions) await refreshParts();
             } finally {
                 tile.followingRuntime = false;
@@ -1956,7 +2047,7 @@
                 lines.push(heading);
                 log.appendChild(make('span', 'log-title', heading));
                 for (const { label, value, valueKey, argument, argumentKey } of rows) {
-                    const key = t('support.report.' + label);
+                    const key = t(label === 'originals' ? 'originals.supportTitle' : 'support.report.' + label);
                     const detail = valueKey ? t(valueKey, { value: argumentKey ? t(argumentKey) : argument }) : value;
                     const row = make('span', 'log-row');
                     row.appendChild(make('span', 'k', key + ':'));
@@ -2193,6 +2284,19 @@
             if (isCurrent(tile)) status('game-status', tile.gameStatus);
         });
         bind('setup-open', 'click', () => openSetup());
+        bind('originals-recheck', 'click', () => checkOriginals(false));
+        bind('originals-folder', 'click', () => checkOriginals(true));
+        bind('originals-cancel', 'click', () => run('cancel-show24intl-originals'));
+        bind('originals-copy', 'click', async () => {
+            const game = cur().game;
+            const lines = [t('originals.base', { path: game.baseFolder })];
+            for (const key of originalsGroups) {
+                const files = (game.originals?.files || []).filter(file => file.group === key);
+                if (files.length) lines.push(t('originals.' + key), ...files.map(originalsDescription));
+            }
+            const reply = await run('copy-to-clipboard', { text: lines.join('\n'), redact: true });
+            window.showToast(t(reply?.success ? 'originals.copied' : 'support.copyFailed'), reply?.success ? 'success' : 'error');
+        });
         bind('setup-again', 'click', () => openSetup());
         bind('show26-setup-back', 'click', () => returnHome('setup-open'));
         bind('show26-setup-start', 'click', () => preparePreview());
@@ -2869,16 +2973,27 @@
 
     // ---- play ----
 
+    function editionRefusalLine(tile) {
+        return tile.desc.key === 'show24intl' && tile.play.result === 'engineExit' && tile.play.code === 1
+            ? tile.play.log?.split(/[\r\n]+/).find(line => line.startsWith('ERROR: International Classic')) : '';
+    }
+
+    function editionMenuFile(line) {
+        return line?.match(/\b(?:FRONTEND\.PS4|FRONTEND\.LANG_EN|HELP-FE\.PS4_EN|DYNAMICLOADINGSCREENS\.LANG_EN|PRESOSDS[12]\.PS4)\b/i)?.[0];
+    }
+
     function renderPlayResult() {
         const tile = cur();
         const current = tile.play;
         const fileWarning = tile.desc.key === 'show26' && !windowsOnly(tile) && current.phase !== 'stopping' &&
             current.warning === 'show26GameFiles' ? t('play.show26GameFiles') : '';
         if ($('play-file-warning').textContent !== fileWarning) status('play-file-warning', fileWarning);
-        const editionRefusal = tile.desc.key === 'show24intl' && current.result === 'engineExit' && current.code === 1
-            ? current.log?.split(/[\r\n]+/).find(line => line.startsWith('ERROR: International Classic')) : '';
+        const editionRefusal = editionRefusalLine(tile);
+        const menu = editionMenuFile(editionRefusal);
         const localManifestFailure = current.result === 'localPipelineManifestUnreadable';
-        const result = editionRefusal ? t('play.editionVersionRequired') :
+        const originalsKey = { originalsMissing: 'filesMissing', originalsSpace: 'space', originalsError: 'error' }[current.result];
+        const result = menu ? t('originals.menu', { file: menu }) : editionRefusal ? t('play.editionVersionRequired') :
+            originalsKey ? t('originals.' + originalsKey) :
             current.message || (current.result === 'runtimeInUse' ? t('runtimeRepair.inUse') :
             current.result && !localManifestFailure ? t('play.' + current.result, { code: current.code, port: current.code }) : '');
         const pipelineAdvice = tile.desc.key === 'show26' && !windowsOnly(tile) && !current.busy &&
@@ -2936,6 +3051,7 @@
         try {
             do {
                 tile.play = await run(tile.desc.commands.playStatus) || {};
+                if (tile.play.phase === 'editionOriginals') tile.game = await run(tile.desc.commands.status) || {};
                 if (playingShow24Online(tile)) {
                     if (!tile.show24Match) {
                         tile.show24Match = { abandoned: false };
@@ -3016,6 +3132,7 @@
     async function startPlay(mode) {
         const tile = cur();
         if (windowsOnly(tile) || tile.followingPlay || tile.startingPlay ||
+            tile.game.originals?.busy || tile.game.originals?.state === 'missing' || tile.originalsAction ||
             (tile.desc.features.preview && (tile.cards.busy || tile.startingCards))) return;
         tile.startingPlay = true;
         if (tile.desc.key === 'show26') {

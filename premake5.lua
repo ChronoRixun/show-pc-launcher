@@ -286,7 +286,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/games/show26_card_progress.cpp",
        "./src/launcher/games/show26_install.cpp",
        "./src/launcher/games/show21.cpp", "./src/launcher/games/show22.cpp",
-       "./src/launcher/games/show24/edition.cpp",
+       "./src/launcher/games/show24/edition.cpp", "./src/launcher/games/show24/originals.cpp",
        "./src/launcher/games/show20.cpp", "./src/launcher/games/show20/show20.cpp",
        "./src/launcher/commands/game_status.cpp",
        "./src/launcher/updater/versioned_update_files.cpp", "./src/launcher/updater/release_channel.cpp",

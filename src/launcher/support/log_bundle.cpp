@@ -124,6 +124,7 @@ namespace support
             std::string run;
             std::uint64_t order{};
             std::uint64_t size{};
+            std::string edition_prefix;
         };
 
         bool trusted_name(const std::string& name_lower, const std::vector<std::string>& prefixes,
@@ -141,6 +142,17 @@ namespace support
             {
                 if (stem.size() <= prefix.size() + 1 || !stem.starts_with(prefix) || stem[prefix.size()] != '-') continue;
                 const auto rest = stem.substr(prefix.size() + 1);
+                if (prefix == "edition" || prefix == "edition-originals")
+                {
+                    const auto dash = rest.find('-');
+                    if (import_suffix(rest) || (prefix == "edition" && dash != rest.npos &&
+                        digits(rest.substr(0, dash)) && digits(rest.substr(dash + 1))))
+                    {
+                        out.edition_prefix = prefix;
+                        return true;
+                    }
+                    continue;
+                }
                 if (prefix != "unpack")
                 {
                     std::uint64_t order = 0;
@@ -254,6 +266,13 @@ namespace support
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
             if (file == INVALID_HANDLE_VALUE) return false;
+            BY_HANDLE_FILE_INFORMATION info{};
+            if (!GetFileInformationByHandle(file, &info) || info.nNumberOfLinks != 1 ||
+                (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+            {
+                CloseHandle(file);
+                return false;
+            }
             LARGE_INTEGER size{};
             const bool have_size = GetFileSizeEx(file, &size) != FALSE;
             if (have_size) original = static_cast<std::uint64_t>(size.QuadPart);
@@ -461,9 +480,8 @@ namespace support
     bundle_result create_bundle(const bundle_options& options)
     {
         bundle_result result;
-        const auto attributes = GetFileAttributesW(show23::input_paths::extended(options.logs_folder).c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
-            (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+        const auto folder = show23::input_paths::inspect(options.logs_folder);
+        if (folder.error != show23::input_paths::path_error::none || !folder.directory)
         {
             result.code = "no-logs";
             result.error = "The game's logs folder is missing or is not a plain folder.";
@@ -475,7 +493,7 @@ namespace support
         std::sort(prefixes.begin(), prefixes.end(), [](const auto& a, const auto& b) { return a.size() > b.size(); });
 
         std::vector<candidate> found;
-        collect(options.logs_folder, prefixes, options.group_by_suffix, found);
+        collect(folder.path, prefixes, options.group_by_suffix, found);
         if (found.empty())
         {
             result.code = "no-logs";
@@ -491,8 +509,15 @@ namespace support
         std::map<std::string, std::size_t> run_index;
         std::vector<run> runs;
         std::vector<std::vector<const candidate*>> run_files;
+        std::map<std::string, const candidate*> edition_logs;
         for (const auto& item : found)
         {
+            if (!item.edition_prefix.empty())
+            {
+                auto& latest = edition_logs[item.edition_prefix];
+                if (!latest || item.order > latest->order) latest = &item;
+                continue;
+            }
             auto [entry, added] = run_index.try_emplace(item.run, runs.size());
             if (added)
             {
@@ -518,6 +543,7 @@ namespace support
         const auto wanted = (std::min)((std::max)(options.runs, std::size_t{1}), std::size_t{5});
 
         std::vector<const candidate*> selected;
+        for (const auto& [prefix, log] : edition_logs) selected.push_back(log);
         std::size_t kept_runs = 0;
         for (std::size_t i = 0; i < order.size() && kept_runs < wanted; ++i)
         {

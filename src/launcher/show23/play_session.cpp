@@ -321,7 +321,7 @@ namespace show23
 
     const char* phase_name(play_phase phase)
     {
-        return std::array{"idle", "checking", "preparing", "certificates", "server", "playing", "stopping", "saving", "editionBuild"}[static_cast<std::size_t>(phase)];
+        return std::array{"idle", "checking", "preparing", "certificates", "server", "playing", "stopping", "saving", "editionBuild", "editionOriginals"}[static_cast<std::size_t>(phase)];
     }
 
     static play_result run_game(const games::game_descriptor& game, const play_request& request, const play_options& options)

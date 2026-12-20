@@ -12,8 +12,10 @@
 #include "games/show26.hpp"
 #include "games/show24/faces.hpp"
 #include "games/show24/online.hpp"
+#include "games/show24/originals.hpp"
 #include "mods/game_mods.hpp"
 #include <utils/logger.hpp>
+#include <utils/named_mutex.hpp>
 #include "pvp/friend_match.hpp"
 #include "mod_commands.hpp"
 #include "roster_commands.hpp"
@@ -167,6 +169,14 @@ namespace commands
             bool repair_busy{}, repair_success{};
             std::string repair_error;
             std::jthread runtime_worker;
+            bool originals_busy{};
+            std::atomic_bool originals_cancel{};
+            show23::fs::path originals_runtime, originals_base;
+            std::string originals_marker;
+            const char* originals_state = "notChecked";
+            std::optional<show24::originals::report> originals_report;
+            show24::originals::progress originals_progress;
+            std::jthread originals_worker;
 
             std::atomic_bool importing_cards{};
             std::atomic_bool cancel_cards{};
@@ -192,6 +202,11 @@ namespace commands
             void register_game(cef::cef_ui& ui);
             void write_tile(rapidjson::Value& tile, rapidjson::Document::AllocatorType& allocator);
             void verify_runtime_for(const show23::fs::path& install);
+            bool start_originals(const show23::fs::path& install, const show23::fs::path& base,
+                                 const parts::installed_runtime& runtime, bool again, const show23::fs::path& source = {},
+                                 bool download_finished = false);
+            void write_originals(rapidjson::Document& response, const show23::fs::path& base,
+                                 const parts::installed_runtime& runtime);
             bool start_runtime_change(std::optional<parts::runtime_change> action, std::string target);
             bool play_active() const;
             bool playing_online() const;
@@ -546,6 +561,121 @@ namespace commands
             catch (...) { runtime_worker_busy = false; }
         }
 
+        bool game_session::start_originals(const show23::fs::path& install, const show23::fs::path& base,
+                                           const parts::installed_runtime& runtime, bool again, const show23::fs::path& source,
+                                           bool download_finished)
+        {
+            namespace originals = show24::originals;
+            if (&descriptor != &games::show24intl || shutting_down || !versioned_start::unlocked() ||
+                setup_busy || verify.busy || runtime_worker_busy || play_active() ||
+                (!download_finished && game_channel_commands::busy(descriptor.key)))
+                return false;
+            auto marker = originals::marker(runtime);
+            if (base.empty() || marker.empty()) return false;
+            const auto same = originals_runtime == runtime.root && originals_base == base && originals_marker == marker;
+            if (!again && same) return false;
+            if (parts::runtime_in_use(install)) return false;
+            if (!same) originals_report.reset();
+            originals_runtime = runtime.root;
+            originals_base = base;
+            originals_marker = std::move(marker);
+            originals_state = "notChecked";
+            originals_progress = {};
+            originals_cancel = false;
+            originals_busy = runtime_worker_busy = true;
+            try
+            {
+                originals_worker = std::jthread([this, install, base, runtime, source, again]
+                {
+                    namespace originals = show24::originals;
+                    originals::outcome result{"notChecked"};
+                    bool retry = false;
+                    try
+                    {
+                        show23::play_options options;
+                        options.stop = [this] { return originals_cancel.load() || shutting_down.load(); };
+                        options.originals_progress = [this](const auto& count)
+                        {
+                            std::lock_guard lock(verify.mutex);
+                            originals_progress = count;
+                        };
+                        utils::named_mutex activity(descriptor.activity_mutex);
+                        if (activity.try_lock(std::chrono::milliseconds(0)))
+                        {
+                            std::unique_lock lock(activity, std::adopt_lock);
+                            const parts::runtime_lease lease(install, true, "edition originals", options.stop);
+                            const auto now = parts::read_runtime(install);
+                            if (lease && now.root == runtime.root && originals::marker(now) == originals::marker(runtime))
+                            {
+                                std::string error;
+                                result.status = "error";
+                                const auto spec = originals::read_marker(now);
+                                if (spec && parts::verify_play_runtime(now, launcher_update::running_version(), error,
+                                    descriptor.server_script, options.stop))
+                                {
+                                    const auto server = show23::server_paths(parts::component_folder(now, parts::id::server), descriptor);
+                                    show23::play_request request{install, base, server.python, server.script,
+                                        parts::component_folder(now, parts::id::emulator)};
+                                    result = originals::prepare(request, *spec, source, options, again);
+                                }
+                            }
+                            else retry = !options.stop();
+                        }
+                        else retry = true;
+                    }
+                    catch (...) { result.status = "error"; }
+                    originals::remember_status(runtime, result.status);
+                    result.pins.clear();
+                    std::lock_guard completed(verify.mutex);
+                    if (retry) originals_marker.clear();
+                    if (std::string_view(result.status) != "notChecked") originals_report = std::move(result.details);
+                    originals_state = originals_report && std::string_view(result.status) == "notChecked" ? "missing" : result.status;
+                    originals_busy = runtime_worker_busy = false;
+                });
+                return true;
+            }
+            catch (...) { originals_busy = runtime_worker_busy = false; }
+            return false;
+        }
+
+        void game_session::write_originals(rapidjson::Document& response, const show23::fs::path& base,
+                                           const parts::installed_runtime& runtime)
+        {
+            namespace originals = show24::originals;
+            auto& a = response.GetAllocator();
+            if (!base.empty()) response.AddMember("baseFolder", json(utils::string::path_to_utf8(base), a), a);
+            const auto marker = originals::marker(runtime);
+            if (marker.empty()) return;
+            const auto current = originals_runtime == runtime.root && originals_base == base && marker == originals_marker;
+            rapidjson::Value item(rapidjson::kObjectType);
+            item.AddMember("state", rapidjson::StringRef(current ? originals_state : "notChecked"), a);
+            item.AddMember("busy", current && (originals_busy || play_status == show23::play_phase::editionOriginals), a);
+            item.AddMember("cancelable", current && originals_busy, a);
+            if (current)
+            {
+                item.AddMember("filesDone", originals_progress.files, a);
+                item.AddMember("filesTotal", originals_progress.total_files, a);
+                item.AddMember("bytesDone", originals_progress.bytes, a);
+                item.AddMember("bytesTotal", originals_progress.total_bytes, a);
+            }
+            if (current && originals_report)
+            {
+                rapidjson::Value rows(rapidjson::kArrayType);
+                for (const auto& file : originals_report->files)
+                {
+                    rapidjson::Value row(rapidjson::kObjectType);
+                    row.AddMember("group", json(file.group, a), a);
+                    row.AddMember("state", json(file.state, a), a);
+                    row.AddMember("where", json(file.where, a), a);
+                    if (!file.found.empty()) row.AddMember("found", json(file.found, a), a);
+                    if (!file.source_state.empty()) row.AddMember("sourceState", json(file.source_state, a), a);
+                    rows.PushBack(row, a);
+                }
+                item.AddMember("files", rows, a);
+            }
+            response.AddMember("originals", item, a);
+        }
+
         rapidjson::Value write_findings(const std::vector<show23::finding>& rows, rapidjson::Document::AllocatorType& allocator)
         {
             rapidjson::Value findings(rapidjson::kArrayType);
@@ -892,6 +1022,12 @@ namespace commands
                     repair_success = error.empty();
                     repair_error = std::move(error);
                     repair_busy = runtime_worker_busy = false;
+                    if (repair_success && &descriptor == &games::show24intl)
+                    {
+                        const auto game = descriptor.inspect(install);
+                        if (game.state == show23::record_state::ready && game.record)
+                            start_originals(install, game.record->base.path, parts::read_runtime(install), false);
+                    }
                 });
                 return true;
             }
@@ -902,6 +1038,28 @@ namespace commands
         void game_session::register_game(cef::cef_ui& ui)
         {
             const auto& command = names();
+            if (&descriptor == &games::show24intl)
+            {
+                ui.add_command("check-show24intl-originals", [this](const auto& value, rapidjson::Document& response)
+                {
+                    response.SetBool(false);
+                    const auto install = descriptor.install_folder();
+                    if (!install) return;
+                    const auto game = descriptor.inspect(*install);
+                    if (game.state != show23::record_state::ready || !game.record) return;
+                    const auto source = string(value, "source");
+                    if (source.find('\0') != source.npos) return;
+                    std::lock_guard lock(verify.mutex);
+                    response.SetBool(start_originals(*install, game.record->base.path, parts::read_runtime(*install),
+                        true, utils::string::utf8_to_path(source)));
+                });
+                ui.add_command("cancel-show24intl-originals", [this](const auto&, rapidjson::Document& response)
+                {
+                    std::lock_guard lock(verify.mutex);
+                    if (originals_busy) originals_cancel = true;
+                    response.SetBool(originals_busy);
+                });
+            }
             if (&descriptor == &games::show24intl) ui.add_command("get-show24intl-base", [](const auto&, rapidjson::Document& response)
             {
                 // Read only the saved 1.00 base. A missing update can put its path in source_path.
@@ -942,6 +1100,14 @@ namespace commands
                     status.fresh_source = game_channel::source_name(game_channel::source_of(game_channel::packages_root(),
                         descriptor.key, launcher_bundle(descriptor), *install));
                 write_game_status(response, install, game, status, first_start);
+                if (install && game.record && &descriptor == &games::show24intl)
+                {
+                    const auto runtime = parts::read_runtime(*install);
+                    const auto& base = game.record->base.path;
+                    std::lock_guard lock(verify.mutex);
+                    if (set_up) start_originals(*install, base, runtime, false);
+                    write_originals(response, base, runtime);
+                }
                 response.AddMember("cardImporting", card_importing, response.GetAllocator());
                 // A set-up game with no engine and server and no launcher bundle to stage at Play: the page
                 // offers the install from Home (downloading the set if needed) instead of a verification error.
@@ -1068,8 +1234,16 @@ namespace commands
                             runtime_status = std::move(checked);
                             sync_card_install(runtime_target);
                         }
+                        const auto finished = outcome.finished();
                         setup_result = std::move(outcome);
                         setup_busy = false;
+                        if (finished && runtime_target && &descriptor == &games::show24intl)
+                        {
+                            originals_marker.clear();
+                            const auto recorded = descriptor.inspect(*runtime_target);
+                            if (recorded.record)
+                                start_originals(*runtime_target, recorded.record->base.path, parts::read_runtime(*runtime_target), false);
+                        }
                     });
                     response.SetObject();
                     response.AddMember("busy", true, response.GetAllocator());
@@ -1423,6 +1597,26 @@ namespace commands
                                     options.server_stop_wait = show24::online::stop_wait;
                                     options.online_timeout = show24::online::runtime_env_timeout;
                                     options.stop = [this] { return play_stop.load(); };
+                                    if (&descriptor == &games::show24intl)
+                                    {
+                                        std::lock_guard lock(verify.mutex);
+                                        originals_runtime = runtime.root;
+                                        originals_base = request.base;
+                                        originals_marker = show24::originals::marker(runtime);
+                                        originals_progress = {};
+                                        options.originals_progress = [this](const auto& count)
+                                        {
+                                            std::lock_guard update(verify.mutex);
+                                            originals_progress = count;
+                                        };
+                                        options.originals_status = [this, &runtime](const auto& result)
+                                        {
+                                            show24::originals::remember_status(runtime, result.status);
+                                            std::lock_guard update(verify.mutex);
+                                            originals_state = result.status;
+                                            originals_report = result.details;
+                                        };
+                                    }
                                     options.stop_now = [] { return cut_stops.load(); };
                                     options.server_stop_timed_out = [this] { server_stop_timed_out = true; };
                                     options.server_ended = [this](std::optional<DWORD> code)
@@ -1741,11 +1935,13 @@ namespace commands
         setup_canceled = true;
         play_stop = true;
         cancel_cards = true;
+        originals_cancel = true;
         // A Play worker may already be joining the importer. Let it do that first.
         if (play_worker.joinable()) play_worker.join();
         if (card_worker.joinable()) card_worker.join();
         if (setup_worker.joinable()) setup_worker.join();
         if (runtime_worker.joinable()) runtime_worker.join();
+        if (originals_worker.joinable()) originals_worker.join();
         if (verify_worker.joinable()) verify_worker.join();
         if (card_record_dirty) save_card_request(card_request);
     }
@@ -1865,6 +2061,13 @@ namespace commands
                     // The next status read inspects the runtime again and can offer the new set.
                     std::lock_guard lock(tile->verify.mutex);
                     if (!tile->runtime_worker_busy) tile->runtime_target.reset();
+                    if (&tile->descriptor == &games::show24intl)
+                    {
+                        const auto install = tile->descriptor.install_folder();
+                        const auto game = install ? tile->descriptor.inspect(*install) : show23::game_presence{};
+                        if (install && game.state == show23::record_state::ready && game.record)
+                            tile->start_originals(*install, game.record->base.path, parts::read_runtime(*install), false, {}, true);
+                    }
                 }});
         }
         game_channel_commands::register_commands(ui, std::move(channels));

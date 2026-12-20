@@ -260,6 +260,7 @@
         const from = current();
         if (!from) return focus(topLayer() ? firstIn(topLayer()) : pageDefault(activePage()));
         const vertical = direction === 'up' || direction === 'down';
+        if (vertical && from.hasAttribute('data-focus-scroll') && scrollStep(from, direction === 'down' ? 1 : -1)) return true;
         const ordered = vertical && from.closest(ORDERED);
         const available = candidates();
         if (ordered) {
@@ -287,6 +288,14 @@
         // Nothing further that way: show more of a long page or popup instead.
         if (direction === 'up' || direction === 'down') scrollFrom(from, direction === 'down' ? 1 : -1);
         return false;
+    }
+
+    function scrollStep(node, sign) {
+        const end = node.scrollHeight - node.clientHeight;
+        if (typeof node.scrollBy !== 'function' || end <= 0 ||
+            (sign < 0 ? node.scrollTop <= 0 : node.scrollTop >= end - 1)) return false;
+        node.scrollBy({ top: sign * node.clientHeight * 0.4, behavior: 'smooth' });
+        return true;
     }
 
     function scrollFrom(element, sign) {

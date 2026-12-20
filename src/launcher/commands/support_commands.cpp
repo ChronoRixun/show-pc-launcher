@@ -194,6 +194,8 @@ namespace commands::support_commands
             target.name = game.display_name;
             target.prefixes = {"engine", "server-console", "server-certs", "prepare",
                 "card-import", "ratings-import", "face-import", "unpack"};
+            if (&game == &games::show24intl)
+                target.prefixes.insert(target.prefixes.end(), {"edition", "edition-originals"});
             if (const auto install = game.install_folder())
             {
                 target.folder = *install / "data" / "logs";
@@ -439,12 +441,16 @@ namespace commands::support_commands
             support::write_diagnostics(response);
         });
 
-        // { text } -> { success }: plain text for the clipboard (the diagnostics report), at most 64 KiB.
+        // { text, redact? } -> { success }: plain text for the clipboard.
         cef_ui.add_command("copy-to-clipboard", [&cef_ui](const rapidjson::Value& value, rapidjson::Document& response)
         {
-            const bool valid = value.IsObject() && value.HasMember("text") && value["text"].IsString() && value["text"].GetStringLength() <= 65536;
-            set_success(response, valid && !utils::test_instance::active() &&
-                support::copy_text(std::string(value["text"].GetString(), value["text"].GetStringLength()), cef_ui.get_window()));
+            const auto redact = value.IsObject() && value.HasMember("redact") && value["redact"].IsBool() && value["redact"].GetBool();
+            const bool valid = value.IsObject() && value.HasMember("text") && value["text"].IsString() &&
+                value["text"].GetStringLength() <= (redact ? 2u * 1024 * 1024 : 65536u);
+            if (!valid || utils::test_instance::active()) { set_success(response, false); return; }
+            std::string text(value["text"].GetString(), value["text"].GetStringLength());
+            if (redact) text = support::redact(text, support::current_redactions());
+            set_success(response, support::copy_text(text, cef_ui.get_window()));
         });
 
         // { game, runs?, sinceHours?, settings?, plan? } -> { success, path, name, folder, bytes, files, trimmed },

@@ -150,6 +150,20 @@
                         <p class="status-line" id="play-mods-skipped" role="status" hidden></p>
                         <p class="status-line" id="play-online-notice" role="status" hidden></p>
                         <p class="status-line" id="game-status" role="status" hidden></p>
+                        <p class="status-line" id="originals-mods-note" data-i18n="originals.mods" hidden></p>
+                        <section id="originals-panel" class="panel" aria-labelledby="originals-title" hidden>
+                            <h2 class="section-h" id="originals-title" data-i18n="originals.title">Original files</h2>
+                            <p id="originals-status" role="status"></p>
+                            <p id="originals-base" class="mono"></p>
+                            <progress id="originals-progress" data-i18n-aria="originals.checking" hidden></progress>
+                            <div class="log" id="originals-list" role="region" aria-labelledby="originals-title" tabindex="0" data-focus-scroll hidden></div>
+                            <div class="actions">
+                                <button type="button" id="originals-recheck" class="btn btn-secondary" data-i18n="originals.again">Check again</button>
+                                <button type="button" id="originals-folder" class="btn btn-secondary" data-i18n="originals.choose">Choose a folder with the originals</button>
+                                <button type="button" id="originals-copy" class="btn btn-secondary" data-i18n="originals.copy">Copy list</button>
+                                <button type="button" id="originals-cancel" class="btn btn-secondary" data-i18n="common.cancel" hidden>Cancel</button>
+                            </div>
+                        </section>
                         <p class="status-line game-source-notice" id="startup-notice" role="status" hidden></p>
                         <p class="status-line game-source-notice" id="game-source-notice" role="status" hidden></p>
                         <div class="status-line game-source-notice" id="discord-presence-notice" role="status" hidden>

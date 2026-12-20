@@ -223,6 +223,8 @@ TEST(log_bundle_reads_only_plain_log_files_of_the_logs_folder)
     // 2 = SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE. Without Developer Mode this may fail, and
     // then the link assertion is skipped on this machine (the folder checks above still run).
     const bool linked = create_link && create_link(link.c_str(), target.c_str(), 2) != 0;
+    const auto hard_link = logs / "engine-20261210-180538-105-1.log";
+    CHECK(CreateHardLinkW(hard_link.c_str(), target.c_str(), nullptr));
 
     const auto result = support::create_bundle(options_for(fixture));
     CHECK(result.success);
@@ -233,6 +235,7 @@ TEST(log_bundle_reads_only_plain_log_files_of_the_logs_folder)
     CHECK(!has_name(result.files, "folder-20261210-180533-102-1.log"));
     // Some test machines cannot create a symlink without elevation; the rest of the check still stands.
     CHECK(!linked || !has_name(result.files, "engine-20261210-180537-104-1.log"));
+    CHECK(!has_name(result.files, "engine-20261210-180538-105-1.log"));
 }
 
 TEST(log_bundle_redacts_user_name_profile_and_computer_name)

@@ -151,6 +151,89 @@ test('International Classic explains the demo on Home and Setup and offers no Mo
     assert.equal(view.id('setup-update').hidden, true);
 });
 
+test('International Classic lists all originals, scrolls with keyboard and controller, and checks only once per action', async () => {
+    const groups = ['rosters', 'logos', 'uniforms', 'menus'];
+    const files = Array.from({ length: 160 }, (_, i) => ({
+        group: groups[i % groups.length], state: i === 0 ? 'changed' : i === 1 ? 'unreadable' : 'missing',
+        where: 'Q:\\Base ü\\synthetic-' + i, ...(i === 0 ? { found: 'f'.repeat(64), sourceState: 'missing' } : {})
+    }));
+    const requests = [];
+    let releasePicker, releaseCheck, clipboard;
+    const view = openWith('24intl', {
+        'get-show24intl': { ready: true, folder: 'Q:\\Install', baseFolder: 'Q:\\Base ü',
+            originals: { state: 'missing', files } },
+        'browse-folder': () => new Promise(resolve => { releasePicker = resolve; }),
+        'check-show24intl-originals': payload => {
+            requests.push(payload.source);
+            return new Promise(resolve => { releaseCheck = resolve; });
+        },
+        'copy-to-clipboard': payload => { clipboard = payload; return { success: true }; }
+    });
+    await view.clock.advance(0);
+    view.id('show24intl').click();
+    await view.clock.advance(0);
+    const list = view.id('originals-list');
+    assert.equal(view.id('play').disabled, true);
+    assert.match(view.id('originals-status').textContent, /160/);
+    assert.match(view.id('game-meta').textContent, /Install.*Base ü/);
+    assert.equal(list.querySelectorAll('li').length, 160);
+    assert.deepEqual([...list.querySelectorAll('h3')].map(row => row.textContent),
+        ['Rosters', 'Logos and scoreboards', 'Uniforms', 'Menu text']);
+    assert.match(list.textContent, /ffff.*Other folder · missing/);
+    assert.match(list.textContent, /can’t be read/);
+    const deltas = [];
+    list.scrollHeight = 1000;
+    list.clientHeight = 200;
+    list.scrollBy = ({ top }) => deltas.push(top);
+    list.focus();
+    view.window.FocusNav.press('ArrowDown', 'key');
+    await view.clock.advance(500);
+    view.window.FocusNav.press('ArrowDown', 'pad');
+    assert.deepEqual(deltas, [80, 80]);
+    assert.equal(view.document.activeElement.id, 'originals-list');
+
+    view.id('originals-folder').click();
+    view.id('originals-folder').click();
+    await view.clock.advance(0);
+    releasePicker('Q:\\Backup folder');
+    await view.clock.advance(0);
+    assert.deepEqual(requests, ['Q:\\Backup folder']);
+    releaseCheck(true);
+    await view.clock.advance(0);
+    assert.equal(view.document.activeElement.id, 'originals-folder');
+    view.id('originals-recheck').click();
+    view.id('originals-recheck').click();
+    await view.clock.advance(0);
+    assert.deepEqual(requests, ['Q:\\Backup folder', '']);
+    releaseCheck(true);
+    await view.clock.advance(0);
+    assert.equal(view.document.activeElement.id, 'originals-recheck');
+    view.id('originals-copy').click();
+    await view.clock.advance(0);
+    assert.equal(clipboard.redact, true);
+    assert.match(clipboard.text, /synthetic-159/);
+});
+
+for (const [language, choose, again] of [
+    ['en', 'Choose a folder with the originals', 'Check again'],
+    ['fr', 'Choisir un dossier avec les fichiers d’origine', 'Vérifier à nouveau'],
+    ['es', 'Elegir una carpeta con los originales', 'Comprobar de nuevo'],
+    ['ru', 'Выбрать папку с исходными файлами', 'Проверить снова']
+]) {
+    test('International Classic originals instructions are shown in ' + language, async () => {
+        const view = openWith('24intl', {
+            'get-settings': { language },
+            'get-show24intl': { ready: true, originals: { state: 'notChecked' } }
+        });
+        await view.clock.advance(0);
+        view.id('show24intl').click();
+        await view.clock.advance(0);
+        assert.equal(view.id('originals-panel').hidden, false);
+        assert.equal(view.id('originals-folder').textContent, choose);
+        assert.equal(view.id('originals-recheck').textContent, again);
+    });
+}
+
 async function classicPicker(source, language = 'en') {
     const submitted = [];
     const view = openWith('24intl', {
@@ -264,6 +347,9 @@ const longRefusal = editionRefusal.padEnd(300, 'x');
 for (const { name, year, code, log, message, detail } of [
     { name: 'shows the matching refusal line with a 300-character limit', year: '24intl', code: 1,
         log: 'Starting engine\r\n' + longRefusal + ' (truncated)\r\nExiting', message: editionMessage, detail: longRefusal },
+    { name: 'points to the originals panel when the engine names a menu file', year: '24intl', code: 1,
+        log: 'ERROR: International Classic: frontend.lang_en changed',
+        message: 'frontend.lang_en is not the original file. See Original files below.' },
     { name: 'keeps the generic message when the prefix is mid-line', year: '24intl', code: 1,
         log: 'Log entry: ' + editionRefusal },
     { name: 'keeps the generic message for another exit code', year: '24intl', code: 2, log: editionRefusal },

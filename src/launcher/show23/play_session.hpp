@@ -9,11 +9,12 @@
 #include <functional>
 
 namespace show24::online { class match_poller; }
+namespace show24::originals { struct progress; struct outcome; }
 
 namespace show23
 {
     // saving: a server with a stop file is still finishing after about a second (a match result).
-    enum class play_phase { idle, checking, preparing, certificates, server, playing, stopping, saving, editionBuild };
+    enum class play_phase { idle, checking, preparing, certificates, server, playing, stopping, saving, editionBuild, editionOriginals };
 
     struct play_result
     {
@@ -65,6 +66,7 @@ namespace show23
         // (BB_SHOW20_OVERLAY_DIR) and the server serves the 1.08 art (--art-108). Both or neither.
         fs::path art_overlay;
         bool offline_only{};
+        fs::path edition_originals;
     };
 
     struct play_options
@@ -89,6 +91,8 @@ namespace show23
         std::function<void(std::optional<DWORD>)> server_ended;
         // Online setup failed but Play continues offline: the reason code (onlineExit, ...).
         std::function<void(const char*)> online_fallback;
+        std::function<void(const show24::originals::progress&)> originals_progress;
+        std::function<void(const show24::originals::outcome&)> originals_status;
     };
 
     // Paths already resolved by the Play session before starting the engine.

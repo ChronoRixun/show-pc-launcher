@@ -4,6 +4,7 @@
 #include "report_rules.hpp"
 #include "commands/show26_preview.hpp"
 #include "games/show24/edition.hpp"
+#include "games/show24/originals.hpp"
 #include "games/show26.hpp"
 #include "games/game.hpp"
 #include "show23/game_record.hpp"
@@ -224,6 +225,12 @@ namespace support
                 case pack_status::verification_failed: value = {"verification failed", "support.report.packFailed"}; break;
                 }
                 report.row("pack", "International Classic pack", value);
+                const auto original = install ? show24::originals::diagnostics(parts::read_runtime(*install)) : "notNeeded";
+                if (original == "complete") value = {"complete", "originals.complete"};
+                else if (original == "missing") value = {"files missing", "originals.filesMissing"};
+                else if (original == "notNeeded") value = {"not needed", "originals.notNeeded"};
+                else value = {"not checked", "originals.notChecked"};
+                report.row("originals", "International Classic originals", value);
             }
         }
     }

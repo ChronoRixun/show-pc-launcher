@@ -32,6 +32,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 import feature_runs
 import winzip_aes
 from launcher_cdp import LOOPBACK, TIMEOUT_SCALE, scaled, session
+from native import dummy_edition_originals
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import launcher_brand as brand  # noqa: E402
 from update_e2e_game import feed as game_feed  # noqa: E402
@@ -5466,7 +5467,7 @@ pack = {'edition': EDITION, 'revision': REVISION,
         local = dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine), LAUNCHER_FIXTURE_SERVER_OUTPUT=str(server),
                      LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}", LAUNCHER_FIXTURE_SERVER_HOST="127.0.0.24",
                      LAUNCHER_FIXTURE_SHOW24_REFERENCE=str(refs), LAUNCHER_FIXTURE_BUILDS=str(builds),
-                     BB_EDITION="stale", BB_EDITION_TEAMS="99", BB_MODS_MANIFEST="stale")
+                     BB_EDITION="stale", BB_EDITION_TEAMS="99", BB_EDITION_ORIGINALS="stale", BB_MODS_MANIFEST="stale")
         with session(instance, port, exe, local) as launcher:
             tile = next(row for row in launcher.command("get-games") if row["key"] == "show24intl")
             assert not tile["features"]["mods"] and tile["features"]["runtimeChannel"], tile
@@ -5503,6 +5504,7 @@ pack = {'edition': EDITION, 'revision': REVISION,
                 values = trace["environment"]
                 expect(values["BB_EDITION"], "intl-classic")
                 assert "BB_EDITION_TEAMS" not in values and "--show24-pvp" not in trace["argv"], trace
+                assert "BB_EDITION_ORIGINALS" not in values
                 expect(Path(values["BB_MODS_MANIFEST"]), manifest)
                 expect(Path(values["BB_GPU_USER_DIR"]), install / "data/profiles/default/engine/user")
                 expect(manifest.read_bytes(), b"BBMODS1\nF\tPS4/asset.bin\tfiles/PS4/asset.bin\n")
@@ -5536,6 +5538,178 @@ pack = {'edition': EDITION, 'revision': REVISION,
             expect(tree_digest(stock), before)
             assert not visible_windows(launcher.pid)
     return {"serverPolicies": 2, "successfulPlays": 5, "refusals": 1}
+
+
+def show24intl_originals(work, exe, env, name):
+    """Activate a fixture set after Setup, then exercise the originals contract off-screen."""
+    version = "0.1.3"
+    root = work / "intl-originals"
+    draft = root / "draft"
+    marker = dict(schema=1, files=dummy_edition_originals.FILE_COUNT, bytes=dummy_edition_originals.TOTAL_BYTES)
+    stage_bundle(draft, version, "show24intl",
+                 flags={"profile": {"edition": "intl-classic"}, "server": {"offline_only_v1": True}},
+                 edition_builder={"build_overlay.py": (NATIVE / "dummy_edition_originals.py").read_bytes(),
+                                  "originals-v1.json": json.dumps(marker).encode("ascii")})
+    assets = RUNTIME_SET["build"](draft, version, "show24intl", "1.9.13",
+                                  capabilities=["edition-originals-v1", "offline-only-v1"])
+    source = SimpleNamespace(repo="ChronoRixun/show24IC-pc", sets={version: assets}, tampered={})
+    original_name = dummy_edition_originals.fixtures()[0][0]
+    digests = []
+    for modded in (False, True):
+        instance = f"{name}-originals-{int(modded)}"
+        case = root / instance
+        base, install = case / "base ü", case / "install ü"
+        wrong, good = case / "wrong folder", case / "good folder"
+        pause, engine, builds, refs = (case / leaf for leaf in ("pause", "engine.json", "builds", "refs.json"))
+        store = install / "data/edition-originals"
+        inventory = store / "originals.json"
+        report = install / "data/edition-pack/originals-report.json"
+        data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+        shutil.copytree(CEF, data / "data/cef/release")
+        shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+        write(refs, json.dumps({"base": show24_game_folder(base, False),
+                                "update": show24_game_folder(case / "update", True)}).encode())
+        for i, (path, _, body) in enumerate(dummy_edition_originals.items()):
+            if i % 40 == 0:
+                write(good / path, body)
+            write(base / path, b"Synthetic modified input" if modded and i % 40 == 0 else body)
+        write(wrong / "unrelated.txt", b"Synthetic backup")
+        if not modded:
+            write(pause, b"pause first collect")
+        inputs = (base, wrong, good)
+        before = list(map(tree_digest, inputs))
+        port, first, second = available_ports()
+        game = {"game": "show24intl"}
+        local = dict(env, LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}",
+            LAUNCHER_FIXTURE_SHOW24_REFERENCE=str(refs), LAUNCHER_FIXTURE_BUILDS=str(builds),
+            LAUNCHER_FIXTURE_ORIGINALS_PAUSE=str(pause), LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine),
+            BB_EDITION_ORIGINALS="stale")
+        with game_feed(source) as (feed, _), session(instance, port, exe, dict(
+            local, LAUNCHER_FIXTURE_PORT=str(feed))) as launcher:
+            def checked(state):
+                return launcher.wait_command("get-show24intl", lambda row: not row["checkingRuntime"] and
+                    row.get("originals", {}).get("state") == state and not row["originals"]["busy"], timeout=90)
+
+            def play():
+                engine.unlink(missing_ok=True)
+                launcher.wait_command("get-show24intl", lambda row: row["ready"] and not row["checkingRuntime"])
+                expect(launcher.command("play-show24intl", {}), True)
+                row = launcher.wait_command("get-show24intl-play", lambda state:
+                    state["phase"] == "playing" and engine.exists() or "result" in state, timeout=90)
+                assert row["phase"] == "playing", row
+                trace = json.loads(engine.read_bytes())
+                expect(Path(trace["environment"]["BB_EDITION_ORIGINALS"]), store)
+                expect(builds.read_text().splitlines(), ["store"])
+                assert not visible_windows(trace["pid"])
+                expect(launcher.command("stop-show24intl-play"), True)
+                launcher.wait_command("get-show24intl-play", lambda state: state["phase"] == "idle")
+
+            expect(launcher.command("setup-show24intl", {"kind": "folder", "base": str(base),
+                                                         "install": str(install)}), {"busy": True})
+            done = launcher.wait_command("get-show24intl-setup", lambda row: not row["busy"])
+            expect(done["stages"]["finish"]["state"], "done")
+            waiting = launcher.wait_command("get-show24intl", lambda row: not row["checkingRuntime"])
+            assert waiting["setUp"] and "originals" not in waiting and not report.is_file(), waiting
+            expect(launcher.command("check-game-channel", game), True)
+            offered = launcher.wait_command("get-game-channel", lambda row: not row["busy"], game)
+            expect(offered["latest"], version)
+            expect(launcher.command("download-game-channel", {**game, "version": version, "activate": True}), True)
+            installed = launcher.wait_command("get-game-channel", lambda row: not row["busy"], game, timeout=75)
+            expect(installed["installed"], version)
+            profile = json.loads((install / f"manifests/{version}/profile.json").read_bytes())
+            expect(set(profile), {"schema", "part", "version", "channel", "min_launcher", "files", "compatibility", "edition"})
+            assert any(row["path"] == "edition/originals-v1.json" and row["size"] > 0 for row in profile["files"])
+            if modded:
+                missing = checked("missing")["originals"]["files"]
+                expect(len(missing), 4)
+                expect(missing[0]["where"], str(base / original_name))
+                launcher.evaluate("document.getElementById('show24intl').click()")
+                launcher.wait_command("get-show24intl", lambda _: launcher.evaluate(
+                    "!document.getElementById('originals-panel').hidden && document.getElementById('play').disabled"))
+                expect(launcher.command("play-show24intl", {}), True)
+                refused = launcher.wait_command("get-show24intl-play", lambda row: "result" in row)
+                expect(refused["result"], "originalsMissing")
+                assert not engine.exists()
+                launcher.wait_command("get-show24intl", lambda row: not row["checkingRuntime"])
+                expect(launcher.command("check-show24intl-originals", {"source": str(wrong)}), True)
+                expect([row["sourceState"] for row in checked("missing")["originals"]["files"]], ["missing"] * 4)
+                expect(launcher.command("check-show24intl-originals", {"source": str(good)}), True)
+                checked("complete")
+            else:
+                active = launcher.wait_command("get-show24intl", lambda row:
+                    row.get("originals", {}).get("filesDone") == 1 and (store / original_name).is_file(), timeout=90)
+                assert active["originals"]["busy"] and not inventory.exists(), active
+                expect(launcher.command("cancel-show24intl-originals"), True)
+                checked("notChecked")
+                partial = (store / original_name).stat().st_mtime_ns
+                pause.unlink()
+                expect(launcher.command("check-show24intl-originals"), True)
+                checked("complete")
+                expect((store / original_name).stat().st_mtime_ns, partial)
+            saved = json.loads(inventory.read_bytes())
+            expect((len(saved["files"]), saved["bytes"]), (marker["files"], marker["bytes"]))
+            play()
+            expect(list(map(tree_digest, inputs)), before)
+            digests.append(tree_digest(install / f"data/edition-pack/{version}/files"))
+            if not modded:
+                original = base / original_name
+                original.write_bytes(b"Synthetic mod after collect")
+                play()
+                original.write_bytes(next(dummy_edition_originals.items())[2])
+                write(store / original_name, b"damaged stored original")
+                play()
+                expect((store / original_name).read_bytes(), original.read_bytes())
+                expect(tree_digest(base), before[0])
+            answer = launcher.command("save-support-logs", game)
+            assert answer["success"], answer
+            with ZipFile(answer["path"]) as archive:
+                logs = archive.namelist()
+                expect(sum(leaf.startswith("logs/edition-originals-") for leaf in logs), 1)
+                expect(sum(leaf.startswith("logs/edition-") and not leaf.startswith("logs/edition-originals-")
+                           for leaf in logs), 1)
+                assert not any("edition-pack" in leaf or "originals.json" in leaf or "fixture-originals" in leaf for leaf in logs)
+                contents = b"\n".join(archive.read(leaf) for leaf in logs)
+                assert b"fixture-originals" not in contents, contents
+                profile_path = os.environ.get("USERPROFILE", "")
+                if profile_path:
+                    assert profile_path.encode("utf-8").lower() not in contents.lower()
+            diagnostics = diagnostic_section(launcher.command("get-support-diagnostics")["text"],
+                                             "MLB The Show 24 International Classic")
+            assert "International Classic originals: complete" in diagnostics, diagnostics
+            assert not visible_windows(launcher.pid)
+        if not modded:
+            legacy_out = case / "legacy-pack"
+            legacy_args = [sys.executable, "-B", NATIVE / "dummy_edition_originals.py",
+                           "--game", base, "--out", legacy_out]
+            legacy_env = {key: value for key, value in env.items() if not key.upper().startswith("BB_")}
+            legacy_env["LAUNCHER_FIXTURE_BUILDS"] = str(case / "legacy-builds")
+            legacy = subprocess.run(legacy_args, env=legacy_env, capture_output=True,
+                                    creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
+            expect((legacy.returncode, legacy.stdout, legacy.stderr), (0, b"", b""))
+            expect(tree_digest(legacy_out / "files"), digests[0])
+            built = install / f"data/edition-pack/{version}/pack.json"
+            expect((legacy_out / "pack.json").read_bytes(), built.read_bytes())
+            # A same-size edit can only be caught by a content read. Automatic startup
+            # leaves it in place and starts no builder. An explicit retry repairs it.
+            stored = store / original_name
+            modified = b"X" * stored.stat().st_size
+            stored.write_bytes(modified)
+            logs = install / "data/logs"
+            previous = sorted(logs.glob("edition-originals-*.log"))
+            with session(instance, available_ports()[0], exe, local) as restarted:
+                restarted.wait_command("get-show24intl", lambda row:
+                    row.get("originals", {}).get("state") == "complete" and not row["originals"]["busy"])
+                expect(sorted(logs.glob("edition-originals-*.log")), previous)
+                expect(stored.read_bytes(), modified)
+                expect(restarted.command("check-show24intl-originals"), True)
+                restarted.wait_command("get-show24intl", lambda row:
+                    row.get("originals", {}).get("state") == "complete" and not row["originals"]["busy"])
+                expect(stored.read_bytes(), (base / original_name).read_bytes())
+                assert len(list(logs.glob("edition-originals-*.log"))) > len(previous)
+    expect(digests[0], digests[1])
+    return {"originals": marker["files"], "originalBytes": marker["bytes"], "overlayFiles": 154, "successfulPlays": 4,
+            "missingFiles": 4, "partialCopyResumed": True, "setInstalledAfterSetup": 2,
+            "inputTreesUnchanged": 6, "startupMetadataOnly": True, "legacyOverlayIdentical": True, "offscreen": True}
 
 
 def offline_exhibition(work, exe, env, name, year):
@@ -7948,6 +8122,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
         report.check(f"show{year}-offline", lambda year=year: offline_exhibition(work, exe, env, name, year))
     report.check("show24intl-folder", lambda: show24intl_folder(work, exe, env, name))
     report.check("show24intl-pilot", lambda: show24intl_pilot(work, exe, env, name))
+    report.check("show24intl-originals", lambda: show24intl_originals(work, exe, env, name))
     report.check("tiles-independent", lambda: tiles_independent(work, exe, env, name, packager))
     report.check("settings-per-game", lambda: settings_per_game(work, exe, env, name, packager))
     report.check("settings-channel-follow", lambda: settings_channel_follow(work, exe, env, name, packager))

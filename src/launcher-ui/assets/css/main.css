@@ -397,6 +397,10 @@ svg { flex: none; }
 .alert h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-1); }
 .alert p { margin: 6px 0 0; color: var(--text-2); }
 .log { margin: 0; padding: 14px 16px; border-radius: 10px; background: var(--field); border: 1px solid var(--line); font: 12.5px/1.65 var(--font-mono); color: var(--text-2); white-space: pre-wrap; overflow: hidden; }
+#originals-list { max-height: 16rem; overflow: auto; overflow-wrap: anywhere; }
+#originals-list ul { margin: 0 0 0.75rem; }
+#originals-base { overflow-wrap: anywhere; }
+#originals-progress { width: 100%; }
 .log .k { color: var(--text-3); }
 .log .ok { color: var(--success-text); }
 .log .bad { color: var(--danger-text); }

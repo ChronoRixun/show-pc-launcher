@@ -5,6 +5,7 @@
 #include "games/game.hpp"
 #include "games/show24/show24.hpp"
 #include "games/show24/edition.hpp"
+#include "games/show24/originals.hpp"
 #include "presence/presence.hpp"
 #include "show23/input_paths.hpp"
 #include "updater/game_channel.hpp"
@@ -431,9 +432,124 @@ TEST(show24intl_accepts_hard_linked_base_but_rejects_hard_linked_output)
     const auto input_link = source.parent_path() / "input-link.bin";
     CHECK(CreateHardLinkW(input_link.c_str(), source.c_str(), nullptr));
     CHECK(show24::edition::verify_pack(out, f.request.base).has_value());
+    CHECK(!show24::edition::verify_pack(out, f.request.base, {}, true).has_value());
     CHECK(fs::remove(input_link));
 
     const auto output_link = target.parent_path() / "output-link.bin";
     CHECK(CreateHardLinkW(output_link.c_str(), target.c_str(), nullptr));
     CHECK(!show24::edition::verify_pack(out, f.request.base).has_value());
+}
+
+TEST(show24intl_originals_accepts_only_an_installed_nonempty_profile_marker)
+{
+    namespace originals = show24::originals;
+    parts::installed_runtime runtime;
+    CHECK(originals::marker(runtime).empty());
+    parts::manifest profile{};
+    profile.files.push_back({originals::marker_path, 0, std::string(abc_hash)});
+    runtime.manifests[parts::index(parts::id::server)] = profile;
+    runtime.manifests[parts::index(parts::id::server)]->files.front().size = 1;
+    CHECK(originals::marker(runtime).empty());
+    runtime.manifests[parts::index(parts::id::profile)] = profile;
+    CHECK(originals::marker(runtime).empty());
+    runtime.manifests[parts::index(parts::id::profile)]->files.front().size = 1;
+    CHECK(originals::marker(runtime) == abc_hash);
+    fixture f;
+    runtime.root = f.root / "runtime";
+    const auto path = parts::component_folder(runtime, parts::id::profile) / originals::marker_path;
+    write(path, R"({"schema":1,"files":2,"bytes":6})");
+    const auto spec = originals::read_marker(runtime);
+    CHECK(spec && spec->files == 2 && spec->bytes == 6);
+    for (const auto* marker : {R"({"schema":1,"files":0,"bytes":6})", R"({"schema":1,"files":4097,"bytes":6})",
+                              R"({"schema":1,"files":2,"bytes":0})", R"({"schema":1,"files":2,"bytes":4294967297})",
+                              R"({"schema":1,"files":2,"bytes":6,"files":3})", R"({"schema":2,"files":2,"bytes":6})"})
+    {
+        write(path, marker);
+        CHECK(!originals::read_marker(runtime));
+    }
+    runtime.error = "invalid";
+    CHECK(originals::marker(runtime).empty());
+}
+
+TEST(show24intl_originals_report_rejects_invalid_shape_values_and_paths)
+{
+    namespace originals = show24::originals;
+    const fs::path base = LR"(C:\Synthetic Base)";
+    const std::string row = R"({"path":"test/file.bin","group":"menus","state":"missing","expected":null,"found":null,"size":3,"where":"C:/Synthetic Base/test/file.bin"})";
+    const auto report = [](const std::string& rows)
+    {
+        return R"({"schema":1,"complete":false,"checked":2,"bytes":6,"files":[)" + rows + "]}";
+    };
+    const auto valid = report(row);
+    const auto test = [&](const auto& bytes) { return originals::parse_report(bytes, base, {2, 6}).has_value(); };
+    CHECK(test(valid));
+    CHECK(test(R"({"schema":1,"complete":true,"checked":2,"bytes":6,"files":[]})"));
+    auto nullable = valid;
+    nullable.replace(nullable.find("\"size\":3"), 8, "\"size\":null");
+    CHECK(test(nullable));
+    auto large = valid;
+    large.replace(large.find("\"size\":3"), 8, "\"size\":999999.5");
+    CHECK(test(large));
+    CHECK(test(report(row.substr(0, row.size() - 1) + R"(,"source_state":"changed"})")));
+    CHECK(test(report(row.substr(0, row.size() - 1) + R"(,"source_state":null})")));
+    CHECK(!test(""));
+    CHECK(!test(valid + " trailing"));
+    CHECK(!test(valid + std::string(1, '\0')));
+    CHECK(!test(valid + std::string(1024 * 1024, ' ')));
+    CHECK(!test(report("")));
+    CHECK(!test(report(row + "," + row)));
+    for (const auto& [from, to] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
+        {"\"schema\":1", "\"schema\":2"}, {"\"schema\":1", "\"schema\":1,\"extra\":1"},
+        {"\"schema\":1", "\"checked\":1"}, {"\"checked\":2", "\"checked\":0"}, {"\"checked\":2", "\"checked\":4097"},
+        {"\"bytes\":6", "\"bytes\":2"}, {"\"bytes\":6", "\"bytes\":null"}, {"false", "true"},
+        {"\"menus\"", "\"other\""}, {"\"missing\"", "\"available\""}, {"\"size\":3", "\"size\":true"},
+        {"\"size\":3", "\"extra\":3"}, {"\"size\":3", "\"size\":3,\"source_state\":true"},
+        {"\"size\":3", "\"size\":3,\"source_state\":\"available\""},
+        {"\"expected\":null", "\"expected\":\"123\""}, {"\"found\":null", "\"found\":true"},
+        {"test/file.bin", "../file.bin"}, {"test/file.bin", "test/CON.bin"},
+        {"test/file.bin", "D:/file.bin"}, {"test/file.bin", "test\\\\file.bin"},
+        {"test/file.bin", "test/file.bin:stream"}, {"C:/Synthetic Base", "C:/Other Base"},
+        {"\"group\":\"menus\"", "\"path\":\"test/file.bin\""}})
+    {
+        auto invalid = valid;
+        invalid.replace(invalid.find(from), from.size(), to);
+        CHECK(!test(invalid));
+    }
+}
+
+TEST(show24intl_originals_validates_and_pins_the_store_and_checks_space)
+{
+    namespace originals = show24::originals;
+    fixture f;
+    const auto store = originals::store(f.request.install);
+    const play_request request{f.request.install, f.request.base};
+    const originals::specification spec{2, 6};
+    std::string inventory = R"({"schema":1,"complete":true,"bytes":6,"extra":true,"files":[)";
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto name = "file-" + std::to_string(i) + ".bin";
+        write(store / name, "abc");
+        if (i) inventory += ',';
+        inventory += R"({"path":")" + name + R"(","size":3,"sha256":")" + std::string(abc_hash) + R"(","extra":true})";
+    }
+    inventory += "]}";
+    CHECK(std::string_view(originals::prepare(request, spec, {}, {}).status) != "complete");
+    write(store / "originals.json", inventory);
+    {
+        const auto complete = originals::prepare(request, spec, {}, {});
+        CHECK(std::string_view(complete.status) == "complete");
+        CHECK(complete.pins.size() == 2);
+        CHECK(!DeleteFileW((store / "file-0.bin").c_str()));
+    }
+    CHECK(CreateHardLinkW((store / "link.bin").c_str(), (store / "file-0.bin").c_str(), nullptr));
+    CHECK(std::string_view(originals::prepare(request, spec, {}, {}).status) != "complete");
+    CHECK(fs::remove(store / "link.bin"));
+    write(store / "file-0.bin", "xyz");
+    // Same size but wrong bytes. Startup uses metadata only and never reaches
+    // the builder, which this fixture has deliberately left unavailable.
+    CHECK(std::string_view(originals::prepare(request, spec, {}, {}, false).status) == "complete");
+    CHECK(std::string_view(originals::prepare(request, spec, {}, {}).status) != "complete");
+    CHECK(!originals::enough_space({}, 100, 0));
+    CHECK(!originals::enough_space(originals::space_margin + 74, 100, 25));
+    CHECK(originals::enough_space(originals::space_margin + 75, 100, 25));
 }

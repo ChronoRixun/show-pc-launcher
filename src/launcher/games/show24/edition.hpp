@@ -1,6 +1,7 @@
 #pragma once
 
 #include "show24.hpp"
+#include "originals.hpp"
 
 namespace show24::edition
 {
@@ -19,5 +20,7 @@ namespace show24::edition
         std::vector<show23::input_paths::location> pins;
     };
 
-    std::optional<pack> verify_pack(const fs::path& out, const fs::path& base, const std::function<bool()>& cancel = {});
+    std::optional<pack> verify_pack(const fs::path& out, const fs::path& base, const std::function<bool()>& cancel = {},
+                                    bool require_plain_base = false,
+                                    std::span<const originals::outcome::pinned_file> originals = {});
 }
