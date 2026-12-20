@@ -527,7 +527,8 @@ namespace
         {
             if (game == show26::key) return commands::show26_preview::download_stable_set(set_version);
             const auto* descriptor = game == games::show20.key ? &games::show20 :
-                game == games::show23.key ? &games::show23 : &games::show24;
+                game == games::show23.key ? &games::show23 :
+                game == games::show24intl.key ? &games::show24intl : &games::show24;
             const auto checked = game_channel::check(*descriptor, selected, version);
             if (!checked.found)
             {
