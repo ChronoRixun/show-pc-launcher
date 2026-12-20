@@ -9,6 +9,7 @@
 #include <array>
 #include <atlbase.h>
 #include <cstring>
+#include <format>
 #include <map>
 #include <set>
 #include <sstream>
@@ -39,6 +40,27 @@ namespace roster_saves
         constexpr auto bytes_per_import = 512ull * 1024 * 1024;
         constexpr auto entries_per_import = 4096u;
         constexpr std::string_view staging_prefix = ".roster-";
+
+        // Preserve the first refusal in this pass, before another probe or cleanup can
+        // replace its Windows error. Never pass a path, slot identifier or journal text.
+        struct check_context
+        {
+            listing::diagnostic* detail{};
+            std::string_view area{};
+
+            void failed(std::string_view file, std::string_view operation, DWORD error = 0) const
+            {
+                if (detail && detail->file.empty()) *detail = {area, file, operation, error};
+            }
+
+            bool read(const paths::location& file, std::span<char> bytes, std::string_view label) const
+            {
+                DWORD error{};
+                if (paths::read_at(file.pins.back().get(), 0, bytes, &error)) return true;
+                failed(label, "read", error);
+                return false;
+            }
+        };
 
         std::string upper_ascii(std::string_view text)
         {
@@ -276,9 +298,13 @@ namespace roster_saves
 
         using disk_slots = std::map<std::string, on_disk>;
 
-        std::optional<disk_slots> find_slots(const paths::location& root)
+        std::optional<disk_slots> find_slots(const paths::location& root, check_context check = {})
         {
-            if (root.error != paths::path_error::none || (root.present && !root.directory)) return std::nullopt;
+            if (root.error != paths::path_error::none || (root.present && !root.directory))
+            {
+                check.failed("roster-folder", "inspect", root.windows_error);
+                return std::nullopt;
+            }
             disk_slots slots;
             if (!root.present) return slots;
             std::error_code ec;
@@ -293,7 +319,11 @@ namespace roster_saves
                     part = root.path / name;
                 }
             }
-            if (ec) return std::nullopt;
+            if (ec)
+            {
+                check.failed("roster-folder", "enumerate", ec.value());
+                return std::nullopt;
+            }
             return slots;
         }
 
@@ -311,21 +341,36 @@ namespace roster_saves
             return found->second;
         }
 
-        paths::handle lock_rosters(const fs::path& root)
+        paths::handle lock_rosters(const fs::path& root, check_context check = {})
         {
             const auto parent = paths::ensure_directory(root.parent_path());
-            if (!parent.directory || parent.error != paths::path_error::none) return {};
+            if (!parent.directory || parent.error != paths::path_error::none)
+            {
+                check.failed("lock-parent", "ensure-directory", parent.windows_error);
+                return {};
+            }
             const auto path = parent.path / (L"." + root.filename().native() + L"-roster.lock");
-            paths::handle lock(CreateFileW(paths::extended(path).c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+            const auto full = paths::extended(path);
+            const auto label = check.area == "library" ? ".library-roster.lock" : ".<title>-roster.lock";
+            paths::handle lock(CreateFileW(full.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
                 nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
             BY_HANDLE_FILE_INFORMATION info{};
-            if (!lock || !GetFileInformationByHandle(lock.get(), &info) ||
-                (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
-                info.nNumberOfLinks != 1) return {};
+            if (!lock || !GetFileInformationByHandle(lock.get(), &info))
+            {
+                const auto error = GetLastError();
+                check.failed(label, lock ? "inspect" : "open", error);
+                return {};
+            }
+            if ((info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+                info.nNumberOfLinks != 1)
+            {
+                check.failed(label, "validate");
+                return {};
+            }
             return lock;
         }
 
-        bool clear_staging(const fs::path& root)
+        bool clear_staging(const fs::path& root, check_context check = {})
         {
             std::error_code ec;
             for (fs::directory_iterator it(paths::extended(root), ec), end; !ec && it != end; it.increment(ec))
@@ -334,13 +379,22 @@ namespace roster_saves
                 if (!name.starts_with(staging_prefix) || name.size() != staging_prefix.size() + 16 ||
                     name.find_first_not_of("0123456789abcdef", staging_prefix.size()) != name.npos) continue;
                 const auto attrs = GetFileAttributesW(it->path().c_str());
-                if (attrs == INVALID_FILE_ATTRIBUTES) return false;
+                if (attrs == INVALID_FILE_ATTRIBUTES)
+                {
+                    check.failed("staging-folder", "attributes", GetLastError());
+                    return false;
+                }
                 if ((attrs & FILE_ATTRIBUTE_DIRECTORY) && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT))
                 {
                     fs::remove_all(it->path(), ec);
-                    if (ec) return false;
+                    if (ec)
+                    {
+                        check.failed("staging-folder", "cleanup", ec.value());
+                        return false;
+                    }
                 }
             }
+            if (ec) check.failed("roster-folder", "enumerate-staging", ec.value());
             return !ec;
         }
 
@@ -392,29 +446,41 @@ namespace roster_saves
             return FlushFileBuffers(output.file.get()) != FALSE;
         }
 
-        bool move_new(const fs::path& from, const fs::path& to)
+        bool move_new(const fs::path& from, const fs::path& to, check_context check = {})
         {
-            return MoveFileExW(paths::extended(from).c_str(), paths::extended(to).c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
+            const auto source = paths::extended(from), target = paths::extended(to);
+            if (MoveFileExW(source.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) return true;
+            check.failed("roster-slot", "move", GetLastError());
+            return false;
         }
 
-        bool finish_part(const fs::path& from, const fs::path& into)
+        bool finish_part(const fs::path& from, const fs::path& into, check_context check = {})
         {
             bool source{}, target{};
             {
                 const auto a = paths::inspect(from, true), b = paths::inspect(into, true);
                 if (a.error != paths::path_error::none || b.error != paths::path_error::none ||
-                    (a.present && !a.directory) || (b.present && !b.directory)) return false;
+                    (a.present && !a.directory) || (b.present && !b.directory))
+                {
+                    const bool origin = a.error != paths::path_error::none || (a.present && !a.directory);
+                    check.failed(origin ? "source-slot" : "target-slot", "inspect", origin ? a.windows_error : b.windows_error);
+                    return false;
+                }
                 source = a.present; target = b.present;
             }
             if (source == target) return false; // Never merge, overwrite or guess after an external edit.
-            return target || move_new(from, into);
+            return target || move_new(from, into, check);
         }
 
-        std::string recover_removals(const fs::path& root, bool playing = false)
+        std::string recover_removals(const fs::path& root, bool playing = false, check_context check = {})
         {
             constexpr std::string_view prefix = ".roster-remove-";
             const auto directory = paths::inspect(root, true);
-            if (directory.error != paths::path_error::none) return "recovery";
+            if (directory.error != paths::path_error::none)
+            {
+                check.failed("roster-folder", "inspect", directory.windows_error);
+                return "recovery";
+            }
             if (!directory.present) return {};
             std::error_code ec;
             for (fs::directory_iterator it(paths::extended(directory.path), ec), end; !ec && it != end; it.increment(ec))
@@ -424,7 +490,7 @@ namespace roster_saves
                     name.find_first_not_of("0123456789abcdef", prefix.size()) != name.npos) continue;
                 if (playing) return "playing";
                 const auto stage = directory.path / it->path().filename();
-                const auto slots = find_slots(paths::inspect(stage));
+                const auto slots = find_slots(paths::inspect(stage), check);
                 if (!slots || slots->size() > 1) return "recovery";
                 for (const auto& [slot, pair] : *slots)
                 {
@@ -434,27 +500,45 @@ namespace roster_saves
                     {
                         if (part.empty()) continue;
                         const auto target = directory.path / part.filename();
-                        if (!finish_part(part, target)) return "recovery";
+                        if (!finish_part(part, target, check)) return "recovery";
                     }
                 }
                 // Only remove an empty container; never permanently delete a save on refusal.
-                if (!RemoveDirectoryW(paths::extended(stage).c_str())) return "recovery";
+                const auto path = paths::extended(stage);
+                if (!RemoveDirectoryW(path.c_str()))
+                {
+                    check.failed("removal-folder", "remove", GetLastError());
+                    return "recovery";
+                }
             }
+            if (ec) check.failed("roster-folder", "enumerate-removals", ec.value());
             return ec ? "recovery" : "";
+        }
+
+        std::string delete_marker(const fs::path& root, const char* label, check_context check)
+        {
+            const auto path = paths::extended(root / label);
+            if (DeleteFileW(path.c_str())) return {};
+            check.failed(label, "delete", GetLastError());
+            return "recovery";
         }
 
         // A bounded publish record lets a single-active library finish an interrupted import.
         // It stores only a staging nonce and two validated slots, never paths supplied by a file.
-        std::string recover_publish(const fs::path& root)
+        std::string recover_publish(const fs::path& root, check_context check = {})
         {
             std::string record;
             {
                 const auto file = paths::inspect(root / ".roster-publish", true, true);
                 if (!file.present && file.error == paths::path_error::none) return {};
                 if (file.error != paths::path_error::none || file.directory || file.links != 1 || file.length != 60)
+                {
+                    check.failed(".roster-publish", file.error == paths::path_error::none ? "validate" : "inspect",
+                        file.windows_error);
                     return "recovery";
+                }
                 record.resize(60);
-                if (!paths::read_at(file.pins.back().get(), 0, record)) return "recovery";
+                if (!check.read(file, record, ".roster-publish")) return "recovery";
             }
             if (record[16] != ' ' || record[37] != ' ' || record[58] != ' ' ||
                 (record[59] < '0' || record[59] > '3') || record.substr(0, 16).find_first_not_of("0123456789abcdef") != std::string::npos)
@@ -464,27 +548,35 @@ namespace roster_saves
                 input->name != record.substr(17, 20) || output->name != record.substr(38, 20)) return "recovery";
             const auto stage = root / (std::string(staging_prefix) + record.substr(0, 16));
             const auto metadata = (record[59] - '0') & 1;
-            if (metadata && !finish_part(stage / (input->name + ".sce_sys"), root / (output->name + ".sce_sys"))) return "recovery";
-            if (!finish_part(stage / input->name, root / output->name)) return "recovery";
+            if (metadata && !finish_part(stage / (input->name + ".sce_sys"), root / (output->name + ".sce_sys"), check)) return "recovery";
+            if (!finish_part(stage / input->name, root / output->name, check)) return "recovery";
             if ((record[59] - '0') & 2)
             {
                 const auto expected = "A0 " + output->name;
                 bool exists{};
                 {
                     const auto choice = paths::inspect(root / ".roster-choice", true, true);
-                    if (choice.error != paths::path_error::none || choice.directory || choice.links > 1) return "recovery";
+                    if (choice.error != paths::path_error::none || choice.directory || choice.links > 1)
+                    {
+                        check.failed(".roster-choice", "inspect", choice.windows_error);
+                        return "recovery";
+                    }
                     exists = choice.present;
                     if (exists)
                     {
                         std::array<char, 23> bytes{};
-                        if (choice.length != bytes.size() || !paths::read_at(choice.pins.back().get(), 0, bytes) ||
-                            std::string_view(bytes.data(), bytes.size()) != expected) return "recovery";
+                        if (choice.length != bytes.size() || !check.read(choice, bytes, ".roster-choice") ||
+                            std::string_view(bytes.data(), bytes.size()) != expected)
+                        {
+                            check.failed(".roster-choice", "validate");
+                            return "recovery";
+                        }
                     }
                 }
                 if (!exists && !paths::atomically_write(paths::inspect(root), ".roster-choice", expected,
                     paths::write_policy::create_only)) return "recovery";
             }
-            return DeleteFileW(paths::extended(root / ".roster-publish").c_str()) ? "" : "recovery";
+            return delete_marker(root, ".roster-publish", check);
         }
 
         std::string publish(const fs::path& stage, const fs::path& root, const std::string& name,
@@ -632,15 +724,19 @@ namespace roster_saves
         };
 
         // Empty when valid, "absent" without a journal, "recovery" when it cannot be trusted.
-        std::string read_orphan(const fs::path& root, orphan_record& r)
+        std::string read_orphan(const fs::path& root, orphan_record& r, check_context check = {})
         {
             {
                 const auto marker = paths::inspect(root / ".roster-orphan", true, true);
-                if (marker.error != paths::path_error::none) return "recovery";
+                if (marker.error != paths::path_error::none)
+                {
+                    check.failed(".roster-orphan", "inspect", marker.windows_error);
+                    return "recovery";
+                }
                 if (!marker.present) return "absent";
                 if (marker.directory || marker.links != 1 || marker.length > 512) return "recovery";
                 r.text.resize(static_cast<size_t>(marker.length));
-                if (!paths::read_at(marker.pins.back().get(), 0, r.text)) return "recovery";
+                if (!check.read(marker, r.text, ".roster-orphan")) return "recovery";
             }
             std::string extra;
             std::istringstream fields(r.text);
@@ -758,10 +854,15 @@ namespace roster_saves
             return !old_place.empty() && (!stable || old_place == r.old_id) ? restore_step::discard : restore_step::none;
         }
 
-        std::string recover_journal(const fs::path& root)
+        std::string recover_journal(const fs::path& root, check_context check)
         {
             orphan_record r;
-            if (const auto read = read_orphan(root, r); read == "absent") return recover_publish(root);
+            if (const auto read = read_orphan(root, r, check); read == "absent")
+            {
+                auto error = recover_publish(root, check);
+                if (!error.empty()) check.failed(".roster-publish", "recover");
+                return error;
+            }
             else if (!read.empty()) return read;
             const auto state = locate(root, r);
             if (!state) return "recovery";
@@ -774,14 +875,18 @@ namespace roster_saves
             bool publishing{};
             {
                 const auto marker = paths::inspect(root / ".roster-publish", true, true);
-                if (marker.error != paths::path_error::none) return "recovery";
+                if (marker.error != paths::path_error::none)
+                {
+                    check.failed(".roster-publish", "inspect", marker.windows_error);
+                    return "recovery";
+                }
                 publishing = marker.present;
                 if (publishing)
                 {
                     std::array<char, 60> record{};
                     const auto prefix = r.nonce + " " + r.input + " " + r.output + " ";
                     if (marker.directory || marker.links != 1 || marker.length != record.size() ||
-                        !paths::read_at(marker.pins.back().get(), 0, record) ||
+                        !check.read(marker, record, ".roster-publish") ||
                         std::string_view(record.data(), 59) != prefix || record[59] < '0' || record[59] > '3' ||
                         ((record[59] - '0') & 1) != int(has_meta) || state->old_in_place ||
                         (!state->committed && (!state->backup || !state->payload_staged))) return "recovery";
@@ -791,15 +896,19 @@ namespace roster_saves
                         std::array<char, 23> bytes{};
                         if (choice.error != paths::path_error::none || (choice.present &&
                             (choice.directory || choice.links != 1 || choice.length != bytes.size() ||
-                             !paths::read_at(choice.pins.back().get(), 0, bytes) ||
-                             std::string_view(bytes.data(), bytes.size()) != "A0 " + r.output))) return "recovery";
+                             !check.read(choice, bytes, ".roster-choice") ||
+                             std::string_view(bytes.data(), bytes.size()) != "A0 " + r.output)))
+                        {
+                            check.failed(".roster-choice", "validate", choice.windows_error);
+                            return "recovery";
+                        }
                     }
                 }
             }
             if (publishing)
             {
-                if (auto error = recover_publish(root); !error.empty()) return error;
-                return recover_journal(root);
+                if (auto error = recover_publish(root, check); !error.empty()) return error;
+                return recover_journal(root, check);
             }
             if (state->committed)
             {
@@ -817,10 +926,10 @@ namespace roster_saves
             else
             {
                 if (!state->payload_staged || (!state->backup && !state->old_at_original)) return "recovery";
-                if (state->meta_published && !move_new(to_meta, from_meta)) return "recovery";
-                if (state->backup && !move_new(root / r.backup, root / r.original)) return "recovery";
+                if (state->meta_published && !move_new(to_meta, from_meta, check)) return "recovery";
+                if (state->backup && !move_new(root / r.backup, root / r.original, check)) return "recovery";
             }
-            return DeleteFileW(paths::extended(root / ".roster-orphan").c_str()) ? "" : "recovery";
+            return delete_marker(root, ".roster-orphan", check);
         }
 
         fs::path journal_folder(const fs::path& root)
@@ -848,12 +957,13 @@ namespace roster_saves
         }
 
         // Pending journal and publish records are left alone while the game runs.
-        std::string recover_transactions(const fs::path& root, bool playing = false)
+        std::string recover_transactions(const fs::path& root, bool playing = false, check_context check = {})
         {
             if (playing)
                 for (const auto* name : {".roster-orphan", ".roster-publish"})
                     if (paths::inspect(root / name, true).present) return "playing";
-            const auto error = recover_journal(root);
+            const auto error = recover_journal(root, check);
+            if (!error.empty()) check.failed(".roster-orphan", "recover");
             return error == "recovery" ? describe_journal(root) : error;
         }
 
@@ -974,18 +1084,19 @@ namespace roster_saves
     listing list(const fs::path& root, bool recover_removal)
     {
         listing result;
+        const check_context check{&result.failure, "active"};
         paths::handle lock;
         if (recover_removal && paths::inspect(root, true).present)
         {
-            lock = lock_rosters(root);
-            if (!lock) return {{}, "busy"};
-            result.error = recover_transactions(root);
+            lock = lock_rosters(root, check);
+            if (!lock) { result.error = "busy"; return result; }
+            result.error = recover_transactions(root, false, check);
             if (!result.error.empty()) return result;
-            result.error = recover_removals(root);
+            result.error = recover_removals(root, false, check);
             if (!result.error.empty()) return result;
         }
         const auto directory = paths::inspect(root, true);
-        const auto slots = find_slots(directory);
+        const auto slots = find_slots(directory, check);
         if (!slots)
         {
             result.error = "target";
@@ -1312,19 +1423,30 @@ namespace roster_saves
     {
         struct move_record { char direction{}; bool metadata{}; std::string name; };
 
-        std::optional<move_record> read_move(const fs::path& path, bool& exists)
+        std::optional<move_record> read_move(const fs::path& root, const char* label, bool& exists, check_context check)
         {
-            const auto file = paths::inspect(path, true, true);
+            const auto file = paths::inspect(root / label, true, true);
             exists = file.present || file.error != paths::path_error::none;
             if (!exists) return std::nullopt;
             if (file.error != paths::path_error::none || file.directory || file.links != 1 || file.length != 23)
+            {
+                check.failed(label, file.error == paths::path_error::none ? "validate" : "inspect", file.windows_error);
                 return std::nullopt;
+            }
             std::array<char, 23> bytes{};
-            if (!paths::read_at(file.pins.back().get(), 0, bytes) || bytes[2] != ' ' ||
-                (bytes[0] != 'A' && bytes[0] != 'P') || (bytes[1] != '0' && bytes[1] != '1')) return std::nullopt;
+            if (!check.read(file, bytes, label) || bytes[2] != ' ' ||
+                (bytes[0] != 'A' && bytes[0] != 'P') || (bytes[1] != '0' && bytes[1] != '1'))
+            {
+                check.failed(label, "validate");
+                return std::nullopt;
+            }
             const std::string name(bytes.data() + 3, 20);
             const auto slot = parse_slot(name);
-            if (!slot || slot->metadata || slot->name != name) return std::nullopt;
+            if (!slot || slot->metadata || slot->name != name)
+            {
+                check.failed(label, "validate");
+                return std::nullopt;
+            }
             return move_record{bytes[0], bytes[1] == '1', name};
         }
 
@@ -1336,23 +1458,23 @@ namespace roster_saves
                 paths::write_policy::create_only);
         }
 
-        std::string finish_transfer(const library& store)
+        std::string finish_transfer(const library& store, check_context check = {})
         {
             bool exists{};
-            const auto record = read_move(store.inactive / ".roster-transfer", exists);
+            const auto record = read_move(store.inactive, ".roster-transfer", exists, check);
             if (!exists) return {};
             if (!record) return "recovery";
             const auto& source = record->direction == 'A' ? store.inactive : store.active;
             const auto& target = record->direction == 'A' ? store.active : store.inactive;
-            const auto payload = [&] { return finish_part(source / record->name, target / record->name); };
+            const auto payload = [&] { return finish_part(source / record->name, target / record->name, check); };
             const auto metadata = [&] { return !record->metadata || finish_part(
-                source / (record->name + ".sce_sys"), target / (record->name + ".sce_sys")); };
+                source / (record->name + ".sce_sys"), target / (record->name + ".sce_sys"), check); };
             // Hide the payload first when parking; expose it last when publishing.
             if (!(record->direction == 'A' ? metadata() && payload() : payload() && metadata())) return "recovery";
-            return DeleteFileW(paths::extended(store.inactive / ".roster-transfer").c_str()) ? "" : "recovery";
+            return delete_marker(store.inactive, ".roster-transfer", check);
         }
 
-        std::string transfer(const library& store, const std::string& name, char direction)
+        std::string transfer(const library& store, const std::string& name, char direction, check_context check = {})
         {
             const auto& source = direction == 'A' ? store.inactive : store.active;
             const auto& target = direction == 'A' ? store.active : store.inactive;
@@ -1360,46 +1482,69 @@ namespace roster_saves
             if (!selected || selected->payload.empty()) return "missing";
             const auto destination = find_slots(paths::inspect(target));
             if (!destination || destination->contains(name)) return "changed";
-            if (!write_move(store, ".roster-transfer", {direction, !selected->metadata.empty(), name})) return "recovery";
-            return finish_transfer(store);
+            if (!write_move(store, ".roster-transfer", {direction, !selected->metadata.empty(), name}))
+            {
+                check.failed(".roster-transfer", "write");
+                return "recovery";
+            }
+            return finish_transfer(store, check);
         }
 
-        std::string recover_library(const library& store, bool playing)
+        std::string recover_library(const library& store, bool playing, listing::diagnostic* detail = nullptr)
         {
-            const auto active_lock = lock_rosters(store.active);
-            const auto inactive_lock = lock_rosters(store.inactive);
+            const check_context current{detail, "active"}, parked{detail, "inactive"};
+            const auto active_lock = lock_rosters(store.active, current);
+            const auto inactive_lock = lock_rosters(store.inactive, parked);
             if (!active_lock || !inactive_lock) return "busy";
-            if (auto error = recover_transactions(store.active, playing); !error.empty()) return error;
-            if (auto error = recover_transactions(store.inactive); !error.empty()) return error;
-            if (auto error = recover_removals(store.active, playing); !error.empty()) return error;
-            if (auto error = recover_removals(store.inactive); !error.empty()) return error;
-            if (!clear_staging(store.inactive)) return "recovery";
+            if (auto error = recover_transactions(store.active, playing, current); !error.empty()) return error;
+            if (auto error = recover_transactions(store.inactive, false, parked); !error.empty()) return error;
+            if (auto error = recover_removals(store.active, playing, current); !error.empty()) return error;
+            if (auto error = recover_removals(store.inactive, false, parked); !error.empty()) return error;
+            if (!clear_staging(store.inactive, parked)) return "recovery";
             bool transfer_exists{}, choice_exists{};
-            const auto pending = read_move(store.inactive / ".roster-transfer", transfer_exists);
-            const auto choice = read_move(store.inactive / ".roster-choice", choice_exists);
+            const auto pending = read_move(store.inactive, ".roster-transfer", transfer_exists, parked);
+            const auto choice = read_move(store.inactive, ".roster-choice", choice_exists, parked);
             if ((!pending && transfer_exists) || (!choice && choice_exists)) return "recovery";
             if (!transfer_exists && !choice_exists) return {};
             if (playing) return "playing";
-            if (auto error = finish_transfer(store); !error.empty()) return error;
+            if (auto error = finish_transfer(store, parked); !error.empty())
+            {
+                parked.failed(".roster-transfer", "recover");
+                return error;
+            }
             if (!choice) return {};
-            if (choice->direction != 'A') return "recovery";
-            const auto active = find_slots(paths::inspect(store.active));
-            const auto inactive = find_slots(paths::inspect(store.inactive));
-            if (!active || !inactive || (!active->contains(choice->name) && !inactive->contains(choice->name))) return "recovery";
+            if (choice->direction != 'A')
+            {
+                parked.failed(".roster-choice", "validate");
+                return "recovery";
+            }
+            const auto active = find_slots(paths::inspect(store.active), current);
+            const auto inactive = find_slots(paths::inspect(store.inactive), parked);
+            if (!active || !inactive || (!active->contains(choice->name) && !inactive->contains(choice->name)))
+            {
+                parked.failed(".roster-choice", "resolve-slot");
+                return "recovery";
+            }
             for (const auto& [name, slot] : *active)
             {
                 if (name == choice->name || slot.payload.empty()) continue;
-                if (auto error = transfer(store, name, 'P'); !error.empty()) return error;
+                if (auto error = transfer(store, name, 'P', parked); !error.empty()) return error;
             }
             if (inactive->contains(choice->name))
-                if (auto error = transfer(store, choice->name, 'A'); !error.empty()) return error;
-            return DeleteFileW(paths::extended(store.inactive / ".roster-choice").c_str()) ? "" : "recovery";
+                if (auto error = transfer(store, choice->name, 'A', parked); !error.empty()) return error;
+            return delete_marker(store.inactive, ".roster-choice", parked);
         }
 
-        paths::handle lock_library(const library& store)
+        paths::handle lock_library(const library& store, listing::diagnostic* detail = nullptr)
         {
-            if (!paths::ensure_directory(store.active).directory || !paths::ensure_directory(store.inactive).directory) return {};
-            return lock_rosters(store.inactive / "library");
+            const auto ensured = [&](const paths::location& folder, std::string_view area)
+            {
+                if (!folder.directory) check_context{detail, area}.failed("roster-folder", "ensure-directory", folder.windows_error);
+                return folder.directory;
+            };
+            if (!ensured(paths::ensure_directory(store.active), "active") ||
+                !ensured(paths::ensure_directory(store.inactive), "inactive")) return {};
+            return lock_rosters(store.inactive / "library", {detail, "library"});
         }
 
         std::string choose_active(const library& store, std::string_view name)
@@ -1424,17 +1569,41 @@ namespace roster_saves
     listing list(const library& store, bool playing)
     {
         if (store.inactive.empty()) return list(store.active, !playing);
-        const auto lock = lock_library(store);
-        if (!lock) return {{}, "busy"};
-        const auto recovery = recover_library(store, playing);
+        listing::diagnostic failure{};
+        const auto lock = lock_library(store, &failure);
+        if (!lock) return {.error = "busy", .failure = failure};
+        const auto recovery = recover_library(store, playing, &failure);
         auto result = list(store.active, !playing);
         const auto inactive = list(store.inactive);
-        if (!recovery.empty()) result.error = recovery;
-        else if (!inactive.error.empty()) result.error = inactive.error;
+        if (!recovery.empty())
+        {
+            result.error = recovery;
+            result.failure = failure;
+        }
+        else if (!inactive.error.empty())
+        {
+            result.error = inactive.error;
+            result.failure = inactive.failure;
+            result.failure.area = "inactive";
+        }
         if (result.notice.empty()) result.notice = inactive.notice;
         result.multiple_active = std::ranges::count_if(result.saves, [](const row& save) { return !save.incomplete; }) > 1;
         for (auto save : inactive.saves) { save.active = false; result.saves.push_back(std::move(save)); }
         return result;
+    }
+
+    std::string listing::log_detail() const
+    {
+        if (error.empty()) return {};
+        // Journal errors contain absolute paths used by the recovery UI. Never log their text.
+        const auto reason = error.starts_with("journal:") ? "journal" :
+            error.starts_with("journal-restore:") ? "journal-restore" :
+            error == "busy" || error == "target" || error == "playing" || error == "missing" ||
+            error == "changed" ? error.c_str() : "recovery";
+        return std::format("reason={} area={} file={} operation={} win32={}", reason,
+            failure.area.empty() ? "library" : failure.area, failure.file.empty() ? "roster-folder" : failure.file,
+            failure.operation.empty() ? "recover" : failure.operation,
+            failure.windows_error ? std::to_string(failure.windows_error) : "n/a");
     }
 
     install_listing list_for_install(const fs::path& install, const library& store, const bool playing)

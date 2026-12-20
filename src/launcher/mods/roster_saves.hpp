@@ -35,6 +35,13 @@ namespace roster_saves
         // Non-blocking: an old metadata backup the Recycle Bin refused, kept in the roster folder.
         std::string notice;
         bool multiple_active{};
+        // Only fixed labels and numeric error codes. error and notice can contain private paths.
+        struct diagnostic
+        {
+            std::string_view area, file, operation;
+            std::uint32_t windows_error{};
+        } failure{};
+        std::string log_detail() const;
     };
 
     struct skipped_save

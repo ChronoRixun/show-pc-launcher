@@ -112,11 +112,13 @@ namespace show23::input_paths
                                    FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr));
             if (!pin)
             {
-                result.error = missing(GetLastError()) ? path_error::missing : path_error::access;
+                result.windows_error = GetLastError();
+                result.error = missing(result.windows_error) ? path_error::missing : path_error::access;
                 return false;
             }
             if (!GetFileInformationByHandle(pin.get(), &info))
             {
+                result.windows_error = GetLastError();
                 result.error = path_error::access;
                 return false;
             }
@@ -191,10 +193,14 @@ namespace show23::input_paths
         for (const auto& component : relative)
         {
             current /= component;
-            if (!CreateDirectoryW(extended(current).c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS)
-                return {};
+            const auto full = extended(current);
+            if (!CreateDirectoryW(full.c_str(), nullptr))
+            {
+                const auto error = GetLastError();
+                if (error != ERROR_ALREADY_EXISTS) return {.windows_error = error};
+            }
             auto created = inspect(current);
-            if (created.error != path_error::none || !created.directory) return {};
+            if (created.error != path_error::none || !created.directory) return {.windows_error = created.windows_error};
             directory = std::move(created);
         }
         return directory;
@@ -272,6 +278,7 @@ namespace show23::input_paths
             if (inode(current, info, result, read_file && last, allow_writers && last)) continue;
             if (allow_missing && result.error == path_error::missing)
             {
+                result.windows_error = ERROR_SUCCESS;
                 result.existing = resolved(result.pins.back().get());
                 if (result.existing.empty())
                 {
@@ -306,15 +313,21 @@ namespace show23::input_paths
         return !directory.empty();
     }
 
-    bool read_at(const HANDLE file, const std::uint64_t offset, std::span<char> out)
+    bool read_at(const HANDLE file, const std::uint64_t offset, std::span<char> out, DWORD* windows_error)
     {
+        if (windows_error) *windows_error = ERROR_SUCCESS;
         if (offset > static_cast<std::uint64_t>((std::numeric_limits<LONGLONG>::max)()) ||
             out.size() > (std::numeric_limits<DWORD>::max)()) return false;
         LARGE_INTEGER position{};
         position.QuadPart = static_cast<LONGLONG>(offset);
         DWORD actual = 0;
-        return SetFilePointerEx(file, position, nullptr, FILE_BEGIN) &&
-            ReadFile(file, out.data(), static_cast<DWORD>(out.size()), &actual, nullptr) && actual == out.size();
+        if (!SetFilePointerEx(file, position, nullptr, FILE_BEGIN) ||
+            !ReadFile(file, out.data(), static_cast<DWORD>(out.size()), &actual, nullptr))
+        {
+            if (windows_error) *windows_error = GetLastError();
+            return false;
+        }
+        return actual == out.size();
     }
 
     std::optional<std::string> sha256(const location& file, const std::function<bool()>& cancel)
