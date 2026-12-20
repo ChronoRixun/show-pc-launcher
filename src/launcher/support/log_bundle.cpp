@@ -266,13 +266,6 @@ namespace support
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
             if (file == INVALID_HANDLE_VALUE) return false;
-            BY_HANDLE_FILE_INFORMATION info{};
-            if (!GetFileInformationByHandle(file, &info) || info.nNumberOfLinks != 1 ||
-                (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
-            {
-                CloseHandle(file);
-                return false;
-            }
             LARGE_INTEGER size{};
             const bool have_size = GetFileSizeEx(file, &size) != FALSE;
             if (have_size) original = static_cast<std::uint64_t>(size.QuadPart);
@@ -480,8 +473,9 @@ namespace support
     bundle_result create_bundle(const bundle_options& options)
     {
         bundle_result result;
-        const auto folder = show23::input_paths::inspect(options.logs_folder);
-        if (folder.error != show23::input_paths::path_error::none || !folder.directory)
+        const auto attributes = GetFileAttributesW(show23::input_paths::extended(options.logs_folder).c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
+            (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
         {
             result.code = "no-logs";
             result.error = "The game's logs folder is missing or is not a plain folder.";
@@ -493,7 +487,7 @@ namespace support
         std::sort(prefixes.begin(), prefixes.end(), [](const auto& a, const auto& b) { return a.size() > b.size(); });
 
         std::vector<candidate> found;
-        collect(folder.path, prefixes, options.group_by_suffix, found);
+        collect(options.logs_folder, prefixes, options.group_by_suffix, found);
         if (found.empty())
         {
             result.code = "no-logs";
