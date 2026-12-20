@@ -461,6 +461,7 @@ TEST(discord_presence_state_machine)
     CHECK(worker.present());
     enabled = false;
     worker.stopped();
+    CHECK(server.wait_frames(frames.size() + 3, 3000ms)); // the worker can be idle before the server has read the clear
     CHECK(worker.wait_idle(2000ms));
     CHECK(!worker.present());
     const auto cleared = server.frames().size();
