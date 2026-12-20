@@ -5600,8 +5600,13 @@ def offline_exhibition(work, exe, env, name, year):
         launcher.wait_command(f"get-{game}-play", lambda state: state["phase"] == "idle")
         assert not server_log.exists() and not list((install / "data/logs").glob("server-*"))
         expect((floor.read_bytes(), floor.stat().st_mtime_ns), before)
+        # Verify Files knows this game's server by its own entry file (server.py, not olserver.py).
+        expect(launcher.command(f"verify-{game}"), True)
+        verified = launcher.wait_command(f"get-{game}-verify", lambda state: not state["busy"])
+        assert verified["findings"] and all(row["state"] == "passed" for row in verified["findings"]), verified
+        assert re.fullmatch(r"Verified [1-9][0-9]* runtime files\.", verified["message"]), verified
         assert not visible_windows(launcher.pid)
-    return {"game": game, "version": "0.1.0", "serverStarted": False}
+    return {"game": game, "version": "0.1.0", "serverStarted": False, "verified": verified["message"]}
 
 
 def show20_fixture_install(root):

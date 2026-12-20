@@ -3,6 +3,7 @@
 ## 1.9.15-beta.6 (Beta)
 
 - **MLB The Show 21 and 22** can be set up from a game folder whose `param.sfo` was rewritten by the tool that extracted it. Before, Set up refused it because the file's size was different. The launcher now checks the details the game uses and names any that is wrong. The game's program files are still checked exactly.
+- **Verify Files** works again for MLB The Show 20, 21 and 22. It stopped with "The server manifest does not cover olserver.py", even when every file was fine.
 - **Support** now groups diagnostics by game, both on screen and when you copy them. Each game shows its setup status, update channel and installed versions.
 - **International Classic** has a two-line name in the sidebar. During setup, choose **Use Show 24’s folder** to reuse the 1.00 base game files. Choose a separate install folder for International Classic.
 - **MLB The Show 26** now displays a warning when the game reports missing, unreadable or incorrectly sized files during Play.

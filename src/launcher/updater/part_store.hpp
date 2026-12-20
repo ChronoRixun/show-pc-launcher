@@ -116,5 +116,6 @@ namespace parts
 
     bool ready(const installed_runtime& runtime);
     bool runtime_ready(const installed_runtime& runtime);
-    std::string verify_files(const installed_runtime& runtime, const std::function<bool()>& cancel = {});
+    // script: the entry file of the game's own server.
+    std::string verify_files(const installed_runtime& runtime, std::string_view script, const std::function<bool()>& cancel = {});
 }

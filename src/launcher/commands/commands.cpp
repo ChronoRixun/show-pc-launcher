@@ -1223,9 +1223,10 @@ namespace commands
                         {
                             if (!canceled())
                             {
-                                if (&descriptor == &games::show23) outcome = parts::verify_files(parts::installed(), canceled);
+                                if (&descriptor == &games::show23)
+                                    outcome = parts::verify_files(parts::installed(), descriptor.server_script, canceled);
                                 else if (const auto install = descriptor.install_folder())
-                                    outcome = parts::verify_files(parts::read_runtime(*install), canceled);
+                                    outcome = parts::verify_files(parts::read_runtime(*install), descriptor.server_script, canceled);
                             }
                         }
                         catch (...) { outcome = "Could not verify the runtime files."; }
