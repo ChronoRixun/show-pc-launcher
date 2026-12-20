@@ -141,6 +141,12 @@ With an MLB The Show 24 engine and server release that supports online play, the
 - When the game closes or you press **Stop**, the launcher asks the local server to finish. It waits up to 75 seconds, so a result from an online game is recorded first. If that takes more than a second, Home shows **Saving your match result…** and Play stays unavailable until it ends. If the server does not finish in time, the launcher stops it and says so.
 - Closing the launcher during that wait keeps its window open with the same status. It closes by itself when the server has finished. Closing again asks whether to close at once, which may lose the result.
 
+### International Classic and your Show 24 folder
+
+You can use the same 1.00 folder as MLB The Show 24, with no second copy, as long as its files are unchanged. Mods added on the launcher's **Mods** page are fine. If you replaced files inside the folder itself, International Classic may refuse to start: put the originals back, or choose a clean 1.00 folder.
+
+**En español:** Puedes usar la misma carpeta de la versión 1.00 que MLB The Show 24, sin hacer otra copia, siempre que sus archivos no se hayan modificado. Los mods agregados desde la página **Mods** del iniciador no causan problemas. Si reemplazaste archivos dentro de la propia carpeta, es posible que International Classic no se inicie: vuelve a poner los originales o elige una carpeta limpia de la versión 1.00.
+
 ## MLB The Show 26
 
 Choose **Set up**, select your PS5 app0 folder, and choose **Continue**. The launcher downloads, verifies and prepares the package in its data folder. In offline mode, setup can use a package already prepared for setup by the launcher. You can also open **Use a package folder you already have** and choose an extracted package you trust.
