@@ -34,7 +34,8 @@ def fixture(root):
             write(root, f"tools/{folder}/{name}", b"# fixture\n")
     for path in ("LICENSE", "deps/cef/LICENSE.txt", "deps/curl/COPYING", "deps/rapidjson/license.txt",
                  "deps/miniz/LICENSE", "deps/libtomcrypt/LICENSE", "deps/libtommath/LICENSE",
-                 "src/launcher-ui/assets/fonts/OFL.txt", "tools/engine-source.txt", "tools/manual/README.txt"):
+                 "src/launcher-ui/assets/fonts/OFL.txt", "tools/engine-source.txt", "tools/manual/README.txt",
+                 "tools/notices/utf8_range-MIT.txt"):
         write(root, path, b"fixture notice\n")
     write(root, "tools/player-readme.txt", b"Release @VERSION@\n")
     for name in (brand.ENTRY, brand.BOOTSTRAP_BUILD):
@@ -62,6 +63,19 @@ def fixture_engine(engine, wrapper=b"prepare.py\n", source=b"SOURCE.txt\n"):
             data = {"prepare.py": wrapper, "SOURCE.txt": source}.get(path, path.encode() + b"\n")
             write(engine, path, data)
             writer.writerow((path, hashlib.sha256(data).hexdigest(), "", "fixture"))
+
+
+def check_notice_licenses(packager, root):
+    """Only the notices copy names utf8_range's licence; other rows and the runtime's inventory are untouched."""
+    path = root / "DEPENDENCIES.tsv"
+    path.write_text("file\tsha256\tdependency\tlicense\n"
+                    "libutf8_validity.dll\tab\tmingw-w64-clang-x86_64-protobuf\tspdx:BSD-3-Clause\n"
+                    "libprotobuf.dll\tcd\tmingw-w64-clang-x86_64-protobuf\tspdx:BSD-3-Clause\n", encoding="utf-8")
+    packager["correct_notice_licenses"](path)
+    rows = [line.split("\t") for line in path.read_text(encoding="utf-8").splitlines()]
+    assert rows[1][3] == "spdx:MIT (LICENSES/utf8_range.txt)", rows
+    assert rows[2][3] == "spdx:BSD-3-Clause", rows
+    print("The notices copy lists libutf8_validity.dll under its MIT licence")
 
 
 def check(name, actual):
@@ -283,6 +297,7 @@ def main():
     scratch.mkdir(exist_ok=True)
     with packager["staging"](scratch) as root:
         engine, server = fixture(root)
+        check_notice_licenses(packager, root)
         package.__globals__["REPO"] = root
         out = root / "out"
         package(TAG, "0.2.0", engine, server, out, runtime=TAG)

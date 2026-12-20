@@ -150,6 +150,21 @@ def offline_source(game, tag):
         year=game[4:], tag=f" tag set-v{tag}", base_reference="Its").encode("ascii")
 
 
+# Licences the MSYS2 package metadata gets wrong for a single file. Only the notices copy is corrected:
+# the runtime's own MANIFEST.tsv stays byte for byte as built.
+NOTICE_LICENSES = {"libutf8_validity.dll": "spdx:MIT (LICENSES/utf8_range.txt)"}
+
+
+def correct_notice_licenses(path):
+    with path.open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.reader(stream, delimiter="\t"))
+    for row in rows[1:]:
+        if row and row[0] in NOTICE_LICENSES:
+            row[3] = NOTICE_LICENSES[row[0]]
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        csv.writer(stream, delimiter="\t", lineterminator="\n").writerows(rows)
+
+
 def copy_engine(package_root, target, notices, kept=frozenset(), *, replacements=None):
     files = tree(package_root)
     inventory_path = files.pop("MANIFEST.tsv", None)
@@ -187,6 +202,7 @@ def copy_engine(package_root, target, notices, kept=frozenset(), *, replacements
     if notices is None:
         return
     copy_file(target / "MANIFEST.tsv", notices / "DEPENDENCIES.tsv")
+    correct_notice_licenses(notices / "DEPENDENCIES.tsv")
     copy_file(files["LICENSE"], notices / "GPL-2.0.txt")
     copy_file(REPO / "tools/engine-source.txt", notices / "SOURCE.txt")
     if any(name.startswith("LICENSES/") for name in files):
@@ -287,6 +303,8 @@ def launcher_notices(release):
         "miniz.txt": "deps/miniz/LICENSE", "libtomcrypt.txt": "deps/libtomcrypt/LICENSE",
         "libtommath.txt": "deps/libtommath/LICENSE",
         "OFL.txt": "src/launcher-ui/assets/fonts/OFL.txt",
+        # The engine's libutf8_validity.dll (protobuf's utf8_range, MSYS2 package protobuf): MIT.
+        "utf8_range.txt": "tools/notices/utf8_range-MIT.txt",
     }
     for name, relative in licenses.items():
         copy_file(REPO / relative, release / "LICENSES" / name)

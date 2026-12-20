@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.15-beta.7 (Beta)
+
+- **International Classic** keeps its own copies of the original MLB The Show 24 files it needs (about 370 MB) and checks them before every Play, so mods in your Show 24 folder no longer change it. If some are changed or missing, the **Original files** panel names them; put them back and choose **Check again**, or choose **Choose a folder with the originals** to use a backup. Needs International Classic 0.1.3 or later.
+- International Classic's Set up accepts a 1.00 folder that mods made smaller, with a notice, as long as no files are missing.
+- When the game refuses a changed menu file and then closes unexpectedly, the launcher still names the file.
+- The package now includes the license for a small text-checking library it uses.
+
 ## 1.9.15-beta.6 (Beta)
 
 - **MLB The Show 21 and 22** can be set up from a game folder whose `param.sfo` was rewritten by the tool that extracted it. Before, Set up refused it because the file's size was different. The launcher now checks the details the game uses and names any that is wrong. The game's program files are still checked exactly.

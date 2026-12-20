@@ -21,6 +21,7 @@ show-pc-0.2.8-win64-native-portable/show-pc/versions/0.2.8/LICENSES/miniz.txt
 show-pc-0.2.8-win64-native-portable/show-pc/versions/0.2.8/LICENSES/OFL.txt
 show-pc-0.2.8-win64-native-portable/show-pc/versions/0.2.8/LICENSES/rapidjson.txt
 show-pc-0.2.8-win64-native-portable/show-pc/versions/0.2.8/LICENSES/server.txt
+show-pc-0.2.8-win64-native-portable/show-pc/versions/0.2.8/LICENSES/utf8_range.txt
 show-pc-0.2.8-win64-native-portable/show-pc/versions/0.2.8/manifests/0.2.8/emulator.json
 show-pc-0.2.8-win64-native-portable/show-pc/versions/0.2.8/manifests/0.2.8/profile.json
 show-pc-0.2.8-win64-native-portable/show-pc/versions/0.2.8/manifests/0.2.8/server.json
