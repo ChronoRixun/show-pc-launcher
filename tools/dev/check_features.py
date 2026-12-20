@@ -7708,6 +7708,7 @@ def support_diagnostics(work, exe, env, name):
         expect(diagnostic_section(initial, "MLB The Show 24 International Classic"), [
             "Setup: missing or invalid", "Game channel: follows launcher (beta)", "Game engine: 0.7.2",
             "Local server: 0.7.2", "Profile: 0.7.1", "International Classic pack: build refused",
+            "International Classic originals: not needed",
         ])
 
         def package(setup, version):
