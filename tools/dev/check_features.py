@@ -312,6 +312,22 @@ def show23_existing_install(work, exe, env, name, packager):
 GAME_TILES = ["show20", "show21", "show22", "show23", "show24", "show24intl", "show26", "fixture"]
 
 
+def check_ic_sidebar(launcher):
+    """The full edition name must fit beside the thumbnail and the status dot."""
+    rows = launcher.evaluate("""(async () => {
+        await document.fonts.ready;
+        return ['show24', 'show24intl'].map(key => {
+            const button = document.getElementById(key);
+            const label = button.querySelector('.nav-label');
+            const row = button.getBoundingClientRect(), box = label.getBoundingClientRect();
+            return {text: label.textContent, visible: box.width > 0 && box.height > 0 &&
+                    label.scrollWidth <= label.clientWidth && box.top >= row.top && box.bottom <= row.bottom};
+        });
+    })()""")
+    expect(rows, [{"text": "MLB The Show 24", "visible": True},
+                  {"text": "MLB The Show 24 International Classic", "visible": True}])
+
+
 def settings_per_game(work, exe, env, name, packager):
     """Settings > Updates has one row per game with a runtime channel, then Launcher and Check for updates."""
     instance = f"{name}-rows"
@@ -371,6 +387,7 @@ def settings_per_game(work, exe, env, name, packager):
         tile = next(tile for tile in launcher.command("get-games") if tile["key"] == "show20")
         expect(tile["updateVersion"], "1.08")
         all_games = settings(launcher, "six-games", GAME_TILES)
+        check_ic_sidebar(launcher)
         expect(all_games, {**shared, "tiles": GAME_TILES, "groups": [
             *[{"game": f"show{year}", "heading": f"MLB The Show {year}", "channel": f"game-channel-show{year}",
                "version": "Engine and server · —", "restore": f"settings-rollback-runtime-show{year}",

@@ -117,6 +117,9 @@ svg { flex: none; }
 .nav-game { height: 52px; }
 .game-list { display: flex; flex-direction: column; }
 .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The edition name fits below the regular title, with room for the update notice. */
+#show24intl .nav-label { flex: none; white-space: normal; font-size: 12px; line-height: 16px; }
+#show24intl .nav-label::first-line { font-size: 14px; }
 .nav-game-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .nav-card-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font: 400 11px/1.1 var(--font-ui); }
 .nav-card-status[hidden] { display: none; }
