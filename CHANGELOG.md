@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.15-beta.6 (Beta)
+
+- **Support** now groups diagnostics by game, both on screen and when you copy them. Each game shows its setup status, update channel and installed versions.
+- **International Classic** has a two-line name in the sidebar. During setup, choose **Use Show 24’s folder** to reuse the 1.00 base game files. Choose a separate install folder for International Classic.
+- **MLB The Show 26** now displays a warning when the game reports missing, unreadable or incorrectly sized files during Play.
+- If a roster check stops Play, the launcher log identifies the affected file or folder and includes the Windows error when available. The launcher also retries a failed log write once.
+- The Spanish interface now uses **Iniciador** consistently.
+
 ## 1.9.15-beta.5 (Beta)
 
 - If MLB The Show 26 stops while preparing shaders and the logs identify an unreadable local cache file, the launcher tells you which file to back up before trying Play again. It leaves your files in place.
