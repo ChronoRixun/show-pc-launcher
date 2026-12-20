@@ -13,6 +13,14 @@ namespace commands::show26_preview
     void register_commands(cef::cef_ui& ui);
     void append_tile(rapidjson::Document& games);
 
+    struct diagnostics_selection
+    {
+        const char* setup;
+        std::string version, channel_setting;
+        bool trial{}, package_manifest{};
+    };
+    diagnostics_selection read_diagnostics_selection();
+
     // Where Show 26 content packs live and what they may use: the install root (packs under
     // data/mods), the app0 folder recorded at Set up (validation base) and whether the selected
     // package's capability list allows the overlay. `installed` is false until Set up has a run.

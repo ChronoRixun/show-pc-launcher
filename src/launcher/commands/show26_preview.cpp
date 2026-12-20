@@ -2175,6 +2175,42 @@ namespace commands::show26_preview
         if (check_worker.joinable()) check_worker.join();
     }
 
+    diagnostics_selection read_diagnostics_selection()
+    {
+        // Read only bounded metadata from the selected package and run. Status can
+        // read the checksum inventory and start a render probe.
+        const auto package_manifest = [](const fs::path& package, std::string_view version)
+        {
+            if (!versions::valid_version(version) || !regular(package / "show26-package.json")) return false;
+            const auto bytes = versions::read_record(package / "show26-package.json");
+            rapidjson::Document doc;
+            doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(bytes.data(), bytes.size());
+            if (!doc.IsObject()) return false;
+            const auto format = doc.FindMember("format");
+            return format != doc.MemberEnd() && format->value.IsInt() && format->value.GetInt() == 1 &&
+                field(doc, "version") == version;
+        };
+        const auto setting = channel_setting();
+        const auto root = install_root();
+        const auto state = persistent::read(root);
+        if (!state.valid) return {"missing", {}, setting};
+        if (const auto& selected = state.selected(); selected)
+            return {regular(root / "run" / "preview26.json") ? "setUp" : "missing",
+                selected.version, setting, static_cast<bool>(state.trial),
+                package_manifest(sets::folder(cache_root(), selected.version), selected.version)};
+
+        const auto legacy = read_selection();
+        if (legacy.run_id.empty())
+        {
+            const auto record = paths::inspect(data_root() / "user" / "show26.json", true);
+            return {record.present || record.error != paths::path_error::none ? "missing" : "notSetUp", {}, setting};
+        }
+        if (!versions::valid_version(legacy.version) || !show23::is_local_path(legacy.runtime) ||
+            !show23::is_local_path(legacy.dump)) return {"missing", {}, setting};
+        return {regular(legacy.run() / "preview26.json") && prepared(legacy) ? "setUp" : "missing",
+            legacy.version, setting, false, package_manifest(legacy.runtime, legacy.version)};
+    }
+
     void append_tile(rapidjson::Document& games)
     {
         std::lock_guard lock(mutex);

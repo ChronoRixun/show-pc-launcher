@@ -1915,9 +1915,32 @@
 
     async function diagnostics() {
         const result = await run('get-support-diagnostics');
-        state.diagnostics = result?.text || '';
         const log = $('diagnostics');
         log.textContent = '';
+        if (Array.isArray(result?.sections)) {
+            const lines = [];
+            for (const { title, channel, rows } of result.sections) {
+                if (lines.length) {
+                    lines.push('');
+                    log.appendChild(make('span', 'log-row', '\u00a0'));
+                }
+                const heading = channel ? `${title} (${t('updateChannel.' + channel)})` : title;
+                lines.push(heading);
+                log.appendChild(make('span', 'log-title', heading));
+                for (const { label, value, valueKey, argument, argumentKey } of rows) {
+                    const key = t('support.report.' + label);
+                    const detail = valueKey ? t(valueKey, { value: argumentKey ? t(argumentKey) : argument }) : value;
+                    const row = make('span', 'log-row');
+                    row.appendChild(make('span', 'k', key + ':'));
+                    row.appendChild(make('span', '', ' ' + detail));
+                    log.appendChild(row);
+                    lines.push(key + ': ' + detail);
+                }
+            }
+            state.diagnostics = lines.length ? lines.join('\n') + '\n' : '';
+            return;
+        }
+        state.diagnostics = result?.text || '';
         state.diagnostics.trimEnd().split('\n').forEach((line, index) => {
             const divider = line.indexOf(': ');
             if (index === 0) log.appendChild(make('span', 'log-title', line));

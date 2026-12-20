@@ -53,6 +53,14 @@ def write(path, data):
     path.write_bytes(data)
 
 
+def diagnostic_section(text, title):
+    for section in text.strip().split("\n\n"):
+        heading, _, rows = section.partition("\n")
+        if heading == title:
+            return rows.splitlines()
+    raise AssertionError(f"Missing diagnostics section {title!r} in {text!r}")
+
+
 # The server files each game's descriptor asks for (games::game_descriptor::server_files), as placeholders.
 SERVER_FILES = {
     "show23": ("roster_decode.py", "manual_mode.py", "card_import.py", "tables/ol-messages.csv", "replies/fixture.txt"),
@@ -4319,10 +4327,11 @@ def show24_online(work, exe, env, name):
             absent.append(f"Show 24 {filename}: absent")
             present.append(f"Show 24 {filename}: present ({len(contents)} bytes)")
             report = launcher.command("get-support-diagnostics")["text"]
-            assert absent[-1] in report.splitlines(), report
+            assert absent[-1] in diagnostic_section(report, "MLB The Show 24"), report
             write(rule, contents)
             report = launcher.command("get-support-diagnostics")["text"]
-            assert present[-1] in report.splitlines() and contents.decode("ascii") not in report, report
+            assert present[-1] in diagnostic_section(report, "MLB The Show 24"), report
+            assert contents.decode("ascii") not in report, report
         results["show24-online-rule-diagnostics"] = {"absent": absent, "present": present}
 
         results["show24-online-wave2"] = {"online": wave_two_env, "switchOff": {}, "offline": {},
@@ -5385,7 +5394,9 @@ pack = {'edition': EDITION, 'revision': REVISION,
                 expect(refused["result"], "editionFailed")
                 assert not engine.exists()
                 report = launcher.command("get-support-diagnostics")["text"]
-                assert "fixture-r1" in report and "Synthetic input missing" in report, report
+                assert "International Classic pack: build refused" in diagnostic_section(
+                    report, "MLB The Show 24 International Classic"), report
+                assert "fixture-r1" not in report and "Synthetic input missing" not in report, report
             expect(tree_digest(stock), before)
             assert not visible_windows(launcher.pid)
     return {"serverPolicies": 2, "successfulPlays": 5, "refusals": 1}
@@ -7287,8 +7298,160 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
     return int(status or bool(failures))
 
 
+def support_diagnostics(work, exe, env, name):
+    """Exercise the Support command against synthetic records, without setup, downloads or Play."""
+    instance = name + "-support"
+    data = exe.parent / f"{brand.ROOT}-test-{instance}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    private = "Fixture Private Player ü"
+    base, stock, edition = (work / private / folder for folder in ("base", "stock", "edition"))
+    others = {f"show{year}": work / private / str(year) for year in range(20, 24)}
+    write(data / "user/properties.json", json.dumps({
+        **{key + "-install": str(path) for key, path in others.items()},
+        "show24-install": str(stock), "show24intl-install": str(edition), "show23-player-name": private,
+        "launcher-update-channel": "beta", "show24-runtime-channel": "stable", "show26-runtime-channel": "stable",
+    }).encode())
+    stage_bundle(stock, "0.8.1-beta.2", "show24")
+    stage_bundle(edition, "0.7.2", "show24intl")
+    payload = b"Synthetic stand-in executable"
+    write(base / "eboot.bin", payload)
+    record = json.loads(show23_028_install.encode_game(base, payload))
+    record["title_id"] = "CUSA43942"
+    write(stock / "data/games/CUSA43942/game.json", json.dumps(record).encode())
+    write(stock / "manifests/game-ready.txt", b"CUSA43942\n")
+    server = stock / "manifests/0.8.1-beta.2/server.json"
+    write(server, json.dumps({**json.loads(server.read_bytes()), "version": str(base)}).encode())
+    profile = edition / "manifests/0.7.2/profile.json"
+    write(profile, json.dumps({**json.loads(profile.read_bytes()), "version": "0.7.1"}).encode())
+    shutil.rmtree(stock / "runtime/0.8.1-beta.2/tools/profile")
+    write(stock / "data/profiles/default/server/pvp-events.json", private.encode())
+    write(edition / "manifests/game-ready.txt", private.encode())
+    write(edition / "data/edition-pack/edition-status.txt", f"fixture build refused: {private}\n".encode())
+
+    root = data / "data/games/show26"
+    journal = root / "launcher-selection.json"
+    legacy = data / "user/show26.json"
+    previous_package = work / private / "legacy-package"
+    legacy_version, current, trial, unused = "0.6.3", "0.6.4", "0.6.5-beta.2", "9.9.9"
+    run_id = "1234abcdef567890"
+    write(previous_package / "out" / f"launcher-{run_id}" / "preview26.json", json.dumps({"inputs": {
+        "title": "PPSA30630", "version": "01.018.000", "h2h": False, "dump": str(base),
+    }}).encode())
+    legacy_record = {"run": run_id, "version": legacy_version, "dump": str(base),
+                     "runtime": str(previous_package), "fingerprint": "c" * 64}
+    packages = data / "packages/show26-sets"
+    selected_packages = [(previous_package, legacy_version)]
+    selected_packages.extend((packages / version, version) for version in (current, trial, unused))
+    for folder, version in selected_packages:
+        write(folder / "show26-package.json", json.dumps({"format": 1, "version": version}).encode())
+    write(root / "run/preview26.json", b"{}")
+
+    with session(instance, available_ports()[0], exe, env, flags=("-offline",)) as launcher:
+        tiles = launcher.wait_command("get-games", lambda _: launcher.evaluate("!!document.getElementById('show23')"))
+        titles = [tile["displayName"] for tile in tiles if tile["key"] != "fixture"]
+        expect(titles, ["MLB The Show " + suffix for suffix in
+                        ("20", "21", "22", "23", "24", "24 International Classic", "26")])
+
+        def report():
+            result = launcher.command("get-support-diagnostics")
+            text = result["text"]
+            expect([section["title"] for section in result["sections"][1:]], titles)
+            expect([section.splitlines()[0] for section in text.strip().split("\n\n")[1:]], titles)
+            serialized = json.dumps(result, ensure_ascii=False)
+            assert all(value not in serialized for value in (private, unused, run_id, "a" * 64, "c" * 64)), result
+            return text
+
+        watched = (stock, edition, root, data / "packages")
+        before = [tree_digest(path) for path in watched]
+        initial = report()
+        expect([tree_digest(path) for path in watched], before)
+        unconfigured = [
+            "Setup: not set up", "Game channel: follows launcher (beta)",
+            "Game engine: not installed", "Local server: not installed", "Profile: not installed",
+        ]
+        for title in titles[:4]:
+            expect(diagnostic_section(initial, title), unconfigured)
+        # Runtime files may still exist after a setup record disappears. Use distinct
+        # versions to catch accidentally reading the Show 23 runtime for another game.
+        for index, (key, path) in enumerate(others.items()):
+            version = f"0.5.{index}"
+            stage_bundle(path, version, key)
+            expect(diagnostic_section(report(), titles[index]), unconfigured[:2] + [
+                f"Game engine: {version}", f"Local server: {version}", f"Profile: {version}"])
+        expect(diagnostic_section(initial, "MLB The Show 24"), [
+            "Setup: set up", "Game channel: stable", "Game engine: 0.8.1-beta.2", "Local server: not installed",
+            "Profile: not installed", f"Show 24 pvp-events.json: present ({len(private.encode())} bytes)",
+            "Show 24 pvp-battle-royale.json: absent",
+        ])
+        expect(diagnostic_section(initial, "MLB The Show 24 International Classic"), [
+            "Setup: missing or invalid", "Game channel: follows launcher (beta)", "Game engine: 0.7.2",
+            "Local server: 0.7.2", "Profile: 0.7.1", "International Classic pack: build refused",
+        ])
+
+        def package(setup, version):
+            expect(diagnostic_section(report(), "MLB The Show 26"),
+                   [f"Setup: {setup}", "Game channel: stable", f"Selected package: {version}"])
+
+        package("not set up", "not installed")
+        write(legacy, json.dumps(legacy_record).encode())
+        package("set up", legacy_version + " (installed)")
+        write(legacy, json.dumps({**legacy_record, "version": str(base)}).encode())
+        package("missing or invalid", "not installed")
+        write(legacy, json.dumps(legacy_record).encode())
+
+        def slot(version):
+            return {"version": version, "fingerprint": "a" * 64, "input_key": "b" * 64}
+
+        state = {"schema": 1, "dump": str(base), "current": slot(current), "previous": None,
+                 "trial": slot(trial), "previous_legacy": False}
+        write(journal, json.dumps(state).encode())
+        package("set up", trial + " (pending trial)")
+        launcher.evaluate("""(() => {
+            const native = window.executeCommand;
+            window.executeCommand = (command, data) => {
+                if (command !== 'copy-to-clipboard') return native(command, data);
+                window.copiedDiagnostics = data.text;
+                return Promise.resolve({success: true});
+            };
+        })()""")
+        copies = {}
+        for language, label in (("en", f"Selected package: {trial} (pending trial)"),
+                                ("es", f"Paquete seleccionado: {trial} (prueba pendiente)"),
+                                ("fr", f"Paquet sélectionné: {trial} (essai en attente)"),
+                                ("ru", f"Выбранный пакет: {trial} (ожидает пробного запуска)")):
+            button = "refresh-diagnostics" if copies else "support"
+            launcher.evaluate(f"window.LauncherI18n.setLanguage('{language}'); "
+                              f"document.getElementById('{button}').click()")
+            launcher.wait_command("get-support-diagnostics", lambda _: launcher.evaluate(
+                f"document.getElementById('diagnostics').textContent.includes({json.dumps(label)})"))
+            copied = launcher.evaluate("""(() => {
+                window.copiedDiagnostics = null;
+                document.getElementById('copy-diagnostics').click();
+                const lines = [...document.getElementById('diagnostics').children].map(row => row.textContent.trim());
+                return { lines, text: window.copiedDiagnostics };
+            })()""")
+            expect(copied["text"], "\n".join(copied["lines"]) + "\n")
+            expect([line for line in copied["lines"] if line in titles], titles)
+            assert label in copied["lines"], copied["lines"]
+            assert private not in copied["text"] and "support.report." not in copied["text"]
+            copies[language] = copied["text"]
+        (packages / trial / "show26-package.json").unlink()
+        package("set up", trial + " (pending trial, package manifest missing or invalid)")
+        write(journal, json.dumps({**state, "trial": None}).encode())
+        package("set up", current + " (installed)")
+        (root / "run/preview26.json").unlink()
+        package("missing or invalid", current + " (installed)")
+        (packages / current / "show26-package.json").unlink()
+        package("missing or invalid", current + " (package manifest missing or invalid)")
+        write(journal, json.dumps({**state, "trial": slot(str(base))}).encode())
+        package("missing or invalid", "not installed")
+        assert not visible_windows(launcher.pid)
+    return {"games": titles, "readOnly": True, "show26States": 9, "copies": copies}
+
+
 def run(out, packager, multipart=None, multipart_only=False, downloads_only=False, mods_only=False, cards_only=False,
-        show20_staged_sets=None, show26_release=None, keep_run=False, test_kit_only=False):
+        show20_staged_sets=None, show26_release=None, keep_run=False, test_kit_only=False, support_diagnostics_only=False):
     work = out / f"run-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     name = work.name
@@ -7296,11 +7459,13 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     top = work / "launcher"
     top.mkdir()
     exe = top / brand.ENTRY
-    if multipart_only or downloads_only or mods_only or cards_only or test_kit_only:
+    if multipart_only or downloads_only or mods_only or cards_only or test_kit_only or support_diagnostics_only:
         shutil.copyfile(RELEASE / exe.name, exe)
         env = fixture_environment()
         env["LAUNCHER_FIXTURE_MULTI_PROCESS"] = "1"
-        if test_kit_only:
+        if support_diagnostics_only:
+            report.check("support-diagnostics", lambda: support_diagnostics(work, exe, env, name))
+        elif test_kit_only:
             report.check("signed-test-kit", lambda: signed_test_kit(work, exe, env, name, packager))
         elif cards_only:
             report.check("show20-card-import", lambda: show20_card_import(work, exe, env, name))
@@ -7567,6 +7732,8 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
                     assert f"logs/run/{run_id}/a-game.log" in names, names
                     readme = archive.read("README.txt").decode("utf-8")
                 assert f"Game run logs: {run_id}" in readme, readme
+                assert "Selected package: 0.1.9 (package manifest missing or invalid)" in diagnostic_section(
+                    readme.split("Launcher report\n---------------\n", 1)[1], "MLB The Show 26"), readme
                 if profile:
                     assert profile.lower() not in readme.lower(), readme
                 return {"path": answer["path"], "files": names, "readme": readme.splitlines()[:8]}
@@ -7626,6 +7793,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
             log = data / "test-error.txt"
             raise RuntimeError(f"{error} {log.read_text(errors='replace') if log.is_file() else ''}") from error
         report.check("launcher-session", startup_failure)
+    report.check("support-diagnostics", lambda: support_diagnostics(work, exe, env, name))
     report.check("test-instance-hot-script", lambda: test_instance_hot_script(work, exe, env, name))
     report.check("show23-existing-install", lambda: show23_existing_install(work, exe, env, name, packager))
     report.check("show23-versions-source", lambda: show23_versions_source(work, exe, env, name, packager))
@@ -7727,6 +7895,7 @@ def main():
     parser.add_argument("--downloads-only", action="store_true", help="Run only release download and resume checks")
     parser.add_argument("--mods-only", action="store_true", help="Run only the Show 23 and 24 runtime checks for mods")
     parser.add_argument("--cards-only", action="store_true", help="Run only card import checks, without Play")
+    parser.add_argument("--support-diagnostics-only", action="store_true", help="Run only the synthetic Support report check")
     parser.add_argument("--show26-release", type=Path,
                         help="Also serve this read-only folder's published Show 26 set.json and parts to Update and play")
     parser.add_argument("--show20-staged-sets", type=Path,
@@ -7775,7 +7944,8 @@ def main():
                                 confirmation_packager=args.show23_packager.resolve() if args.card_confirmation_capture else None)
     return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None,
                args.show26_multipart_only, args.downloads_only, args.mods_only, args.cards_only, args.show20_staged_sets,
-               args.show26_release.resolve() if args.show26_release else None, args.keep_run, args.test_kit_only)
+               args.show26_release.resolve() if args.show26_release else None, args.keep_run, args.test_kit_only,
+               args.support_diagnostics_only)
 
 
 if __name__ == "__main__":
