@@ -1468,24 +1468,71 @@ def show26_play_diagnostic(work, exe, env, name):
         write(cache, b"synthetic unreadable manifest")
         launcher.wait_command("get-show26", lambda s: s.get("ready"))
         launcher.evaluate("document.querySelector('#game-list [data-game=show26]').click()")
-        previous = ""
-        for behavior, button, code in (("cache-rejected", "show26-play-offline", "localPipelineManifestUnreadable"),
-                                       ("compile-failed", "play", "")):
+        text_script = "document.getElementById('play-result-text').textContent"
+        warning_script = "!document.getElementById('play-file-warning').hidden"
+
+        def start(behavior, button="play"):
             control.write_text(behavior)
             launcher.wait_command("get-show26", lambda _: launcher.evaluate(
                 f"!document.getElementById('{button}').disabled"))
             launcher.evaluate(f"document.getElementById('{button}').click()")
+
+        previous = ""
+        unrelated = "Play failed: synthetic unrelated launch error"
+        for behavior, button, code, warned, message in (
+            ("cache-rejected", "show26-play-offline", "localPipelineManifestUnreadable", False, None),
+            ("compile-failed", "play", "", False, None),
+            ("files-warn-fail", "play", "", True, unrelated),
+            ("files-empty", "play", "", False, "The Show 26 preview command failed. See its log."),
+            ("files-malformed", "play", "", False, unrelated),
+            ("files-truncated", "play", "", False, "The Show 26 preview command failed. See its log."),
+            ("files-cannot-check", "play", "", False, unrelated),
+            ("files-start-fail", "show26-play-offline", "", True,
+             "Play failed: The game files are incomplete or damaged."),
+            ("files-exit-fail", "play", "", True,
+             "Play failed: Some game files are missing or damaged, which can make the game close. "
+             "side a exited with code 7."),
+        ):
+            start(behavior, button)
             reply = launcher.wait_command("get-show26-play", lambda s: s["phase"] == "idle" and
                                           s.get("log") and s["log"] != previous, timeout=60)
             previous = reply["log"]
             expect(reply["result"], code)
-            assert reply["message"].startswith("Play failed: side a exited with code 7."), reply
+            expect(reply.get("warning"), "show26GameFiles" if warned else None)
+            if message is None:
+                assert reply["message"].startswith("Play failed: side a exited with code 7."), reply
+            else:
+                expect(reply["message"], message)
             launcher.wait_command("get-show26-play", lambda _: launcher.evaluate(
-                "document.getElementById('play-result-text').textContent").endswith(reply["message"]))
-            text = launcher.evaluate("document.getElementById('play-result-text').textContent")
+                text_script).endswith(reply["message"]) and launcher.evaluate(warning_script) == warned)
+            text = launcher.evaluate(text_script)
             expect("Move only " + cache.name in text, bool(code))
+            expect(launcher.evaluate("document.getElementById('play-result-log').textContent"), reply["log"])
+            if warned:
+                warning_text = launcher.evaluate("document.getElementById('play-file-warning').textContent")
+                assert "PS5 app0" in warning_text
+                for private in ("private fixture", "Fixture café", "Fixture private run"):
+                    assert private not in (text + warning_text + json.dumps(reply, ensure_ascii=False)), reply
+                assert "private fixture" in Path(reply["log"]).read_text(encoding="utf-8")
             expect(cache.read_bytes(), b"synthetic unreadable manifest")
             results[behavior] = reply
+        for behavior, stopped in (("files-warn-hold", False), ("files-clean-hold", False), ("files-warn-hold", True)):
+            warned = behavior == "files-warn-hold"
+            started = control.with_suffix(".started")
+            started.unlink(missing_ok=True)
+            start(behavior)
+            wanted = "show26GameFiles" if warned else None
+            launcher.wait_command("get-show26-play", lambda s: started.exists() and s["phase"] == "playing" and
+                                  s.get("warning") == wanted and launcher.evaluate(warning_script) == warned)
+            if stopped:
+                expect(launcher.command("stop-show26-play"), True)
+            else:
+                control.write_text("ready")
+            reply = launcher.wait_command("get-show26-play", lambda s: s["phase"] == "idle")
+            expect(reply.get("warning"), None if stopped else wanted)
+            launcher.wait_command("get-show26-play", lambda _: launcher.evaluate(warning_script) == (warned and not stopped))
+            expect(launcher.evaluate(text_script), "")
+            results["files-stopped" if stopped else behavior] = reply
         assert not visible_windows(launcher.pid)
     return results
 

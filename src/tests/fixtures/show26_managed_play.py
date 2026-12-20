@@ -53,6 +53,43 @@ echo = run / "play-mods.json"
 temporary_echo = echo.with_suffix(".new")
 temporary_echo.write_text(json.dumps({"manifest": os.environ.get("BB_MODS_MANIFEST")}), encoding="utf-8")
 temporary_echo.replace(echo)
+if behavior == "files-empty":
+    sys.exit(1)
+if behavior in ("files-warn-fail", "files-warn-hold", "files-clean-hold", "files-cannot-check",
+                "files-malformed", "files-truncated", "files-start-fail", "files-exit-fail"):
+    private_app0 = r"E:\Fixture café PS5 files\app0"
+    problems = "test/private fixture one.bin (missing), test/private fixture two.bin (wrong size)"
+    warning = (f"Warning: some game files are missing or have the wrong size: {problems}. Parts of the game may "
+               f"look wrong, or it may close. To fix this, copy your complete PS5 app0 folder back to {private_app0}.")
+    if behavior in ("files-warn-fail", "files-warn-hold"):
+        # Split both the diagnostic and the CRLF across writes. Follow it with more than one error tail.
+        for text in (warning[:48], warning[48:] + "\r", "\n"):
+            sys.stdout.buffer.write(text.encode("utf-8"))
+            sys.stdout.buffer.flush()
+            time.sleep(0.15)
+        print("Fixture output after the warning.\n" * 400, end="", flush=True)
+    if behavior == "files-warn-fail":
+        sys.exit("Play failed: synthetic unrelated launch error")
+    if behavior == "files-clean-hold":
+        print("Checked 23 game files: none are missing or have the wrong size.", flush=True)
+    if behavior == "files-cannot-check":
+        print("The game files could not be checked: synthetic list unavailable", file=sys.stderr, flush=True)
+        sys.exit("Play failed: synthetic unrelated launch error")
+    if behavior == "files-malformed":
+        print(warning.replace("(missing)", "(unexpected reason)"), flush=True)
+        sys.exit("Play failed: synthetic unrelated launch error")
+    if behavior == "files-truncated":
+        print(warning, end="", flush=True)
+        sys.exit(1)
+    if behavior == "files-start-fail":
+        # Use a long private field to exercise the bounded scan outside the ordinary error tail.
+        sys.exit(f"Play failed: The game files are incomplete or damaged: {'x' * 9000}{problems}. "
+                 f"Check that the drive is connected, or copy your complete PS5 app0 folder back to {private_app0}, "
+                 "then press Play again.")
+    if behavior == "files-exit-fail":
+        sys.exit(f"Play failed: Some game files are missing or damaged, which can make the game close: {problems}. "
+                 f"Copy your complete PS5 app0 folder back to {private_app0}, then press Play again. "
+                 r"(side a exited with code 7. See D:\Fixture private run\logs)")
 if behavior == "hold":
     while control.read_text() == "hold":
         time.sleep(0.05)
@@ -98,3 +135,8 @@ if sys.argv[5:6] == ["--ready-receipt"]:
     temporary = receipt.with_suffix(".tmp")
     temporary.write_text(json.dumps(data), encoding="utf-8")
     temporary.replace(receipt)
+if behavior in ("files-warn-hold", "files-clean-hold"):
+    # Let the first trial reach the same playing phase as subsequent launches.
+    control.with_suffix(".started").write_text(behavior)
+    while control.read_text() == behavior:
+        time.sleep(0.05)

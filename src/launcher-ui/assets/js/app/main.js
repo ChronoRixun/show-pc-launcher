@@ -2820,6 +2820,9 @@
     function renderPlayResult() {
         const tile = cur();
         const current = tile.play;
+        const fileWarning = tile.desc.key === 'show26' && !windowsOnly(tile) && current.phase !== 'stopping' &&
+            current.warning === 'show26GameFiles' ? t('play.show26GameFiles') : '';
+        if ($('play-file-warning').textContent !== fileWarning) status('play-file-warning', fileWarning);
         const editionRefusal = tile.desc.key === 'show24intl' && current.result === 'engineExit' && current.code === 1
             ? current.log?.split(/[\r\n]+/).find(line => line.startsWith('ERROR: International Classic')) : '';
         const localManifestFailure = current.result === 'localPipelineManifestUnreadable';
@@ -2963,6 +2966,10 @@
         if (windowsOnly(tile) || tile.followingPlay || tile.startingPlay ||
             (tile.desc.features.preview && (tile.cards.busy || tile.startingCards))) return;
         tile.startingPlay = true;
+        if (tile.desc.key === 'show26') {
+            delete tile.play.warning;
+            renderPlayResult();
+        }
         paintHome();
         try {
             if (await offerUpdate(tile, mode !== 'offline') !== 'play') return;

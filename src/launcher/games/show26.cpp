@@ -149,6 +149,57 @@ namespace show26
             return error == std::errc{} && end == text.data() + text.size() && number != 0;
         }
 
+        // The beta.8 wrapper is UTF-8 and prints absolute Windows paths. Treat paths as text only.
+        bool file_check_text(std::string_view text)
+        {
+            return !text.empty() && std::ranges::none_of(text, [](unsigned char ch) { return ch < 32 || ch == 127; }) &&
+                MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0) > 0;
+        }
+
+        bool file_check_path(std::string_view path)
+        {
+            const bool unc = path.starts_with(R"(\\?\UNC\)") ||
+                (path.starts_with(R"(\\)") && !path.starts_with(R"(\\?\)"));
+            if (unc) path.remove_prefix(path.starts_with(R"(\\?\UNC\)") ? 8 : 2);
+            else if (path.starts_with(R"(\\?\)")) path.remove_prefix(4);
+            if (path.empty() || path.find_first_of("<>\"|?*") != path.npos) return false;
+            if (!unc && path.size() >= 3 && ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) &&
+                path[1] == ':' && (path[2] == '\\' || path[2] == '/'))
+                return path.find(':', 2) == path.npos;
+            const auto share = path.find('\\');
+            return unc && path.find(':') == path.npos && share != 0 && share != path.npos &&
+                path.substr(0, share) != "." && share + 1 < path.size() && path[share + 1] != '\\';
+        }
+
+        bool file_problems(std::string_view list, bool at_start = false)
+        {
+            for (unsigned rows = 1; rows <= 5; ++rows)
+            {
+                const auto end = list.find("), ");
+                const auto row = list.substr(0, end == list.npos ? end : end + 1);
+                const auto problem = row.rfind(" (");
+                if (problem == row.npos || row.substr(0, problem).find_first_not_of(' ') == row.npos) return false;
+                const auto label = row.substr(problem);
+                if (label != " (missing)" && label != " (wrong size)" && label != " (cannot be read)" &&
+                    !(at_start && label == " (folder missing or cannot be opened)")) return false;
+                if (end == list.npos) return true;
+                list.remove_prefix(end + 3);
+                if (rows == 5)
+                {
+                    if (list.size() <= 9 || !list.starts_with("and ") || !list.ends_with(" more")) return false;
+                    const auto count = list.substr(4, list.size() - 9);
+                    return !count.empty() && count.front() != '0' &&
+                        count.find_first_not_of("0123456789") == count.npos && nonzero_decimal(count);
+                }
+            }
+            return false;
+        }
+
+        constexpr std::string_view file_warning_prefix = "Warning: some game files are missing or have the wrong size: ";
+        constexpr std::string_view start_file_failure = "Play failed: The game files are incomplete or damaged";
+        constexpr std::string_view exit_file_failure = "Play failed: Some game files are missing or damaged, which can make the game close";
+        constexpr std::string_view retry_suffix = ", then press Play again.";
+
         std::string play_log_leaf(std::string_view wrapper, const fs::path& run, std::wstring_view mode)
         {
             constexpr std::string_view run_logs = "Run logs ", game_pid = "Game PID ",
@@ -325,6 +376,81 @@ namespace show26
                     return false;
             }
             return expected == marker::done;
+        }
+    }
+
+    play_file_failure describe_play_file_failure(std::string_view line, bool complete)
+    {
+        const bool at_start = line.starts_with(start_file_failure);
+        if (!at_start && !line.starts_with(exit_file_failure)) return {};
+        const auto prefix = at_start ? start_file_failure : exit_file_failure;
+        play_file_failure result{std::string(prefix) + '.'};
+        auto payload = line.substr(prefix.size());
+        if (!payload.starts_with(':')) return {};
+        const bool formatted = complete && payload.starts_with(": ") && file_check_text(line);
+        if (payload.starts_with(": ")) payload.remove_prefix(2);
+        auto body = payload;
+        bool original_valid = at_start;
+        if (!at_start)
+        {
+            const auto split = payload.rfind(", then press Play again. (side ");
+            if (split == payload.npos) return result;
+            body = payload.substr(0, split + retry_suffix.size());
+            auto original = payload.substr(body.size() + 2);
+            constexpr std::string_view side = "side ", exited = " exited with code ", see = ". See ";
+            const auto separator = original.find(see);
+            const auto number = side.size() + 1 + exited.size();
+            if (separator == original.npos || separator <= number ||
+                (!original.starts_with("side a exited with code ") && !original.starts_with("side b exited with code ")) ||
+                !nonzero_decimal(original.substr(number, separator - number))) return result;
+            result.message += " " + std::string(original.substr(0, separator)) + ".";
+            original_valid = original.ends_with(')') && original.size() > separator + see.size() + 1 &&
+                file_check_path(original.substr(separator + see.size(), original.size() - separator - see.size() - 1));
+        }
+        const std::string_view instruction = at_start
+            ? ". Check that the drive is connected, or copy your complete PS5 app0 folder back to "
+            : ". Copy your complete PS5 app0 folder back to ";
+        const auto split = body.find(instruction);
+        result.warning = formatted && original_valid && split != body.npos && body.ends_with(retry_suffix) &&
+            body.size() > split + instruction.size() + retry_suffix.size() &&
+            file_check_path(body.substr(split + instruction.size(), body.size() - split - instruction.size() - retry_suffix.size())) &&
+            file_problems(body.substr(0, split), at_start);
+        return result;
+    }
+
+    void play_file_check::append(std::string_view bytes)
+    {
+        constexpr std::size_t line_limit = 256 * 1024;
+        constexpr std::string_view instruction =
+            ". Parts of the game may look wrong, or it may close. To fix this, copy your complete PS5 app0 folder back to ";
+        while (!bytes.empty())
+        {
+            const auto end = bytes.find('\n');
+            const auto part = bytes.substr(0, end);
+            const auto count = std::min(part.size(), line_limit - line_.size());
+            line_.append(part.substr(0, count));
+            overlong_ |= count != part.size();
+            if (end == bytes.npos) break;
+            auto line = std::string_view(line_);
+            if (line.ends_with('\r')) line.remove_suffix(1);
+            if (!warning_ && !overlong_ && line.starts_with(file_warning_prefix) && line.ends_with('.') &&
+                file_check_text(line))
+            {
+                line.remove_prefix(file_warning_prefix.size());
+                const auto split = line.find(instruction);
+                warning_ = split != line.npos && line.size() > split + instruction.size() + 1 &&
+                    file_check_path(line.substr(split + instruction.size(), line.size() - split - instruction.size() - 1)) &&
+                    file_problems(line.substr(0, split));
+            }
+            else if (line.starts_with("Play failed:"))
+            {
+                auto failure = describe_play_file_failure(line, !overlong_);
+                private_failure_ = std::move(failure.message);
+                warning_ |= failure.warning;
+            }
+            line_.clear();
+            overlong_ = false;
+            bytes.remove_prefix(end + 1);
         }
     }
 

@@ -74,6 +74,7 @@ namespace commands::show26_preview
             std::string code{}, path{};
             std::vector<game_mods::skipped_pack> skipped;
             show26::play_diagnostic play_diagnostic{};
+            bool file_warning{};
         };
         struct selection
         {
@@ -677,6 +678,41 @@ namespace commands::show26_preview
             return result;
         }
 
+        outcome play_failure(const paths::handle& reader, std::string log, const show26::play_file_check& files)
+        {
+            outcome result{"The Show 26 preview command failed. See its log.", std::move(log)};
+            result.file_warning = files.warning();
+            if (!files.private_failure().empty()) result.message = files.private_failure();
+
+            LARGE_INTEGER size{};
+            if (!reader || !GetFileSizeEx(reader.get(), &size) || size.QuadPart <= 0) return result;
+            // Read one byte before the usual tail to distinguish a complete first line.
+            constexpr std::uint64_t limit = 8192;
+            const auto length = static_cast<std::uint64_t>(size.QuadPart);
+            const auto count = std::min(length, limit + 1);
+            std::string tail(static_cast<std::size_t>(count), '\0');
+            if (!paths::read_at(reader.get(), length - count, tail)) return result;
+            std::string_view remaining = tail;
+            if (count > limit)
+            {
+                const auto first = remaining.find('\n');
+                if (first == remaining.npos) return result;
+                remaining.remove_prefix(first + 1);
+            }
+            while (!remaining.empty())
+            {
+                const auto end = remaining.find('\n');
+                auto line = remaining.substr(0, end);
+                remaining = end == remaining.npos ? std::string_view{} : remaining.substr(end + 1);
+                if (line.ends_with('\r')) line.remove_suffix(1);
+                if (!line.starts_with("Play failed:")) continue;
+                auto failure = show26::describe_play_file_failure(line, end != line.npos);
+                result.message = failure.message.empty() ? std::string(line) : std::move(failure.message);
+                result.file_warning |= failure.warning;
+            }
+            return result;
+        }
+
         outcome invoke(const show26::package& runtime, const fs::path& script,
             std::span<const std::wstring> args, std::stop_token stop_token, task operation = task::none,
             bool keep_log = false, const std::function<void()>& started = {}, bool confirming = false,
@@ -689,6 +725,9 @@ namespace commands::show26_preview
             const auto output_path = paths::extended(log);
             const bool diagnose = operation == task::play && script == runtime.play && !managed_run.empty() &&
                 !args.empty() && !utils::nt::is_wine_environment();
+            // Legacy Play also calls the wrapper with --dry-run, which runs the same start check.
+            const bool check_files = script == runtime.play && (operation == task::play ||
+                (operation == task::none && !args.empty() && args.front() == L"--dry-run"));
             SECURITY_ATTRIBUTES inherited{sizeof(inherited), nullptr, TRUE};
             const paths::handle output(CreateFileW(output_path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherited,
                 CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
@@ -697,13 +736,15 @@ namespace commands::show26_preview
             std::optional<show26::card_download_progress> progress;
             paths::handle reader;
             if (operation == task::cards && output)
-            {
                 progress.emplace(runtime.root, show26::card_download_progress::clock::now(),
                     runtime.multipart ? install_root() / "import-cache" : fs::path{});
-                reader = paths::handle(CreateFileW(paths::extended(log).c_str(), GENERIC_READ,
+            const auto open_reader = [&]
+            {
+                return paths::handle(CreateFileW(output_path.c_str(), GENERIC_READ,
                     FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                     FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
-            }
+            };
+            if ((progress || check_files) && output) reader = open_reader();
             std::vector<std::wstring> command{L"-E", L"-s", L"-B", L"-u", L"-X", L"utf8", script.native()};
             command.insert(command.end(), args.begin(), args.end());
             std::vector<show23::environment_entry> environment;
@@ -770,6 +811,22 @@ namespace commands::show26_preview
                 cards_progress = progress->contract();
                 pictures_saved = progress->pictures_saved();
             };
+            show26::play_file_check files;
+            const auto follow_files = [&](unsigned blocks)
+            {
+                if (!check_files || !reader) return;
+                const bool warned = files.warning();
+                std::array<char, 8192> bytes{};
+                DWORD count{};
+                for (unsigned block = 0; block < blocks &&
+                    ReadFile(reader.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &count, nullptr) && count; ++block)
+                    files.append({bytes.data(), count});
+                if (!warned && files.warning())
+                {
+                    std::lock_guard lock(mutex);
+                    if (!stop_token.stop_requested()) results[static_cast<std::size_t>(task::play)].file_warning = true;
+                }
+            };
             const auto deadline = std::chrono::steady_clock::now() + 10s;
             while (child.running() && !stop_token.stop_requested())
             {
@@ -780,6 +837,7 @@ namespace commands::show26_preview
                 }
                 if (started) started();
                 follow_cards(false);
+                follow_files(16);
                 std::this_thread::sleep_for(100ms);
             }
             if (stop_token.stop_requested())
@@ -789,21 +847,27 @@ namespace commands::show26_preview
             }
             if (started) started();
             follow_cards(true);
+            // A transient failure opening the live reader must not lose the final Play error.
+            // The original output handle still pins this request's log against replacement.
+            if (check_files && !reader) reader = open_reader();
+            follow_files(128);
             const auto code = child.exit_code();
-            if (code == 0) return {{}, keep_log ? log_path : ""};
+            if (code == 0)
+            {
+                outcome result{{}, keep_log ? log_path : ""};
+                result.file_warning = files.warning();
+                return result;
+            }
             const bool preparing = script == runtime.prepare;
             const auto prepare_run = preparing && operation == task::setup && args.size() >= 2 ? fs::path(args[1]) : fs::path{};
-            auto result = diagnostic(log, preparing, prepare_run);
+            auto result = check_files ? play_failure(reader, log_path, files) : diagnostic(log, preparing, prepare_run);
             result.exit_code = code;
             if (diagnose && code == 1 && !stop_token.stop_requested())
             {
                 FILETIME finished{};
                 GetSystemTimeAsFileTime(&finished);
-                // The original output handle and the log folder pins still prevent replacement.
-                const paths::handle play_log(CreateFileW(output_path.c_str(), GENERIC_READ,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
-                if (play_log)
-                    result.play_diagnostic = show26::diagnose_managed_play(managed_run, args.back(), play_log.get(),
+                if (reader)
+                    result.play_diagnostic = show26::diagnose_managed_play(managed_run, args.back(), reader.get(),
                         launched, finished);
             }
             return result;
@@ -1220,7 +1284,12 @@ namespace commands::show26_preview
                 }
                 if (confirmed || (retry && persistent::can_clean(state))) clean_managed(root, true);
             }
-            if (confirmation_failed) return {"Show 26 started, but the trial could not be confirmed."};
+            if (confirmation_failed)
+            {
+                outcome failed{"Show 26 started, but the trial could not be confirmed."};
+                failed.file_warning = result.file_warning;
+                return failed;
+            }
             return result;
         }
 
@@ -1561,7 +1630,10 @@ namespace commands::show26_preview
 
                 std::unique_lock lock(mutex);
                 if (operation == task::play && play_stop.stop_requested())
+                {
                     completed.play_diagnostic = show26::play_diagnostic::none;
+                    completed.file_warning = false;
+                }
                 if (operation == task::setup)
                 {
                     setup_done = setup_step == step::finish && completed.message.empty();
@@ -1651,6 +1723,8 @@ namespace commands::show26_preview
                 // A diagnostic or refusal the page translates (play.<code>), and the packs Play skipped whole.
                 add_text(response, "result", report.play_diagnostic == show26::play_diagnostic::local_pipeline_manifest_unreadable
                     ? "localPipelineManifestUnreadable" : report.code, a);
+                if (report.file_warning && !play_stop.stop_requested())
+                    add_text(response, "warning", "show26GameFiles", a);
                 if (!report.skipped.empty())
                 {
                     const auto& first = report.skipped.front();
@@ -2359,6 +2433,7 @@ namespace commands::show26_preview
         {
             const auto mode = field(request, "mode");
             std::lock_guard lock(mutex);
+            if (active != task::play) results[static_cast<std::size_t>(task::play)].file_warning = false;
             response.SetBool((mode == "offline" || mode == "online") &&
                 begin(task::play, {}, {}, utils::string::convert(mode)));
         });

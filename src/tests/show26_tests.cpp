@@ -14,6 +14,11 @@
 
 namespace
 {
+    constexpr std::string_view file_warning =
+        "Warning: some game files are missing or have the wrong size: test/synthetic one.bin (missing), "
+        "test/synthetic two.bin (wrong size). Parts of the game may look wrong, or it may close. "
+        "To fix this, copy your complete PS5 app0 folder back to E:\\Fixture caf\xc3\xa9 files\\app0.";
+
     struct preview_fixture
     {
         const std::filesystem::path root = std::filesystem::temp_directory_path() / ("show26-package-" + versions::request_id());
@@ -154,6 +159,7 @@ TEST(show26_managed_play_refuses_ambiguous_wrapper_evidence)
         changed("code 7", "code 0"), changed("side a", "side b"),
         changed("side a exited with code 7", "local server exited"),
         changed("side a exited with code 7", "Some game files are missing or damaged"),
+        std::string(file_warning) + '\n' + wrapper,
         "Warning: some game files are missing or have the wrong size: synthetic\n" + wrapper,
         "The game files could not be checked: synthetic\n" + wrapper,
         std::string(256 * 1024, ' ') + "\n" + wrapper})
@@ -196,6 +202,88 @@ TEST(show26_managed_play_refuses_other_shader_failures_or_incomplete_evidence)
         fixture.put(fixture.log, invalid);
         CHECK(fixture.diagnose() == show26::play_diagnostic::none);
     }
+}
+
+TEST(show26_managed_play_file_warning_follows_only_complete_wrapper_lines)
+{
+    show26::play_file_check files;
+    for (const char byte : file_warning) files.append(std::string_view(&byte, 1));
+    files.append("\r");
+    CHECK(!files.warning());
+    files.append("\n");
+    CHECK(files.warning());
+    files.append(std::string(file_warning) + "\r\n" + std::string(300 * 1024, 'x') +
+        "\nPlay failed: Synthetic compile failure.\n");
+    CHECK(files.warning());
+    CHECK(files.private_failure().empty());
+    CHECK(!show26::play_file_check{}.warning());
+
+    auto many = std::string(file_warning);
+    many.insert(many.find(". Parts of the game"), ", c (missing), d (cannot be read), e (wrong size), and 12 more");
+    show26::play_file_check overflow;
+    overflow.append(many + "\n");
+    CHECK(overflow.warning());
+}
+
+TEST(show26_managed_play_file_warning_rejects_incomplete_or_unrelated_output)
+{
+    const auto change = [](std::string_view from, std::string_view to)
+    {
+        auto line = std::string(file_warning);
+        line.replace(line.find(from), from.size(), to);
+        return line;
+    };
+    for (const auto& output : {
+        std::string{}, std::string(file_warning), std::string(file_warning.substr(0, file_warning.size() - 1)) + "\n",
+        "Other output: " + std::string(file_warning) + "\n",
+        change("(missing)", "(unrecognized)") + "\n",
+        change("test/synthetic one.bin", " ") + "\n",
+        change("E:\\Fixture caf\xc3\xa9 files\\app0", "relative folder") + "\n",
+        change("test/synthetic one.bin", std::string(300 * 1024, 'x')) + "\n",
+        change("test/synthetic one.bin", "bad\xff") + "\n",
+        std::string("Checked 23 game files: none are missing or have the wrong size.\n"
+            "Checked the game files after the error: none are missing or have the wrong size.\n"
+            "The game files could not be checked: synthetic reason\n"
+            "Play failed: Synthetic compile failure.\n")})
+    {
+        show26::play_file_check files;
+        files.append(output);
+        CHECK(!files.warning());
+        CHECK(files.private_failure().empty());
+    }
+    show26::play_file_check after_overlong;
+    after_overlong.append(std::string(300 * 1024, 'x') + '\n' + std::string(file_warning) + '\n');
+    CHECK(after_overlong.warning());
+}
+
+TEST(show26_managed_play_file_warning_redacts_start_and_exit_failures)
+{
+    CHECK(show26::describe_play_file_failure("Play failed: The game files are incomplete or damaged elsewhere.", true)
+        .message.empty());
+    const std::string start = "Play failed: The game files are incomplete or damaged: fixture dir "
+        "(folder missing or cannot be opened). Check that the drive is connected, or copy your complete PS5 "
+        "app0 folder back to E:\\Fixture caf\xc3\xa9 files\\app0, then press Play again.";
+    const std::string exit = "Play failed: Some game files are missing or damaged, which can make the game close: "
+        "test/synthetic.bin (cannot be read). Copy your complete PS5 app0 folder back to "
+        "E:\\Fixture caf\xc3\xa9 files\\app0, then press Play again. (side a exited with code 7. "
+        "See D:\\Fixture run (offline)\\logs)";
+    const auto start_result = show26::describe_play_file_failure(start, true);
+    CHECK(start_result.warning);
+    CHECK(start_result.message == "Play failed: The game files are incomplete or damaged.");
+    const auto exit_result = show26::describe_play_file_failure(exit, true);
+    CHECK(exit_result.warning);
+    CHECK(exit_result.message == "Play failed: Some game files are missing or damaged, which can make the game close. "
+        "side a exited with code 7.");
+    CHECK(!show26::describe_play_file_failure(start, false).warning);
+    const auto truncated = show26::describe_play_file_failure(std::string_view(exit).substr(0, exit.size() - 1), true);
+    CHECK(!truncated.warning);
+    CHECK(truncated.message == exit_result.message);
+    auto long_start = start;
+    long_start.insert(long_start.find("fixture dir"), 9000, 'x');
+    show26::play_file_check files;
+    files.append(long_start + "\r\n");
+    CHECK(files.warning());
+    CHECK(files.private_failure() == start_result.message);
 }
 
 TEST(show26_managed_play_requires_fresh_plain_files_and_packaged_preflight)
