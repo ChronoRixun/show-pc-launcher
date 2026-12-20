@@ -63,8 +63,12 @@ namespace show23::input_paths
     struct folder_totals
     {
         std::uint64_t files{}, bytes{};
+        // Of those files, the ones Explorer adds by itself (desktop.ini, Thumbs.db).
+        std::uint64_t explorer_files{};
     };
     std::optional<folder_totals> game_data_totals(const fs::path& folder, const std::function<bool()>& cancel);
+    std::optional<folder_totals> folder_contents(const fs::path& folder, bool skip_reparse = false,
+                                                 const std::function<bool()>& cancel = {});
     std::optional<std::uint64_t> folder_size(const fs::path& folder, bool skip_reparse = false,
                                              const std::function<bool()>& cancel = {});
     bool probe(const fs::path& existing, bool creating_folder);

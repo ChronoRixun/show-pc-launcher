@@ -112,9 +112,26 @@ namespace show24::edition
         return show23::inspect_game(install, games::show24intl);
     }
 
+    std::optional<references> base_references()
+    {
+        auto refs = active_references();
+        // Files in PS4, CROSS, FLUX and FRONTEND of the unpacked 1.00 base.
+        if (refs && refs->base.directories == games::show24.base.folder.directories) refs->base.files = {67'911, 4'145, 242, 119};
+        return refs;
+    }
+
+    std::vector<finding> verify(const game_record& record, const std::function<bool()>& cancel)
+    {
+        const auto refs = base_references();
+        if (!refs || record.update) return {{"verify.record", finding_state::failed, {}}};
+        std::vector<finding> findings;
+        verify_folder(record.base.path, false, refs->base_executable, refs->base, findings, games::show24intl, cancel);
+        return findings;
+    }
+
     setup_report setup(const setup_request& request, const setup_options& given, const setup_progress& progress)
     {
-        const auto refs = active_references();
+        const auto refs = base_references();
         if (!refs || request.kind != source_kind::folder || request.update)
         {
             setup_report report;

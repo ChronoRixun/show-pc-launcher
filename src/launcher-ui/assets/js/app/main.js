@@ -2974,7 +2974,7 @@
     // ---- play ----
 
     function editionRefusalLine(tile) {
-        return tile.desc.key === 'show24intl' && tile.play.result === 'engineExit' && tile.play.code === 1
+        return tile.desc.key === 'show24intl' && tile.play.result === 'engineExit'
             ? tile.play.log?.split(/[\r\n]+/).find(line => line.startsWith('ERROR: International Classic')) : '';
     }
 

@@ -352,7 +352,13 @@ for (const { name, year, code, log, message, detail } of [
         message: 'frontend.lang_en is not the original file. See Original files below.' },
     { name: 'keeps the generic message when the prefix is mid-line', year: '24intl', code: 1,
         log: 'Log entry: ' + editionRefusal },
-    { name: 'keeps the generic message for another exit code', year: '24intl', code: 2, log: editionRefusal },
+    { name: 'shows the refusal when the engine crashed while closing', year: '24intl', code: 3,
+        log: editionRefusal + '\ncrash dump line\nlast line', message: editionMessage, detail: editionRefusal },
+    { name: 'names the menu file when the engine crashed while closing', year: '24intl', code: 3,
+        log: 'ERROR: International Classic requires the original 01.00 PS4/UI/FRONTEND/FRONTEND.LANG_EN\ncrash dump line',
+        message: 'FRONTEND.LANG_EN is not the original file. See Original files below.',
+        detail: 'ERROR: International Classic requires the original 01.00 PS4/UI/FRONTEND/FRONTEND.LANG_EN' },
+    { name: 'keeps the generic message for a crash without a refusal', year: '24intl', code: 3, log: 'crash dump line' },
     { name: 'keeps the generic message for another game', year: '24', code: 1, log: editionRefusal }
 ]) {
     test('Play ' + name, async () => {

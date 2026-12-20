@@ -126,6 +126,7 @@ namespace games
         game.install_folder = ::show24::edition::install_folder;
         game.inspect = ::show24::edition::inspect_game;
         game.setup = ::show24::edition::setup;
+        game.verify = ::show24::edition::verify;
         game.play = ::show24::edition::play;
         game.build_launch_plan = ::show24::edition::build_launch_plan;
         return game;

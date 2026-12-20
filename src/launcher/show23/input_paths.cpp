@@ -165,6 +165,7 @@ namespace show23::input_paths
                     if (length > (std::numeric_limits<std::uint64_t>::max)() - totals.bytes) return false;
                     totals.bytes += length;
                     ++totals.files;
+                    if (!_wcsicmp(entry.cFileName, L"desktop.ini") || !_wcsicmp(entry.cFileName, L"Thumbs.db")) ++totals.explorer_files;
                 }
             } while (FindNextFileW(search, &entry));
             return GetLastError() == ERROR_NO_MORE_FILES;
@@ -347,13 +348,20 @@ namespace show23::input_paths
         return hash.finish_hex();
     }
 
-    std::optional<std::uint64_t> folder_size(const fs::path& folder, const bool skip_reparse,
-                                            const std::function<bool()>& cancel)
+    std::optional<folder_totals> folder_contents(const fs::path& folder, const bool skip_reparse,
+                                                 const std::function<bool()>& cancel)
     {
         const auto root = inspect(folder);
         if (root.error != path_error::none || !root.directory) return std::nullopt;
         folder_totals totals;
-        return sum_folder(root.path, totals, 0, skip_reparse, false, cancel) ? std::optional(totals.bytes) : std::nullopt;
+        return sum_folder(root.path, totals, 0, skip_reparse, false, cancel) ? std::optional(totals) : std::nullopt;
+    }
+
+    std::optional<std::uint64_t> folder_size(const fs::path& folder, const bool skip_reparse,
+                                            const std::function<bool()>& cancel)
+    {
+        const auto totals = folder_contents(folder, skip_reparse, cancel);
+        return totals ? std::optional(totals->bytes) : std::nullopt;
     }
 
     std::optional<folder_totals> game_data_totals(const fs::path& folder, const std::function<bool()>& cancel)

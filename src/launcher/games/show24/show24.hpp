@@ -24,7 +24,8 @@ namespace show24
     // LAUNCHER_FIXTURE_SHOW24_REFERENCE replaces them (a tiny synthetic game folder); a file that does
     // not parse gives none, and Setup then refuses.
     std::optional<references> active_references();
-    // {"base":{"executable":{"size":n,"sha256":hex},"directories":[4 sizes],"modules":[5 x executable]},
+    // {"base":{"executable":{"size":n,"sha256":hex},"directories":[4 sizes],"files":[4 counts, optional],
+    //          "modules":[5 x executable]},
     //  "update":{"executable":{...},"directories":[4 sizes]}}; the update carries no modules.
     std::optional<references> parse_references(std::string_view json);
 

@@ -33,6 +33,9 @@ namespace show23
         // False for a folder that carries no sce_module (a Show 24 update): its modules are not checked.
         bool has_modules = true;
         base_requirements required{};
+        // The number of files in each directory, for an edition that accepts a modded folder: one that is
+        // smaller than the reference and still has this many files is not an incomplete copy. 0: size only.
+        std::array<std::uint64_t, 4> files{};
     };
 
     struct game_folder

@@ -111,17 +111,20 @@ namespace show23
             const std::string name = game.directory_names[i];
             const auto directory = entry(game.directory_names[i], true);
             if (!directory.directory || directory.error != input_paths::path_error::none) continue;
-            const auto size = input_paths::folder_size(directory.path, false, cancel);
-            if (!size)
+            const auto contents = input_paths::folder_contents(directory.path, false, cancel);
+            if (!contents)
             {
                 add("entry", failed, {{"name", name}});
                 continue;
             }
-            record.directories[i] = *size;
+            const auto size = contents->bytes;
+            record.directories[i] = size;
             const auto expected = reference.directories[i];
-            const auto difference = *size < expected ? expected - *size : *size - expected;
-            add("directory", *size < expected ? failed : *size > expected ? notice : passed,
-                {{"name", name}, {"difference", difference}, {"actual", *size}});
+            const auto difference = size < expected ? expected - size : size - expected;
+            const auto files = contents->files - contents->explorer_files;
+            const auto modded = size < expected && reference.files[i] && files >= reference.files[i];
+            add(modded ? "directoryChanged" : "directory", modded || size > expected ? notice : size < expected ? failed : passed,
+                {{"name", name}, {"difference", difference}, {"actual", size}});
         }
         if (required.files)
         {

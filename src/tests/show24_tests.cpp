@@ -283,6 +283,81 @@ TEST(show24_setup_in_place_writes_its_record_and_marker)
     CHECK(!findings_pass(strict));
 }
 
+TEST(show24intl_accepts_a_smaller_folder_only_with_all_its_files)
+{
+    fixture f;
+    const auto ps4 = f.request.base / "PS4";
+    write(ps4 / "one.bin", std::string(400, 'a'));
+    write(ps4 / "two.bin", std::string(400, 'b'));
+    auto reference = f.options.base;
+    const auto original = input_paths::folder_contents(ps4);
+    CHECK(original && original->files >= 2);
+    reference.directories[0] = original->bytes;
+    const auto check = [&](const std::uint64_t counted)
+    {
+        reference.files = {counted, 0, 0, 0};
+        std::vector<finding> findings;
+        verify_folder(f.request.base, false, f.options.inputs.base, reference, findings, games::show24intl);
+        return findings;
+    };
+    CHECK(findings_pass(check(original->files)));
+    CHECK(!has(check(original->files), "verify.directoryChanged", finding_state::notice));
+
+    // A mod replaced a file with a smaller one.
+    write(ps4 / "one.bin", std::string(100, 'm'));
+    CHECK(has(check(original->files), "verify.directoryChanged", finding_state::notice));
+    CHECK(findings_pass(check(original->files)));
+    // Show 24 itself has no file count: its rule stays as it was.
+    CHECK(has(check(0), "verify.directory", finding_state::failed));
+    CHECK(!findings_pass(check(0)));
+
+    // An incomplete copy. The files Explorer adds do not stand in for a missing one.
+    fs::remove(ps4 / "two.bin");
+    CHECK(has(check(original->files), "verify.directory", finding_state::failed));
+    write(ps4 / "Desktop.ini", "x");
+    write(ps4 / "thumbs.db", "x");
+    CHECK(has(check(original->files), "verify.directory", finding_state::failed));
+    CHECK(!findings_pass(check(original->files)));
+
+    // A larger folder is accepted with a notice, as before.
+    write(ps4 / "one.bin", std::string(2000, 'm'));
+    CHECK(has(check(original->files), "verify.directory", finding_state::notice));
+    CHECK(findings_pass(check(original->files)));
+}
+
+TEST(show24intl_file_counts_belong_to_the_edition_only)
+{
+    const auto edition = show24::edition::base_references();
+    const auto plain = show24::active_references();
+    CHECK(edition && edition->base.files == (std::array<std::uint64_t, 4>{67'911, 4'145, 242, 119}));
+    CHECK(plain && plain->base.files == (std::array<std::uint64_t, 4>{}));
+    CHECK(edition && plain && edition->base.directories == plain->base.directories);
+}
+
+TEST(show24intl_finds_the_engines_refusal_anywhere_in_its_log)
+{
+    fixture f;
+    const auto log = f.root / "engine.log";
+    const std::string refusal = "ERROR: International Classic requires the original 01.00 PS4/UI/FRONTEND/FRONTEND.LANG_EN";
+    std::string crash;
+    for (int i = 0; i < 4000; ++i) crash += "crash dump line " + std::to_string(i) + "\r\n";
+    CHECK(crash.size() > 64 * 1024);
+
+    write(log, "Starting\r\n" + refusal + "\r\n" + crash);
+    CHECK(edition_refusal(log) == refusal);
+    // Across the edge of a 64 KiB block, and as the last line without a line end.
+    write(log, std::string(64 * 1024 - 20, 'x') + "\n" + refusal + "\n" + crash);
+    CHECK(edition_refusal(log) == refusal);
+    write(log, crash + refusal);
+    CHECK(edition_refusal(log) == refusal);
+    // Only a line of its own counts, and no log means no refusal.
+    write(log, "Log entry: " + refusal + "\n" + crash);
+    CHECK(edition_refusal(log).empty());
+    write(log, "");
+    CHECK(edition_refusal(log).empty());
+    CHECK(edition_refusal(f.root / "missing.log").empty());
+}
+
 TEST(show24_without_a_runtime_has_no_source)
 {
     // The Versions rows' source: with no launcher bundle, no assembled set and nothing in the install,

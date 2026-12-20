@@ -76,6 +76,8 @@ namespace show24
             const auto update_exe = executable(member(*update, "executable"), out.digests);
             if (!base_exe || !update_exe || !directories(member(*base, "directories"), out.value.base.directories) ||
                 !directories(member(*update, "directories"), out.value.update.directories)) return std::nullopt;
+            // Optional: the number of files in each directory.
+            if (const auto files = member(*base, "files"); files && !directories(files, out.value.base.files)) return std::nullopt;
             const auto modules = member(*base, "modules");
             if (!modules || !modules->IsArray() || modules->Size() != out.value.base.modules.size()) return std::nullopt;
             for (rapidjson::SizeType i = 0; i < modules->Size(); ++i)

@@ -135,6 +135,18 @@ namespace show23
                                       FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
         }
 
+        // Printable UTF-8, even if the child used a different encoding or the text began mid-character.
+        std::string readable(std::string text)
+        {
+            std::erase_if(text, [](unsigned char c) { return c < 32 && c != '\n' && c != '\r' && c != '\t'; });
+            if (text.empty()) return {};
+            const auto size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+            if (!size) return {};
+            std::wstring wide(size, L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), size);
+            return utils::string::convert(wide);
+        }
+
         std::string tail(const fs::path& path)
         {
             const auto file = inspect(path, false, true);
@@ -145,14 +157,7 @@ namespace show23
             std::size_t lines{};
             for (std::size_t pos = text.size(); pos > 0; --pos)
                 if (text[pos - 1] == '\n' && ++lines == 20) { text.erase(0, pos); break; }
-            std::erase_if(text, [](unsigned char c) { return c < 32 && c != '\n' && c != '\r' && c != '\t'; });
-            if (text.empty()) return {};
-            // Normalize even if the child used a different encoding or the read began mid-character.
-            const auto size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-            if (!size) return {};
-            std::wstring wide(size, L'\0');
-            MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), size);
-            return utils::string::convert(wide);
+            return readable(std::move(text));
         }
 
         bool plain_file(const location& file)
@@ -322,6 +327,32 @@ namespace show23
     const char* phase_name(play_phase phase)
     {
         return std::array{"idle", "checking", "preparing", "certificates", "server", "playing", "stopping", "saving", "editionBuild", "editionOriginals"}[static_cast<std::size_t>(phase)];
+    }
+
+    std::string edition_refusal(const fs::path& path)
+    {
+        constexpr std::string_view prefix = "ERROR: International Classic";
+        constexpr std::uint64_t limit = 64ull * 1024 * 1024;
+        constexpr std::size_t line_limit = 4096;
+        const auto file = inspect(path, false, true);
+        if (!file.present || file.directory || file.error != path_error::none) return {};
+        std::string block, line;
+        for (std::uint64_t at = 0, size = (std::min)(file.length, limit); at < size; at += block.size())
+        {
+            block.resize(static_cast<std::size_t>((std::min)(size - at, std::uint64_t{64 * 1024})));
+            if (!read_at(file.pins.back().get(), at, block)) return {};
+            for (const auto c : block)
+            {
+                if (c != '\n' && c != '\r')
+                {
+                    if (line.size() < line_limit) line += c;
+                    continue;
+                }
+                if (line.starts_with(prefix)) return readable(std::move(line));
+                line.clear();
+            }
+        }
+        return line.starts_with(prefix) ? readable(std::move(line)) : std::string{};
     }
 
     static play_result run_game(const games::game_descriptor& game, const play_request& request, const play_options& options)
@@ -686,7 +717,11 @@ namespace show23
         if (use_server && engine_running && !code) return {"serverExit", server_code, tail(server_log)};
         if (!code) return {"engineLaunch"};
         if (!*code) return {"finished"};
-        return {"engineExit", *code, tail(engine_log)};
+        auto log = tail(engine_log);
+        if (game.server_files.international_classic)
+            if (const auto refusal = edition_refusal(engine_log); !refusal.empty() && log.find(refusal) == log.npos)
+                log = refusal + '\n' + log;
+        return {"engineExit", *code, std::move(log)};
     }
 
 #ifdef LAUNCHER_UPDATE_FIXTURE

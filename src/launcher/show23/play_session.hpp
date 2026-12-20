@@ -23,6 +23,10 @@ namespace show23
         std::string log;
     };
 
+    // The International Classic engine's own refusal in its log, or nothing. The engine refuses as it starts,
+    // and may crash while closing: the line can be far above the end of the log.
+    std::string edition_refusal(const fs::path& engine_log);
+
     // A head-to-head match (the engine's --show23-versus option).
     struct versus_launch
     {
