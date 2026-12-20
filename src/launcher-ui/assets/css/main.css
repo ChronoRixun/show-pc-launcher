@@ -280,6 +280,7 @@ svg { flex: none; }
 .path::placeholder { color: var(--text-3); font-family: var(--font-ui); font-size: 13.5px; }
 .hint { font-size: 12.5px; color: var(--text-3); margin-top: 7px; display: flex; align-items: center; gap: 6px; }
 .hint.ok { color: var(--success-text); }
+#base-show24 { margin-top: 8px; }
 .choice-row { display: flex; gap: 12px; margin-bottom: 12px; }
 .choice {
   flex: 1; display: flex; gap: 12px; align-items: flex-start; padding: 13px 14px; border-radius: 10px;

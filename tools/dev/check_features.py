@@ -5271,6 +5271,74 @@ def show23_card_pictures(work, exe, env, name, packager, *, capture=None, confir
     return {"instance": instance, "panel": seen, "screenshots": shots}
 
 
+def show24intl_folder(work, exe, env, name):
+    """Only the regular game's 1.00 base is a candidate for the edition picker."""
+    instance = name + "-ic-folder"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    root = work / instance
+    base, update, stock, edition = (root / leaf for leaf in ("base ü", "update", "stock", "edition"))
+    refs = root / "references.json"
+    write(refs, json.dumps({"base": show24_game_folder(base, False),
+                            "update": show24_game_folder(update, True)}).encode())
+    sources = tree_digest(base), tree_digest(update)
+    with session(instance, available_ports()[0], exe, dict(env, LAUNCHER_FIXTURE_SHOW24_REFERENCE=str(refs))) as launcher:
+        def setup(key, target, source, **extra):
+            expect(launcher.command("setup-" + key, {"kind": "folder", "base": str(source),
+                                                     "install": str(target), **extra}), {"busy": True})
+            return launcher.wait_command(f"get-{key}-setup", lambda reply: not reply["busy"])["stages"]
+
+        expect(launcher.command("get-show24intl-base"), {})
+        expect(setup("show24", stock, base, update=str(update))["finish"]["state"], "done")
+        record = stock / "data/games/CUSA43942/game.json"
+        original = record.read_bytes()
+        for part in ("update", "base"):
+            invalid = json.loads(original)
+            invalid[part]["path"] = str(root / "missing")
+            write(record, json.dumps(invalid).encode())
+            expect(launcher.command("get-show24intl-base"), {})
+        invalid = json.loads(original)
+        invalid["base"]["version"] = "1.21"
+        write(record, json.dumps(invalid).encode())
+        expect(launcher.command("get-show24intl-base"), {})
+        write(record, original)
+        write(stock / "data/profiles/default/engine/user/fixture.txt", b"stock save")
+        before = tree_digest(stock)
+        candidate = launcher.command("get-show24intl-base")
+        expect(candidate, {"path": str(base), "installedCopy": False})
+        launcher.wait_command("get-games", lambda _: launcher.evaluate("!!document.getElementById('show24intl')"))
+        launcher.evaluate("document.getElementById('show24intl').click()")
+        launcher.wait_command("get-games", lambda _: launcher.evaluate(
+            "document.getElementById('home-hero').dataset.game === 'show24intl' && "
+            "!document.getElementById('setup-open').disabled"))
+        launcher.evaluate("document.getElementById('setup-open').click()")
+        launcher.wait_command("get-games", lambda _: launcher.evaluate(
+            "document.getElementById('base-show24').getClientRects().length > 0"))
+        expect(launcher.evaluate("document.getElementById('base-path').value"), "")
+        launcher.evaluate("document.getElementById('base-show24').click()")
+        launcher.wait_command("get-games", lambda _: launcher.evaluate("document.getElementById('base-path').value"))
+        chosen = launcher.evaluate("document.getElementById('base-path').value")
+        expect(chosen, str(base))
+        expect(launcher.evaluate("document.getElementById('install-path').value"), "")
+        expect(launcher.evaluate("document.getElementById('setup-continue').disabled"), True)
+        refused = setup("show24intl", stock, chosen)["check"]["findings"]
+        assert any(s["id"] == "install.overlap" and s["state"] == "failed" for s in refused), refused
+        expect(setup("show24intl", edition, update)["check"]["state"], "failed")
+        expect(setup("show24intl", edition, chosen)["finish"]["state"], "done")
+        saved = json.loads((edition / "data/games/CUSA43942/game.json").read_bytes())
+        expect(saved["base"]["path"], str(base))
+        assert "update" not in saved
+        properties = json.loads((data / "user/properties.json").read_bytes())
+        expect(Path(properties["show24-install"]), stock)
+        expect(Path(properties["show24intl-install"]), edition)
+        assert not (edition / "data/profiles/default/engine/user/fixture.txt").exists()
+        expect(tree_digest(stock), before)
+        expect((tree_digest(base), tree_digest(update)), sources)
+        assert not visible_windows(launcher.pid)
+    return {"base": chosen, "install": str(edition), "stockUnchanged": True, "sourcesUnchanged": True}
+
+
 def show24intl_pilot(work, exe, env, name):
     """Exercise both server policies and a required, locally generated overlay in isolated installs. The recipe
     has a second module: the server's embedded Python doesn't look in the script's folder by itself."""
@@ -7631,6 +7699,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show23-versions-source", lambda: show23_versions_source(work, exe, env, name, packager))
     for year in (21, 22):
         report.check(f"show{year}-offline", lambda year=year: offline_exhibition(work, exe, env, name, year))
+    report.check("show24intl-folder", lambda: show24intl_folder(work, exe, env, name))
     report.check("show24intl-pilot", lambda: show24intl_pilot(work, exe, env, name))
     report.check("tiles-independent", lambda: tiles_independent(work, exe, env, name, packager))
     report.check("settings-per-game", lambda: settings_per_game(work, exe, env, name, packager))
