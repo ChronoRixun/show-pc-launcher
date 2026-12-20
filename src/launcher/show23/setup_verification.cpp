@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include "setup_verification.hpp"
 #include "input_paths.hpp"
+#include "sfo.hpp"
 
 namespace show23
 {
@@ -70,9 +71,25 @@ namespace show23
             if (!digest) add("entry", failed, {{"name", name}});
             else if (*digest != expected.sha256) add("moduleDigest", required.files ? failed : notice, {{"name", name}});
         };
+        const auto check_metadata = [&]
+        {
+            const auto file = entry("sce_sys/param.sfo", false, true);
+            if (!file.present || file.directory || file.error != input_paths::path_error::none) return;
+            std::string bytes(static_cast<std::size_t>((std::min<std::uint64_t>)(file.length, sfo_limit + 1)), '\0');
+            if (!input_paths::read_at(file.pins.back().get(), 0, bytes))
+            {
+                add("entry", failed, {{"name", std::string("sce_sys/param.sfo")}});
+                return;
+            }
+            const auto& expected = update ? game.update : game.base;
+            auto field = sfo_difference(bytes, {game.title_id, game.content_id, update ? "gp" : "gd",
+                expected.metadata_version, required.metadata.title, required.metadata.attribute});
+            if (field == "PSF") add("metadataUnreadable", failed);
+            else if (!field.empty()) add("metadataField", failed, {{"name", std::move(field)}});
+        };
         if (required.files)
         {
-            check_file("sce_sys/param.sfo", "sce_sys/param.sfo", required.metadata);
+            check_metadata();
             check_file("PS4/ffmpeg.prx", "PS4/ffmpeg.prx", required.ffmpeg);
         }
         else
