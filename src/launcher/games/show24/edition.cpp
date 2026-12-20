@@ -209,10 +209,14 @@ namespace show24::edition
         return result;
     }
 
-    std::string diagnostics(const fs::path& install)
+    pack_status diagnostics(const fs::path& install)
     {
         const auto status = line(read(install / "data/edition-pack" / status_file, 2048));
-        return "International Classic pack: " + (status.empty() ? std::string("not built") : status) + "\n";
+        // Receipts can contain builder output or locally edited text. Expose only fixed states.
+        if (status.empty()) return pack_status::not_built;
+        if (status.find(" build refused: ") != status.npos) return pack_status::build_refused;
+        if (status.ends_with(" verification failed")) return pack_status::verification_failed;
+        return pack_status::recorded;
     }
 
     play_result play(const play_request& given, const play_options& options)

@@ -460,7 +460,11 @@ namespace show23
         if (game.roster_saves && game.roster_saves->single_active)
         {
             const auto recovered = roster_saves::list(roster_saves::folders(request.install, game));
-            if (!recovered.error.empty()) return {"rosterRecovery"};
+            if (!recovered.error.empty())
+            {
+                utils::logger::write("{}: roster check failed: {}", game.key, recovered.log_detail());
+                return {"rosterRecovery"};
+            }
         }
         const auto user = ensure_directory(engine_profile.path / "user");
         if (user.error != path_error::none || !user.directory) return {"engineProfile"};

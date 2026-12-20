@@ -902,6 +902,21 @@ namespace commands
         void game_session::register_game(cef::cef_ui& ui)
         {
             const auto& command = names();
+            if (&descriptor == &games::show24intl) ui.add_command("get-show24intl-base", [](const auto&, rapidjson::Document& response)
+            {
+                // Read only the saved 1.00 base. A missing update can put its path in source_path.
+                // The edition's normal Set up checks the chosen folder and destination on Continue.
+                response.SetObject();
+                const auto install = games::show24.install_folder();
+                if (!install) return;
+                const auto game = games::show24.inspect(*install);
+                if (game.state != show23::record_state::ready || !game.record ||
+                    game.record->base.version != games::show24intl.base.version) return;
+                auto& a = response.GetAllocator();
+                const auto& base = game.record->base.path;
+                response.AddMember("path", json(utils::string::path_to_utf8(base), a), a);
+                response.AddMember("installedCopy", game.record->installed || show23::input_paths::contains(*install, base), a);
+            });
             ui.add_command(command.status, [this](const auto&, rapidjson::Document& response)
             {
                 const auto install = descriptor.install_folder();

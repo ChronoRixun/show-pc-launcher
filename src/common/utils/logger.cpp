@@ -19,19 +19,18 @@ namespace utils::logger
             static std::ofstream log_file_stream;
             static bool started{};
 
-            // A failed open is retried on the next line: a security scanner can hold the fresh file (or
-            // its folder) for a moment. Once the file is open, the mode is never used again, so a retry
-            // cannot truncate lines this run has already written.
-            if (!started)
+            // A failed open is retried on the next line. After any successful open, even the
+            // main process must append when recovering from a failed write or flush.
+            if (!log_file_stream.is_open())
             {
                 // Only the launcher's own process may start a new log file. The browser's child
                 // processes are the same executable (see is_subprocess in launcher/main.cpp), and a
                 // truncating open in one of them would erase the lines the launcher already wrote.
-                const bool main_process = !flags::has_flag("-" LAUNCHER_BRAND_SUBPROCESS_SWITCH);
+                const bool truncate = !started && !flags::has_flag("-" LAUNCHER_BRAND_SUBPROCESS_SWITCH);
                 log_file_stream.clear();
                 log_file_stream.open(brand::log_file, std::ios_base::out |
-                    (main_process ? std::ios_base::trunc : std::ios_base::app));
-                started = log_file_stream.is_open();
+                    (truncate ? std::ios_base::trunc : std::ios_base::app));
+                if (log_file_stream.is_open()) started = true;
             }
 
             return log_file_stream;
@@ -47,11 +46,15 @@ namespace utils::logger
 
             try
             {
-                auto& log_file_stream = get_stream();
-
-                if (log_file_stream.is_open())
+                // Retry this line once. Leave a persistently failing stream closed so a later
+                // line can recover without delaying the caller or repeating console output.
+                for (int attempt = 0; attempt < 2; ++attempt)
                 {
-                    log_file_stream << line << std::endl;
+                    auto& stream = get_stream();
+                    if (!stream.is_open()) break;
+                    stream << line << std::endl;
+                    if (stream) break;
+                    stream.close();
                 }
             }
             catch (const std::exception&)

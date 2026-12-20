@@ -62,6 +62,26 @@ namespace show26
     play_diagnostic diagnose_managed_play(const fs::path& run, std::wstring_view mode, HANDLE wrapper_log,
         const FILETIME& started, const FILETIME& finished) noexcept;
 
+    struct play_file_failure
+    {
+        std::string message; // Only the failure reason and, when present, the original side and code.
+        bool warning{};
+    };
+    play_file_failure describe_play_file_failure(std::string_view line, bool complete);
+
+    // One wrapper invocation. Keep partial lines between reads, with a fixed limit on each line.
+    class play_file_check
+    {
+    public:
+        void append(std::string_view bytes);
+        bool warning() const { return warning_; }
+        const std::string& private_failure() const { return private_failure_; }
+
+    private:
+        std::string line_, private_failure_;
+        bool overlong_{}, warning_{};
+    };
+
     // Video memory limits (MiB) for the launcher's automatic choices.
     inline constexpr std::uint64_t small_card_mib = 7168;
     inline constexpr std::uint64_t medium_card_mib = 9216;

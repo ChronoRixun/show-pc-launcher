@@ -3,6 +3,7 @@
 
 #include "play_session_tests.hpp"
 #include "games/game.hpp"
+#include "mods/roster_saves.hpp"
 #include "show23/card_import.hpp"
 #include "show23/play_session.hpp"
 #include "games/show24/online.hpp"
@@ -537,6 +538,51 @@ TEST(launch_plans_keep_the_readback_settings_for_player_faces)
         CHECK(setting(L"BB_READBACK_SMALL_GATE") == L"1");
         CHECK(setting(L"BB_READBACK_SMALL_MAX") == L"4096");
     }
+}
+
+TEST(play_roster_check_refuses_a_locked_library_before_startup)
+{
+    play_fixture f(games::show24);
+    const auto store = roster_saves::folders(f.request.install, f.game);
+    fs::create_directories(store.inactive);
+    const input_paths::handle held(CreateFileW((store.inactive / ".library-roster.lock").c_str(),
+        GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+    CHECK(held);
+    const auto result = f.game.play(f.request, f.options);
+    CHECK(result.message == std::string_view("rosterRecovery"));
+    CHECK(result.log.empty() && !fs::exists(f.ca()));
+    CHECK(roster_saves::list(store).log_detail() ==
+        "reason=busy area=library file=.library-roster.lock operation=open win32=32");
+}
+
+TEST(play_roster_check_refuses_a_locked_transfer_before_startup)
+{
+    play_fixture f(games::show24);
+    const auto store = roster_saves::folders(f.request.install, f.game);
+    fs::create_directories(store.inactive);
+    const input_paths::handle held(CreateFileW((store.inactive / ".roster-transfer").c_str(),
+        GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+    CHECK(held);
+    const auto result = f.game.play(f.request, f.options);
+    CHECK(result.message == std::string_view("rosterRecovery"));
+    CHECK(result.log.empty() && !fs::exists(f.ca()));
+    CHECK(roster_saves::list(store).log_detail() ==
+        "reason=recovery area=inactive file=.roster-transfer operation=inspect win32=32");
+}
+
+TEST(play_roster_check_does_not_expose_journal_paths_or_contents)
+{
+    play_fixture f(games::show24);
+    const auto store = roster_saves::folders(f.request.install, f.game);
+    const auto marker = store.active / ".roster-orphan";
+    write(marker, "private fixture text");
+    const auto result = f.game.play(f.request, f.options);
+    CHECK(result.message == std::string_view("rosterRecovery"));
+    CHECK(result.log.empty() && !fs::exists(f.ca()));
+    CHECK(read(marker) == "private fixture text");
+    const auto listing = roster_saves::list(store);
+    CHECK(listing.error.starts_with("journal:") && listing.error.find(".roster-orphan") != std::string::npos);
+    CHECK(listing.log_detail() == "reason=journal area=active file=.roster-orphan operation=recover win32=n/a");
 }
 
 TEST(play_generates_the_ca_uses_exact_arguments_and_stops_server_after_success)

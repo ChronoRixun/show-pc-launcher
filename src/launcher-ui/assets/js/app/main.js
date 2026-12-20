@@ -1028,9 +1028,35 @@
 
     // ---- setup ----
 
-    function setInput(field, value) {
+    function setInput(field, value, show24Source = null) {
+        if (field === 'base' && cur().desc.key === 'show24intl') cur().inputs.show24Source = show24Source;
         cur().inputs[field] = value || '';
         $(field + '-path').value = cur().inputs[field];
+    }
+
+    async function show24Base(tile, select) {
+        const button = $('base-show24');
+        if (!select) button.hidden = true;
+        if (tile.desc.key !== 'show24intl' || tile.page !== 'setup' || (select && (tile.setupBusy || button.hidden))) return;
+        const inputs = tile.inputs;
+        const previous = inputs.base;
+        // Recheck on click. A manual choice or a new setup session wins over a late reply.
+        const source = await run('get-show24intl-base').catch(() => null);
+        if (!isCurrent(tile) || state.page !== 'setup' || tile.setupView !== 'picker' ||
+            tile.inputs !== inputs || (select && (tile.setupBusy || inputs.base !== previous))) return;
+        button.hidden = !source?.path;
+        if (!select) return;
+        if (button.hidden) {
+            if (inputs.show24Source) {
+                setInput('base', '');
+                setupInputsChanged();
+            }
+            $('base-choose').focus();
+            window.showToast(t('setup.show24Unavailable'), 'error');
+            return;
+        }
+        setInput('base', source.path, source);
+        setupInputsChanged();
     }
 
     function setupInputsChanged() {
@@ -1042,7 +1068,8 @@
         $('setup-unpacker').hidden = !packageMode;
         paintUnpacker();
         $('base-choose').textContent = t(packageMode ? 'setup.package' : 'setup.folder');
-        status('base-hint', base ? t(packageMode ? 'setup.packageSelected' : 'setup.folderSelected',
+        status('base-hint', tile.inputs.show24Source?.installedCopy ? t('setup.show24Inside') :
+            base ? t(packageMode ? 'setup.packageSelected' : 'setup.folderSelected',
             { name: base.split(/[\\/]/).filter(Boolean).pop() }) : '');
     }
 
@@ -1084,6 +1111,7 @@
         $('setup-update').hidden = baseOnly;
         $('setup-install-step').textContent = baseOnly ? '2' : '3';
         $('setup-update-label').textContent = baseOnly ? '' : t('setup.update', { version: tile.desc.updateVersion });
+        show24Base(tile, false);
         setupInputsChanged();
         if (focusId) $(focusId).focus();
     }
@@ -1106,7 +1134,7 @@
         for (const field of ['base', 'update', 'install']) $(field + '-path').value = tile.inputs[field];
         setRadio('base-kind', tile.sourceKind);
         showPage('setup');
-        showPicker('base-folder');
+        showPicker(tile.desc.key === 'show24intl' ? 'base-choose' : 'base-folder');
     }
 
     function paintPreviewSetup(tile, focus = false) {
@@ -1915,9 +1943,32 @@
 
     async function diagnostics() {
         const result = await run('get-support-diagnostics');
-        state.diagnostics = result?.text || '';
         const log = $('diagnostics');
         log.textContent = '';
+        if (Array.isArray(result?.sections)) {
+            const lines = [];
+            for (const { title, channel, rows } of result.sections) {
+                if (lines.length) {
+                    lines.push('');
+                    log.appendChild(make('span', 'log-row', '\u00a0'));
+                }
+                const heading = channel ? `${title} (${t('updateChannel.' + channel)})` : title;
+                lines.push(heading);
+                log.appendChild(make('span', 'log-title', heading));
+                for (const { label, value, valueKey, argument, argumentKey } of rows) {
+                    const key = t('support.report.' + label);
+                    const detail = valueKey ? t(valueKey, { value: argumentKey ? t(argumentKey) : argument }) : value;
+                    const row = make('span', 'log-row');
+                    row.appendChild(make('span', 'k', key + ':'));
+                    row.appendChild(make('span', '', ' ' + detail));
+                    log.appendChild(row);
+                    lines.push(key + ': ' + detail);
+                }
+            }
+            state.diagnostics = lines.length ? lines.join('\n') + '\n' : '';
+            return;
+        }
+        state.diagnostics = result?.text || '';
         state.diagnostics.trimEnd().split('\n').forEach((line, index) => {
             const divider = line.indexOf(': ');
             if (index === 0) log.appendChild(make('span', 'log-title', line));
@@ -2182,6 +2233,7 @@
                 setupInputsChanged();
             });
         }
+        bind('base-show24', 'click', () => show24Base(cur(), true));
         bind('base-choose', 'click', async () => {
             const tile = cur();
             const path = tile.sourceKind === 'package' ? await pickPackage('setup.package') : await run('browse-folder');
@@ -2820,6 +2872,9 @@
     function renderPlayResult() {
         const tile = cur();
         const current = tile.play;
+        const fileWarning = tile.desc.key === 'show26' && !windowsOnly(tile) && current.phase !== 'stopping' &&
+            current.warning === 'show26GameFiles' ? t('play.show26GameFiles') : '';
+        if ($('play-file-warning').textContent !== fileWarning) status('play-file-warning', fileWarning);
         const editionRefusal = tile.desc.key === 'show24intl' && current.result === 'engineExit' && current.code === 1
             ? current.log?.split(/[\r\n]+/).find(line => line.startsWith('ERROR: International Classic')) : '';
         const localManifestFailure = current.result === 'localPipelineManifestUnreadable';
@@ -2963,6 +3018,10 @@
         if (windowsOnly(tile) || tile.followingPlay || tile.startingPlay ||
             (tile.desc.features.preview && (tile.cards.busy || tile.startingCards))) return;
         tile.startingPlay = true;
+        if (tile.desc.key === 'show26') {
+            delete tile.play.warning;
+            renderPlayResult();
+        }
         paintHome();
         try {
             if (await offerUpdate(tile, mode !== 'offline') !== 'play') return;

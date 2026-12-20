@@ -119,12 +119,16 @@ function openWith(year, replies = {}) {
     if (year) games.push({
         key: 'show' + year, displayName: 'MLB The Show ' + year, updateVersion: '',
         features: { setupPackages: false },
-        commands: { status: 'get-show' + year, play: 'play-show' + year, playStatus: 'get-show' + year + '-play' }
+        commands: { status: 'get-show' + year, setup: 'setup-show' + year,
+            play: 'play-show' + year, playStatus: 'get-show' + year + '-play' }
     });
     const view = page({
         scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/launcher-update.js', 'ui/message-box.js', 'app/main.js'],
-        backend: { handle(command) {
-            if (Object.hasOwn(replies, command)) return replies[command];
+        backend: { handle(command, payload) {
+            if (Object.hasOwn(replies, command)) {
+                const reply = replies[command];
+                return typeof reply === 'function' ? reply(payload) : reply;
+            }
             if (command === 'get-games') return games;
             if (command === 'get-settings') return { language: 'en' };
             if (command.startsWith('get-show')) return { ready: false, setUp: false };
@@ -145,6 +149,112 @@ test('International Classic explains the demo on Home and Setup and offers no Mo
     await view.clock.advance(0);
     assert.ok(view.id('setup-lede').textContent.includes(note));
     assert.equal(view.id('setup-update').hidden, true);
+});
+
+async function classicPicker(source, language = 'en') {
+    const submitted = [];
+    const view = openWith('24intl', {
+        'get-settings': { language },
+        'get-show24intl': { folder: 'Q:\\Classic install' },
+        'get-show24intl-base': source,
+        'browse-folder': 'Q:\\Manual',
+        'setup-show24intl': payload => { submitted.push(payload); return { canceled: true }; }
+    });
+    await view.clock.advance(0);
+    view.id('show24intl').click();
+    await view.clock.advance(0);
+    view.id('setup-open').click();
+    await view.clock.advance(0);
+    return { ...view, submitted };
+}
+
+test('International Classic reuses only the base after an explicit choice and separate Continue', async () => {
+    const path = 'Q:\\Base ü';
+    const view = await classicPicker({ path });
+    assert.equal(view.id('base-show24').hidden, false);
+    assert.equal(view.id('base-path').value, '');
+    assert.equal(view.id('setup-continue').disabled, true);
+    view.id('base-show24').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('base-path').value, path);
+    assert.equal(view.id('install-path').value, 'Q:\\Classic install');
+    assert.equal(view.id('setup-update').hidden, true);
+    assert.equal(view.submitted.length, 0);
+    assert.equal(view.id('setup-continue').disabled, false);
+    view.id('setup-continue').click();
+    await view.clock.advance(0);
+    assert.equal(view.submitted.length, 1);
+    const request = view.submitted[0];
+    assert.equal(request.kind, 'folder');
+    assert.equal(request.base, path);
+    assert.equal(request.install, 'Q:\\Classic install');
+    assert.equal(Object.hasOwn(request, 'update'), false);
+    assert.equal(Object.hasOwn(request, 'show24Source'), false);
+    assert.equal(view.id('base-show24').hidden, false);
+});
+
+test('International Classic keeps manual selection available for a missing or changed Show 24 base', async () => {
+    const missing = await classicPicker({});
+    assert.equal(missing.id('base-show24').hidden, true);
+    missing.id('base-choose').click();
+    await missing.clock.advance(0);
+    assert.equal(missing.id('base-path').value, 'Q:\\Manual');
+
+    let source = { path: 'Q:\\Stock' };
+    const view = await classicPicker(() => source);
+    view.id('base-choose').click();
+    await view.clock.advance(0);
+    source = {};
+    view.id('base-show24').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('base-path').value, 'Q:\\Manual');
+    assert.equal(view.id('base-show24').hidden, true);
+    assert.equal(view.submitted.length, 0);
+});
+
+test('International Classic drops a vanished shortcut selection and ignores a late reply after manual selection', async () => {
+    let source = { path: 'Q:\\Stock' };
+    const view = await classicPicker(() => source);
+    view.id('base-show24').click();
+    await view.clock.advance(0);
+    source = {};
+    view.id('base-show24').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('base-path').value, '');
+    assert.equal(view.id('setup-continue').disabled, true);
+    assert.equal(view.submitted.length, 0);
+
+    let finish;
+    source = { path: 'Q:\\Stock' };
+    const delayed = await classicPicker(() => source);
+    source = new Promise(resolve => { finish = resolve; });
+    delayed.id('base-show24').click();
+    await delayed.clock.advance(0);
+    delayed.id('base-choose').click();
+    await delayed.clock.advance(0);
+    finish({ path: 'Q:\\Stock' });
+    await delayed.clock.advance(0);
+    assert.equal(delayed.id('base-path').value, 'Q:\\Manual');
+    assert.equal(delayed.submitted.length, 0);
+});
+
+test('International Classic describes a shared installed copy in all languages and clears the hint on manual selection', async () => {
+    for (const language of ['en', 'es', 'fr', 'ru']) {
+        const view = await classicPicker({ path: 'Q:\\Stock\\base', installedCopy: true }, language);
+        assert.match(view.id('base-show24').textContent, /Show 24/);
+        view.id('base-show24').click();
+        await view.clock.advance(0);
+        assert.match(view.id('base-hint').textContent, /Show 24/);
+        view.id('base-choose').click();
+        await view.clock.advance(0);
+        assert.equal(view.id('base-path').value, 'Q:\\Manual');
+        assert.doesNotMatch(view.id('base-hint').textContent, /Show 24/);
+        view.id('show23').click();
+        await view.clock.advance(0);
+        view.id('setup-open').click();
+        await view.clock.advance(0);
+        assert.equal(view.id('base-show24').hidden, true);
+    }
 });
 
 const editionRefusal = 'ERROR: International Classic needs MLB The Show 24 version 1.00: unexpected executable';

@@ -42,6 +42,8 @@ namespace show23::input_paths
         bool directory{};
         std::uint64_t length{};
         DWORD links{};
+        // Captured at the failed system call. Validation failures have no Windows error.
+        DWORD windows_error{};
     };
 
     std::wstring extended(const fs::path& path);
@@ -57,7 +59,7 @@ namespace show23::input_paths
     // only polls and whose content it validates (a torn read is simply skipped), such as an import manifest.
     location inspect(const fs::path& path, bool allow_missing = false, bool read_file = false, bool allow_writers = false);
     bool contains(const fs::path& directory, const fs::path& path);
-    bool read_at(HANDLE file, std::uint64_t offset, std::span<char> out);
+    bool read_at(HANDLE file, std::uint64_t offset, std::span<char> out, DWORD* windows_error = nullptr);
     struct folder_totals
     {
         std::uint64_t files{}, bytes{};

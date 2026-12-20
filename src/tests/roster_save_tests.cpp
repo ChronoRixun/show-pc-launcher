@@ -194,6 +194,22 @@ namespace
     }
 }
 
+TEST(roster_save_check_reports_the_first_failure_without_slot_names)
+{
+    fixture f;
+    const rosters::library store{f.work / "active", f.work / "inactive"};
+    CHECK(rosters::list(store).log_detail().empty());
+    write(store.inactive / ".roster-choice", std::string("A0 ") + first);
+    CHECK(rosters::list(store).log_detail() ==
+        "reason=recovery area=inactive file=.roster-choice operation=resolve-slot win32=n/a");
+    write(store.inactive / ".roster-transfer", "invalid");
+    CHECK(rosters::list(store).log_detail() ==
+        "reason=recovery area=inactive file=.roster-transfer operation=validate win32=n/a");
+    write(store.active / ".roster-publish", "invalid");
+    CHECK(rosters::list(store).log_detail() ==
+        "reason=recovery area=active file=.roster-publish operation=validate win32=n/a");
+}
+
 TEST(roster_save_recovers_orphan_at_each_crash_boundary)
 {
     // Snapshots after marker, quarantine, metadata publish, payload publish, and backup retirement.
@@ -253,8 +269,10 @@ TEST(roster_save_orphan_recovery_stops_without_changes_on_conflict)
         if (durable) write(crash.f.target / ".roster-publish", std::string("0123456789abcdef ") + first + " " + first + " 1");
         // The refusal names the journal, the backup and a pending publish record; the payload is
         // present, so no way out is offered.
-        CHECK(rosters::list(crash.f.target).error == "journal:" + crash.journal() + "|" + crash.backup_name() +
+        const auto listing = rosters::list(crash.f.target);
+        CHECK(listing.error == "journal:" + crash.journal() + "|" + crash.backup_name() +
             (durable ? "|" + crash.publish_name() : ""));
+        CHECK(listing.log_detail() == "reason=journal area=active file=.roster-orphan operation=recover win32=n/a");
         CHECK(rosters::restore_backup({crash.f.target, {}}, crash.journal(), false) == "recovery");
         CHECK(read(crash.original / "param.bin") == param("external replacement"));
         CHECK(read(crash.backup / "param.bin") == param("old orphan"));

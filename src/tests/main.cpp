@@ -109,9 +109,11 @@ namespace
 }
 
 std::optional<int> fake_bootstrap_job_child(std::span<wchar_t*> args);
+int logger_probe(std::wstring_view scenario);
 
 int wmain(const int argc, wchar_t** argv)
 {
+    if (argc >= 3 && std::wstring_view(argv[1]) == L"--logger-probe") return logger_probe(argv[2]);
     if (argc == 4 && std::wstring_view(argv[1]) == L"--open-zip")
     {
         archive::zip_limits limits;

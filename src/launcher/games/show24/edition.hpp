@@ -10,7 +10,8 @@ namespace show24::edition
     show23::play_result play(const show23::play_request&, const show23::play_options&);
     show23::launch_plan build_launch_plan(const show23::play_request&, const show23::launch_paths&);
     fs::path manifest_path(const show23::play_request&);
-    std::string diagnostics(const fs::path& install);
+    enum class pack_status { not_built, recorded, build_refused, verification_failed };
+    pack_status diagnostics(const fs::path& install);
 
     struct pack
     {

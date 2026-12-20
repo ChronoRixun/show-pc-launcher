@@ -67,6 +67,65 @@ async function supportPage(view) {
     await view.clock.advance(0);
 }
 
+test('support diagnostics: every locale copies the same ordered game sections it displays', async () => {
+    const row = (label, value) => ({ label, value });
+    const status = (label, key, argument) => ({ label, valueKey: 'support.report.' + key, argument });
+    const follow = (channel) => ({ ...status('gameChannel', 'follow'), argumentKey: 'updateChannel.' + channel });
+    const names = ['20', '21', '22', '23', '24', '24 International Classic', '26'].map(suffix => 'MLB The Show ' + suffix);
+    const sections = [
+        { title: 'show-pc launcher 1.9.1', channel: 'beta', rows: [status('offline', 'yes')] },
+        ...names.map(title => ({ title, rows: [] }))
+    ];
+    sections[1].rows = [status('setup', 'notSetUp'), follow('beta'), status('engine', 'notInstalled')];
+    sections[2].rows = [status('setup', 'setupMissing'), status('server', 'notInstalled')];
+    sections[3].rows = [status('setup', 'notSetUp')];
+    sections[4].rows = [status('setup', 'setUp'), { label: 'gameChannel', valueKey: 'updateChannel.stable' },
+        row('engine', '0.2.9-beta.1'), status('server', 'notInstalled'), row('profile', '0.2.8')];
+    sections[5].rows = [row('engine', '0.1.2'), status('eventsRule', 'presentBytes', '12')];
+    sections[6].rows = [row('engine', '0.3.4'), status('pack', 'packRefused')];
+    sections[7].rows = [status('setup', 'setUp'), follow('beta'), status('package', 'pendingTrial', '0.4.0')];
+
+    const expected = {
+        en: ['Game channel: Follows launcher (Beta)', 'Game channel: Stable', 'Game engine: Not installed',
+            'Setup: Missing or invalid', 'Selected package: 0.4.0 (pending trial)'],
+        fr: ['Canal du jeu: Même canal que le lanceur (Bêta)', 'Canal du jeu: Stable', 'Moteur du jeu: Non installé',
+            'Configuration: Manquante ou invalide', 'Paquet sélectionné: 0.4.0 (essai en attente)'],
+        es: ['Canal del juego: Mismo canal que el iniciador (Beta)', 'Canal del juego: Estable', 'Motor del juego: Sin instalar',
+            'Configuración: Falta o no es válida', 'Paquete seleccionado: 0.4.0 (prueba pendiente)'],
+        ru: ['Канал игры: Как у лаунчера (Бета)', 'Канал игры: Стабильный', 'Игровой движок: Не установлено',
+            'Настройка: Отсутствует или повреждена', 'Выбранный пакет: 0.4.0 (ожидает пробного запуска)']
+    };
+    for (const [language, localized] of Object.entries(expected)) {
+        const view = open({
+            'get-settings': { language, offline: true, channel: 'beta' },
+            'get-support-diagnostics': { text: 'Fallback only', sections, privatePath: 'Q:\\Fixture\\PrivatePlayer' },
+            'copy-to-clipboard': { success: true }
+        });
+        await supportPage(view);
+        const lines = Array.from(view.id('diagnostics').children, node => node.textContent.trim());
+        assert.deepEqual(lines.filter(line => line.startsWith('MLB The Show ')), names);
+        for (const line of localized) assert.ok(lines.includes(line), `${language}: ${line}`);
+        assert.ok(lines.some(line => line.endsWith('0.2.9-beta.1')));
+        assert.ok(lines.some(line => line.endsWith('0.1.2')));
+        assert.ok(lines.some(line => line.endsWith('0.3.4')));
+        const visible = lines.join('\n') + '\n';
+        assert.doesNotMatch(visible, /PrivatePlayer|Fallback only|support\.report\./);
+        view.id('copy-diagnostics').click();
+        await view.clock.advance(0);
+        assert.equal(view.sent('copy-to-clipboard').at(-1).payload.text, visible);
+    }
+});
+
+test('support diagnostics: a text-only reply still displays and copies the original text', async () => {
+    const text = 'show-pc launcher 1.9.1 (stable)\nMode: installed\n';
+    const view = open({ 'get-support-diagnostics': { text } });
+    await supportPage(view);
+    assert.deepEqual(Array.from(view.id('diagnostics').children, node => node.textContent), text.trimEnd().split('\n'));
+    view.id('copy-diagnostics').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('copy-to-clipboard').at(-1).payload.text, text);
+});
+
 test('support logs: lists only set-up games, saves with a busy state, then shows the file', async () => {
     let release;
     const saving = new Promise(resolve => { release = resolve; });

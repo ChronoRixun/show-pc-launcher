@@ -357,6 +357,80 @@ test('show26 Play displays localized pipeline advice alongside the original fail
     assert.equal(view.id('play-result-log').textContent, log);
 });
 
+test('show26 Play localizes the file warning alongside the original failure and support log', async () => {
+    const ready = { ready: true, setUp: true, version: '01.018.000' };
+    const message = 'Play failed: side a exited with code 7. See synthetic run logs.';
+    const log = 'D:\\Launcher Data\\logs\\show26\\request.log';
+    for (const [language, drive, retry] of [
+        ['en', 'Check that the drive is connected', 'press Play again'],
+        ['fr', 'Vérifiez que le disque est connecté', 'appuyez de nouveau sur Jouer'],
+        ['es', 'Comprueba que la unidad esté conectada', 'vuelve a pulsar Jugar'],
+        ['ru', 'Проверьте, подключён ли диск', 'снова нажмите «Играть»']
+    ]) {
+        const view = open(ready, {
+            'get-settings': { language },
+            'play-show26': true,
+            'get-show26-play': { phase: 'idle', warning: 'show26GameFiles', message, log }
+        });
+        await view.clock.advance(0);
+        view.id('play').click();
+        await view.clock.advance(0);
+        const warning = view.id('play-file-warning');
+        assert.equal(warning.hidden, false, language);
+        assert.ok(warning.textContent.includes(drive), language);
+        assert.ok(warning.textContent.includes('PS5 app0'), language);
+        assert.ok(warning.textContent.includes(retry), language);
+        assert.equal(view.id('play-result-text').textContent, message, language);
+        assert.equal(view.id('play-result-log').textContent, log, language);
+    }
+});
+
+test('show26 Play follows the file warning while active and clears it on a new, refused or stopped Play', async () => {
+    const ready = { ready: true, setUp: true, version: '01.018.000' };
+    const warned = { phase: 'playing', busy: true, warning: 'show26GameFiles' };
+    let reply = { phase: 'idle' };
+    let accepted = true;
+    const view = open(ready, {
+        'play-show26': () => accepted,
+        'get-show26-play': () => reply,
+        'stop-show26-play': () => {
+            reply = { ...warned, phase: 'stopping' };
+            return true;
+        }
+    });
+    await view.clock.advance(0);
+    const warning = view.id('play-file-warning');
+    const play = view.id('play');
+    reply = { phase: 'preparing', busy: true };
+    play.click();
+    await view.clock.advance(0);
+    assert.equal(warning.hidden, true);
+    view.id('settings').focus();
+    reply = warned;
+    await view.clock.advance(250);
+    assert.equal(warning.hidden, false);
+    assert.equal(view.document.activeElement, view.id('settings'));
+    assert.equal(view.id('play-result').hidden, true);
+    reply = { phase: 'idle', warning: warned.warning };
+    await view.clock.advance(250);
+    assert.equal(warning.hidden, false);
+    accepted = false;
+    play.click();
+    await view.clock.advance(0);
+    assert.equal(warning.hidden, true);
+    accepted = true;
+    reply = warned;
+    play.click();
+    await view.clock.advance(0);
+    assert.equal(warning.hidden, false);
+    view.id('stop-play').click();
+    await view.clock.advance(250);
+    assert.equal(warning.hidden, true);
+    reply = { phase: 'idle' };
+    await view.clock.advance(250);
+    assert.equal(warning.hidden, true);
+});
+
 test('show26 Play launches the local server and Play offline requests offline mode', async () => {
     const view = open({ ready: true, setUp: true, version: '01.018.000', runtimeVersion: '0.1.0-preview.1',
         cardContent: { catalogue: true, pictures: 8 } }, {

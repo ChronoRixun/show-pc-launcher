@@ -141,6 +141,7 @@
                         </section>
                         <p class="status-line game-source-notice" id="offline-demo" hidden></p>
                         <p class="status-line" id="play-saving" role="status" hidden></p>
+                        <p class="status-line" id="play-file-warning" role="status" hidden></p>
                         <section id="play-result" class="panel" aria-live="polite" hidden>
                             <p id="play-result-text"></p>
                             <pre id="play-result-log" class="log" hidden></pre>
@@ -321,6 +322,7 @@
                                     <input class="path" id="base-path" type="text" data-i18n-placeholder="setup.noBase" placeholder="No base game chosen" readonly>
                                     <button type="button" class="btn btn-secondary" id="base-choose">Choose folder</button>
                                 </div>
+                                <button type="button" class="btn btn-secondary" id="base-show24" data-i18n="setup.useShow24" aria-describedby="base-hint" hidden>Use Show 24’s folder</button>
                                 <p id="base-hint" class="hint" role="status" hidden></p>
                             </div>
                             <div class="field" id="setup-unpacker" hidden>
