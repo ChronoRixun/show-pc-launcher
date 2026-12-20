@@ -92,6 +92,14 @@ Show 24 sets name a `min_launcher` of `1.0.0` or earlier (set-v0.1.0 names `1.0.
 
 `prepare.py` checks the recorded 01.00 base (`game.json`, `param.sfo` `APP_VER` 01.00, the `eboot.bin` size and SHA-256) and builds `boot-linked.bin` and `content.bin` into `data\engine-cache\CUSA43942\v1-<eboot sha256>-<16 hex>` as the port's `run.py` does; the key covers the eboot, `param.sfo`, `libc.prx`, `libSceFios2.prx`, `PS4\ffmpeg.prx` and the scripts. It prepares no trophies: the engine's trophy reader carries a decryption key, so it is not packaged (as for Show 23), and the launch plan leaves `--trophies` out.
 
+## International Classic originals
+
+An International Classic set with originals support lists a nonempty `edition/originals-v1.json` in its installed profile part. The marker records schema 1, file count and byte total. The release set can advertise `edition-originals-v1`. The installed profile keeps the same part-manifest format and lists the marker as an ordinary file.
+
+When the set and recorded base are both present, the launcher checks the copies under `data/edition-originals` in the background. An incomplete store starts the installed builder in check mode. If the builder finds all the files and the install drive has room, the launcher runs collect mode. Both actions can use a folder selected by the player. The builder writes a fresh report for each action, and the game page lists unavailable originals.
+
+Play verifies the stored files and holds them open through the session. The launcher passes `--originals` when it builds the pack and checks the pack against the store. The engine receives the store path through `BB_EDITION_ORIGINALS`. The game executable and modules still come from the recorded base. Sets without the marker continue to build and verify from the base folder.
+
 ## Show 26
 
 Show 26 publishes schema 2 of the multipart index as `set.json` on its `v<version>` releases. Launcher 1.4.0 reads the ordered runtime, server, tools and Python parts, plus optional immutable content. It verifies each ZIP by digest and size, applies the role's path allowlist, and stages the combined package before publication. The source ZIP is available on the release page as a separate download.

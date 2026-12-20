@@ -143,9 +143,13 @@ With an MLB The Show 24 engine and server release that supports online play, the
 
 ### International Classic and your Show 24 folder
 
-You can use the same 1.00 folder as MLB The Show 24, with no second copy, as long as its files are unchanged. Mods added on the launcher's **Mods** page are fine. If you replaced files inside the folder itself, International Classic may refuse to start: put the originals back, or choose a clean 1.00 folder.
+With a current launcher and International Classic set, you can use the same 1.00 folder as MLB The Show 24. International Classic keeps its own copies of the original files it needs, about 370 MB. If it cannot find some of them, the **Original files** panel lists them. Put them back and choose **Check again**, or choose **Choose a folder with the originals** to use a backup. The launcher reads from those folders and saves the copies in the International Classic install.
 
-**En español:** Puedes usar la misma carpeta de la versión 1.00 que MLB The Show 24, sin hacer otra copia, siempre que sus archivos no se hayan modificado. Los mods agregados desde la página **Mods** del iniciador no causan problemas. Si reemplazaste archivos dentro de la propia carpeta, es posible que International Classic no se inicie: vuelve a poner los originales o elige una carpeta limpia de la versión 1.00.
+Mods added on Show 24's **Mods** page are off in International Classic and stay on in Show 24. Other files you changed inside the 1.00 folder can still show up in International Classic.
+
+**En español.** Con el iniciador y el conjunto de International Classic actualizados, puedes usar la misma carpeta de la versión 1.00 que MLB The Show 24. International Classic guarda sus propias copias de los archivos originales que necesita, unos 370 MB. Si falta alguno, el panel **Archivos originales** muestra la lista. Restáuralos y elige **Comprobar de nuevo**, o elige **Elegir una carpeta con los originales** para usar una copia de seguridad. El iniciador lee esas carpetas y guarda las copias en la instalación de International Classic.
+
+Los mods añadidos en la página **Mods** de Show 24 se desactivan en International Classic y siguen activos en Show 24. Los cambios en otros archivos dentro de la carpeta 1.00 pueden seguir apareciendo en International Classic.
 
 ## MLB The Show 26
 
