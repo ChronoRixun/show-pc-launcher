@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "test.hpp"
+#include "show23/sfo.hpp"
 #include "input_fixtures.hpp"
 #include "show23/input_checks.hpp"
 #include "show23/setup_run.hpp"
@@ -327,23 +328,90 @@ TEST(offline_demos_check_the_title_content_and_base_build_and_refuse_other_input
     }
 }
 
-TEST(offline_demos_require_eight_digests_and_both_data_floors_without_package_metadata)
+TEST(offline_demos_require_seven_digests_the_metadata_fields_and_both_data_floors)
 {
     for (const auto* game : {&games::show21, &games::show22})
     {
         fixture f;
-        const auto base = f.folder(L"base", "abc");
+        using texts = std::vector<std::pair<std::string, std::string>>;
+        using numbers = std::vector<std::pair<std::string, std::uint32_t>>;
+        const auto& metadata = game->base.folder.required.metadata;
+        CHECK(metadata.attribute == 0x20800002);
+        const texts text{{"TITLE_ID", game->title_id}, {"CONTENT_ID", game->content_id}, {"CATEGORY", "gd"},
+                         {"APP_VER", "01.00"}, {"TITLE", std::string(metadata.title)}};
+        const numbers number{{"ATTRIBUTE", metadata.attribute}};
+        const auto good = input_fixtures::parameters(text, number);
+        const auto base = f.folder(L"base", good);
         f.file(L"base/PS4/ffmpeg.prx", "abc");
         for (const auto* name : game->module_names) f.file(fs::path(L"base/sce_module") / name, "abc");
         auto reference = game->base.folder;
         reference.modules.fill(f.options.base);
-        reference.required = {f.options.base, f.options.base, 7, 21};
+        reference.required = {metadata, f.options.base, 7, 21};
+        std::vector<show23::finding> findings;
         const auto valid = [&]
         {
-            std::vector<show23::finding> findings;
+            findings.clear();
             show23::verify_folder(base, false, f.options.base, reference, findings, *game);
             return show23::findings_pass(findings);
         };
+        CHECK(valid());
+
+        // Only the fields the runtime reads count: package details may be there, different or gone.
+        const auto with = [&](texts more, numbers more_numbers)
+        {
+            more.insert(more.begin(), text.begin(), text.end());
+            more_numbers.insert(more_numbers.begin(), number.begin(), number.end());
+            f.file(L"base/sce_sys/param.sfo", input_fixtures::parameters(more, more_numbers));
+            return valid();
+        };
+        CHECK(with({{"PUBTOOLINFO", "c_date=20210418"}, {"VERSION", "01.00"}}, {{"PUBTOOLVER", 0x3870000}, {"SYSTEM_VER", 1}}));
+        const auto refused = [&](const char* field)
+        {
+            return !valid() && std::ranges::count_if(findings, [&](const auto& row)
+            {
+                return row.state == show23::finding_state::failed;
+            }) == 1 && std::ranges::any_of(findings, [&](const auto& row)
+            {
+                return row.id == "verify.metadataField" && std::get<std::string>(row.values.at("name")) == field;
+            });
+        };
+        for (std::size_t i = 0; i < text.size(); ++i)
+        {
+            auto changed = text;
+            changed[i].second += "X";
+            f.file(L"base/sce_sys/param.sfo", input_fixtures::parameters(changed, number));
+            CHECK(refused(text[i].first.c_str()));
+            changed[i] = {text[i].first, text[i].second + std::string("\0X", 2)};
+            f.file(L"base/sce_sys/param.sfo", input_fixtures::parameters(changed, number));
+            CHECK(refused(text[i].first.c_str()));
+            changed = text;
+            changed.push_back(text[i]);
+            f.file(L"base/sce_sys/param.sfo", input_fixtures::parameters(changed, number));
+            CHECK(refused(text[i].first.c_str()));
+            changed = text;
+            changed.erase(changed.begin() + static_cast<std::ptrdiff_t>(i));
+            f.file(L"base/sce_sys/param.sfo", input_fixtures::parameters(changed, number));
+            CHECK(refused(text[i].first.c_str()));
+        }
+        for (const numbers& changed : {numbers{}, numbers{{"ATTRIBUTE", metadata.attribute ^ 0x2000}}})
+        {
+            f.file(L"base/sce_sys/param.sfo", input_fixtures::parameters(text, changed));
+            CHECK(refused("ATTRIBUTE"));
+        }
+        for (const auto* name : {"USER_DEFINED_PARAM_1", "USER_DEFINED_PARAM_2", "USER_DEFINED_PARAM_3", "USER_DEFINED_PARAM_4"})
+        {
+            CHECK(!with({}, {{name, 0}}));
+            CHECK(refused(name));
+        }
+        CHECK(!with({{"INSTALL_DIR_SAVEDATA", "CUSA00000"}}, {}));
+        CHECK(refused("INSTALL_DIR_SAVEDATA"));
+        for (const auto& broken : {std::string("abc"), good.substr(0, good.size() - 1), std::string(show23::sfo_limit + 1, 'a')})
+        {
+            f.file(L"base/sce_sys/param.sfo", broken);
+            CHECK(!valid());
+            CHECK(std::ranges::any_of(findings, [](const auto& row) { return row.id == "verify.metadataUnreadable"; }));
+        }
+        f.file(L"base/sce_sys/param.sfo", good);
         CHECK(valid());
         f.file(L"base/sce_sys/extra.bin", "ignored");
         ++reference.required.files;
@@ -352,7 +420,9 @@ TEST(offline_demos_require_eight_digests_and_both_data_floors_without_package_me
         ++reference.required.bytes;
         CHECK(!valid());
         --reference.required.bytes;
-        for (const auto* file : {L"base/sce_sys/param.sfo", L"base/PS4/ffmpeg.prx", L"base/sce_module/libc.prx", L"base/eboot.bin"})
+        std::vector<std::filesystem::path> code{L"base/PS4/ffmpeg.prx", L"base/eboot.bin"};
+        for (const auto* name : game->module_names) code.push_back(std::filesystem::path(L"base/sce_module") / name);
+        for (const auto& file : code)
         {
             f.file(file, "abd");
             CHECK(!valid());

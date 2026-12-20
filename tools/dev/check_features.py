@@ -598,17 +598,21 @@ SHOW24_DIRECTORIES = ("PS4", "CROSS", "FLUX", "FRONTEND")
 SHOW24_MODULES = ("libc.prx", "libSceFace.prx", "libSceFios2.prx", "libSceHand.prx", "libSceS3DConversion.prx")
 
 
-def param_sfo(update, title="CUSA43942", content=SHOW24_CONTENT):
-    """A param.sfo with the four fields the launcher reads (as src/tests/input_fixtures.hpp builds it)."""
+def param_sfo(update, title="CUSA43942", content=SHOW24_CONTENT, name=None, attribute=0x20800002):
+    """A param.sfo with the four fields every game needs (as src/tests/input_fixtures.hpp builds it).
+    With name, also the TITLE and ATTRIBUTE fields that Show 21 and 22 check."""
     fields = [("TITLE_ID", title), ("CATEGORY", "gp" if update else "gd"),
               ("APP_VER", "01.21" if update else "01.00"), ("CONTENT_ID", content)]
+    if name:
+        fields += [("TITLE", name), ("ATTRIBUTE", attribute)]
     table = bytearray(20 + len(fields) * 16)
     keys, values = b"", b""
     table[0:4] = b"\0PSF"
     struct.pack_into("<IIII", table, 4, 0x101, len(table), 0, len(fields))
     for i, (key, value) in enumerate(fields):
-        data = value.encode("ascii") + b"\0"
-        struct.pack_into("<HHIII", table, 20 + i * 16, len(keys), 0x0204, len(data), len(data), len(values))
+        number = isinstance(value, int)
+        data = struct.pack("<I", value) if number else value.encode("utf-8") + b"\0"
+        struct.pack_into("<HHIII", table, 20 + i * 16, len(keys), 0x0404 if number else 0x0204, len(data), len(data), len(values))
         keys += key.encode("ascii") + b"\0"
         values += data
     struct.pack_into("<I", table, 12, len(table) + len(keys))
@@ -5546,7 +5550,8 @@ def offline_exhibition(work, exe, env, name, year):
     shutil.copytree(CEF, data / "data/cef/release")
     shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
     write(data / "user/properties.json", json.dumps({"launcher-language": "en", f"{game}-runtime-channel": "beta"}).encode())
-    write(base / "sce_sys/param.sfo", param_sfo(False, title, f"UP9000-{title}_00-MLBTHESHOW{year}SHIP"))
+    content, shown = f"UP9000-{title}_00-MLBTHESHOW{year}SHIP", f"MLB\u00ae The Show\u2122 {year}"
+    write(base / "sce_sys/param.sfo", param_sfo(False, title, content, shown, 0x20802002))
     for path in ("eboot.bin", "PS4/ffmpeg.prx", "sce_module/libc.prx", "sce_module/libSceFace.prx",
                  "sce_module/libSceFios2.prx", "sce_module/libSceHand.prx", "sce_module/libSceS3DConversion.prx"):
         write(base / path, b"abc")
@@ -5568,6 +5573,11 @@ def offline_exhibition(work, exe, env, name, year):
             "!document.getElementById('setup').hidden && document.getElementById('setup-update').hidden && "
             "document.getElementById('setup-lede').textContent.includes('offline Exhibition')"))
         payload = {"kind": "folder", "base": str(base), "install": str(install)}
+        expect(launcher.command(f"setup-{game}", payload), {"busy": True})
+        refused = launcher.wait_command(f"get-{game}-setup", lambda state: not state["busy"])["stages"]["verify"]
+        failed = [(row["id"], row["values"]["name"]) for row in refused["findings"] if row["state"] == "failed"]
+        expect((refused["state"], failed), ("failed", [("verify.metadataField", "ATTRIBUTE")]))
+        write(base / "sce_sys/param.sfo", param_sfo(False, title, content, shown))
         expect(launcher.command(f"setup-{game}", payload), {"busy": True})
         setup = launcher.wait_command(f"get-{game}-setup", lambda state: not state["busy"])
         assert setup["stages"]["finish"]["state"] == "done", setup

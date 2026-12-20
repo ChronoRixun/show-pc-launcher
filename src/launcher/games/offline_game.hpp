@@ -43,17 +43,14 @@ namespace show23
             executable = Game.base.executable;
             folder = Game.base.folder;
 #ifdef LAUNCHER_UPDATE_FIXTURE
-            // The isolated feature check writes "abc" for each binary and a four-field synthetic SFO.
+            // The isolated feature check writes "abc" for each binary and a synthetic SFO with the real fields.
             wchar_t enabled[2]{};
             if (utils::test_instance::active() &&
                 GetEnvironmentVariableW(L"LAUNCHER_FIXTURE_OFFLINE_BASE", enabled, 2) == 1 && enabled[0] == L'1')
             {
                 executable = {3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"};
                 folder.modules.fill(executable);
-                const auto metadata = &Game == &games::show21
-                    ? executable_reference{177, "6941cbea8d373b260d78a98ab5be9b1e74c7f0458600b6c340dcd170b9acfe16"}
-                    : executable_reference{177, "6e67edb0af201f8fdf22a0a678de0bd8786d71c7dc4257fca8d28dc8fcd995f7"};
-                folder.required = {metadata, executable, 7, 21};
+                folder.required = {folder.required.metadata, executable, 7, 21};
             }
 #endif
         }

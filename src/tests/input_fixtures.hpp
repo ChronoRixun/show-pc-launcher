@@ -20,20 +20,18 @@ namespace input_fixtures
         }
     }
 
-    inline std::string sfo(bool update = false, std::string title = "CUSA35521",
-                           std::string version = {}, std::string id = std::string(content))
+    // Text fields, then number fields, in the layout of a param.sfo.
+    inline std::string parameters(const std::vector<std::pair<std::string, std::string>>& fields,
+                                  const std::vector<std::pair<std::string, std::uint32_t>>& numbers = {})
     {
-        const std::vector<std::pair<std::string, std::string>> fields{
-            {"TITLE_ID", std::move(title)}, {"CATEGORY", update ? "gp" : "gd"},
-            {"APP_VER", version.empty() ? (update ? "01.21" : "01.00") : std::move(version)}, {"CONTENT_ID", std::move(id)}
-        };
-        std::string table(20 + fields.size() * 16, '\0');
+        const auto count = fields.size() + numbers.size();
+        std::string table(20 + count * 16, '\0');
         std::string keys;
         std::string values;
         table.replace(0, 4, "\0PSF", 4);
         put(table, 4, 0x101, 4);
         put(table, 8, table.size(), 4);
-        put(table, 16, fields.size(), 4);
+        put(table, 16, count, 4);
         for (std::size_t i = 0; i < fields.size(); ++i)
         {
             const auto& [key, value] = fields[i];
@@ -48,8 +46,30 @@ namespace input_fixtures
             values += value;
             values.push_back('\0');
         }
+        for (std::size_t i = 0; i < numbers.size(); ++i)
+        {
+            const auto index = 20 + (fields.size() + i) * 16;
+            put(table, index, keys.size(), 2);
+            put(table, index + 2, 0x0404, 2);
+            put(table, index + 4, 4, 4);
+            put(table, index + 8, 4, 4);
+            put(table, index + 12, values.size(), 4);
+            keys += numbers[i].first;
+            keys.push_back('\0');
+            values.append(4, '\0');
+            put(values, values.size() - 4, numbers[i].second, 4);
+        }
         put(table, 12, table.size() + keys.size(), 4);
         return table + keys + values;
+    }
+
+    inline std::string sfo(bool update = false, std::string title = "CUSA35521",
+                           std::string version = {}, std::string id = std::string(content))
+    {
+        return parameters({
+            {"TITLE_ID", std::move(title)}, {"CATEGORY", update ? "gp" : "gd"},
+            {"APP_VER", version.empty() ? (update ? "01.21" : "01.00") : std::move(version)}, {"CONTENT_ID", std::move(id)}
+        });
     }
 
     inline std::string package(std::string metadata = sfo())

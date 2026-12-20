@@ -18,7 +18,7 @@ namespace games
             {24'344, "c60cc63b79bd08611e587307373cdc8da3355cf3c73c84e2340933b0810bf937"},
             {352'689, "4eae467c012126d46f2fb9c749868f30db2f2e5c98ed82e41d05663aa3d4460f"}
         }}, true, {
-            {2'028, "5f1d572d86121f94da577a56c70d8a9457218f2b20370989d24810f029f16ea0"},
+            {"MLB\xC2\xAE The Show\xE2\x84\xA2 21", 0x20800002},
             {10'759'439, "c507e17ef32dbaf66820c5cbf793f912be468850a992e8bed953f452abcccd84"},
             54'255, 89'466'126'814
         }};

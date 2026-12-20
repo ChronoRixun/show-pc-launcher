@@ -10,10 +10,19 @@ namespace show23
     inline const auto& directory_names = games::show23.directory_names;
     inline const auto& module_names = games::show23.module_names;
 
-    // Unpacked base with a fixed set of inputs and minimum totals outside sce_sys.
+    // The param.sfo fields that the game descriptor does not already name.
+    struct metadata_reference
+    {
+        std::string_view title;
+        std::uint32_t attribute;
+    };
+
+    // Unpacked base with a fixed set of inputs and minimum totals outside sce_sys. Code is matched by its
+    // checksum; param.sfo by the fields the runtime reads, because extraction tools rewrite the file.
     struct base_requirements
     {
-        executable_reference metadata, ffmpeg;
+        metadata_reference metadata;
+        executable_reference ffmpeg;
         std::uint64_t files, bytes;
     };
 
