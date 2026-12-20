@@ -217,6 +217,23 @@ test('game updates: a downloaded set is offered only when the runtime check can 
     assert.equal(blocked.id('show23').querySelector('.nav-update-status').hidden, true);
 });
 
+test('game updates: Spanish uses Iniciador consistently and preserves the product name and version', async () => {
+    const view = open({ settings: { language: 'es' } });
+    await view.clock.advance(0);
+    const { t } = view.window.LauncherI18n;
+    for (const key of ['nav.launcher', 'settings.launcher', 'settings.launcherGroup']) {
+        assert.equal(t(key), 'Iniciador', key);
+    }
+    assert.equal(t('nav.launcherVersion', { version: '1.2.3' }), 'Iniciador 1.2.3');
+    assert.equal(t('app.title'), 'show-pc launcher');
+    assert.equal(t('updateChannel.itemLauncher'), 'show-pc launcher');
+    assert.equal(t('gameUpdate.reasonLauncher', { launcher: '1.2.3' }), 'necesita el iniciador 1.2.3 o posterior');
+    assert.match(t('versus.error.protocol'), /^Los dos iniciadores /);
+    for (const key of ['online.needsOnline', 'play.closingAfterSave', 'updateChannel.resultLauncherReady']) {
+        assert.match(t(key), /\biniciador\b/, key);
+    }
+});
+
 test('game updates: Spanish uses shorter sidebar copy for both update notices', async () => {
     const view = open({
         games: [show23, show24], settings: { language: 'es' },
@@ -228,10 +245,10 @@ test('game updates: Spanish uses shorter sidebar copy for both update notices', 
     await view.clock.advance(0);
     assert.equal(view.id('show23').querySelector('.nav-update-status').textContent, 'Hay actualización');
     assert.equal(view.id('game-update-badge-text').textContent, 'Actualización disponible · 0.2.10');
-    assert.equal(view.id('show24').querySelector('.nav-update-status').textContent, 'Actualiza el lanzador');
+    assert.equal(view.id('show24').querySelector('.nav-update-status').textContent, 'Actualiza el iniciador');
     view.id('show24').click();
     await view.clock.advance(0);
-    assert.equal(view.id('game-update-badge-text').textContent, 'Actualiza primero el lanzador');
+    assert.equal(view.id('game-update-badge-text').textContent, 'Actualiza primero el iniciador');
 });
 
 test('game updates: no badge offline, while the game runs, before it can be played or when it is newest', async () => {
