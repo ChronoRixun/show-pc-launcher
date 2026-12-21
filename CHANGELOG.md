@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.15-beta.8 (Beta)
+
+- **International Classic** has its own **Mods** page and pack order. Packs must say `"game": "show24intl"` in their `pack.json`; Show 24's packs stay with Show 24. International Classic's own files load first and your packs on top, so a pack can change uniforms, shields or rosters, and removing it brings International Classic's files back. The page warns when a pack replaces files International Classic builds itself. Packs can't change the six menu files International Classic checks. The modding guide is in the International Classic repository.
+- The offline bundle can now include International Classic.
+
 ## 1.9.15-beta.7 (Beta)
 
 - **International Classic** keeps its own copies of the original MLB The Show 24 files it needs (about 370 MB) and checks them before every Play, so mods in your Show 24 folder no longer change it. If some are changed or missing, the **Original files** panel names them; put them back and choose **Check again**, or choose **Choose a folder with the originals** to use a backup. Needs International Classic 0.1.3 or later.
