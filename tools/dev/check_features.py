@@ -5568,7 +5568,8 @@ def check_show24intl_mods(launcher, install, stock, engine, server, edition_mani
     assert "faces" not in listing and "rosterSaves" not in listing, listing
     packs = listing["mods"]
     expect([pack["name"] for pack in packs], ["Béta", "Alpha", "Other"])
-    expect((packs[0]["editionReplacements"], packs[1]["editionReplacements"], packs[1]["editionMenus"]), (1, 2, 1))
+    # A skipped menu entry is not counted as a replacement.
+    expect((packs[0]["editionReplacements"], packs[1]["editionReplacements"], packs[1]["editionMenus"]), (1, 1, 1))
     expect(packs[2]["errorCode"], "gameRequired")
 
     edition_bytes = edition_manifest.read_bytes()

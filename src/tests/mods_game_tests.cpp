@@ -232,7 +232,8 @@ TEST(international_classic_overlay_orders_packs_and_skips_menus_case_insensitive
     CHECK(game_mods::set_order(fixture.install, {"Zulu", "Alpha"}, error));
     const auto mods = game_mods::list(fixture.install, fixture.base, "show24intl", false, &files);
     const auto* alpha = find(mods, "Alpha");
-    CHECK(alpha && alpha->edition_replacements == 2 && alpha->edition_menus == 1);
+    // The skipped menu entry counts as skipped only, not as a replacement.
+    CHECK(alpha && alpha->edition_replacements == 1 && alpha->edition_menus == 1);
     const auto overlay = game_mods::build_overlay(fixture.install, fixture.base, error, nullptr, "show24intl", &files, "0.1.3");
     CHECK(overlay && overlay->edition_menus == 1 && !overlay->edition_limit);
     CHECK(overlay && overlay->manifest == "BBMODS1\n"

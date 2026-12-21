@@ -3007,7 +3007,8 @@
         status('play-result-text', message);
         status('play-result-log', editionRefusal ? [...editionRefusal].slice(0, 300).join('') : current.log);
         $('play-result').hidden = !message;
-        status('play-edition-menus', current.editionMenus ? t('mods.editionMenus', { count: current.editionMenus }) : '');
+        status('play-edition-menus', current.editionMenus ?
+            t(current.editionMenus === 1 ? 'mods.editionMenusOne' : 'mods.editionMenus', { count: current.editionMenus }) : '');
         // Show 24's face import is skipped whole with a code the page translates; a pack with folder
         // entries on an engine that cannot read them, or one over the entry limit, uses mods.errors.
         const faceSkip = current.modCode ? t(`mods.faces.skip.${current.modCode}`, { name: redactProfilePaths(current.modOther || '') }) : '';

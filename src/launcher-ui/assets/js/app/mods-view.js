@@ -93,8 +93,9 @@
         const notices = [];
         if (mod.noOp && !added) notices.push(t('mods.noOp'));
         if (mod.enabled && mod.rosterWarning) notices.push(t(`mods.rosterWarning.${gameId}`));
-        if (mod.editionReplacements) notices.push(t('mods.editionReplacements', { count: mod.editionReplacements }));
-        if (mod.editionMenus) notices.push(t('mods.editionMenus', { count: mod.editionMenus }));
+        if (mod.editionReplacements) notices.push(t(mod.editionReplacements === 1 ? 'mods.editionReplacementsOne' : 'mods.editionReplacements',
+            { count: mod.editionReplacements }));
+        if (mod.editionMenus) notices.push(t(mod.editionMenus === 1 ? 'mods.editionMenusOne' : 'mods.editionMenus', { count: mod.editionMenus }));
         return `
             <div class="mod content-pack${mod.enabled ? '' : ' off'}" role="row" data-name="${escapeHtml(mod.name)}">
                 <div class="mod-order" role="cell"><span>${index + 1}</span></div>

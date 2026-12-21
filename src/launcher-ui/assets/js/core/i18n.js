@@ -774,6 +774,8 @@
             "mods": {
                 "editionReplacements": "Replaces {{count}} files that International Classic builds itself (rosters, shields, uniforms). Its 16 teams can look or play differently. Remove the pack to get them back.",
                 "editionMenus": "{{count}} menu files are skipped: International Classic always uses its own checked copies.",
+                "editionReplacementsOne": "Replaces 1 file that International Classic builds itself (rosters, shields, uniforms). Its 16 teams can look or play differently. Remove the pack to get it back.",
+                "editionMenusOne": "1 menu file is skipped: International Classic always uses its own checked copy.",
                 "title": "Mods",
                 "loading": "Loading mods…",
                 "addZip": "Add mod (.zip)",
@@ -2341,6 +2343,8 @@
             "mods": {
                 "editionReplacements": "Remplace {{count}} fichiers créés par International Classic (effectifs, écussons, tenues). L’apparence ou le jeu de ses 16 équipes peut changer. Retirez le pack pour les retrouver.",
                 "editionMenus": "{{count}} fichiers de menu sont ignorés : International Classic utilise toujours ses propres copies vérifiées.",
+                "editionReplacementsOne": "Remplace 1 fichier créé par International Classic (effectifs, écussons, tenues). L’apparence ou le jeu de ses 16 équipes peut changer. Retirez le pack pour le retrouver.",
+                "editionMenusOne": "1 fichier de menu est ignoré : International Classic utilise toujours sa propre copie vérifiée.",
                 "emptyTitle": "Aucun mod pour le moment",
                 "off": "Désactivé",
                 "columnMod": "Mod",
@@ -3711,6 +3715,8 @@
             "mods": {
                 "editionReplacements": "Reemplaza {{count}} archivos que genera International Classic (plantillas, escudos y uniformes). Sus 16 equipos pueden verse o jugar de otra forma. Quita el paquete para recuperarlos.",
                 "editionMenus": "Se omiten {{count}} archivos de menú: International Classic siempre usa sus propias copias verificadas.",
+                "editionReplacementsOne": "Reemplaza 1 archivo que genera International Classic (plantillas, escudos y uniformes). Sus 16 equipos pueden verse o jugar de otra forma. Quita el paquete para recuperarlo.",
+                "editionMenusOne": "Se omite 1 archivo de menú: International Classic siempre usa su propia copia verificada.",
                 "emptyTitle": "Aún no hay mods",
                 "off": "Desactivado",
                 "columnMod": "Mod",
@@ -5000,6 +5006,8 @@
             "mods": {
                 "editionReplacements": "Заменяет файлы, созданные International Classic ({{count}} файлов составов, эмблем и формы). Внешний вид или игра 16 команд могут измениться. Удалите набор, чтобы вернуть их.",
                 "editionMenus": "Пропущены файлы меню ({{count}}): International Classic всегда использует свои проверенные копии.",
+                "editionReplacementsOne": "Заменяет файл, созданный International Classic (состав, эмблема или форма). Внешний вид или игра 16 команд могут измениться. Удалите набор, чтобы вернуть его.",
+                "editionMenusOne": "Пропущен файл меню: International Classic всегда использует свою проверенную копию.",
                 "emptyTitle": "Модов пока нет",
                 "off": "Выключен",
                 "columnMod": "Мод",

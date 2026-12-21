@@ -158,7 +158,8 @@ test('International Classic Mods shows pack warnings and skipped menus with no f
         'get-mods': ({ game }) => {
             assert.equal(game, 'show24intl');
             return { installed: true, supported: true, mods: [
-                { name: 'Fixtures', enabled: true, files: 3, editionReplacements: 2, editionMenus: 1 }
+                { name: 'Fixtures', enabled: true, files: 4, editionReplacements: 2, editionMenus: 2 },
+                { name: 'Single', enabled: true, files: 2, editionReplacements: 1, editionMenus: 1 }
             ] };
         }
     });
@@ -170,7 +171,12 @@ test('International Classic Mods shows pack warnings and skipped menus with no f
     const panel = view.id('show24intl-mods-panel');
     assert.match(panel.textContent, /Replaces 2 files that International Classic builds itself/);
     assert.match(panel.textContent, /Remove the pack to get them back\./);
-    assert.match(panel.textContent, /1 menu files are skipped: International Classic always uses its own checked copies\./);
+    assert.match(panel.textContent, /2 menu files are skipped: International Classic always uses its own checked copies\./);
+    // One file reads in the singular.
+    assert.match(panel.textContent, /Replaces 1 file that International Classic builds itself/);
+    assert.match(panel.textContent, /Remove the pack to get it back\./);
+    assert.match(panel.textContent, /1 menu file is skipped: International Classic always uses its own checked copy\./);
+    assert.doesNotMatch(panel.textContent, /\b1 files\b|\b1 menu files\b/);
     assert.equal(panel.querySelector('.faces-import'), null);
     assert.equal(panel.querySelector('.roster-area').textContent, '');
 });
@@ -179,7 +185,8 @@ test('International Classic mod notices and Play limit are translated in all fou
     const view = openWith('24intl');
     await view.clock.advance(0);
     const i18n = view.window.LauncherI18n;
-    const keys = ['originals.mods', 'mods.editionReplacements', 'mods.editionMenus', 'play.editionModLimit'];
+    const keys = ['originals.mods', 'mods.editionReplacements', 'mods.editionMenus', 'play.editionModLimit',
+        'mods.editionReplacementsOne', 'mods.editionMenusOne'];
     const values = { count: 4, reserved: 154 };
     const english = keys.map(key => i18n.t(key, values));
     assert.equal(english[3],
@@ -189,7 +196,7 @@ test('International Classic mod notices and Play limit are translated in all fou
         keys.forEach((key, index) => {
             const text = i18n.t(key, values);
             assert.notEqual(text, key);
-            if (index > 0) assert.ok(text.includes(index === 3 ? '154' : '4'), language + ' ' + key);
+            if (index > 0 && index < 4) assert.ok(text.includes(index === 3 ? '154' : '4'), language + ' ' + key);
             if (language !== 'en') assert.notEqual(text, english[index], language + ' ' + key);
         });
     }

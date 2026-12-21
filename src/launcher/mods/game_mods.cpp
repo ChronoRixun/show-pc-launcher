@@ -573,9 +573,9 @@ namespace game_mods
                 for (const auto& mapping : entries)
                 {
                     const auto path = utils::string::utf8_to_path(mapping.path).native();
-                    const bool menu = edition_menus.contains(path);
-                    if (menu) ++info.edition_menus;
-                    if (menu || edition_built.contains(path)) ++info.edition_replacements;
+                    // A menu entry is skipped at Play, so it never replaces the edition's file.
+                    if (edition_menus.contains(path)) ++info.edition_menus;
+                    else if (edition_built.contains(path)) ++info.edition_replacements;
                 }
             }
             if (base.empty() || info.auto_mapped || info.no_op) return info;
