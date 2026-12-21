@@ -1,3 +1,4 @@
 *.sh text eol=lf
 *.cmd text eol=crlf
 src/tests/golden/*.txt text eol=lf
+tools/notices/* text eol=lf
