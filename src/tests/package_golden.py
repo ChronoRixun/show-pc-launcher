@@ -86,6 +86,10 @@ UTF8_ERROR = ("libutf8_validity.dll requires its MIT licence. "
 
 def check_engine_licence_gate(root, package, server):
     runtime_packager = str(REPO / "tools/package-runtime.py")
+    for tool in ("package-versioned.py", "package-runtime.py", "show20-runtime/stage-inputs.py"):
+        result = subprocess.run([sys.executable, "-I", "-B", str(REPO / "tools" / tool), "--help"],
+                                capture_output=True, text=True, cwd=root)
+        assert result.returncode == 0, f"{tool} does not start in isolated mode: {result.stderr}"
     failures = []
     notice = "LICENSES/msys2-protobuf-utf8_range-LICENSE.txt"
     for label, files, refused in (

@@ -20,7 +20,9 @@ import sys
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from engine_notices import check_utf8_range_notice
+# Isolated mode (python -I) and runpy leave this folder out of the search path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from engine_notices import check_utf8_range_notice  # noqa: E402
 
 PARTS = {"emulator": "emulator", "server": "server", "profile": "tools/profile"}
 VERSION = re.compile(r"(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-[0-9a-z]+(?:\.[0-9a-z]+)*)?", re.ASCII)

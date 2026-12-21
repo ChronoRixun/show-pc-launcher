@@ -11,7 +11,9 @@ from uuid import uuid4
 from pathlib import Path, PurePosixPath
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from engine_notices import check_utf8_range_notice
+# Isolated mode (python -I) and runpy leave this folder out of the search path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from engine_notices import check_utf8_range_notice  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 FIRST_VERSIONED = (0, 1, 3)
