@@ -133,6 +133,15 @@ namespace update_notice
         return std::string(newest.empty() || release_channel::compare(active, newest) > 0 ? active : newest);
     }
 
+    std::string_view channel_phase(const std::string_view offered, const std::string_view newest,
+                                  const std::string_view active)
+    {
+        const auto have = held(newest, active);
+        if (have.empty() || release_channel::compare(offered, have) > 0) return "available";
+        if (!active.empty() && release_channel::compare(newest, active) > 0) return "ready";
+        return "up-to-date";
+    }
+
     notice classify(const std::optional<entry>& usable, const local& here)
     {
         if (here.active.empty()) return {};

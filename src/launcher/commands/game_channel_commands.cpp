@@ -82,16 +82,12 @@ namespace commands::game_channel_commands
         }
 
         // Where an offered set stands against what this PC already has.
-        std::string phase_for(const channel_state& state, const std::string& offered)
+        std::string_view phase_for(const channel_state& state, const std::string& offered)
         {
             const auto install = install_of(state);
             const auto active = install.empty() ? std::string{} : game_channel::release_of(install);
             const auto newest = game_channel::release_of(game_channel::select_bundle(*state.hooks.game, state.hooks.launcher_bundle()));
-            // What this PC already has: the newest bundle or set, or a newer active runtime.
-            const auto have = update_notice::held(newest, active);
-            if (have.empty() || release_channel::compare(offered, have) > 0) return "available";
-            if (!active.empty() && release_channel::compare(newest, active) > 0) return "ready";
-            return "up-to-date";
+            return update_notice::channel_phase(offered, newest, active);
         }
 
         // A game that follows the launcher follows its current channel: when the launcher's channel (or the
@@ -639,6 +635,17 @@ namespace commands::game_channel_commands
     {
         utils::properties::store(update_notice::declined_key(game),
             restored && parts::is_version(left) ? std::string(left) : std::string{});
+        const auto found = states().find(game);
+        if (found == states().end()) return;
+        auto& state = found->second;
+        std::lock_guard lock(state.mutex);
+        // The switch has committed. Keep a newer offer, download, or error as it was.
+        if (state.phase == "ready" || state.phase == "up-to-date")
+        {
+            state.phase = phase_for(state, state.latest);
+            if (state.phase == "available" && state.offer)
+                state.missing = game_channel::missing_bytes(game_channel::packages_root(), state.offer->set);
+        }
     }
 
     std::string declined_version(const std::string_view game)
