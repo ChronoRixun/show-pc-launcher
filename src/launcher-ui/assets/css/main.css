@@ -364,6 +364,16 @@ svg { flex: none; }
 }
 .update-bar svg.lead { width: 18px; height: 18px; color: var(--accent); }
 .update-bar .grow { flex: 1; min-width: 0; }
+#launcher-update-bar:has(#launcher-bar-import .download-file-copy:not([hidden])) {
+  height: auto; min-height: 46px; padding-block: 6px;
+}
+#launcher-update-bar:has(#launcher-bar-import .download-file-copy:not([hidden])) .grow {
+  flex: 1 1 9rem; overflow-wrap: anywhere;
+}
+#launcher-bar-import:has(.download-file-copy:not([hidden])) { flex: 2 1 18rem; min-width: 0; }
+#launcher-update-bar:has(#launcher-bar-import .download-file-copy:not([hidden])) ~ #game-page .hero {
+  height: auto; min-height: 368px;
+}
 .progress { height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
 .progress > i { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
 
