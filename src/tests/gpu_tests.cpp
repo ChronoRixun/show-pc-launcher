@@ -136,13 +136,16 @@ TEST(show26_reads_the_shadow_scale_capability)
     CHECK(!show26::parse_shadow_setting(""));
 }
 
-TEST(show26_auto_shadows_resolve_in_the_launcher_at_the_7168_mib_boundary)
+TEST(show26_auto_shadows_resolve_in_the_launcher_at_the_8192_mib_boundary)
 {
     using show26::shadow_setting;
     const auto six_gb = show26::resolve_shadows(shadow_setting::automatic, found("NVIDIA GeForce GTX 1660 Ti", 6144));
     CHECK(six_gb.on && six_gb.reason == "launcher auto: NVIDIA GeForce GTX 1660 Ti, 6144 MB");
-    CHECK(show26::resolve_shadows(shadow_setting::automatic, found("Card", 7168)).on);
-    CHECK(!show26::resolve_shadows(shadow_setting::automatic, found("Card", 7169)).on);
+    CHECK(show26::resolve_shadows(shadow_setting::automatic, found("Card", 7169)).on);
+    const auto eight_gb = show26::resolve_shadows(shadow_setting::automatic, found("NVIDIA GeForce RTX 5060 Ti", 7948));
+    CHECK(eight_gb.on && eight_gb.reason == "launcher auto: NVIDIA GeForce RTX 5060 Ti, 7948 MB");
+    CHECK(show26::resolve_shadows(shadow_setting::automatic, found("Card", 8192)).on);
+    CHECK(!show26::resolve_shadows(shadow_setting::automatic, found("Card", 8193)).on);
     const auto large = show26::resolve_shadows(shadow_setting::automatic, found("NVIDIA GeForce RTX 4070", 12282));
     CHECK(!large.on && large.reason == "launcher auto: NVIDIA GeForce RTX 4070, 12282 MB");
     const auto failed = show26::resolve_shadows(shadow_setting::automatic, missing);
