@@ -5,6 +5,7 @@
 // that loads scripts from src/launcher-ui into one context the way main.html does, with
 // window.executeCommand going to a test's fake backend. Node only, no packages.
 
+const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -109,6 +110,20 @@ function decode(text) {
         }
         return ENTITIES[name.toLowerCase()] !== undefined ? ENTITIES[name.toLowerCase()] : match;
     });
+}
+
+// A failed comparison must not make Node print page elements: each one leads to the whole page, and the
+// printout can take all of the PC's memory (node's heap limit does not cover it).
+const describe = value => value instanceof Node ?
+    `<${(value.tagName || 'node').toLowerCase()}${value.id ? ' id=' + value.id : ''}>` : value === null ? 'null' : typeof value;
+for (const name of ['equal', 'strictEqual', 'deepEqual', 'deepStrictEqual']) {
+    const compare = assert[name];
+    assert[name] = (actual, expected, message) => {
+        if (!(actual instanceof Node) && !(expected instanceof Node)) return compare(actual, expected, message);
+        if (actual !== expected) throw new assert.AssertionError({
+            message: message || `Expected ${describe(expected)}, got ${describe(actual)}`, operator: name
+        });
+    };
 }
 
 class Node extends Target {
