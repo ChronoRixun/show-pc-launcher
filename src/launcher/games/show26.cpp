@@ -537,7 +537,7 @@ namespace show26
                 max_shadow_reason);
             return choice;
         }
-        choice.on = card.dedicated_mib <= small_card_mib;
+        choice.on = card.dedicated_mib <= light_shadow_card_mib;
         choice.reason = utils::gpu::printable("launcher auto: " + card.name + ", " + std::to_string(card.dedicated_mib) +
             " MB", max_shadow_reason);
         return choice;

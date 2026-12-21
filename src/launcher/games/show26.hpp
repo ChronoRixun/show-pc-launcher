@@ -85,6 +85,8 @@ namespace show26
     // Video memory limits (MiB) for the launcher's automatic choices.
     inline constexpr std::uint64_t small_card_mib = 7168;
     inline constexpr std::uint64_t medium_card_mib = 9216;
+    // Lighter shadows' Auto, separate from the render sizes. The same limit as SHADOW_AUTO_MAX_MB in the package's play26.py.
+    inline constexpr std::uint64_t light_shadow_card_mib = 8192;
 
     // The render size the launcher sets once for a player who never chose one: 900p up to 7 GB, 1080p up
     // to 9 GB, Full above. A size the package does not offer maps to the nearest offered height (720,
