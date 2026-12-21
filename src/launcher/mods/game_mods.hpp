@@ -50,6 +50,8 @@ namespace game_mods
         std::vector<std::string> missing_destinations;
         bool roster_warning{};
         bool builtin{}; // the launcher's generated pack (pack_order::builtin_faces)
+        std::uint32_t edition_replacements{};
+        std::uint32_t edition_menus{};
     };
 
     struct skipped_pack
@@ -76,15 +78,23 @@ namespace game_mods
         std::string manifest;
         std::vector<std::string> packs;
         std::vector<skipped_pack> skipped;
+        std::size_t edition_menus{};
+        bool edition_limit{};
+    };
+
+    struct edition_files
+    {
+        std::vector<std::string> built;
+        std::vector<std::string> menus;
     };
 
     std::filesystem::path mods_folder(const std::filesystem::path& game_dir);
 
     // The game's mods in load order. Folders the load order doesn't list yet (e.g. copied in by
     // hand) are appended as enabled; entries whose folder is gone are dropped. `game` is the tile's
-    // key: a pack's "game" field must match it, and a Show 26 pack must name "show26".
+    // key: a pack's "game" field must match it. Show 26 and International Classic require the field.
     std::vector<mod_info> list(const std::filesystem::path& game_dir, const std::filesystem::path& base = {},
-                               std::string_view game = {}, bool folder_files = false);
+                               std::string_view game = {}, bool folder_files = false, const edition_files* edition = nullptr);
 
     bool set_enabled(const std::filesystem::path& game_dir, const std::string& name, bool enabled, std::string& error,
                      const std::filesystem::path& base = {}, bool folder_files = false, std::string_view game = {});
@@ -96,8 +106,8 @@ namespace game_mods
     // with WinZip AES entries needs the password; detail.code is "passwordRequired" without one
     // and "wrongPassword" for a wrong one. A pack with folder entries is refused with
     // "folderNeedsUpdate" unless the runtime reads them (folder_files). A pack whose "game" names
-    // another game is refused with "gameMismatch"; a Show 26 pack without "game": "show26" is
-    // refused with "gameRequired".
+    // another game is refused with "gameMismatch". Show 26 and International Classic refuse a
+    // missing game key with "gameRequired".
     std::optional<std::string> import(const std::filesystem::path& game_dir, const std::filesystem::path& source, bool is_zip, std::string& error,
                                       const std::filesystem::path& base = {}, const archive::secret* password = nullptr,
                                       error_detail* detail = nullptr, bool folder_files = false, std::string_view game = {});
@@ -107,14 +117,16 @@ namespace game_mods
     std::string sanitize_name(std::string name);
 
     // A required, verified file list under <root>/files. Never consult player load order.
-    std::optional<std::string> build_overlay(const std::filesystem::path& root, const std::vector<std::string>& files);
+    std::optional<std::string> build_overlay(const std::filesystem::path& root, const std::vector<std::string>& files,
+                                             std::string_view source_prefix = "files/");
 
     // Selected packs and records are in the same order. A pack is accepted as a whole. `game` is the
     // tile's key: a pack that names another game is skipped whole with the same reason the Mods page
-    // shows, and Show 26 requires "game": "show26".
+    // shows. With an edition, use its verified files first and resolve sources from data/.
     std::optional<overlay> build_overlay(const std::filesystem::path& game_dir, const std::filesystem::path& base,
                                          std::string& error, const builtin_policy* policy = nullptr,
-                                         std::string_view game = {});
+                                         std::string_view game = {}, const edition_files* edition = nullptr,
+                                         std::string_view edition_version = {});
 
     // A new, empty folder inside the mods folder (on the same volume) for generating the built-in
     // pack. The mods folder ignores it; the caller removes it when it does not publish it.

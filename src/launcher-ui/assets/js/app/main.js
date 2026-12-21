@@ -2995,7 +2995,8 @@
         const result = menu ? t('originals.menu', { file: menu }) : editionRefusal ? t('play.editionVersionRequired') :
             originalsKey ? t('originals.' + originalsKey) :
             current.message || (current.result === 'runtimeInUse' ? t('runtimeRepair.inUse') :
-            current.result && !localManifestFailure ? t('play.' + current.result, { code: current.code, port: current.code }) : '');
+            current.result && !localManifestFailure ? t('play.' + current.result,
+                { code: current.code, port: current.code, reserved: current.code }) : '');
         const pipelineAdvice = tile.desc.key === 'show26' && !windowsOnly(tile) && !current.busy &&
             localManifestFailure && t('play.localPipelineManifestUnreadable', {
                 folder: String.raw`data\games\show26\run\_PipelineCache`,
@@ -3006,6 +3007,7 @@
         status('play-result-text', message);
         status('play-result-log', editionRefusal ? [...editionRefusal].slice(0, 300).join('') : current.log);
         $('play-result').hidden = !message;
+        status('play-edition-menus', current.editionMenus ? t('mods.editionMenus', { count: current.editionMenus }) : '');
         // Show 24's face import is skipped whole with a code the page translates; a pack with folder
         // entries on an engine that cannot read them, or one over the entry limit, uses mods.errors.
         const faceSkip = current.modCode ? t(`mods.faces.skip.${current.modCode}`, { name: redactProfilePaths(current.modOther || '') }) : '';

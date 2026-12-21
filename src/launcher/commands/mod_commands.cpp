@@ -7,6 +7,7 @@
 #include "games/game.hpp"
 #include "games/show26.hpp"
 #include "games/show24/faces.hpp"
+#include "games/show24/edition.hpp"
 #include "mods/pack_order.hpp"
 #include "show23/input_paths.hpp"
 #include "show23/game_record.hpp"
@@ -178,6 +179,8 @@ namespace commands::mod_commands
                 if (mod.auto_mapped) item.AddMember("autoMapped", mod.auto_mapped, allocator);
                 if (mod.no_op) item.AddMember("noOp", true, allocator);
                 if (mod.roster_warning) item.AddMember("rosterWarning", true, allocator);
+                if (mod.edition_replacements) item.AddMember("editionReplacements", mod.edition_replacements, allocator);
+                if (mod.edition_menus) item.AddMember("editionMenus", mod.edition_menus, allocator);
                 if (mod.builtin) item.AddMember("builtin", true, allocator);
                 if (mod.missing_destination_count)
                 {
@@ -289,10 +292,12 @@ namespace commands::mod_commands
             if (installed)
             {
                 const auto runtime = parts::read_runtime(*path);
-                response.AddMember("supported", parts::supports_mod_overlay(runtime), allocator);
+                const bool edition = &config->descriptor == &games::show24intl;
+                const auto files = edition ? show24::edition::mod_files(*path, runtime) : game_mods::edition_files{};
+                response.AddMember("supported", edition || parts::supports_mod_overlay(runtime), allocator);
                 response.AddMember("folder", make_string(utils::string::path_to_utf8(game_mods::mods_folder(*path)), allocator), allocator);
                 add_mod_rows(mods, game_mods::list(*path, game_base(*config, *path), config->descriptor.key,
-                    folder_entries_allowed(config->descriptor, *path)), allocator);
+                    folder_entries_allowed(config->descriptor, *path), edition ? &files : nullptr), allocator);
             }
             response.AddMember("mods", mods, allocator);
             if (installed && &config->descriptor == &games::show24) add_faces(*path, config->descriptor, response);

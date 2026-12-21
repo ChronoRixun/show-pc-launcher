@@ -10,6 +10,7 @@
 
 namespace show24::online { class match_poller; }
 namespace show24::originals { struct progress; struct outcome; }
+namespace game_mods { struct overlay; }
 
 namespace show23
 {
@@ -97,6 +98,7 @@ namespace show23
         std::function<void(const char*)> online_fallback;
         std::function<void(const show24::originals::progress&)> originals_progress;
         std::function<void(const show24::originals::outcome&)> originals_status;
+        std::function<void(game_mods::overlay&&)> mod_status;
     };
 
     // Paths already resolved by the Play session before starting the engine.

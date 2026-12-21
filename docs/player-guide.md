@@ -145,11 +145,11 @@ With an MLB The Show 24 engine and server release that supports online play, the
 
 With a current launcher and International Classic set, you can use the same 1.00 folder as MLB The Show 24. International Classic keeps its own copies of the original files it needs, about 370 MB. If it cannot find some of them, the **Original files** panel lists them. Put them back and choose **Check again**, or choose **Choose a folder with the originals** to use a backup. The launcher reads from those folders and saves the copies in the International Classic install.
 
-Mods added on Show 24's **Mods** page are off in International Classic and stay on in Show 24. Other files you changed inside the 1.00 folder can still show up in International Classic.
+International Classic has its own **Mods** page and pack order. Add packs made for International Classic there. Show 24's packs stay on its own **Mods** page. Other files you changed inside the shared 1.00 folder can still show up in International Classic.
 
 **En español.** Con el iniciador y el conjunto de International Classic actualizados, puedes usar la misma carpeta de la versión 1.00 que MLB The Show 24. International Classic guarda sus propias copias de los archivos originales que necesita, unos 370 MB. Si falta alguno, el panel **Archivos originales** muestra la lista. Restáuralos y elige **Comprobar de nuevo**, o elige **Elegir una carpeta con los originales** para usar una copia de seguridad. El iniciador lee esas carpetas y guarda las copias en la instalación de International Classic.
 
-Los mods añadidos en la página **Mods** de Show 24 se desactivan en International Classic y siguen activos en Show 24. Los cambios en otros archivos dentro de la carpeta 1.00 pueden seguir apareciendo en International Classic.
+International Classic tiene su propia página **Mods** y su propio orden de carga. Añade allí los paquetes hechos para International Classic. Los paquetes de Show 24 se quedan en su propia página **Mods**. Los cambios en otros archivos dentro de la carpeta 1.00 compartida pueden seguir apareciendo en International Classic.
 
 ## MLB The Show 26
 

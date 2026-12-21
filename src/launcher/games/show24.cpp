@@ -121,7 +121,7 @@ namespace games
         game.update.metadata_version = "";
         game.runtime_repo = "ChronoRixun/show24IC-pc";
         game.server_files.international_classic = true;
-        game.card_import = game.unlock_all_cards = game.mods = false;
+        game.card_import = game.unlock_all_cards = false;
         game.roster_saves.reset();
         game.install_folder = ::show24::edition::install_folder;
         game.inspect = ::show24::edition::inspect_game;

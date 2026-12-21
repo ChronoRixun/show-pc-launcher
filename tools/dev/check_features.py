@@ -5417,7 +5417,7 @@ def show24intl_folder(work, exe, env, name):
     return {"base": chosen, "install": str(edition), "stockUnchanged": True, "sourcesUnchanged": True}
 
 
-def show24intl_pilot(work, exe, env, name):
+def show24intl_pilot(work, exe, env, name, *, with_mods=False):
     """Exercise both server policies and a required, locally generated overlay in isolated installs. The recipe
     has a second module: the server's embedded Python doesn't look in the script's folder by itself."""
     builder = {"recipe_names.py": b"EDITION, REVISION = 'intl-classic', 'fixture-r1'\n", "build_overlay.py": b"""
@@ -5445,8 +5445,10 @@ pack = {'edition': EDITION, 'revision': REVISION,
         'files': [{'path': path, 'size': len(payload), 'sha256': hashlib.sha256(payload).hexdigest()}]}
 (args.out / 'pack.json').write_text(json.dumps(pack))
 """}
-    for offline in (True, False):
-        instance = f"{name}-intl-{int(offline)}"
+    if with_mods:
+        builder["menu_originals.inc"] = b'// Synthetic menu rule\nEDITION_MENU(FIXTURE, "PS4/menu.bin", 1, "fixture")\n'
+    for offline in ((False,) if with_mods else (True, False)):
+        instance = f"{name}-intl-mods" if with_mods else f"{name}-intl-{int(offline)}"
         root = work / instance
         data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
         base, install, stock = root / "base ü", root / "pilot install", root / "stock install"
@@ -5470,7 +5472,8 @@ pack = {'edition': EDITION, 'revision': REVISION,
                      BB_EDITION="stale", BB_EDITION_TEAMS="99", BB_EDITION_ORIGINALS="stale", BB_MODS_MANIFEST="stale")
         with session(instance, port, exe, local) as launcher:
             tile = next(row for row in launcher.command("get-games") if row["key"] == "show24intl")
-            assert not tile["features"]["mods"] and tile["features"]["runtimeChannel"], tile
+            assert tile["features"]["mods"] and tile["features"]["runtimeChannel"], tile
+            assert not tile["features"].get("rosterSaves"), tile
             expect(launcher.command("get-game-channel", {"game": "show24intl"})["channel"], "beta")
             expect(launcher.command("get-game-channel", {"game": "show24"})["channel"], "stable")
 
@@ -5484,6 +5487,9 @@ pack = {'edition': EDITION, 'revision': REVISION,
             for folder in (stock, install):
                 write(folder / "data/mods/load-order.txt", b"+Other\n")
                 write(folder / "data/mods/Other/pack.json", b'{"redirects":[{"path":"PS4/asset.bin","source":"CROSS/asset.bin"}]}')
+            if with_mods:
+                # Listing stock mods initializes the stock roster library's lock files.
+                launcher.command("get-mods", {"game": "show24"})
             before = tree_digest(stock)
             for target in (stock, stock / "inside", root, base / "inside"):
                 checks = setup("show24intl", target)["check"]["findings"]
@@ -5516,6 +5522,11 @@ pack = {'edition': EDITION, 'revision': REVISION,
                 launcher.wait_command("get-show24intl-play", lambda row: row["phase"] == "idle")
 
             play(1)
+            if with_mods:
+                results = check_show24intl_mods(launcher, install, stock, engine, server, manifest)
+                expect(tree_digest(stock), before)
+                assert not visible_windows(launcher.pid)
+                return results
             if offline:
                 modified = manifest.stat().st_mtime_ns
                 play(1)
@@ -5538,6 +5549,68 @@ pack = {'edition': EDITION, 'revision': REVISION,
             expect(tree_digest(stock), before)
             assert not visible_windows(launcher.pid)
     return {"serverPolicies": 2, "successfulPlays": 5, "refusals": 1}
+
+
+def check_show24intl_mods(launcher, install, stock, engine, server, edition_manifest):
+    game = {"game": "show24intl"}
+    data = install / "data"
+    mods = data / "mods"
+    for folder, payload in (("Béta", b"first player pack"), ("Alpha", b"last player pack")):
+        entries = [{"path": "PS4/asset.bin", "source": "sample.bin"}]
+        if folder == "Alpha":
+            entries.append({"path": "ps4/MENU.bin", "source": "sample.bin"})
+        write(mods / folder / "pack.json", json.dumps({"game": game["game"], "files": entries}).encode())
+        write(mods / folder / "sample.bin", payload)
+    expect(launcher.command("set-mod-order", {**game, "names": ["Béta", "Alpha", "Other"]})["success"], True)
+    listing = launcher.command("get-mods", game)
+    expect(Path(listing["folder"]), mods)
+    expect(listing["supported"], True)
+    assert "faces" not in listing and "rosterSaves" not in listing, listing
+    packs = listing["mods"]
+    expect([pack["name"] for pack in packs], ["Béta", "Alpha", "Other"])
+    expect((packs[0]["editionReplacements"], packs[1]["editionReplacements"], packs[1]["editionMenus"]), (1, 2, 1))
+    expect(packs[2]["errorCode"], "gameRequired")
+
+    edition_bytes = edition_manifest.read_bytes()
+    engine.unlink()
+    server.unlink()
+    expect(launcher.command("play-show24intl", {}), True)
+    playing = launcher.wait_command("get-show24intl-play", lambda state:
+        (state["phase"] == "playing" and engine.exists() and server.exists()) or "result" in state)
+    expect(playing["phase"], "playing")
+    expect(playing["editionMenus"], 1)
+    engine_trace = json.loads(engine.read_bytes())
+    server_trace = json.loads(server.read_bytes())
+    manifest = Path(engine_trace["environment"]["BB_MODS_MANIFEST"])
+    expect(Path(server_trace["environment"]["BB_MODS_MANIFEST"]), manifest)
+    expect(manifest.parent, data)
+    expect(manifest.read_text(encoding="utf-8").splitlines(), [
+        "BBMODS1",
+        "F\tPS4/asset.bin\tedition-pack/0.1.0/files/PS4/asset.bin",
+        "F\tPS4/asset.bin\tmods/Béta/sample.bin",
+        "F\tPS4/asset.bin\tmods/Alpha/sample.bin",
+    ])
+    payloads = []
+    for record in manifest.read_text(encoding="utf-8").splitlines()[1:]:
+        _, _, relative = record.split("\t")
+        source = (manifest.parent / relative).resolve(strict=True)
+        assert source.is_relative_to(data), source
+        payloads.append(source.read_bytes())
+    expect(payloads, [b"overlay", b"first player pack", b"last player pack"])
+    try:
+        with manifest.open("ab"):
+            raise AssertionError("The combined overlay was not pinned against writes")
+    except PermissionError:
+        pass
+    assert not visible_windows(engine_trace["pid"])
+    expect(launcher.command("stop-show24intl-play"), True)
+    launcher.wait_command("get-show24intl-play", lambda state: state["phase"] == "idle")
+    assert not manifest.exists(), manifest
+    expect(edition_manifest.read_bytes(), edition_bytes)
+    stock_listing = launcher.command("get-mods", {"game": "show24"})
+    expect(Path(stock_listing["folder"]), stock / "data/mods")
+    expect([pack["name"] for pack in stock_listing["mods"]], ["Other"])
+    return {"records": len(payloads), "menusSkipped": 1, "engineAndServer": True, "pinnedAndRemoved": True}
 
 
 def show24intl_originals(work, exe, env, name):
@@ -7802,6 +7875,9 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
             report.check("show23-mod-overlay", lambda: show23_mod_overlay(work, exe, env, name, packager))
             report.check("mod-zip-import", lambda: mod_zip_import(work, exe, env, name, packager))
             report.check("show24-tile", lambda: show24_tile(work, exe, env, name, packager))
+            report.check("show24intl-mods", lambda: show24intl_pilot(work, exe, env, name, with_mods=True))
+            report.check("show24intl-pilot", lambda: show24intl_pilot(work, exe, env, name))
+            report.check("show24intl-originals", lambda: show24intl_originals(work, exe, env, name))
             report.check("show23-online", lambda: show23_online(work, exe, env, name, packager))
             show24_online_checks(report, work, exe, env, name)
             report.check("show24-card-import", lambda: show24_card_import(work, exe, env, name))
@@ -8123,6 +8199,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
         report.check(f"show{year}-offline", lambda year=year: offline_exhibition(work, exe, env, name, year))
     report.check("show24intl-folder", lambda: show24intl_folder(work, exe, env, name))
     report.check("show24intl-pilot", lambda: show24intl_pilot(work, exe, env, name))
+    report.check("show24intl-mods", lambda: show24intl_pilot(work, exe, env, name, with_mods=True))
     report.check("show24intl-originals", lambda: show24intl_originals(work, exe, env, name))
     report.check("tiles-independent", lambda: tiles_independent(work, exe, env, name, packager))
     report.check("settings-per-game", lambda: settings_per_game(work, exe, env, name, packager))
@@ -8217,7 +8294,7 @@ def main():
     parser.add_argument("--show26-multipart-only", action="store_true", help="Run only the Show 26 multipart checks")
     parser.add_argument("--test-kit-only", action="store_true", help="Run only the signed test kit fixture")
     parser.add_argument("--downloads-only", action="store_true", help="Run only release download and resume checks")
-    parser.add_argument("--mods-only", action="store_true", help="Run only the Show 23 and 24 runtime checks for mods")
+    parser.add_argument("--mods-only", action="store_true", help="Run mod and related runtime checks")
     parser.add_argument("--cards-only", action="store_true", help="Run only card import checks, without Play")
     parser.add_argument("--support-diagnostics-only", action="store_true", help="Run only the synthetic Support report check")
     parser.add_argument("--show26-release", type=Path,

@@ -7,7 +7,7 @@
 #include <format>
 #include <stdexcept>
 
-// The pack.json "game" field and Show 26's folder entries. All packs and game files are synthetic.
+// Per-game rules and edition overlays. All packs and game files are synthetic.
 namespace
 {
     namespace fs = std::filesystem;
@@ -193,4 +193,75 @@ TEST(show26_refuses_folder_entries_but_keeps_directory_redirects)
     fixture.write("install/data/mods/KeylessFolder/heads/face.bin", "pack head");
     const auto keyless = game_mods::list(fixture.install, fixture.base, "show23");
     CHECK(find(keyless, "KeylessFolder") && find(keyless, "KeylessFolder")->detail.code == "folderNeedsUpdate");
+}
+
+TEST(international_classic_packs_require_their_game_key)
+{
+    mods_fixture fixture;
+    fixture.source_pack("Keyless", mods_fixture::pack("", redirect_json));
+    fixture.source_pack("Stock", mods_fixture::pack("show24", redirect_json));
+    fixture.source_pack("Edition", mods_fixture::pack("show24intl", redirect_json));
+    std::string error;
+    game_mods::error_detail detail;
+    const auto add = [&](std::string_view name, std::string_view game)
+    {
+        return game_mods::import(fixture.install, fixture.source(name), false, error,
+            fixture.base, nullptr, &detail, false, game);
+    };
+    CHECK(!add("Keyless", "show24intl") && detail.code == "gameRequired");
+    CHECK(error.find("\"show24intl\"") != std::string::npos);
+    CHECK(!add("Stock", "show24intl") && detail.code == "gameMismatch");
+    CHECK(!add("Edition", "show24") && detail.code == "gameMismatch");
+    CHECK(add("Edition", "show24intl") == "Edition");
+    const auto stock = game_mods::list(fixture.install, fixture.base, "show24");
+    CHECK(find(stock, "Edition") && find(stock, "Edition")->detail.code == "gameMismatch");
+}
+
+TEST(international_classic_overlay_orders_packs_and_skips_menus_case_insensitively)
+{
+    mods_fixture fixture;
+    fixture.installed("Alpha", R"({"game":"show24intl","files":[
+        {"path":"ps4/asset.bin","source":"asset.bin"},
+        {"path":"ps4/menu.bin","source":"asset.bin"}]})");
+    fixture.installed("Zulu", R"({"game":"show24intl","files":[{"path":"PS4/asset.bin","source":"top.bin"}]})");
+    fixture.write("install/data/mods/Alpha/asset.bin", "alpha");
+    fixture.write("install/data/mods/Zulu/top.bin", "zulu");
+    const game_mods::edition_files files{{"PS4/asset.bin", "PS4/other.bin"}, {"PS4/MENU.BIN"}};
+
+    std::string error;
+    CHECK(game_mods::set_order(fixture.install, {"Zulu", "Alpha"}, error));
+    const auto mods = game_mods::list(fixture.install, fixture.base, "show24intl", false, &files);
+    const auto* alpha = find(mods, "Alpha");
+    CHECK(alpha && alpha->edition_replacements == 2 && alpha->edition_menus == 1);
+    const auto overlay = game_mods::build_overlay(fixture.install, fixture.base, error, nullptr, "show24intl", &files, "0.1.3");
+    CHECK(overlay && overlay->edition_menus == 1 && !overlay->edition_limit);
+    CHECK(overlay && overlay->manifest == "BBMODS1\n"
+        "F\tPS4/asset.bin\tedition-pack/0.1.3/files/PS4/asset.bin\n"
+        "F\tPS4/other.bin\tedition-pack/0.1.3/files/PS4/other.bin\n"
+        "F\tPS4/asset.bin\tmods/Zulu/top.bin\n"
+        "F\tps4/asset.bin\tmods/Alpha/asset.bin\n");
+
+    CHECK(game_mods::set_enabled(fixture.install, "Zulu", false, error));
+    CHECK(game_mods::set_enabled(fixture.install, "Alpha", false, error));
+    const auto disabled = game_mods::build_overlay(fixture.install, fixture.base, error, nullptr, "show24intl", &files, "0.1.3");
+    CHECK(disabled && disabled->manifest.empty() && disabled->edition_menus == 0);
+}
+
+TEST(international_classic_overlay_reserves_its_built_records_and_excludes_menus_from_limit)
+{
+    mods_fixture fixture;
+    fixture.installed("Pack", R"({"game":"show24intl","files":[
+        {"path":"PS4/asset.bin","source":"asset.bin"},
+        {"path":"PS4/menu.bin","source":"asset.bin"}]})");
+    fixture.write("install/data/mods/Pack/asset.bin", "player");
+    game_mods::edition_files files{{}, {"PS4/menu.bin"}};
+    for (unsigned i = 0; i < 4095; ++i) files.built.push_back(std::format("PS4/built-{}.bin", i));
+
+    std::string error;
+    const auto full = game_mods::build_overlay(fixture.install, fixture.base, error, nullptr, "show24intl", &files, "0.1.3");
+    CHECK(full && !full->edition_limit && full->edition_menus == 1);
+    CHECK(full && full->manifest.ends_with("F\tPS4/asset.bin\tmods/Pack/asset.bin\n"));
+    files.built.emplace_back("PS4/last.bin");
+    const auto over = game_mods::build_overlay(fixture.install, fixture.base, error, nullptr, "show24intl", &files, "0.1.3");
+    CHECK(over && over->edition_limit && over->manifest.empty());
 }

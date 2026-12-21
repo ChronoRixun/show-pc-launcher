@@ -160,6 +160,7 @@ namespace commands
             show23::fs::path active_versus_result;
             show23::play_result last_play;
             std::vector<game_mods::skipped_pack> skipped_mods;
+            std::size_t edition_menus_skipped{};
             std::jthread play_worker;
             bool match_reserved{};
 
@@ -1337,6 +1338,8 @@ namespace commands
                 }
                 if (!server_stop_file.empty()) response.AddMember("serverStopFile", json(server_stop_file, a), a);
                 if (!online_notice.empty()) response.AddMember("onlineNotice", json(online_notice, a), a);
+                if (edition_menus_skipped)
+                    response.AddMember("editionMenus", static_cast<unsigned>(edition_menus_skipped), a);
                 if (!skipped_mods.empty())
                 {
                     const auto& first = skipped_mods.front();
@@ -1491,6 +1494,7 @@ namespace commands
                 // Refused with a reason the page shows, as when Play ends.
                 if (std::string_view(blocked) == "importing") return refuse("busyImport");
                 skipped_mods.clear();
+                edition_menus_skipped = 0;
                 last_play = {"oldLauncher"};
                 return true;
             }
@@ -1503,6 +1507,7 @@ namespace commands
             active_versus_result = versus ? versus->result : show23::fs::path{};
             last_play = {};
             skipped_mods.clear();
+            edition_menus_skipped = 0;
             online_notice.clear();
             // Discord presence's elapsed timer starts when the player pressed Play.
             const auto play_start = presence::now_unix();
@@ -1589,7 +1594,8 @@ namespace commands
                                         std::lock_guard lock(verify.mutex);
                                         online_notice = std::move(online_code);
                                     }
-                                    const auto supports_mods = descriptor.mods && parts::supports_mod_overlay(runtime);
+                                    const bool edition = &descriptor == &games::show24intl;
+                                    const auto supports_mods = descriptor.mods && !edition && parts::supports_mod_overlay(runtime);
                                     show23::play_options options;
                                     options.ports = descriptor.ports;
                                     options.ready_timeout = show23::server_ready_timeout(utils::nt::is_wine_environment());
@@ -1648,9 +1654,17 @@ namespace commands
                                         // A stop the player asked for still shows the server saving.
                                         if (!play_stop.load() || next == show23::play_phase::saving) play_status = next;
                                     };
+                                    options.mod_status = [this](game_mods::overlay&& overlay)
+                                    {
+                                        for (const auto& pack : overlay.skipped)
+                                            utils::logger::write("{}: skipped mod {}: {}", descriptor.key, pack.name, pack.reason);
+                                        std::lock_guard lock(verify.mutex);
+                                        skipped_mods = std::move(overlay.skipped);
+                                        edition_menus_skipped = overlay.edition_menus;
+                                    };
                                     // The checking phase prevents a new import from starting during selection.
                                     if (online_refusal) outcome = {online_refusal};
-                                    else if ((supports_mods || versus) && mod_commands::import_active(descriptor.key))
+                                    else if ((supports_mods || edition || versus) && mod_commands::import_active(descriptor.key))
                                         outcome = {"busyMods"};
                                     else
                                     {
@@ -1671,13 +1685,7 @@ namespace commands
                                         if (supports_mods && !overlay) outcome = {"modPack", 0, std::move(details)};
                                         else
                                         {
-                                            if (overlay && !overlay->skipped.empty())
-                                            {
-                                                for (const auto& pack : overlay->skipped)
-                                                    utils::logger::write("{}: skipped mod {}: {}", descriptor.key, pack.name, pack.reason);
-                                                std::lock_guard lock(verify.mutex);
-                                                skipped_mods = std::move(overlay->skipped);
-                                            }
+                                            if (overlay && !overlay->skipped.empty()) options.mod_status(std::move(*overlay));
                                             // Compare the same pack selection inside the runtime lease.
                                             if (versus && (&descriptor != &games::show23 ||
                                                 show23::fingerprint::compute(*install, show23::fingerprint::query_capability,

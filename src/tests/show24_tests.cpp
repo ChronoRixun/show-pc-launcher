@@ -422,7 +422,7 @@ TEST(show24intl_is_listed_as_a_base_only_edition_with_its_own_art_and_presence)
     CHECK(std::string_view(game.thumb_art) == "show24intl-thumb.png");
     CHECK(std::string_view(game.banner_art) == games::show24.banner_art);
     CHECK(std::string_view(game.key) == "show24intl" && std::string_view(game.title_id) == "CUSA43942");
-    CHECK(!*game.update.version && !game.mods && !game.roster_saves && !game.versus && !game.card_import);
+    CHECK(!*game.update.version && game.mods && !game.roster_saves && !game.versus && !game.card_import);
     CHECK(game.base.executable.sha256 == games::show24.base.executable.sha256);
     CHECK(std::string_view(game.runtime_repo) == "ChronoRixun/show24IC-pc");
     for (const auto offline : {false, true})
@@ -444,6 +444,12 @@ TEST(show24intl_is_listed_as_a_base_only_edition_with_its_own_art_and_presence)
         CHECK(env(L"BB_EDITION") == L"intl-classic" && env(L"BB_EDITION_TEAMS").empty());
         CHECK(fs::path(env(L"BB_MODS_MANIFEST")).lexically_normal() ==
               request.install / "data" / "edition-pack" / "0.1.0" / "overlay.txt");
+        request.mod_manifest = "BBMODS1\n";
+        const auto modded_plan = game.build_launch_plan(request, test_launch_paths());
+        CHECK(std::ranges::none_of(modded_plan.environment, [](const auto& entry)
+        {
+            return entry.first == L"BB_MODS_MANIFEST";
+        }));
     }
 }
 

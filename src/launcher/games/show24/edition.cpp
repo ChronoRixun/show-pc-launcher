@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <format>
 #include <mutex>
+#include <sstream>
 
 namespace show24::edition
 {
@@ -65,6 +66,24 @@ namespace show24::edition
             rapidjson::Document doc;
             doc.Parse<rapidjson::kParseIterativeFlag>(bytes.data(), bytes.size());
             return line(field(doc, "revision"));
+        }
+
+        std::vector<std::string> menu_files(const parts::installed_runtime& runtime)
+        {
+            if (runtime.root.empty() || !runtime.error.empty()) return {};
+            const auto profile = parts::component_folder(runtime, parts::id::profile);
+            std::istringstream rows(read(profile / "edition/menu_originals.inc", 16 * 1024));
+            std::vector<std::string> files;
+            for (std::string row; std::getline(rows, row);)
+            {
+                if (!row.starts_with("EDITION_MENU(")) continue;
+                const auto first = row.find('"');
+                if (first == row.npos) continue;
+                const auto last = row.find('"', first + 1);
+                if (last != row.npos && last > first + 1)
+                    files.push_back(row.substr(first + 1, last - first - 1));
+            }
+            return files;
         }
 
         // A rebuild may overwrite files left by a previous attempt. Never let the writer
@@ -152,13 +171,33 @@ namespace show24::edition
         return request.install / "data" / "edition-pack" / request.server_version / "overlay.txt";
     }
 
+    game_mods::edition_files mod_files(const fs::path& install, const parts::installed_runtime& runtime)
+    {
+        game_mods::edition_files result;
+        if (runtime.root.empty() || !runtime.error.empty()) return result;
+        result.menus = menu_files(runtime);
+        const auto bytes = read(install / "data/edition-pack" / runtime.root.filename() / "pack.json", 4 * 1024 * 1024);
+        rapidjson::Document doc;
+        if (doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(bytes.data(), bytes.size()).HasParseError() ||
+            field(doc, "edition") != "intl-classic") return result;
+        const auto files = doc.FindMember("files");
+        if (files != doc.MemberEnd() && files->value.IsArray() && files->value.Size() <= 4096)
+        {
+            for (const auto& entry : files->value.GetArray())
+                if (auto path = field(entry, "path"); !path.empty() && path.find('\0') == path.npos)
+                    result.built.push_back(std::move(path));
+        }
+        return result;
+    }
+
     launch_plan build_launch_plan(const play_request& given, const launch_paths& paths)
     {
         auto request = given;
         request.online.reset();
         auto plan = show24::build_launch_plan(request, paths);
         plan.environment.emplace_back(L"BB_EDITION", L"intl-classic");
-        plan.environment.emplace_back(L"BB_MODS_MANIFEST", manifest_path(request).native());
+        if (request.mod_manifest.empty())
+            plan.environment.emplace_back(L"BB_MODS_MANIFEST", manifest_path(request).native());
         if (!request.edition_originals.empty())
             plan.environment.emplace_back(L"BB_EDITION_ORIGINALS", request.edition_originals.native());
         return plan;
@@ -175,7 +214,6 @@ namespace show24::edition
         pack result;
         result.revision = field(doc, "revision");
         if (result.revision.empty() || line(result.revision) != result.revision) return {};
-        std::vector<std::string> files;
         for (const bool input : {true, false})
         {
             const auto list = doc.FindMember(input ? "base" : "files");
@@ -202,13 +240,13 @@ namespace show24::edition
                 {
                     const auto size = entry.FindMember("size");
                     if (size == entry.MemberEnd() || !size->value.IsUint64() || file.length != size->value.GetUint64()) return {};
-                    files.push_back(path);
+                    result.files.push_back(path);
                 }
                 if (paths::sha256(file, cancel) != hash) return {};
                 result.pins.push_back(std::move(file));
             }
         }
-        auto manifest = game_mods::build_overlay(out, files);
+        auto manifest = game_mods::build_overlay(out, result.files);
         if (!manifest) return {};
         result.manifest = std::move(*manifest);
         result.fingerprint = utils::cryptography::sha256::compute(bytes, true);
@@ -300,6 +338,14 @@ namespace show24::edition
         const auto pinned = paths::inspect(manifest, false, true);
         if (!plain(pinned)) return {"editionInvalid"};
         paths::atomically_write(root, status_file, current->revision);
+        std::string error;
+        const game_mods::edition_files files{std::move(current->files), menu_files(runtime)};
+        auto overlay = game_mods::build_overlay(request.install, request.base, error, nullptr, games::show24intl.key,
+            &files, request.server_version);
+        if (!overlay) return {"modPack", 0, std::move(error)};
+        if (overlay->edition_limit) return {"editionModLimit", static_cast<std::uint32_t>(files.built.size())};
+        request.mod_manifest = std::move(overlay->manifest);
+        if (options.mod_status) options.mod_status(std::move(*overlay));
         return run_game_play(games::show24intl, request, options);
     }
 }

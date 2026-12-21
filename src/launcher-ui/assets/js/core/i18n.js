@@ -3,7 +3,7 @@
         "en": {
             "originals": {
                 "title": "Original files",
-                "mods": "Your Show 24 mods are off here. They stay on in Show 24.",
+                "mods": "International Classic has its own mods. Show 24's mods stay in Show 24.",
                 "base": "Show 24 folder · {{path}}",
                 "again": "Check again",
                 "choose": "Choose a folder with the originals",
@@ -533,6 +533,7 @@
                 "editionBuild": "Building the International Classic pack…",
                 "editionFailed": "Could not build the International Classic pack. Check your Show 24 1.00 folder and try again.",
                 "editionInvalid": "The International Classic pack failed verification. Verify your game files and try again.",
+                "editionModLimit": "Too many mod files for International Classic: it keeps {{reserved}} for its own files. Turn off a pack and try again.",
                 "editionVersionRequired": "This edition needs MLB The Show 24 version 1.00. Set up again with your unpacked 1.00 game folder.",
                 "offlineRequired": "This tech demo needs an engine and server version made for it. Choose Check for updates in Settings > Updates.",
                 "prepareLaunch": "Could not start game preparation.",
@@ -771,6 +772,8 @@
                 "comingSoon": "Coming soon"
             },
             "mods": {
+                "editionReplacements": "Replaces {{count}} files that International Classic builds itself (rosters, shields, uniforms). Its 16 teams can look or play differently. Remove the pack to get them back.",
+                "editionMenus": "{{count}} menu files are skipped: International Classic always uses its own checked copies.",
                 "title": "Mods",
                 "loading": "Loading mods…",
                 "addZip": "Add mod (.zip)",
@@ -930,7 +933,7 @@
                     "folderDestination": "“{{path}}” is not a folder of the game.",
                     "folderNeedsUpdate": "This mod uses folder entries. They work only with MLB The Show 24 on a Beta engine (set-v0.1.8-beta.4 or newer) for now.",
                     "folderShow26": "This mod uses folder entries. MLB The Show 26 does not read them; list the pack’s files instead.",
-                    "gameRequired": "This pack does not say which game it is for. Add \"game\": \"show26\" to its pack.json to use it with MLB The Show 26.",
+                    "gameRequired": "This pack does not say which game it is for. Add \"game\": \"{{game}}\" to its pack.json to use it with {{tile}}.",
                     "gameMismatch": "This pack is for {{pack}}. This game is {{tile}}. A pack can only be used with the game it names.",
                     "gameShape": "The pack.json field 'game' must be a game name.",
                     "overlayLimit": "Turned off for this session: enabled mods would use {{total}} of 4,096 entries. Turn off another mod or use folder entries.",
@@ -1380,7 +1383,7 @@
         "fr": {
             "originals": {
                 "title": "Fichiers d’origine",
-                "mods": "Vos mods de Show 24 sont désactivés ici. Ils restent actifs dans Show 24.",
+                "mods": "International Classic a ses propres mods. Les mods de Show 24 restent dans Show 24.",
                 "base": "Dossier Show 24 · {{path}}",
                 "again": "Vérifier à nouveau",
                 "choose": "Choisir un dossier avec les fichiers d’origine",
@@ -1910,6 +1913,7 @@
                 "editionBuild": "Création du pack International Classic…",
                 "editionFailed": "Impossible de créer le pack International Classic. Vérifiez votre dossier Show 24 1.00 et réessayez.",
                 "editionInvalid": "La vérification du pack International Classic a échoué. Vérifiez les fichiers du jeu et réessayez.",
+                "editionModLimit": "Trop de fichiers de mods pour International Classic : il réserve {{reserved}} emplacements à ses propres fichiers. Désactivez un pack et réessayez.",
                 "editionVersionRequired": "Cette édition nécessite la version 1.00 de MLB The Show 24. Relancez la configuration avec votre dossier de jeu 1.00 décompressé.",
                 "offlineRequired": "Cette démo technique a besoin d’une version du moteur et du serveur prévue pour elle. Choisissez Rechercher des mises à jour dans Paramètres > Mises à jour.",
                 "prepareLaunch": "Impossible de lancer la préparation du jeu.",
@@ -2335,6 +2339,8 @@
                 "pickUpdateFolder": "Choisir un dossier"
             },
             "mods": {
+                "editionReplacements": "Remplace {{count}} fichiers créés par International Classic (effectifs, écussons, tenues). L’apparence ou le jeu de ses 16 équipes peut changer. Retirez le pack pour les retrouver.",
+                "editionMenus": "{{count}} fichiers de menu sont ignorés : International Classic utilise toujours ses propres copies vérifiées.",
                 "emptyTitle": "Aucun mod pour le moment",
                 "off": "Désactivé",
                 "columnMod": "Mod",
@@ -2489,7 +2495,7 @@
                     "folderDestination": "« {{path}} » n’est pas un dossier du jeu.",
                     "folderNeedsUpdate": "Ce mod utilise des entrées de dossier. Pour l’instant, elles ne fonctionnent qu’avec MLB The Show 24 sur un moteur bêta (set-v0.1.8-beta.4 ou plus récent).",
                     "folderShow26": "Ce mod utilise des entrées de dossier. MLB The Show 26 ne les lit pas ; listez plutôt les fichiers du pack.",
-                    "gameRequired": "Ce pack n’indique pas à quel jeu il est destiné. Ajoutez « game » : « show26 » à son pack.json pour l’utiliser avec MLB The Show 26.",
+                    "gameRequired": "Ce pack n’indique pas à quel jeu il est destiné. Ajoutez « game » : « {{game}} » à son pack.json pour l’utiliser avec {{tile}}.",
                     "gameMismatch": "Ce pack est destiné à {{pack}}. Ce jeu est {{tile}}. Un pack ne peut servir qu’au jeu qu’il nomme.",
                     "gameShape": "Le champ 'game' de pack.json doit être un nom de jeu.",
                     "overlayLimit": "Désactivé pour cette session : les mods activés utiliseraient {{total}} des 4 096 entrées. Désactivez un autre mod ou utilisez des entrées de dossier.",
@@ -2747,7 +2753,7 @@
         "es": {
             "originals": {
                 "title": "Archivos originales",
-                "mods": "Tus mods de Show 24 están desactivados aquí. Siguen activos en Show 24.",
+                "mods": "International Classic tiene sus propios mods. Los mods de Show 24 se quedan en Show 24.",
                 "base": "Carpeta de Show 24 · {{path}}",
                 "again": "Comprobar de nuevo",
                 "choose": "Elegir una carpeta con los originales",
@@ -3277,6 +3283,7 @@
                 "editionBuild": "Creando el paquete de International Classic…",
                 "editionFailed": "No se pudo crear el paquete de International Classic. Revisa tu carpeta de Show 24 1.00 e inténtalo de nuevo.",
                 "editionInvalid": "No se pudo verificar el paquete de International Classic. Verifica los archivos del juego e inténtalo de nuevo.",
+                "editionModLimit": "Hay demasiados archivos de mods para International Classic: reserva {{reserved}} para sus propios archivos. Desactiva un paquete e inténtalo de nuevo.",
                 "editionVersionRequired": "Esta edición necesita la versión 1.00 de MLB The Show 24. Vuelve a configurar el juego con tu carpeta descomprimida de la versión 1.00.",
                 "offlineRequired": "Esta demo técnica necesita una versión del motor y del servidor hecha para ella. Elige Buscar actualizaciones en Ajustes > Actualizaciones.",
                 "prepareLaunch": "No se pudo iniciar la preparación del juego.",
@@ -3702,6 +3709,8 @@
                 "pickUpdateFolder": "Elegir carpeta"
             },
             "mods": {
+                "editionReplacements": "Reemplaza {{count}} archivos que genera International Classic (plantillas, escudos y uniformes). Sus 16 equipos pueden verse o jugar de otra forma. Quita el paquete para recuperarlos.",
+                "editionMenus": "Se omiten {{count}} archivos de menú: International Classic siempre usa sus propias copias verificadas.",
                 "emptyTitle": "Aún no hay mods",
                 "off": "Desactivado",
                 "columnMod": "Mod",
@@ -3856,7 +3865,7 @@
                     "folderDestination": "«{{path}}» no es una carpeta del juego.",
                     "folderNeedsUpdate": "Este mod usa entradas de carpeta. Por ahora solo funcionan con MLB The Show 24 en un motor Beta (set-v0.1.8-beta.4 o posterior).",
                     "folderShow26": "Este mod usa entradas de carpeta. MLB The Show 26 no las lee; enumera los archivos del paquete en su lugar.",
-                    "gameRequired": "Este paquete no indica para qué juego es. Añade «game»: «show26» a su pack.json para usarlo con MLB The Show 26.",
+                    "gameRequired": "Este paquete no indica para qué juego es. Añade «game»: «{{game}}» a su pack.json para usarlo con {{tile}}.",
                     "gameMismatch": "Este paquete es para {{pack}}. Este juego es {{tile}}. Un paquete solo puede usarse con el juego que nombra.",
                     "gameShape": "El campo 'game' de pack.json debe ser un nombre de juego.",
                     "overlayLimit": "Desactivado para esta sesión: los mods activados usarían {{total}} de las 4096 entradas. Desactiva otro mod o usa entradas de carpeta.",
@@ -4114,7 +4123,7 @@
         "ru": {
             "originals": {
                 "title": "Исходные файлы",
-                "mods": "Здесь моды Show 24 отключены. В Show 24 они по-прежнему работают.",
+                "mods": "У International Classic свои моды. Моды Show 24 остаются в Show 24.",
                 "base": "Папка Show 24 · {{path}}",
                 "again": "Проверить снова",
                 "choose": "Выбрать папку с исходными файлами",
@@ -4644,6 +4653,7 @@
                 "editionBuild": "Создание пакета International Classic…",
                 "editionFailed": "Не удалось создать пакет International Classic. Проверьте папку Show 24 1.00 и повторите попытку.",
                 "editionInvalid": "Пакет International Classic не прошёл проверку. Проверьте файлы игры и повторите попытку.",
+                "editionModLimit": "Слишком много файлов модов для International Classic: игра резервирует {{reserved}} мест для своих файлов. Отключите один набор и повторите попытку.",
                 "editionVersionRequired": "Для этого издания нужна версия 1.00 MLB The Show 24. Повторите настройку, указав распакованную папку игры версии 1.00.",
                 "offlineRequired": "Этой технической демоверсии нужна подходящая версия движка и сервера. Выберите «Проверить обновления» в разделе «Настройки» > «Обновления».",
                 "prepareLaunch": "Не удалось начать подготовку игры.",
@@ -4988,6 +4998,8 @@
                 "help": "Бета-канал даёт ранний доступ к тестовым версиям. На стабильный канал можно вернуться в любой момент."
             },
             "mods": {
+                "editionReplacements": "Заменяет файлы, созданные International Classic ({{count}} файлов составов, эмблем и формы). Внешний вид или игра 16 команд могут измениться. Удалите набор, чтобы вернуть их.",
+                "editionMenus": "Пропущены файлы меню ({{count}}): International Classic всегда использует свои проверенные копии.",
                 "emptyTitle": "Модов пока нет",
                 "off": "Выключен",
                 "columnMod": "Мод",
@@ -5142,7 +5154,7 @@
                     "folderDestination": "«{{path}}» не является папкой игры.",
                     "folderNeedsUpdate": "Этот мод использует записи папок. Пока они работают только в MLB The Show 24 с движком Beta (set-v0.1.8-beta.4 или новее).",
                     "folderShow26": "Этот мод использует записи папок. MLB The Show 26 их не читает; перечислите файлы набора по отдельности.",
-                    "gameRequired": "В наборе не указано, для какой игры он. Добавьте \"game\": \"show26\" в его pack.json, чтобы использовать его с MLB The Show 26.",
+                    "gameRequired": "В наборе не указано, для какой игры он. Добавьте \"game\": \"{{game}}\" в его pack.json, чтобы использовать его с {{tile}}.",
                     "gameMismatch": "Этот набор предназначен для {{pack}}. Эта игра — {{tile}}. Набор можно использовать только с игрой, которая в нём указана.",
                     "gameShape": "Поле 'game' в pack.json должно быть названием игры.",
                     "overlayLimit": "Отключено на этот сеанс: включённые моды заняли бы {{total}} из 4096 записей. Отключите другой мод или используйте записи папок.",

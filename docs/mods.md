@@ -1,4 +1,4 @@
-# Mod packs for MLB The Show 23, 24 and 26
+# Mod packs for MLB The Show 23, 24, International Classic and 26
 
 ## Mod pack layout
 
@@ -34,11 +34,11 @@ directly. Share the JSON alone when a pack only contains redirects.
 ### The `game` key
 
 `pack.json` may name the game the pack belongs to: `show20`, `show23`,
-`show24` or `show26`. The launcher compares it with the game whose Mods page
+`show24`, `show24intl` or `show26`. The launcher compares it with the game whose Mods page
 opens the pack.
 
-- On MLB The Show 26 the key is required. A pack without it, or one naming
-  another game, is refused and the message says so.
+- On MLB The Show 26 and International Classic the key is required. A pack
+  without it, or one naming another game, is refused and the message says so.
 - On MLB The Show 23 and 24 a pack that names another game is refused, and the
   message names both games. A pack without the key is still accepted, so packs
   made before the key existed keep working. The same check applies when a pack
@@ -432,6 +432,27 @@ that the game record, the installed server version and the roster source
 still match the import. If a check fails, the runtime lacks
 `mod-folder-files-v1` or another enabled pack replaces a roster file, Play
 skips the whole face pack and says why. The face pack is never used in part.
+
+## International Classic
+
+Add `"game": "show24intl"` to an International Classic pack's `pack.json`.
+Use International Classic's **Mods** page to manage packs and their order under
+its install's `data/mods` folder. Show 24 keeps its own packs and order. The
+International Classic page manages content packs only.
+
+Play loads the edition's generated pack first, then your enabled packs in the
+order shown on the Mods page. Later records take priority. The total limit is
+4,096 records, including the records the installed edition builds. If the
+enabled packs exceed the remaining space, turn off a pack before trying Play again.
+
+The Mods page warns when a pack targets an edition-built file. Replacing
+rosters, shields or uniforms can change how the 16 teams look or play. Remove
+the pack to restore the edition's files. The page also counts entries for the
+six protected menu files. Play skips those entries and uses International
+Classic's verified menu files.
+
+See the edition's modding guide for the team slots, generated files, roster rules
+and the protected menu files. [International Classic modding guide](https://github.com/ChronoRixun/show24IC-pc/blob/main/docs/MODDING.md).
 
 ## MLB The Show 26
 

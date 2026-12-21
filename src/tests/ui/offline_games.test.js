@@ -118,12 +118,12 @@ function openWith(year, replies = {}) {
     const games = [{ key: 'show23', displayName: 'MLB The Show 23' }];
     if (year) games.push({
         key: 'show' + year, displayName: 'MLB The Show ' + year, updateVersion: '',
-        features: { setupPackages: false },
+        features: { setupPackages: false, ...(year === '24intl' ? { mods: true } : {}) },
         commands: { status: 'get-show' + year, setup: 'setup-show' + year,
             play: 'play-show' + year, playStatus: 'get-show' + year + '-play' }
     });
     const view = page({
-        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/launcher-update.js', 'ui/message-box.js', 'app/main.js'],
+        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/launcher-update.js', 'ui/message-box.js', 'app/mods-view.js', 'app/main.js'],
         backend: { handle(command, payload) {
             if (Object.hasOwn(replies, command)) {
                 const reply = replies[command];
@@ -137,18 +137,62 @@ function openWith(year, replies = {}) {
     return { ...view, id: id => view.document.getElementById(id) };
 }
 
-test('International Classic explains the demo on Home and Setup and offers no Mods page', async () => {
+test('International Classic explains the demo on Home and Setup and has its own Mods page', async () => {
     const view = openWith('24intl');
     await view.clock.advance(0);
     view.id('show24intl').click();
     await view.clock.advance(0);
     const note = 'International Classic demo: offline Exhibition with 16 national teams. Other modes are switched off.';
     assert.equal(view.id('offline-demo').textContent, note);
-    assert.equal(view.id('mods').hidden, true);
+    assert.equal(view.id('mods').hidden, false);
+    assert.equal(view.id('originals-mods-note').textContent,
+        "International Classic has its own mods. Show 24's mods stay in Show 24.");
     view.id('setup-open').click();
     await view.clock.advance(0);
     assert.ok(view.id('setup-lede').textContent.includes(note));
     assert.equal(view.id('setup-update').hidden, true);
+});
+
+test('International Classic Mods shows pack warnings and skipped menus with no faces or roster saves', async () => {
+    const view = openWith('24intl', {
+        'get-mods': ({ game }) => {
+            assert.equal(game, 'show24intl');
+            return { installed: true, supported: true, mods: [
+                { name: 'Fixtures', enabled: true, files: 3, editionReplacements: 2, editionMenus: 1 }
+            ] };
+        }
+    });
+    await view.clock.advance(0);
+    view.id('show24intl').click();
+    await view.clock.advance(0);
+    view.id('mods').click();
+    await view.clock.advance(0);
+    const panel = view.id('show24intl-mods-panel');
+    assert.match(panel.textContent, /Replaces 2 files that International Classic builds itself/);
+    assert.match(panel.textContent, /Remove the pack to get them back\./);
+    assert.match(panel.textContent, /1 menu files are skipped: International Classic always uses its own checked copies\./);
+    assert.equal(panel.querySelector('.faces-import'), null);
+    assert.equal(panel.querySelector('.roster-area').textContent, '');
+});
+
+test('International Classic mod notices and Play limit are translated in all four languages', async () => {
+    const view = openWith('24intl');
+    await view.clock.advance(0);
+    const i18n = view.window.LauncherI18n;
+    const keys = ['originals.mods', 'mods.editionReplacements', 'mods.editionMenus', 'play.editionModLimit'];
+    const values = { count: 4, reserved: 154 };
+    const english = keys.map(key => i18n.t(key, values));
+    assert.equal(english[3],
+        'Too many mod files for International Classic: it keeps 154 for its own files. Turn off a pack and try again.');
+    for (const language of ['en', 'es', 'fr', 'ru']) {
+        i18n.setLanguage(language);
+        keys.forEach((key, index) => {
+            const text = i18n.t(key, values);
+            assert.notEqual(text, key);
+            if (index > 0) assert.ok(text.includes(index === 3 ? '154' : '4'), language + ' ' + key);
+            if (language !== 'en') assert.notEqual(text, english[index], language + ' ' + key);
+        });
+    }
 });
 
 test('International Classic lists all originals, scrolls with keyboard and controller, and checks only once per action', async () => {

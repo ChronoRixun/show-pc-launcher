@@ -178,6 +178,14 @@ namespace game_mods
         };
         using path_names = std::set<std::wstring, case_insensitive_path_order>;
 
+        path_names path_set(const std::vector<std::string>& paths)
+        {
+            path_names result;
+            for (const auto& path : paths)
+                result.insert(utils::string::utf8_to_path(path).native());
+            return result;
+        }
+
         std::optional<std::filesystem::path> relative_path(std::string_view value)
         {
             if (value.empty() || value.size() > path_limit) return std::nullopt;
@@ -339,21 +347,23 @@ namespace game_mods
             if (key == "show20") return "MLB The Show 20";
             if (key == "show23") return "MLB The Show 23";
             if (key == "show24") return "MLB The Show 24";
+            if (key == "show24intl") return "International Classic";
             if (key == "show26") return "MLB The Show 26";
             return key;
         }
 
-        // The pack's own "game" field. A Show 26 pack must name "show26". On every other tile a pack
-        // that names a different game is refused; a pack without the field keeps working.
+        // A pack that specifies a game must match the tile. Show 26 and International Classic also
+        // require a name so an untagged pack meant for an older tile cannot be used there.
         bool check_pack_game(const std::string_view game, const rapidjson::Value& document, mod_info& info)
         {
             if (game.empty()) return true;
             const auto member = document.FindMember("game");
             if (member == document.MemberEnd())
             {
-                if (game != "show26") return true;
+                if (game != "show26" && game != "show24intl") return true;
                 set_error(info.error, info.detail, "gameRequired",
-                    "This pack does not say which game it is for. Add \"game\": \"show26\" to its pack.json to use it with MLB The Show 26.");
+                    std::format("This pack does not say which game it is for. Add \"game\": \"{}\" to its pack.json to use it with {}.",
+                        game, game_title(game)), {{"game", std::string(game)}, {"tile", std::string(game_title(game))}});
                 return false;
             }
             if (!member->value.IsString())
@@ -542,7 +552,8 @@ namespace game_mods
         }
 
         mod_info describe(const std::filesystem::path& folder, const order_entry& entry, const std::filesystem::path& base,
-                          std::string_view game = {}, bool folder_files = false)
+                          std::string_view game = {}, bool folder_files = false,
+                          const path_names& edition_built = {}, const path_names& edition_menus = {})
         {
             mod_info info{entry.name, entry.enabled};
             info.builtin = pack_order::is_builtin(entry.name);
@@ -557,6 +568,16 @@ namespace game_mods
                 return info;
             }
             info.roster_warning = info.enabled && warn_about_rosters(game, entries);
+            if (!edition_built.empty() || !edition_menus.empty())
+            {
+                for (const auto& mapping : entries)
+                {
+                    const auto path = utils::string::utf8_to_path(mapping.path).native();
+                    const bool menu = edition_menus.contains(path);
+                    if (menu) ++info.edition_menus;
+                    if (menu || edition_built.contains(path)) ++info.edition_replacements;
+                }
+            }
             if (base.empty() || info.auto_mapped || info.no_op) return info;
             for (const auto& mapping : entries)
             {
@@ -669,7 +690,7 @@ namespace game_mods
     }
 
     std::vector<mod_info> list(const std::filesystem::path& game_dir, const std::filesystem::path& base, std::string_view game,
-                               bool folder_files)
+                               bool folder_files, const edition_files* edition)
     {
         std::lock_guard lock(mutex_);
         const auto folder = mods_folder(game_dir);
@@ -679,9 +700,11 @@ namespace game_mods
             return mods;
         }
 
+        const auto edition_built = edition ? path_set(edition->built) : path_names{};
+        const auto edition_menus = edition ? path_set(edition->menus) : path_names{};
         for (const auto& entry : reconcile(folder))
         {
-            mods.push_back(describe(folder, entry, base, game, folder_files));
+            mods.push_back(describe(folder, entry, base, game, folder_files, edition_built, edition_menus));
         }
         return mods;
     }
@@ -882,7 +905,8 @@ namespace game_mods
         return name;
     }
 
-    std::optional<std::string> build_overlay(const std::filesystem::path& root, const std::vector<std::string>& files)
+    std::optional<std::string> build_overlay(const std::filesystem::path& root, const std::vector<std::string>& files,
+                                             const std::string_view source_prefix)
     {
         if (files.empty() || files.size() > entry_limit) return std::nullopt;
         const auto prefix = utils::string::path_to_utf8(root).size() + 2;
@@ -891,7 +915,7 @@ namespace game_mods
         for (const auto& path : files)
         {
             const auto target = relative_path(path);
-            const auto source = "files/" + path;
+            auto source = std::string(source_prefix) + path;
             if (!target || !relative_path(source) || prefix + source.size() >= host_path_limit ||
                 !destinations.insert(target->native()).second) return std::nullopt;
             result += std::format("F\t{}\t{}\n", path, source);
@@ -900,7 +924,8 @@ namespace game_mods
     }
 
     std::optional<overlay> build_overlay(const std::filesystem::path& game_dir, const std::filesystem::path& base,
-                                         std::string& error, const builtin_policy* policy, const std::string_view game)
+                                         std::string& error, const builtin_policy* policy, const std::string_view game,
+                                         const edition_files* edition, const std::string_view edition_version)
     {
         std::lock_guard lock(mutex_);
         error.clear();
@@ -912,6 +937,7 @@ namespace game_mods
         }
         overlay result;
         if (!folder.present) return result;
+        const auto edition_menus = edition ? path_set(edition->menus) : path_names{};
 
         struct candidate
         {
@@ -927,6 +953,11 @@ namespace game_mods
             std::vector<overlay_entry> entries;
             if (!read_pack(folder.path / utils::string::utf8_to_path(pack.name), base, info, entries, game))
             {
+                if (edition && (info.detail.code == "entryLimit" || info.detail.code == "autoLimit"))
+                {
+                    result.edition_limit = true;
+                    return result;
+                }
                 skipped_pack skip{pack.name, std::move(info.error)};
                 skip.detail = std::move(info.detail);
                 result.skipped.push_back(std::move(skip));
@@ -946,6 +977,14 @@ namespace game_mods
                 skip.detail = {skip.code, {}};
                 result.skipped.push_back(std::move(skip));
                 continue;
+            }
+            if (!edition_menus.empty())
+            {
+                result.edition_menus += std::erase_if(entries, [&](const auto& entry)
+                {
+                    return edition_menus.contains(utils::string::utf8_to_path(entry.path).native());
+                });
+                if (entries.empty()) continue;
             }
             candidates.push_back({pack.name, std::move(entries)});
         }
@@ -994,13 +1033,19 @@ namespace game_mods
             }
         }
 
-        const auto pack_root_bytes = utils::string::path_to_utf8(folder.path).size();
+        const auto manifest_root = edition ? folder.path.parent_path() : folder.path;
+        const auto pack_root_bytes = utils::string::path_to_utf8(manifest_root).size();
         const auto base_root_bytes = utils::string::path_to_utf8(base).size();
-        std::size_t used{};
+        auto used = edition ? edition->built.size() : std::size_t{};
         for (auto& pack : candidates)
         {
-            if (pack.entries.size() > entry_limit - used)
+            if (used > entry_limit || pack.entries.size() > entry_limit - used)
             {
+                if (edition)
+                {
+                    result.edition_limit = true;
+                    return result;
+                }
                 const auto total = used + pack.entries.size();
                 skipped_pack skip{pack.name,
                     std::format("Turned off for this session: enabled mods would use {} of 4,096 entries. Turn off another mod or use folder entries.",
@@ -1015,7 +1060,8 @@ namespace game_mods
             std::string failure;
             for (const auto& entry : pack.entries)
             {
-                const auto source = entry.kind == 'F' ? pack.name + '/' + entry.source : entry.source;
+                const auto source = entry.kind == 'F' ?
+                    (edition ? "mods/" : "") + pack.name + '/' + entry.source : entry.source;
                 const auto prefix_bytes = entry.kind == 'F' ? pack_root_bytes + 2 : base_root_bytes + 1;
                 // A folder record resolves to its files: count the longest path below it as well.
                 const auto below = entry.folder ? entry.longest_child + 1 : 0;
@@ -1031,7 +1077,21 @@ namespace game_mods
                 result.skipped.push_back({pack.name, std::move(failure)});
                 continue;
             }
-            if (result.manifest.empty()) result.manifest = "BBMODS1\n";
+            if (result.manifest.empty())
+            {
+                if (edition)
+                {
+                    const auto required = build_overlay(manifest_root, edition->built,
+                        std::format("edition-pack/{}/files/", edition_version));
+                    if (!required)
+                    {
+                        error = "Could not combine the International Classic files with the enabled packs.";
+                        return std::nullopt;
+                    }
+                    result.manifest = *required;
+                }
+                else result.manifest = "BBMODS1\n";
+            }
             result.manifest += records;
             result.packs.push_back(pack.name);
             used += pack.entries.size();

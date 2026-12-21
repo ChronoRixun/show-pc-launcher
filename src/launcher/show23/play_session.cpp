@@ -419,7 +419,7 @@ namespace show23
 #endif
             }
             if (with_manifest && &game == &games::show24intl)
-                environment.emplace_back(manifest_variable, show24::edition::manifest_path(request).native());
+                environment.emplace_back(manifest_variable, (manifest.empty() ? show24::edition::manifest_path(request) : manifest).native());
             if (with_manifest && (&game == &games::show23 || &game == &games::show24))
                 environment.emplace_back(manifest_variable, manifest.native());
             return environment;
@@ -587,7 +587,7 @@ namespace show23
         location mod_manifest;
         if (game.mods && !request.mod_manifest.empty())
         {
-            const auto folder = inspect(game_mods::mods_folder(request.install));
+            const auto folder = inspect(&game == &games::show24intl ? request.install / "data" : game_mods::mods_folder(request.install));
             const auto name = fs::path(".overlay-" + suffix + ".txt");
             if (!atomically_write(folder, name, request.mod_manifest))
                 return {"modPack", 0, "Could not write the mod manifest."};
