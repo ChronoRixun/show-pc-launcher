@@ -198,6 +198,7 @@ namespace cef
 
     void cef_ui_handler::update_play_window(HWND window)
     {
+        const bool test = utils::test_instance::active();
         std::erase_if(watched_games_, [](const auto& game)
         {
             return WaitForSingleObject(game.process.get(), 0) != WAIT_TIMEOUT;
@@ -212,13 +213,14 @@ namespace cef
             const bool enabled = utils::properties::load(property_keys::MINIMIZE_ON_PLAY) == "true";
             if (play_window_.should_minimize(enabled, game.opened_window, IsIconic(window) != FALSE))
             {
-                ShowWindow(window, utils::test_instance::active() ? SW_SHOWMINNOACTIVE : SW_MINIMIZE);
+                // If the game already has focus, leave it there.
+                ShowWindow(window, !test && GetForegroundWindow() == window ? SW_MINIMIZE : SW_SHOWMINNOACTIVE);
                 play_window_.minimized(IsIconic(window) != FALSE);
             }
         }
         if (std::ranges::none_of(watched_games_, &watched_game::opened_window) &&
             play_window_.game_ended(IsIconic(window) != FALSE))
-            ShowWindow(window, utils::test_instance::active() ? SW_SHOWNOACTIVATE : SW_RESTORE);
+            ShowWindow(window, test ? SW_SHOWNOACTIVATE : SW_RESTORE);
     }
 
     bool cef_ui_handler::DoClose(CefRefPtr<CefBrowser> browser)

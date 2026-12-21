@@ -213,6 +213,9 @@ namespace cef
             window_info.style = WS_POPUP | WS_THICKFRAME | WS_CAPTION | WS_MAXIMIZEBOX | WS_MINIMIZEBOX;
             if (capture_window)
             {
+                // The off-screen browser is driven through its test protocol. Keep its
+                // native window ineligible for activation, including during restore.
+                window_info.style |= WS_DISABLED;
                 window_info.ex_style = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
                 window_info.bounds.x = GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 64;
                 window_info.bounds.y = GetSystemMetrics(SM_YVIRTUALSCREEN);

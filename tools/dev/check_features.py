@@ -8140,6 +8140,7 @@ def play_window_cases(launcher, game, args, control, trace, cases):
     user32.IsIconic.argtypes = (wintypes.HWND,)
     user32.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
     user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
     user32.ShowWindowAsync.argtypes = (wintypes.HWND, ctypes.c_int)
 
     def wait_for(predicate, message):
@@ -8148,12 +8149,12 @@ def play_window_cases(launcher, game, args, control, trace, cases):
             assert time.monotonic() < deadline, message
             time.sleep(0.02)
 
-    def no_activate(window):
-        assert user32.GetWindowLongW(window, -20) & 0x08000000, "Expected WS_EX_NOACTIVATE"
-        assert user32.GetForegroundWindow() != window, "The test window took focus"
+    def no_activate(window, owner):
+        assert user32.GetWindowLongW(window, -20) & 0x08000000, f"{owner}: expected WS_EX_NOACTIVATE"
+        assert user32.GetForegroundWindow() != window, f"{owner}: foreground during window discovery"
 
     root, = visible_windows(launcher.pid)
-    no_activate(root)
+    no_activate(root, "launcher root")
     show = control / "show"
     finish = control / "exit"
     results = {}
@@ -8163,19 +8164,29 @@ def play_window_cases(launcher, game, args, control, trace, cases):
         expect(launcher.command("save-setting", {"key": "minimizeOnPlay", "value": str(enabled).lower()}), True)
         expect(launcher.command("get-settings")["minimizeOnPlay"], enabled)
         expect(bool(user32.IsIconic(root)), False)
-        windows = {root}
+        pid = None
         iconic_changes = [False]
-        focused = set()
+        foreground_events = []
+        phase = "before stand-in show"
         done = threading.Event()
 
         def observe():
+            last = None
             while not done.is_set():
                 iconic = bool(user32.IsIconic(root))
                 if iconic != iconic_changes[-1]:
                     iconic_changes.append(iconic)
                 foreground = user32.GetForegroundWindow()
-                if foreground in windows:
-                    focused.add(foreground)
+                owner = "launcher root" if foreground == root else None
+                if foreground and not owner and pid:
+                    foreground_pid = wintypes.DWORD()
+                    user32.GetWindowThreadProcessId(foreground, ctypes.byref(foreground_pid))
+                    if foreground_pid.value == pid:
+                        owner = "stand-in"
+                event = {"owner": owner, "phase": phase, "launcherIconic": iconic} if owner else None
+                if event and event != last:
+                    foreground_events.append(event)
+                last = event
                 done.wait(0.01)
 
         observer = threading.Thread(target=observe)
@@ -8189,21 +8200,25 @@ def play_window_cases(launcher, game, args, control, trace, cases):
             expect(visible_windows(pid), [])
             expect(bool(user32.IsIconic(root)), False)
             if open_window:
+                phase = "stand-in show"
                 show.touch()
                 wait_for(lambda: visible_windows(pid), f"{case}: stand-in did not open its window")
                 engine, = visible_windows(pid)
-                windows.add(engine)
-                no_activate(engine)
+                no_activate(engine, "stand-in")
                 if enabled:
+                    phase = "launcher minimize"
                     wait_for(lambda: user32.IsIconic(root), f"{case}: launcher did not minimize")
+                phase = "stand-in running"
                 time.sleep(0.4)
                 expect(bool(user32.IsIconic(root)), enabled)
                 if restore:
+                    phase = "manual launcher restore"
                     # A player's restore, without activating the off-screen launcher.
                     assert user32.ShowWindowAsync(root, 4)  # SW_SHOWNOACTIVATE
                     wait_for(lambda: not user32.IsIconic(root), f"{case}: manual restore failed")
                     time.sleep(0.4)
                 expect(bool(user32.IsIconic(root)), enabled and not restore)
+            phase = "stand-in exit and launcher restore" if enabled and open_window and not restore else "stand-in exit"
             finish.touch()
             launcher.wait_command(f"get-{game}-play", lambda state: state["phase"] == "idle")
             wait_for(lambda: not user32.IsIconic(root), f"{case}: launcher did not restore on exit")
@@ -8215,8 +8230,9 @@ def play_window_cases(launcher, game, args, control, trace, cases):
             done.set()
             observer.join()
         expect(iconic_changes, [False, True, False] if enabled and open_window else [False])
-        assert not focused, f"{case}: a fixture window took focus"
-        results[case] = {"iconicChanges": iconic_changes, "standInWindow": open_window, "foreground": False}
+        assert not foreground_events, f"{case}: a fixture window took focus: {foreground_events}"
+        results[case] = {"iconicChanges": iconic_changes, "standInWindow": open_window,
+                         "foregroundEvents": foreground_events}
     return results
 
 
