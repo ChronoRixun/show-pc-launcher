@@ -243,11 +243,17 @@
                                     <progress id="show26-cards-pictures" max="1"></progress>
                                 </div>
                                 <p id="show26-cards-fallback" hidden></p>
-                                <p id="show26-cards-result" class="status-line" role="status" hidden></p>
+                                <p id="show26-cards-result" class="status-line" role="status" aria-atomic="true" hidden></p>
                                 <div class="actions">
                                     <button type="button" class="btn btn-secondary" id="show26-fetch-cards" data-i18n="cards.start">Download special cards</button>
+                                    <button type="button" class="btn btn-secondary" id="show26-verify-cards" data-i18n="show26Cards.verify" hidden>Verify card files</button>
                                     <button type="button" id="show26-cancel-cards" class="btn btn-secondary" data-i18n="common.cancel" hidden>Cancel</button>
+                                    <button type="button" class="btn btn-secondary" id="show26-card-details" aria-controls="show26-card-items" aria-expanded="false" data-i18n="show26Cards.details" hidden>Details</button>
+                                    <button type="button" class="btn btn-secondary" id="show26-card-repair" data-i18n="show26Cards.repair" hidden>Repair</button>
+                                    <button type="button" class="btn btn-secondary" id="show26-card-log" data-i18n="show26Cards.log" hidden>Show log</button>
                                 </div>
+                                <ul id="show26-card-items" hidden></ul>
+                                <p id="show26-card-offline" class="hint" hidden></p>
                             </div>
                             <div class="set-row" id="unlock-all-cards-row">
                                 <div>

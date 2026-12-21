@@ -717,7 +717,7 @@ def assert_resumed_ranges(rows, size):
     return sum(r["last"] - r["first"] + 1 for r in rows[1:])
 
 
-def show26_part_feed(version, payload, *, runnable=False):
+def show26_part_feed(version, payload, *, runnable=False, card_checks=False):
     members = {
         "runtime": {"runtime/relinker.exe": b"fixture", "runtime/libs/transfer.prx": payload},
         "server": {"server/olserver.py": b"pass"},
@@ -733,6 +733,12 @@ def show26_part_feed(version, payload, *, runnable=False):
                                  for name in ("prepare", "play")})
         members["python"] = {path: data for path, data in show26_package_members({}, version).items()
                              if path.startswith("python/")}
+    if card_checks:
+        members["tools"]["tools/show26_card_checks.py"] = (scripts / "show26_card_checks.py").read_bytes()
+        members["tools"]["tools/play26.py"] = b"""import sys
+assert sys.argv[1:] == ['--capabilities']
+print('{"schema":1,"render_sizes":["full"],"experimental_render_sizes":[],"capabilities":["card-checks-v1"]}')
+"""
     assets, parts = {}, []
     compression = ZIP_DEFLATED if runnable else ZIP_STORED
     for role, files in members.items():
@@ -2484,6 +2490,211 @@ def show26_card_completion(exe, env, name, dump):
                 launcher.wait_command("get-show26", lambda _: launcher.evaluate(f"{status}.textContent.startsWith('Imported ')"))
         assert not visible_windows(launcher.pid)
     return {"lines": lines, "layouts": layouts}
+
+
+def show26_card_checks(work, exe, env, name, *, capture=None):
+    """Check a capability-aware managed install without running Play."""
+    instance = name + "-s26checks"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    dump = work / "app0"
+    write(dump / "eboot.bin", b"Synthetic fixture")
+    write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
+    control = work / "card-check.txt"
+    install = data / "data/games/show26"
+    version = "0.1.18"
+    fixture, _ = show26_part_feed(version, b"synthetic runtime", runnable=True, card_checks=True)
+    cases = {}
+
+    def mode(value):
+        control.write_text(value, encoding="ascii")
+
+    def wait(launcher, expression, timeout=20):
+        launcher.wait_command("get-show26", lambda _: launcher.evaluate(
+            "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"), timeout=timeout)
+
+    def click(launcher, button):
+        wait(launcher, f"!$('{button}').disabled && !$('{button}').hidden")
+        launcher.evaluate(f"document.getElementById('{button}').click()")
+
+    def finished(launcher, command, *, timeout=20):
+        return launcher.wait_command(command, lambda value: not value["busy"], timeout=timeout)
+
+    def card_state(launcher):
+        return launcher.command("get-show26")["cardContent"]["state"]
+
+    def verify(launcher, scenario, expect_result="checked"):
+        mode(scenario)
+        click(launcher, "show26-verify-cards")
+        result = finished(launcher, "get-show26-card-verify")
+        expect(result["result"], expect_result)
+        cases[scenario] = result.get("check", {}).get("pictures", result["result"])
+        wait(launcher, "!$('show26-verify-cards').disabled")
+        return result
+
+    def staged_download(launcher, scenario):
+        mode(scenario)
+        assert launcher.command("fetch-show26-cards")["busy"]
+        launcher.wait_command("get-show26-cards", lambda result: result.get("page") == 1)
+
+    def page(launcher):
+        launcher.evaluate("document.getElementById('show26').click()")
+        wait(launcher, "!$('show26-cards-panel').hidden")
+
+    game = {"game": "show26"}
+    flags = ("-fixture-capture-window",) if capture else ()
+    with game_feed(fixture, tag_prefix="") as (port, _):
+        run_env = dict(env, LAUNCHER_FIXTURE_PORT=str(port))
+        mode("complete")
+        with session(instance, available_ports()[0], exe, run_env, flags=flags) as launcher:
+            expect(launcher.command("check-game-channel", game), True)
+            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available", game)
+            expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "ready", game)
+            assert launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"]
+            assert finished(launcher, "get-show26-setup")["succeeded"]
+            launcher.wait_command("get-show26", lambda s: s["cardChecks"])
+            page(launcher)
+            wait(launcher, "$('show26-verify-cards').hidden")
+            for language in (("en", "fr", "es", "ru") if capture else ("en",)):
+                launcher.evaluate(f"""(() => {{ const el = document.getElementById('language');
+                    el.value = '{language}'; el.dispatchEvent(new Event('change')); }})()""")
+                wait(launcher, f"document.documentElement.lang === '{language}'")
+                click(launcher, "show26-fetch-cards")
+                wait(launcher, "document.querySelector('#message-box').classList.contains('visible')")
+                text = launcher.evaluate("document.querySelector('.mb-content').textContent")
+                if language == "en":
+                    assert "whole card list" in text and not re.search(r"\d+ minutes", text), text
+                if capture and language in ("en", "fr"):
+                    capture(launcher, f"first-{language}-960", (960, 600))
+                if capture:
+                    assert launcher.evaluate("""(() => {
+                        const box = document.querySelector('.mb-content').getBoundingClientRect();
+                        const buttons = document.querySelector('.mb-buttons').getBoundingClientRect();
+                        return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && buttons.bottom <= innerHeight;
+                    })()"""), language
+                launcher.evaluate("window.FocusNav.press('Escape', 'pad')")
+                wait(launcher, "!document.querySelector('#message-box').classList.contains('visible')")
+            selection_path = install / "selection.json"
+            mismatched = json.loads(selection_path.read_bytes())
+            mismatched["input_key"] = "0" * 64
+            selection_path.write_text(json.dumps(mismatched), encoding="utf-8")
+            assert launcher.command("fetch-show26-cards")["busy"]
+            expect(finished(launcher, "get-show26-cards")["result"], "complete")
+            assert json.loads(selection_path.read_bytes())["input_key"] != mismatched["input_key"]
+            page(launcher)
+            expect(card_state(launcher), "complete")
+            selection = (install / "selection.json").read_bytes()
+            launch_selection = (install / "launcher-selection.json").read_bytes()
+
+            for scenario, option in (("none", 0), ("new", 1)):
+                for language in (("en", "fr") if capture else ("en",)):
+                    launcher.evaluate(f"""(() => {{ const el = document.getElementById('language');
+                        el.value = '{language}'; el.dispatchEvent(new Event('change')); }})()""")
+                    wait(launcher, f"document.documentElement.lang === '{language}'")
+                    mode(scenario)
+                    click(launcher, "show26-fetch-cards")
+                    wait(launcher, "document.querySelector('#message-box').classList.contains('visible')")
+                    assert not launcher.command("get-show26-cards")["busy"]
+                    if capture:
+                        for size in ((1480, 930), (960, 600)):
+                            capture(launcher, f"{scenario}-{language}-{size[0]}", size)
+                    expect(launcher.evaluate(
+                        "Array.from(document.querySelectorAll('#message-box .mb-buttons button'))"
+                        ".findIndex(button => button.hasAttribute('data-escape'))"), option)
+                    launcher.evaluate("window.FocusNav.press('Escape', 'pad')")
+                    wait(launcher, "document.activeElement === $('show26-fetch-cards')")
+                    expect(launcher.command("get-show26-cards")["result"], "complete")
+            if capture:
+                return {"questions": 2, "languages": 2, "sizes": 2}
+
+            for scenario in ("complete", "missing", "missing-many", "damaged", "mixed", "truncated", "list-missing", "textures"):
+                result = verify(launcher, scenario)
+                expect(result["canRepair"], scenario == "textures")
+                if scenario == "truncated":
+                    expect(len(result["check"]["items"]), 200)
+                    expect(result["check"]["items_truncated"], True)
+                if scenario == "missing":
+                    wait(launcher, "document.activeElement === $('show26-card-details')")
+                    launcher.evaluate("window.FocusNav.press('Enter', 'key')")
+                    wait(launcher, "$('show26-card-items').textContent.includes('<b>Fixture 1</b>') && "
+                         "!$('show26-card-items').hidden && !$('show26-card-items').querySelector('b')")
+                    tree = launcher.call("Accessibility.getFullAXTree")["nodes"]
+                    assert any(node.get("role", {}).get("value") == "status" and
+                               any(p["name"] == "live" and p["value"].get("value") == "polite"
+                                   for p in node.get("properties", [])) for node in tree)
+                    assert any("<b>Fixture 1</b>" in node.get("name", {}).get("value", "") for node in tree)
+            for scenario in ("error", "wrong-exit", "garbage", "blank", "oversize", "schema"):
+                verify(launcher, scenario, "failed")
+                wait(launcher, "$('show26-cards-result').textContent === 'The check didn’t finish.'")
+            verify(launcher, "complete")
+            expect((install / "selection.json").read_bytes(), selection)
+            expect((install / "launcher-selection.json").read_bytes(), launch_selection)
+
+            mode("cancel")
+            click(launcher, "show26-fetch-cards")
+            launcher.wait_command("get-show26-card-check", lambda result: result["busy"])
+            expect(launcher.command("get-show26-play")["phase"], "idle")
+            click(launcher, "show26-cancel-cards")
+            expect(finished(launcher, "get-show26-card-check")["result"], "canceled")
+            expect(card_state(launcher), "complete")
+
+            mode("hang")
+            click(launcher, "show26-fetch-cards")
+            started = time.monotonic()
+            launcher.wait_command("get-show26-card-check", lambda result: result["busy"])
+            expect(finished(launcher, "get-show26-card-check", timeout=75)["result"], "failed")
+            cases["deadlineSeconds"] = round(time.monotonic() - started, 1)
+            assert 55 <= cases["deadlineSeconds"] <= 70, cases
+            assert not launcher.command("get-show26-cards")["busy"]
+            wait(launcher, "$('show26-cancel-cards').hidden")
+
+            mode("list-fail")
+            assert launcher.command("fetch-show26-cards")["busy"]
+            expect(finished(launcher, "get-show26-cards")["code"], "listFailed")
+            expect(card_state(launcher), "complete")
+            staged_download(launcher, "stop-list")
+            expect(launcher.command("cancel-show26-cards"), True)
+            expect(finished(launcher, "get-show26-cards")["result"], "canceled")
+            expect(card_state(launcher), "complete")
+            staged_download(launcher, "stop-pictures")
+            launcher.wait_command("get-show26-cards", lambda result: result.get("pictureTotal") == 2)
+            expect(launcher.command("cancel-show26-cards"), True)
+            expect(finished(launcher, "get-show26-cards")["result"], "canceled")
+            expect(card_state(launcher), "incomplete")
+            page(launcher)
+            verify(launcher, "complete")
+            expect(card_state(launcher), "complete")
+            assert launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"]
+            assert finished(launcher, "get-show26-setup")["succeeded"]
+            expect(card_state(launcher), "unknown")
+            page(launcher)
+            verify(launcher, "complete")
+            staged_download(launcher, "stop-pictures")
+            launcher.wait_command("get-show26-cards", lambda result: result.get("pictureTotal") == 2)
+            assert (install / "launcher-card-state.txt").read_text().endswith("incomplete\n")
+            assert not visible_windows(launcher.pid)
+            expect(launcher.process.pid, launcher.pid)
+            launcher.process.kill()
+            launcher.process.wait(timeout=10)
+
+        with session(instance, available_ports()[0], exe, run_env, flags=("-offline",)) as launcher:
+            launcher.wait_command("get-show26", lambda s: s["cardChecks"])
+            page(launcher)
+            expect(card_state(launcher), "incomplete")
+            wait(launcher, "$('show26-fetch-cards').disabled && !$('show26-verify-cards').disabled")
+            result = verify(launcher, "textures")
+            assert result["canRepair"], result
+            click(launcher, "show26-card-repair")
+            result = finished(launcher, "get-show26-card-repair")
+            expect(result["check"]["prepared"], "ok")
+            expect(card_state(launcher), "complete")
+            assert not visible_windows(launcher.pid)
+    return dict(cases, interruptedLauncherPersisted=True, listFailureRestored=True, repairVerifiedOffline=True,
+                mismatchedSelectionRecovered=True,
+                selectionUnchangedByChecks=True, setupAgainClearedState=True,
+                keyboardDetails=True, controllerCancel=True, accessibilityTree=True)
 
 
 def show26_tile(work, exe, env, name, *, capture=None, capture_imports_only=False):
@@ -8298,6 +8509,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     release_download_checks(report, work, exe, env, name)
     report.check("show26-tile", lambda: show26_tile(work, exe, env, name))
     report.check("show26-card-import", lambda: show26_card_import(work, exe, env, name))
+    report.check("show26-card-checks", lambda: show26_card_checks(work, exe, env, name))
     report.check("show26-render-update", lambda: show26_render_update(work, exe, env, name))
     report.check("show26-shadows", lambda: show26_shadows(work, exe, env, name))
     report.check("show26-mods", lambda: show26_mods(work, exe, env, name))
@@ -8369,6 +8581,8 @@ def main():
     parser.add_argument("--downloads-only", action="store_true", help="Run only release download and resume checks")
     parser.add_argument("--mods-only", action="store_true", help="Run mod and related runtime checks")
     parser.add_argument("--cards-only", action="store_true", help="Run only card import checks, without Play")
+    parser.add_argument("--show26-card-check", choices=("show26-card-import", "show26-card-checks"),
+                        help="Run one Show 26 card check by name")
     parser.add_argument("--support-diagnostics-only", action="store_true", help="Run only the synthetic Support report check")
     parser.add_argument("--show26-release", type=Path,
                         help="Also serve this read-only folder's published Show 26 set.json and parts to Update and play")
@@ -8385,6 +8599,15 @@ def main():
     SCREENSHOTS = args.screenshots.resolve() if args.screenshots else None
     out = args.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
+    if args.show26_card_check:
+        work = out / f"run-{uuid.uuid4().hex[:12]}"
+        work.mkdir()
+        exe = work / brand.ENTRY
+        shutil.copyfile(RELEASE / exe.name, exe)
+        report = Report(work)
+        check = show26_card_checks if args.show26_card_check == "show26-card-checks" else show26_card_import
+        report.check(args.show26_card_check, lambda: check(work, exe, fixture_environment(), work.name))
+        return finish_run(report, work, args.keep_run)
     if not args.keep_run:
         removed, errors = feature_runs.prune_runs(out)
         if removed:

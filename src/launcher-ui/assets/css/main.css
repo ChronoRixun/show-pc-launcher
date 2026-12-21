@@ -660,6 +660,7 @@ svg.icon { width: 16px; height: 16px; }
 #zip-password-dialog .small { margin-top: 10px; }
 
 .cards-download > p, .cards-progress-row { margin: 0 0 12px; }
+#show26-cards-result:empty { margin: 0; }
 .cards-panel .actions { margin-top: 14px; }
 .cards-panel .set-row { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); padding-bottom: 0; }
 .home-details > .online-panel { margin-top: 16px; }

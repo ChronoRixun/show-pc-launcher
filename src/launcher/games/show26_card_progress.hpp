@@ -27,6 +27,17 @@ namespace show26
         const card_content& current, std::chrono::sys_seconds finished =
             std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
 
+    enum class card_state { unknown, incomplete, complete };
+    std::string_view card_state_name(card_state state);
+    card_state read_card_state(const std::filesystem::path& record, std::string_view install);
+    bool write_card_state(const std::filesystem::path& record, std::string_view install, card_state state);
+
+    enum class card_check { new_cards, verify };
+    inline constexpr std::size_t card_result_limit = 64 * 1024;
+    // A null document means that the package did not give a valid answer.
+    rapidjson::Document read_card_check(std::string_view line, unsigned exit_code, card_check check);
+    bool card_check_can_repair(const rapidjson::Value& result);
+
     class card_download_progress
     {
     public:

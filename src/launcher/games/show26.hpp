@@ -46,6 +46,7 @@ namespace show26
         // "capabilities" lists "mod-overlay-v1". Only this string gates the Mods page and Play's overlay;
         // a missing key or list means no overlay, whatever the package version.
         bool mod_overlay{};
+        bool card_checks{};
 
         bool supports(render_size size) const { return sizes[static_cast<unsigned>(size)]; }
         bool recognized() const { return reported || legacy; }
