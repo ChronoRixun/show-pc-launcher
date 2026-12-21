@@ -73,6 +73,35 @@ static int write_result(const wchar_t *path, const wchar_t *mode, const char *st
     return 1;
 }
 
+/* Only built for --update-fixture. Coordinate the window with the external test by file. */
+static int window_fixture(const wchar_t *control)
+{
+    wchar_t show[32768], finish[32768];
+    if (swprintf_s(show, ARRAYSIZE(show), L"%ls\\show", control) < 0 ||
+        swprintf_s(finish, ARRAYSIZE(finish), L"%ls\\exit", control) < 0)
+        return 2;
+    HWND window = NULL;
+    const ULONGLONG deadline = GetTickCount64() + 120000;
+    while (GetTickCount64() < deadline && GetFileAttributesW(finish) == INVALID_FILE_ATTRIBUTES)
+    {
+        if (!window && GetFileAttributesW(show) != INVALID_FILE_ATTRIBUTES)
+        {
+            const int x = GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 64;
+            const int y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            window = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"Fixture engine",
+                WS_POPUP, x, y, 160, 100, NULL, NULL, GetModuleHandleW(NULL), NULL);
+            if (!window) return 3;
+            ShowWindow(window, SW_SHOWNOACTIVATE);
+        }
+        MSG message;
+        while (PeekMessageW(&message, NULL, 0, 0, PM_REMOVE))
+            DispatchMessageW(&message);
+        Sleep(20);
+    }
+    if (window) DestroyWindow(window);
+    return GetFileAttributesW(finish) == INVALID_FILE_ATTRIBUTES ? 4 : 0;
+}
+
 int wmain(int argc, wchar_t **argv)
 {
     static const wchar_t *const names[] = {
@@ -146,6 +175,11 @@ int wmain(int argc, wchar_t **argv)
         DeleteFileW(temporary);
         return 3;
     }
+    wchar_t window_control[32768];
+    const DWORD window_size = GetEnvironmentVariableW(L"LAUNCHER_FIXTURE_ENGINE_WINDOW",
+        window_control, ARRAYSIZE(window_control));
+    if (window_size) return window_size < ARRAYSIZE(window_control) ? window_fixture(window_control) : 2;
+
     /* LAUNCHER_FIXTURE_ENGINE_FINISH names a file: once it exists, its first word is the end reason the
        final result file reports ("QUIT_ON", ...), as if the window had been closed, and the stand-in exits 0. */
     wchar_t finish[32768];

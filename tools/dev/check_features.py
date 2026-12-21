@@ -191,11 +191,14 @@ def test_mutex(name):
 
 
 class Report:
-    def __init__(self, root):
+    def __init__(self, root, checks=()):
         self.root = root
+        self.checks = set(checks)
         self.rows = []
 
     def check(self, name, check):
+        if self.checks and name not in self.checks and name != "launcher-session":
+            return
         path = self.root / (name + ".json")
         try:
             details = check()
@@ -216,7 +219,10 @@ class Report:
                 print()
                 print(f"{name}: {details.get('error')}")
                 print(details.get("traceback", ""))
-        return int(any(status != "pass" for _, status, _ in self.rows))
+        missing = self.checks - {name for name, _, _ in self.rows}
+        if missing:
+            print(f"No results for requested checks: {', '.join(sorted(missing))}", file=sys.stderr)
+        return int(bool(missing) or any(status != "pass" for _, status, _ in self.rows))
 
 
 def expect(value, wanted):
@@ -8128,16 +8134,158 @@ def support_diagnostics(work, exe, env, name):
     return {"games": titles, "readOnly": True, "show26States": 9, "copies": copies}
 
 
+def play_window_cases(launcher, game, args, control, trace, cases):
+    """Observe real HWNDs from this process while a fixture engine waits at each boundary."""
+    user32 = ctypes.WinDLL("user32")
+    user32.IsIconic.argtypes = (wintypes.HWND,)
+    user32.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.ShowWindowAsync.argtypes = (wintypes.HWND, ctypes.c_int)
+
+    def wait_for(predicate, message):
+        deadline = time.monotonic() + scaled(15)
+        while not predicate():
+            assert time.monotonic() < deadline, message
+            time.sleep(0.02)
+
+    def no_activate(window):
+        assert user32.GetWindowLongW(window, -20) & 0x08000000, "Expected WS_EX_NOACTIVATE"
+        assert user32.GetForegroundWindow() != window, "The test window took focus"
+
+    root, = visible_windows(launcher.pid)
+    no_activate(root)
+    show = control / "show"
+    finish = control / "exit"
+    results = {}
+    for case, enabled, open_window, restore in cases:
+        for path in (trace, show, finish):
+            path.unlink(missing_ok=True)
+        expect(launcher.command("save-setting", {"key": "minimizeOnPlay", "value": str(enabled).lower()}), True)
+        expect(launcher.command("get-settings")["minimizeOnPlay"], enabled)
+        expect(bool(user32.IsIconic(root)), False)
+        windows = {root}
+        iconic_changes = [False]
+        focused = set()
+        done = threading.Event()
+
+        def observe():
+            while not done.is_set():
+                iconic = bool(user32.IsIconic(root))
+                if iconic != iconic_changes[-1]:
+                    iconic_changes.append(iconic)
+                foreground = user32.GetForegroundWindow()
+                if foreground in windows:
+                    focused.add(foreground)
+                done.wait(0.01)
+
+        observer = threading.Thread(target=observe)
+        observer.start()
+        try:
+            expect(launcher.command(f"play-{game}", args), True)
+            wait_for(trace.is_file, f"{case}: stand-in did not start")
+            pid = json.loads(trace.read_bytes())["pid"]
+            # Hold before opening a window for several launcher timer ticks.
+            time.sleep(0.4)
+            expect(visible_windows(pid), [])
+            expect(bool(user32.IsIconic(root)), False)
+            if open_window:
+                show.touch()
+                wait_for(lambda: visible_windows(pid), f"{case}: stand-in did not open its window")
+                engine, = visible_windows(pid)
+                windows.add(engine)
+                no_activate(engine)
+                if enabled:
+                    wait_for(lambda: user32.IsIconic(root), f"{case}: launcher did not minimize")
+                time.sleep(0.4)
+                expect(bool(user32.IsIconic(root)), enabled)
+                if restore:
+                    # A player's restore, without activating the off-screen launcher.
+                    assert user32.ShowWindowAsync(root, 4)  # SW_SHOWNOACTIVATE
+                    wait_for(lambda: not user32.IsIconic(root), f"{case}: manual restore failed")
+                    time.sleep(0.4)
+                expect(bool(user32.IsIconic(root)), enabled and not restore)
+            finish.touch()
+            launcher.wait_command(f"get-{game}-play", lambda state: state["phase"] == "idle")
+            wait_for(lambda: not user32.IsIconic(root), f"{case}: launcher did not restore on exit")
+            expect(visible_windows(pid), [])
+            assert not running(pid), f"{case}: stand-in was still running"
+            time.sleep(0.3)
+        finally:
+            finish.touch()
+            done.set()
+            observer.join()
+        expect(iconic_changes, [False, True, False] if enabled and open_window else [False])
+        assert not focused, f"{case}: a fixture window took focus"
+        results[case] = {"iconicChanges": iconic_changes, "standInWindow": open_window, "foreground": False}
+    return results
+
+
+def minimize_on_play(work, exe, env, name, *, show26=False):
+    instance = name + ("-min26" if show26 else "-min")
+    data = exe.parent / f"{brand.ROOT}-test-{instance}"
+    scratch = work / instance
+    scratch.mkdir()
+    trace = scratch / "engine.json"
+    env = dict(env, LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(trace), LAUNCHER_FIXTURE_ENGINE_WINDOW=str(scratch))
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    port, first, second = available_ports()
+    flags = ("-fixture-capture-window",)
+    automatic = ("automatic", True, True, False)
+    if not show26:
+        stage_bundle(data / "fixture-bundle")
+        env["LAUNCHER_FIXTURE_SERVER_PORTS"] = f"{first},{second}"
+        with session(instance, port, exe, env, flags=flags) as launcher:
+            expect(launcher.command("setup-fixture", {"kind": "folder", "install": str(data / "fixture-install")})["busy"], True)
+            launcher.wait_command("get-fixture-setup", lambda state: not state["busy"])
+            launcher.wait_command("get-fixture", lambda state: state["ready"] and not state["checkingRuntime"])
+            return play_window_cases(launcher, "fixture", {"playerName": "Fixture_Player"}, scratch, trace,
+                                     [("off", False, True, False), automatic, ("manual", True, True, True),
+                                      ("exit-before-window", True, False, False)])
+
+    version, game = "0.1.9", {"game": "show26"}
+    dump = scratch / "app0"
+    write(dump / "eboot.bin", b"synthetic executable")
+    write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
+    control = scratch / "play-mode.txt"
+    control.write_text("fixture-window")
+    env.update(LAUNCHER_FIXTURE_SHOW26_PLAY=str(control),
+               LAUNCHER_FIXTURE_SHOW26_WINDOW_ENGINE=str(RELEASE / "dummy-engine.exe"))
+    fixture, _ = show26_part_feed(version, b"synthetic engine", runnable=True)
+    with game_feed(fixture, tag_prefix="") as (feed, _), session(instance, port, exe, dict(
+            env, LAUNCHER_FIXTURE_PORT=str(feed)), flags=flags) as launcher:
+        expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
+        expect(launcher.command("check-game-channel", game), True)
+        launcher.wait_command("get-game-channel", lambda state: state["phase"] == "available", game, 60)
+        expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+        launcher.wait_command("get-game-channel", lambda state: state["phase"] == "ready", game, 60)
+        expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
+        setup = launcher.wait_command("get-show26-setup", lambda state: not state["busy"], timeout=120)
+        assert setup["succeeded"], setup
+        launcher.wait_command("get-show26", lambda state: state.get("ready"))
+        return play_window_cases(launcher, "show26", {"mode": "offline"}, scratch, trace, [automatic])
+
+
 def run(out, packager, multipart=None, multipart_only=False, downloads_only=False, mods_only=False, cards_only=False,
-        show20_staged_sets=None, show26_release=None, keep_run=False, test_kit_only=False, support_diagnostics_only=False):
+        show20_staged_sets=None, show26_release=None, keep_run=False, test_kit_only=False, support_diagnostics_only=False,
+        checks=()):
     work = out / f"run-{uuid.uuid4().hex[:12]}"
     work.mkdir()
     name = work.name
-    report = Report(work)
+    report = Report(work, checks)
     top = work / "launcher"
     top.mkdir()
     exe = top / brand.ENTRY
-    if multipart_only or downloads_only or mods_only or cards_only or test_kit_only or support_diagnostics_only:
+    window_checks = {"minimize-on-play", "minimize-on-play-show26"}
+    one_group = multipart_only or downloads_only or mods_only or cards_only or test_kit_only or support_diagnostics_only
+    if (not checks and not one_group) or report.checks & window_checks:
+        shutil.copyfile(RELEASE / exe.name, exe)
+        env = dict(fixture_environment(), LAUNCHER_FIXTURE_MULTI_PROCESS="1")
+        report.check("minimize-on-play", lambda: minimize_on_play(work, exe, env, name))
+        report.check("minimize-on-play-show26", lambda: minimize_on_play(work, exe, env, name, show26=True))
+        if checks and report.checks <= window_checks:
+            return finish_run(report, work, keep_run)
+    if one_group:
         shutil.copyfile(RELEASE / exe.name, exe)
         env = fixture_environment()
         env["LAUNCHER_FIXTURE_MULTI_PROCESS"] = "1"
@@ -8560,6 +8708,8 @@ def show26_multipart_checks(report, work, exe, env, name, multipart):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT / "build/feature-checks")
+    parser.add_argument("--check", action="append", default=[], metavar="NAME",
+                        help="Run a named check (repeat for each check and its setup prerequisites)")
     parser.add_argument("--show23-packager", type=Path, default=ROOT / "tools/package-versioned.py",
                         help="Packager that stages the runtime of the existing Show 23 install (for example 0.2.8's)")
     parser.add_argument("--screenshots", type=Path, help="Also copy the friend-match and import screenshots to this folder")
@@ -8642,7 +8792,7 @@ def main():
     return run(out, args.show23_packager.resolve(), multipart.resolve() if multipart else None,
                args.show26_multipart_only, args.downloads_only, args.mods_only, args.cards_only, args.show20_staged_sets,
                args.show26_release.resolve() if args.show26_release else None, args.keep_run, args.test_kit_only,
-               args.support_diagnostics_only)
+               args.support_diagnostics_only, args.check)
 
 
 if __name__ == "__main__":

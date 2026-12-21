@@ -325,6 +325,7 @@ if _OPTIONS["update-fixture"] then
     language "C"
     cdialect "C17"
     files {"tools/dev/native/dummy-engine.c"}
+    links {"user32"}
 end
 
 if _ACTION == "vs2022" then
