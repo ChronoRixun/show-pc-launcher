@@ -6283,22 +6283,27 @@ def preload_stable_feed(directory, releases):
 def preload_stable_mode(work, exe, env, name):
     """The hidden -preload-stable mode (docs/design.md#offline-bundle-preload): with the launcher and
     every game set to Beta and a newer Beta set published, one windowless run downloads and assembles
-    only the Latest stable set of Show 20, 23, 24 and 26, prints and logs one line per game, writes no
-    channel setting and exits 0; -offline then fails all four without a request."""
+    only the Latest stable set of Show 20, 23, 24, International Classic and 26 (not 21 or 22), prints and
+    logs one line per game, writes no channel setting and exits 0; -offline then fails every game without
+    a request."""
     instance = f"{name}-preload"
     data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
     root = work / "preload-stable"
-    stable = {"show20": "0.1.3", "show23": "0.1.3", "show24": "0.1.3", "show26": "0.1.5"}
-    beta = {"show20": "0.2.0-beta.1", "show23": "0.2.0-beta.1", "show24": "0.2.0-beta.1", "show26": "0.2.0-beta.1"}
-    repos = {"show20": "ChronoRixun/show20-pc", "show23": GAME_REPO,
-             "show24": "ChronoRixun/show24-pc", "show26": "ChronoRixun/show26-pc"}
+    stable = {"show20": "0.1.3", "show23": "0.1.3", "show24": "0.1.3", "show24intl": "0.1.2", "show26": "0.1.5"}
+    beta = {game: "0.2.0-beta.1" for game in stable}
+    repos = {"show20": "ChronoRixun/show20-pc", "show23": GAME_REPO, "show24": "ChronoRixun/show24-pc",
+             "show24intl": "ChronoRixun/show24IC-pc", "show26": "ChronoRixun/show26-pc"}
     releases = {}
-    for game in ("show20", "show23", "show24"):
+    for game in ("show20", "show23", "show24", "show24intl"):
+        edition = game == "show24intl"
         for version, prerelease in ((stable[game], False), (beta[game], True)):
             draft = root / f"{game}-{version}"
-            stage_bundle(draft, version, game=game)
-            releases[(repos[game], f"set-v{version}")] = (
-                prerelease, RUNTIME_SET["build"](draft, version, game, "1.1.0"))
+            stage_bundle(draft, version, game=game, flags={"profile": {"edition": "intl-classic"},
+                                                          "server": {"offline_only_v1": True}} if edition else None,
+                         edition_builder={"build_overlay.py": b"# Synthetic edition builder\n"} if edition else None)
+            releases[(repos[game], f"set-v{version}")] = (prerelease, RUNTIME_SET["build"](
+                draft, version, game, "1.9.13" if edition else "1.1.0",
+                **({"capabilities": ["offline-only-v1"]} if edition else {})))
     for version, selected in ((stable["show26"], "stable"), (beta["show26"], "beta")):
         fixture, _ = show26_part_feed(version, b"fixture runtime")
         assets = dict(fixture.sets[version])
@@ -6309,7 +6314,7 @@ def preload_stable_mode(work, exe, env, name):
 
     settings = {"launcher-update-channel": "beta", "show20-runtime-channel": "beta",
                 "show23-runtime-channel": "beta", "show24-runtime-channel": "beta",
-                "show26-runtime-channel": "beta"}
+                "show24intl-runtime-channel": "beta", "show26-runtime-channel": "beta"}
     write(data / "user/properties.json", (json.dumps(settings, indent=2) + "\n").encode())
 
     def run_mode(arguments, feed_port, run_instance):
@@ -6340,14 +6345,14 @@ def preload_stable_mode(work, exe, env, name):
         offline_code, offline_output, offline_error = run_mode(
             ["-preload-stable", "-offline"], port, f"{instance}-offline")
 
-    expected = [f"preload {game} {stable[game]}: ok" for game in stable] + ["preload done: 4 ok, 0 failed"]
+    expected = [f"preload {game} {stable[game]}: ok" for game in stable] + [f"preload done: {len(stable)} ok, 0 failed"]
     # The launcher's own log lines (release index, downloads) reach stdout too; these are the mode's lines.
     reported = [line for line in output.splitlines() if line.startswith("preload ")]
     assert code == 0, (code, output, error)
     assert reported == expected, reported
 
     packages = data / "packages"
-    assembled = [packages / f"{game}-{stable[game]}" for game in ("show20", "show23", "show24")]
+    assembled = [packages / f"{game}-{stable[game]}" for game in ("show20", "show23", "show24", "show24intl")]
     assembled.append(packages / "show26-sets" / stable["show26"])
     for folder in assembled:
         assert (folder / "set.json").is_file(), folder
@@ -6363,7 +6368,7 @@ def preload_stable_mode(work, exe, env, name):
 
     zips = [path for path in requests if path.endswith(".zip")]
     assert zips and not any(beta[game] in path for path in zips for game in beta), zips
-    offline_expected = [f"preload {game}: failed: offline mode" for game in stable] + ["preload done: 0 ok, 4 failed"]
+    offline_expected = [f"preload {game}: failed: offline mode" for game in stable] + [f"preload done: 0 ok, {len(stable)} failed"]
     reported_offline = [line for line in offline_output.splitlines() if line.startswith("preload ")]
     assert offline_code == 1, (offline_code, offline_output, offline_error)
     assert reported_offline == offline_expected, reported_offline

@@ -5,8 +5,8 @@
 
 #include <array>
 
-// -preload-stable (updater/preload_stable.hpp): the four games in order, always the stable channel,
-// the per-game lines the bundle builder reads, and the exit code rule (0 only when all four are ok).
+// -preload-stable (updater/preload_stable.hpp): the bundled games in order, always the stable channel,
+// the per-game lines the bundle builder reads, and the exit code rule (0 only when every game is ok).
 namespace
 {
     using release_channel::channel;
@@ -23,14 +23,18 @@ namespace
     }
 }
 
-TEST(preload_stable_handles_the_four_games_in_order)
+TEST(preload_stable_handles_the_bundled_games_in_order)
 {
+    // International Classic is bundled; Shows 21 and 22 are not yet.
     const auto games = preload_stable::games();
-    CHECK(games.size() == 4);
+    CHECK(games.size() == 5);
     CHECK(games[0] == "show20");
     CHECK(games[1] == "show23");
     CHECK(games[2] == "show24");
-    CHECK(games[3] == "show26");
+    CHECK(games[3] == "show24intl");
+    CHECK(games[4] == "show26");
+    CHECK(std::ranges::find(games, "show21") == games.end());
+    CHECK(std::ranges::find(games, "show22") == games.end());
 }
 
 TEST(preload_stable_uses_the_stable_channel)
@@ -48,7 +52,7 @@ TEST(preload_stable_uses_the_stable_channel)
         version += std::to_string(used.size());
         return std::string{};
     }, {});
-    CHECK(used.size() == 4);
+    CHECK(used.size() == preload_stable::games().size());
     CHECK(std::ranges::all_of(used, [](const auto value) { return value == channel::stable; }));
     CHECK(std::ranges::all_of(results, [](const auto& result) { return result.ok(); }));
 }
@@ -70,16 +74,19 @@ TEST(preload_stable_summary_counts_ok_and_failed)
     CHECK(preload_stable::summary(results) == "preload done: 3 ok, 1 failed");
 }
 
-TEST(preload_stable_exit_code_is_zero_only_when_all_four_are_ok)
+TEST(preload_stable_exit_code_is_zero_only_when_all_games_are_ok)
 {
-    const std::array<game_result, 4> good{ok("show20", "0.1.3"), ok("show23", "0.1.3"), ok("show24", "0.1.3"),
-                                          ok("show26", "0.1.5")};
+    const std::array<game_result, 5> good{ok("show20", "0.1.3"), ok("show23", "0.1.3"), ok("show24", "0.1.3"),
+                                          ok("show24intl", "0.1.2"), ok("show26", "0.1.5")};
     CHECK(preload_stable::exit_code(good) == 0);
     auto one_failed = good;
-    one_failed[3].error = "This Show 26 set requires launcher 1.4.0 or newer.";
+    one_failed[4].error = "This Show 26 set requires launcher 1.4.0 or newer.";
     CHECK(preload_stable::exit_code(one_failed) == 1);
-    // Fewer than the four games is not "all four ok", and neither is an empty result.
-    CHECK(preload_stable::exit_code(std::span<const game_result>(good).first(3)) == 1);
+    auto edition_failed = good;
+    edition_failed[3].error = "No runtime set is available on Stable.";
+    CHECK(preload_stable::exit_code(edition_failed) == 1);
+    // Fewer than all the games is not "all ok", and neither is an empty result.
+    CHECK(preload_stable::exit_code(std::span<const game_result>(good).first(4)) == 1);
     CHECK(preload_stable::exit_code({}) == 1);
 }
 
@@ -101,9 +108,9 @@ TEST(preload_stable_run_reports_each_game_and_keeps_going)
         return std::string{};
     }, [&published](const game_result& result) { published.push_back(preload_stable::line(result)); });
 
-    const std::vector<std::string> order{"show20", "show23", "show24", "show26"};
+    const std::vector<std::string> order{"show20", "show23", "show24", "show24intl", "show26"};
     CHECK(asked == order);
-    CHECK(results.size() == 4);
+    CHECK(results.size() == 5);
     CHECK(results[0].error == "Could not reach the release.");
     CHECK(results[0].version.empty());
     CHECK(!results[0].ok());
@@ -111,13 +118,15 @@ TEST(preload_stable_run_reports_each_game_and_keeps_going)
     CHECK(results[2].error == "The release is missing a part ZIP.");
     CHECK(results[2].version == "0.1.3");
     CHECK(results[3].ok());
+    CHECK(results[4].ok());
     const std::vector<std::string> expected_lines{
         "preload show20: failed: Could not reach the release.",
         "preload show23 0.1.3: ok",
         "preload show24 0.1.3: failed: The release is missing a part ZIP.",
+        "preload show24intl 0.1.3: ok",
         "preload show26 0.1.3: ok"};
     CHECK(published == expected_lines);
-    CHECK(preload_stable::summary(results) == "preload done: 2 ok, 2 failed");
+    CHECK(preload_stable::summary(results) == "preload done: 3 ok, 2 failed");
     CHECK(preload_stable::exit_code(results) == 1);
 }
 
@@ -132,7 +141,7 @@ TEST(preload_stable_offline_fails_every_game_without_a_request)
     }, [&published](const game_result& result) { published.push_back(preload_stable::line(result)); });
 
     CHECK(calls == 0);
-    CHECK(results.size() == 4);
+    CHECK(results.size() == 5);
     CHECK(std::ranges::all_of(results, [](const auto& result)
     {
         return !result.ok() && result.error == "offline mode" && result.version.empty();
@@ -141,6 +150,7 @@ TEST(preload_stable_offline_fails_every_game_without_a_request)
         "preload show20: failed: offline mode",
         "preload show23: failed: offline mode",
         "preload show24: failed: offline mode",
+        "preload show24intl: failed: offline mode",
         "preload show26: failed: offline mode"};
     CHECK(published == expected_lines);
     CHECK(preload_stable::exit_code(results) == 1);
@@ -152,7 +162,7 @@ TEST(preload_stable_a_download_without_a_version_is_a_failure)
     {
         return std::string{};
     }, {});
-    CHECK(results.size() == 4);
+    CHECK(results.size() == preload_stable::games().size());
     CHECK(std::ranges::all_of(results, [](const auto& result)
     {
         return !result.ok() && result.error == "the release reported no version";

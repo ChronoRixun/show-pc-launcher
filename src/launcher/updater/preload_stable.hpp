@@ -26,11 +26,13 @@ namespace preload_stable
         bool ok() const { return error.empty(); }
     };
 
-    // show20, show23, show24, show26: the order the mode handles them.
+    // show20, show23, show24, show24intl, show26: the order the mode handles them. Shows 21 and 22 are
+    // left out on purpose (not in the offline bundle yet).
     inline std::span<const std::string_view> games()
     {
         static constexpr std::array keys{std::string_view{"show20"}, std::string_view{"show23"},
-                                         std::string_view{"show24"}, std::string_view{"show26"}};
+                                         std::string_view{"show24"}, std::string_view{"show24intl"},
+                                         std::string_view{"show26"}};
         return keys;
     }
 
@@ -63,7 +65,7 @@ namespace preload_stable
         return std::format("preload done: {} ok, {} failed", ok, failed);
     }
 
-    // 0 only when every one of the four games is ok; otherwise 1.
+    // 0 only when every one of the games is ok; otherwise 1.
     inline int exit_code(std::span<const game_result> results)
     {
         return results.size() == games().size() &&
