@@ -130,7 +130,7 @@ The MLB The Show 24 tile works like the MLB The Show 23 one, with these differen
 
 ### Show 24 online play (beta)
 
-With an MLB The Show 24 engine and server release that supports online play, the game page shows an **Online play** panel. Turn on **Play online** to play the Diamond Dynasty friend challenge, Online Rated and DD Casual against other players from the game's own menus. With MLB The Show 24 `set-v0.1.8-beta.1` or newer (which needs launcher 1.8.0), the same switch also turns on Ranked Seasons, Events and Battle Royale; pick the mode in the game's Diamond Dynasty menus. The switch is off by default and applies at the next **Play**. It cannot be changed while the game runs.
+With an MLB The Show 24 engine and server release that supports online play, the game page shows an **Online play** panel. Turn on **Play online** to play the Diamond Dynasty friend challenge, Online Rated and DD Casual against other players from the game's own menus. With MLB The Show 24 `set-v0.1.8-beta.1` or newer (which needs launcher 1.8.0), the same switch also turns on Ranked Seasons, Events and Battle Royale; pick the mode in the game's Diamond Dynasty menus. The switch is on for installs made with launcher 1.9.1 or newer. An older install keeps it off until you turn it on. A change applies at the next **Play**. It cannot be changed while the game runs.
 
 - **Online name:** other players see this name. It is the same player name as in **Settings > Game** and follows the same rules. Play asks for a name if none is saved.
 - **Same files:** both players need the same engine and server release and the same game version. Roster mods must match too, otherwise the players never see each other.
