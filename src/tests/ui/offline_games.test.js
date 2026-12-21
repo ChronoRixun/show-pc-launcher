@@ -265,6 +265,35 @@ test('International Classic lists all originals, scrolls with keyboard and contr
     assert.match(clipboard.text, /synthetic-159/);
 });
 
+test('International Classic status follows missing originals and recovers after rechecking', async () => {
+    let originals = { state: 'missing' };
+    const view = openWith('24intl', {
+        'get-show24intl': () => ({ ready: true, setUp: true, originals }),
+        'check-show24intl-originals': () => { originals = { state: 'complete' }; return true; }
+    });
+    await view.clock.advance(0);
+    const tile = view.id('show24intl');
+    tile.click();
+    await view.clock.advance(0);
+    const dot = tile.querySelector('.nav-state');
+    assert.match(view.id('game-state').textContent, /files/i);
+    assert.equal(view.id('play').disabled, true);
+    assert.equal(tile.getAttribute('title'), view.id('game-state').textContent);
+    assert.equal(view.id('game-state').textContent, 'Original files needed');
+    assert.equal(dot.className, 'dot nav-state warn');
+    assert.equal(view.id('game-pill').className, 'pill warn');
+    assert.equal(view.id('game-state-dot').className, 'dot warn');
+
+    view.id('originals-recheck').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('game-state').textContent, 'Ready');
+    assert.equal(view.id('play').disabled, false);
+    assert.equal(tile.getAttribute('title'), 'Ready');
+    assert.equal(dot.className, 'dot nav-state ok');
+    assert.equal(view.id('game-pill').className, 'pill ok');
+    assert.equal(view.id('game-state-dot').className, 'dot ok');
+});
+
 for (const [language, choose, again] of [
     ['en', 'Choose a folder with the originals', 'Check again'],
     ['fr', 'Choisir un dossier avec les fichiers d’origine', 'Vérifier à nouveau'],

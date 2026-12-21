@@ -138,10 +138,17 @@
         return words.slice(0, 2).map(word => word[0]).join('').toUpperCase();
     }
 
+    function originalsStatus(game) {
+        return game.originals?.busy ? 'originals.checking' :
+            game.originals?.state === 'missing' ? 'originals.needed' : '';
+    }
+
     function tileSummary(tile) {
         if (windowsOnly(tile)) return { tone: 'warn', key: 'show26.windowsOnly' };
         const game = tile.game;
         if (phaseActive(tile)) return { tone: 'accent', key: playPhaseKey(tile.play.phase) };
+        const originals = originalsStatus(game);
+        if (originals) return { tone: 'warn', key: originals };
         if (game.ready) return { tone: 'ok', key: 'game.ready' };
         if (game.setUp) return { tone: 'ok', key: 'inPlace.gameSetUp' };
         if (game.gameMissing) return { tone: 'warn', key: 'inPlace.gameMissing' };
@@ -350,15 +357,15 @@
         const missing = !!game.gameMissing;
         const phase = tile.play.phase || 'idle';
         const active = phase !== 'idle';
-        const originals = game.originals;
-        const originalsBlocked = originals?.busy || originals?.state === 'missing';
+        const originals = originalsStatus(game);
+        const originalsBlocked = !!originals;
+        const pillTone = setUp && !originalsBlocked ? 'ok' : 'warn';
         $('match-data-open').hidden = !features.matchData || !state.settings.developerVersus;
-        $('game-state').textContent = t(active ? playPhaseKey(phase) : originals?.busy ? 'originals.checking' :
-            originals?.state === 'missing' ? 'originals.filesMissing' : ready ? 'game.ready' :
-            setUp ? 'inPlace.gameSetUp' : missing ? 'inPlace.gameMissing' : 'game.notReady');
+        $('game-state').textContent = t(active ? playPhaseKey(phase) : originals ||
+            (ready ? 'game.ready' : setUp ? 'inPlace.gameSetUp' : missing ? 'inPlace.gameMissing' : 'game.notReady'));
         $('game-pill').hidden = unsupported;
-        $('game-pill').className = setUp ? 'pill ok' : 'pill warn';
-        $('game-state-dot').className = setUp ? 'dot ok' : 'dot warn';
+        $('game-pill').className = 'pill ' + pillTone;
+        $('game-state-dot').className = 'dot ' + pillTone;
         $('home-hero').classList.toggle('is-unset', !setUp);
         const shared = game.sharedInstallBlock;
         const played = tile.desc.playableVersion;
