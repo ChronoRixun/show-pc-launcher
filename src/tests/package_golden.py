@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 from zipfile import ZipFile
+from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import launcher_brand as brand  # noqa: E402
 
@@ -51,16 +52,17 @@ def fixture(root):
     return engine, server
 
 
-def fixture_engine(engine, wrapper=b"prepare.py\n", source=b"SOURCE.txt\n"):
+def fixture_engine(engine, wrapper=b"prepare.py\n", source=b"SOURCE.txt\n", *, extra=None):
     engine.mkdir(exist_ok=True)
     payload = ("bb-probe.exe", "bbport.ini", "input.ini", "LICENSE", "prepare.py", "prep/prepare.py",
                "prep/link_modules.py", "prep/link_libc.py", "prep/content_profile.py", "play.py",
                "LICENSES/fixture.txt", "SOURCE.txt")
+    extra = extra or {}
     with engine.joinpath("MANIFEST.tsv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
         writer.writerow(("file", "sha256", "msys2_package", "license"))
-        for path in payload:
-            data = {"prepare.py": wrapper, "SOURCE.txt": source}.get(path, path.encode() + b"\n")
+        for path in (*payload, *extra):
+            data = {"prepare.py": wrapper, "SOURCE.txt": source, **extra}.get(path, path.encode() + b"\n")
             write(engine, path, data)
             writer.writerow((path, hashlib.sha256(data).hexdigest(), "", "fixture"))
 
@@ -76,6 +78,103 @@ def check_notice_licenses(packager, root):
     assert rows[1][3] == "spdx:MIT (LICENSES/utf8_range.txt)", rows
     assert rows[2][3] == "spdx:BSD-3-Clause", rows
     print("The notices copy lists libutf8_validity.dll under its MIT licence")
+
+
+UTF8_ERROR = ("libutf8_validity.dll requires its MIT licence. "
+              "Add a non-empty licenses/msys2-protobuf-utf8_range-LICENSE.txt to the engine.")
+
+
+def check_engine_licence_gate(root, package, server):
+    runtime_packager = str(REPO / "tools/package-runtime.py")
+    failures = []
+    notice = "LICENSES/msys2-protobuf-utf8_range-LICENSE.txt"
+    for label, files, refused in (
+        ("missing", {"bin/LIBUTF8_VALIDITY.DLL": b"dll fixture"}, True),
+        ("flat", {"libutf8_validity.dll": b"dll fixture", notice: b"MIT fixture"}, False),
+        ("nested", {"bin/LIBUTF8_VALIDITY.DLL": b"dll fixture",
+                    "LICENSES/msys2/protobuf/utf8_range-LICENSE": b"MIT fixture"}, False),
+        ("empty", {"libutf8_validity.dll": b"dll fixture", notice: b""}, True),
+        ("no-dll", {}, False),
+    ):
+        source, slot = root / f"source-{label}", root / f"slot-{label}"
+        fixture_engine(source, extra=files)
+        result = subprocess.run([sys.executable, "-B", str(REPO / "tools/package-versioned.py"),
+                                 "--stage-only", "--version", TAG, "--engine", str(source),
+                                 "--server", str(server), "--out", str(slot)],
+                                capture_output=True, text=True)
+        if refused:
+            if result.returncode != 1 or result.stderr.strip() != UTF8_ERROR or slot.exists():
+                failures.append(f"{label}: staging exited {result.returncode}, stderr={result.stderr.strip()!r}")
+        else:
+            assert result.returncode == 0, result.stderr
+            result = subprocess.run([sys.executable, "-B", runtime_packager, "--runtime", str(slot),
+                                     "--version", TAG, "--out", str(root / f"set-{label}")],
+                                    capture_output=True, text=True)
+            assert result.returncode == 0, result.stderr
+
+    # The launcher keeps its old runtime bytes. Repacking that runtime as a separate game set is refused.
+    legacy_engine, legacy_out = root / "legacy-engine", root / "legacy-out"
+    dll = "libutf8_validity.dll"
+    fixture_engine(legacy_engine, extra={dll: b"legacy dll fixture"})
+    package(TAG, "0.2.0", legacy_engine, server, legacy_out, runtime=TAG)
+    prefix = f"{ARCHIVE}/{brand.ROOT}/versions/{TAG}/"
+    with ZipFile(legacy_out / (ARCHIVE + ".zip")) as archive:
+        assert archive.read(prefix + f"runtime/{TAG}/emulator/{dll}") == (legacy_engine / dll).read_bytes()
+        assert archive.read(prefix + "LICENSES/utf8_range.txt") == b"fixture notice\n"
+        assert b"\t\tfixture\n" in next(line for line in archive.read(
+            prefix + f"runtime/{TAG}/emulator/MANIFEST.tsv").splitlines(keepends=True) if line.startswith(dll.encode()))
+        archive.extractall(legacy_out)
+    legacy_slot = legacy_out / prefix
+    set_out = legacy_out / "set"
+    result = subprocess.run([sys.executable, "-B", runtime_packager, "--runtime", str(legacy_slot),
+                             "--version", TAG, "--out", str(set_out)],
+                            capture_output=True, text=True)
+    if result.returncode != 1 or result.stderr.strip() != UTF8_ERROR or set_out.exists():
+        failures.append(f"existing slot: set packaging exited {result.returncode}, stderr={result.stderr.strip()!r}")
+    return failures
+
+
+def check_stage_inputs_licences(root):
+    stage = runpy.run_path(str(REPO / "tools/show20-runtime/stage-inputs.py"))["stage_engine"]
+    source, msys = root / "source-inputs", root / "msys"
+    for script in stage.__globals__["PREP_SCRIPTS"]:
+        write(source, "scripts/" + script, b"script fixture\n")
+    for folder in ("gpu/third_party", "third_party"):
+        (source / folder).mkdir(parents=True)
+    write(source, "LICENSE", b"engine licence fixture\n")
+    write(source, "out/bb-probe.exe", b"engine fixture\n")
+    dlls = {name.lower(): msys / "clang64/bin" / name for name in ("LIBUTF8_VALIDITY.DLL", "libprotobuf.dll")}
+    for dll in dlls.values():
+        write(dll.parent, dll.name, b"dll fixture\n")
+    package = "mingw-w64-clang-x86_64-protobuf-1.2.3-1"
+    database = msys / "var/lib/pacman/local" / package
+    generic = "clang64/share/licenses/protobuf/LICENSE"
+    notice = "clang64/share/licenses/protobuf/utf8_range-LICENSE"
+    write(database, "desc", b"%LICENSE%\nspdx:BSD-3-Clause\n\n")
+    listing = [dll.relative_to(msys).as_posix() for dll in dlls.values()] + [generic]
+    write(database, "files", ("\n".join(listing) + "\n").encode())
+    write(msys, generic, b"protobuf licence fixture\n")
+    failures = []
+    with patch.dict(stage.__globals__, {"dll_imports": lambda *_: dlls}), patch(
+        "subprocess.run", side_effect=lambda command, **_: shutil.copyfile(command[-1], command[-2])
+    ):
+        try:
+            stage(source, msys, root / "inputs-missing")
+        except ValueError as error:
+            assert str(error) == UTF8_ERROR, error
+        else:
+            failures.append("stage-inputs accepted the DLL with only the generic protobuf notice")
+        write(msys, notice, b"MIT licence fixture\n")
+        write(database, "files", ("\n".join([*listing, notice]) + "\n").encode())
+        stage(source, msys, root / "inputs-licensed")
+    with (root / "inputs-licensed/MANIFEST.tsv").open(encoding="utf-8", newline="") as stream:
+        rows = {row["file"]: row for row in csv.DictReader(stream, delimiter="\t")}
+    label = rows["LIBUTF8_VALIDITY.DLL"]["license"]
+    if label != "spdx:MIT (licenses/msys2/protobuf/utf8_range-LICENSE)":
+        failures.append(f"stage-inputs gave the DLL licence label {label!r}")
+    assert rows["libprotobuf.dll"]["license"] == "spdx:BSD-3-Clause", rows["libprotobuf.dll"]
+    assert all(rows[dll.name]["msys2_package"] == package for dll in dlls.values()), rows
+    return failures
 
 
 def check(name, actual):
@@ -306,6 +405,9 @@ def main():
             check("portable-paths.txt", ("\n".join(paths) + "\n").encode())
             check("portable-inventory.txt", archive.read(f"{ARCHIVE}/{brand.ROOT}/versions/{TAG}/version.txt"))
         print(f"{len(paths)} package paths and the sealed inventory match the golden files")
+        failures = check_engine_licence_gate(root, package, server) + check_stage_inputs_licences(root)
+        assert not failures, "\n" + "\n".join(failures)
+        print("Engine licence checks passed for 5 staging cases, the bundled runtime, existing slots and the input manifest")
         check_set_capabilities(root, check_show20_card_manifest(root, packager["stage_runtime"]))
         check_show24_wave2_server(root, engine, packager["stage_runtime"])
         check_test_hooks_refused(root, package, engine, server)

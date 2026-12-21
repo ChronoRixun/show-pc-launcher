@@ -11,6 +11,8 @@ from uuid import uuid4
 from pathlib import Path, PurePosixPath
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from engine_notices import check_utf8_range_notice
+
 REPO = Path(__file__).resolve().parents[1]
 FIRST_VERSIONED = (0, 1, 3)
 FIRST_NATIVE = "0.2.0"
@@ -165,8 +167,10 @@ def correct_notice_licenses(path):
         csv.writer(stream, delimiter="\t", lineterminator="\n").writerows(rows)
 
 
-def copy_engine(package_root, target, notices, kept=frozenset(), *, replacements=None):
+def copy_engine(package_root, target, notices, kept=frozenset(), *, replacements=None, bundled=False):
     files = tree(package_root)
+    if not bundled:
+        check_utf8_range_notice(files)
     inventory_path = files.pop("MANIFEST.tsv", None)
     if inventory_path is None:
         raise ValueError("The engine package needs MANIFEST.tsv.")
@@ -240,7 +244,7 @@ def copy_file(source, destination):
 
 
 def stage_runtime(release, tag, engine, server, manual_mode=None, server_license=None, game="show23",
-                  *, min_launcher=None, edition=None):
+                  *, min_launcher=None, edition=None, bundled=False):
     if (game == "show24intl") != (edition is not None):
         raise ValueError("Supply --edition only and always for show24intl.")
     layout = GAMES[game]
@@ -257,7 +261,7 @@ def stage_runtime(release, tag, engine, server, manual_mode=None, server_license
         replacements["SOURCE.txt"] = offline_source(game, tag)
     # The original part key and path are kept for existing manifests and release interfaces.
     copy_engine(engine, runtime / PARTS["emulator"], release / "LICENSES/engine" if layout["notices"] else None,
-                layout["engine_kept"], replacements=replacements)
+                layout["engine_kept"], replacements=replacements, bundled=bundled)
     server_target = runtime / PARTS["server"]
     copy_server(server, server_target, manual_mode, game,
                 require_card_importer=game == "show20" and tag_version >= version("0.1.1", layout["floor"]))
@@ -403,7 +407,8 @@ def package(tag, floor, engine, server, out, manual_mode=None, server_license=No
                 raise ValueError(f"Release build asset missing: {required.name}")
         copy_tree(cef, release / "cef/release")
         copy_tree(ui, release / "ui")
-        stage_runtime(release, runtime, engine, server, manual_mode, server_license)
+        # The launcher carries the notice in its own LICENSES folder.
+        stage_runtime(release, runtime, engine, server, manual_mode, server_license, bundled=True)
         if not (release / "LICENSES/server.txt").is_file():
             raise ValueError("Supply the staged server licence with --server-license.")
         launcher_notices(release)

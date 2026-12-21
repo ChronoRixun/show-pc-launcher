@@ -20,6 +20,8 @@ import sys
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from engine_notices import check_utf8_range_notice
+
 PARTS = {"emulator": "emulator", "server": "server", "profile": "tools/profile"}
 VERSION = re.compile(r"(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-[0-9a-z]+(?:\.[0-9a-z]+)*)?", re.ASCII)
 CAPABILITY = re.compile(r"[a-z0-9-]{1,64}", re.ASCII)
@@ -64,6 +66,8 @@ def read_runtime(root):
             extra = sorted(set(present) - set(listed))
             missing = sorted(set(listed) - set(present))
             raise ValueError(f"The {part} folder does not match its manifest (extra {extra[:3]}, missing {missing[:3]}).")
+        if part == "emulator":
+            check_utf8_range_notice(present)
         files = []
         for entry in manifest["files"]:
             data = present[entry["path"]].read_bytes()
