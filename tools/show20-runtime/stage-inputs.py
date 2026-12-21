@@ -8,11 +8,15 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 from zipfile import ZipFile
 
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
+sys.path.insert(0, str(HERE.parent))
+from engine_notices import UTF8_VALIDITY_DLL, check_utf8_range_notice  # noqa: E402
+
 SERVER_MODULES = (
     "server", "april_content", "card_import", "cards", "collection_content", "conquest", "cpu", "dd", "exchanges",
     "may_content", "moments", "moment_content", "pack_types", "progression", "protocol", "rosters", "shop", "showdown_entry",
@@ -150,18 +154,21 @@ def stage_engine(engine, msys, target, ffmpeg=None, msys2_notices=None):
                 missing_notices.append(f"{name}: {license_name} ({', '.join(sorted(selected))})")
     if len(dependency) != len(dlls):
         raise ValueError(f"Unknown DLL packages: {sorted(set(p.name for p in dlls.values()) - dependency.keys())}")
+    files = {path.relative_to(target).as_posix(): path for path in sorted(target.rglob("*")) if path.is_file()}
+    utf8_notice = check_utf8_range_notice(files)
     if missing_notices:
         searched = f"--msys2-notices searched {msys2_notices}" if msys2_notices else "no --msys2-notices folder given"
         raise SystemExit("Shipped DLLs without a licence notice (add them with --msys2-notices or"
                          f" replace the package; {searched}):\n  " + "\n  ".join(missing_notices))
-    files = sorted(path for path in target.rglob("*") if path.is_file())
     with (target / "MANIFEST.tsv").open("w", encoding="utf-8", newline="") as output:
         manifest = csv.writer(output, delimiter="\t", lineterminator="\n")
         manifest.writerow(("file", "sha256", "msys2_package", "license"))
-        for file in files:
-            name = file.relative_to(target).as_posix()
+        for name, file in files.items():
             default = ("", "see notice") if name.startswith("licenses/") else ("", "GPL-2.0-or-later")
-            manifest.writerow((name, digest(file), *dependency.get(name, default)))
+            package, license_name = dependency.get(name, default)
+            if name.casefold() == UTF8_VALIDITY_DLL:
+                license_name = f"spdx:MIT ({utf8_notice})"
+            manifest.writerow((name, digest(file), package, license_name))
 
 
 def stage_server(server, server_license, python_zip, target):
