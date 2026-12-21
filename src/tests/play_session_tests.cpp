@@ -680,6 +680,14 @@ TEST(play_stop_ends_both_live_processes)
     play_fixture f;
     f.modes("listen", "hang");
     f.enable_overlay();
+    input_paths::handle watched_engine;
+    f.options.engine_started = [&](const child_process& engine)
+    {
+        CHECK(!watched_engine && engine.running());
+        CHECK(!engine.open_job_process(GetCurrentProcessId()));
+        watched_engine = engine.open_job_process(engine.id());
+        CHECK(watched_engine);
+    };
     const auto limit = GetTickCount64() + 5000;
     f.options.stop = [&] { return fs::exists(f.profile() / "engine-overlay") || GetTickCount64() >= limit; };
     fs::path manifest;
@@ -693,6 +701,7 @@ TEST(play_stop_ends_both_live_processes)
     const auto result = run_play(f.request, f.options);
     CHECK(result.message == std::string_view("stopped"));
     CHECK(f.terminated("server-pid") && f.terminated("engine-pid"));
+    CHECK(watched_engine && WaitForSingleObject(watched_engine.get(), 0) == WAIT_OBJECT_0);
     CHECK(!manifest.empty() && !fs::exists(manifest));
 }
 
@@ -805,6 +814,7 @@ TEST(play_stops_the_server_and_removes_the_overlay_when_the_engine_cannot_start)
     f.modes("listen", "success");
     f.enable_overlay();
     write(f.request.engine / "bb-probe.exe", "invalid executable");
+    f.options.engine_started = [](const child_process&) { CHECK(false); };
     fs::path manifest;
     f.options.phase = [&](auto phase)
     {

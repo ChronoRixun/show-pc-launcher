@@ -76,10 +76,12 @@ namespace show26
     public:
         void append(std::string_view bytes);
         bool warning() const { return warning_; }
+        DWORD game_pid() const { return game_pid_; }
         const std::string& private_failure() const { return private_failure_; }
 
     private:
         std::string line_, private_failure_;
+        DWORD game_pid_{};
         bool overlong_{}, warning_{};
     };
 

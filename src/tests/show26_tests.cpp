@@ -204,6 +204,19 @@ TEST(show26_managed_play_refuses_other_shader_failures_or_incomplete_evidence)
     }
 }
 
+TEST(show26_play_reads_the_game_pid_only_from_a_complete_launch_line)
+{
+    show26::play_file_check files;
+    files.append("Server PID 15. Log server.log\r\nGame PID -12. Log game.log\n"
+        "Game PID 12x. Log game.log\nGame PID 4294967296. Log game.log\nGame PID 12. Log \n");
+    CHECK(files.game_pid() == 0);
+    files.append("Game P");
+    files.append("ID 123. Log a-game.log\r");
+    CHECK(files.game_pid() == 0);
+    files.append("\nGame PID 456. Log other.log\n");
+    CHECK(files.game_pid() == 123);
+}
+
 TEST(show26_managed_play_file_warning_follows_only_complete_wrapper_lines)
 {
     show26::play_file_check files;

@@ -706,6 +706,7 @@ namespace show23
                 utils::test_instance::active(), plan.environment, plan.ignored_environment_prefix))
                 return {"engineLaunch"};
         }
+        if (options.engine_started && !stopped()) options.engine_started(engine);
         phase(play_phase::playing);
         while (engine.running() && (!use_server || server.running()) && !stopped()) Sleep(50);
         const auto engine_running = engine.running();

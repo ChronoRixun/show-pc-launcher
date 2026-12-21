@@ -82,6 +82,7 @@ namespace show23
         std::chrono::milliseconds activity_wait{std::chrono::seconds(5)};
         std::function<bool()> stop;
         std::function<void(play_phase)> phase;
+        std::function<void(const child_process&)> engine_started;
         // The owning launcher session's match cache and worker, used only for online Show 24.
         show24::online::match_poller* online_match{};
         // With a stop file: how long the server may take to exit after the file appears (olserver.py

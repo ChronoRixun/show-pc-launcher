@@ -22,6 +22,7 @@ namespace show23
                    std::span<const environment_entry> overrides = {}, std::wstring_view ignored_prefix = {});
         bool running() const;
         DWORD id() const;
+        input_paths::handle open_job_process(DWORD pid) const;
         std::optional<DWORD> exit_code() const;
         bool stop() noexcept;
 

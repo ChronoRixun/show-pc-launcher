@@ -248,6 +248,17 @@ namespace cef
         return this->browser_->GetHost()->GetWindowHandle();
     }
 
+    void cef_ui::watch_game(show23::input_paths::handle process)
+    {
+        if (!process) return;
+        CefPostTask(TID_UI, base::BindOnce(+[](cef_ui* ui, show23::input_paths::handle game)
+        {
+            if (!ui->browser_ || !ui->browser_->IsValid()) return;
+            if (const auto window = ui->get_window(); window && ui->ui_handler_)
+                ui->ui_handler_->watch_game(window, std::move(game));
+        }, this, std::move(process)));
+    }
+
     void cef_ui::invoke_close_browser(CefRefPtr<CefBrowser> browser)
     {
         if (!browser) return;

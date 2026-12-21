@@ -8,6 +8,8 @@
 
 #include <utils/nt.hpp>
 #include <utils/properties.hpp>
+#include <utils/property_keys.hpp>
+#include <utils/test_instance.hpp>
 
 #ifdef _WIN64
 using number = double;
@@ -20,6 +22,21 @@ namespace cef
     namespace
     {
         using window_enumerator = std::function<bool(HWND)>;
+        constexpr UINT_PTR play_window_timer = 0x53485057;
+
+        bool has_game_window(DWORD pid)
+        {
+            struct search { DWORD pid; bool found{}; } game{pid};
+            EnumWindows([](HWND window, LPARAM data) -> BOOL
+            {
+                auto& game = *reinterpret_cast<search*>(data);
+                DWORD owner{};
+                GetWindowThreadProcessId(window, &owner);
+                game.found = owner == game.pid && IsWindowVisible(window) && !GetWindow(window, GW_OWNER);
+                return !game.found;
+            }, reinterpret_cast<LPARAM>(&game));
+            return game.found;
+        }
 
         BOOL child_window_enumerator(const HWND window, const LPARAM data)
         {
@@ -168,6 +185,40 @@ namespace cef
         {
             CefQuitMessageLoop();
         }
+    }
+
+    void cef_ui_handler::watch_game(HWND window, show23::input_paths::handle process)
+    {
+        if (!IsWindowVisible(window) || GetPropA(window, brand::prop_closing)) return;
+        const auto pid = GetProcessId(process.get());
+        if (!pid || WaitForSingleObject(process.get(), 0) != WAIT_TIMEOUT) return;
+        if (watched_games_.empty() && !SetTimer(window, play_window_timer, 100, nullptr)) return;
+        watched_games_.push_back({std::move(process), pid});
+    }
+
+    void cef_ui_handler::update_play_window(HWND window)
+    {
+        std::erase_if(watched_games_, [](const auto& game)
+        {
+            return WaitForSingleObject(game.process.get(), 0) != WAIT_TIMEOUT;
+        });
+        if (watched_games_.empty()) KillTimer(window, play_window_timer);
+        if (GetPropA(window, brand::prop_closing)) return;
+
+        for (auto& game : watched_games_)
+        {
+            if (game.opened_window || !has_game_window(game.pid)) continue;
+            game.opened_window = WaitForSingleObject(game.process.get(), 0) == WAIT_TIMEOUT;
+            const bool enabled = utils::properties::load(property_keys::MINIMIZE_ON_PLAY) == "true";
+            if (play_window_.should_minimize(enabled, game.opened_window, IsIconic(window) != FALSE))
+            {
+                ShowWindow(window, utils::test_instance::active() ? SW_SHOWMINNOACTIVE : SW_MINIMIZE);
+                play_window_.minimized(IsIconic(window) != FALSE);
+            }
+        }
+        if (std::ranges::none_of(watched_games_, &watched_game::opened_window) &&
+            play_window_.game_ended(IsIconic(window) != FALSE))
+            ShowWindow(window, utils::test_instance::active() ? SW_SHOWNOACTIVATE : SW_RESTORE);
     }
 
     bool cef_ui_handler::DoClose(CefRefPtr<CefBrowser> browser)
@@ -394,7 +445,7 @@ namespace cef
     }
 
     LRESULT cef_ui_handler::event_handler(const HWND window, const UINT message, const WPARAM w_param,
-                                          const LPARAM l_param) const
+                                          const LPARAM l_param)
     {
         const auto root_window = GetPropA(window, brand::prop_root_window);
         const auto handler = GetPropA(window, brand::prop_proc_handler);
@@ -472,10 +523,17 @@ namespace cef
             return 0;
         }
 
+        if (message == WM_TIMER && window == root_window && w_param == play_window_timer)
+        {
+            this->update_play_window(window);
+            return 0;
+        }
+
         if (message == WM_SIZE && window == root_window)
         {
             if (w_param != SIZE_MINIMIZED)
             {
+                play_window_.restored();
                 PostMessageA(window, WM_DELAYEDDPICHANGE, 0, 0);
             }
 
