@@ -14,7 +14,7 @@ Commands:
           set.json, show26-set.json; those small files are downloaded and hashed themselves), then the
           digest GitHub reports for the asset, then the asset itself when it is 64 MiB or smaller
           (downloaded and hashed). A larger asset that no checksum file lists gets sha256 null. Sources
-          that disagree stop the build.
+          that disagree stop the build. So does a version the launcher cannot install (check-version).
   sign    --key KEY.pem (--pass-file FILE | --pass-dpapi FILE) INDEX.json
           Signs the exact bytes with `openssl pkeyutl -sign -rawin` and writes INDEX.json.sig (base64
           of the 64-byte Ed25519 signature). openssl reads the passphrase from the file itself
@@ -30,6 +30,11 @@ Commands:
           user.email (it refuses a checkout without them) and pushes. Then it fetches
           both back over HTTPS until GitHub Pages serves the new bytes (up to --wait, default 300 s)
           and checks the signature. --dry-run prints the steps and addresses without running them.
+  check-version --tag TAG [SET.json ...]
+          Run before publishing: fails when no launcher could install a release with this tag, or when a
+          set file (set.json, show26-set.json) names another version than the tag or one it refuses.
+          Release tags compare with up to four numbers, but packages need exactly three: a hotfix
+          ".1" after 0.1.15 would be offered to players and then refused.
   check-live --repo ChronoRixun/<name> [--base URL] [--pub KEY] [--releases-json FILE]
           The "publish is done" check, run after every release: fetches <base>/<name>.json and its .sig,
           verifies them (with --pub, else the keys in src/launcher/updater/release_index_keys.hpp) and
@@ -232,6 +237,41 @@ def version_of(tag):
     if not version and tag.startswith("set-"):
         version = tag_version(tag[4:])
     return version
+
+
+def installable_version(version):
+    """The stricter rule for what the launcher installs (versions::valid_version, src/common/versions/records.cpp)."""
+    if not is_version(version) or len(version) > 48 or "+" in version or version != version.lower():
+        return False
+    core = version.partition("-")[0].split(".")
+    return len(core) == 3 and all(len(part) == 1 or part[0] != "0" for part in core)
+
+
+SET_FILES = ("set.json", "show26-set.json")
+
+
+def check_set_version(tag, name, data):
+    """A set file must name its release's version, and only versions the launcher installs."""
+    try:
+        document = json.loads(data)
+    except ValueError:
+        raise Failure(f"{tag}/{name} is not JSON") from None
+    if not isinstance(document, dict):
+        raise Failure(f"{tag}/{name} is not an object")
+    if "version" in document and document["version"] != version_of(tag):
+        raise Failure(f"{tag}/{name} is for version {document['version']!r}; the launcher refuses a set that differs from its tag")
+    parts = document.get("parts")
+    for part in parts if isinstance(parts, list) else []:
+        version = part.get("version") if isinstance(part, dict) else None
+        if version is not None and not (isinstance(version, str) and installable_version(version)):
+            raise Failure(f"{tag}/{name} has a part with version {version!r}, which the launcher refuses")
+
+
+def check_release_version(tag):
+    if not installable_version(version_of(tag)):
+        raise Failure(f"{tag}: the launcher cannot install this version. It needs exactly three numbers, such as 0.1.16 or "
+                      "0.1.17-beta.1. Players would be offered the release and then refused it, with no fallback to the "
+                      "one before. Remove it or publish it under another version")
 
 
 def utc(seconds):
@@ -603,6 +643,7 @@ def listed_hashes(name, data):
 
 def release_entry(repo, release, source, log):
     tag = release["tag_name"]
+    check_release_version(tag)
     assets = release.get("assets") or []
     if len(assets) > MAX_ASSETS:
         raise Failure(f"{tag} has more than 64 assets")
@@ -622,6 +663,8 @@ def release_entry(repo, release, source, log):
         data = source.read(tag, asset, min(CHECKSUM_LIMIT, max(asset["size"], 0)))
         if len(data) != asset["size"]:
             raise Failure(f"{tag}/{name} is {len(data)} bytes, GitHub lists {asset['size']}")
+        if name in SET_FILES:
+            check_set_version(tag, name, data)
         agree(name, hashlib.sha256(data).hexdigest(), "its own bytes")
         for listed, digest in listed_hashes(name, data).items():
             if listed in by_name:
@@ -728,6 +771,20 @@ def build(args, log=print):
     target.write_bytes(body)
     log(f"wrote {target}: sequence {sequence}, {len(releases)} releases, expires {document['expires']}")
     return target
+
+
+# ---- check-version ----
+
+def check_version(args, log=print):
+    if not version_of(args.tag):
+        raise Failure(f"{args.tag!r} is not a release tag")
+    check_release_version(args.tag)
+    for path in map(Path, args.files):
+        if path.name not in SET_FILES:
+            raise Failure(f"{path} is not a set file ({', '.join(SET_FILES)})")
+        check_set_version(args.tag, path.name, path.read_bytes())
+    log(f"OK {args.tag}: the launcher can install version {version_of(args.tag)}"
+        + (f"; checked {', '.join(Path(path).name for path in args.files)}" if args.files else ""))
 
 
 # ---- check-live ----
@@ -1044,6 +1101,9 @@ def main(argv=None):
     command.add_argument("--wait", type=int, default=300, help="seconds to wait for GitHub Pages to serve them (default 300)")
     command.add_argument("--dry-run", action="store_true")
     command.add_argument("files", nargs="+")
+    command = commands.add_parser("check-version", help="fail when no launcher could install a release with this tag")
+    command.add_argument("--tag", required=True)
+    command.add_argument("files", nargs="*", help="the release's set.json or show26-set.json")
     command = commands.add_parser("check-live", help="fail unless the live index lists the newest GitHub release")
     command.add_argument("--repo", required=True)
     command.add_argument("--base", default=BASE_URL, help=f"the folder that serves the index (default {BASE_URL})")
@@ -1067,6 +1127,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         {"build": build, "sign": sign, "verify": verify, "upload": upload, "check-live": check_live,
+         "check-version": check_version,
          "keygen": keygen, "resign-all": resign_all}[args.command](args)
     except (Failure, OSError, urllib.error.URLError) as error:
         print(f"mirror-index: {error}", file=sys.stderr)

@@ -41,6 +41,9 @@ def openssl():
         return None
 
 
+HOTFIX = "0.1.15" + ".1"  # four numbers: a release tag compares with them, the launcher installs only three
+
+
 class Ed25519(unittest.TestCase):
     def test_rfc_8032_vectors(self):
         cases = [
@@ -67,6 +70,13 @@ class Ed25519(unittest.TestCase):
         self.assertEqual(mirror.version_of("nightly"), "")
         self.assertEqual(mirror.version_of("v1.2.3.4.5"), "")
         self.assertEqual(mirror.version_of("v1.0.0-beta.01"), "")
+
+    def test_installable_versions_follow_the_launchers_package_rule(self):
+        for version in ("0.1.16", "0.1.17-beta.1", "10.20.30", "1.0.0-rc-1.x", "1.0.0-" + "a" * 42):
+            self.assertTrue(mirror.installable_version(version), version)
+        for version in (HOTFIX, HOTFIX + "-beta.1", "0.1", "1", "", "0.01.2", "1.0.0-Beta.1", "1.0.0-beta.01", "1.0.0-",
+                        "1.0.0+build", "1.0.0-" + "a" * 43, "1.2.1234567890"):
+            self.assertFalse(mirror.installable_version(version), version)
 
 
 class Tool(unittest.TestCase):
@@ -152,6 +162,49 @@ class Tool(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("example-part-0.2.11.zip", output)
         self.assertFalse((self.out / "example-sets.json").exists())
+
+    def test_a_version_the_launcher_refuses_stops_the_build(self):
+        self.feed.insert(0, {"tag_name": "v" + HOTFIX, "draft": False, "prerelease": False,
+                             "published_at": "2026-12-08T11:00:00Z", "assets": []})
+        self.releases.write_text(json.dumps(self.feed), encoding="utf-8")
+        code, output = self.build()
+        self.assertEqual(code, 1)
+        self.assertIn(f"v{HOTFIX}: the launcher cannot install this version", output)
+        self.assertFalse((self.out / "example-sets.json").exists())
+        self.feed[0]["draft"] = True  # not published yet: nothing to refuse
+        self.releases.write_text(json.dumps(self.feed), encoding="utf-8")
+        self.assertEqual(self.build()[0], 0)
+
+    def test_a_set_file_must_agree_with_its_release(self):
+        tag = "v0.3.1"
+        for name in mirror.SET_FILES:
+            for document, message in (({"version": "0.3.0"}, "differs from its tag"),
+                                      ({"version": "0.3.1", "parts": [{"version": HOTFIX}]}, "which the launcher refuses"),
+                                      ({"version": "0.3.1", "parts": [{"version": 3}]}, "which the launcher refuses"),
+                                      ([], "is not an object"),
+                                      ({"version": "0.3.1", "parts": [{"version": "0.3.0-beta.7"}]}, None)):
+                with self.subTest(name=name, document=document):
+                    data = json.dumps(document).encode()
+                    release = {"tag_name": tag, "draft": False, "prerelease": False, "published_at": "2026-12-08T11:00:00Z",
+                               "assets": [self.asset(tag, name, data)]}
+                    self.releases.write_text(json.dumps([release]), encoding="utf-8")
+                    code, output = self.build()
+                    self.assertEqual(code, 1 if message else 0, output)
+                    if message:
+                        self.assertIn(message, output)
+                    file = self.temp / name
+                    file.write_bytes(data)
+                    code, output = run("check-version", "--tag", tag, file)
+                    self.assertEqual(code, 1 if message else 0, output)
+
+    def test_check_version_before_publishing(self):
+        for tag in ("v0.1.16", "set-v0.3.1-beta.4"):
+            self.assertEqual(run("check-version", "--tag", tag)[0], 0)
+        for tag in ("v" + HOTFIX, f"set-v{HOTFIX}-beta.1", "nightly", "v0.1"):
+            self.assertEqual(run("check-version", "--tag", tag)[0], 1, tag)
+        other = self.temp / "notes.json"
+        other.write_text("{}")
+        self.assertEqual(run("check-version", "--tag", "v0.1.16", other)[0], 1)
 
     def test_sequence_only_grows(self):
         self.assertEqual(self.build()[0], 0)

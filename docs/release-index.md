@@ -88,6 +88,14 @@ python tools/mirror-index.py upload --site <show-pc-releases checkout> --pub <cu
 python tools/mirror-index.py check-live --repo ChronoRixun/show23-pc
 ~~~
 
+**Before publishing**, check the version. Release tags compare with up to four numbers, but the launcher installs only versions with exactly three (`0.1.16`, `0.1.17-beta.1`). It would offer a fourth number (a hotfix `.1` after `0.1.15`) and then refuse it, without falling back to the release before:
+
+~~~bash
+python tools/mirror-index.py check-version --tag v0.1.16 <staged folder>/set.json
+~~~
+
+`build` applies the same check to every published release and to the versions in its set files. It stops instead of listing a release players cannot install; `resign-all` then updates no list until that release is removed or published under another version.
+
 **Risk:** a valid index wins over the GitHub API. A release published without re-uploading the index stays invisible to players until the index is updated, at most 14 days. Run `tools/mirror-index.py` build, sign and upload for that repository right after every release; the publish is not done until the new index is live and verifies. `check-live` is that final check: it fetches the live index and its signature, verifies them with the launcher's own keys (or `--pub`), and exits non-zero unless the index lists the newest GitHub release (`gh api`, drafts and non-version tags left out) with all of its assets.
 
 `build` reads the release list with `gh api` (authenticated, so GitHub's limit for unauthenticated requests does not apply) and takes the next sequence after the previous index in the output folder. `sign` uses `openssl pkeyutl -sign -rawin` with the encrypted key. openssl reads the passphrase from a file, and `--pass-dpapi` decrypts it into a temporary owner-only file that is deleted afterwards. `upload` refuses a site checkout with uncommitted changes, pulls it, copies the index and its signature into its `v1` folder, commits them with the checkout's own local `user.name` and `user.email` (it refuses a checkout without them) and pushes. It then fetches both back over HTTPS until GitHub Pages serves the new bytes (up to `--wait`, 300 seconds by default) and checks the signature. `keygen` makes a new encrypted key and prints the C++ array for `release_index_keys.hpp`. `python tools/mirror-index.py --help` explains each command and how `build` fills in `sha256`.
