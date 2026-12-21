@@ -404,6 +404,52 @@ TEST(show26_mod_overlay_capability_is_the_exact_listed_string)
     CHECK(!legacy.mod_overlay);
 }
 
+TEST(show26_card_checks_require_the_exact_shipped_version_or_capability)
+{
+    const auto answer = R"({"schema":1,"render_sizes":["full"],"experimental_render_sizes":[],"capabilities":["card-checks-v1"]})";
+    CHECK(show26::read_render_support("0.1.17-beta.1", "", false).card_checks);
+    CHECK(!show26::read_render_support("0.1.17-beta.10", "", false).card_checks);
+    CHECK(!show26::read_render_support("0.1.17-beta.2", "", false).card_checks);
+    CHECK(show26::read_render_support("0.1.17-beta.2", answer, false).card_checks);
+}
+
+TEST(show26_card_state_defaults_to_unknown_for_a_different_install)
+{
+    preview_fixture fixture;
+    const auto state = fixture.root / "status.txt";
+    using show26::card_state;
+    CHECK(show26::read_card_state(state, "fixture") == card_state::unknown);
+    CHECK(show26::write_card_state(state, "fixture", card_state::incomplete));
+    CHECK(show26::read_card_state(state, "fixture") == card_state::incomplete);
+    CHECK(show26::read_card_state(state, "other") == card_state::unknown);
+    CHECK(show26::write_card_state(state, "fixture", card_state::complete));
+    CHECK(show26::read_card_state(state, "fixture") == card_state::complete);
+}
+
+TEST(show26_card_checks_validate_size_schema_and_exit_status)
+{
+    constexpr auto result = R"({"schema":1,"list":"ok","list_date":"2026-12-21T08:00:00+00:00","cards":2,"prepared":"ok","items":[],"pictures":{"needed":1,"present":1,"missing":0,"damaged":0}})";
+    using show26::card_check;
+    CHECK(show26::read_card_check(result, 0, card_check::verify).IsObject());
+    CHECK(show26::read_card_check(result, 3, card_check::verify).IsNull());
+    CHECK(show26::read_card_check(result, 1, card_check::verify).IsNull());
+    CHECK(show26::read_card_check(std::string(result) + "\ntrash", 0, card_check::verify).IsNull());
+    CHECK(show26::read_card_check(std::string(show26::card_result_limit, ' ') + result, 0, card_check::verify).IsNull());
+    CHECK(show26::read_card_check(std::string(result).replace(10, 1, "2"), 0, card_check::verify).IsNull());
+    const auto prepared = show26::read_card_check(
+        R"({"schema":1,"list":"ok","list_date":"2026-12-21T08:00:00Z","cards":2,"prepared":"damaged","items":[],"pictures":{"needed":1,"present":1,"missing":0,"damaged":0}})",
+        3, card_check::verify);
+    CHECK(show26::card_check_can_repair(prepared));
+    const auto broken = show26::read_card_check(
+        R"({"schema":1,"list":"ok","list_date":"2026-12-21T08:00:00Z","cards":2,"prepared":"missing","items":[{"card":"<b>Fixture</b>","state":"missing"}],"pictures":{"needed":1,"present":0,"missing":1,"damaged":0}})",
+        3, card_check::verify);
+    CHECK(broken.IsObject());
+    CHECK(!show26::card_check_can_repair(broken));
+    CHECK(show26::read_card_check(
+        R"({"schema":1,"list":"missing","list_date":null,"cards":0,"prepared":null,"items":[],"pictures":{"needed":0,"present":0,"missing":0,"damaged":0}})",
+        3, card_check::verify).IsObject());
+}
+
 TEST(show26_ignores_missing_or_malformed_metadata_acceptances)
 {
     preview_fixture fixture;

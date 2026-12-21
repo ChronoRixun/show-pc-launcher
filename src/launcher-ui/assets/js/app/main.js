@@ -218,6 +218,10 @@
             if (line) {
                 const card = tile.cards;
                 const text = card.paused ? t('nav.cardsPaused') : !card.busy ? '' :
+                    tile.game.cardChecks && card.operation === 'check' ? t('show26Cards.looking') :
+                    tile.game.cardChecks && card.operation === 'verify' ? t('show26Cards.checking') :
+                    tile.game.cardChecks && card.operation === 'repair' ?
+                        t(card.verifying ? 'show26Cards.checking' : 'show26Cards.repairing') :
                     card.step === 'ratings' ? (card.ratingsTotal ? t('nav.ratingsProgress', {
                         page: card.ratingsPage, total: card.ratingsTotal
                     }) : t('nav.ratingsPreparing')) :
@@ -417,8 +421,10 @@
         status('unlock-all-cards-status', supportsCards && tile.unlockSaveFailed ? t('settings.saveError') : '');
         paintOnline(tile, active);
         $('show26-cards-panel').hidden = !previewCards;
-        $('show26-fetch-cards').disabled = !ready || active || !!previewBusy || locked
-            || !!tile.cards.busy || !!state.settings.offline || !!state.settings.offlineSaved || !!tile.gameUpdate;
+        const cardsBusy = !ready || active || !!previewBusy || locked || !!tile.gameUpdate;
+        $('show26-verify-cards').disabled = cardsBusy;
+        $('show26-card-repair').disabled = cardsBusy;
+        $('show26-fetch-cards').disabled = cardsBusy || !!state.settings.offline || !!state.settings.offlineSaved;
         if (tile.mods) $('mods').setAttribute('title', t('game.modsOn', tile.mods));
         else $('mods').removeAttribute('title');
         $('mods').hidden = !(features.mods || features.rosterSaves);
@@ -777,6 +783,7 @@
                     tile.game = status;
                     if (status.modsKnown) {
                         applyShow26Mods(tile);
+                        if (status.cardChecks && isCurrent(tile)) paintHome();
                         return;
                     }
                 }
@@ -878,16 +885,19 @@
         const card = tile.cards;
         const fallback = Number.isSafeInteger(card.elapsedSeconds);
         const pictureOnly = Number.isSafeInteger(card.pictureTotal) && !card.total;
+        const showList = prefix && tile.game.cardChecks && card.total > 0;
         $(prefix + 'cards-progress-row').hidden = !(card.busy || (!prefix && tile.startingCards)) ||
-            fallback || pictureOnly;
+            (!showList && (fallback || pictureOnly));
         const progress = $(prefix + 'cards-progress');
         if (card.busy && card.total) {
             progress.setAttribute('max', String(card.total));
             progress.setAttribute('value', String(card.page));
         } else progress.removeAttribute('value');
-        const text = t(card.canceling ? 'cards.canceling' : card.step === 'ratings' && !card.total ?
-            'cards.cardsFinished' : card.total ? 'cards.progress' : 'cards.preparing', card);
-        const left = card.step === 'ratings' ? '' : pageTimeLeft(tile, card, 'pageRate');
+        const number = new Intl.NumberFormat(window.LauncherI18n.getLanguage());
+        const text = showList ? t('show26Cards.pages', {page: number.format(card.page), total: number.format(card.total)}) :
+            t(card.canceling ? 'cards.canceling' : card.step === 'ratings' && !card.total ?
+                'cards.cardsFinished' : card.total ? 'cards.progress' : 'cards.preparing', card);
+        const left = card.step === 'ratings' || (prefix && tile.game.cardChecks) ? '' : pageTimeLeft(tile, card, 'pageRate');
         status(prefix + 'cards-progress-text', left ? text + ' · ' + left : text);
         paintCardPictures(tile, window.LauncherI18n.getLanguage(), prefix);
         if (!prefix) paintCardRatings(tile);
@@ -914,7 +924,20 @@
     function paintPreviewCards(tile) {
         const card = tile.cards;
         const content = tile.game.cardContent;
-        paintCardProgress(tile, 'show26-');
+        if (tile.game.cardChecks && card.operation && card.operation !== 'download') {
+            $('show26-cards-progress-row').hidden = true;
+            $('show26-cards-pictures-row').hidden = true;
+        } else paintCardProgress(tile, 'show26-');
+        const action = tile.game.cardChecks && (previewCardMode(content) === 'update' || previewCardsNeedUpdate(card)) ?
+            'show26Cards.update' : 'cards.start';
+        $('show26-fetch-cards').setAttribute('data-i18n', action);
+        $('show26-fetch-cards').textContent = t(action);
+        if (tile.game.cardChecks) {
+            paintShow26CardCheck(tile);
+            return;
+        }
+        for (const id of ['show26-verify-cards', 'show26-card-details', 'show26-card-repair',
+            'show26-card-log', 'show26-card-items', 'show26-card-offline']) $(id).hidden = true;
         const locale = window.LauncherI18n.getLanguage();
         const number = new Intl.NumberFormat(locale);
         const pictures = content?.pictures || 0;
@@ -950,6 +973,106 @@
         status('show26-cards-result', [result, card.message, card.log].filter(Boolean).join(' '));
     }
 
+    function previewCardMode(content) {
+        if (content?.state === 'incomplete') return 'incomplete';
+        return content?.state === 'complete' || content?.catalogue || content?.pictures > 0 ? 'update' : 'first';
+    }
+
+    function previewCardsNeedUpdate(card) {
+        const result = card.check;
+        return !!(result?.pictures && !card.busy && (result.list !== 'ok' || result.pictures.missing ||
+            result.pictures.damaged || (!card.canRepair && ['missing', 'damaged'].includes(result.prepared))));
+    }
+
+    function cardQuantity(key, count, locale, number) {
+        const category = new Intl.PluralRules(locale).select(count);
+        const form = locale === 'ru' && category === 'few' ? 'Few' : count > 0 && category === 'one' ? 'One' : 'Other';
+        return t('show26Cards.' + key + form, {count: number.format(count)});
+    }
+
+    function paintShow26CardCheck(tile) {
+        const card = tile.cards;
+        const content = tile.game.cardContent;
+        const mode = previewCardMode(content);
+        const locale = window.LauncherI18n.getLanguage();
+        const number = new Intl.NumberFormat(locale);
+        const busy = card.busy || tile.startingCards;
+        const checking = card.operation === 'verify' || card.operation === 'repair';
+        const result = !busy && checking ? card.check : null;
+        const offline = state.settings.offline || state.settings.offlineSaved;
+        const issues = result && (result.pictures.missing || result.pictures.damaged);
+        const gameCopies = result?.prepared === 'missing' || result?.prepared === 'damaged';
+        const details = !!(result?.items.length || result?.items_truncated);
+        $('show26-verify-cards').hidden = mode === 'first';
+        $('show26-cancel-cards').hidden = !card.busy;
+        $('show26-cancel-cards').disabled = !!card.canceling;
+        $('show26-card-details').hidden = !details;
+        $('show26-card-repair').hidden = !result || !card.canRepair;
+        const downloadFailed = card.operation === 'download' && card.code !== 'listFailed';
+        $('show26-card-log').hidden = busy || !(checking || downloadFailed) || card.result !== 'failed' || !card.log;
+        status('show26-card-offline', offline && !busy ? t('cards.offline') : '');
+        const imported = content?.import;
+        const date = cardImportDate(imported, locale);
+        const importLine = date && (mode !== 'incomplete' || typeof imported.changed === 'boolean') ?
+            t(imported.changed === false ? 'cards.checked' : 'cards.imported', {count: number.format(imported.cards), date}) : '';
+        status('show26-cards-status', busy ? '' : [
+            mode === 'incomplete' ? t('show26Cards.kept') : '', importLine ||
+                (mode === 'update' && !result ? t('show26Cards.available') : '')
+        ].filter(Boolean).join(' '));
+        const counts = /^(\d+)\/(\d+)$/.exec(card.progress || '');
+        let progress = '';
+        if (card.busy) {
+            if (card.canceling) progress = t('cards.canceling');
+            else if (card.operation === 'check') progress = t('show26Cards.looking');
+            else if (checking) progress = counts ? t('show26Cards.checkPictures',
+                {done: number.format(+counts[1]), total: number.format(+counts[2])}) :
+                t(card.verifying || card.operation === 'verify' ? 'show26Cards.checking' : 'show26Cards.repairing');
+            else if (Number.isSafeInteger(card.elapsedSeconds)) progress = t('show26.cardsWorking');
+        }
+        status('show26-cards-fallback', progress);
+        let message = '';
+        if (card.result === 'canceled') message = t(checking || card.operation === 'check' ?
+            'show26Cards.canceled' : 'show26.cardsCanceled');
+        else if (!busy && card.result === 'failed') {
+            if (checking) message = t('show26Cards.didNotFinish');
+            else if (card.code === 'listFailed' || card.operation === 'check')
+                message = t(card.hadCards ? 'show26Cards.siteFailed' : 'show26Cards.siteFailedEmpty');
+            else message = [t('show26.cardsFailed'), card.message].filter(Boolean).join(' ');
+        } else if (result) {
+            if (result.list !== 'ok') message = t('show26Cards.badList');
+            else if (issues) message = [
+                result.pictures.missing && cardQuantity('missing', result.pictures.missing, locale, number),
+                result.pictures.damaged && cardQuantity('damaged', result.pictures.damaged, locale, number),
+                t('show26Cards.onlyNeeded')
+            ].filter(Boolean).join(' ');
+            else if (card.canRepair) message = t('show26Cards.textures');
+            else if (gameCopies) message = t('show26Cards.badTextures');
+            else {
+                const date = cardImportDate({cards: result.cards, date: result.list_date?.slice(0, 10),
+                    finished: result.list_date}, locale);
+                const cards = cardQuantity('cards', result.cards, locale, number);
+                const pictures = cardQuantity('pictures', result.pictures.needed, locale, number);
+                message = t('show26Cards.complete', {cards, pictures}) +
+                    (date ? ' ' + t('show26Cards.listDate', {date}) : '');
+            }
+        }
+        const verify = $('show26-verify-cards');
+        const label = !busy && checking && card.result === 'failed' ? 'show26Cards.tryAgain' : 'show26Cards.verify';
+        verify.setAttribute('data-i18n', label);
+        verify.textContent = t(label);
+        const list = $('show26-card-items');
+        list.hidden = !details || !tile.cardDetails;
+        $('show26-card-details').setAttribute('aria-expanded', String(!list.hidden));
+        if (!list.hidden) {
+            list.textContent = '';
+            for (const row of result.items) list.appendChild(make('li', '', t('show26Cards.' + row.state + 'Item', {card: row.card})));
+            if (result.items_truncated) list.appendChild(make('li', '', t('show26Cards.more')));
+        }
+        const announcement = $('show26-cards-result');
+        announcement.hidden = false;
+        if (announcement.textContent !== message) announcement.textContent = message;
+    }
+
     // What the first import costs: without the 1.21 update most card pictures are not in the game files.
     function cardsNote(card) {
         return card.gameUpdate === true ? 'cards.note' : card.gameUpdate === false ? 'cards.noteBase' : 'cards.noteUnknown';
@@ -957,6 +1080,10 @@
 
     function cardDownloadNotice(tile) {
         const game = tile.desc.key;
+        if (game === 'show26' && tile.game.cardChecks) {
+            const count = new Intl.NumberFormat(window.LauncherI18n.getLanguage()).format(3000);
+            return t('show26Cards.first', {count}) + ' ' + t('cards.canCancel');
+        }
         const duration = game === show23Game.key ? cardsNote(tile.cards) :
             game === 'show20' ? (tile.cards.ratings ? 'cards.firstShow20Ratings' : 'cards.firstShow20') : 'cards.firstLong';
         return [t(duration), t('cards.canCancel'), ...(game === 'show26' ? [] : [t('cards.resumes')])].join(' ');
@@ -1030,7 +1157,7 @@
         bar.setAttribute('value', String(card.pictures));
         const number = new Intl.NumberFormat(locale);
         const text = t('cards.pictures', { done: number.format(card.pictures), total: number.format(card.pictureTotal) });
-        const left = picturesLeft(tile, card);
+        const left = prefix && tile.game.cardChecks ? '' : picturesLeft(tile, card);
         $(prefix + 'cards-pictures-text').textContent = left ? text + ' · ' + left : text;
     }
 
@@ -1349,30 +1476,107 @@
         await run(tile.desc.commands.cancelSetup, { downloadOnly: true });
     }
 
-    async function fetchPreviewCards() {
-        const tile = cur();
-        if (!tile.desc.features.preview || $('show26-fetch-cards').disabled) return;
-        if (!completedCardImport(tile) && !await confirmCardDownload(tile)) return;
-        if (!isCurrent(tile) || $('show26-fetch-cards').disabled) return;
+    async function runPreviewCardTask(tile, operation, start, poll) {
+        const guarded = tile.game.cardChecks;
+        const hadCards = !!tile.game.cardContent?.catalogue;
         tile.startingCards = true;
-        tile.cards = { busy: true, elapsedSeconds: 0 };
+        tile.cardDetails = false;
+        tile.cards = { operation, hadCards, busy: true, elapsedSeconds: 0 };
         paintHome();
+        if (guarded && isCurrent(tile)) $('show26-cancel-cards').focus();
+        const request = async command => {
+            if (!guarded) return run(command);
+            let timer;
+            try {
+                return await Promise.race([run(command), new Promise(resolve => { timer = setTimeout(resolve, 15000); })]);
+            } finally {
+                clearTimeout(timer);
+            }
+        };
         try {
-            let reply = await run(tile.desc.commands.cards);
+            const started = Date.now();
+            let canceledAt;
+            let reply = await request(start);
             for (;;) {
-                tile.cards = reply || { result: 'failed' };
+                if (guarded) {
+                    const now = Date.now();
+                    if (tile.cards.canceling || reply?.canceling) canceledAt ??= now;
+                    const stalled = reply?.busy && ((operation === 'check' && now - started >= 75000) ||
+                        (canceledAt !== undefined && now - canceledAt >= 15000));
+                    if (typeof reply?.busy !== 'boolean' || stalled) {
+                        await request(tile.desc.commands.cancelCards);
+                        reply = {busy: false, result: canceledAt !== undefined ? 'canceled' : 'failed', log: reply?.log};
+                    }
+                }
+                tile.cards = { ...(reply || { result: 'failed' }), operation, hadCards };
                 paintHome();
                 if (!tile.cards.busy) break;
                 await sleep(250);
-                reply = await run(tile.desc.commands.cardsStatus);
+                reply = await request(poll);
             }
         } catch (error) {
-            tile.cards = { result: 'failed' };
+            tile.cards = { operation, hadCards, result: 'failed' };
             throw error;
         } finally {
             tile.startingCards = false;
             await gameState(tile);
         }
+        return tile.cards;
+    }
+
+    function focusPreviewCards(tile, ...ids) {
+        if (!isCurrent(tile) || state.page !== 'game') return;
+        const target = [...ids, 'show26-verify-cards', 'show26-fetch-cards', 'play'].map($)
+            .find(button => !button.hidden && !button.disabled);
+        target?.focus();
+    }
+
+    async function fetchPreviewCards() {
+        const tile = cur();
+        if (!tile.desc.features.preview || $('show26-fetch-cards').disabled || tile.confirmingCards) return;
+        if (tile.game.cardChecks) {
+            const direct = previewCardsNeedUpdate(tile.cards);
+            const mode = previewCardMode(tile.game.cardContent);
+            if (!direct && mode === 'update') {
+                const report = await runPreviewCardTask(tile, 'check', 'check-show26-cards', 'get-show26-card-check');
+                if (!report.check || !isCurrent(tile) || state.page !== 'game') {
+                    focusPreviewCards(tile, 'show26-fetch-cards');
+                    return;
+                }
+                const {new_cards: count, local_list_date: listDate, local_cards: cards} = report.check;
+                const locale = window.LauncherI18n.getLanguage();
+                const date = cardImportDate({cards, date: listDate?.slice(0, 10), finished: listDate}, locale);
+                const notNow = {label: t('launcherUpdate.notNow'), cancel: true};
+                const message = count ? cardQuantity('new', count, locale, new Intl.NumberFormat(locale)) :
+                    t(date ? 'show26Cards.noNewDate' : 'show26Cards.noNew', {date});
+                const buttons = count ? [t('show26Cards.update'), notNow] : [notNow, t('show26Cards.anyway')];
+                tile.confirmingCards = true;
+                let choice;
+                try {
+                    choice = await window.showMessageBox(t('show26Cards.update'), message + ' ' + t('show26Cards.duration'), buttons);
+                } finally {
+                    tile.confirmingCards = false;
+                    focusPreviewCards(tile, 'show26-fetch-cards');
+                }
+                if (choice !== (count ? 0 : 1)) return;
+            }
+            if (!direct && mode === 'first' && !await confirmCardDownload(tile)) {
+                focusPreviewCards(tile, 'show26-fetch-cards');
+                return;
+            }
+        } else if (!completedCardImport(tile) && !await confirmCardDownload(tile)) return;
+        if (!isCurrent(tile) || $('show26-fetch-cards').disabled) return;
+        await runPreviewCardTask(tile, 'download', tile.desc.commands.cards, tile.desc.commands.cardsStatus);
+        if (tile.game.cardChecks) focusPreviewCards(tile, 'show26-fetch-cards');
+    }
+
+    async function verifyPreviewCards(repair = false) {
+        const tile = cur();
+        const button = $(repair ? 'show26-card-repair' : 'show26-verify-cards');
+        if (!tile.desc.features.preview || !tile.game.cardChecks || button.hidden || button.disabled) return;
+        if (repair) await runPreviewCardTask(tile, 'repair', 'repair-show26-cards', 'get-show26-card-repair');
+        else await runPreviewCardTask(tile, 'verify', 'verify-show26-cards', 'get-show26-card-verify');
+        focusPreviewCards(tile, 'show26-card-details', 'show26-card-repair', 'show26-verify-cards');
     }
 
     async function pickPackage(title) {
@@ -3232,7 +3436,15 @@
         bind('play', 'click', () => startPlay('online'));
         bind('game-update-check', 'click', checkHomeUpdates);
         bind('show26-play-offline', 'click', () => startPlay('offline'));
-        bind('show26-fetch-cards', 'click', fetchPreviewCards);
+        bind('show26-fetch-cards', 'click', () => fetchPreviewCards());
+        bind('show26-verify-cards', 'click', () => verifyPreviewCards());
+        bind('show26-card-repair', 'click', () => verifyPreviewCards(true));
+        bind('show26-card-details', 'click', () => {
+            const tile = cur();
+            tile.cardDetails = !tile.cardDetails;
+            paintShow26CardCheck(tile);
+        });
+        bind('show26-card-log', 'click', () => run('open-show26-card-log', {action: cur().cards.operation}));
         bind('show26-cancel-cards', 'click', async () => {
             const tile = cur();
             if (await run(tile.desc.commands.cancelCards) && tile.cards.busy) {

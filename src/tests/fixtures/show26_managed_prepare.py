@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import msvcrt
+import runpy
 import shutil
 import sys
 from tempfile import TemporaryDirectory
@@ -75,6 +76,24 @@ def prepare():
     cache = Path(flags[flags.index("--import-cache") + 1]).resolve()
     assert run == root / "run" and cache == root / "import-cache"
     package = Path(__file__).resolve().parents[1]
+    card_fixture = package / "tools/show26_card_checks.py"
+    if card_fixture.is_file():
+        control = dump.parent / "card-check.txt"
+        if flags[-1] in ("--verify-cards", "--check-new-cards"):
+            runpy.run_path(str(card_fixture))["run_check"](flags[-1], dump, run, flags)
+        if "--fetch-card-art" in flags:
+            mode = control.read_text(encoding="ascii")
+            print("import: page 1/146", flush=True)
+            if mode == "list-fail":
+                sys.exit("Prepare failed: fixture card site failure")
+            if mode == "stop-list":
+                time.sleep(90)
+            if mode == "stop-pictures":
+                (cache / "cards/items-mlb_card.json").write_text("[1]", encoding="ascii")
+                print("import: pictures 0/2 0 bytes", flush=True)
+                time.sleep(90)
+        if "--update-in-place" in flags and control.is_file() and control.read_text(encoding="ascii") == "textures":
+            control.write_text("complete", encoding="ascii")
     manifest, sums = package / "show26-package.json", package / "SHA256SUMS.txt"
     version = json.loads(manifest.read_bytes())["version"]
     inputs = {"dump": str(dump), "title": "PPSA30630", "version": "01.018.000", "h2h": False}
@@ -137,6 +156,7 @@ def prepare():
     if "--fetch-card-art" in flags:
         current = json.loads(selection.read_bytes())
         assert current["package"]["version"] == version
+        assert current["input_key"] == key
         (cache / "card-art").mkdir(exist_ok=True)
         (cache / "card-art/card.webp").write_bytes(b"cached artwork")
         cards = cache / "cards"

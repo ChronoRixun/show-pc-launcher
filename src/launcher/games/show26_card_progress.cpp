@@ -7,6 +7,8 @@
 #include <rapidjson/writer.h>
 #include <versions/records.hpp>
 
+#include <set>
+
 namespace show26
 {
     namespace
@@ -164,6 +166,123 @@ namespace show26
         writer.EndObject();
         return paths::atomically_write(paths::inspect(record.parent_path()), record.filename(),
             std::string(buffer.GetString(), buffer.GetSize()) + '\n');
+    }
+
+    std::string_view card_state_name(const card_state state)
+    {
+        switch (state)
+        {
+        case card_state::complete: return "complete";
+        case card_state::incomplete: return "incomplete";
+        default: return "unknown";
+        }
+    }
+
+    card_state read_card_state(const std::filesystem::path& record, const std::string_view install)
+    {
+        const auto text = versions::read_record(record, 256);
+        const auto separator = text.find('\n');
+        if (separator == text.npos || std::string_view(text).substr(0, separator) != install)
+            return card_state::unknown;
+        const auto state = std::string_view(text).substr(separator + 1);
+        if (state == "complete\n") return card_state::complete;
+        if (state == "incomplete\n") return card_state::incomplete;
+        return card_state::unknown;
+    }
+
+    bool write_card_state(const std::filesystem::path& record, const std::string_view install, const card_state state)
+    {
+        return paths::atomically_write(paths::inspect(record.parent_path()), record.filename(),
+            std::string(install) + '\n' + std::string(card_state_name(state)) + '\n');
+    }
+
+    namespace
+    {
+        bool unique_object(const rapidjson::Value& value)
+        {
+            if (!value.IsObject()) return false;
+            std::set<std::string_view> names;
+            for (auto member = value.MemberBegin(); member != value.MemberEnd(); ++member)
+                if (!names.emplace(member->name.GetString(), member->name.GetStringLength()).second) return false;
+            return true;
+        }
+
+        bool count_field(const rapidjson::Value& value, const char* name)
+        {
+            const auto member = value.FindMember(name);
+            return member != value.MemberEnd() && member->value.IsUint();
+        }
+
+        bool date_field(const rapidjson::Value& value, const char* name)
+        {
+            const auto member = value.FindMember(name);
+            return member != value.MemberEnd() &&
+                (member->value.IsNull() || show23::valid_card_timestamp(field(value, name)));
+        }
+
+        bool valid_verify(rapidjson::Document& doc, unsigned exit_code)
+        {
+            const auto list = field(doc, "list");
+            if ((list != "ok" && list != "missing" && list != "damaged") ||
+                !date_field(doc, "list_date") || !count_field(doc, "cards") || !doc.HasMember("prepared") ||
+                !doc.HasMember("pictures") || !doc.HasMember("items") || !doc["items"].IsArray()) return false;
+            const auto prepared = field(doc, "prepared");
+            if (!doc["prepared"].IsNull() && prepared != "ok" && prepared != "missing" && prepared != "damaged")
+                return false;
+            const auto& counts = doc["pictures"];
+            if (!unique_object(counts) || !count_field(counts, "needed") || !count_field(counts, "present") ||
+                !count_field(counts, "missing") || !count_field(counts, "damaged")) return false;
+            const auto missing = counts["missing"].GetUint(), damaged = counts["damaged"].GetUint();
+            const auto needed = counts["needed"].GetUint();
+            const auto issues = std::uint64_t{missing} + damaged;
+            if (counts["present"].GetUint() + issues != needed || needed > doc["cards"].GetUint() ||
+                (list == "ok" && doc["list_date"].IsNull()) ||
+                (list != "ok" && (doc["cards"].GetUint() || needed || !doc["prepared"].IsNull())) ||
+                (needed && doc["prepared"].IsNull())) return false;
+            auto& items = doc["items"];
+            const bool truncated = doc.HasMember("items_truncated");
+            if (truncated && !doc["items_truncated"].IsTrue()) return false;
+            if (items.Size() > issues) return false;
+            for (const auto& item : items.GetArray())
+            {
+                if (!unique_object(item) || field(item, "card").empty()) return false;
+                const auto state = field(item, "state");
+                if (state != "missing" && state != "damaged") return false;
+            }
+            if (items.Size() > 200) items.Erase(items.Begin() + 200, items.End());
+            const bool attention = list != "ok" || issues || prepared == "missing" || prepared == "damaged";
+            if (!truncated && items.Size() < issues)
+                doc.AddMember("items_truncated", true, doc.GetAllocator());
+            return exit_code == (attention ? 3u : 0u);
+        }
+    }
+
+    rapidjson::Document read_card_check(std::string_view line, const unsigned exit_code, const card_check check)
+    {
+        rapidjson::Document doc;
+        if ((exit_code != 0 && exit_code != 3) || line.empty() || line.size() > card_result_limit ||
+            line.find_first_of(std::string_view("\0\r\n", 3)) != line.npos) return doc;
+        doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(line.data(), line.size());
+        if (doc.HasParseError() || !unique_object(doc) || !count_field(doc, "schema") || doc["schema"].GetUint() != 1)
+            doc.SetNull();
+        else if (check == card_check::verify)
+        {
+            if (!valid_verify(doc, exit_code)) doc.SetNull();
+        }
+        else if (!count_field(doc, "local_cards") || !count_field(doc, "remote_cards") || !count_field(doc, "new_cards") ||
+            !date_field(doc, "local_list_date") || !doc.HasMember("series_changed") || !doc["series_changed"].IsBool() ||
+            doc["new_cards"].GetUint() > doc["remote_cards"].GetUint() ||
+            exit_code != (doc["new_cards"].GetUint() || doc["series_changed"].GetBool() ? 3u : 0u))
+            doc.SetNull();
+        return doc;
+    }
+
+    bool card_check_can_repair(const rapidjson::Value& result)
+    {
+        if (!result.IsObject() || field(result, "list") != "ok") return false;
+        const auto prepared = field(result, "prepared");
+        return (prepared == "missing" || prepared == "damaged") &&
+            result["pictures"]["missing"].GetUint() == 0 && result["pictures"]["damaged"].GetUint() == 0;
     }
 
     card_download_progress::card_download_progress(const std::filesystem::path& package, clock::time_point now,

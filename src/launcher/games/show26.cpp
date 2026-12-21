@@ -29,6 +29,7 @@ namespace show26
                                        const bool option_rejected)
     {
         render_support support;
+        support.card_checks = version == "0.1.17-beta.1";
         if (option_rejected && versions::valid_version(version))
         {
             support.legacy = true;
@@ -41,7 +42,18 @@ namespace show26
         rapidjson::Document doc;
         doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(output.data(), output.size());
         if (doc.HasParseError() || !doc.IsObject() || !doc.HasMember("schema") || !doc["schema"].IsInt() ||
-            doc["schema"].GetInt() != 1 || !doc.HasMember("render_sizes") || !doc["render_sizes"].IsArray() ||
+            doc["schema"].GetInt() != 1) return support;
+        const auto capabilities = doc.FindMember("capabilities");
+        const auto has_capability = [&](std::string_view name)
+        {
+            return capabilities != doc.MemberEnd() && capabilities->value.IsArray() &&
+                std::ranges::any_of(capabilities->value.GetArray(), [name](const auto& entry)
+                {
+                    return entry.IsString() && std::string_view(entry.GetString(), entry.GetStringLength()) == name;
+                });
+        };
+        support.card_checks |= has_capability("card-checks-v1");
+        if (!doc.HasMember("render_sizes") || !doc["render_sizes"].IsArray() ||
             !doc.HasMember("experimental_render_sizes") || !doc["experimental_render_sizes"].IsArray()) return support;
         support.reported = true;
         const auto read = [](const rapidjson::Value& list, auto& sizes)
@@ -64,14 +76,7 @@ namespace show26
                         listed[static_cast<unsigned>(*setting)] = true;
             support.shadow_scale = std::ranges::all_of(listed, [](bool value) { return value; });
         }
-        if (const auto capabilities = doc.FindMember("capabilities");
-            capabilities != doc.MemberEnd() && capabilities->value.IsArray())
-        {
-            support.mod_overlay = std::ranges::any_of(capabilities->value.GetArray(), [](const auto& entry)
-            {
-                return entry.IsString() && std::string_view(entry.GetString(), entry.GetStringLength()) == "mod-overlay-v1";
-            });
-        }
+        support.mod_overlay = has_capability("mod-overlay-v1");
         return support;
     }
 

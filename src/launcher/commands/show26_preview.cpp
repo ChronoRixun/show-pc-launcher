@@ -60,7 +60,7 @@ namespace commands::show26_preview
         constexpr auto server_ignored_prefix = L"PYTHON";
 
         enum class task { none, setup, verify, cards, play, download, update, restore, cleanup,
-            render_probe, render, count };
+            render_probe, render, check_cards, verify_cards, repair_cards, count };
         enum class step { check, download, verify, prepare, carry, finish };
         struct outcome
         {
@@ -75,6 +75,8 @@ namespace commands::show26_preview
             std::vector<game_mods::skipped_pack> skipped;
             show26::play_diagnostic play_diagnostic{};
             bool file_warning{};
+            std::string card_report{}, card_install{};
+            bool repair_cards{};
         };
         struct selection
         {
@@ -95,6 +97,8 @@ namespace commands::show26_preview
         show23::card_progress cards_progress;
         std::optional<std::uint64_t> pictures_saved;
         std::chrono::steady_clock::time_point cards_started;
+        std::string card_verify_progress;
+        bool card_repair_verifying{};
         std::uint64_t bytes_done{}, bytes_total{};
         double bytes_per_second{};
         std::optional<std::uint64_t> kept_bytes;
@@ -151,9 +155,47 @@ namespace commands::show26_preview
         fs::path install_root() { return persistent::root(data_root()); }
         std::string launcher_version() { return launcher_update::running_version(); }
 
+        bool card_check_task(const task operation)
+        {
+            return operation == task::check_cards || operation == task::verify_cards || operation == task::repair_cards;
+        }
+
+        fs::path managed_card_state(const fs::path& root) { return root / "launcher-card-state.txt"; }
+        std::string card_install_key(const fs::path& dump) { return versions::sha256(path_to_utf8(dump)); }
+
+        bool reset_card_state(const fs::path& record, const fs::path& dump)
+        {
+            // Release the file pin before replacing the record.
+            const bool present = paths::inspect(record, true).present;
+            return !present || show26::write_card_state(record, card_install_key(dump), show26::card_state::unknown);
+        }
+
         fs::path legacy_card_import_record(const selection& selected)
         {
             return data_root() / "user" / ("show26-card-import-" + selected.run_id + ".json");
+        }
+
+        fs::path legacy_card_state(const selection& selected)
+        {
+            auto record = legacy_card_import_record(selected);
+            return record.replace_extension(".state");
+        }
+
+        // Compare the two live catalogue files. The publisher tool logs the last page
+        // before publishing these, and publishes them before it starts on pictures.
+        auto card_catalogue_revision(const fs::path& catalogue)
+        {
+            std::array<std::optional<std::array<DWORD, 4>>, 2> revision;
+            const std::array names{"manifest.json", "items-mlb_card.json"};
+            for (std::size_t i = 0; i < names.size(); ++i)
+            {
+                const auto file = paths::inspect(catalogue / names[i], true, true, true);
+                BY_HANDLE_FILE_INFORMATION info{};
+                if (file.present && !file.pins.empty() && GetFileInformationByHandle(file.pins.back().get(), &info))
+                    revision[i] = std::array{info.nFileIndexHigh, info.nFileIndexLow,
+                        info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime};
+            }
+            return revision;
         }
 
         outcome card_fetch_finished(const fs::path& record, const show26::card_content& previous,
@@ -713,6 +755,23 @@ namespace commands::show26_preview
             return result;
         }
 
+        std::string last_card_line(HANDLE file, std::size_t limit)
+        {
+            LARGE_INTEGER size{};
+            if (!GetFileSizeEx(file, &size) || size.QuadPart <= 0) return {};
+            const auto length = static_cast<std::uint64_t>(size.QuadPart);
+            const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(length, limit + 3));
+            std::string tail(count, '\0');
+            if (!paths::read_at(file, length - count, tail)) return {};
+            std::string_view line(tail);
+            if (line.ends_with('\n')) line.remove_suffix(1);
+            if (line.ends_with('\r')) line.remove_suffix(1);
+            const auto end = line.rfind('\n');
+            if (end != line.npos) line.remove_prefix(end + 1);
+            else if (length != count) return {};
+            return line.size() <= limit ? std::string(line) : std::string{};
+        }
+
         outcome invoke(const show26::package& runtime, const fs::path& script,
             std::span<const std::wstring> args, std::stop_token stop_token, task operation = task::none,
             bool keep_log = false, const std::function<void()>& started = {}, bool confirming = false,
@@ -728,6 +787,7 @@ namespace commands::show26_preview
             // Legacy Play also calls the wrapper with --dry-run, which runs the same start check.
             const bool check_files = script == runtime.play && (operation == task::play ||
                 (operation == task::none && !args.empty() && args.front() == L"--dry-run"));
+            const bool card_check = operation == task::check_cards || operation == task::verify_cards;
             SECURITY_ATTRIBUTES inherited{sizeof(inherited), nullptr, TRUE};
             const paths::handle output(CreateFileW(output_path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherited,
                 CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
@@ -744,7 +804,7 @@ namespace commands::show26_preview
                     FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                     FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
             };
-            if ((progress || check_files) && output) reader = open_reader();
+            if ((progress || check_files || card_check) && output) reader = open_reader();
             std::vector<std::wstring> command{L"-E", L"-s", L"-B", L"-u", L"-X", L"utf8", script.native()};
             command.insert(command.end(), args.begin(), args.end());
             std::vector<show23::environment_entry> environment;
@@ -827,13 +887,25 @@ namespace commands::show26_preview
                     if (!stop_token.stop_requested()) results[static_cast<std::size_t>(task::play)].file_warning = true;
                 }
             };
-            const auto deadline = std::chrono::steady_clock::now() + 10s;
+            const auto deadline = std::chrono::steady_clock::now() + (operation == task::check_cards ? 60s : 10s);
             while (child.running() && !stop_token.stop_requested())
             {
-                if (operation == task::render_probe && std::chrono::steady_clock::now() >= deadline)
+                if ((operation == task::render_probe || operation == task::check_cards) &&
+                    std::chrono::steady_clock::now() >= deadline)
                 {
                     child.stop();
-                    return {"Show 26 render size capability check timed out.", log_path};
+                    return {operation == task::render_probe ? "Show 26 render size capability check timed out." :
+                        "The Show 26 card site check timed out.", log_path};
+                }
+                if (operation == task::verify_cards && reader)
+                {
+                    constexpr std::string_view prefix = "verify: pictures ";
+                    const auto line = last_card_line(reader.get(), 64);
+                    if (line.starts_with(prefix))
+                    {
+                        std::lock_guard lock(mutex);
+                        card_verify_progress = line.substr(prefix.size());
+                    }
                 }
                 if (started) started();
                 follow_cards(false);
@@ -843,7 +915,8 @@ namespace commands::show26_preview
             if (stop_token.stop_requested())
             {
                 child.stop();
-                return {};
+                if (progress) follow_cards(true);
+                return {{}, card_check || progress ? log_path : ""};
             }
             if (started) started();
             follow_cards(true);
@@ -852,6 +925,24 @@ namespace commands::show26_preview
             if (check_files && !reader) reader = open_reader();
             follow_files(128);
             const auto code = child.exit_code();
+            if (card_check)
+            {
+                if (!reader) reader = open_reader();
+                const auto report = show26::read_card_check(reader ? last_card_line(reader.get(), show26::card_result_limit) : "",
+                    code.value_or(1), operation == task::verify_cards ? show26::card_check::verify : show26::card_check::new_cards);
+                outcome result{{}, log_path};
+                if (report.IsNull()) result.message = "The Show 26 card check did not finish.";
+                else
+                {
+                    rapidjson::StringBuffer json;
+                    rapidjson::Writer<rapidjson::StringBuffer> writer(json);
+                    report.Accept(writer);
+                    result.card_report.assign(json.GetString(), json.GetSize());
+                    result.repair_cards = operation == task::verify_cards && show26::card_check_can_repair(report);
+                    result.exit_code = code;
+                }
+                return result;
+            }
             if (code == 0)
             {
                 outcome result{{}, keep_log ? log_path : ""};
@@ -944,12 +1035,12 @@ namespace commands::show26_preview
                 (output.find("unrecognized arguments: --capabilities") != output.npos ||
                  output.find("the following arguments are required: mode") != output.npos);
             const auto support = show26::read_render_support(runtime.version, result.message.empty() ? output : "", rejected);
-            if (!log.empty() && support.recognized())
+            if (!log.empty() && (support.recognized() || support.card_checks))
             {
                 std::error_code ignored;
                 fs::remove(log, ignored);
             }
-            if (support.recognized() && !stop.stop_requested())
+            if ((support.recognized() || support.card_checks) && !stop.stop_requested())
             {
                 std::lock_guard lock(mutex);
                 render_fingerprint = runtime.fingerprint;
@@ -1016,6 +1107,67 @@ namespace commands::show26_preview
         std::vector<std::wstring> prepare_args(const fs::path& dump, const fs::path& root, const wchar_t* action)
         {
             return {dump.native(), (root / "run").native(), action, L"--import-cache", (root / "import-cache").native()};
+        }
+
+        outcome run_card_check(const show26::package& runtime, const fs::path& dump, const fs::path& run,
+            const fs::path& cache, const fs::path& record, const task operation, const std::stop_token stop)
+        {
+            const auto install = card_install_key(dump);
+            const auto identity = path_to_utf8(record) + '\n' + install + '\n' + runtime.fingerprint;
+            if (operation == task::repair_cards)
+            {
+                {
+                    std::lock_guard lock(mutex);
+                    const auto& verify = results[static_cast<std::size_t>(task::verify_cards)];
+                    if (cache.empty() || !verify.repair_cards || verify.card_install != identity)
+                        return {"Verify the Show 26 card files before repairing them."};
+                }
+                // Use the prepared render size and the package's normal offline preparation.
+                auto args = prepare_args(dump, run.parent_path(), L"--update-in-place");
+                const auto height = show26::prepared_render_size(run);
+                append_render_flags(args, capabilities(runtime, stop), height, true, height != show26::render_size::full);
+                const auto repair = invoke(runtime, runtime.prepare, args, stop, operation, true);
+                if (!repair.message.empty() || stop.stop_requested()) return repair;
+                std::lock_guard lock(mutex);
+                card_repair_verifying = true;
+            }
+            const bool verify = operation != task::check_cards;
+            std::vector<std::wstring> args{dump.native(), run.native()};
+            if (!cache.empty()) args.insert(args.end(), {L"--import-cache", cache.native()});
+            args.emplace_back(verify ? L"--verify-cards" : L"--check-new-cards");
+            auto result = invoke(runtime, runtime.prepare, args, stop, verify ? task::verify_cards : task::check_cards, true);
+            if (verify && result.exit_code && !stop.stop_requested())
+            {
+                const auto state = *result.exit_code == 0 ? show26::card_state::complete : show26::card_state::incomplete;
+                if (!show26::write_card_state(record, install, state))
+                    return {"Could not save the Show 26 card status.", result.log};
+                result.card_install = identity;
+                result.repair_cards &= !cache.empty();
+            }
+            return result;
+        }
+
+        outcome fetch_cards_with_state(const show26::package& runtime, const std::vector<std::wstring>& args,
+            const fs::path& dump, const fs::path& record, const fs::path& catalogue, const std::stop_token stop)
+        {
+            const auto install = card_install_key(dump);
+            const auto earlier = show26::read_card_state(record, install);
+            const auto revision = card_catalogue_revision(catalogue);
+            if (!show26::write_card_state(record, install, show26::card_state::incomplete))
+                return {"Could not save the Show 26 card status."};
+            auto result = invoke(runtime, runtime.prepare, args, stop, task::cards, true);
+            if (result.message.empty() && !stop.stop_requested())
+            {
+                if (!show26::write_card_state(record, install, show26::card_state::complete))
+                    return {"Could not save the Show 26 card status.", result.log};
+            }
+            else if (revision == card_catalogue_revision(catalogue))
+            {
+                if (!show26::write_card_state(record, install, earlier))
+                    return {"Could not restore the Show 26 card status.", result.log};
+                if (!stop.stop_requested() && result.exit_code) result.code = "listFailed";
+            }
+            return result;
         }
 
         void managed_render_flags(std::vector<std::wstring>& args, const show26::render_support& support,
@@ -1097,6 +1249,8 @@ namespace commands::show26_preview
 
             state.dump = dump;
             if (operation == task::setup) advance(step::finish);
+            if (operation == task::setup && !reset_card_state(managed_card_state(root), dump))
+                return {"Could not reset the Show 26 card status."};
             if (!persistent::write(root, state)) return {"Could not save the pending Show 26 package selection."};
             {
                 std::lock_guard lock(mutex);
@@ -1177,8 +1331,15 @@ namespace commands::show26_preview
             if (dump.error != paths::path_error::none || !dump.directory || overlaps(dump.path, data_root()))
                 return {"The Show 26 PS5 app0 folder is missing or unsafe."};
             const auto run = root / "run";
+            if (card_check_task(operation))
+            {
+                if (!support.card_checks || !regular(run / "preview26.json"))
+                    return {"This Show 26 install does not support card checks."};
+                return run_card_check(runtime, dump.path, run, root / "import-cache", managed_card_state(root), operation, stop);
+            }
+            const bool tracked_download = operation == task::cards && support.card_checks;
             const auto prepared = persistent::prepared_key(root, runtime);
-            if (operation == task::render || (operation != task::verify && !prepared.empty() &&
+            if (operation == task::render || (operation != task::verify && !tracked_download && !prepared.empty() &&
                 show26::prepared_render_size(run) != render))
             {
                 const auto result = refresh_managed_render(root, state, runtime, dump.path, support, render,
@@ -1193,7 +1354,8 @@ namespace commands::show26_preview
                 if (!result.message.empty() || stop.stop_requested()) return result;
                 return {"The Show 26 package and prepared files verified."};
             }
-            if (persistent::prepared_key(root, runtime) != state.selected().input_key)
+            const auto current = persistent::prepared_key(root, runtime);
+            if (current.empty() || current != state.selected().input_key)
             {
                 auto args = prepare_args(dump.path, root, L"--update-in-place");
                 managed_render_flags(args, support, render, root);
@@ -1206,8 +1368,9 @@ namespace commands::show26_preview
             {
                 const auto previous = show26::read_managed_card_content(root);
                 auto args = prepare_args(dump.path, root, L"--fetch-card-art");
-                managed_render_flags(args, support, render, root);
-                const auto result = invoke(runtime, runtime.prepare, args, stop, operation, true);
+                managed_render_flags(args, support, tracked_download ? show26::prepared_render_size(run) : render, root);
+                const auto result = tracked_download ? fetch_cards_with_state(runtime, args, dump.path, managed_card_state(root),
+                    root / "import-cache" / "cards", stop) : invoke(runtime, runtime.prepare, args, stop, operation, true);
                 if (!result.message.empty() || stop.stop_requested()) return result;
                 return card_fetch_finished(show26::managed_card_import_record(root), previous,
                     show26::read_managed_card_content(root), result.log);
@@ -1400,6 +1563,23 @@ namespace commands::show26_preview
                 return {"Use Restore previous before reopening a legacy Show 26 run."};
             const auto support = capabilities(runtime, stop_token, operation == task::render_probe);
             if (operation == task::render_probe || stop_token.stop_requested()) return {};
+            if (card_check_task(operation) || (operation == task::cards && support.card_checks))
+            {
+                if (!support.card_checks || selected.run_id.empty() || !prepared(selected))
+                    return {"This Show 26 install does not support card checks."};
+                const auto record = legacy_card_state(selected);
+                if (card_check_task(operation))
+                    return run_card_check(runtime, dump.path, selected.run(), {}, record, operation, stop_token);
+                auto args = std::vector<std::wstring>{dump.path.native(), selected.run().native(), L"--fetch-card-art"};
+                append_render_flags(args, support, show26::prepared_render_size(selected.run()), true);
+                const auto stamp = legacy_card_import_record(selected);
+                const auto previous = show26::read_card_content(runtime.root, selected.run(), stamp);
+                const auto result = fetch_cards_with_state(runtime, args, dump.path, record,
+                    runtime.root / "server/content" / show26::title_id / "cards", stop_token);
+                if (!result.message.empty() || stop_token.stop_requested()) return result;
+                return card_fetch_finished(stamp, previous, show26::read_card_content(runtime.root, selected.run(), stamp),
+                    result.log);
+            }
             if (operation == task::play)
                 choose_first_render_size(support, !runtime.multipart && !runtime.carry_over, utils::gpu::detect());
             const auto wanted = requested.value_or(saved_render_size());
@@ -1507,6 +1687,8 @@ namespace commands::show26_preview
                     if (show26::prepared_render_size(run) != render)
                         return {"Preparation did not publish the requested Show 26 render size.", result.log};
                     if (operation == task::setup) advance(step::finish);
+                    if (operation == task::setup && !reset_card_state(legacy_card_state(selected), dump.path))
+                        return {"Could not reset the Show 26 card status."};
                     if (!save_selection(selected)) return {"The preview was prepared, but its location could not be saved."};
                     {
                         std::lock_guard lock(mutex);
@@ -1650,6 +1832,12 @@ namespace commands::show26_preview
                     game_channel_commands::record_runtime_change(show26::key, operation == task::restore, restore_left);
                 if (operation == task::cards)
                     cards_result = completed.cards_complete ? "complete" : stop_token.stop_requested() ? "canceled" : "failed";
+                if (card_check_task(operation) && stop_token.stop_requested())
+                {
+                    completed.card_report.clear();
+                    completed.repair_cards = false;
+                    completed.code = "canceled";
+                }
                 results[static_cast<std::size_t>(operation)] = std::move(completed);
                 phase = "idle";
                 // Only the end of a Show 26 Play takes its activity off Discord, not other Show 26 tasks.
@@ -1673,6 +1861,14 @@ namespace commands::show26_preview
             });
             active = operation;
             results[static_cast<std::size_t>(operation)] = {};
+            if (operation == task::cards || operation == task::setup || operation == task::update ||
+                operation == task::restore || operation == task::render)
+                results[static_cast<std::size_t>(task::verify_cards)] = {};
+            if (card_check_task(operation))
+            {
+                card_verify_progress.clear();
+                card_repair_verifying = false;
+            }
             if (operation == task::setup)
             {
                 setup_step = step::check;
@@ -1766,6 +1962,26 @@ namespace commands::show26_preview
                 }
                 if (refusal.empty() && report.cards_complete && cards_progress.done)
                     response.AddMember("cards", cards_progress.cards, a);
+                if (refusal.empty() && !report.code.empty()) add_text(response, "code", report.code, a);
+            }
+            if (card_check_task(operation))
+            {
+                const bool running = refusal.empty() && active == operation;
+                add_text(response, "result", refusal.empty() && report.code == "canceled" ? "canceled" :
+                    !report.card_report.empty() && refusal.empty() ? "checked" : "failed", a);
+                if (running)
+                {
+                    response.AddMember("canceling", worker.get_stop_token().stop_requested(), a);
+                    add_text(response, "progress", card_verify_progress, a);
+                    response.AddMember("verifying", operation == task::verify_cards || card_repair_verifying, a);
+                }
+                if (!report.card_report.empty() && refusal.empty())
+                {
+                    rapidjson::Document doc;
+                    doc.Parse<rapidjson::kParseIterativeFlag>(report.card_report.data(), report.card_report.size());
+                    response.AddMember("check", rapidjson::Value(doc, a), a);
+                    response.AddMember("canRepair", report.repair_cards, a);
+                }
             }
             if (operation == task::setup)
             {
@@ -1815,6 +2031,8 @@ namespace commands::show26_preview
                 show26::package{};
             const bool ready = ready_marker && runtime.error.empty() &&
                 (managed || (runtime.fingerprint == selected.fingerprint && prepared_images(selected)));
+            const bool card_checks = ready && (show26::read_render_support(runtime.version, {}, false).card_checks ||
+                (runtime.fingerprint == render_fingerprint && render_capabilities.card_checks));
             response.SetObject();
             auto& a = response.GetAllocator();
             response.AddMember("ready", ready, a);
@@ -1823,6 +2041,7 @@ namespace commands::show26_preview
             response.AddMember("manualPackage", !managed && !selected.runtime.empty() &&
                 !paths::contains(cache_root(), selected.runtime), a);
             response.AddMember("busy", active != task::none, a);
+            response.AddMember("cardChecks", card_checks, a);
             add_text(response, "version", show26::game_version, a);
             add_text(response, "runtimeVersion", managed ? managed.version : selected.version, a);
             add_text(response, "runtimePath", path_to_utf8(managed ? sets::folder(cache_root(), managed.version) : selected.runtime), a);
@@ -1845,6 +2064,10 @@ namespace commands::show26_preview
                 rapidjson::Value cards(rapidjson::kObjectType);
                 cards.AddMember("catalogue", content.catalogue, a);
                 cards.AddMember("pictures", content.pictures, a);
+                if (card_checks)
+                    add_text(cards, "state", show26::card_state_name(show26::read_card_state(
+                        managed ? managed_card_state(install) : legacy_card_state(selected),
+                        card_install_key(managed ? state.dump : selected.dump))), a);
                 if (content.imported)
                 {
                     const auto& stamp = *content.imported;
@@ -1982,7 +2205,7 @@ namespace commands::show26_preview
     {
         std::lock_guard lock(mutex);
         return {.play = active == task::play, .setup = active == task::setup, .verify = active == task::verify,
-            .preview_cards = active == task::cards};
+            .preview_cards = active == task::cards || card_check_task(active)};
     }
 
     void channel_command(const char* command, const rapidjson::Value& request, rapidjson::Document& response)
@@ -2453,11 +2676,41 @@ namespace commands::show26_preview
         ui.add_command("cancel-show26-cards", [](const auto&, auto& response)
         {
             std::lock_guard lock(mutex);
-            if (active == task::cards) worker.request_stop();
-            response.SetBool(active == task::cards);
+            const bool running = active == task::cards || card_check_task(active);
+            if (running) worker.request_stop();
+            response.SetBool(running);
         });
         for (const auto& [name, operation] : {
-            std::pair{"get-show26-setup", task::setup}, {"get-show26-verify", task::verify}, {"get-show26-cards", task::cards}})
+            std::pair{"check-show26-cards", task::check_cards}, {"verify-show26-cards", task::verify_cards},
+            {"repair-show26-cards", task::repair_cards}})
+        {
+            ui.add_command(name, [operation](const auto&, auto& response)
+            {
+                std::lock_guard lock(mutex);
+                const auto refusal = operation == task::check_cards && offline() ?
+                    "Card downloads are disabled in launcher offline mode." : begin(operation) ? "" : blocked;
+                reply(operation, response, refusal);
+            });
+        }
+        ui.add_command("open-show26-card-log", [](const auto& request, auto& response)
+        {
+            std::lock_guard lock(mutex);
+            const auto action = field(request, "action");
+            const auto operation = action == "verify" ? task::verify_cards : action == "repair" ? task::repair_cards :
+                action == "download" ? task::cards : task::none;
+            response.SetBool(false);
+            if (operation == task::none || utils::test_instance::active()) return;
+            const auto& log = results[static_cast<std::size_t>(operation)].log;
+            if (log.empty()) return;
+            const auto file = paths::inspect(utf8_to_path(log));
+            if (file.error != paths::path_error::none || file.directory) return;
+            response.SetBool(reinterpret_cast<INT_PTR>(
+                ShellExecuteW(nullptr, L"open", file.path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32);
+        });
+        for (const auto& [name, operation] : {
+            std::pair{"get-show26-setup", task::setup}, {"get-show26-verify", task::verify}, {"get-show26-cards", task::cards},
+            {"get-show26-card-check", task::check_cards}, {"get-show26-card-verify", task::verify_cards},
+            {"get-show26-card-repair", task::repair_cards}})
         {
             ui.add_command(name, [operation](const auto&, auto& response)
             {
