@@ -7503,6 +7503,72 @@ def friend_match(work, exe, env, name, packager):
             "changed": changed, "pages": steps, "screenshots": shots}
 
 
+def runtime_channel_after_update(work, exe, env, name, packager):
+    """Update each game through Settings and read the channel status before and after the switch."""
+    results = {}
+    for key, version, repo in (("show23", "0.3.1-beta.3", GAME_REPO),
+                               ("show20", "0.1.1", "ChronoRixun/show20-pc")):
+        root = work / f"runtime-channel-{key}"
+        instance = f"{name}-channel-{key}"
+        data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+        shutil.copytree(CEF, data / "data/cef/release")
+        shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+        draft = root / "draft"
+        if key == "show23":
+            old = "0.2.8"
+            install = show23_028_install.write_install(root / "old", packager, old)
+            stage_bundle(draft, version)
+        else:
+            old = "0.1.0"
+            install = show20_fixture_install(root / "old")
+            stage_bundle(install, old, key)
+            stage_bundle(draft, version, key, card_importer=b"# Synthetic fixture\n")
+        write(data / "user/properties.json", json.dumps({
+            f"{key}-install": str(install), f"{key}-runtime-channel": "beta", "launcher-language": "en",
+        }).encode())
+        built = RUNTIME_SET["build"](draft, version, key, "1.5.0")
+        source = SimpleNamespace(repo=repo, sets={version: built}, tampered={})
+        game = {"game": key}
+        with game_feed(source) as (port, _), session(instance, available_ports()[0], exe,
+                                                    dict(env, LAUNCHER_FIXTURE_PORT=str(port))) as launcher:
+            def shown(expression):
+                launcher.wait_command("get-game-channel", lambda _: launcher.evaluate(
+                    "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"), game)
+
+            launcher.wait_command(f"get-{key}", lambda state: state["ready"] and not state["checkingRuntime"])
+            expect(launcher.command("check-game-channel", game), True)
+            offered = launcher.wait_command("get-game-channel", lambda state: not state["busy"], game)
+            expect((offered["phase"], offered["latest"]), ("available", version))
+            expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+            pending = launcher.wait_command("get-game-channel", lambda state: not state["busy"], game)
+            expect(pending["phase"], "ready")
+            expect(pending["installed"], old)
+            launcher.evaluate(f"document.dispatchEvent(new CustomEvent('game-runtime-ready', "
+                              f"{{detail: {{game: '{key}'}}}}))")
+            launcher.evaluate("document.getElementById('settings').click()")
+            launcher.evaluate("window.GameChannelView.refresh()")
+            note = f"document.getElementById('game-channel-status-{key}').textContent"
+            shown(f"{note}.includes('is downloaded')")
+            waiting = launcher.evaluate(note)
+
+            action = "settings-update-runtime" if key == "show23" else f"settings-update-runtime-{key}"
+            shown(f"$('{action}') && !$('{action}').hidden && !$('{action}').disabled")
+            launcher.evaluate(f"document.getElementById('{action}').click()")
+            confirm = "document.querySelector('#message-box.visible .mb-buttons .btn-primary')"
+            shown(confirm)
+            launcher.evaluate(f"{confirm}.click()")
+            status_command = "get-runtime-repair" if key == "show23" else f"get-{key}-runtime-repair"
+            launcher.wait_command(status_command, lambda state: state["success"] and not state["busy"])
+            active = launcher.command("get-game-channel", game)
+            expect((active["installed"], active["phase"]), (version, "up-to-date"))
+            shown(f"$('game-channel-version-{key}').textContent.includes({json.dumps(version)}) && "
+                  f"!{note}.includes('is downloaded')")
+            assert not visible_windows(launcher.pid)
+            results[key] = {"waiting": waiting, "installed": version, "phase": active["phase"],
+                            "status": launcher.evaluate(note)}
+    return results
+
+
 def show23_versions_source(work, exe, env, name, packager):
     """The Versions rows name where the active Show 23 runtime came from: an install set up by show23-pc
     0.2.8 says From the install folder; after Update engine and server activates a downloaded set (an
@@ -8201,6 +8267,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("test-instance-hot-script", lambda: test_instance_hot_script(work, exe, env, name))
     report.check("show23-existing-install", lambda: show23_existing_install(work, exe, env, name, packager))
     report.check("show23-versions-source", lambda: show23_versions_source(work, exe, env, name, packager))
+    report.check("runtime-channel-after-update", lambda: runtime_channel_after_update(work, exe, env, name, packager))
     for year in (21, 22):
         report.check(f"show{year}-offline", lambda year=year: offline_exhibition(work, exe, env, name, year))
     report.check("show24intl-folder", lambda: show24intl_folder(work, exe, env, name))

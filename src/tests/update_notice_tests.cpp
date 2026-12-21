@@ -183,6 +183,16 @@ TEST(update_notice_compares_the_offer_with_the_newest_runtime_this_pc_has)
     CHECK(classify(std::nullopt, {"0.2.8", "0.2.8", "1.6.4", ""}).kind.empty());
 }
 
+TEST(runtime_channel_phase_follows_the_installed_runtime)
+{
+    // The downloaded set waits until the switch succeeds. Restoring the old set makes it available locally again.
+    CHECK(update_notice::channel_phase("0.3.1", "0.3.1", "0.3.0") == "ready");
+    CHECK(update_notice::channel_phase("0.3.1", "0.3.1", "0.3.1") == "up-to-date");
+    CHECK(update_notice::channel_phase("0.3.1", "0.3.1", "0.3.0") == "ready");
+    CHECK(update_notice::channel_phase("0.3.2", "0.3.1", "0.3.1") == "available");
+    CHECK(update_notice::channel_phase("0.3.1", "0.3.1", "") == "up-to-date");
+}
+
 TEST(update_notice_says_nothing_about_a_version_restored_away_from_until_a_newer_one)
 {
     using update_notice::classify;
