@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.15-beta.9 (Beta)
+
+- **MLB The Show 26:** the **Cards** panel has **Update cards** and **Verify card files** with package 0.1.17-beta.1 or newer. **Update cards** looks for new cards first and asks before it refreshes the list; it downloads only the pictures it needs. **Verify card files** works offline, changes nothing and names missing or damaged pictures. When only the game's own copies are damaged, **Repair** makes them again without a download. A card download that was stopped early no longer counts as finished.
+- **MLB The Show 26:** **Lighter shadows** set to **Auto** now turns on for graphics cards with up to 8 GB of video memory (7 GB before). The automatic render size is unchanged.
+- **International Classic** says **Original files needed** instead of **Ready** while original MLB The Show 24 files are missing.
+- After **Update engine and server**, Settings no longer says that the update is downloaded and waiting.
+- The update banner shows the whole message when a chosen ZIP is not the right one.
+
 ## 1.9.15-beta.8 (Beta)
 
 - **International Classic** has its own **Mods** page and pack order. Packs must say `"game": "show24intl"` in their `pack.json`; Show 24's packs stay with Show 24. International Classic's own files load first and your packs on top, so a pack can change uniforms, shields or rosters, and removing it brings International Classic's files back. The page warns when a pack replaces files International Classic builds itself. Packs can't change the six menu files International Classic checks. The modding guide is in the International Classic repository.
