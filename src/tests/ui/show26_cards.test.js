@@ -226,6 +226,35 @@ test('show26 a download failure still shows its reason and log', async () => {
     assert.equal(view.id('show26-card-log').hidden, false);
 });
 
+const listSentence = 'The website sent something else instead of page 3 of its card list. Your current list stays in use.';
+for (const [name, message, expected] of [
+    ['a plain sentence', 'Prepare failed: ' + listSentence, 'The card download failed. ' + listSentence],
+    ['an error number', 'Prepare failed: The website did not send its card list (error 503).',
+        'The card download failed. The website did not send its card list (error 503).'],
+    ['technical text', 'Prepare failed: invalid catalogue page 3', undefined],
+    ['a path', 'Prepare failed: Could not read C:\\Games\\cards.json.', undefined],
+    ['an address', 'Prepare failed: No answer from https://example.test/cards.', undefined],
+    ['very long text', 'Prepare failed: A' + 'a'.repeat(400) + '.', undefined],
+    ['several lines', 'Prepare failed: Line one.\nLine two.', undefined],
+    ['no text', undefined, undefined]
+]) {
+    test(`show26 a failed card list with ${name} shows ${expected ? 'its reason' : 'the general message'}`, async () => {
+        const general = 'The card site didn’t answer. Your cards still work. Try again later.';
+        // An incomplete list is downloaded at once; a complete one is checked for new cards first.
+        for (const [state, commands, wanted] of [
+            ['incomplete', {}, expected],
+            ['complete', {'check-show26-cards': () => ({result: 'failed', message})},
+                expected?.replace('The card download failed.', 'The check didn’t finish.')]
+        ]) {
+            const view = openCards(supportedGame(state), 'en', () => ({result: 'failed', code: 'listFailed', message}), commands);
+            await view.clock.advance(0);
+            view.id('show26-fetch-cards').click();
+            await view.clock.advance(0);
+            assert.equal(view.id('show26-cards-result').textContent, wanted || general, state);
+        }
+    });
+}
+
 test('show26 first download explains its size and a failed list makes no claim about prior cards', async () => {
     const game = supportedGame('unknown');
     game.cardContent = {catalogue: false, pictures: 0, state: 'unknown'};

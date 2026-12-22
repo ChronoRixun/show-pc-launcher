@@ -85,7 +85,7 @@ def prepare():
             mode = control.read_text(encoding="ascii")
             print("import: page 1/146", flush=True)
             if mode == "list-fail":
-                sys.exit("Prepare failed: fixture card site failure")
+                sys.exit("Prepare failed: The website did not send its card list (error 503).")
             if mode == "stop-list":
                 time.sleep(90)
             if mode == "stop-pictures":
