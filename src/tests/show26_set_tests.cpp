@@ -537,6 +537,57 @@ TEST(show26_cleanup_removes_accounted_and_unused_legacy_packages_only_after_two_
     CHECK(versions::read_record(f.install / "run/_sd/save.dat") == "new progress");
 }
 
+TEST(show26_cleanup_archives_a_carried_save_that_is_gone_now)
+{
+    cleanup_fixture f;
+    const auto run = f.legacy("0.1.6");
+    f.put(run / "_sd/save.dat", "carried then removed");
+    f.put(run / "_sd/other.dat", "carried then superseded");
+    f.put(f.install / "run/_sd/other.dat", "new progress");
+    f.put(f.install / "run/carry-over.json", std::format(
+        R"({{"schema":1,"result":"ok","from_run":"{}","from_package_version":"0.1.6","to_package_version":"0.1.7",)"
+        R"("files":[{{"path":"_sd/save.dat","size":20,"sha256":"{}"}},{{"path":"_sd/other.dat","size":23,"sha256":"{}"}}]}})",
+        utils::string::convert(run.generic_wstring()), versions::sha256("carried then removed"),
+        versions::sha256("carried then superseded")));
+    const auto result = f.clean();
+    CHECK(!result.retry && !result.review);
+    CHECK(!fs::exists(show26_packages::folder(f.packages, "0.1.6")));
+    CHECK(show26_install::has_archives(f.install));
+    if (!show26_install::has_archives(f.install)) return;
+    const auto entry = fs::directory_iterator(f.install / "archive");
+    CHECK(versions::read_record(entry->path() / "_sd/save.dat") == "carried then removed");
+    CHECK(versions::read_record(f.install / "run/_sd/other.dat") == "new progress");
+}
+
+TEST(show26_cleanup_archives_every_progress_copy_and_drops_the_leftovers)
+{
+    cleanup_fixture f;
+    const auto run = f.legacy("0.1.6");
+    const char* const kept[]{"dd-state.json", "dd-state.backup.json", "dd-state.previous.json", "dd-state.unsaved.json",
+        "dd-state.damaged-20261222-072023.json", "dd-state.unsaved-20261222-072023-2.json",
+        "dd-state.backup.before-reset-20261222-072023.json"};
+    for (const auto name : kept) f.put(run / name, std::string("progress in ") + name);
+    f.put(run / "dd-state.lock", "");
+    f.put(run / "dd-state.json.part", "unfinished");
+    const auto result = f.clean();
+    CHECK(!result.retry && !result.review);
+    CHECK(!fs::exists(show26_packages::folder(f.packages, "0.1.6")));
+    CHECK(show26_install::has_archives(f.install));
+    if (!show26_install::has_archives(f.install)) return;
+    const auto archive = fs::directory_iterator(f.install / "archive")->path();
+    for (const auto name : kept) CHECK(versions::read_record(archive / name) == std::string("progress in ") + name);
+    CHECK(!fs::exists(archive / "dd-state.lock") && !fs::exists(archive / "dd-state.json.part"));
+}
+
+TEST(show26_cleanup_leaves_a_similar_unknown_name_for_review)
+{
+    cleanup_fixture f;
+    const auto run = f.legacy("0.1.6");
+    f.put(run / "dd-state-old.json", "not a name the server uses");
+    CHECK(f.clean().review == 1);
+    CHECK(versions::read_record(run / "dd-state-old.json") == "not a name the server uses");
+}
+
 TEST(show26_cleanup_archives_distinct_player_files_and_unlinks_dump_junction)
 {
     cleanup_fixture f;

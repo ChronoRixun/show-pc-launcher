@@ -217,6 +217,19 @@ namespace show26_install
             return false;
         }
 
+        // The local server keeps its progress as dd-state.json, with copies beside it: dd-state.backup.json,
+        // dd-state.unsaved.json, dd-state.damaged-<time>.json and the like. All of them can hold progress.
+        bool progress_file(const std::string_view lower)
+        {
+            return lower.starts_with("dd-state.") && lower.ends_with(".json");
+        }
+
+        // What the server leaves behind when it is stopped while saving: its lock and unfinished files.
+        bool progress_leftover(const std::string_view lower)
+        {
+            return lower == "dd-state.lock" || (lower.starts_with("dd-state.") && lower.ends_with(".json.part"));
+        }
+
         std::optional<save_inventory> legacy_saves(const fs::path& run, const rapidjson::Value& stamp, bool& retry)
         {
             constexpr std::array save_folders{"_sd", "_sd_mem", "_sd_backup", "_trophy", "data", "user", "download0"};
@@ -241,13 +254,13 @@ namespace show26_install
             {
                 const auto name = path_to_utf8(it->path().filename());
                 const auto lower = utils::string::to_lower(name);
-                const bool is_player_file = lower == "dd-state.json" || lower == "unlock-all-cards.json";
+                const bool is_player_file = progress_file(lower) || lower == "unlock-all-cards.json";
                 const bool player_folder = std::ranges::find(save_folders, lower) != save_folders.end();
                 if (!is_player_file && !player_folder)
                 {
                     if (std::ranges::find(generated, lower) != generated.end() ||
                         generated_folders.contains(lower) || files.HasMember(name.c_str()) ||
-                        generated_sidecar(lower)) continue;
+                        generated_sidecar(lower) || progress_leftover(lower)) continue;
                     return {}; // Unknown top-level data or an interrupted save transaction.
                 }
                 const auto collect = [&](const fs::path& file)
@@ -438,15 +451,17 @@ namespace show26_install
             return result;
         }
 
+        // Whether the managed run already has this progress: the same bytes, or a save that grew from them.
+        // A save that was carried over and is gone now is not accounted for, so the old copy is archived.
         bool accounted_for(const fs::path& install, const save_inventory& saves, const migrated_inventory& migrated)
         {
             return std::ranges::all_of(saves, [&](const auto& entry)
             {
                 const auto& [name, file] = entry;
-                const auto copied = migrated.find(name);
-                if (copied != migrated.end() && copied->second == file.hash) return true;
                 const auto current = paths::inspect(install / "run" / file.relative, false, true);
-                return current.error == paths::path_error::none && current.links == 1 && paths::sha256(current) == file.hash;
+                if (current.error != paths::path_error::none || current.directory || current.links != 1) return false;
+                const auto copied = migrated.find(name);
+                return (copied != migrated.end() && copied->second == file.hash) || paths::sha256(current) == file.hash;
             });
         }
 
