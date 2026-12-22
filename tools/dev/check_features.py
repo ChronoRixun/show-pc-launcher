@@ -2652,7 +2652,9 @@ def show26_card_checks(work, exe, env, name, *, capture=None):
 
             mode("list-fail")
             assert launcher.command("fetch-show26-cards")["busy"]
-            expect(finished(launcher, "get-show26-cards")["code"], "listFailed")
+            failed = finished(launcher, "get-show26-cards")
+            expect((failed["code"], failed["message"]),
+                   ("listFailed", "Prepare failed: The website did not send its card list (error 503)."))
             expect(card_state(launcher), "complete")
             staged_download(launcher, "stop-list")
             expect(launcher.command("cancel-show26-cards"), True)

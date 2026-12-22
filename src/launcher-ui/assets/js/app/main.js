@@ -991,6 +991,13 @@
             result.pictures.damaged || (!card.canRepair && ['missing', 'damaged'].includes(result.prepared))));
     }
 
+    // Newer Show 26 packages end a failed card list with a plain sentence for the player. Older ones print
+    // technical text ("invalid catalogue page 3"), which stays in the log.
+    function cardListReason(message) {
+        const text = /^Prepare failed: (.+)$/.exec(message || '')?.[1].trim() || '';
+        return text.length <= 400 && /^[A-Z][^\\<>{}]*\.$/.test(text) && !/:\/\//.test(text) ? text : '';
+    }
+
     function cardQuantity(key, count, locale, number) {
         const category = new Intl.PluralRules(locale).select(count);
         const form = locale === 'ru' && category === 'few' ? 'Few' : count > 0 && category === 'one' ? 'One' : 'Other';
@@ -1042,8 +1049,11 @@
             'show26Cards.canceled' : 'show26.cardsCanceled');
         else if (!busy && card.result === 'failed') {
             if (checking) message = t('show26Cards.didNotFinish');
-            else if (card.code === 'listFailed' || card.operation === 'check')
-                message = t(card.hadCards ? 'show26Cards.siteFailed' : 'show26Cards.siteFailedEmpty');
+            else if (card.code === 'listFailed' || card.operation === 'check') {
+                const reason = cardListReason(card.message);
+                message = reason ? [t(card.operation === 'check' ? 'show26Cards.didNotFinish' : 'show26.cardsFailed'), reason].join(' ') :
+                    t(card.hadCards ? 'show26Cards.siteFailed' : 'show26Cards.siteFailedEmpty');
+            }
             else message = [t('show26.cardsFailed'), card.message].filter(Boolean).join(' ');
         } else if (result) {
             if (result.list !== 'ok') message = t('show26Cards.badList');
