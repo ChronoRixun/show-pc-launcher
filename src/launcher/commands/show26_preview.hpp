@@ -18,7 +18,7 @@ namespace commands::show26_preview
         const char* setup;
         std::string version, channel_setting;
         bool trial{}, package_manifest{};
-        std::filesystem::path run;
+        std::filesystem::path run, dump; // dump: the player's own app0 folder
     };
     diagnostics_selection read_diagnostics_selection();
 

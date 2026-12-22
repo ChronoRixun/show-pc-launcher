@@ -57,6 +57,11 @@ namespace support
     std::string redact_with(const std::string& text, const std::vector<redaction>& redactions,
                             const std::vector<redaction_rule>& rules);
 
+    // Hides folder names, which can carry a person's name: "D:\Sam's games\Show\data\logs\a.log" becomes
+    // "D:\[folder]\data\logs\a.log". The drive letter, the launcher's and the game's own subfolders, Windows'
+    // folders and a file's own name stay. Placeholders in square brackets are left alone.
+    std::string hide_folders(const std::string& text);
+
     // The last component of a UTF-8 path ("D:\Games\Sample Game\" -> "Sample Game"); a drive root as is.
     std::string folder_name(const std::string& path);
 }

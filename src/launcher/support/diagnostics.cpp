@@ -321,7 +321,6 @@ namespace support
                                     std::optional<std::string> show26_render)
     {
         bundle_system known;
-        if (!data.empty()) known.launcher_path_length = plain_path(data).size();
         known.launcher_drive.letter = drive_letter(data);
         const auto game_letter = drive_letter(progress.empty() ? install : progress);
         if (!install.empty() && (!game_letter || game_letter != known.launcher_drive.letter))

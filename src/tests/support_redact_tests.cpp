@@ -216,7 +216,7 @@ TEST(support_redact_hides_the_online_name_in_the_games_own_file_names)
 {
     support::redactor log({});
     CHECK(log.apply("APS5_LOCAL_NP_NAME: Player_One\r\n[ol 1] signed in as Player_One (0x123456789abcdef)") ==
-        "APS5_LOCAL_NP_NAME: Player A\r\n[ol 1] signed in as Player A (0x123456789abcdef)");
+        "APS5_LOCAL_NP_NAME: Player A\r\n[ol 1] signed in as Player A (demo-account)");
     // The same player in capitals, also with an underscore in the name.
     for (const std::string file : {"_RTTS.ZIP", "_VULGARITY_FILTER.ZIP", "_UNIFORMS.ZIP", "_DEFAULT_ROSTERS.ZIP",
         "_LIVE_ROSTERS.ZIP", "_MTO_ROSTERS.ZIP", "_INJ_ROSTERS.ZIP", "_ACCOUNTID.DAT"})
@@ -231,6 +231,56 @@ TEST(support_redact_hides_the_online_name_in_the_games_own_file_names)
     for (const std::string kept : {"open(/download0/ARENAUNIFORMS/HOME/GENERATEDUNIFORM.BIN)", "open(/download0/LG.DAT)",
         "open(/download0/CUSTOMCAMS_-649200109.CAM)", "open(/download0/0_50112325_1)", "used ChronoRixun/show24-pc, 22 releases"})
         CHECK(support::redact(kept, {}) == kept);
+}
+
+TEST(support_redact_masks_account_numbers_in_every_form)
+{
+    // Lines of the Show 23 server from 29 November and 2 December.
+    support::redactor log({});
+    CHECK(log.apply("[web] GET /v1/users/basicPresences?accountIds=81985529216486895 -> 200") ==
+        "[web] GET /v1/users/basicPresences?accountIds=demo-account -> 200");
+    CHECK(log.apply("[web] GET /v1/users/basicPresences?accountIds=1234567890123456789,81985529216486895 -> 200") ==
+        "[web] GET /v1/users/basicPresences?accountIds=account-1,demo-account -> 200");
+    CHECK(log.apply("[ol 1] signed in as Sample (0x1122334455667788)") == "[ol 1] signed in as Player A (account-2)");
+    CHECK(log.apply("owner=1234567890123456789; 123456789012345 (12345678901234567890)") ==
+        "owner=account-1; account-3 (account-4)");
+    for (const std::string kept : {"12345678901234 bytes", "123456789012345678901", "0.123456789012345678", "1234567890123456.5",
+        "id_1234567890123456", "addr 1234567890123456h",
+        "reserved virtual range 0000001234560000, size=222298112"})
+        CHECK(support::redact(kept, {}) == kept);
+}
+
+TEST(support_hide_folders_keeps_drive_own_subfolders_and_file_name)
+{
+    const std::pair<std::string, std::string> samples[]{
+        {R"(Settings: O:\Games\Sam\data\profiles\default\engine\bbport.ini)", R"(Settings: O:\[folder]\data\profiles\default\engine\bbport.ini)"},
+        {R"(Uniform cache: O:\Sam\data\profiles\default\engine\user/download0/ARENAUNIFORMS/HOME/A.BIN (missing))",
+         R"(Uniform cache: O:\[folder]\data\profiles\default\engine\user/download0/ARENAUNIFORMS/HOME/A.BIN (missing))"},
+        {R"(stop requested (O:\Sam's PC\show-pc\data\run\stop-1.txt))", R"(stop requested (O:\[folder]\data\run\stop-1.txt))"},
+        {R"(rosters from "base" (D:\Sam Sample, old\CUSA00000\FRONTEND\STATS))", R"(rosters from "base" (D:\[folder]\FRONTEND\STATS))"},
+        {R"({"path":"D:\\Sam\\Show\\data\\logs\\a.log"})", R"({"path":"D:\\[folder]\\data\\logs\\a.log"})"},
+        {"D:/Sam/src/video.cpp:276 failed", "D:/[folder]/video.cpp:276 failed"},
+        {R"(Close it (PID 7, O:\Sam\out\run). Then press Play.)", R"(Close it (PID 7, O:\[folder]). Then press Play.)"},
+        {R"(copy D:\Sam\a.bin -> E:\Sam\b.bin)", R"(copy D:\[folder]\a.bin -> E:\[folder]\b.bin)"},
+        {R"(backed up O:\Sam\data\mods\A.BIN to O:\Sam\data\mods\A.BIN.bak)", R"(backed up O:\[folder]\data\mods\A.BIN to O:\[folder]\data\mods\A.BIN.bak)"},
+        {R"(moved D:\Sam\a.bin to E:\Sam)", R"(moved D:\[folder]\a.bin to E:\[folder])"},
+        {R"(open 'D:\Sam\x.json': denied)", R"(open 'D:\[folder]\x.json': denied)"},
+        {R"(cannot write to D:\Sam Sample)", R"(cannot write to D:\[folder])"},
+        {R"(\\?\D:\Sam\a.log)", R"(\\?\D:\[folder]\a.log)"},
+        {R"(\\SAMPC\Games\Sam\a.log)", R"(\\[folder]\a.log)"},
+        {R"(%USERPROFILE%\Documents\Sam\a.log)", R"(%USERPROFILE%\[folder]\a.log)"}};
+    for (const auto& [before, after] : samples)
+    {
+        const auto hidden = support::hide_folders(before);
+        if (hidden != after) std::printf("    %s\n", hidden.c_str());
+        CHECK(hidden == after);
+        CHECK(support::hide_folders(hidden) == hidden);
+    }
+    for (const std::string kept : {R"(D:\[install folder]\data\logs\a.log)", R"(D:\[path]\set.json)", R"(C:\Windows\System32\nvapi64.dll)",
+        R"(C:\Program Files\Sample\a.dll)", R"(%USERPROFILE%\AppData\Local\show-pc\a.log)", R"(D:\eboot.bin)",
+        "https://example.test/a/b.json", "gpu\\shadps4\\video_core\\a.cpp:276", "open(/download0/LG.DAT)", "12:34:56 GET /v1/users/me",
+        "Launcher drive: C:, 66370 MiB free", "3 / 4 done", "a\\b"})
+        CHECK(support::hide_folders(kept) == kept);
 }
 
 TEST(support_redact_labels_continue_after_z_and_restart_per_report)
@@ -251,11 +301,11 @@ TEST(support_redact_account_fields_and_shared_constant)
     CHECK(log.apply(R"({"player_id":42,"acct_id":"1234567890","accountId": "42","id" : 42,"slot":42})") ==
         R"({"player_id":account-1,"acct_id":"account-2","accountId": "account-1","id" : account-1,"slot":42})");
     CHECK(log.apply("81985527000000001 accountId=81985527000000001 account 81985529216486895 12345678901234567") ==
-        "account-3 accountId=account-3 account 81985529216486895 12345678901234567");
+        "account-3 accountId=account-3 account demo-account account-4");
     CHECK(log.apply("invite search: ids 0x1a2b3c4d 0x5e6f7a8b, key 0123456789abcdef0123456789abcdef, tail 03") ==
-        "invite search: ids account-4 account-5, key [body removed: 32 bytes], tail 03");
+        "invite search: ids account-5 account-6, key [body removed: 32 bytes], tail 03");
     CHECK(log.apply("peer 0x5e6f7a8b player 0x1a2b3c4d match 1a2b3c4d game 1a2b3c4d fixture 1a2b3c4d") ==
-        "peer account-5 player account-4 match 1a2b3c4d game 1a2b3c4d fixture 1a2b3c4d");
+        "peer account-6 player account-5 match 1a2b3c4d game 1a2b3c4d fixture 1a2b3c4d");
     const std::string digest(64, 'a');
     CHECK(log.apply("PAIRING SHA-256 PIN " + digest) == "PAIRING SHA-256 PIN [body removed: 64 bytes]");
     CHECK(log.apply("file SHA-256: " + digest) == "file SHA-256: " + digest);

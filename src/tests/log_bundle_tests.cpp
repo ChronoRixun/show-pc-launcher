@@ -252,9 +252,9 @@ TEST(log_bundle_redacts_user_name_profile_and_computer_name)
     CHECK(!entry.empty());
     CHECK(!has(lower_copy(entry), lower_copy("FixtureUser")));
     CHECK(!has(lower_copy(entry), lower_copy("FIXTURE-PC")));
-    CHECK(has(entry, "%USERPROFILE%\\Games\\Sample"));
+    CHECK(has(entry, "open %USERPROFILE%\\[folder]\n"));
     CHECK(has(entry, "player %USERNAME% on %COMPUTERNAME%"));
-    CHECK(has(entry, "\\\\%COMPUTERNAME%\\logs"));
+    CHECK(has(entry, "share \\\\[folder]\n"));
 
     const auto readme = zip_entry(result.path, "README.txt");
     CHECK(!has(lower_copy(readme), lower_copy("FixtureUser")));
@@ -353,7 +353,7 @@ TEST(log_bundle_readme_has_the_support_facts)
     CHECK(has(readme, "Logical cores: unknown"));
     CHECK(has(readme, "Memory: unknown total, unknown free"));
     CHECK(has(readme, "Launcher drive: unknown"));
-    CHECK(has(readme, "Launcher data path length: unknown"));
+    CHECK(!has(readme, "Launcher folder: "));
     CHECK(has(readme, "Windows long paths: unknown"));
     CHECK(has(readme, "Mod packs: unknown"));
     CHECK(has(readme, "Progress file: unknown"));
@@ -381,7 +381,8 @@ TEST(log_bundle_reports_system_and_show26_settings_with_fake_values)
     hardware.memory_free = 10240 * mib;
     hardware.launcher_drive = {'D', 80000 * mib};
     hardware.game_drive = support::drive_space{'E', 41000 * mib};
-    hardware.launcher_path_length = 93;
+    options.facts.folders = {{"launcher folder", L"D:\\Sam's launcher\\" + std::wstring(75, L'x')},
+        {"install folder", L"E:\\OneDrive\\Fälle"}, {"game folder", L"E:\\Games\\Sample"}, {"update folder", {}}};
     hardware.long_paths = false;
     hardware.packs_enabled = 2;
     hardware.packs_installed = 4;
@@ -393,7 +394,7 @@ TEST(log_bundle_reports_system_and_show26_settings_with_fake_values)
     auto readme = zip_entry(result.path, "README.txt");
     CHECK(has(readme, "Show 26 render size: not set\n"));
     CHECK(has(readme, "Show 26 render size picked automatically: unknown"));
-    CHECK(has(readme, "Lighter shadows: not set\n"));
+    CHECK(has(readme, "Lighter shadows: unknown (\"Half-size shadows\" in the game's own log)\n"));
 
     options.facts.render_size = "1080p";
     options.facts.shadows = "off";
@@ -402,7 +403,9 @@ TEST(log_bundle_reports_system_and_show26_settings_with_fake_values)
     CHECK(result.success);
     readme = zip_entry(result.path, "README.txt");
     for (const auto* line : {"Processor: Fixture CPU", "Logical cores: 16", "Memory: 32768 MiB total, 10240 MiB free",
-        "Launcher drive: D:, 80000 MiB free", "Game drive: E:, 41000 MiB free", "Launcher data path length: 93 characters (long)",
+        "Launcher drive: D:, 80000 MiB free", "Game drive: E:, 41000 MiB free", "Launcher folder: D:, 93 characters (long), spaces: yes, characters outside English: no, synced folder: no\n",
+        "Install folder: E:, 17 characters, spaces: no, characters outside English: yes, synced folder: OneDrive\n",
+        "Game folder: E:, 15 characters, spaces: no, characters outside English: no, synced folder: no\n",
         "Windows long paths: off", "Show 26 render size: 1080p", "Show 26 render size picked automatically: yes",
         "Lighter shadows: off", "Mod packs: 2 enabled, 4 installed", "Progress file: present",
         "dd-state-backup.json - 12 bytes - 2027-01-15T07:59:59Z"})
@@ -685,7 +688,8 @@ TEST(log_bundle_tail_trims_show26_run_logs_before_launcher_logs)
     bundle_fixture fixture;
     constexpr std::size_t chunk = 3 * 1024 * 1024;
     const auto engine_name = std::string("engine-20261210-180531-620-1.log");
-    const auto engine = noise(chunk, 11);
+    auto engine = noise(chunk, 11);
+    for (char& c : engine) if (c == ':' || c == '\\') c = '-'; // nothing that looks like a path by chance
     bundle_fixture::write(fixture.logs() / engine_name, engine);
     bundle_fixture::write(fixture.logs() / "prepare-20261210-180531-620-1.log", noise(chunk, 12));
     // 20 MB, so only its last part can be kept; the run log makes way before either launcher log.
@@ -724,7 +728,7 @@ TEST(log_bundle_redacts_show26_run_logs)
     CHECK(!entry.empty());
     CHECK(!has(lower_copy(entry), lower_copy("FixtureUser")));
     CHECK(!has(lower_copy(entry), lower_copy("FIXTURE-PC")));
-    CHECK(has(entry, "%USERPROFILE%\\Games\\app0"));
+    CHECK(has(entry, "open %USERPROFILE%\\[folder]\n"));
     CHECK(has(entry, "player %USERNAME% on %COMPUTERNAME%"));
 }
 
@@ -912,20 +916,30 @@ TEST(log_bundle_settings_show26_render_shadow_and_selection)
     source.show26 = true;
     source.show26_root = root;
     source.install = root;
-    source.render_size = "720";
-    source.shadows = "on";
     const auto extras = support::settings_files(source);
-    CHECK(offered_names(extras) == std::vector<std::string>({
-        "settings/settings.txt", "settings/selection.json"}));
-    CHECK(has(extras.front().text, "Show 26 render size: 720"));
-    CHECK(has(extras.front().text, "Lighter shadows: on"));
+    // The render size and the shadows setting are in the README, once.
+    CHECK(offered_names(extras) == std::vector<std::string>({"settings/selection.json"}));
+}
 
-    source.render_size.clear();
-    source.shadows.clear();
-    const auto unset = support::settings_files(source);
-    CHECK(!unset.empty());
-    CHECK(has(unset.front().text, "Show 26 render size: not set"));
-    CHECK(has(unset.front().text, "Lighter shadows: not set"));
+TEST(log_bundle_hides_folder_names_in_every_file)
+{
+    bundle_fixture fixture;
+    const auto data = fixture.root / "launcher data";
+    bundle_fixture::write(fixture.logs() / "engine-20261210-180531-850-1.log",
+        "Settings: O:\\Sam\\Show 24\\data\\profiles\\default\\engine\\bbport.ini\n"
+        "base O:/Sam/dump/FRONTEND/STATS/ROSTER.DAT\nold D:\\Sam's disc\\FRONTEND\\STATS\\ROSTER.DAT (missing)\n");
+    bundle_fixture::write(fixture.root / "bbport.ini", "folder=O:\\Sam\\Show 24\\data\\mods\n");
+    auto options = options_for(fixture);
+    options.launcher_data = data;
+    options.facts.folders = {{"launcher folder", data}, {"install folder", "O:/Sam/Show 24/"}, {"game folder", "O:\\Sam\\dump"}};
+    options.settings = {{"settings/bbport.ini", fixture.root / "bbport.ini", {}}};
+    const auto result = support::create_bundle(options);
+    CHECK(result.success);
+    CHECK(zip_entry(result.path, "logs/engine-20261210-180531-850-1.log") ==
+        "Settings: O:\\[install folder]\\data\\profiles\\default\\engine\\bbport.ini\n"
+        "base O:\\[game folder]/FRONTEND/STATS/ROSTER.DAT\nold D:\\[folder]\\FRONTEND\\STATS\\ROSTER.DAT (missing)\n");
+    CHECK(zip_entry(result.path, "settings/bbport.ini") == "folder=O:\\[install folder]\\data\\mods\n");
+    for (const auto& name : zip_names(result.path)) CHECK(!has(zip_entry(result.path, name), "Sam"));
 }
 
 TEST(log_bundle_readme_says_when_settings_were_left_out)
