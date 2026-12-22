@@ -6,6 +6,7 @@
 #include "cef/cef_ui.hpp"
 #include "games/game.hpp"
 #include "games/show26.hpp"
+#include "games/start_over.hpp"
 #include "games/show26_card_progress.hpp"
 #include "games/show26_install.hpp"
 #include "mod_commands.hpp"
@@ -60,7 +61,7 @@ namespace commands::show26_preview
         constexpr auto server_ignored_prefix = L"PYTHON";
 
         enum class task { none, setup, verify, cards, play, download, update, restore, cleanup,
-            render_probe, render, check_cards, verify_cards, repair_cards, count };
+            render_probe, render, check_cards, verify_cards, repair_cards, reset, count };
         enum class step { check, download, verify, prepare, carry, finish };
         struct outcome
         {
@@ -77,6 +78,7 @@ namespace commands::show26_preview
             bool file_warning{};
             std::string card_report{}, card_install{};
             bool repair_cards{};
+            start_over::result reset{};
         };
         struct selection
         {
@@ -1035,12 +1037,12 @@ namespace commands::show26_preview
                 (output.find("unrecognized arguments: --capabilities") != output.npos ||
                  output.find("the following arguments are required: mode") != output.npos);
             const auto support = show26::read_render_support(runtime.version, result.message.empty() ? output : "", rejected);
-            if (!log.empty() && (support.recognized() || support.card_checks))
+            if (!log.empty() && (support.recognized() || support.card_checks || support.start_over))
             {
                 std::error_code ignored;
                 fs::remove(log, ignored);
             }
-            if ((support.recognized() || support.card_checks) && !stop.stop_requested())
+            if ((support.recognized() || support.card_checks || support.start_over) && !stop.stop_requested())
             {
                 std::lock_guard lock(mutex);
                 render_fingerprint = runtime.fingerprint;
@@ -1481,12 +1483,28 @@ namespace commands::show26_preview
                     std::lock_guard lock(mutex);
                     retry_cleanup = true;
                 }
+                if (operation == task::reset) return {.reset = {"busy"}};
                 return {"Show 26 is already in use."};
             }
 
             auto selected = read_selection();
             const auto install = install_root();
             const auto state = persistent::read(install);
+            if (operation == task::reset)
+            {
+                const auto run = state.selected() ? install / "run" : selected.run();
+                const auto runtime = state.selected() ? managed_runtime(state.selected()) : show26::read_package(selected.runtime);
+                if (!state.valid || !(state.selected() ? regular(run / "preview26.json") : prepared(selected)))
+                    return {.reset = {"unavailable"}};
+                {
+                    std::lock_guard lock(mutex);
+                    if (runtime.fingerprint.empty() || runtime.fingerprint != render_fingerprint ||
+                        !render_capabilities.start_over) return {.reset = {"unavailable"}};
+                }
+                if (!runtime.error.empty() || !runtime_verification(runtime, operation).empty())
+                    return {.reset = {"unconfirmed", {}, run}};
+                return {.reset = start_over::run_show26(runtime.python, runtime.play, runtime.root, run, stop_token)};
+            }
             if (operation == task::download)
             {
                 std::optional<packages::offer> offer;
@@ -1838,6 +1856,8 @@ namespace commands::show26_preview
                     completed.repair_cards = false;
                     completed.code = "canceled";
                 }
+                if (operation == task::reset && !completed.message.empty())
+                    completed.reset.folder = results[static_cast<std::size_t>(operation)].reset.folder;
                 results[static_cast<std::size_t>(operation)] = std::move(completed);
                 phase = "idle";
                 // Only the end of a Show 26 Play takes its activity off Discord, not other Show 26 tasks.
@@ -1858,6 +1878,7 @@ namespace commands::show26_preview
                 pending_render.reset();
                 render_waiting_for_play = false;
                 active = task::none;
+                if (operation == task::reset) start_over::finish();
             });
             active = operation;
             results[static_cast<std::size_t>(operation)] = {};
@@ -2020,6 +2041,12 @@ namespace commands::show26_preview
             }
         }
 
+        bool reset_busy()
+        {
+            return active != task::none || checking_channel || !versioned_start::unlocked() ||
+                start_over::busy() || launcher_update::downloading();
+        }
+
         void status(rapidjson::Document& response)
         {
             const auto selected = read_selection();
@@ -2087,6 +2114,8 @@ namespace commands::show26_preview
             const bool mods_known = !fingerprint.empty() && fingerprint == render_fingerprint;
             response.AddMember("modsKnown", mods_known, a);
             response.AddMember("mods", mods_known && render_capabilities.mod_overlay, a);
+            response.AddMember("startOver", ready && mods_known && render_capabilities.start_over, a);
+            response.AddMember("startOverBusy", reset_busy(), a);
             if (ready_marker && !ready)
                 add_text(response, "runtimeError", runtime.error.empty() ? "Run Verify Files or Set up again." : runtime.error, a);
         }
@@ -2197,6 +2226,47 @@ namespace commands::show26_preview
             render_capabilities.mod_overlay;
         if (location.installed) probe_render_size(fingerprint, false, true);
         return location;
+    }
+
+    void start_over_command(bool start, rapidjson::Document& response)
+    {
+        std::lock_guard lock(mutex);
+        if (!start)
+        {
+            const auto& report = results[static_cast<std::size_t>(task::reset)].reset;
+            return write_start_over(response, active == task::reset ? start_over::result{"running"} : report);
+        }
+        const auto install = install_root();
+        const auto state = persistent::read(install);
+        const auto selected = read_selection();
+        const auto fingerprint = state.selected() ? state.selected().fingerprint : selected.fingerprint;
+        if (!state.valid || !(state.selected() ? regular(install / "run" / "preview26.json") : prepared(selected)) ||
+            fingerprint.empty() || fingerprint != render_fingerprint || !render_capabilities.start_over)
+            return write_start_over(response, {"unavailable"});
+        auto run = state.selected() ? install / "run" : selected.run();
+        if (reset_busy() || !start_over::begin(show26::key)) return write_start_over(response, {"busy"});
+        bool started{};
+        auto& report = results[static_cast<std::size_t>(task::reset)].reset;
+        try { started = begin(task::reset); }
+        catch (const std::exception&)
+        {
+            start_over::finish();
+            report = {"unconfirmed", {}, std::move(run)};
+            return write_start_over(response, report);
+        }
+        if (started)
+        {
+            report.folder = std::move(run);
+            return write_start_over(response, {"running"});
+        }
+        start_over::finish();
+        write_start_over(response, {"busy"});
+    }
+
+    std::filesystem::path start_over_folder()
+    {
+        std::lock_guard lock(mutex);
+        return results[static_cast<std::size_t>(task::reset)].reset.folder;
     }
 
     bool busy() { std::lock_guard lock(mutex); return active != task::none || checking_channel; }

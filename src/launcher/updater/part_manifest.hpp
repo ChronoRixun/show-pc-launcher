@@ -42,6 +42,7 @@ namespace parts
         // mod_folder_files_v1 on the emulator and server parts of a Show 24 set: both read a pack folder
         // as one mods manifest entry.
         bool mod_folder_files{};
+        bool start_over{};
         bool face_import{}; // face_import_v1 on the server part of a Show 24 set
         // art_overlay_108_v1 on the server part of a Show 20 set: its engine and server can show the art of
         // the player's own 1.08 update while 1.00 runs.

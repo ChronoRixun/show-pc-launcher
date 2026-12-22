@@ -121,6 +121,8 @@
                                     <div id="game-more-menu" class="game-overflow-menu" hidden>
                                         <button type="button" class="btn btn-ghost" id="setup-again" data-view-target="setup" data-i18n="inPlace.setUpAgain">Set up again</button>
                                         <button type="button" class="btn btn-ghost" id="remove-game-copy" data-i18n="package.remove" hidden>Remove game copy</button>
+                                        <button type="button" class="btn btn-ghost" id="start-over" data-i18n="startOver.menu" aria-describedby="start-over-busy" hidden>Start over in Diamond Dynasty…</button>
+                                        <p class="hint" id="start-over-busy" hidden></p>
                                     </div>
                                 </div>
                             </div>
@@ -151,6 +153,14 @@
                         <p class="status-line" id="play-edition-menus" role="status" hidden></p>
                         <p class="status-line" id="play-online-notice" role="status" hidden></p>
                         <p class="status-line" id="game-status" role="status" hidden></p>
+                        <section class="panel" id="start-over-result" aria-label="Start over in Diamond Dynasty" data-i18n-aria="startOver.menu" hidden>
+                            <p id="start-over-status" role="status"></p>
+                            <p class="mono" id="start-over-path" hidden></p>
+                            <div class="actions">
+                                <button type="button" class="btn btn-secondary" id="start-over-folder" data-i18n="startOver.openFolder" hidden>Open folder</button>
+                                <button type="button" class="btn btn-secondary" id="start-over-logs" data-i18n="startOver.openLogs" hidden>Open logs</button>
+                            </div>
+                        </section>
                         <p class="status-line" id="originals-mods-note" data-i18n="originals.mods" hidden></p>
                         <section id="originals-panel" class="panel" aria-labelledby="originals-title" hidden>
                             <h2 class="section-h" id="originals-title" data-i18n="originals.title">Original files</h2>

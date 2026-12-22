@@ -120,6 +120,7 @@ namespace parts
         const auto online = doc.FindMember("pvp_online_v1");
         const auto dd_modes = doc.FindMember("pvp_dd_modes_v1");
         const auto folder_files = doc.FindMember("mod_folder_files_v1");
+        const auto reset = doc.FindMember("start_over_v1");
         const auto faces = doc.FindMember("face_import_v1");
         const auto art_108 = doc.FindMember("art_overlay_108_v1");
         const auto edition = doc.FindMember("edition");
@@ -130,6 +131,7 @@ namespace parts
         if (online != doc.MemberEnd()) keys.emplace_back("pvp_online_v1");
         if (dd_modes != doc.MemberEnd()) keys.emplace_back("pvp_dd_modes_v1");
         if (folder_files != doc.MemberEnd()) keys.emplace_back("mod_folder_files_v1");
+        if (reset != doc.MemberEnd()) keys.emplace_back("start_over_v1");
         if (faces != doc.MemberEnd()) keys.emplace_back("face_import_v1");
         if (art_108 != doc.MemberEnd()) keys.emplace_back("art_overlay_108_v1");
         if (offline != doc.MemberEnd()) keys.emplace_back("offline_only_v1");
@@ -182,6 +184,12 @@ namespace parts
             if ((*part != id::emulator && *part != id::server) || !folder_files->value.IsBool())
                 return invalid("Only the emulator and server manifests can declare mod folder support.");
             result.mod_folder_files = folder_files->value.GetBool();
+        }
+        if (reset != doc.MemberEnd())
+        {
+            if (*part != id::server || !reset->value.IsBool())
+                return invalid("Only the server manifest can declare start-over support.");
+            result.start_over = reset->value.GetBool();
         }
         if (faces != doc.MemberEnd())
         {

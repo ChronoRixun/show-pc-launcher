@@ -15,6 +15,7 @@ namespace launcher_update
     void stop();
 
     void check();
+    bool downloading();
     // Only a newer release, or the exact older Stable release approved by the player.
     bool start_download(const std::string& downgrade_to = {}, std::vector<std::filesystem::path> files = {},
                         const std::string& expected_version = {});

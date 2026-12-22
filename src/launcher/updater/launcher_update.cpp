@@ -477,6 +477,12 @@ namespace launcher_update
         if (worker_.joinable()) worker_.join();
     }
 
+    bool downloading()
+    {
+        std::lock_guard lock(mutex_);
+        return state_.state == "downloading";
+    }
+
     void check()
     {
         if (utils::flags::has_flag("offline") || !versioned_start::unlocked()) return;

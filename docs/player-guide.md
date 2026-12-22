@@ -56,6 +56,8 @@ Play always starts version 1.00 of the game, also when the 1.21 update is set up
 
 Diamond Dynasty uses the local server account. You start with a 26-player squad of Common cards from the game's own roster and 5,000 Stubs. Packs, exchanges, Programs (including Team Affinity), Showdown, Mini Seasons and Conquest all work against the local server. The Community Market and buying Stubs are switched off.
 
+With a supported install of MLB The Show 20, 23, 24 or 26, open the game tile’s **⋯** menu and choose **Start over in Diamond Dynasty…**. Read what will be set aside before confirming. **Open folder** takes you to the old progress files after a successful reset. To do this by hand, close the game and the launcher, then move every file whose name starts with `state.` to another folder. Use `player.` in Show 20 and `dd-state.` in Show 26.
+
 ## Mods
 
 1. Set up MLB The Show 23, 24 or 26 and install a version with mod support.

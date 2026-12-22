@@ -3,10 +3,13 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <rapidjson/document.h>
 
 namespace cef { class cef_ui; }
 namespace games { struct game_descriptor; }
+
+namespace start_over { struct result; }
 
 namespace commands
 {
@@ -27,10 +30,12 @@ namespace commands
     bool play_active();
     bool play_active_for(const std::string& game);
     bool card_import_active();
+    void write_start_over(rapidjson::Document& response, const start_over::result& report);
+    std::filesystem::path start_over_folder(std::string_view game);
     struct close_work
     {
-        bool play{}, cards{}, setup{}, verify{}, preview_cards{};
-        explicit operator bool() const { return play || cards || setup || verify || preview_cards; }
+        bool play{}, cards{}, setup{}, verify{}, preview_cards{}, reset{};
+        explicit operator bool() const { return play || cards || setup || verify || preview_cards || reset; }
     };
     close_work active_close_work();
     void begin_shutdown();

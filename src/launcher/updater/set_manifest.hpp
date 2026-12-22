@@ -36,6 +36,7 @@ namespace set_manifest
         bool pvp_online{}; // Show 23 and Show 24: pvp-online-v1
         bool pvp_dd_modes{}; // Show 24 only: pvp-dd-modes-v1
         bool mod_folder_files{}; // Show 24 only: mod-folder-files-v1 (engine and server)
+        bool start_over{};
         bool face_import{}; // Show 24 only: face-import-v1 (server)
         bool offline_only{};
         bool art_overlay_108{}; // Show 20 only: art-overlay-108-v1 (server)

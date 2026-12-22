@@ -10,6 +10,7 @@
 #include "migration/import.hpp"
 #include "games/show23/fingerprint.hpp"
 #include "games/show26.hpp"
+#include "games/start_over.hpp"
 #include "games/show24/faces.hpp"
 #include "games/show24/online.hpp"
 #include "games/show24/originals.hpp"
@@ -189,6 +190,11 @@ namespace commands
             show23::card_import_result card_result{};
             std::optional<show23::fs::path> card_target;
             std::jthread card_worker;
+            start_over::result reset{"idle"};
+            std::jthread reset_worker;
+
+            bool reset_busy();
+            void start_reset(rapidjson::Document& response);
 
             bool cards_supported(const std::optional<show23::fs::path>& install) const;
             const char* card_import_block(const std::optional<show23::fs::path>& install);
@@ -1083,6 +1089,7 @@ namespace commands
                 const auto set_up = game.state == show23::record_state::ready;
                 game_runtime_status status;
                 bool card_importing;
+                bool reset_blocked{};
                 {
                     std::lock_guard lock(verify.mutex);
                     if (set_up && !shutting_down && versioned_start::unlocked() && !setup_busy && !verify.busy &&
@@ -1090,6 +1097,7 @@ namespace commands
                         verify_runtime_for(*install);
                     resume_cards_if_ready(install);
                     card_importing = importing_cards.load();
+                    if (set_up && start_over::supports_game(descriptor.key)) reset_blocked = reset_busy();
                     if (set_up && runtime_target == install) status.current = runtime_status;
                     const auto in_use = set_up && (play_active() || importing_cards || parts::runtime_in_use(*install));
                     status.checking = set_up && runtime_worker_busy && !repair_busy;
@@ -1110,6 +1118,12 @@ namespace commands
                     write_originals(response, base, runtime);
                 }
                 response.AddMember("cardImporting", card_importing, response.GetAllocator());
+                if (set_up && start_over::supports_game(descriptor.key))
+                {
+                    auto& a = response.GetAllocator();
+                    response.AddMember("startOver", parts::supports_start_over(parts::read_runtime(*install)), a);
+                    response.AddMember("startOverBusy", reset_blocked || status.in_use, a);
+                }
                 // A set-up game with no engine and server and no launcher bundle to stage at Play: the page
                 // offers the install from Home (downloading the set if needed) instead of a verification error.
                 // A set downloaded from Settings > Updates keeps that offer; Play would also stage it (runtimeFresh).
@@ -1900,9 +1914,78 @@ namespace commands
         return std::ranges::any_of(sessions(), [](const auto& entry) { return entry.second.importing_cards.load(); });
     }
 
+    void write_start_over(rapidjson::Document& response, const start_over::result& report)
+    {
+        response.SetObject();
+        auto& a = response.GetAllocator();
+        response.AddMember("status", rapidjson::StringRef(report.status), a);
+        if (!report.error.empty()) response.AddMember("error", json(report.error, a), a);
+        const std::string_view status = report.status;
+        if (!report.folder.empty() && (status == "done" || status == "error" || status == "unconfirmed"))
+            response.AddMember("folder", json(utils::string::path_to_utf8(report.folder), a), a);
+    }
+
+    std::filesystem::path start_over_folder(std::string_view game)
+    {
+        if (game == show26::key) return show26_preview::start_over_folder();
+        const auto it = sessions().find(game);
+        if (it == sessions().end()) return {};
+        std::lock_guard lock(it->second.verify.mutex);
+        return it->second.reset.folder;
+    }
+
+    bool game_session::reset_busy()
+    {
+        return shutting_down || !versioned_start::unlocked() || start_over::busy() ||
+            setup_busy || verify.busy || runtime_worker_busy || play_active() || match_reserved ||
+            importing_cards || shared_install_block() || game_channel_commands::busy(descriptor.key) ||
+            launcher_update::downloading() || mod_commands::import_active(descriptor.key) ||
+            roster_commands::active(descriptor.key);
+    }
+
+    void game_session::start_reset(rapidjson::Document& response)
+    {
+        std::lock_guard lock(verify.mutex);
+        const auto install = descriptor.install_folder();
+        if (!start_over::supports_game(descriptor.key) || !install ||
+            descriptor.inspect(*install).state != show23::record_state::ready ||
+            !parts::supports_start_over(parts::read_runtime(*install)))
+            return write_start_over(response, {"unavailable"});
+        if (reset_busy() || !start_over::begin(descriptor.key))
+            return write_start_over(response, {"busy"});
+        if (roster_commands::active(descriptor.key))
+        {
+            start_over::finish();
+            return write_start_over(response, {"busy"});
+        }
+        reset = {"running"};
+        runtime_worker_busy = true;
+        try
+        {
+            reset_worker = std::jthread([this, path = *install](std::stop_token stop)
+            {
+                start_over::result completed;
+                try { completed = start_over::run_ps4(descriptor, path, stop); }
+                catch (const std::exception&) { completed.folder = start_over::progress_folder(descriptor.key, path); }
+                std::lock_guard guard(verify.mutex);
+                reset = std::move(completed);
+                runtime_worker_busy = false;
+                start_over::finish();
+            });
+        }
+        catch (const std::exception&)
+        {
+            runtime_worker_busy = false;
+            start_over::finish();
+            reset = {"unconfirmed", {}, start_over::progress_folder(descriptor.key, *install)};
+        }
+        write_start_over(response, reset);
+    }
+
     close_work active_close_work()
     {
         auto work = show26_preview::active_close_work();
+        work.reset = start_over::busy();
         for (auto& [key, session] : sessions())
         {
             std::lock_guard lock(session.verify.mutex);
@@ -1951,6 +2034,7 @@ namespace commands
         if (runtime_worker.joinable()) runtime_worker.join();
         if (originals_worker.joinable()) originals_worker.join();
         if (verify_worker.joinable()) verify_worker.join();
+        if (reset_worker.joinable()) reset_worker.join();
         if (card_record_dirty) save_card_request(card_request);
     }
 
@@ -2007,6 +2091,7 @@ namespace commands
             response.AddMember("setup", work.setup, a);
             response.AddMember("verify", work.verify, a);
             response.AddMember("previewCards", work.preview_cards, a);
+            response.AddMember("startOver", work.reset, a);
         });
         ui.add_command("get-card-import", [](const auto& request, rapidjson::Document& response)
         {
@@ -2022,6 +2107,21 @@ namespace commands
             if (auto* tile = cards_session(request)) tile->cancel_card_import(response);
             else response.SetBool(false);
         });
+        for (const bool start : {true, false})
+        {
+            ui.add_command(start ? "start-over" : "get-start-over", [start](const auto& request, auto& response)
+            {
+                const auto key = string(request, "game");
+                if (key == show26::key) return show26_preview::start_over_command(start, response);
+                const auto it = sessions().find(key);
+                if (it == sessions().end() || !start_over::supports_game(key))
+                    return write_start_over(response, {"unavailable"});
+                auto& owner = it->second;
+                if (start) return owner.start_reset(response);
+                std::lock_guard lock(owner.verify.mutex);
+                write_start_over(response, owner.reset);
+            });
+        }
         show26_preview::register_commands(ui);
         pvp::friend_match::register_commands(ui, {
             .game = &games::show23,

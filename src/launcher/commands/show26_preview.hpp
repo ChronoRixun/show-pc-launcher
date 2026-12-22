@@ -36,6 +36,8 @@ namespace commands::show26_preview
     // the package cache. No selection and no Set up. Returns an error (empty on success); `version`
     // receives the set's version, also when only a newer launcher would allow it.
     std::string download_stable_set(std::string& version);
+    void start_over_command(bool start, rapidjson::Document& response);
+    std::filesystem::path start_over_folder();
     bool busy();
     bool playing();
     close_work active_close_work();

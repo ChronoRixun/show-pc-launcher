@@ -69,10 +69,12 @@ namespace parts
     bool supports_mod_folder_files(const installed_runtime& runtime);
     // The active Show 24 set declares face-import-v1 (olserver.py import-faces).
     bool supports_face_import(const installed_runtime& runtime);
+    bool supports_start_over(const installed_runtime& runtime);
     // The active Show 20 set declares art-overlay-108-v1 (engine BB_SHOW20_OVERLAY_DIR, server --art-108).
     bool supports_art_overlay_108(const installed_runtime& runtime);
     inline constexpr auto edition_builder = "edition/build_overlay.py";
     bool offline_only(const installed_runtime& runtime);
+    bool runtime_has_process(const installed_runtime& runtime);
     bool runtime_in_use(const std::filesystem::path& install);
     // The game's server files (games::game_descriptor::server_files) that a bundle's server part must
     // list, besides its Python and script, before it is installed, activated or used for a repair.

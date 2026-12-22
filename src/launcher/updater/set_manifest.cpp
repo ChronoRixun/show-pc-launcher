@@ -102,6 +102,8 @@ namespace set_manifest
                 listed.contains("pvp-online-v1");
             result.pvp_dd_modes = result.game == "show24" && listed.contains("pvp-dd-modes-v1");
             result.mod_folder_files = result.game == "show24" && listed.contains("mod-folder-files-v1");
+            result.start_over = (result.game == "show20" || result.game == "show23" || result.game == "show24") &&
+                listed.contains("start-over-v1");
             result.face_import = result.game == "show24" && listed.contains("face-import-v1");
             result.offline_only = listed.contains("offline-only-v1");
             result.art_overlay_108 = result.game == "show20" && listed.contains("art-overlay-108-v1");
@@ -206,6 +208,11 @@ namespace set_manifest
         if ((part == parts::id::emulator || part == parts::id::server) && set.mod_folder_files)
         {
             writer.Key("mod_folder_files_v1");
+            writer.Bool(true);
+        }
+        if (part == parts::id::server && set.start_over)
+        {
+            writer.Key("start_over_v1");
             writer.Bool(true);
         }
         if (part == parts::id::server && set.face_import)
