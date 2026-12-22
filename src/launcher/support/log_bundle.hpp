@@ -4,17 +4,54 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 // Support > Save logs for support: one small ZIP with this game's newest runs, redacted, and a README
-// of the facts support needs. Nothing but trusted .log names of the game's own logs folder is read:
-// subfolders, reparse points and other names never are. Show 26 also gives its game's run logs, one
-// level below <root>/run/logs. The native tests build synthetic logs in temp folders and read the ZIP
-// back.
+// of the facts support needs. Includes both launcher logs, allowed game logs and any selected
+// settings. Show 26 also gives its game's run logs, one level below <root>/run/logs.
 namespace support
 {
+    struct progress_copy
+    {
+        std::string name;
+        std::uint64_t bytes{};
+        std::uint64_t modified{}; // Windows file time, UTC
+    };
+
+    struct progress_facts
+    {
+        std::optional<bool> present;
+        std::vector<progress_copy> copies;
+        std::size_t other{}, omitted{};
+    };
+
+    // Enumerate metadata only. The directory and each matching entry must be plain.
+    progress_facts inspect_progress(const std::filesystem::path& folder, std::wstring_view stem);
+
+    struct drive_space
+    {
+        char letter{};
+        std::optional<std::uint64_t> free_bytes;
+    };
+
+    struct bundle_system
+    {
+        std::string processor;
+        std::optional<unsigned> logical_cores;
+        std::optional<std::uint64_t> memory_total, memory_free;
+        drive_space launcher_drive;
+        std::optional<drive_space> game_drive;
+        std::optional<std::size_t> launcher_path_length;
+        std::optional<bool> long_paths;
+        std::optional<bool> automatic_render;
+        std::optional<std::size_t> packs_enabled, packs_installed;
+        progress_facts progress;
+    };
+
     struct bundle_facts
     {
         std::string launcher_version;
@@ -26,6 +63,10 @@ namespace support
         std::string runtime;         // selected runtime/set version, empty when none is installed
         std::string runtime_channel; // "stable" or "beta", empty when unknown
         std::string report;          // the Copy diagnostics text, included when present
+        bool set_up{true};
+        std::string setup_checks;
+        bundle_system system;
+        std::string render_size, shadows;
     };
 
     // One allowlisted settings file: a generated text, or a small existing file read whole. The bundle
@@ -57,6 +98,8 @@ namespace support
     struct bundle_options
     {
         std::filesystem::path logs_folder;
+        std::filesystem::path attempted_logs_folder;
+        std::filesystem::path launcher_data;
         // Empty: the caller resolves the player's Downloads folder, then the Desktop. A test instance
         // passes its own folder.
         std::filesystem::path output_folder;
@@ -94,7 +137,7 @@ namespace support
     struct bundle_result
     {
         bool success{};
-        std::string code;  // "not-set-up", "no-logs", "write-failed", "too-large", "no-folder", ...
+        std::string code;  // "write-failed", "too-large", "no-folder", ...
         std::string error; // English detail for the log; the page shows a translated line for `code`
         std::filesystem::path path;
         std::string folder; // "logs", "downloads", "desktop", or "custom" for a given output folder

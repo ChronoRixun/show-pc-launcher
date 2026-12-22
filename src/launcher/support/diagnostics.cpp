@@ -7,6 +7,7 @@
 #include "games/show24/originals.hpp"
 #include "games/show26.hpp"
 #include "games/game.hpp"
+#include "mods/pack_order.hpp"
 #include "show23/game_record.hpp"
 #include "show23/input_paths.hpp"
 #include "updater/game_channel.hpp"
@@ -15,14 +16,94 @@
 #include "updater/release_source.hpp"
 
 #include <utils/flags.hpp>
+#include <utils/finally.hpp>
 #include <utils/nt.hpp>
 #include <utils/properties.hpp>
 #include <utils/string.hpp>
+#include <versions/records.hpp>
+#include <atomic>
+#include <future>
+#include <thread>
 
 namespace support
 {
     namespace
     {
+        std::wstring_view plain_path(const std::filesystem::path& path)
+        {
+            auto text = std::wstring_view(path.native());
+            if (text.starts_with(L"\\\\?\\")) text.remove_prefix(4);
+            return text;
+        }
+
+        char drive_letter(const std::filesystem::path& path)
+        {
+            const auto text = plain_path(path);
+            if (text.size() < 3 || text[1] != L':' || (text[2] != L'\\' && text[2] != L'/')) return 0;
+            if (text[0] >= L'A' && text[0] <= L'Z') return static_cast<char>(text[0]);
+            if (text[0] >= L'a' && text[0] <= L'z') return static_cast<char>(text[0] - L'a' + 'A');
+            return 0;
+        }
+
+        void read_drive(drive_space& space)
+        {
+            if (!space.letter) return;
+            const std::wstring root{static_cast<wchar_t>(space.letter), L':', L'\\'};
+            const auto type = GetDriveTypeW(root.c_str());
+            if (type == DRIVE_FIXED || type == DRIVE_REMOVABLE || type == DRIVE_RAMDISK)
+                space.free_bytes = show23::input_paths::free_space(root);
+        }
+
+        void read_machine(bundle_system& facts)
+        {
+            wchar_t name[256]{};
+            DWORD length = sizeof(name);
+            if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
+                L"ProcessorNameString", RRF_RT_REG_SZ, nullptr, name, &length) == ERROR_SUCCESS)
+            {
+                auto processor = std::wstring_view(name);
+                const auto first = processor.find_first_not_of(L" \t");
+                if (first != processor.npos)
+                    facts.processor = utils::string::convert(std::wstring(
+                        processor.substr(first, processor.find_last_not_of(L" \t") - first + 1)));
+            }
+            if (const auto cores = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)) facts.logical_cores = cores;
+            MEMORYSTATUSEX memory{};
+            memory.dwLength = sizeof(memory);
+            if (GlobalMemoryStatusEx(&memory))
+            {
+                facts.memory_total = memory.ullTotalPhys;
+                facts.memory_free = memory.ullAvailPhys;
+            }
+            DWORD enabled = 0;
+            length = sizeof(enabled);
+            const auto status = RegGetValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+                L"LongPathsEnabled", RRF_RT_REG_DWORD, nullptr, &enabled, &length);
+            if (status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND)
+                facts.long_paths = status == ERROR_SUCCESS && enabled == 1;
+        }
+
+        void read_pack_counts(bundle_system& facts, const std::filesystem::path& install)
+        {
+            namespace paths = show23::input_paths;
+            const auto dir = paths::inspect(install / "data" / "mods", true);
+            if (dir.error != paths::path_error::none || (dir.present && !dir.directory)) return;
+            if (!dir.present)
+            {
+                facts.packs_installed = facts.packs_enabled = 0;
+                return;
+            }
+            constexpr std::size_t order_limit = 64 * 1024;
+            const auto order = paths::inspect(dir.path / "load-order.txt", true);
+            if (order.error != paths::path_error::none || order.directory || order.length > order_limit) return;
+            auto text = order.present ? versions::read_record(order.path, order_limit) : std::string{};
+            if (text.empty() && order.length) return;
+            bool changed = false;
+            const auto packs = pack_order::reconcile(pack_order::parse(std::move(text)), pack_order::folders(dir.path), changed);
+            facts.packs_installed = packs.size();
+            facts.packs_enabled = static_cast<std::size_t>(std::ranges::count(packs, true, &pack_order::entry::enabled));
+        }
+
         display_mode read_mode(const DWORD which)
         {
             DEVMODEW dm{};
@@ -233,6 +314,54 @@ namespace support
                 report.row("originals", "International Classic originals", value);
             }
         }
+    }
+
+    bundle_system read_bundle_system(const std::filesystem::path& data, const std::filesystem::path& install,
+                                    const std::filesystem::path& progress, std::wstring_view stem, bool mods,
+                                    std::optional<std::string> show26_render)
+    {
+        bundle_system known;
+        if (!data.empty()) known.launcher_path_length = plain_path(data).size();
+        known.launcher_drive.letter = drive_letter(data);
+        const auto game_letter = drive_letter(progress.empty() ? install : progress);
+        if (!install.empty() && (!game_letter || game_letter != known.launcher_drive.letter))
+            known.game_drive = drive_space{game_letter};
+        if (!mods || install.empty()) known.packs_enabled = known.packs_installed = 0;
+
+        // A blocked device does not hold up the bundle. At most one metadata probe can outlive its caller.
+        static std::atomic_bool probing{};
+        if (probing.exchange(true)) return known;
+        try
+        {
+            std::packaged_task<bundle_system()> probe([known, install, progress, stem = std::wstring(stem), mods,
+                show26_render = std::move(show26_render)]() mutable
+            {
+                const auto clear = utils::finally([] { probing = false; });
+                read_machine(known);
+                if (show26_render)
+                {
+                    const auto note = utils::properties::load("show26-render-size-auto").value_or("");
+                    const auto space = note.find(' ');
+                    known.automatic_render = space != note.npos && show26::parse_render_size(*show26_render) &&
+                        std::string_view(note).substr(0, space) == *show26_render;
+                }
+                read_drive(known.launcher_drive);
+                if (known.game_drive) read_drive(*known.game_drive);
+                known.progress = inspect_progress(progress, stem);
+                if (mods && !install.empty()) read_pack_counts(known, install);
+                return known;
+            });
+            auto result = probe.get_future();
+            std::thread thread(std::move(probe));
+            thread.detach();
+            if (result.wait_for(std::chrono::milliseconds(900)) == std::future_status::ready)
+            {
+                try { return result.get(); }
+                catch (...) {}
+            }
+        }
+        catch (...) { probing = false; }
+        return known;
     }
 
     void remember_display()

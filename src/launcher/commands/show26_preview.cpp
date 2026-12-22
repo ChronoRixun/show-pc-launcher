@@ -2,6 +2,7 @@
 #include "show26_preview.hpp"
 #include "downloaded_zip_commands.hpp"
 #include "game_channel_commands.hpp"
+#include "support_commands.hpp"
 
 #include "cef/cef_ui.hpp"
 #include "games/game.hpp"
@@ -137,6 +138,7 @@ namespace commands::show26_preview
         std::int64_t play_started_at{};
         presence::show26_mode::source play_presence;
         std::jthread worker;
+        std::atomic_bool closing{};
         update_notice::check_window checks;
         bool checking_channel{}, check_failed{}, check_note{};
         std::jthread check_worker;
@@ -570,16 +572,24 @@ namespace commands::show26_preview
                 (same_path(root, sets::folder(cache_root(), version)) && sets::cached(cache_root(), version).has_value()));
         }
 
-        std::string check_dump(const fs::path& dump)
+        std::string check_dump(const fs::path& dump, std::vector<show23::finding>& findings)
         {
             auto metadata = versions::read_record(dump / "sce_sys" / "param.json", 1024 * 1024);
             if (metadata.starts_with("\xef\xbb\xbf")) metadata.erase(0, 3);
             rapidjson::Document doc;
             doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(metadata.data(), metadata.size());
-            if (field(doc, "titleId") != show26::title_id || field(doc, "contentVersion") != show26::game_version)
+            const bool metadata_ok = field(doc, "titleId") == show26::title_id &&
+                field(doc, "contentVersion") == show26::game_version;
+            findings.push_back({"show26.dump.metadata", metadata_ok ? show23::finding_state::passed : show23::finding_state::failed,
+                {{"reason", std::string(metadata_ok ? "" : "metadataMismatch")},
+                 {"titleId", std::string(show26::title_id)}, {"version", std::string(show26::game_version)}}});
+            if (!metadata_ok)
                 return "Choose the PS5 app0 folder for PPSA30630, version 01.018.000 (see sce_sys/param.json).";
             const auto executable = paths::inspect(dump / "eboot.bin");
-            if (executable.error != paths::path_error::none || !executable.present || executable.directory)
+            const bool executable_ok = executable.error == paths::path_error::none && executable.present && !executable.directory;
+            findings.push_back({"show26.dump.executable", executable_ok ? show23::finding_state::passed : show23::finding_state::failed,
+                {{"reason", std::string(executable_ok ? "" : "executableUnavailable")}}});
+            if (!executable_ok)
                 return "The PS5 app0 folder is missing eboot.bin.";
             return {};
         }
@@ -728,20 +738,13 @@ namespace commands::show26_preview
                 // DumpMismatch writes its per-file rows immediately before the Prepare failure summary.
                 const std::streamoff limit = prepare_run.empty() ? 8192 : 48 * 1024;
                 file.seekg(std::max<std::streamoff>(0, static_cast<std::streamoff>(size) - limit));
-                const std::string_view prefix = preparing ? "Prepare failed:" : "Play failed:";
-                for (std::string line; std::getline(file, line);)
-                {
-                    if (line.ends_with('\r')) line.pop_back();
-                    if (line.starts_with(prefix)) result.message = std::move(line);
-                    else if (preparing && line.starts_with("accepted: ")) result.metadata_acceptances.push_back(std::move(line));
-                    else if (!prepare_run.empty() && (line.find(": expected SHA-256 ") != line.npos ||
-                        line.ends_with(": unexpected file for this version") ||
-                        line.starts_with("sce_sys/param.json: ") || line.starts_with("sce_sys/playgo-chunk.dat: ")))
-                    {
-                        if (!result.prepare_details.empty()) result.prepare_details += '\n';
-                        result.prepare_details += line;
-                    }
-                }
+                std::string tail(static_cast<std::size_t>(std::min<std::streamoff>(static_cast<std::streamoff>(size), limit)), '\0');
+                file.read(tail.data(), static_cast<std::streamsize>(tail.size()));
+                tail.resize(static_cast<std::size_t>(file.gcount()));
+                auto parsed = show26::read_wrapper_diagnostic(tail, preparing, !prepare_run.empty());
+                if (!parsed.message.empty()) result.message = std::move(parsed.message);
+                result.metadata_acceptances = std::move(parsed.metadata_acceptances);
+                result.prepare_details = std::move(parsed.prepare_details);
             }
             if (!prepare_run.empty() && result.prepare_details.empty()) result.prepare_details = prepare_log_tail(prepare_run);
             return result;
@@ -787,16 +790,30 @@ namespace commands::show26_preview
             LARGE_INTEGER size{};
             if (!GetFileSizeEx(file, &size) || size.QuadPart <= 0) return {};
             const auto length = static_cast<std::uint64_t>(size.QuadPart);
-            const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(length, limit + 3));
+            const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(
+                length, limit + show26::task_log_footer_limit + 3));
             std::string tail(count, '\0');
             if (!paths::read_at(file, length - count, tail)) return {};
-            std::string_view line(tail);
-            if (line.ends_with('\n')) line.remove_suffix(1);
-            if (line.ends_with('\r')) line.remove_suffix(1);
-            const auto end = line.rfind('\n');
-            if (end != line.npos) line.remove_prefix(end + 1);
-            else if (length != count) return {};
+            const auto line = show26::last_task_log_line(tail, length == count);
             return line.size() <= limit ? std::string(line) : std::string{};
+        }
+
+        std::string_view log_task(task operation, bool preparing)
+        {
+            switch (operation)
+            {
+            case task::setup: return "Set up";
+            case task::verify: return "Verify Files";
+            case task::cards: return "Download cards";
+            case task::play: return "Play";
+            case task::update: return "Update";
+            case task::restore: return "Restore";
+            case task::render: return "Change render size";
+            case task::check_cards: return "Check cards";
+            case task::verify_cards: return "Verify cards";
+            case task::repair_cards: return "Repair cards";
+            default: return preparing ? "Prepare" : "Check Play";
+            }
         }
 
         outcome invoke(const show26::package& runtime, const fs::path& script,
@@ -866,6 +883,33 @@ namespace commands::show26_preview
             environment.emplace_back(L"TMP", logs.path.native());
             show23::child_process child;
             const auto log_path = path_to_utf8(log);
+            std::optional<bool> child_stopped;
+            unsigned footer_code = 1;
+            bool cancelled = false;
+            const auto finish_log = utils::finally([&]() noexcept
+            {
+                // This log is the package's answer, read whole by capabilities(). It must stay as written.
+                if (operation == task::render_probe) return;
+                try
+                {
+                    // The original output handle still identifies the same file. Wait for every child writer.
+                    if (!output || !(child_stopped ? *child_stopped : child.stop())) return;
+                    LARGE_INTEGER size{};
+                    if (!SetFilePointerEx(output.get(), {}, &size, FILE_END)) return;
+                    auto footer = show26::task_log_footer(log_task(operation, script == runtime.prepare),
+                        footer_code, cancelled, closing.load());
+                    if (size.QuadPart > 0)
+                    {
+                        if (!reader) reader = open_reader();
+                        char last{};
+                        if (!reader || !paths::read_at(reader.get(), size.QuadPart - 1, {&last, 1}) || last != '\n')
+                            footer.insert(footer.begin(), '\n');
+                    }
+                    DWORD written{};
+                    WriteFile(output.get(), footer.data(), static_cast<DWORD>(footer.size()), &written, nullptr);
+                }
+                catch (...) {} // Log output is best effort and cannot change the task result.
+            });
             FILETIME launched{};
             if (diagnose) GetSystemTimeAsFileTime(&launched);
             if (!input || !output || !child.start(runtime.python, runtime.root, command, input.get(), output.get(),
@@ -942,7 +986,7 @@ namespace commands::show26_preview
                 if ((operation == task::render_probe || operation == task::check_cards) &&
                     std::chrono::steady_clock::now() >= deadline)
                 {
-                    child.stop();
+                    child_stopped = child.stop();
                     return {operation == task::render_probe ? "Show 26 render size capability check timed out." :
                         "The Show 26 card site check timed out.", log_path};
                 }
@@ -972,7 +1016,8 @@ namespace commands::show26_preview
             }
             if (stop_token.stop_requested())
             {
-                child.stop();
+                cancelled = true;
+                child_stopped = child.stop();
                 if (progress) follow_cards(true);
                 follow_card_notice(true);
                 return {{}, card_check || progress ? log_path : ""};
@@ -985,6 +1030,7 @@ namespace commands::show26_preview
             follow_files(128);
             follow_card_notice(true);
             const auto code = child.exit_code();
+            footer_code = code.value_or(1);
             if (card_check)
             {
                 if (!reader) reader = open_reader();
@@ -1128,7 +1174,7 @@ namespace commands::show26_preview
                     std::lock_guard lock(mutex);
                     render_waiting_for_play = false;
                 }
-                auto result = invoke(runtime, runtime.prepare, args, stop);
+                auto result = invoke(runtime, runtime.prepare, args, stop, task::render);
                 if (!result.message.starts_with("Prepare failed: already playing in ")) return result;
                 if (!result.log.empty())
                 {
@@ -1330,7 +1376,7 @@ namespace commands::show26_preview
                 if (auto error = runtime_verification(package, task::restore); !error.empty()) return {std::move(error)};
                 auto args = prepare_args(state.dump, root, L"--update-in-place");
                 managed_render_flags(args, capabilities(package, stop), saved_render_size(), root);
-                const auto result = invoke(package, package.prepare, args, stop);
+                const auto result = invoke(package, package.prepare, args, stop, task::restore);
                 if (!result.message.empty() || stop.stop_requested()) return result;
                 const auto key = persistent::prepared_key(root, package);
                 if (key.empty()) return {"The previous Show 26 set did not publish a prepared selection."};
@@ -1364,7 +1410,7 @@ namespace commands::show26_preview
         {
             auto args = prepare_args(dump, root, L"--update-in-place");
             managed_render_flags(args, support, desired, root);
-            const auto result = wait ? prepare_render(runtime, args, stop) : invoke(runtime, runtime.prepare, args, stop);
+            const auto result = wait ? prepare_render(runtime, args, stop) : invoke(runtime, runtime.prepare, args, stop, task::render);
             if (!result.message.empty() || stop.stop_requested()) return result;
             const auto key = persistent::prepared_key(root, runtime);
             if (key.empty() || show26::prepared_render_size(root / "run") != desired)
@@ -1519,7 +1565,8 @@ namespace commands::show26_preview
 
         outcome perform(task operation, const fs::path& requested_dump, const fs::path& requested_runtime,
             const std::wstring& mode, bool fresh_run, const std::string& version, const std::string& consent,
-            std::stop_token stop_token, const std::string& download_version, const std::vector<fs::path>& files)
+            std::stop_token stop_token, const std::string& download_version, const std::vector<fs::path>& files,
+            std::vector<show23::finding>* setup_checks = nullptr)
         {
             // A preview package can be shared by launcher installs. Serialize operations that use
             // its cache, prepared runs or the preview server's fixed loopback ports.
@@ -1580,14 +1627,24 @@ namespace commands::show26_preview
                 return operate_managed(install, state, operation, mode, stop_token, requested);
             const auto dump = paths::inspect(operation == task::setup ? requested_dump :
                 state.dump.empty() ? selected.dump : state.dump);
-            if (!dump.directory || dump.error != paths::path_error::none) return {"Choose the PS5 app0 folder."};
+            const bool dump_ok = dump.directory && dump.error == paths::path_error::none;
+            if (setup_checks)
+                setup_checks->push_back({"show26.dump.folder", dump_ok ? show23::finding_state::passed : show23::finding_state::failed,
+                    {{"reason", std::string(dump_ok ? "" : dump.error == paths::path_error::missing ? "missing" : "invalidFolder")}}});
+            if (!dump_ok) return {"Choose the PS5 app0 folder."};
             const auto data = paths::inspect(data_root());
-            if (data.error != paths::path_error::none || overlaps(dump.path, data.path))
+            const bool separate = data.error == paths::path_error::none && !overlaps(dump.path, data.path);
+            if (setup_checks)
+                setup_checks->push_back({"show26.dump.location", separate ? show23::finding_state::passed : show23::finding_state::failed,
+                    {{"reason", std::string(separate ? "" : "unsafeLocation")}}});
+            if (!separate)
                 return {"Choose a PS5 app0 folder outside the launcher data folder."};
             auto runtime_path = selected.runtime;
             if (operation == task::setup || operation == task::update)
             {
-                if (auto error = check_dump(dump.path); !error.empty()) return {std::move(error)};
+                std::vector<show23::finding> update_checks;
+                if (auto error = check_dump(dump.path, setup_checks ? *setup_checks : update_checks); !error.empty())
+                    return {std::move(error)};
                 const auto source = operation == task::setup && files.empty() && requested_runtime.empty() && version.empty() && state.selected()
                     ? packages::result{sets::folder(cache_root(), state.selected().version), {}}
                     : setup_package(selected, requested_runtime, version, stop_token, download_version, files);
@@ -1859,6 +1916,7 @@ namespace commands::show26_preview
                 (const std::stop_token stop_token)
             {
                 outcome completed;
+                std::vector<show23::finding> setup_checks;
                 try
                 {
                     if (operation == task::play)
@@ -1869,7 +1927,7 @@ namespace commands::show26_preview
                     }
                     else if (operation == task::render) completed = apply_render_size(version, stop_token);
                     else completed = perform(operation, dump, runtime, mode, fresh_run, version, consent,
-                        stop_token, download_version, files);
+                        stop_token, download_version, files, operation == task::setup ? &setup_checks : nullptr);
                 }
                 catch (const std::exception&) { completed.message = "Could not complete the Show 26 preview operation."; }
 
@@ -1883,6 +1941,16 @@ namespace commands::show26_preview
                 {
                     setup_done = setup_step == step::finish && completed.message.empty();
                     setup_cancelled = !setup_done && (stop_token.stop_requested() || completed.message == "cancelled");
+                    if (!setup_cancelled && completed.confirm_fresh.empty() && !setup_done &&
+                        std::ranges::none_of(setup_checks, [](const auto& row) { return row.state == show23::finding_state::failed; }))
+                    {
+                        constexpr std::array ids{"show26.check", "show26.download", "show26.verify",
+                            "show26.prepare", "show26.carry", "show26.finish"};
+                        setup_checks.push_back({ids[static_cast<std::size_t>(setup_step)], show23::finding_state::failed,
+                            {{"reason", completed.code.empty() ? std::string("failed") : completed.code}}});
+                        if (!completed.path.empty()) setup_checks.back().values.emplace("path", completed.path);
+                    }
+                    if (!setup_checks.empty()) support_commands::record_setup_checks(show26::key, setup_checks);
                 }
                 if (operation == task::download || operation == task::update || operation == task::restore)
                 {
@@ -2530,11 +2598,14 @@ namespace commands::show26_preview
     {
         {
             std::lock_guard lock(mutex);
+            closing = true;
             worker.request_stop();
             check_worker.request_stop();
+            render_probe_worker.request_stop();
         }
         if (worker.joinable()) worker.join();
         if (check_worker.joinable()) check_worker.join();
+        if (render_probe_worker.joinable()) render_probe_worker.join();
     }
 
     diagnostics_selection read_diagnostics_selection()
@@ -2559,7 +2630,7 @@ namespace commands::show26_preview
         if (const auto& selected = state.selected(); selected)
             return {regular(root / "run" / "preview26.json") ? "setUp" : "missing",
                 selected.version, setting, static_cast<bool>(state.trial),
-                package_manifest(sets::folder(cache_root(), selected.version), selected.version)};
+                package_manifest(sets::folder(cache_root(), selected.version), selected.version), root / "run"};
 
         const auto legacy = read_selection();
         if (legacy.run_id.empty())
@@ -2570,7 +2641,7 @@ namespace commands::show26_preview
         if (!versions::valid_version(legacy.version) || !show23::is_local_path(legacy.runtime) ||
             !show23::is_local_path(legacy.dump)) return {"missing", {}, setting};
         return {regular(legacy.run() / "preview26.json") && prepared(legacy) ? "setUp" : "missing",
-            legacy.version, setting, false, package_manifest(legacy.runtime, legacy.version)};
+            legacy.version, setting, false, package_manifest(legacy.runtime, legacy.version), legacy.run()};
     }
 
     void append_tile(rapidjson::Document& games)

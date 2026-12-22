@@ -2,6 +2,8 @@
 
 The launcher does not send game paths, game files, saves, content packs or diagnostics. Diagnostics are displayed locally and can be copied to the clipboard.
 
+**Save logs for support** creates a ZIP locally. Its README includes hardware, free space by drive letter, launcher data path length, Show 26 graphics settings and counts of installed and enabled mod packs. It can list the names, byte counts and UTC write times of recognized progress backups. The launcher never opens or copies the progress files. Pack names are included in `mods.txt` when settings files are selected. Skipped pack names in launcher logs become numbered labels. Personal fields in recognized log formats and non-loopback IPv4 and IPv6 addresses are masked. Review the ZIP before sharing it.
+
 | Address | When |
 | --- | --- |
 | `https://api.github.com/repos/ChronoRixun/show-pc-launcher/releases/latest` on Stable, or `https://api.github.com/repos/ChronoRixun/show-pc-launcher/releases?per_page=30` on Beta | Startup for tagged release builds, a channel change, or a player-requested update check |

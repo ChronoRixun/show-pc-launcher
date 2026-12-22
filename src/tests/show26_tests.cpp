@@ -259,6 +259,30 @@ TEST(show26_managed_play_refuses_ambiguous_wrapper_evidence)
     }
 }
 
+TEST(show26_managed_play_ignores_its_launcher_footer)
+{
+    play_log_fixture fixture("offline");
+    fixture.put(fixture.wrapper, fixture.wrapper_text() + "[launcher] Play: failed (exit code 1)\n");
+    CHECK(fixture.diagnose() == show26::play_diagnostic::local_pipeline_manifest_unreadable);
+}
+
+TEST(show26_task_footer_status_and_diagnostic_parsing)
+{
+    CHECK(show26::task_log_footer("Prepare", 0, false, false) == "[launcher] Prepare: finished\n");
+    CHECK(show26::task_log_footer("Play", 1, true, false) == "[launcher] Play: cancelled by the player\n");
+    CHECK(show26::task_log_footer("Play", 1, true, true) == "[launcher] Play: stopped: the launcher closed\n");
+    CHECK(show26::task_log_footer("Verify Files", 9, false, false) == "[launcher] Verify Files: failed (exit code 9)\n");
+    const auto prepare = show26::read_wrapper_diagnostic(
+        "accepted: fixture acceptance\r\nfixture: expected SHA-256 sample\nPrepare failed: fixture failure\n"
+        "[launcher] Prepare: failed (exit code 9)\n", true, true);
+    CHECK(prepare.message == "Prepare failed: fixture failure");
+    CHECK(prepare.prepare_details == "fixture: expected SHA-256 sample");
+    CHECK(prepare.metadata_acceptances.size() == 1);
+    const auto play = show26::read_wrapper_diagnostic(
+        "Play failed: fixture failure\n[launcher] Play: failed (exit code 9)\n", false, false);
+    CHECK(play.message == "Play failed: fixture failure");
+}
+
 TEST(show26_managed_play_refuses_other_shader_failures_or_incomplete_evidence)
 {
     play_log_fixture fixture("online");
@@ -534,6 +558,8 @@ TEST(show26_card_checks_validate_size_schema_and_exit_status)
     constexpr auto result = R"({"schema":1,"list":"ok","list_date":"2026-12-21T08:00:00+00:00","cards":2,"prepared":"ok","items":[],"pictures":{"needed":1,"present":1,"missing":0,"damaged":0}})";
     using show26::card_check;
     CHECK(show26::read_card_check(result, 0, card_check::verify).IsObject());
+    CHECK(show26::read_card_check(std::string(result) + "\r\n[launcher] Verify cards: finished\r\n",
+        0, card_check::verify).IsObject());
     CHECK(show26::read_card_check(result, 3, card_check::verify).IsNull());
     CHECK(show26::read_card_check(result, 1, card_check::verify).IsNull());
     CHECK(show26::read_card_check(std::string(result) + "\ntrash", 0, card_check::verify).IsNull());
@@ -815,6 +841,9 @@ TEST(show26_follows_card_progress_lines_instead_of_counting_files_once_the_contr
     CHECK(!progress.pictures_saved());
     progress.append("import: done 42 cards");
     CHECK(!progress.contract().done);
+    progress.finish();
+    CHECK(progress.contract().done && progress.contract().cards == 42);
+    progress.append("[launcher] Download cards: finished\n");
     progress.finish();
     CHECK(progress.contract().done && progress.contract().cards == 42);
 }

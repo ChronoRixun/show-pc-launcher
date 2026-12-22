@@ -16,6 +16,17 @@
 
 namespace show26
 {
+    inline constexpr std::string_view task_log_prefix = "[launcher] ";
+    inline constexpr std::size_t task_log_footer_limit = 128;
+    std::string task_log_footer(std::string_view task, unsigned exit_code, bool cancelled, bool closing);
+    std::string_view last_task_log_line(std::string_view text, bool complete_first_line = true);
+
+    struct wrapper_diagnostic
+    {
+        std::string message, prepare_details;
+        std::vector<std::string> metadata_acceptances;
+    };
+    wrapper_diagnostic read_wrapper_diagnostic(std::string_view log, bool preparing, bool details);
     namespace fs = std::filesystem;
 
     inline constexpr auto key = "show26";

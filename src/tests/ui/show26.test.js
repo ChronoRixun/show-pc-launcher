@@ -262,6 +262,24 @@ for (const language of ['en', 'es']) {
     });
 }
 
+test('show26 setup failure opens Support with Show 26 selected', async () => {
+    const view = open({ sourcePath: 'Q:\\app0' }, {
+        'setup-show26': { busy: false, step: 0, message: 'Fixture check failed' }
+    });
+    await view.clock.advance(0);
+    view.id('setup-open').click();
+    view.id('show26-setup-start').click();
+    await view.clock.advance(0);
+    const link = view.id('setup-save-logs');
+    assert.ok(link && !link.hidden, 'the failed check offers a Support button');
+    link.focus();
+    assert.ok(link === view.document.activeElement, 'the button can take keyboard focus');
+    link.click();
+    await view.clock.advance(0);
+    assert.equal(view.id('support-page').hidden, false);
+    assert.equal(view.id('support-logs-game').value, 'show26');
+});
+
 test('show26 update shows the localized setup error in Settings', async () => {
     const view = open({}, {
         'get-settings': { language: 'es' },
@@ -291,7 +309,7 @@ test('show26 setup copies full mismatch hashes and accepted lines from a refused
 
 test('show26 setup scrubs profile paths in the message, fallback log tail and log location it copies', async () => {
     const profile = 'C:' + '\\Users\\Fixture Person';
-    const otherProfile = 'd:' + '/uSeRs/Other Person';
+    const otherProfile = 'd:' + '/uSeRs/' + 'Other Person';
     const message = 'Prepare failed: ' + profile + '\\Games\\app0';
     const log = profile + '\\AppData\\launcher\\prepare.log';
     const extended = '\\\\?\\' + profile + '\\Games';

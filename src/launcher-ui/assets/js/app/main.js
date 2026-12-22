@@ -23,7 +23,7 @@
         page: 'game', settings: {}, parts: {}, games: [], tiles: {}, current: '',
         confirmingClose: false, location: 'installed', startup: {},
         checking: false, savingChannel: false, maximized: false, diagnostics: '',
-        supportLogPath: '', savingLogs: false, planningLogs: false,
+        supportLogPath: '', savingLogs: false, planningLogs: false, lastSetupGame: '',
         // The one-time Discord presence notice, shown after Play until the player dismisses it.
         presenceNotice: false,
         // The administrator notice stays dismissed for this run only; the next start shows it again.
@@ -1431,6 +1431,7 @@
     async function preparePreview(download) {
         const tile = cur();
         if (!tile.desc.features.preview || tile.setupBusy || !tile.inputs.dump) return;
+        state.lastSetupGame = tile.desc.key;
         tile.setupBusy = true;
         tile.cancelRequested = false;
         showStage(tile, null);
@@ -1790,6 +1791,7 @@
         $('setup-stop-note').hidden = preview ? !note : tile.sourceKind === 'package';
         $('setup-stop-note').textContent = note;
         $('setup-alert').hidden = busy || finished;
+        $('setup-save-logs').hidden = busy || finished || unpackStop;
         window.DownloadedFile?.render($('setup-zip-import'), { ...reply, blocked: busy && tile.importingDownload }, {
             enabled: preview && !finished && (step === 1 || !busy),
             showAssets: true,
@@ -1828,6 +1830,7 @@
     async function submitSetup() {
         const tile = cur();
         if (tile.setupBusy || !tile.inputs.base || !tile.inputs.install) return;
+        state.lastSetupGame = tile.desc.key;
         const commands = tile.desc.commands;
         tile.setupBusy = true;
         let finished = false;
@@ -2297,13 +2300,17 @@
 
     // ---- Support > Save logs for support ----
 
-    const setupTiles = () => tiles().filter(tile => tile && (tile.game?.setUp === true || tile.desc.state === 'setUp'));
+    function defaultSupportGame(games) {
+        const ready = games.filter(tile => tile.game?.setUp ?? tile.desc.state === 'setUp');
+        if (ready.length) return ready.find(tile => tile.desc.key === state.current)?.desc.key || ready[0].desc.key;
+        return state.lastSetupGame || state.current;
+    }
 
-    function refreshSupportLogs(preferCurrent = false) {
+    function refreshSupportLogs(reset = false, game = '') {
         const select = $('support-logs-game');
         if (!select) return;
-        const games = setupTiles();
-        const wanted = preferCurrent ? state.current : select.value || state.current;
+        const games = tiles();
+        const wanted = game || (!reset && select.value) || defaultSupportGame(games);
         select.textContent = '';
         for (const tile of games) {
             const option = document.createElement('option');
@@ -2318,9 +2325,9 @@
         else if ($('support-logs-status').textContent === t('support.logsNoGames')) status('support-logs-status', '');
     }
 
-    async function openSupport() {
+    async function openSupport(game = '') {
         showPage('support');
-        refreshSupportLogs(true);
+        refreshSupportLogs(true, game);
         await diagnostics();
     }
 
@@ -2368,7 +2375,7 @@
 
     function paintSupportLogsBusy() {
         const busy = state.savingLogs || state.planningLogs;
-        const none = !setupTiles().length;
+        const none = !state.games.length;
         $('save-logs').disabled = busy || none;
         $('save-logs-review').disabled = busy || none;
         $('save-logs-plan-save').disabled = busy || none;
@@ -2545,6 +2552,7 @@
         bind('setup-cancel', 'click', () => returnHome('setup-open'));
         bind('setup-edit', 'click', () => cur().desc.features.preview ? paintPreviewSetup(cur(), true) : showPicker('base-choose'));
         bind('setup-done', 'click', () => returnHome('setup-open'));
+        bind('setup-save-logs', 'click', () => openSupport(cur().desc.key));
         bind('setup-retry', 'click', () => cur().desc.features.preview ? preparePreview() : submitSetup());
         bind('setup-continue', 'click', submitSetup);
         bind('copy-setup', 'click', () => copy(cur().setupDetails, 'setup.detailsCopied'));
@@ -3432,7 +3440,7 @@
             $('settings-updates').scrollIntoView({ block: 'start' });
             $('channel-' + (state.settings.channel || 'stable')).focus({ preventScroll: true });
         });
-        bind('support', 'click', openSupport);
+        bind('support', 'click', () => openSupport());
         bind('minimize-button', 'click', () => run('minimize'));
         bind('maximize-button', 'click', () => run('toggle-maximize'));
         bind('close-button', 'click', requestLauncherClose);

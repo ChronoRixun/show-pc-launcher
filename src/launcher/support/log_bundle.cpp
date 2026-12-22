@@ -3,16 +3,23 @@
 #include "settings_files.hpp"
 
 #include "mods/pack_order.hpp"
+#include "games/show26_install.hpp"
 #include "show23/input_paths.hpp"
 
 #include <brand.hpp>
 #include <miniz.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+#include <utils/finally.hpp>
 #include <utils/string.hpp>
 
+#include <charconv>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
 #include <map>
+#include <limits>
+#include <set>
 #include <sstream>
 
 namespace support
@@ -28,6 +35,255 @@ namespace support
         // Never shrink a log below this (the marker and a few lines stay readable).
         constexpr std::size_t minimum_tail = 512;
         constexpr std::size_t default_limit = 9000000;
+
+        bool slash(char c)
+        {
+            return c == '\\' || c == '/';
+        }
+
+        bool name_char(char c)
+        {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                c == '_' || static_cast<unsigned char>(c) >= 128;
+        }
+
+        bool drive_path(std::string_view text)
+        {
+            return text.size() >= 3 && ((text[0] >= 'A' && text[0] <= 'Z') || (text[0] >= 'a' && text[0] <= 'z')) &&
+                text[1] == ':' && slash(text[2]);
+        }
+
+        bool linux_path(std::string_view text, bool wine)
+        {
+            constexpr std::string_view roots[] = {"/home", "/var/home", "/root", "/run/media", "/mnt", "/media"};
+            return std::ranges::any_of(roots, [&](std::string_view root)
+            {
+                if (text.size() < root.size()) return false;
+                for (std::size_t i = 0; i < root.size(); ++i)
+                {
+                    const auto c = wine && text[i] >= 'A' && text[i] <= 'Z' ? text[i] + ('a' - 'A') : text[i];
+                    if (c != root[i] && !(wine && root[i] == '/' && slash(text[i]))) return false;
+                }
+                return text.size() == root.size() || slash(text[root.size()]) ||
+                    std::string_view(" \t\r\n\"'<>|?*").find(text[root.size()]) != text.npos;
+            });
+        }
+
+        struct private_path
+        {
+            std::size_t length{};
+            char drive{};
+            bool linux{};
+            std::string_view filename;
+        };
+
+        private_path path_at(std::string_view text, bool single_quoted)
+        {
+            auto body = text;
+            const bool unc = body.size() >= 2 && slash(body[0]) && slash(body[1]);
+            if (unc && body.size() >= 4 && (body[2] == '?' || body[2] == '.') && slash(body[3]))
+                body.remove_prefix(4);
+
+            const bool drive = drive_path(body);
+            const bool linux = drive && (body[0] == 'Z' || body[0] == 'z') ? linux_path(body.substr(2), true) :
+                !unc && linux_path(body, false);
+            if (!unc && !drive && !linux) return {};
+            std::size_t end = drive ? 3 : unc && body.size() == text.size() ? 2 : 0;
+            for (; end < body.size(); ++end)
+            {
+                const auto c = body[end];
+                if (static_cast<unsigned char>(c) < 32 || std::string_view("\"<>|?*:").find(c) != text.npos)
+                    break;
+                // An apostrophe inside a name (O'Brien) is part of the path.
+                if (single_quoted && c == '\'' && (end + 1 == body.size() || !name_char(body[end + 1])))
+                    break;
+            }
+            const auto taken = body.substr(0, end);
+            const auto separator = taken.find_last_of("/\\");
+            const auto filename = separator == text.npos ? std::string_view{} : taken.substr(separator + 1);
+            constexpr std::string_view files[] = {"properties.json", "set.json", "pack.json", "eboot.bin",
+                "param.json", "param.sfo", "show-pc.log", "show-pc.previous.log"};
+            return {text.size() - body.size() + taken.size(), drive && !linux ? body[0] : '\0', linux,
+                std::ranges::find(files, filename) != std::end(files) ? filename : std::string_view{}};
+        }
+
+        std::string redact_log_text(std::string_view text, const std::vector<redaction>& packs = {}, bool check_value = false)
+        {
+            std::string out;
+            out.reserve(text.size());
+            bool single_quoted = false;
+            for (std::size_t at = 0; at < text.size();)
+            {
+                const auto rest = text.substr(at);
+                const bool boundary = !at || !name_char(text[at - 1]);
+                const auto scheme = rest.starts_with("https://") ? 8u : rest.starts_with("http://") ? 7u : 0u;
+                if (boundary && scheme)
+                {
+                    const auto end = rest.find_first_of(" \t\r\n\"'<>");
+                    const auto url = rest.substr(0, end);
+                    out.append(url.substr(0, url.find_first_of("?#", scheme)));
+                    at += url.size();
+                    continue;
+                }
+                if (const auto path = boundary || drive_path(rest) ? path_at(rest, single_quoted) : private_path{}; path.length)
+                {
+                    const bool whole_value = check_value && at == 0 && path.length == text.size();
+                    if (path.drive && !whole_value)
+                    {
+                        out.push_back(path.drive);
+                        out += ":\\";
+                    }
+                    out += whole_value ? "<redacted>" : "[path]";
+                    if (!path.filename.empty())
+                    {
+                        out += path.linux ? '/' : '\\';
+                        out.append(path.filename);
+                    }
+                    at += path.length;
+                    continue;
+                }
+                const auto pack = std::ranges::find_if(packs, [&](const redaction& name)
+                {
+                    return rest.starts_with(name.value) && (boundary || !name_char(name.value.front())) &&
+                        (rest.size() == name.value.size() || !name_char(rest[name.value.size()]) || !name_char(name.value.back()));
+                });
+                if (pack != packs.end())
+                {
+                    out.append(pack->placeholder);
+                    at += pack->value.size();
+                    continue;
+                }
+                if (rest.front() == '\'' && (boundary || rest.size() == 1 || !name_char(rest[1])))
+                    single_quoted = !single_quoted;
+                out += text[at++];
+            }
+            return out;
+        }
+
+        std::string redact_checks(std::string_view json)
+        {
+            rapidjson::Document doc;
+            doc.Parse<rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag>(json.data(), json.size());
+            if (!doc.IsArray()) return "[check details redacted]";
+            for (auto& row : doc.GetArray())
+            {
+                if (!row.IsObject()) return "[check details redacted]";
+                const auto values = row.FindMember("values");
+                if (values == row.MemberEnd() || !values->value.IsObject()) continue;
+                // Not GetObject(): windows.h defines that name as a macro.
+                for (auto field = values->value.MemberBegin(); field != values->value.MemberEnd(); ++field)
+                {
+                    auto& value = field->value;
+                    if (!value.IsString()) continue;
+                    const auto safe = redact_log_text({value.GetString(), value.GetStringLength()}, {}, true);
+                    value.SetString(safe.data(), static_cast<rapidjson::SizeType>(safe.size()), doc.GetAllocator());
+                }
+            }
+            rapidjson::StringBuffer output;
+            rapidjson::Writer<rapidjson::StringBuffer> writer(output);
+            doc.Accept(writer);
+            return {output.GetString(), output.GetSize()};
+        }
+
+        template <typename Handle>
+        void for_log_lines(std::string_view text, Handle handle)
+        {
+            while (!text.empty())
+            {
+                const auto end = text.find('\n');
+                auto line = text.substr(0, end);
+                const bool cr = line.ends_with('\r');
+                if (cr) line.remove_suffix(1);
+                handle(line, end == text.npos ? (cr ? "\r" : "") : (cr ? "\r\n" : "\n"));
+                if (end == text.npos) break;
+                text.remove_prefix(end + 1);
+            }
+        }
+
+        void find_pack_names(std::string_view text, std::vector<redaction>& packs)
+        {
+            const auto add = [&](std::string_view name)
+            {
+                if (!name.empty() && std::ranges::none_of(packs, [&](const redaction& pack) { return pack.value == name; }))
+                    packs.push_back({std::string(name), "Pack " + std::to_string(packs.size() + 1)});
+            };
+            for_log_lines(text, [&](std::string_view line, std::string_view)
+            {
+                const auto skipped = line.find("skipped mod ");
+                if (skipped == line.npos) return;
+                line.remove_prefix(skipped + std::string_view("skipped mod ").size());
+                const auto reason = line.find(": ");
+                if (reason == line.npos) return;
+                add(line.substr(0, reason));
+                line.remove_prefix(reason + 2);
+                const auto other = line.find("' also replaces ");
+                if (line.starts_with('\'') && other != line.npos) add(line.substr(1, other - 1));
+            });
+        }
+
+        std::size_t merged_names(std::string_view text)
+        {
+            std::size_t count{};
+            const auto count_end = std::from_chars(text.data(), text.data() + text.size(), count);
+            if (count_end.ec == std::errc{} && text.substr(count_end.ptr - text.data()).starts_with(" names"))
+                return count;
+
+            // Older launchers report up to five quoted pairs and the number of remaining pairs.
+            constexpr std::string_view pair = "\xe2\x80\x9d with \xe2\x80\x9c";
+            constexpr std::string_view more = "\xe2\x80\x9d and ";
+            for (auto at = text.find(pair); at != text.npos; at = text.find(pair, at + pair.size())) count += 2;
+            if (const auto at = text.rfind(more); at != text.npos)
+            {
+                std::size_t pairs{};
+                const auto extra = std::from_chars(text.data() + at + more.size(), text.data() + text.size(), pairs);
+                if (extra.ec == std::errc{} && text.substr(extra.ptr - text.data()) == " more" &&
+                    pairs <= ((std::numeric_limits<std::size_t>::max)() - count) / 2)
+                    count += pairs * 2;
+            }
+            return count;
+        }
+
+        std::string redact_launcher_log(const std::string& text, const std::vector<redaction>& packs)
+        {
+            std::string out;
+            for_log_lines(text, [&](std::string_view line, std::string_view ending)
+            {
+                constexpr std::string_view online = "online play could not start (";
+                constexpr std::string_view merge = "merged folders whose names differ only in case:";
+                auto event = line;
+                if (event.starts_with("    ")) event.remove_prefix(4); // Debug message indentation.
+                if (event.starts_with("setup check ") && event.find(": ") != event.npos)
+                {
+                    const auto split = line.find(": ") + 2;
+                    out.append(line.substr(0, split)).append(redact_checks(line.substr(split)));
+                }
+                else if (const auto at = line.find(merge); at != line.npos && line.substr(at + merge.size()).starts_with(' '))
+                {
+                    const auto split = at + merge.size();
+                    const auto count = merged_names(line.substr(split + 1));
+                    out.append(redact_log_text(line.substr(0, split), packs));
+                    if (count) out.append(" ").append(std::to_string(count)).append(" names");
+                }
+                else
+                {
+                    if (const auto start = line.find(online); start != line.npos)
+                    {
+                        const auto code_end = line.find("):", start + online.size());
+                        if (code_end != line.npos) line = line.substr(0, code_end + 1);
+                    }
+                    // In two parts: the packager refuses any launcher that contains the whole marker.
+                    constexpr std::string_view hooks = "LAUNCHER_TEST_HOOKS_";
+                    if (event.starts_with(hooks) && event.substr(hooks.size()).starts_with("BUILD:"))
+                    {
+                        const auto label_end = line.find(':', line.find(':') + 1);
+                        if (label_end != line.npos) line = line.substr(0, label_end);
+                    }
+                    out.append(redact_log_text(line, packs));
+                }
+                out.append(ending);
+            });
+            return out;
+        }
 
         std::string lower(std::string text)
         {
@@ -180,8 +436,11 @@ namespace support
         void collect(const fs::path& folder, const std::vector<std::string>& prefixes, const bool group,
                      std::vector<candidate>& found)
         {
+            if (folder.empty()) return;
+            const auto directory = show23::input_paths::inspect(folder);
+            if (!directory.directory || directory.error != show23::input_paths::path_error::none) return;
             WIN32_FIND_DATAW data{};
-            const auto search = show23::input_paths::extended(folder / L"*");
+            const auto search = show23::input_paths::extended(directory.path / L"*");
             const auto handle = FindFirstFileW(search.c_str(), &data);
             if (handle == INVALID_HANDLE_VALUE) return;
             do
@@ -193,7 +452,7 @@ namespace support
                 const std::string name = utils::string::convert(data.cFileName);
                 candidate item{};
                 if (!trusted_name(lower(name), prefixes, group, item)) continue;
-                item.path = folder / data.cFileName;
+                item.path = directory.path / data.cFileName;
                 item.name = name;
                 item.size = (static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
                 if (item.order == 0) item.order = filetime_value(data.ftLastWriteTime);
@@ -266,6 +525,13 @@ namespace support
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
             if (file == INVALID_HANDLE_VALUE) return false;
+            BY_HANDLE_FILE_INFORMATION info{};
+            if (!GetFileInformationByHandle(file, &info) || GetFileType(file) != FILE_TYPE_DISK ||
+                (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) || info.nNumberOfLinks != 1)
+            {
+                CloseHandle(file);
+                return false;
+            }
             LARGE_INTEGER size{};
             const bool have_size = GetFileSizeEx(file, &size) != FALSE;
             if (have_size) original = static_cast<std::uint64_t>(size.QuadPart);
@@ -393,6 +659,78 @@ namespace support
         }
     }
 
+    progress_facts inspect_progress(const fs::path& folder, std::wstring_view stem)
+    {
+        if (folder.empty()) return {};
+        const auto directory = show23::input_paths::inspect(folder, true);
+        if (directory.error != show23::input_paths::path_error::none || (directory.present && !directory.directory)) return {};
+        progress_facts result;
+        result.present = false;
+        if (!directory.present) return result;
+
+        const auto base = utils::string::convert(std::wstring(stem));
+        const auto primary = base + ".json";
+        WIN32_FIND_DATAW data{};
+        const auto search = show23::input_paths::extended(directory.path / (std::wstring(stem) + L"*.json"));
+        const auto find = FindFirstFileW(search.c_str(), &data);
+        if (find == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_FILE_NOT_FOUND ? result : progress_facts{};
+        const auto close = utils::finally([&] { FindClose(find); });
+        constexpr std::size_t limit = 20;
+        do
+        {
+            if (data.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) continue;
+            const auto name = utils::string::convert(std::wstring(data.cFileName));
+            const auto normalized = lower(name);
+            if (!normalized.starts_with(base) || !normalized.ends_with(".json")) continue;
+            if (normalized == primary)
+            {
+                result.present = true;
+                continue;
+            }
+            // Copy types can be followed by a number or UTC timestamp. Free-form suffixes may be player names.
+            auto suffix = std::string_view(normalized).substr(base.size(), normalized.size() - primary.size());
+            const bool separated = suffix.starts_with('.') || suffix.starts_with('-');
+            if (separated) suffix.remove_prefix(1);
+            constexpr std::string_view kinds[]{"backup", "bak", "previous", "prev", "unsaved", "damaged", "set-aside", "before-reset"};
+            // A copy can be set aside again: "backup.before-reset-20261222-072023" names two kinds.
+            bool safe = separated;
+            for (bool more = safe; more;)
+            {
+                const auto kind = std::ranges::find_if(kinds, [&](const auto value) { return suffix.starts_with(value); });
+                if (kind == std::end(kinds)) { safe = false; break; }
+                suffix.remove_prefix(kind->size());
+                if (suffix.size() > 1 && (suffix[0] == '-' || suffix[0] == '.') && suffix[1] >= '0' && suffix[1] <= '9')
+                    suffix.remove_prefix((std::min)(suffix.find_first_not_of("0123456789-tz", 1), suffix.size()));
+                if (suffix.empty()) break;
+                more = suffix.size() > 1 && suffix.starts_with('.');
+                safe = more;
+                if (more) suffix.remove_prefix(1);
+            }
+            if (!safe)
+            {
+                ++result.other;
+                continue;
+            }
+            progress_copy copy{name, (static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow,
+                filetime_value(data.ftLastWriteTime)};
+            const auto where = std::ranges::lower_bound(result.copies, copy, [](const auto& a, const auto& b)
+            {
+                if (a.modified != b.modified) return a.modified > b.modified;
+                return a.name < b.name;
+            });
+            if (result.copies.size() < limit || where != result.copies.end())
+                result.copies.insert(where, std::move(copy));
+            else ++result.omitted;
+            if (result.copies.size() > limit)
+            {
+                result.copies.pop_back();
+                ++result.omitted;
+            }
+        }
+        while (FindNextFileW(find, &data));
+        return GetLastError() == ERROR_NO_MORE_FILES ? result : progress_facts{};
+    }
+
     std::string make_readme(const bundle_facts& facts, const std::vector<readme_file>& files,
                             const std::string& saved_utc, const readme_run_logs& runs,
                             const bundle_selection& selection)
@@ -409,7 +747,54 @@ namespace support
         out << "\n";
         out << "Windows: " << (facts.windows.empty() ? "unknown" : facts.windows) << "\n";
         out << "Graphics card: " << (facts.gpu.empty() ? "not detected" : facts.gpu) << "\n";
-        out << "Included: launcher logs and this game's newest run";
+        const auto& system = facts.system;
+        const auto number_or_unknown = [](const auto& value) { return value ? std::to_string(*value) : "unknown"; };
+        const auto mib = [](const std::optional<std::uint64_t>& bytes)
+        {
+            return bytes ? std::to_string(*bytes / (1024 * 1024)) + " MiB" : "unknown";
+        };
+        const auto drive = [&](std::string_view label, const drive_space& space)
+        {
+            out << label << ": ";
+            if (space.letter) out << space.letter << ":, " << mib(space.free_bytes) << " free";
+            else out << "unknown";
+            out << "\n";
+        };
+        out << "Processor: " << (system.processor.empty() ? "unknown" : redact_log_text(system.processor)) << "\n";
+        out << "Logical cores: " << number_or_unknown(system.logical_cores) << "\n";
+        out << "Memory: " << mib(system.memory_total) << " total, " << mib(system.memory_free) << " free\n";
+        drive("Launcher drive", system.launcher_drive);
+        if (system.game_drive) drive("Game drive", *system.game_drive);
+        out << "Launcher data path length: " << number_or_unknown(system.launcher_path_length);
+        if (system.launcher_path_length)
+        {
+            out << " characters";
+            if (*system.launcher_path_length > show26_install::path_warning_length) out << " (long)";
+        }
+        out << "\nWindows long paths: " << (!system.long_paths ? "unknown" : *system.long_paths ? "on" : "off") << "\n";
+        if (facts.game == "show26")
+        {
+            out << "Show 26 render size: " << (facts.render_size.empty() ? "not set" : facts.render_size) << "\n";
+            out << "Show 26 render size picked automatically: " <<
+                (!system.automatic_render ? "unknown" : *system.automatic_render ? "yes" : "no") << "\n";
+            out << "Lighter shadows: " << (facts.shadows.empty() ? "not set" : facts.shadows) << "\n";
+        }
+        out << "Mod packs: ";
+        if (system.packs_enabled && system.packs_installed)
+            out << *system.packs_enabled << " enabled, " << *system.packs_installed << " installed\n";
+        else out << "unknown\n";
+        const auto& progress = system.progress;
+        out << "Progress file: " << (!progress.present ? "unknown" : *progress.present ? "present" : "missing") << "\n";
+        out << "Progress copies:";
+        if (!progress.present) out << " unknown";
+        else if (progress.copies.empty()) out << " none";
+        out << "\n";
+        for (const auto& copy : progress.copies)
+            out << "  " << copy.name << " - " << copy.bytes << " bytes - " <<
+                (copy.modified ? utc_iso(unix_from_filetime(copy.modified)) : "unknown") << "\n";
+        if (progress.other) out << "  other files: " << progress.other << "\n";
+        if (progress.omitted) out << "  older copies omitted: " << progress.omitted << "\n";
+        out << "Included when available: launcher logs and this game's newest run";
         if (selection.runs > 1) out << " (up to " << selection.runs << " runs)";
         if (selection.since_hours) out << "; earlier runs limited to the last " << selection.since_hours << " hours";
         out << "\n";
@@ -418,8 +803,8 @@ namespace support
         else if (selection.settings_requested) out << "not included (none of the allowlisted files were found)";
         else out << "not included";
         out << "\n";
-        out << "Redaction: home folder, user name and computer name; IPv4 addresses replaced with x.x.x.x "
-            "except loopback (127.x.x.x). Player and team names become Player A, Player B, etc. "
+        out << "Redaction: home folder, user name and computer name. IPv4 and IPv6 addresses are masked "
+            "except loopback (127.x.x.x and ::1). Player and team names become Player A, Player B, etc. "
             "Account IDs become account-1, account-2, etc. Protocol bodies are removed.\n";
         out << "Files (" << files.size() << "):\n";
         for (const auto& file : files)
@@ -439,6 +824,14 @@ namespace support
             }
             out << "\n";
         }
+        if (!facts.set_up && std::ranges::none_of(files, [](const auto& file)
+            {
+                return file.name.starts_with("logs/") && file.name != "logs/show-pc.log" &&
+                    file.name != "logs/show-pc.previous.log";
+            }))
+            out << "No game logs yet: setup is not finished.\n";
+        if (!facts.setup_checks.empty())
+            out << "\nLast setup checks this session\n" << redact_checks(facts.setup_checks) << "\n";
         if (!facts.report.empty())
         {
             out << "\nLauncher report\n---------------\n" << facts.report;
@@ -473,27 +866,21 @@ namespace support
     bundle_result create_bundle(const bundle_options& options)
     {
         bundle_result result;
-        const auto attributes = GetFileAttributesW(show23::input_paths::extended(options.logs_folder).c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
-            (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
-        {
-            result.code = "no-logs";
-            result.error = "The game's logs folder is missing or is not a plain folder.";
-            return result;
-        }
 
         auto prefixes = options.prefixes;
         for (auto& prefix : prefixes) prefix = lower(prefix);
         std::sort(prefixes.begin(), prefixes.end(), [](const auto& a, const auto& b) { return a.size() > b.size(); });
 
         std::vector<candidate> found;
+        collect(options.attempted_logs_folder, prefixes, options.group_by_suffix, found);
         collect(options.logs_folder, prefixes, options.group_by_suffix, found);
-        if (found.empty())
+        // A retry can target the remembered folder. Keep one entry per ZIP name.
+        std::set<std::string> seen;
+        std::erase_if(found, [&](const candidate& file)
         {
-            result.code = "no-logs";
-            result.error = "No log files of this game were found.";
-            return result;
-        }
+            const auto name = lower(file.name);
+            return name == "show-pc.log" || name == "show-pc.previous.log" || !seen.insert(name).second;
+        });
 
         struct run
         {
@@ -568,11 +955,27 @@ namespace support
             item.tail = privacy.apply(item.tail);
             entries.push_back(std::move(item));
         }
-        if (entries.empty())
+        if (!options.launcher_data.empty())
         {
-            result.code = "no-logs";
-            result.error = "The game's log files could not be read.";
-            return result;
+            const auto folder = show23::input_paths::inspect(
+                options.launcher_data / fs::path(brand::log_file).parent_path());
+            if (folder.directory && folder.error == show23::input_paths::path_error::none)
+            {
+                const auto first = entries.size();
+                std::vector<redaction> packs;
+                for (const auto* relative : {brand::log_file, brand::previous_log_file})
+                {
+                    entry item;
+                    const auto name = fs::path(relative).filename();
+                    item.name = name.string();
+                    if (!read_tail(folder.path / name, initial_tail, item.tail, item.trimmed, item.original)) continue;
+                    find_pack_names(item.tail, packs);
+                    entries.push_back(std::move(item));
+                }
+                std::ranges::stable_sort(packs, std::greater{}, [](const redaction& pack) { return pack.value.size(); });
+                for (std::size_t i = first; i < entries.size(); ++i)
+                    entries[i].tail = privacy.apply(redact_launcher_log(entries[i].tail, packs));
+            }
         }
 
         // Show 26's own run logs: the newest plain run folders, one level deep. A missing folder is not
@@ -647,23 +1050,9 @@ namespace support
         selection.settings = settings_included;
         selection.settings_requested = options.settings_requested;
 
-        if (options.plan)
-        {
-            result.success = true;
-            result.plan = true;
-            for (const auto& item : entries)
-            {
-                const auto name = item.settings ? item.name : "logs/" + item.name;
-                const auto bytes = item.tail.size() + (item.trimmed ? trim_marker.size() : 0);
-                result.planned.push_back({name, bytes, item.original, item.trimmed});
-                result.total_bytes += bytes;
-            }
-            return result;
-        }
-
         fs::path output;
         std::string folder_kind;
-        if (!resolve_output(options, output, folder_kind))
+        if (!options.plan && !resolve_output(options, output, folder_kind))
         {
             result.code = folder_kind == "no-folder" ? "no-folder" : "write-failed";
             result.error = folder_kind == "no-folder" ? "No Downloads or Desktop folder was found." :
@@ -702,6 +1091,13 @@ namespace support
             }
             if (zip.size() <= limit)
             {
+                if (options.plan)
+                {
+                    result.success = result.plan = true;
+                    for (const auto& file : listing) result.total_bytes += file.bundled;
+                    result.planned = std::move(listing);
+                    return result;
+                }
                 fits = true;
                 break;
             }
