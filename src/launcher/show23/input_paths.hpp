@@ -73,4 +73,7 @@ namespace show23::input_paths
                                              const std::function<bool()>& cancel = {});
     bool probe(const fs::path& existing, bool creating_folder);
     std::optional<std::uint64_t> free_space(const fs::path& existing);
+    // Whether a file may be written at `path`: nothing there yet, or a plain file with one name. Unlike a
+    // location, it holds nothing open, so the caller can replace the file.
+    bool replaceable(const fs::path& path);
 }

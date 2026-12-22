@@ -166,11 +166,9 @@ namespace show24
 
     bool save_install(const char* key, const fs::path& install)
     {
-        const auto properties = input_paths::inspect(utils::properties::get_appdata_path() / "user" / "properties.json", true);
-        if (properties.error != input_paths::path_error::none || properties.directory || properties.links > 1) return false;
+        if (!input_paths::replaceable(utils::properties::get_appdata_path() / "user" / "properties.json")) return false;
         const auto path = utils::string::path_to_utf8(install);
-        utils::properties::store(key, path);
-        return utils::properties::load(key) == path;
+        return utils::properties::store(key, path);
     }
 
     game_presence inspect(const fs::path& install)

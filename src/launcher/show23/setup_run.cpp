@@ -185,8 +185,7 @@ namespace show23
         options.trusted_unpacker = utils::properties::load(property_keys::UNPACKER_CONSENT).value_or("");
         options.remember_unpacker = [](const auto& consent)
         {
-            utils::properties::store(property_keys::UNPACKER_CONSENT, consent);
-            return utils::properties::load(property_keys::UNPACKER_CONSENT) == consent;
+            return utils::properties::store(property_keys::UNPACKER_CONSENT, consent);
         };
         return options;
     }

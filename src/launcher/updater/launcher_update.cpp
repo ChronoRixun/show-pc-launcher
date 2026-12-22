@@ -719,8 +719,7 @@ namespace launcher_update
             std::lock_guard lock(mutex_);
             if (release_source::current_channel() == selected) return true;
             if (!channel_change_allowed_locked() || !revoke_locked()) return false;
-            release_source::set_channel(selected);
-            if (release_source::current_channel() != selected) return false;
+            if (!release_source::set_channel(selected) || release_source::current_channel() != selected) return false;
             refresh_.invalidate();
             state_.latest.reset();
             state_.from_cache = false;

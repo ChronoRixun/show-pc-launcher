@@ -1755,8 +1755,7 @@ namespace commands::show26_preview
         {
             auto result = perform(task::render, {}, {}, {}, false, size, {}, stop, {}, {});
             if (!result.message.empty() || stop.stop_requested()) return result;
-            utils::properties::store(property_keys::SHOW26_RENDER_SIZE, size);
-            if (utils::properties::load(property_keys::SHOW26_RENDER_SIZE) != size)
+            if (!utils::properties::store(property_keys::SHOW26_RENDER_SIZE, size))
                 return {"Could not save the Show 26 render size."};
             // The player's own choice: the automatic note no longer applies.
             utils::properties::store(render_auto_property, "");
@@ -2249,8 +2248,8 @@ namespace commands::show26_preview
         {
             const auto value = field(request, "channel");
             const bool valid = value.empty() || value == "stable" || value == "beta";
-            if (valid && active == task::none && !checking_channel) utils::properties::store(channel_property, value);
-            response.SetBool(valid && active == task::none && !checking_channel && channel_setting() == value);
+            response.SetBool(valid && active == task::none && !checking_channel &&
+                utils::properties::store(channel_property, value));
             return;
         }
         if (action == "check")
@@ -2590,15 +2589,14 @@ namespace commands::show26_preview
         {
             std::lock_guard lock(mutex);
             const auto value = field(request, "value");
-            const bool accepted = show26::parse_shadow_setting(value).has_value();
+            const bool accepted = show26::parse_shadow_setting(value).has_value() &&
+                utils::properties::store(show26::shadow_property, value);
             if (accepted)
             {
-                utils::properties::store(show26::shadow_property, value);
                 utils::logger::write("Show 26 lighter shadows setting: {}", value);
             }
             render_status(response, selected_render_fingerprint());
-            response.AddMember("accepted", accepted && utils::properties::load(show26::shadow_property) == value,
-                response.GetAllocator());
+            response.AddMember("accepted", accepted, response.GetAllocator());
         });
         ui.add_command("ack-show26-render-auto", [](const auto&, auto& response)
         {

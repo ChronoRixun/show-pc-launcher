@@ -411,4 +411,10 @@ namespace show23::input_paths
         if (!GetDiskFreeSpaceExW(extended(existing).c_str(), &bytes, nullptr, nullptr)) return std::nullopt;
         return bytes.QuadPart;
     }
+
+    bool replaceable(const fs::path& path)
+    {
+        const auto file = inspect(path, true);
+        return file.error == path_error::none && !file.directory && file.links <= 1;
+    }
 }

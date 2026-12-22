@@ -214,8 +214,7 @@ namespace game_channel
     bool set_channel_setting(const games::game_descriptor& game, std::string_view value)
     {
         if (!value.empty() && value != "stable" && value != "beta") return false;
-        utils::properties::store(std::string(game.key) + "-runtime-channel", std::string(value));
-        return channel_setting(game) == value;
+        return utils::properties::store(std::string(game.key) + "-runtime-channel", std::string(value));
     }
 
     release_channel::channel channel_for(const games::game_descriptor& game)

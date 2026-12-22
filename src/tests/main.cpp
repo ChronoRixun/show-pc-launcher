@@ -110,9 +110,20 @@ namespace
 
 std::optional<int> fake_bootstrap_job_child(std::span<wchar_t*> args);
 int logger_probe(std::wstring_view scenario);
+void configure_properties_fixture();
+int write_properties_fixture(std::wstring_view writer);
+bool run_properties_fixture(const std::filesystem::path& image, const char* test);
 
 int wmain(const int argc, wchar_t** argv)
 {
+    const bool properties_fixture = argc == 3 && std::wstring_view(argv[1]) == L"--properties-fixture";
+    if (properties_fixture)
+    {
+        configure_properties_fixture();
+        const std::wstring_view action = argv[2];
+        if (action == L"first" || action == L"second") return write_properties_fixture(action);
+        if (!action.starts_with(L"properties_")) return 2;
+    }
     if (argc >= 3 && std::wstring_view(argv[1]) == L"--logger-probe") return logger_probe(argv[2]);
     if (argc == 4 && std::wstring_view(argv[1]) == L"--open-zip")
     {
@@ -150,7 +161,7 @@ int wmain(const int argc, wchar_t** argv)
         std::printf("extract=%s\n", error.empty() ? "ok" : error.c_str());
         return error.empty() ? 0 : 1;
     }
-    const bool filtered = argc == 3 && std::wstring_view(argv[1]) == L"--filter";
+    const bool filtered = properties_fixture || (argc == 3 && std::wstring_view(argv[1]) == L"--filter");
     const auto filter = filtered ? utils::string::convert(std::wstring(argv[2])) : std::string{};
     if (argc > 1 && std::wstring_view(argv[1]) == L"--m4-runtime-proof") return m4_runtime_proof(argc, argv);
     const auto args = std::span(argv, static_cast<std::size_t>(argc));
@@ -170,7 +181,8 @@ int wmain(const int argc, wchar_t** argv)
     // The tests take the games' activity, setup and settings locks; under their real names they would
     // refuse Play, Setup or card import in a launcher running on the same PC. The modes above work on
     // real installs and keep the real names.
-    utils::test_instance::process_object_suffix() = "-native-tests-" + std::to_string(GetCurrentProcessId());
+    if (!properties_fixture)
+        utils::test_instance::process_object_suffix() = "-native-tests-" + std::to_string(GetCurrentProcessId());
     auto failed_tests = 0;
     unsigned run_tests = 0;
     for (const auto& test : tests::registry())
@@ -178,7 +190,10 @@ int wmain(const int argc, wchar_t** argv)
         if (filtered && std::string_view(test.name).find(filter) == std::string_view::npos) continue;
         ++run_tests;
         const auto before = tests::failures;
-        test.body();
+        if (!properties_fixture && std::string_view(test.name).starts_with("properties_"))
+            CHECK(run_properties_fixture(std::filesystem::absolute(argv[0]), test.name));
+        else
+            test.body();
         const auto ok = tests::failures == before;
         failed_tests += !ok;
         std::printf("  %s  %s\n", ok ? "ok  " : "FAIL", test.name);

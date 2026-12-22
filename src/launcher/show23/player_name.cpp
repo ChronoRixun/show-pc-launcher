@@ -98,15 +98,15 @@ namespace show23
     saved_player_name load_player_name()
     {
         const auto lock = utils::properties::lock();
+        if (!lock) return resolve_player_name(utils::properties::load(property_keys::PLAYER_NAME).value_or(""));
         return load_player_name(utils::properties::load, utils::properties::store);
     }
 
     bool store_player_name(const std::string& name)
     {
-        const auto lock = utils::properties::lock();
-        utils::properties::store(property_keys::PLAYER_NAME, name);
-        const auto stored = utils::properties::load(property_keys::PLAYER_NAME) == name;
-        if (stored) utils::properties::store(property_keys::PLAYER_NAME_REPLACED, "");
-        return stored;
+        return utils::properties::store_many({
+            {property_keys::PLAYER_NAME, name},
+            {property_keys::PLAYER_NAME_REPLACED, ""},
+        });
     }
 }

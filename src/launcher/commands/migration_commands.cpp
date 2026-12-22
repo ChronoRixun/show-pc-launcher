@@ -92,11 +92,7 @@ namespace commands::migration_commands
             migration::target into;
             into.root = root();
             into.load = [](const std::string& key) { return utils::properties::load(key); };
-            into.store = [](const std::string& key, const std::string& value)
-            {
-                utils::properties::store(key, value);
-                return utils::properties::load(key) == value;
-            };
+            into.store = utils::properties::store;
             into.channel = [] { return std::string(release_channel::channel_name(release_source::current_channel())); };
             into.set_channel = [](const std::string& value)
             {
