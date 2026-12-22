@@ -44,9 +44,8 @@ namespace cef
             return USER_DEFAULT_SCREEN_DPI;
         }
 
-        std::optional<int> load_int(const std::string& name)
+        std::optional<int> parse_int(const std::optional<std::string>& value)
         {
-            const auto value = utils::properties::load(name);
             if (!value) return std::nullopt;
 
             try
@@ -64,11 +63,15 @@ namespace cef
 
         startup_bounds compute_startup_bounds()
         {
-            const auto saved_x = load_int("launcher-window-x");
-            const auto saved_y = load_int("launcher-window-y");
-            const auto saved_w = load_int("launcher-window-w");
-            const auto saved_h = load_int("launcher-window-h");
-            const bool maximized = utils::properties::load("launcher-window-maximized").value_or("0") == "1";
+            const auto placement = utils::properties::load_many({
+                "launcher-window-x", "launcher-window-y", "launcher-window-w", "launcher-window-h",
+                "launcher-window-maximized",
+            });
+            const auto saved_x = parse_int(placement[0]);
+            const auto saved_y = parse_int(placement[1]);
+            const auto saved_w = parse_int(placement[2]);
+            const auto saved_h = parse_int(placement[3]);
+            const bool maximized = placement[4] == "1";
 
             // Restore a previously saved placement if it still lands on a connected monitor.
             if (saved_x && saved_y && saved_w && saved_h && *saved_w > 0 && *saved_h > 0)

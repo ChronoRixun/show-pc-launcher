@@ -818,63 +818,45 @@ namespace commands
             {
                 const auto key = string(request, "key");
                 const auto value = string(request, "value");
+                bool saved = false;
                 if (key == "language" && (value == "en" || value == "fr" || value == "es" || value == "ru"))
-                    utils::properties::store(property_keys::LANGUAGE, value);
+                    saved = utils::properties::store(property_keys::LANGUAGE, value);
                 else if (key == "lastGame" && (sessions().contains(value) || value == show26::key))
-                    utils::properties::store(property_keys::LAST_GAME, value);
+                    saved = utils::properties::store(property_keys::LAST_GAME, value);
                 else if (key == "playerName")
                 {
                     const auto name = show23::normalize_player_name(value);
-                    response.SetBool(name && show23::store_player_name(*name));
-                    return;
+                    saved = name && show23::store_player_name(*name);
                 }
                 else if (key == "cardsOffered" && value == "true")
-                    utils::properties::store(property_keys::CARDS_OFFERED, value);
+                    saved = utils::properties::store(property_keys::CARDS_OFFERED, value);
                 else if (key == "resolution" && show23::find_resolution(value))
-                {
-                    utils::properties::store(property_keys::RESOLUTION, value);
-                    response.SetBool(utils::properties::load(property_keys::RESOLUTION) == value);
-                    return;
-                }
+                    saved = utils::properties::store(property_keys::RESOLUTION, value);
                 else if (key == "fullscreen" && (value == "true" || value == "false"))
-                    utils::properties::store(property_keys::FULLSCREEN, value);
+                    saved = utils::properties::store(property_keys::FULLSCREEN, value);
                 else if (key == "unlockAllCards" && (value == "true" || value == "false"))
                 {
                     auto* session = cards_session(request);
-                    response.SetBool(session && session->set_unlock_all_cards(value == "true"));
-                    return;
+                    saved = session && session->set_unlock_all_cards(value == "true");
                 }
                 else if (key == "developerVersus" && (value == "true" || value == "false"))
-                    utils::properties::store(property_keys::DEVELOPER_VERSUS, value);
+                    saved = utils::properties::store(property_keys::DEVELOPER_VERSUS, value);
                 else if (key == "offline" && (value == "true" || value == "false"))
-                {
-                    utils::properties::store(property_keys::OFFLINE_MODE, value);
-                }
+                    saved = utils::properties::store(property_keys::OFFLINE_MODE, value);
                 else if (key == "unpacker" &&
                          (value.empty() || show23::is_local_path(utils::string::utf8_to_path(value))))
-                    utils::properties::store(property_keys::UNPACKER, value);
+                    saved = utils::properties::store(property_keys::UNPACKER, value);
                 else if (key == "channel" && (value == "stable" || value == "beta"))
-                {
-                    if (!launcher_update::channel_changed(release_channel::parse_channel(value)))
-                    {
-                        response.SetBool(false);
-                        return;
-                    }
-                }
+                    saved = launcher_update::channel_changed(release_channel::parse_channel(value));
                 else if (key == "discordPresence" && (value == "true" || value == "false"))
                 {
-                    utils::properties::store(property_keys::DISCORD_PRESENCE, value);
+                    saved = utils::properties::store(property_keys::DISCORD_PRESENCE, value);
                     // Turning it off clears what is shown at once; turning it on takes effect at the next Play.
-                    if (value == "false") presence::shared().stopped();
+                    if (saved && value == "false") presence::shared().stopped();
                 }
                 else if (key == "discordPresenceNotice" && value == "dismissed")
-                    utils::properties::store(property_keys::DISCORD_PRESENCE_NOTICE, value);
-                else
-                {
-                    response.SetBool(false);
-                    return;
-                }
-                response.SetBool(true);
+                    saved = utils::properties::store(property_keys::DISCORD_PRESENCE_NOTICE, value);
+                response.SetBool(saved);
             });
         }
 

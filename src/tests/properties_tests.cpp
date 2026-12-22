@@ -1,6 +1,9 @@
 #include "std_include.hpp"
 #include "test.hpp"
 #include "show23/child_process.hpp"
+#include "show23/setup.hpp"
+#include "games/show20/show20.hpp"
+#include "games/show24/show24.hpp"
 #include <utils/flags.hpp>
 #include <utils/io.hpp>
 #include <utils/properties.hpp>
@@ -206,6 +209,41 @@ TEST(properties_damage_without_a_copy_starts_empty_and_keeps_three_backups)
     std::ranges::sort(backups);
     CHECK((backups == std::vector<std::string>{"broken 2", "broken 3", "broken 4"}));
     CHECK(no_staged_files());
+}
+
+TEST(properties_damage_still_saves_when_an_old_copy_cannot_be_removed)
+{
+    const auto file = settings_file();
+    const auto old = file.parent_path() / L"properties.damaged-20200101T000000-0000000Z.json";
+    CHECK(utils::io::write_file(old, "oldest"));
+    const handle held(CreateFileW(old.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL, nullptr));
+    CHECK(held);
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        CHECK(utils::io::write_file(file, "broken " + std::to_string(i)));
+        CHECK(save("channel", i % 2 ? "stable" : "beta"));
+    }
+    CHECK(props::load("channel") == "stable");
+    CHECK(utils::io::read_file(old) == "oldest");
+}
+
+TEST(properties_setup_remembers_the_install_of_each_game)
+{
+    // Setup checks the settings file before it saves: the check must not keep the file open.
+    const auto file = settings_file();
+    CHECK(utils::io::write_file(file, original));
+    const auto install = props::get_appdata_path() / "install";
+    CHECK(show23::remember_install(install));
+    CHECK(show20::remember_install(install));
+    CHECK(show24::remember_install(install));
+    CHECK(show23::install_folder() == install);
+    CHECK(props::load("player") == "Test_Player");
+
+    // A second name for the file is still refused.
+    CHECK(CreateHardLinkW((file.parent_path() / "linked.json").c_str(), file.c_str(), nullptr));
+    CHECK(!show23::remember_install(install / "other"));
+    CHECK(show23::install_folder() == install);
 }
 
 TEST(properties_two_processes_keep_all_writes)

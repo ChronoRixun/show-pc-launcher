@@ -116,8 +116,7 @@ namespace show24::online
     bool store_enabled(const games::game_descriptor& game, const bool value)
     {
         const auto text = value ? "true" : "false";
-        utils::properties::store(switch_key(game), text);
-        return utils::properties::load(switch_key(game)) == text;
+        return utils::properties::store(switch_key(game), text);
     }
 
     bool network_available()

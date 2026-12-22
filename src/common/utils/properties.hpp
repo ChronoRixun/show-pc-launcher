@@ -4,6 +4,10 @@
 #include <mutex>
 #include <optional>
 #include <filesystem>
+#include <initializer_list>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace utils::properties
 {
@@ -21,5 +25,7 @@ namespace utils::properties
     std::unique_lock<named_mutex> lock();
 
     std::optional<std::string> load(const std::string& name);
-    void store(const std::string& name, const std::string& value);
+    std::vector<std::optional<std::string>> load_many(std::initializer_list<std::string_view> names);
+    bool store(const std::string& name, const std::string& value);
+    bool store_many(std::initializer_list<std::pair<std::string_view, std::string_view>> entries);
 }

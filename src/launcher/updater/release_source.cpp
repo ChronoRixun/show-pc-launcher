@@ -154,20 +154,19 @@ namespace release_source
         return release_channel::is_prerelease(versions::folder_version(layout.folder)) ? channel::beta : channel::stable;
     }
 
-    void set_channel(const channel value)
+    bool set_channel(const channel value)
     {
         const auto previous = current_channel();
         const auto& layout = versioned_start::layout();
         if (layout)
         {
-            if (!write_bootstrap_channel(layout.versions, value)) return;
+            if (!write_bootstrap_channel(layout.versions, value)) return false;
             versions::fixture::kill_at(layout.versions.parent_path(), "channel-written");
         }
-        else
-        {
-            utils::properties::store(property_keys::UPDATE_CHANNEL, release_channel::channel_name(value));
-        }
+        else if (!utils::properties::store(property_keys::UPDATE_CHANNEL, release_channel::channel_name(value)))
+            return false;
         if (previous != value) shared().invalidate();
+        return true;
     }
 
     release_channel::outcome resolve(const std::string& repo, const channel value, const std::vector<std::string>& required, const bool force)

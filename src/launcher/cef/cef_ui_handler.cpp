@@ -340,11 +340,13 @@ namespace cef
             GetWindowRect(window, &rect);
         }
 
-        utils::properties::store("launcher-window-x", std::to_string(rect.left));
-        utils::properties::store("launcher-window-y", std::to_string(rect.top));
-        utils::properties::store("launcher-window-w", std::to_string(rect.right - rect.left));
-        utils::properties::store("launcher-window-h", std::to_string(rect.bottom - rect.top));
-        utils::properties::store("launcher-window-maximized", maximized ? "1" : "0");
+        utils::properties::store_many({
+            {"launcher-window-x", std::to_string(rect.left)},
+            {"launcher-window-y", std::to_string(rect.top)},
+            {"launcher-window-w", std::to_string(rect.right - rect.left)},
+            {"launcher-window-h", std::to_string(rect.bottom - rect.top)},
+            {"launcher-window-maximized", maximized ? "1" : "0"},
+        });
     }
 
     void cef_ui_handler::push_maximize_state(const HWND window, const bool maximized) const
