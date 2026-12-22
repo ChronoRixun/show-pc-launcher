@@ -1,57 +1,22 @@
 # Changelog
 
-## 1.9.15-beta.9 (Beta)
+## 1.9.15
 
-- **MLB The Show 26:** the **Cards** panel has **Update cards** and **Verify card files** with package 0.1.17-beta.1 or newer. **Update cards** looks for new cards first and asks before it refreshes the list; it downloads only the pictures it needs. **Verify card files** works offline, changes nothing and names missing or damaged pictures. When only the game's own copies are damaged, **Repair** makes them again without a download. A card download that was stopped early no longer counts as finished.
-- **MLB The Show 26:** **Lighter shadows** set to **Auto** now turns on for graphics cards with up to 8 GB of video memory (7 GB before). The automatic render size is unchanged.
-- **International Classic** says **Original files needed** instead of **Ready** while original MLB The Show 24 files are missing.
-- After **Update engine and server**, Settings no longer says that the update is downloaded and waiting.
-- The update banner shows the whole message when a chosen ZIP is not the right one.
-
-## 1.9.15-beta.8 (Beta)
-
-- **International Classic** has its own **Mods** page and pack order. Packs must say `"game": "show24intl"` in their `pack.json`; Show 24's packs stay with Show 24. International Classic's own files load first and your packs on top, so a pack can change uniforms, shields or rosters, and removing it brings International Classic's files back. The page warns when a pack replaces files International Classic builds itself. Packs can't change the six menu files International Classic checks. The modding guide is in the International Classic repository.
-- The offline bundle can now include International Classic.
-
-## 1.9.15-beta.7 (Beta)
-
-- **International Classic** keeps its own copies of the original MLB The Show 24 files it needs (about 370 MB) and checks them before every Play, so mods in your Show 24 folder no longer change it. If some are changed or missing, the **Original files** panel names them; put them back and choose **Check again**, or choose **Choose a folder with the originals** to use a backup. Needs International Classic 0.1.3 or later.
-- International Classic's Set up accepts a 1.00 folder that mods made smaller, with a notice, as long as no files are missing.
-- When the game refuses a changed menu file and then closes unexpectedly, the launcher still names the file.
-- The package now includes the license for a small text-checking library it uses.
-
-## 1.9.15-beta.6 (Beta)
-
-- **MLB The Show 21 and 22** can be set up from a game folder whose `param.sfo` was rewritten by the tool that extracted it. Before, Set up refused it because the file's size was different. The launcher now checks the details the game uses and names any that is wrong. The game's program files are still checked exactly.
+- **MLB The Show 24 International Classic** gets its own tile: an offline Exhibition demo with 16 national teams, set up from your own unpacked 1.00 MLB The Show 24 game folder. It has its own install, settings and saves.
+- **International Classic** keeps its own copies of the original MLB The Show 24 files it needs (about 370 MB) and checks them before every Play, so mods in your Show 24 folder no longer change it. If some are changed or missing, the **Original files** panel names them.
+- **International Classic** has its own **Mods** page and pack order. Packs must say `"game": "show24intl"` in their `pack.json`; Show 24's packs stay with Show 24.
 - **Verify Files** works again for MLB The Show 20, 21 and 22. It stopped with "The server manifest does not cover olserver.py", even when every file was fine.
-- **Support** now groups diagnostics by game, both on screen and when you copy them. Each game shows its setup status, update channel and installed versions.
-- **International Classic** has a two-line name in the sidebar. During setup, choose **Use Show 24’s folder** to reuse the 1.00 base game files. Choose a separate install folder for International Classic.
-- **MLB The Show 26** now displays a warning when the game reports missing, unreadable or incorrectly sized files during Play.
-- If a roster check stops Play, the launcher log identifies the affected file or folder and includes the Windows error when available. The launcher also retries a failed log write once.
+- **MLB The Show 21 and 22** can be set up from a game folder whose `param.sfo` was rewritten by the tool that extracted it.
+- **MLB The Show 26:** **Lighter shadows** set to **Auto** now turns on for graphics cards with up to 8 GB of video memory (7 GB before).
+- **MLB The Show 26:** Play warns when the game reports missing, unreadable or incorrectly sized files. If the game stops while preparing shaders because of an unreadable local cache file, the launcher names the file to back up.
+- **MLB The Show 26:** the **Cards** panel has **Update cards** and **Verify card files** with package 0.1.17-beta.1 or newer.
+- Test kits for MLB The Show 20 to 24 and International Classic: when we ask you to try a fix, choose **Use a downloaded file…** on the game's row in **Settings > Updates**. **Restore previous engine and server** goes back.
+- **Support** groups diagnostics by game, both on screen and when you copy them.
+- Steam Deck, Linux and Proton (experimental): folders on Linux drives (Z:) are accepted for MLB The Show 20 to 24, and Play waits up to 5 minutes for a game's local server. MLB The Show 26 is Windows only.
+- After **Update engine and server**, Settings no longer says that the update is downloaded and waiting. The update banner shows the whole message when a chosen ZIP is not the right one.
+- If a roster check stops Play, the launcher log identifies the affected file or folder.
 - The Spanish interface now uses **Iniciador** consistently.
-
-## 1.9.15-beta.5 (Beta)
-
-- If MLB The Show 26 stops while preparing shaders and the logs identify an unreadable local cache file, the launcher tells you which file to back up before trying Play again. It leaves your files in place.
-
-## 1.9.15-beta.4 (Beta)
-
-- Test kits for MLB The Show 20 to 24 and International Classic: when we ask you to try a fix, download its kit ZIP and choose **Use a downloaded file…** on the game's row in **Settings > Updates**. The launcher accepts only kits signed for this project, asks before it installs one, and marks it **Test build**. **Restore previous engine and server** goes back to the version you had, and your saves stay as they are.
-- **Settings > Updates** stays on the game's row after you choose a downloaded file. Before, it could jump to the player name.
-
-## 1.9.15-beta.3 (Beta)
-
-- MLB The Show 24 International Classic gets its own tile: an offline Exhibition demo with 16 national teams. Set it up from your own unpacked 1.00 MLB The Show 24 game folder; it keeps its own install, settings and saves.
-
-## 1.9.15-beta.2 (Beta)
-
-- Under Proton, Play now waits up to 5 minutes for a game's local server, which can need over a minute the first time it starts. Before, Play stopped after 60 seconds with "The local server did not answer on both ports". Nothing changes on Windows.
-
-## 1.9.15-beta.1 (Beta)
-
-- Steam Deck, Linux and Proton: game, install and launcher folders on Linux drives (Z:) are now accepted for MLB The Show 20 to 24. Windows junctions and links are still refused.
-- Under Proton, the MLB The Show 26 tile says it is Windows only, with Set up, Play and Verify Files turned off.
-- Nothing changes on Windows.
+- The package now includes the license for a small text-checking library it uses.
 
 ## 1.9.14
 
