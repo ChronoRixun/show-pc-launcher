@@ -123,6 +123,7 @@ namespace commands::show26_preview
         std::optional<show26::render_size> pending_render;
         bool render_waiting_for_play{};
         std::stop_source play_stop;
+        cef::cef_ui* play_ui{};
         // Discord presence's elapsed timer starts when the player pressed Play.
         std::int64_t play_started_at{};
         presence::show26_mode::source play_presence;
@@ -872,6 +873,8 @@ namespace commands::show26_preview
                 pictures_saved = progress->pictures_saved();
             };
             show26::play_file_check files;
+            bool watch_game = operation == task::play && script == runtime.play && play_ui &&
+                utils::properties::load(property_keys::MINIMIZE_ON_PLAY) == "true";
             const auto follow_files = [&](unsigned blocks)
             {
                 if (!check_files || !reader) return;
@@ -910,6 +913,14 @@ namespace commands::show26_preview
                 if (started) started();
                 follow_cards(false);
                 follow_files(16);
+                // The wrapper runs preflight before starting the engine. Follow only the live engine
+                // reported in this invocation's log and contained in this invocation's process job.
+                if (watch_game && files.game_pid())
+                {
+                    watch_game = false;
+                    if (files.game_pid() != child.id())
+                        play_ui->watch_game(child.open_job_process(files.game_pid()));
+                }
                 std::this_thread::sleep_for(100ms);
             }
             if (stop_token.stop_requested())
@@ -2556,6 +2567,7 @@ namespace commands::show26_preview
 
     void register_commands(cef::cef_ui& ui)
     {
+        play_ui = &ui;
         constexpr auto blocked = "Show 26 is busy or the launcher is still starting.";
         ui.add_command("get-show26", [](const auto&, auto& response)
         {

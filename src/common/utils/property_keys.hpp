@@ -6,6 +6,7 @@ namespace property_keys
     constexpr auto START_MENU_SHORTCUT_CREATED = "launcher-start-menu-shortcut-created";
     constexpr auto AUTO_SHORTCUTS = "launcher-auto-shortcuts";
     constexpr auto OFFLINE_MODE = "launcher-offline-mode";
+    constexpr auto MINIMIZE_ON_PLAY = "launcher-minimize-on-play";
     constexpr auto UPDATE_CHANNEL = "launcher-update-channel";
     constexpr auto LANGUAGE = "launcher-language";
     constexpr auto LAST_GAME = "launcher-last-game";

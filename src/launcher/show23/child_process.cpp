@@ -192,6 +192,15 @@ namespace show23
         return GetProcessId(process_.get());
     }
 
+    input_paths::handle child_process::open_job_process(DWORD pid) const
+    {
+        if (!pid || !job_) return {};
+        handle member(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+        BOOL in_job{};
+        if (!member || !IsProcessInJob(member.get(), job_.get(), &in_job) || !in_job) return {};
+        return member;
+    }
+
     std::optional<DWORD> child_process::exit_code() const
     {
         DWORD code{};

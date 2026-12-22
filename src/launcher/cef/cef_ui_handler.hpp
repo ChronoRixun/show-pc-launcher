@@ -3,6 +3,9 @@
 #include <include/cef_request_handler.h>
 #include <include/cef_render_handler.h>
 
+#include "play_window.hpp"
+#include "show23/input_paths.hpp"
+
 #define WM_DELAYEDDPICHANGE (WM_USER + 0x123)
 #define LAUNCHER_WINDOW_WIDTH (1380)
 #define LAUNCHER_WINDOW_HEIGHT (805)
@@ -80,19 +83,29 @@ namespace cef
                                        const std::vector<CefDraggableRegion>& regions) override;
 
         bool is_closed(CefRefPtr<CefBrowser> browser);
+        void watch_game(HWND window, show23::input_paths::handle process);
 
     private:
         HRGN draggable_region_;
         std::vector<CefDraggableRegion> draggable_regions_;
         std::vector<CefRefPtr<CefBrowser>> browser_list;
+        struct watched_game
+        {
+            show23::input_paths::handle process;
+            DWORD pid;
+            bool opened_window{};
+        };
+        std::vector<watched_game> watched_games_;
+        play_window play_window_;
 
+        void update_play_window(HWND window);
         void update_drag_regions(HWND window) const;
         void apply_window_region(HWND window) const;
         void save_window_placement(HWND window) const;
         void push_maximize_state(HWND window, bool maximized) const;
 
         void setup_event_handler(HWND window, bool setup_children, HWND root_window = nullptr);
-        LRESULT event_handler(HWND window, UINT message, WPARAM w_param, LPARAM l_param) const;
+        LRESULT event_handler(HWND window, UINT message, WPARAM w_param, LPARAM l_param);
         static LRESULT CALLBACK static_event_handler(HWND window, UINT message, WPARAM w_param, LPARAM l_param);
 
         IMPLEMENT_REFCOUNTING(cef_ui_handler);

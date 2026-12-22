@@ -2038,6 +2038,7 @@
         $('switch-mode').disabled = (state.location === 'portable') === !!saved.portable;
         $('offline').checked = !!saved.offlineSaved;
         $('developer-versus').checked = !!saved.developerVersus;
+        $('minimize-on-play').checked = saved.minimizeOnPlay === true;
         $('developer-versus').disabled = !!saved.testInstance;
         const resolution = $('resolution');
         resolution.value = Array.from(resolution.options).some(option => option.value === saved.resolution)
@@ -2751,6 +2752,7 @@
         });
         bind('fullscreen', 'change', () => save('fullscreen', String($('fullscreen').checked)));
         bind('discord-presence', 'change', () => save('discordPresence', String($('discord-presence').checked)));
+        bind('minimize-on-play', 'change', () => save('minimizeOnPlay', String($('minimize-on-play').checked)));
         bind('discord-presence-notice-dismiss', 'click', async () => {
             state.presenceNotice = false;
             if (state.settings) state.settings.discordPresenceNotice = false;

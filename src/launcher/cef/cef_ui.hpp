@@ -18,6 +18,7 @@ namespace cef
         ~cef_ui();
 
         HWND get_window() const;
+        void watch_game(show23::input_paths::handle process);
 
         void close_browser();
         void reload_browser() const;

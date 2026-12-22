@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -94,6 +95,11 @@ if behavior == "hold":
     while control.read_text() == "hold":
         time.sleep(0.05)
     sys.exit(0)
+if behavior == "fixture-window":
+    engine = os.environ["LAUNCHER_FIXTURE_SHOW26_WINDOW_ENGINE"]
+    with subprocess.Popen([engine], creationflags=subprocess.CREATE_NO_WINDOW) as game:
+        print(f"Game PID {game.pid}. Log {run / 'a-game.log'}", flush=True)
+        sys.exit(game.wait())
 if behavior == "fail":
     sys.exit("Play failed: stand-in stopped before readiness")
 if behavior in ("cache-rejected", "compile-failed"):

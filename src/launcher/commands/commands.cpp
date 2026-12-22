@@ -162,6 +162,7 @@ namespace commands
             std::vector<game_mods::skipped_pack> skipped_mods;
             std::size_t edition_menus_skipped{};
             std::jthread play_worker;
+            cef::cef_ui* play_ui{};
             bool match_reserved{};
 
             bool runtime_worker_busy{};
@@ -793,6 +794,7 @@ namespace commands
                 response.AddMember("unlockAllCards", profile_ready && show23::read_unlock_all_cards(*install), a);
                 response.AddMember("offline", utils::flags::has_flag("offline"), a);
                 response.AddMember("offlineSaved", utils::properties::load(property_keys::OFFLINE_MODE) == "true", a);
+                response.AddMember("minimizeOnPlay", utils::properties::load(property_keys::MINIMIZE_ON_PLAY) == "true", a);
                 response.AddMember("developerVersus", pvp::friend_match::page_enabled(), a);
                 response.AddMember("testInstance", utils::test_instance::active(), a);
                 response.AddMember("portable", utils::properties::is_portable(), a);
@@ -846,6 +848,8 @@ namespace commands
                 }
                 else if (key == "developerVersus" && (value == "true" || value == "false"))
                     utils::properties::store(property_keys::DEVELOPER_VERSUS, value);
+                else if (key == "minimizeOnPlay" && (value == "true" || value == "false"))
+                    utils::properties::store(property_keys::MINIMIZE_ON_PLAY, value);
                 else if (key == "offline" && (value == "true" || value == "false"))
                 {
                     utils::properties::store(property_keys::OFFLINE_MODE, value);
@@ -1038,6 +1042,7 @@ namespace commands
 
         void game_session::register_game(cef::cef_ui& ui)
         {
+            play_ui = &ui;
             const auto& command = names();
             if (&descriptor == &games::show24intl)
             {
@@ -1641,6 +1646,11 @@ namespace commands
                                         std::lock_guard lock(verify.mutex);
                                         server_stop_file = utils::string::path_to_utf8(request.server_stop_file);
                                     }
+                                    options.engine_started = [this](const show23::child_process& engine)
+                                    {
+                                        if (play_ui && utils::properties::load(property_keys::MINIMIZE_ON_PLAY) == "true")
+                                            play_ui->watch_game(engine.open_job_process(engine.id()));
+                                    };
                                     options.phase = [this, play_start](const show23::play_phase next)
                                     {
                                         // The engine is up: show the game on Discord until Play ends.

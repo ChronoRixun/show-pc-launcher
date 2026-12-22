@@ -438,6 +438,18 @@ namespace show26
             if (end == bytes.npos) break;
             auto line = std::string_view(line_);
             if (line.ends_with('\r')) line.remove_suffix(1);
+            constexpr std::string_view game_prefix = "Game PID ";
+            if (!game_pid_ && !overlong_ && line.starts_with(game_prefix))
+            {
+                const auto separator = line.find(". Log ", game_prefix.size());
+                if (separator != line.npos && separator + 6 < line.size())
+                {
+                    DWORD pid{};
+                    const auto last = line.data() + separator;
+                    const auto parsed = std::from_chars(line.data() + game_prefix.size(), last, pid);
+                    if (parsed.ec == std::errc{} && parsed.ptr == last) game_pid_ = pid;
+                }
+            }
             if (!warning_ && !overlong_ && line.starts_with(file_warning_prefix) && line.ends_with('.') &&
                 file_check_text(line))
             {
