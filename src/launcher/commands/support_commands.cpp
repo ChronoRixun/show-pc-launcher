@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include "support_commands.hpp"
 #include "cef/cef_ui.hpp"
+#include "show26_preview.hpp"
 
 #include "support/diagnostics.hpp"
 #include "support/log_bundle.hpp"
@@ -18,14 +19,18 @@
 #include <shellapi.h>
 #include <utils/flags.hpp>
 #include <utils/gpu.hpp>
+#include <utils/logger.hpp>
 #include <utils/properties.hpp>
 #include <utils/property_keys.hpp>
 #include <utils/string.hpp>
 #include <utils/test_instance.hpp>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
 
 #include <algorithm>
 #include <array>
 #include <cwchar>
+#include <mutex>
 #include <optional>
 #include <tuple>
 
@@ -34,6 +39,14 @@ namespace commands::support_commands
     namespace
     {
         namespace fs = std::filesystem;
+
+        struct setup_check
+        {
+            std::string report;
+            fs::path install;
+        };
+        std::mutex setup_checks_mutex;
+        std::map<std::string, setup_check, std::less<>> setup_checks;
 
         void set_success(rapidjson::Document& response, const bool success)
         {
@@ -230,10 +243,10 @@ namespace commands::support_commands
                 target.mods = true;
                 target.render_size = utils::properties::load(property_keys::SHOW26_RENDER_SIZE).value_or("");
                 target.shadows = utils::properties::load(show26::shadow_property).value_or("");
-                const auto selected = show26_install::read(root).selected();
-                target.set_up = static_cast<bool>(selected);
+                const auto selected = show26_preview::read_diagnostics_selection();
+                target.set_up = std::string_view(selected.setup) == "setUp";
                 target.runtime = selected.version;
-                const auto setting = utils::properties::load("show26-runtime-channel").value_or("");
+                const auto& setting = selected.channel_setting;
                 const auto channel = setting == "stable" ? release_channel::channel::stable :
                     setting == "beta" ? release_channel::channel::beta : release_source::current_channel();
                 target.runtime_channel = release_channel::channel_name(channel);
@@ -284,6 +297,52 @@ namespace commands::support_commands
         }
     }
 
+    void record_setup_checks(std::string_view game, const std::vector<show23::finding>& findings,
+                             const fs::path& install)
+    {
+        const auto encode = [&](const bool failed_only)
+        {
+            rapidjson::StringBuffer output;
+            rapidjson::Writer<rapidjson::StringBuffer> writer(output);
+            const auto write = [&](std::string_view value)
+            {
+                writer.String(value.data() ? value.data() : "", static_cast<rapidjson::SizeType>(value.size()));
+            };
+            writer.StartArray();
+            for (const auto& finding : findings)
+            {
+                const bool failed = finding.state == show23::finding_state::failed;
+                if (failed_only && !failed) continue;
+                writer.StartObject();
+                writer.Key("id");
+                write(finding.id);
+                writer.Key("state");
+                write(show23::state_name(finding.state));
+                writer.Key("reason");
+                const auto reason = finding.values.find("reason");
+                const auto code = reason != finding.values.end() ? std::get_if<std::string>(&reason->second) : nullptr;
+                write(code && !code->empty() ? std::string_view(*code) : failed ? "failed" : "");
+                writer.Key("values");
+                writer.StartObject();
+                for (const auto& [key, value] : finding.values)
+                {
+                    if (key == "reason") continue;
+                    write(key);
+                    if (const auto number = std::get_if<std::uint64_t>(&value)) writer.Uint64(*number);
+                    else write(std::get<std::string>(value));
+                }
+                writer.EndObject();
+                writer.EndObject();
+            }
+            writer.EndArray();
+            return std::string(output.GetString(), output.GetSize());
+        };
+        const auto failed = encode(true);
+        if (failed != "[]") utils::logger::write("setup check {}: {}", game, failed);
+        std::lock_guard lock(setup_checks_mutex);
+        setup_checks.insert_or_assign(std::string(game), setup_check{encode(false), install});
+    }
+
     void save_bundle(const rapidjson::Value& request, rapidjson::Document& response)
     {
         const auto key = string_value(request, "game");
@@ -301,15 +360,20 @@ namespace commands::support_commands
             fail("unsupported-game", "This game is not supported.");
             return;
         }
-        if (!target->set_up)
-        {
-            fail("not-set-up", "Set up this game first.");
-            return;
-        }
-
         support::bundle_options options;
         options.logs_folder = target->folder;
         options.run_logs_root = target->run_logs_root;
+        options.launcher_data = utils::properties::get_appdata_path();
+        options.facts.set_up = target->set_up;
+        {
+            std::lock_guard lock(setup_checks_mutex);
+            if (const auto check = setup_checks.find(key); check != setup_checks.end())
+            {
+                options.facts.setup_checks = check->second.report;
+                if (!target->set_up && !check->second.install.empty())
+                    options.attempted_logs_folder = check->second.install / "data" / "logs";
+            }
+        }
         if (utils::test_instance::active())
         {
             options.output_folder = utils::properties::get_appdata_path() / "support-logs";

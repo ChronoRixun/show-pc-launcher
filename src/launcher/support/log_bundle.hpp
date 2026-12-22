@@ -9,10 +9,8 @@
 #include <vector>
 
 // Support > Save logs for support: one small ZIP with this game's newest runs, redacted, and a README
-// of the facts support needs. Nothing but trusted .log names of the game's own logs folder is read:
-// subfolders, reparse points and other names never are. Show 26 also gives its game's run logs, one
-// level below <root>/run/logs. The native tests build synthetic logs in temp folders and read the ZIP
-// back.
+// of the facts support needs. Includes both launcher logs, allowed game logs and any selected
+// settings. Show 26 also gives its game's run logs, one level below <root>/run/logs.
 namespace support
 {
     struct bundle_facts
@@ -26,6 +24,8 @@ namespace support
         std::string runtime;         // selected runtime/set version, empty when none is installed
         std::string runtime_channel; // "stable" or "beta", empty when unknown
         std::string report;          // the Copy diagnostics text, included when present
+        bool set_up{true};
+        std::string setup_checks;
     };
 
     // One allowlisted settings file: a generated text, or a small existing file read whole. The bundle
@@ -57,6 +57,8 @@ namespace support
     struct bundle_options
     {
         std::filesystem::path logs_folder;
+        std::filesystem::path attempted_logs_folder;
+        std::filesystem::path launcher_data;
         // Empty: the caller resolves the player's Downloads folder, then the Desktop. A test instance
         // passes its own folder.
         std::filesystem::path output_folder;
@@ -94,7 +96,7 @@ namespace support
     struct bundle_result
     {
         bool success{};
-        std::string code;  // "not-set-up", "no-logs", "write-failed", "too-large", "no-folder", ...
+        std::string code;  // "write-failed", "too-large", "no-folder", ...
         std::string error; // English detail for the log; the page shows a translated line for `code`
         std::filesystem::path path;
         std::string folder; // "logs", "downloads", "desktop", or "custom" for a given output folder

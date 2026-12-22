@@ -5,6 +5,7 @@
 #include "test_instance.hpp"
 
 #include <fstream>
+#include <filesystem>
 #include <mutex>
 #include <string>
 
@@ -17,20 +18,19 @@ namespace utils::logger
         std::ofstream& get_stream()
         {
             static std::ofstream log_file_stream;
-            static bool started{};
+            static bool rotation_attempted{};
 
-            // A failed open is retried on the next line. After any successful open, even the
-            // main process must append when recovering from a failed write or flush.
+            // Rotate once. If the old file is locked, append to it and retain its contents.
             if (!log_file_stream.is_open())
             {
-                // Only the launcher's own process may start a new log file. The browser's child
-                // processes are the same executable (see is_subprocess in launcher/main.cpp), and a
-                // truncating open in one of them would erase the lines the launcher already wrote.
-                const bool truncate = !started && !flags::has_flag("-" LAUNCHER_BRAND_SUBPROCESS_SWITCH);
+                if (!rotation_attempted && !flags::has_flag("-" LAUNCHER_BRAND_SUBPROCESS_SWITCH))
+                {
+                    rotation_attempted = true;
+                    std::error_code ignored;
+                    std::filesystem::rename(brand::log_file, brand::previous_log_file, ignored);
+                }
                 log_file_stream.clear();
-                log_file_stream.open(brand::log_file, std::ios_base::out |
-                    (truncate ? std::ios_base::trunc : std::ios_base::app));
-                if (log_file_stream.is_open()) started = true;
+                log_file_stream.open(brand::log_file, std::ios_base::app);
             }
 
             return log_file_stream;

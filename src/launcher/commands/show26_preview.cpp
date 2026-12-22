@@ -2,6 +2,7 @@
 #include "show26_preview.hpp"
 #include "downloaded_zip_commands.hpp"
 #include "game_channel_commands.hpp"
+#include "support_commands.hpp"
 
 #include "cef/cef_ui.hpp"
 #include "games/game.hpp"
@@ -543,16 +544,24 @@ namespace commands::show26_preview
                 (same_path(root, sets::folder(cache_root(), version)) && sets::cached(cache_root(), version).has_value()));
         }
 
-        std::string check_dump(const fs::path& dump)
+        std::string check_dump(const fs::path& dump, std::vector<show23::finding>& findings)
         {
             auto metadata = versions::read_record(dump / "sce_sys" / "param.json", 1024 * 1024);
             if (metadata.starts_with("\xef\xbb\xbf")) metadata.erase(0, 3);
             rapidjson::Document doc;
             doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(metadata.data(), metadata.size());
-            if (field(doc, "titleId") != show26::title_id || field(doc, "contentVersion") != show26::game_version)
+            const bool metadata_ok = field(doc, "titleId") == show26::title_id &&
+                field(doc, "contentVersion") == show26::game_version;
+            findings.push_back({"show26.dump.metadata", metadata_ok ? show23::finding_state::passed : show23::finding_state::failed,
+                {{"reason", std::string(metadata_ok ? "" : "metadataMismatch")},
+                 {"titleId", std::string(show26::title_id)}, {"version", std::string(show26::game_version)}}});
+            if (!metadata_ok)
                 return "Choose the PS5 app0 folder for PPSA30630, version 01.018.000 (see sce_sys/param.json).";
             const auto executable = paths::inspect(dump / "eboot.bin");
-            if (executable.error != paths::path_error::none || !executable.present || executable.directory)
+            const bool executable_ok = executable.error == paths::path_error::none && executable.present && !executable.directory;
+            findings.push_back({"show26.dump.executable", executable_ok ? show23::finding_state::passed : show23::finding_state::failed,
+                {{"reason", std::string(executable_ok ? "" : "executableUnavailable")}}});
+            if (!executable_ok)
                 return "The PS5 app0 folder is missing eboot.bin.";
             return {};
         }
@@ -1458,7 +1467,8 @@ namespace commands::show26_preview
 
         outcome perform(task operation, const fs::path& requested_dump, const fs::path& requested_runtime,
             const std::wstring& mode, bool fresh_run, const std::string& version, const std::string& consent,
-            std::stop_token stop_token, const std::string& download_version, const std::vector<fs::path>& files)
+            std::stop_token stop_token, const std::string& download_version, const std::vector<fs::path>& files,
+            std::vector<show23::finding>* setup_checks = nullptr)
         {
             // A preview package can be shared by launcher installs. Serialize operations that use
             // its cache, prepared runs or the preview server's fixed loopback ports.
@@ -1519,14 +1529,24 @@ namespace commands::show26_preview
                 return operate_managed(install, state, operation, mode, stop_token, requested);
             const auto dump = paths::inspect(operation == task::setup ? requested_dump :
                 state.dump.empty() ? selected.dump : state.dump);
-            if (!dump.directory || dump.error != paths::path_error::none) return {"Choose the PS5 app0 folder."};
+            const bool dump_ok = dump.directory && dump.error == paths::path_error::none;
+            if (setup_checks)
+                setup_checks->push_back({"show26.dump.folder", dump_ok ? show23::finding_state::passed : show23::finding_state::failed,
+                    {{"reason", std::string(dump_ok ? "" : dump.error == paths::path_error::missing ? "missing" : "invalidFolder")}}});
+            if (!dump_ok) return {"Choose the PS5 app0 folder."};
             const auto data = paths::inspect(data_root());
-            if (data.error != paths::path_error::none || overlaps(dump.path, data.path))
+            const bool separate = data.error == paths::path_error::none && !overlaps(dump.path, data.path);
+            if (setup_checks)
+                setup_checks->push_back({"show26.dump.location", separate ? show23::finding_state::passed : show23::finding_state::failed,
+                    {{"reason", std::string(separate ? "" : "unsafeLocation")}}});
+            if (!separate)
                 return {"Choose a PS5 app0 folder outside the launcher data folder."};
             auto runtime_path = selected.runtime;
             if (operation == task::setup || operation == task::update)
             {
-                if (auto error = check_dump(dump.path); !error.empty()) return {std::move(error)};
+                std::vector<show23::finding> update_checks;
+                if (auto error = check_dump(dump.path, setup_checks ? *setup_checks : update_checks); !error.empty())
+                    return {std::move(error)};
                 const auto source = operation == task::setup && files.empty() && requested_runtime.empty() && version.empty() && state.selected()
                     ? packages::result{sets::folder(cache_root(), state.selected().version), {}}
                     : setup_package(selected, requested_runtime, version, stop_token, download_version, files);
@@ -1796,6 +1816,7 @@ namespace commands::show26_preview
                 (const std::stop_token stop_token)
             {
                 outcome completed;
+                std::vector<show23::finding> setup_checks;
                 try
                 {
                     if (operation == task::play)
@@ -1806,7 +1827,7 @@ namespace commands::show26_preview
                     }
                     else if (operation == task::render) completed = apply_render_size(version, stop_token);
                     else completed = perform(operation, dump, runtime, mode, fresh_run, version, consent,
-                        stop_token, download_version, files);
+                        stop_token, download_version, files, operation == task::setup ? &setup_checks : nullptr);
                 }
                 catch (const std::exception&) { completed.message = "Could not complete the Show 26 preview operation."; }
 
@@ -1820,6 +1841,16 @@ namespace commands::show26_preview
                 {
                     setup_done = setup_step == step::finish && completed.message.empty();
                     setup_cancelled = !setup_done && (stop_token.stop_requested() || completed.message == "cancelled");
+                    if (!setup_cancelled && completed.confirm_fresh.empty() && !setup_done &&
+                        std::ranges::none_of(setup_checks, [](const auto& row) { return row.state == show23::finding_state::failed; }))
+                    {
+                        constexpr std::array ids{"show26.check", "show26.download", "show26.verify",
+                            "show26.prepare", "show26.carry", "show26.finish"};
+                        setup_checks.push_back({ids[static_cast<std::size_t>(setup_step)], show23::finding_state::failed,
+                            {{"reason", completed.code.empty() ? std::string("failed") : completed.code}}});
+                        if (!completed.path.empty()) setup_checks.back().values.emplace("path", completed.path);
+                    }
+                    if (!setup_checks.empty()) support_commands::record_setup_checks(show26::key, setup_checks);
                 }
                 if (operation == task::download || operation == task::update || operation == task::restore)
                 {

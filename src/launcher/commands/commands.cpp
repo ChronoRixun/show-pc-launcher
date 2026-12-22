@@ -1214,6 +1214,21 @@ namespace commands
                         }
                         catch (...) { outcome = setup_failure("check.internal"); }
 
+                        auto findings = outcome.stages.front().findings;
+                        for (std::size_t i = 1; i < outcome.stages.size(); ++i)
+                            for (const auto& row : outcome.stages[i].findings)
+                                if (row.state == show23::finding_state::failed) findings.push_back(row);
+                        if (!findings.empty())
+                        {
+                            const bool unsafe_install = std::ranges::any_of(findings, [](const auto& row)
+                            {
+                                return row.state == show23::finding_state::failed &&
+                                    (row.id == "install.overlap" || row.id == "install.local");
+                            });
+                            support_commands::record_setup_checks(descriptor.key, findings,
+                                unsafe_install ? std::filesystem::path{} : request.install);
+                        }
+
                         parts::runtime_check checked;
                         if (outcome.finished() && !setup_canceled)
                         {

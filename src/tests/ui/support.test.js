@@ -126,15 +126,15 @@ test('support diagnostics: a text-only reply still displays and copies the origi
     assert.equal(view.sent('copy-to-clipboard').at(-1).payload.text, text);
 });
 
-test('support logs: lists only set-up games, saves with a busy state, then shows the file', async () => {
+test('support logs: lists all games, saves with a busy state, then shows the file', async () => {
     let release;
     const saving = new Promise(resolve => { release = resolve; });
     const view = open({ 'save-support-logs': () => saving });
     await supportPage(view);
 
     const select = view.id('support-logs-game');
-    assert.deepEqual(select.options.map(option => option.value), ['show23', 'show24']);
-    assert.deepEqual(select.options.map(option => option.textContent), ['MLB The Show 23', 'MLB The Show 24']);
+    assert.deepEqual(select.options.map(option => option.value), ['show20', 'show23', 'show24']);
+    assert.deepEqual(select.options.map(option => option.textContent), ['MLB The Show 20', 'MLB The Show 23', 'MLB The Show 24']);
     assert.equal(select.value, 'show23', 'the selected tile is the default');
     assert.equal(view.id('support-show-log').hidden, true);
 
@@ -159,6 +159,41 @@ test('support logs: lists only set-up games, saves with a busy state, then shows
     await view.clock.advance(0);
     assert.equal(view.sent('open-support-log').at(-1).payload.path,
         'Q:\\Fixture\\Downloads\\show-pc-logs-show23-20261210-180531.zip');
+});
+
+test('support logs: a failed setup offers Support and becomes the default with no games set up', async () => {
+    const view = open({
+        'get-games': [show20, { ...show23, state: 'notSetUp' }, { ...show24, state: 'notSetUp' }],
+        'get-show23': { setUp: false }, 'get-show24': { setUp: false },
+        'browse-folder': 'Q:\\Fixture\\Folder',
+        'setup-show20': { stages: { check: { state: 'failed', findings: [
+            { id: 'base.metadata', state: 'failed', values: { reason: 'invalid' } }
+        ] } } }
+    });
+    await supportPage(view);
+    assert.equal(view.id('support-logs-game').value, 'show23');
+    view.id('show20').click();
+    view.id('setup-open').click();
+    assert.equal(view.id('setup-continue').disabled, true);
+    assert.equal(view.id('setup-progress').hidden, true);
+    assert.equal(view.id('setup-save-logs').hidden, true);
+    view.id('base-choose').click();
+    await view.clock.advance(0);
+    view.id('install-folder').click();
+    await view.clock.advance(0);
+    view.id('setup-continue').click();
+    await view.clock.advance(0);
+    const hint = view.id('setup-save-logs');
+    assert.ok(hint && !hint.hidden, 'the failed setup offers a Support button');
+    hint.click();
+    await view.clock.advance(0);
+    assert.equal(view.id('support-page').hidden, false);
+    view.id('show24').click();
+    view.id('support').click();
+    await view.clock.advance(0);
+    view.id('save-logs').click();
+    await view.clock.advance(0);
+    assert.deepEqual(plain(view.sent('save-support-logs').at(-1).payload), { game: 'show20' });
 });
 
 test('support logs: an error answer and an exception both show a translated line', async () => {
@@ -189,7 +224,7 @@ test('support logs: every new string exists in English, French, Spanish and Russ
     const view = open();
     await supportPage(view);
     const i18n = view.window.LauncherI18n;
-    const keys = ['saveLogs', 'saveLogsHelp', 'logsGame', 'saveLogsButton', 'savingLogs', 'savedLogs',
+    const keys = ['saveLogs', 'saveLogsHelp', 'setupSaveLogs', 'logsGame', 'saveLogsButton', 'savingLogs', 'savedLogs',
                   'showLogFile', 'downloads', 'desktop', 'logsNoGames', 'chooseLogs', 'includeLauncher',
                   'includeAlways', 'includeLatest', 'includeEarlier', 'includeEarlierHelp', 'includeSettings',
                   'includeSettingsHelp', 'reviewLogs', 'checkingLogs', 'planTitle', 'planTotal', 'planNote',

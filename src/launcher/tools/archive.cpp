@@ -868,7 +868,7 @@ namespace archive
             for (std::size_t i = 0; i < merged.size() && i < listed; ++i)
                 names += std::format("{}{} with {}", i ? ", " : "", shown(merged[i].first), shown(merged[i].second));
             if (merged.size() > listed) names += std::format(" and {} more", merged.size() - listed);
-            utils::logger::write("{}: merged folders whose names differ only in case: {}", label, names);
+            utils::logger::write("{}: merged folders whose names differ only in case: {} names ({})", label, merged.size() * 2, names);
         }
 
         // Every encrypted entry is checked against the password and authenticated before any

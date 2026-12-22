@@ -650,6 +650,7 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
 
         set_working_directory();
         const auto path = utils::properties::get_appdata_path();
+        utils::logger::write("launcher: started");
         enable_dpi_awareness();
 #ifdef LAUNCHER_BUILD_TEST_HOOKS
         // The log opens in the data folder: list the names --test-env merges, never their values.

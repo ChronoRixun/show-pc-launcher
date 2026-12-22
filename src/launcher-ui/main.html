@@ -407,7 +407,7 @@
                             <p id="running-unpacker" class="hint game-source-notice" hidden></p>
                             <p id="unpack-progress" class="hint" hidden></p>
                             <button type="button" class="btn btn-secondary" id="cancel-unpack" hidden data-i18n="common.cancel">Cancel</button>
-                            <div class="alert" id="setup-alert" role="alert" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use id="setup-stop-icon" href="#icon-alert"></use></svg><div><h3 id="setup-status"></h3><p id="setup-stop-note" data-i18n="setup.stopNote">No game files were unpacked or changed.</p></div></div>
+                            <div class="alert" id="setup-alert" role="alert" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use id="setup-stop-icon" href="#icon-alert"></use></svg><div><h3 id="setup-status"></h3><p id="setup-stop-note" data-i18n="setup.stopNote">No game files were unpacked or changed.</p><button type="button" class="link-btn" id="setup-save-logs" data-i18n="support.setupSaveLogs" hidden>Save logs on the Support page</button></div></div>
                             <div class="download-file hint" id="setup-zip-import" hidden></div>
                             <section id="setup-checklist" class="setup-checklist" aria-labelledby="setup-checklist-title" hidden>
                                 <h2 class="section-h" id="setup-checklist-title" data-i18n="checks.heading">Input checklist</h2>
@@ -706,7 +706,7 @@
                     </section>
                     <section class="panel">
                         <h2 class="section-h" data-i18n="support.saveLogs">Save logs for support</h2>
-                        <p class="muted" data-i18n="support.saveLogsHelp">Shares only this game’s latest logs. Your Windows user name, home folder and PC name are removed.</p>
+                        <p class="muted" data-i18n="support.saveLogsHelp">Saves launcher logs and any recent logs for this game. Your Windows user name, home folder and PC name are removed. Review the ZIP before sharing it.</p>
                         <div class="spread support-toolbar">
                             <div class="actions"><button type="button" class="btn btn-primary" id="save-logs"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-copy"></use></svg><span id="save-logs-label" data-i18n="support.saveLogsButton">Save logs</span></button><button type="button" class="btn btn-secondary" id="support-show-log" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-folder"></use></svg><span data-i18n="support.showLogFile">Show file</span></button></div>
                         </div>

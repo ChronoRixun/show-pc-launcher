@@ -436,7 +436,12 @@ namespace show23
                     return;
                 }
                 if (!errors.empty())
+                {
+                    // Keep this one event on one log line so Support can remove its entire stderr field.
+                    std::replace(errors.begin(), errors.end(), '\n', ' ');
+                    std::replace(errors.begin(), errors.end(), '\r', ' ');
                     utils::logger::write("show24: online play could not start ({}): {}", code, errors);
+                }
                 online = false;
                 online_values.reset();
                 if (options.online_fallback) try { options.online_fallback(code); } catch (...) {}

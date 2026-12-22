@@ -360,19 +360,138 @@ TEST(log_bundle_readme_has_the_support_facts)
     CHECK(result.folder == "custom");
 }
 
-TEST(log_bundle_reports_when_there_are_no_logs)
+TEST(log_bundle_saves_the_launcher_report_without_game_logs)
 {
     bundle_fixture fixture;
-    const auto result = support::create_bundle(options_for(fixture));
-    CHECK(!result.success);
-    CHECK(result.code == "no-logs");
-    CHECK(result.path.empty());
+    const auto options = options_for(fixture);
+    fs::remove(options.logs_folder);
+    const auto result = support::create_bundle(options);
+    CHECK(result.success);
+    CHECK(has(zip_entry(result.path, "README.txt"), "Launcher report line"));
+}
+
+TEST(log_bundle_reviews_and_redacts_both_launcher_logs)
+{
+    bundle_fixture fixture;
+    auto options = options_for(fixture);
+    options.launcher_data = fixture.root / "launcher";
+    options.facts.set_up = false;
+    options.facts.setup_checks =
+        R"([{"id":"base.metadata","state":"failed","reason":"folderMissing","values":{"suggest":"Q:/Fixture folder"}})"
+        R"(,{"id":"base.version","state":"failed","reason":"failed","values":{"version":"1.00"}})"
+        R"(,{"id":"install.space","state":"failed","reason":"failed","values":{"available":512,"drive":"Q:","kind":"in_place","needed":4096}})"
+        R"(,{"id":"verify.moduleSize","state":"failed","reason":"failed","values":{"actual":12,"expected":16,"name":"modules/fixture.prx","part":"base"}})"
+        R"(,{"id":"show26.prepare","state":"failed","reason":"show26.otherApp0","values":{"path":"Q:/Fixture folder/param.json","message":"Read 'Q:/Fixture folder/eboot.bin' first."}}])";
+    const auto redacted_checks =
+        R"([{"id":"base.metadata","state":"failed","reason":"folderMissing","values":{"suggest":"<redacted>"}})"
+        R"(,{"id":"base.version","state":"failed","reason":"failed","values":{"version":"1.00"}})"
+        R"(,{"id":"install.space","state":"failed","reason":"failed","values":{"available":512,"drive":"Q:","kind":"in_place","needed":4096}})"
+        R"(,{"id":"verify.moduleSize","state":"failed","reason":"failed","values":{"actual":12,"expected":16,"name":"modules/fixture.prx","part":"base"}})"
+        R"(,{"id":"show26.prepare","state":"failed","reason":"show26.otherApp0","values":{"path":"<redacted>\\param.json","message":"Read 'Q:\\[path]\\eboot.bin' first."}}])";
+    const auto current = options.launcher_data / "data/logs/show-pc.log";
+    const auto previous = options.launcher_data / "data/logs/show-pc.previous.log";
+    const auto sha = std::string(64, 'a');
+    const std::pair<std::string, std::string> lines[] = {
+        {"launcher: started", {}},
+        {"Earlier note: Team 2 replaced Team.", "Earlier note: Pack 2 replaced Pack 1."},
+        {"launcher: cannot write to the data folder D:\\Fixture Folder", "launcher: cannot write to the data folder D:\\[path]"},
+        {"Show 20 1.08 art not used: update missing", {}},
+        {"show24: skipped mod Team: 'Team 2' also replaces sample.bin; the face import is off for this session.",
+         "show24: skipped mod Pack 1: 'Pack 2' also replaces sample.bin; the face import is off for this session."},
+        {"show23 update check: HTTP 403", {}},
+        {"show24 update check: Read 'D:/Sample Folder/set.json' failed. Try again.",
+         "show24 update check: Read 'D:\\[path]\\set.json' failed. Try again."},
+        {"import from show23-pc: write \\\\fixture-server\\shared folder\\install", "import from show23-pc: write [path]"},
+        {"show24: face import done (Q:/Fälle Folder/show-pc.log)", "show24: face import done (Q:\\[path]"},
+        {"Show 26 render size set automatically to 1080p for Fixture GPU, 8024 MB", {}},
+        {"Show 26 update check: HTTP 403", {}},
+        {"Show 26 update check: Read \"\\\\?\\D:\\Fälle Folder\\set.json\" failed. Try again.",
+         "Show 26 update check: Read \"D:\\[path]\\set.json\" failed. Try again."},
+        {"Show 26 Prepare: could not read metadata acceptances from preview26.json.", {}},
+        {"Show 26 Prepare: preview26.json has no metadata acceptances.", {}},
+        {"Show 26 lighter shadows: on (launcher auto: Fixture GPU, 8024 MB)", {}},
+        {"show26: skipped mod Team 2: uses 'Z:\\mnt\\Sample Disk\\pack.json' today",
+         "show26: skipped mod Pack 2: uses '[path]/pack.json' today"},
+        {"Show 26 lighter shadows setting: auto", {}},
+        {"setup check show23: " + options.facts.setup_checks, std::string("setup check show23: ") + redacted_checks},
+        {"LAUNCHER_TEST_HOOKS_BUILD: --test-env merges into the engine environment: BB_PAD_FILE",
+         "LAUNCHER_TEST_HOOKS_BUILD: --test-env merges into the engine environment"},
+        {"LAUNCHER_TEST_HOOKS_BUILD: --test-env gives the server with online play: SHOW24_PVP_INNINGS",
+         "LAUNCHER_TEST_HOOKS_BUILD: --test-env gives the server with online play"},
+        {"launcher: exiting (code 0)", {}},
+        {"Discord presence: Discord closed the connection", {}},
+        {"show23: friend-runtime-env unavailable (onlineOutput)", {}},
+        {"show24: online play could not start (onlineExit): arbitrary stderr with account 12345",
+         "show24: online play could not start (onlineExit)"},
+        {"show24: roster check failed: reason=journal area=active file=.roster-orphan operation=recover win32=n/a", {}},
+        {"LAUNCHER_TEST_HOOKS_BUILD: engine environment from --test-env: BB_AUDIO",
+         "LAUNCHER_TEST_HOOKS_BUILD: engine environment from --test-env"},
+        {"mod ZIP: merged folders whose names differ only in case: “Fixture A” with “fixture a” and 2 more",
+         "mod ZIP: merged folders whose names differ only in case: 6 names"},
+        {"mod ZIP: merged folders whose names differ only in case: 2 names (“Fixture A” with “fixture a”)",
+         "mod ZIP: merged folders whose names differ only in case: 2 names"},
+        {"runtime lease: play waited 101 ms (acquired)", {}},
+        {"runtime set manifest: HTTP 403, No error", {}},
+        {"runtime set: removed 0.8.2-beta.1", {}},
+        {"runtime set: assembled show24 0.8.2-beta.1", {}},
+        {"runtime set: downloaded engine.zip (SHA-256 " + sha + ")", {}},
+        {"launcher update: waiting to record the update request for 1.9.15-beta.9", {}},
+        {"launcher update: verified 1.9.15-beta.9 (SHA-256 " + sha + ")", {}},
+        {"launcher update cleanup: Could not remove \\\\.\\D:\\O'Brien folder; retry later",
+         "launcher update cleanup: Could not remove D:\\[path]"},
+        {"launcher update 1.9.15-beta.9: HTTP 403 for https://github.com/ChronoRixun/show-pc-launcher/releases/download/v1.9.15-beta.9/file.zip?fixture=1",
+         "launcher update 1.9.15-beta.9: HTTP 403 for https://github.com/ChronoRixun/show-pc-launcher/releases/download/v1.9.15-beta.9/file.zip"},
+        {"release index: ChronoRixun/show26-pc: used, sequence 42, 3 releases", {}},
+        {"release channel: ChronoRixun/show-pc-launcher (beta): HTTP 403 - using the last release found, 1.9.15-beta.9", {}},
+        {"runtime set: ChronoRixun/show24-pc (stable): HTTP 403", {}},
+        {"Older notice: /mnt/fixture disk/input", "Older notice: [path]"},
+        {"Older notice: /var/home/sample player/input", "Older notice: [path]"},
+        {"Older notice: '/run/media/fixture disk/param.sfo' then ready", "Older notice: '[path]/param.sfo' then ready"},
+        {"Older notice: '//fixture-server/shared folder/set.json' then ready", "Older notice: '[path]\\set.json' then ready"},
+        {"Older notice: 'Q:/Example folder/file.bin': sample", "Older notice: 'Q:\\[path]': sample"},
+        {"Older notice: FixtureUser using FIXTURE-PC", "Older notice: %USERNAME% using %COMPUTERNAME%"},
+        {"Older notice: reading " + guest + "\\Fixture Folder", "Older notice: reading C:\\[path]"},
+        {"Older notice: 'D:\\O'Brien folder\\set.json' was read.", "Older notice: 'D:\\[path]\\set.json' was read."},
+        {"2026-12-10 18:05:31 UTC", {}}
+    };
+    std::string text, expected;
+    for (const auto& [line, exported] : lines)
+    {
+        text += line + "\n";
+        expected += (exported.empty() ? line : exported) + "\n";
+    }
+    bundle_fixture::write(current, text);
+    bundle_fixture::write(previous, "show26: skipped mod Team 2: no files changed\nEarlier note: Team.\n");
+    options.plan = true;
+    const auto plan = support::create_bundle(options);
+    CHECK(plan.success && plan.planned.size() == 2);
+    options.plan = false;
+    const auto saved = support::create_bundle(options);
+    CHECK(saved.success);
+    for (const auto& file : plan.planned)
+    {
+        const auto log = zip_entry(saved.path, file.name);
+        CHECK(log.size() == file.bundled);
+        CHECK(log == (file.name == "logs/show-pc.log" ? expected :
+            "show26: skipped mod Pack 2: no files changed\nEarlier note: Pack 1.\n"));
+    }
+    const auto readme = zip_entry(saved.path, "README.txt");
+    CHECK(has(readme, redacted_checks));
+    CHECK(has(readme, "No game logs yet: setup is not finished."));
+    CHECK(!has(readme, "Fixture folder"));
+
+    const auto outside = fixture.root / "outside.log";
+    fs::rename(previous, outside);
+    fs::create_hard_link(outside, previous);
+    options.plan = true;
+    const auto linked = support::create_bundle(options);
+    CHECK(linked.success && linked.planned.size() == 1);
+    CHECK(linked.planned.front().name == "logs/show-pc.log");
 }
 
 TEST(log_bundle_includes_the_two_newest_show26_run_folders)
 {
     bundle_fixture fixture;
-    bundle_fixture::write(fixture.logs() / "engine-20261210-180531-600-1.log", "engine\n");
     const auto runs = fixture.run_logs();
     // Two run folders share a time: the newer name wins the tie, and the older folder is left out.
     bundle_fixture::write(runs / "20261210-120000-online-aaaaaaaa/a-game.log", "oldest\n");

@@ -43,6 +43,7 @@ namespace brand
     inline constexpr auto shortcut_folder = L"" LAUNCHER_BRAND_NAME;
     inline constexpr auto shortcut_description = "Launch " LAUNCHER_BRAND_NAME;
     inline constexpr auto log_file = LAUNCHER_BRAND_LOG_FILE;
+    inline constexpr auto previous_log_file = "data/logs/show-pc.previous.log";
     inline constexpr auto cef_data = R"(user\cef-data)";
     inline constexpr auto ui_host = LAUNCHER_BRAND_UI_HOST;
     inline constexpr auto ui_origin = "http://" LAUNCHER_BRAND_UI_HOST "/";

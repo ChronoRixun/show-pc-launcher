@@ -7976,7 +7976,7 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
 
 
 def support_diagnostics(work, exe, env, name):
-    """Exercise the Support command against synthetic records, without setup, downloads or Play."""
+    """Exercise Support against synthetic records and failed input checks."""
     instance = name + "-support"
     data = exe.parent / f"{brand.ROOT}-test-{instance}"
     shutil.copytree(CEF, data / "data/cef/release")
@@ -8072,6 +8072,38 @@ def support_diagnostics(work, exe, env, name):
                    [f"Setup: {setup}", "Game channel: stable", f"Selected package: {version}"])
 
         package("not set up", "not installed")
+        missing = work / private / "missing"
+        launcher.command("setup-show23", {"kind": "folder", "base": str(missing), "install": str(others["show23"])})
+        launcher.wait_command("get-setup-inputs", lambda result: not result["busy"])
+        launcher.command("setup-show26", {"dump": str(missing)})
+        launcher.wait_command("get-show26-setup", lambda result: not result["busy"])
+        launcher_logs = data / "data/logs"
+        write(launcher_logs / "show-pc.previous.log",
+              f"launcher: cannot write to the data folder {missing}\nlauncher: exiting (code 0)\n".encode())
+        for game, finding, game_log in (
+            ("show23", "base.kind", others["show23"] / "data/logs/engine-20261210-180531-1-1.log"),
+            ("show26", "show26.dump.folder", root / "run/logs/fixture-run/game.log"),
+        ):
+            for with_game_log in (False, True):
+                if with_game_log:
+                    write(game_log, b"synthetic log\n")
+                plan = launcher.command("save-support-logs", {"game": game, "plan": True})
+                assert plan["success"], plan
+                names = [item["name"] for item in plan["files"]]
+                assert "logs/show-pc.log" in names and "logs/show-pc.previous.log" in names, names
+                saved = launcher.command("save-support-logs", {"game": game})
+                assert saved["success"], saved
+                with ZipFile(saved["path"]) as archive:
+                    expect(archive.namelist(), ["README.txt", *names])
+                    readme = archive.read("README.txt").decode()
+                    assert finding in readme and '"reason":"missing"' in readme, readme
+                    assert ("No game logs yet: setup is not finished." in readme) != with_game_log, readme
+                    assert private not in readme, readme
+                    current_log = archive.read("logs/show-pc.log").decode()
+                    assert finding in current_log and private not in current_log, current_log
+                    previous_log = archive.read("logs/show-pc.previous.log").decode()
+                    assert "launcher: exiting (code 0)" in previous_log and private not in previous_log, previous_log
+            game_log.unlink()
         write(legacy, json.dumps(legacy_record).encode())
         package("set up", legacy_version + " (installed)")
         write(legacy, json.dumps({**legacy_record, "version": str(base)}).encode())
@@ -8125,7 +8157,18 @@ def support_diagnostics(work, exe, env, name):
         write(journal, json.dumps({**state, "trial": slot(str(base))}).encode())
         package("missing or invalid", "not installed")
         assert not visible_windows(launcher.pid)
-    return {"games": titles, "readOnly": True, "show26States": 9, "copies": copies}
+
+    with session(instance, available_ports()[0], exe, env, flags=("-offline",)) as launcher:
+        saved = launcher.command("save-support-logs", {"game": "show23"})
+        assert saved["success"], saved
+        with ZipFile(saved["path"]) as archive:
+            readme = archive.read("README.txt").decode()
+            previous_log = archive.read("logs/show-pc.previous.log").decode()
+        assert "Last setup checks this session" not in readme, readme
+        assert "setup check show23:" in previous_log and "base.kind" in previous_log, previous_log
+        assert "setup check show26:" in previous_log and private not in previous_log, previous_log
+        assert not visible_windows(launcher.pid)
+    return {"games": titles, "readOnly": True, "show26States": 9, "copies": copies, "supportLogs": "saved before and after restart"}
 
 
 def run(out, packager, multipart=None, multipart_only=False, downloads_only=False, mods_only=False, cards_only=False,
