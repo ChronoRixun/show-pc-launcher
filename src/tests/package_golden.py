@@ -280,6 +280,49 @@ def check_show20_card_manifest(staging, stage):
     return new
 
 
+def check_progress_module(staging, engine, stage):
+    """Every game's server may carry the shared progress module, and must when one of its modules imports it."""
+    for game, source in (("show20", "show20-server"), ("show21", "show20-server"), ("show22", "show20-server"),
+                         ("show24", "show24-server")):
+        server = staging / f"progress-{game}"
+        shutil.copytree(staging / source, server)
+        entry = "olserver.py" if game == "show24" else "dd.py"
+        write(server, entry, b"import os\nimport progress_file\n")
+        engine_folder = staging / "show20-engine" if source == "show20-server" else engine
+        try:
+            stage(staging / f"progress-missing-{game}", "0.2.0", engine_folder, server, game=game)
+        except ValueError as error:
+            assert "progress_file.py" in str(error), error
+        else:
+            raise AssertionError(f"{game} packaged a server without the module it imports")
+        write(server, "progress_file.py", b"# fixture\n")
+        out = staging / f"progress-staged-{game}"
+        stage(out, "0.2.0", engine_folder, server, game=game)
+        manifest = json.loads((out / "manifests/0.2.0/server.json").read_bytes())
+        assert any(row["path"] == "progress_file.py" for row in manifest["files"]), game
+    print("Shows 20, 21, 22 and 24 package the shared progress module")
+
+    stage_server = runpy.run_path(str(REPO / "tools/show20-runtime/stage-inputs.py"))
+    source = staging / "progress-source"
+    for module in stage_server["SERVER_MODULES"]:
+        write(source, f"{module}.py", b"# fixture\n")
+    write(source, ".deps-3.23/Crypto/__init__.py", b"# fixture\n")
+    for name in ("AUTHORS.rst", "LICENSE.rst", "METADATA"):
+        write(source, f".deps-3.23/pycryptodome-3.23.0.dist-info/{name}", b"fixture\n")
+    write(source, "LICENSE.txt", b"fixture\n")
+    python = staging / "progress-python.zip"
+    with ZipFile(python, "w") as archive:
+        archive.writestr("python.exe", b"fixture")
+        archive.writestr("python314._pth", "python314.zip\n.\n")
+    for present in (False, True):
+        if present:
+            write(source, "progress_file.py", b"# fixture\n")
+        target = staging / f"progress-inputs-{present}"
+        stage_server["stage_server"](source, source / "LICENSE.txt", python, target)
+        assert (target / "progress_file.py").is_file() == present
+    print("Show 20 inputs stage with and without the shared progress module")
+
+
 def check_show24_wave2_server(staging, engine, stage):
     server = staging / "show24-server"
     for name in ("olserver.py", "roster_decode.py", "showdown_covers.py", "card_import.py",
@@ -414,6 +457,7 @@ def main():
         print("Engine licence checks passed for 5 staging cases, the bundled runtime, existing slots and the input manifest")
         check_set_capabilities(root, check_show20_card_manifest(root, packager["stage_runtime"]))
         check_show24_wave2_server(root, engine, packager["stage_runtime"])
+        check_progress_module(root, engine, packager["stage_runtime"])
         check_test_hooks_refused(root, package, engine, server)
 
 

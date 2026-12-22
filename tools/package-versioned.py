@@ -105,6 +105,10 @@ ENGINE_DEVELOPMENT_FILES = {"play.py", "play.ps1", "SOURCE.txt"}
 # its own licence, and it has no manual commands. Its version line starts at 0.1.0. "server" and
 # "server_folders" hold at least what the launcher asks of the game's server part (its descriptor's
 # server_files; a folder needs a file in it).
+# A module any game's server may ship: the shared progress saves.
+PROGRESS_MODULE = "progress_file.py"
+IMPORTS_PROGRESS = re.compile(rb"^[ \t]*(?:import|from)[ \t]+progress_file\b", re.MULTILINE)
+
 GAMES = {
     "show23": {"floor": FIRST_VERSIONED, "engine_kept": frozenset(), "server": SERVER_REQUIRED,
                "server_folders": ("replies/",),
@@ -221,8 +225,13 @@ def copy_server(source, target, manual_mode, game="show23", *, require_card_impo
     required = GAMES[game]["server"]
     if require_card_importer and "card_import.py" not in files:
         raise ValueError("Show 20 server 0.1.1 and newer need card_import.py.")
+    if PROGRESS_MODULE not in files:
+        users = [name for name, path in files.items()
+                 if "/" not in name and name.endswith(".py") and IMPORTS_PROGRESS.search(path.read_bytes())]
+        if users:
+            raise ValueError(f"{users[0]} needs {PROGRESS_MODULE}, which the staged server does not have.")
     for name, path in files.items():
-        if name not in required | GAMES[game]["server_extra"] and name.split("/")[0] not in roots:
+        if name not in required | GAMES[game]["server_extra"] | {PROGRESS_MODULE} and name.split("/")[0] not in roots:
             raise ValueError(f"Unexpected file in the staged server: {name}")
         if "__pycache__" in name.split("/") or path.suffix.lower() in {".pyc", ".key", ".pem", ".log"}:
             raise ValueError(f"Unexpected generated or private server file: {name}")
