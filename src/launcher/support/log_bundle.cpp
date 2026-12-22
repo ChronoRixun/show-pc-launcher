@@ -200,6 +200,17 @@ namespace support
             }
         }
 
+        // The path as logs write it: UTF-8, backslashes, no \\?\ in front and no separator at the end.
+        std::string plain_folder(const fs::path& path)
+        {
+            auto text = utils::string::path_to_utf8(path);
+            std::ranges::replace(text, '/', '\\');
+            if (text.starts_with("\\\\?\\UNC\\")) text.replace(0, 8, "\\\\");
+            else if (text.starts_with("\\\\?\\")) text.erase(0, 4);
+            while (text.size() > 3 && text.back() == '\\') text.pop_back();
+            return text;
+        }
+
         void find_pack_names(std::string_view text, std::vector<redaction>& packs)
         {
             const auto add = [&](std::string_view name)
@@ -731,6 +742,36 @@ namespace support
         return GetLastError() == ERROR_NO_MORE_FILES ? result : progress_facts{};
     }
 
+    std::string describe_folder(const fs::path& path)
+    {
+        const auto text = plain_folder(path);
+        const auto wide = utils::string::convert(text);
+        std::string out;
+        if (text.size() > 1 && text[1] == ':') out = text.substr(0, 2) + ", ";
+        else out = "network folder, ";
+        out += std::to_string(wide.size()) + " characters";
+        if (wide.size() > show26_install::path_warning_length) out += " (long)";
+        out += std::string(", spaces: ") + (text.find(' ') == text.npos ? "no" : "yes");
+        const bool foreign = std::ranges::any_of(text, [](const char c) { return static_cast<unsigned char>(c) > 126; });
+        out += std::string(", characters outside English: ") + (foreign ? "yes" : "no");
+
+        // Folders a program keeps in step with a server: files can be locked or missing from the disk.
+        const char* synced = "no";
+        const auto folded = lower(text) + "\\";
+        for (const auto* variable : {L"OneDrive", L"OneDriveConsumer", L"OneDriveCommercial"})
+        {
+            wchar_t value[1024]{};
+            const auto length = GetEnvironmentVariableW(variable, value, 1024);
+            if (length > 3 && length < 1024 && folded.starts_with(lower(plain_folder(fs::path(value))) + "\\")) synced = "OneDrive";
+        }
+        constexpr std::pair<std::string_view, const char*> services[]{{"\\onedrive", "OneDrive"}, {"\\dropbox", "Dropbox"},
+            {"\\google drive", "Google Drive"}, {"\\googledrive", "Google Drive"}, {"\\my drive\\", "Google Drive"},
+            {"\\icloud", "iCloud"}, {"\\nextcloud", "Nextcloud"}};
+        for (const auto& [part, service] : services)
+            if (folded.find(part) != folded.npos) synced = service;
+        return out + ", synced folder: " + synced;
+    }
+
     std::string make_readme(const bundle_facts& facts, const std::vector<readme_file>& files,
                             const std::string& saved_utc, const readme_run_logs& runs,
                             const bundle_selection& selection)
@@ -765,19 +806,21 @@ namespace support
         out << "Memory: " << mib(system.memory_total) << " total, " << mib(system.memory_free) << " free\n";
         drive("Launcher drive", system.launcher_drive);
         if (system.game_drive) drive("Game drive", *system.game_drive);
-        out << "Launcher data path length: " << number_or_unknown(system.launcher_path_length);
-        if (system.launcher_path_length)
+        for (const auto& folder : facts.folders)
         {
-            out << " characters";
-            if (*system.launcher_path_length > show26_install::path_warning_length) out << " (long)";
+            if (folder.path.empty()) continue;
+            std::string label = folder.name;
+            label.front() = static_cast<char>(label.front() - 'a' + 'A');
+            out << label << ": " << describe_folder(folder.path) << "\n";
         }
-        out << "\nWindows long paths: " << (!system.long_paths ? "unknown" : *system.long_paths ? "on" : "off") << "\n";
+        out << "Windows long paths: " << (!system.long_paths ? "unknown" : *system.long_paths ? "on" : "off") << "\n";
         if (facts.game == "show26")
         {
             out << "Show 26 render size: " << (facts.render_size.empty() ? "not set" : facts.render_size) << "\n";
             out << "Show 26 render size picked automatically: " <<
                 (!system.automatic_render ? "unknown" : *system.automatic_render ? "yes" : "no") << "\n";
-            out << "Lighter shadows: " << (facts.shadows.empty() ? "not set" : facts.shadows) << "\n";
+            out << "Lighter shadows: " << (facts.shadows.empty() ? "unknown" : facts.shadows) <<
+                " (\"Half-size shadows\" in the game's own log)\n";
         }
         out << "Mod packs: ";
         if (system.packs_enabled && system.packs_installed)
@@ -805,7 +848,9 @@ namespace support
         out << "\n";
         out << "Redaction: home folder, user name and computer name. IPv4 and IPv6 addresses are masked "
             "except loopback (127.x.x.x and ::1). Player and team names become Player A, Player B, etc. "
-            "Account IDs become account-1, account-2, etc. Protocol bodies are removed.\n";
+            "Account IDs become account-1, account-2, etc.; demo-account is the one every offline game uses. "
+            "Protocol bodies are removed. Folder names become [install folder], [game folder] or [folder]; "
+            "the drive letter and the launcher's and the game's own subfolders stay.\n";
         out << "Files (" << files.size() << "):\n";
         for (const auto& file : files)
         {
@@ -945,14 +990,25 @@ namespace support
             bool run_log{};  // a Show 26 run log, shrunk before any launcher log
             bool settings{}; // an allowlisted settings file, never shrunk
         };
-        redactor privacy(options.redactions);
+        auto literals = options.redactions;
+        for (const auto& folder : options.facts.folders)
+        {
+            auto path = plain_folder(folder.path);
+            const auto root = path.size() > 2 && path[1] == ':' ? path.substr(0, 3) : std::string("\\\\");
+            if (path.size() <= root.size()) continue; // a whole drive has no name
+            if (std::ranges::none_of(literals, [&](const redaction& known) { return known.value == path; }))
+                literals.push_back({std::move(path), root + "[" + folder.name + "]"});
+        }
+        std::ranges::stable_sort(literals, std::greater{}, [](const redaction& known) { return known.value.size(); });
+        redactor names(literals);
+        const auto clean = [&](const std::string& text) { return hide_folders(names.apply(text)); };
         std::vector<entry> entries;
         for (const auto* file : selected)
         {
             entry item;
             item.name = file->name;
             if (!read_tail(file->path, initial_tail, item.tail, item.trimmed, item.original)) continue;
-            item.tail = privacy.apply(item.tail);
+            item.tail = clean(item.tail);
             entries.push_back(std::move(item));
         }
         if (!options.launcher_data.empty())
@@ -974,7 +1030,7 @@ namespace support
                 }
                 std::ranges::stable_sort(packs, std::greater{}, [](const redaction& pack) { return pack.value.size(); });
                 for (std::size_t i = first; i < entries.size(); ++i)
-                    entries[i].tail = privacy.apply(redact_launcher_log(entries[i].tail, packs));
+                    entries[i].tail = clean(redact_launcher_log(entries[i].tail, packs));
             }
         }
 
@@ -1009,7 +1065,7 @@ namespace support
                     item.name = file.name;
                     item.run_log = true;
                     if (!read_tail(file.path, initial_tail, item.tail, item.trimmed, item.original)) continue;
-                    item.tail = privacy.apply(item.tail);
+                    item.tail = clean(item.tail);
                     entries.push_back(std::move(item));
                     included = true;
                 }
@@ -1036,7 +1092,7 @@ namespace support
                 item.tail = extra.text;
                 item.original = extra.text.size();
             }
-            item.tail = privacy.apply(item.tail);
+            item.tail = clean(item.tail);
             entries.push_back(std::move(item));
             settings_included = true;
         }
@@ -1082,7 +1138,7 @@ namespace support
                 listing.push_back({name, contents.back().second.size(), item.original, trimmed});
             }
             auto readme = make_readme(options.facts, listing, saved_utc, run_logs, selection);
-            readme = privacy.apply(readme);
+            readme = clean(readme);
             if (!build_zip(readme, contents, zip))
             {
                 result.code = "write-failed";
@@ -1199,10 +1255,6 @@ namespace support
         std::vector<extra_file> files;
         if (source.show26)
         {
-            std::ostringstream text;
-            text << "Show 26 render size: " << (source.render_size.empty() ? "not set" : source.render_size) << "\n";
-            text << "Lighter shadows: " << (source.shadows.empty() ? "not set" : source.shadows) << "\n";
-            files.push_back({"settings/settings.txt", {}, text.str()});
             if (!source.show26_root.empty())
                 files.push_back({"settings/selection.json", source.show26_root / "selection.json", {}});
         }

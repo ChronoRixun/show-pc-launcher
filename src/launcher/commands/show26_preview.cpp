@@ -2565,7 +2565,7 @@ namespace commands::show26_preview
         if (const auto& selected = state.selected(); selected)
             return {regular(root / "run" / "preview26.json") ? "setUp" : "missing",
                 selected.version, setting, static_cast<bool>(state.trial),
-                package_manifest(sets::folder(cache_root(), selected.version), selected.version), root / "run"};
+                package_manifest(sets::folder(cache_root(), selected.version), selected.version), root / "run", state.dump};
 
         const auto legacy = read_selection();
         if (legacy.run_id.empty())
@@ -2576,7 +2576,7 @@ namespace commands::show26_preview
         if (!versions::valid_version(legacy.version) || !show23::is_local_path(legacy.runtime) ||
             !show23::is_local_path(legacy.dump)) return {"missing", {}, setting};
         return {regular(legacy.run() / "preview26.json") && prepared(legacy) ? "setUp" : "missing",
-            legacy.version, setting, false, package_manifest(legacy.runtime, legacy.version), legacy.run()};
+            legacy.version, setting, false, package_manifest(legacy.runtime, legacy.version), legacy.run(), legacy.dump};
     }
 
     void append_tile(rapidjson::Document& games)

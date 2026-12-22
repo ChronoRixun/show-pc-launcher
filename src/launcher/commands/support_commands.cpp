@@ -152,6 +152,18 @@ namespace commands::support_commands
             return match.empty() ? first : match;
         }
 
+        // What the setting means on this PC, in the words the Settings page uses.
+        std::string shadows_in_words(const std::string& saved)
+        {
+            const auto setting = show26::parse_shadow_setting(saved.empty() ? "auto" : saved);
+            if (!setting) return "unknown";
+            if (*setting == show26::shadow_setting::on) return "On";
+            if (*setting == show26::shadow_setting::off) return "Off";
+            const auto card = utils::gpu::detect();
+            if (!card.found) return "Auto, off because the graphics card was not detected";
+            return show26::resolve_shadows(*setting, card).on ? "Auto, on for this graphics card" : "Auto, off for this graphics card";
+        }
+
         std::string graphics_card()
         {
             try
@@ -182,6 +194,7 @@ namespace commands::support_commands
             bool group_by_suffix{true};
             // The settings allowlist (support/settings_files.hpp).
             fs::path install;
+            fs::path base, update; // the player's own game folders, as recorded at Set up
             fs::path show26_root;
             bool show26{};
             bool mods{};
@@ -221,7 +234,13 @@ namespace commands::support_commands
                 if (&game == &games::show20) target.progress_folder /= "profiles";
                 try
                 {
-                    target.set_up = game.inspect(*install).state == show23::record_state::ready;
+                    const auto presence = game.inspect(*install);
+                    target.set_up = presence.state == show23::record_state::ready;
+                    if (presence.record)
+                    {
+                        target.base = presence.record->base.path;
+                        if (presence.record->update) target.update = presence.record->update->path;
+                    }
                     std::tie(target.runtime, target.runtime_channel) = installed_runtime(*install);
                 }
                 catch (...)
@@ -249,6 +268,7 @@ namespace commands::support_commands
                 target.render_size = utils::properties::load(property_keys::SHOW26_RENDER_SIZE).value_or("");
                 target.shadows = utils::properties::load(show26::shadow_property).value_or("");
                 const auto selected = show26_preview::read_diagnostics_selection();
+                target.base = selected.dump;
                 target.progress_folder = selected.run;
                 target.progress_stem = L"dd-state";
                 target.set_up = std::string_view(selected.setup) == "setUp";
@@ -411,12 +431,13 @@ namespace commands::support_commands
         options.facts.system = support::read_bundle_system(options.launcher_data, target->install,
             target->progress_folder, target->progress_stem, target->mods,
             target->show26 ? std::optional(target->render_size) : std::nullopt);
+        options.facts.folders = {{"launcher folder", options.launcher_data}, {"install folder", target->install},
+            {"game folder", target->base}, {"update folder", target->update}};
         if (target->show26)
         {
             options.facts.render_size = target->render_size.empty() || show26::parse_render_size(target->render_size)
                 ? target->render_size : "unknown";
-            options.facts.shadows = target->shadows.empty() || show26::parse_shadow_setting(target->shadows)
-                ? target->shadows : "unknown";
+            options.facts.shadows = shadows_in_words(target->shadows);
         }
 
         // Optional choices from the "Choose what to include" panel; without them the command saves
@@ -436,8 +457,6 @@ namespace commands::support_commands
             source.install = target->install;
             source.show26_root = target->show26_root;
             source.mods = target->mods;
-            source.render_size = target->render_size;
-            source.shadows = target->shadows;
             options.settings = support::settings_files(source);
             options.settings_requested = true;
         }

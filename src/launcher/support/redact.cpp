@@ -395,10 +395,21 @@ namespace support
                 static const std::regex target(R"(\bto (\d+),)");
                 ids.capture(target);
             }
-            if (line.find("819855") != line.npos)
+            if (line.find("] signed in as ") != line.npos)
             {
-                static const std::regex legacy(R"(\b(819855\d{11})\b)");
-                ids.capture(legacy);
+                static const std::regex signed_in(R"(\] signed in as [^()]* \((0x[\da-fA-F]+)\))");
+                ids.capture(signed_in);
+            }
+            // Whatever the line says around it, a whole number this long is an account.
+            for (std::size_t at = 0; at < line.size();)
+            {
+                if (!digit(line[at])) { ++at; continue; }
+                const auto start = at;
+                while (at < line.size() && digit(line[at])) ++at;
+                const bool whole = (!start || (!word_char(line[start - 1]) && line[start - 1] != '.')) &&
+                    (at == line.size() || !word_char(line[at])) &&
+                    !(at + 1 < line.size() && line[at] == '.' && digit(line[at + 1]));
+                if (whole && at - start >= 15 && at - start <= 20) ids.ranges.emplace_back(start, at - start);
             }
         }
 
@@ -557,13 +568,14 @@ namespace support
 
     std::string redactor::account(std::string id)
     {
-        if (id == "81985529216486895") return id; // Shared demo account.
         if (id.starts_with("0x"))
         {
             std::transform(id.begin(), id.end(), id.begin(), fold);
             const auto first = id.find_first_not_of('0', 2);
             id.erase(2, first == id.npos ? id.size() - 3 : first - 2);
         }
+        // The account every offline game uses, which says nothing about the player.
+        if (id == "81985529216486895" || id == "0x123456789abcdef") return "demo-account";
         const auto [it, added] = accounts_.try_emplace(id);
         if (added) it->second = "account-" + std::to_string(accounts_.size());
         return it->second;
@@ -621,6 +633,153 @@ namespace support
     std::string redact(const std::string& text, const std::vector<redaction>& redactions)
     {
         return redactor(redactions).apply(text);
+    }
+
+    std::string hide_folders(const std::string& text)
+    {
+        const auto separator = [](const char c) { return c == '\\' || c == '/'; };
+        const auto letter = [](const char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+        const auto same = [](std::string_view a, std::string_view b)
+        {
+            return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(),
+                [](const char x, const char y) { return fold(x) == fold(y); });
+        };
+        const auto listed = [&](std::string_view value, const auto& names)
+        {
+            return std::ranges::any_of(names, [&](std::string_view name) { return same(value, name); });
+        };
+        // The launcher's own folders and the game's: everything from here on says nothing about a person.
+        static constexpr std::string_view under_data[] = {"profiles", "logs", "run", "runtime", "games", "mods", "cache",
+            "launcher-ui", "packages", "server", "game", "updates"};
+        static constexpr std::string_view under_launcher[] = {"data", "logs", "versions", "user", "packages"};
+        static constexpr std::string_view game_folders[] = {"FRONTEND", "SNDPS4", "sce_sys", "sce_module"};
+        static constexpr std::string_view system_folders[] = {"Windows", "Program Files", "Program Files (x86)", "ProgramData"};
+        static constexpr std::string_view extensions[] = {"bin", "dat", "zip", "log", "ini", "json", "txt", "py", "exe", "dll",
+            "prx", "sprx", "self", "elf", "c", "h", "cpp", "hpp", "tmp", "sfo", "pak", "tex", "wav", "cam", "db", "pem", "crt",
+            "key", "png", "jpg", "bmp", "spv", "xml", "csv", "tsv", "pkg", "cmd", "bat", "ps1"};
+        static constexpr std::string_view homes[] = {"%USERPROFILE%", "%HOME%"};
+
+        std::string out;
+        out.reserve(text.size());
+        for (std::size_t at = 0; at < text.size();)
+        {
+            // Where the path below the drive, the home folder or the network name starts; 0: no path here.
+            std::size_t start = 0;
+            bool home = false;
+            const char before = at ? text[at - 1] : ' ';
+            if (letter(text[at]) && !word_char(before) && at + 2 < text.size() && text[at + 1] == ':' && separator(text[at + 2]))
+                start = at + 2;
+            else if (text[at] == '%')
+            {
+                for (const auto name : homes)
+                    if (text.compare(at, name.size(), name) == 0 && at + name.size() < text.size() && separator(text[at + name.size()]))
+                    {
+                        start = at + name.size();
+                        home = true;
+                    }
+            }
+            else if (text[at] == '\\' && at + 2 < text.size() && text[at + 1] == '\\' && !word_char(before) && !separator(before) &&
+                before != ':' && before != ']' && before != '%')
+                start = at + 1;
+            if (!start)
+            {
+                out += text[at++];
+                continue;
+            }
+            const bool network = text[at] == '\\';
+            const auto first = start;
+            while (start < text.size() && separator(text[start])) ++start;
+            // \\?\D:\ and \\.\D:\ lead to a drive; a folder that is already named stays.
+            if (start >= text.size() || text[start] == '[' || text[start] == '?' || (network && text[start] == '.'))
+            {
+                out.append(text, at, start - at);
+                at = start;
+                continue;
+            }
+
+            std::vector<std::pair<std::size_t, std::size_t>> parts;
+            auto part = start;
+            auto end = start;
+            for (; end < text.size(); ++end)
+            {
+                const char c = text[end];
+                if (static_cast<unsigned char>(c) < ' ' || std::string_view("\"<>|*?:").find(c) != std::string_view::npos) break;
+                // An apostrophe inside a name goes on; a closing quote doesn't.
+                if (c == '\'' && (end + 1 == text.size() || !word_char(text[end + 1]))) break;
+                if (!separator(c)) continue;
+                if (text[end - 1] == ' ') break; // "a / b" in a sentence
+                if (end > part) parts.emplace_back(part, end);
+                part = end + 1;
+            }
+            if (end > part) parts.emplace_back(part, end);
+            if (parts.empty())
+            {
+                out.append(text, at, end - at);
+                at = end;
+                continue;
+            }
+
+            const auto name = [&](const std::size_t index)
+            {
+                auto value = std::string_view(text).substr(parts[index].first, parts[index].second - parts[index].first);
+                // Text after the path belongs to its last part.
+                if (index + 1 == parts.size()) value = value.substr(0, value.find_first_of(" ,;)"));
+                return value;
+            };
+            const auto whole = [&](const std::size_t index)
+            {
+                return std::string_view(text).substr(parts[index].first, parts[index].second - parts[index].first);
+            };
+            if (!network && (listed(whole(0), system_folders) || (home && same(whole(0), "AppData"))))
+            {
+                out.append(text, at, end - at);
+                at = end;
+                continue;
+            }
+
+            auto anchor = parts.size();
+            for (auto i = parts.size(); i-- > (home ? 0u : 1u);)
+            {
+                const auto next = i + 1 < parts.size() ? name(i + 1) : std::string_view{};
+                if (std::ranges::find(game_folders, name(i)) != std::end(game_folders) ||
+                    (same(name(i), "data") && listed(next, under_data)) ||
+                    (same(name(i), "show-pc") && listed(next, under_launcher)))
+                {
+                    anchor = i;
+                    break;
+                }
+            }
+            out.append(text, at, start - at);
+            // Keep the kind of separator the path uses: "\", "/" or an escaped "\\".
+            const auto divider = network ? std::string("\\") : text.substr(first, start - first);
+            if (anchor < parts.size())
+            {
+                if (anchor) out.append("[folder]").append(divider);
+                out.append(text, parts[anchor].first, end - parts[anchor].first);
+                at = end;
+                continue;
+            }
+            // Nothing known in it: only a file's own name stays.
+            if (parts.size() > 1) out.append("[folder]").append(divider);
+            const auto last = whole(parts.size() - 1);
+            const auto dot = last.find('.');
+            bool file = false;
+            for (auto point = dot; point != last.npos && !file; point = last.find('.', point + 1))
+            {
+                const auto tail = last.substr(point + 1);
+                file = listed(tail.substr(0, tail.find_first_of(" ,;)'")), extensions);
+            }
+            if (file) out.append(last);
+            else
+            {
+                if (parts.size() == 1) out.append("[folder]");
+                else out.resize(out.size() - divider.size()); // "[folder]" already covers it
+                const auto rest = last.find_first_of(",;()");
+                if (rest != last.npos) out.append(last.substr(rest && last[rest - 1] == ' ' ? rest - 1 : rest));
+            }
+            at = end;
+        }
+        return out;
     }
 
     std::string folder_name(const std::string& path)

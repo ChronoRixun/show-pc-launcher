@@ -45,12 +45,22 @@ namespace support
         std::optional<std::uint64_t> memory_total, memory_free;
         drive_space launcher_drive;
         std::optional<drive_space> game_drive;
-        std::optional<std::size_t> launcher_path_length;
         std::optional<bool> long_paths;
         std::optional<bool> automatic_render;
         std::optional<std::size_t> packs_enabled, packs_installed;
         progress_facts progress;
     };
+
+    // A folder of the launcher or the selected game. The bundle shows its name ("[install folder]") in place
+    // of its path, and the README describes the path.
+    struct known_folder
+    {
+        const char* name; // "install folder"
+        std::filesystem::path path;
+    };
+
+    // "D:, 41 characters, spaces: no, characters outside English: no, synced folder: OneDrive"
+    std::string describe_folder(const std::filesystem::path& path);
 
     struct bundle_facts
     {
@@ -66,6 +76,7 @@ namespace support
         bool set_up{true};
         std::string setup_checks;
         bundle_system system;
+        std::vector<known_folder> folders;
         std::string render_size, shadows;
     };
 
