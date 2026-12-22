@@ -59,9 +59,9 @@ namespace game_mods
         std::string name;
         std::string reason;
         bool no_op{};
-        std::string code; // set for the built-in pack: facesNeedsUpdate, facesRepair or facesConflict
+        std::string code; // reason code for the Play page
         std::string other; // facesConflict: the enabled pack that also replaces a roster file
-        error_detail detail; // code and named values for the page (enabled packs over the entry limit)
+        error_detail detail; // code and named values for the page
     };
 
     // How Play treats the built-in pack. It goes into the overlay only when the runtime reads folder
@@ -123,10 +123,11 @@ namespace game_mods
     // Selected packs and records are in the same order. A pack is accepted as a whole. `game` is the
     // tile's key: a pack that names another game is skipped whole with the same reason the Mods page
     // shows. With an edition, use its verified files first and resolve sources from data/.
+    // Play probes the pack files for read access. Match data uses the same overlay rules without the probe.
     std::optional<overlay> build_overlay(const std::filesystem::path& game_dir, const std::filesystem::path& base,
                                          std::string& error, const builtin_policy* policy = nullptr,
                                          std::string_view game = {}, const edition_files* edition = nullptr,
-                                         std::string_view edition_version = {});
+                                         std::string_view edition_version = {}, bool probe_sources = true);
 
     // A new, empty folder inside the mods folder (on the same volume) for generating the built-in
     // pack. The mods folder ignores it; the caller removes it when it does not publish it.

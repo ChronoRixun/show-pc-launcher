@@ -242,7 +242,7 @@ namespace show23::fingerprint
             else
             {
                 std::string error;
-                const auto overlay = game_mods::build_overlay(install, base.path, error, nullptr, "show23");
+                const auto overlay = game_mods::build_overlay(install, base.path, error, nullptr, "show23", nullptr, {}, false);
                 if (!overlay) return failed(std::move(out), "packs");
                 selected = overlay->packs;
             }
