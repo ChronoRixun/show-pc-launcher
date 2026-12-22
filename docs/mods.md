@@ -74,9 +74,20 @@ Use relative paths with forward slashes. The launcher also accepts backslashes
 in destination paths and converts them to forward slashes. Each path is limited to 480 UTF-8
 bytes, including the installed pack name for a file source; for a folder entry,
 every file below it must also keep its destination path within that limit. Absolute paths,
-parent components, Windows device names, links and case-insensitive duplicate
-destinations within one pack are refused. A folder entry may not contain, or be
-contained in, another entry of the same pack. A pack may contain up to 32,768 files
+parent components, Windows device names, alternate streams, names ending in a
+dot or space, links and case-insensitive duplicate destinations within one pack
+are refused.
+
+Mod packs may only replace game data. Game paths, including for files inside a
+folder entry, cannot end in `.prx`, `.sprx`, `.dll`, `.exe`, `.elf` or `.self`,
+contain a component named `eboot.bin`, `sce_module` or `sce_modules`, or start
+with `libs`, `fakelib` or `sce_sys` as the first component. Show 26 also reserves
+`FILELIST_PS5.BIN` at the top level. These checks ignore case. A single file
+cannot replace a game folder. At Play, every pack file the overlay uses must
+be readable, including files inside folder entries.
+
+A folder entry may not contain, or be contained in, another entry of the same
+pack. A pack may contain up to 32,768 files
 and folders, 16 GiB in total and 4 GiB per file. `pack.json` is limited to 4 MiB
 and the combined enabled overlay to 4,096 entries; a folder entry counts as one
 entry. ZIP import reserves 1 GiB of space beyond the expanded contents. The Mods

@@ -114,11 +114,41 @@ namespace game_mods
             std::size_t longest_child{};
         };
 
+        bool check_program_path(const std::string& path, std::string_view game, std::string& error, error_detail& detail)
+        {
+            const auto folded = lower(path);
+            if (game == "show26" && folded == "filelist_ps5.bin")
+            {
+                set_error(error, detail, "fileList",
+                    std::format("This pack brings its own {}. The game makes that list itself; remove the entry from the pack.", path),
+                    {{"path", path}});
+                return false;
+            }
+            const auto root = std::string_view(folded).substr(0, folded.find('/'));
+            constexpr std::string_view extensions[]{".prx", ".sprx", ".dll", ".exe", ".elf", ".self"};
+            bool blocked = root == "libs" || root == "fakelib" || root == "sce_sys" ||
+                std::ranges::any_of(extensions, [&](auto extension) { return folded.ends_with(extension); });
+            for (auto rest = std::string_view(folded); !blocked; )
+            {
+                const auto slash = rest.find('/');
+                const auto component = rest.substr(0, slash);
+                blocked = component == "eboot.bin" || component == "sce_module" || component == "sce_modules";
+                if (slash == rest.npos) break;
+                rest.remove_prefix(slash + 1);
+            }
+            if (!blocked) return true;
+            set_error(error, detail, "programFile",
+                std::format("This pack would replace a program file of the game: {}. Mod packs may only contain game data.", path),
+                {{"path", path}});
+            return false;
+        }
+
         // The longest relative path below a pack folder (UTF-8 bytes), or nothing for a linked or
         // unreadable entry or an empty folder. Also refuses a child whose game path is unsafe.
         std::optional<std::filesystem::path> relative_path(std::string_view value);
         std::optional<std::size_t> folder_children(const std::filesystem::path& root, std::string_view destination,
-                                                   std::string_view source, std::string& error, error_detail& detail)
+                                                   std::string_view source, std::string_view game,
+                                                   std::string& error, error_detail& detail)
         {
             std::error_code ec;
             std::size_t longest{};
@@ -144,6 +174,7 @@ namespace game_mods
                         {{"path", game_path}});
                     return std::nullopt;
                 }
+                if (!check_program_path(game_path, game, error, detail)) return std::nullopt;
                 longest = (std::max)(longest, relative.size());
             }
             if (ec || !any)
@@ -269,7 +300,8 @@ namespace game_mods
         }
 
         bool add_entry(char kind, std::string_view path, std::string_view source, std::string_view field,
-                       const std::filesystem::path& source_root, path_names& destinations,
+                       const std::filesystem::path& pack, const std::filesystem::path& base,
+                       std::string_view game, path_names& destinations,
                        std::vector<overlay_entry>& entries, std::string& error, error_detail& detail,
                        const bool allow_folder = false)
         {
@@ -287,6 +319,7 @@ namespace game_mods
                         {{"field", std::string(field)}});
                 return false;
             }
+            if (!check_program_path(normalized, game, error, detail)) return false;
             if (!destinations.emplace(destination->native()).second)
             {
                 set_error(error, detail, "duplicateDestination", std::format("The pack defines '{}' more than once.", normalized),
@@ -294,13 +327,15 @@ namespace game_mods
                 return false;
             }
             overlay_entry added{kind, std::move(normalized), std::string(source)};
+            const auto& source_root = kind == 'F' ? pack : base;
+            bool source_is_folder = false;
             if (!source_root.empty())
             {
                 const auto location = paths::inspect(source_root / *target);
                 if (location.present && location.error == paths::path_error::none && kind == 'F' && location.directory &&
                     allow_folder)
                 {
-                    const auto longest = folder_children(source_root / *target, added.path, source, error, detail);
+                    const auto longest = folder_children(source_root / *target, added.path, source, game, error, detail);
                     if (!longest) return false;
                     added.folder = true;
                     added.longest_child = *longest;
@@ -310,6 +345,25 @@ namespace game_mods
                     set_error(error, detail, kind == 'F' ? "missingSource" : "missingRedirect",
                         std::format("{} source '{}' is missing or unsafe.", kind == 'F' ? "Pack file" : "Game redirect", source),
                         {{"source", std::string(source)}});
+                    return false;
+                }
+                source_is_folder = location.directory;
+            }
+            if (!base.empty() && (added.folder || !source_is_folder))
+            {
+                const auto location = paths::inspect(base / *destination);
+                const bool game_folder = location.present && location.directory && location.error == paths::path_error::none;
+                if (added.folder && !game_folder)
+                {
+                    set_error(error, detail, "folderDestination",
+                        std::format("'{}' is not a folder of the game.", added.path), {{"path", added.path}});
+                    return false;
+                }
+                if (!source_is_folder && game_folder)
+                {
+                    set_error(error, detail, "folderName",
+                        std::format("{} is a folder of the game, so a single file can't replace it.", added.path),
+                        {{"path", added.path}});
                     return false;
                 }
             }
@@ -448,7 +502,8 @@ namespace game_mods
                             {{"count", "4,096"}, {"limit", "4,096"}});
                         return false;
                     }
-                    if (!add_entry('F', path, path, "automatic mapping", folder, destinations, entries, info.error, info.detail))
+                    if (!add_entry('F', path, path, "automatic mapping", folder, base, game,
+                                   destinations, entries, info.error, info.detail))
                         return false;
                 }
                 std::ranges::sort(entries, {}, &overlay_entry::path);
@@ -483,24 +538,50 @@ namespace game_mods
                         return false;
                     }
                     if (!add_entry(file ? 'F' : 'R', string_field(row, "path"), string_field(row, "source"),
-                                   field, file ? folder : base, destinations, entries, info.error, info.detail, file))
+                                   field, folder, base, game, destinations, entries, info.error, info.detail, file))
                         return false;
-                    const auto& added = entries.back();
-                    if (added.folder) ++info.folders;
-                    if (added.folder && !base.empty())
-                    {
-                        const auto destination = paths::inspect(base / *relative_path(added.path));
-                        if (!destination.present || !destination.directory || destination.error != paths::path_error::none)
-                        {
-                            set_error(info.error, info.detail, "folderDestination",
-                                std::format("'{}' is not a folder of the game.", added.path), {{"path", added.path}});
-                            return false;
-                        }
-                    }
+                    if (entries.back().folder) ++info.folders;
                 }
             }
             info.no_op = entries.empty();
             return true;
+        }
+
+        std::optional<std::string> unreadable_pack_source(const std::filesystem::path& pack,
+                                                          const std::vector<overlay_entry>& entries)
+        {
+            std::set<std::filesystem::path> checked;
+            const auto readable = [&](const std::filesystem::path& path)
+            {
+                if (!checked.insert(path).second) return true;
+                const paths::handle file(CreateFileW(path.c_str(), GENERIC_READ,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                    FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+                FILE_ATTRIBUTE_TAG_INFO attributes{};
+                return file && GetFileInformationByHandleEx(file.get(), FileAttributeTagInfo, &attributes, sizeof(attributes)) &&
+                    !(attributes.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE));
+            };
+            for (const auto& entry : entries)
+            {
+                if (entry.kind != 'F') continue;
+                const std::filesystem::path source(paths::extended(pack / utils::string::utf8_to_path(entry.source)));
+                if (!entry.folder)
+                {
+                    if (!readable(source)) return entry.source;
+                    continue;
+                }
+                std::error_code ec;
+                for (auto it = std::filesystem::recursive_directory_iterator(source, ec);
+                     !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
+                {
+                    if (it->is_directory(ec)) continue;
+                    if (ec || !readable(it->path()))
+                        return entry.source + '/' +
+                            utils::string::convert(it->path().lexically_relative(source).generic_wstring());
+                }
+                if (ec) return entry.source;
+            }
+            return std::nullopt;
         }
 
         bool base_has_file(const std::filesystem::path& path)
@@ -925,7 +1006,8 @@ namespace game_mods
 
     std::optional<overlay> build_overlay(const std::filesystem::path& game_dir, const std::filesystem::path& base,
                                          std::string& error, const builtin_policy* policy, const std::string_view game,
-                                         const edition_files* edition, const std::string_view edition_version)
+                                         const edition_files* edition, const std::string_view edition_version,
+                                         bool probe_sources)
     {
         std::lock_guard lock(mutex_);
         error.clear();
@@ -951,7 +1033,8 @@ namespace game_mods
             const bool builtin = pack_order::is_builtin(pack.name);
             mod_info info;
             std::vector<overlay_entry> entries;
-            if (!read_pack(folder.path / utils::string::utf8_to_path(pack.name), base, info, entries, game))
+            const auto pack_folder = folder.path / utils::string::utf8_to_path(pack.name);
+            if (!read_pack(pack_folder, base, info, entries, game))
             {
                 if (edition && (info.detail.code == "entryLimit" || info.detail.code == "autoLimit"))
                 {
@@ -960,6 +1043,7 @@ namespace game_mods
                 }
                 skipped_pack skip{pack.name, std::move(info.error)};
                 skip.detail = std::move(info.detail);
+                skip.code = skip.detail.code;
                 result.skipped.push_back(std::move(skip));
                 continue;
             }
@@ -985,6 +1069,17 @@ namespace game_mods
                     return edition_menus.contains(utils::string::utf8_to_path(entry.path).native());
                 });
                 if (entries.empty()) continue;
+            }
+            if (probe_sources)
+            {
+                if (auto path = unreadable_pack_source(pack_folder, entries))
+                {
+                    skipped_pack skip{pack.name,
+                        std::format("{} can't be read. Another program may be using it.", *path), false, "sourceLocked"};
+                    skip.detail = {skip.code, {{"path", std::move(*path)}}};
+                    result.skipped.push_back(std::move(skip));
+                    continue;
+                }
             }
             candidates.push_back({pack.name, std::move(entries)});
         }

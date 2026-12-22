@@ -1574,6 +1574,52 @@ test('Play translates a pack with folder entries or one over the entry limit', a
     }
 });
 
+test('Mods and Play show pack path errors in every language', async () => {
+    const codes = ['programFile', 'fileList', 'folderName', 'sourceLocked'];
+    const phrases = {
+        en: ['program file', 'makes that list', 'folder of the game', "can't be read"],
+        fr: ['fichier programme', 'crée cette liste', 'dossier du jeu', 'Impossible de lire'],
+        es: ['archivo de programa', 'crea esa lista', 'carpeta del juego', 'No se puede leer'],
+        ru: ['файл программы', 'создаёт этот список', 'папка игры', 'Не удалось прочитать']
+    };
+    const errorValues = { path: 'data/item.bin' };
+    const rows = codes.slice(0, 3).map(code => ({
+        name: code, enabled: false, error: 'Fallback message', errorCode: code, errorValues
+    }));
+    const view = open({
+        'get-show23': { setUp: true, ready: true },
+        'get-mods': { installed: true, mods: rows },
+        'play-show23': true,
+        'get-play': { phase: 'playing', modsSkipped: 1, modName: 'Pack', modCode: 'sourceLocked', modValues: errorValues }
+    });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(0);
+    view.id('mods').click();
+    await view.clock.advance(0);
+    const missing = [];
+    for (const [language, expected] of Object.entries(phrases)) {
+        const i18n = view.window.LauncherI18n;
+        i18n.setLanguage(language);
+        await view.window.ModsView.render('show23');
+        // Let the next Play status poll render the current language.
+        await view.clock.advance(2000);
+        const panel = view.id('show23-mods-panel');
+        for (const [index, code] of codes.entries()) {
+            const translation = i18n.t('mods.errors.' + code, errorValues);
+            const shown = index === 3 ? view.id('play-mods-skipped').textContent :
+                panel.querySelector(`[data-name="${code}"] .error-text`).textContent;
+            if (!translation.includes(expected[index]) || !translation.includes(errorValues.path) ||
+                !shown.includes(translation)) missing.push(`${language}/${code}: ${shown}`);
+            if (index < 3) {
+                assert.ok(panel.querySelector(`[data-name="${code}"] .content-pack-enabled`).disabled,
+                    `${code} should be disabled`);
+            }
+        }
+    }
+    assert.equal(missing.length, 0, missing.join('\n'));
+});
+
 test('mod folder buttons send game and pack identifiers to the native command', async () => {
     const view = open({
         'get-mods': { installed: true, folder: 'Q:\\Fixture\\mods', mods: [{ name: 'Team Jerseys', enabled: true }] },

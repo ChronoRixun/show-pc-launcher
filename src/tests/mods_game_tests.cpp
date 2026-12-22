@@ -1,8 +1,12 @@
 #include "test.hpp"
 #include "mods/game_mods.hpp"
+#include "show23/input_paths.hpp"
 
+#include <miniz.h>
 #include <versions/records.hpp>
 
+#include <algorithm>
+#include <cstdio>
 #include <fstream>
 #include <format>
 #include <stdexcept>
@@ -74,6 +78,246 @@ namespace
             if (mod.name == std::string(name)) return &mod;
         return nullptr;
     }
+
+    std::string entry(std::string_view field, std::string_view path, std::string_view source)
+    {
+        return std::format(R"("{}":[{{"path":"{}","source":"{}"}}])", field, path, source);
+    }
+
+    bool path_error(const game_mods::error_detail& detail, std::string_view code, std::string_view path)
+    {
+        if (detail.code == code && detail.values == decltype(detail.values){{"path", std::string(path)}})
+            return true;
+        std::printf("        %.*s: expected %.*s, got %s\n", static_cast<int>(path.size()), path.data(),
+            static_cast<int>(code.size()), code.data(), detail.code.empty() ? "(no error)" : detail.code.c_str());
+        return false;
+    }
+}
+
+TEST(mod_pack_paths_protect_program_files_on_each_game)
+{
+    for (const auto game : {"show23", "show24", "show26"})
+    {
+        mods_fixture fixture;
+        const char* const paths[] = {
+            "data/item.prx", "data/item.PRX", "data/item.sprx", "data/item.SPRX",
+            "data/item.dll", "data/item.DLL", "data/item.exe", "data/item.EXE",
+            "data/item.elf", "data/item.ELF", "data/item.self", "data/item.SELF",
+            "eboot.bin", "data/EBOOT.BIN/child.dat", "sce_module/child.dat",
+            "data/SCE_MODULE/child.dat", "data/sce_modules/child.dat", "SCE_MODULES/child.dat",
+            "libs/item.dat", "LIBS/item.dat", "fakelib/item.dat", "FAKELIB/item.dat",
+            "sce_sys/item.dat", "SCE_SYS/item.dat"
+        };
+        for (std::size_t i = 0; i < std::size(paths); ++i)
+        {
+            const auto name = std::format("Pack-{}", i);
+            fixture.installed(name, mods_fixture::pack(game, entry("files", paths[i], "asset.dat")));
+            fixture.write(fs::path("install/data/mods") / name / "asset.dat", "synthetic data");
+        }
+        fixture.installed("Forward", mods_fixture::pack(game,
+            entry("redirects", R"(nested\\Sce_Module\\asset.dat)", "PS4/UNIFORMS/AL/BOS/HOME")));
+        fixture.installed("Directory", mods_fixture::pack(game, entry("redirects", "Libs", "PS4/UNIFORMS")));
+        fixture.installed("Automatic", mods_fixture::pack(game, R"("name":"Automatic")"));
+        fixture.write("install/data/mods/Automatic/PS4/item.DLL", "synthetic data");
+
+        const auto mods = game_mods::list(fixture.install, fixture.base, game);
+        for (std::size_t i = 0; i < std::size(paths); ++i)
+        {
+            const auto* mod = find(mods, std::format("Pack-{}", i));
+            CHECK(mod && path_error(mod->detail, "programFile", paths[i]));
+        }
+        const auto* forward = find(mods, "Forward");
+        CHECK(forward && path_error(forward->detail, "programFile", "nested/Sce_Module/asset.dat"));
+        const auto* directory = find(mods, "Directory");
+        CHECK(directory && path_error(directory->detail, "programFile", "Libs"));
+        const auto* automatic = find(mods, "Automatic");
+        CHECK(automatic && path_error(automatic->detail, "programFile", "PS4/item.DLL"));
+    }
+}
+
+TEST(mod_pack_paths_allow_data_names_and_unused_pack_files)
+{
+    for (const auto game : {"show23", "show24", "show26"})
+    {
+        mods_fixture fixture;
+        fixture.write("base/folder/sce_module/asset.dat", "stock data");
+        fixture.installed("Data", mods_fixture::pack(game, R"("files":[
+            {"path":"data/libs/item.dat","source":"asset.dat"},
+            {"path":"data/fakelib/item.dat","source":"asset.dat"},
+            {"path":"data/sce_sys/item.dat","source":"asset.dat"},
+            {"path":"data/myeboot.bin","source":"asset.dat"},
+            {"path":"data/sce_modules_extra/item.dat","source":"asset.dat"},
+            {"path":"data/data.prx.txt","source":"asset.dat"},
+            {"path":"data/FILELIST_PS5.BIN","source":"asset.dat"}],
+            "redirects":[{"path":"PS4/UNIFORMS","source":"folder"}])"));
+        fixture.write("install/data/mods/Data/asset.dat", "synthetic data");
+        fixture.write("install/data/mods/Data/unused.exe", "unused synthetic data");
+        const auto mods = game_mods::list(fixture.install, fixture.base, game);
+        CHECK(mods.size() == 1 && mods.front().error.empty());
+    }
+}
+
+TEST(mod_pack_paths_reject_windows_aliases)
+{
+    mods_fixture fixture;
+    std::string error;
+    game_mods::error_detail detail;
+    fixture.write("source/Pack/asset.dat", "synthetic data");
+    for (const auto path : {"data/item.dll.", "data/item.dll ", "data/item.dll:stream", "sce_module./asset.dat"})
+    {
+        fixture.source_pack("Pack", mods_fixture::pack("show26", entry("files", path, "asset.dat")));
+        CHECK(!game_mods::import(fixture.install, fixture.source("Pack"), false, error, fixture.base,
+            nullptr, &detail, false, "show26"));
+        CHECK(detail.code == "unsafePath");
+    }
+}
+
+TEST(mod_pack_paths_reserve_the_show26_root_file_list)
+{
+    for (const auto game : {"show23", "show24", "show26"})
+    {
+        mods_fixture fixture;
+        fixture.write("source/Pack/asset.dat", "synthetic data");
+        for (const auto path : {"FILELIST_PS5.BIN", "filelist_ps5.bin"})
+        {
+            fixture.source_pack("Pack", mods_fixture::pack(game, entry("files", path, "asset.dat")));
+            std::string error;
+            game_mods::error_detail detail;
+            const auto imported = game_mods::import(fixture.install, fixture.source("Pack"), false, error, fixture.base,
+                nullptr, &detail, false, game);
+            if (std::string_view(game) == "show26")
+            {
+                CHECK(!imported);
+                CHECK(path_error(detail, "fileList", path));
+            }
+            else CHECK(imported && error.empty() && detail.code.empty());
+        }
+    }
+}
+
+TEST(mod_pack_paths_check_folder_entry_children)
+{
+    for (const auto game : {"show23", "show24", "show26"})
+    {
+        mods_fixture fixture;
+        fixture.installed("Folder", mods_fixture::pack(game, folder_json));
+        fixture.write("install/data/mods/Folder/heads/team/item.PrX", "synthetic data");
+        const auto mods = game_mods::list(fixture.install, fixture.base, game, std::string_view(game) == "show24");
+        CHECK(mods.size() == 1 &&
+            path_error(mods.front().detail, "programFile", "PS5/UI/FRONTEND/team/item.PrX"));
+    }
+}
+
+TEST(mod_pack_paths_refuse_single_files_on_base_folders)
+{
+    for (const auto game : {"show23", "show24", "show26"})
+    {
+        mods_fixture fixture;
+        fixture.installed("File", mods_fixture::pack(game, entry("files", "ps4/UNIFORMS", "asset.dat")));
+        fixture.write("install/data/mods/File/asset.dat", "synthetic data");
+        fixture.installed("Redirect", mods_fixture::pack(game,
+            entry("redirects", "PS4/UNIFORMS", "PS4/UNIFORMS/AL/BOS/HOME")));
+        fixture.installed("Automatic", mods_fixture::pack(game, R"("name":"Automatic")"));
+        fixture.write("install/data/mods/Automatic/PS4/UNIFORMS", "synthetic data");
+        const auto mods = game_mods::list(fixture.install, fixture.base, game);
+        const auto* file = find(mods, "File");
+        const auto* redirect = find(mods, "Redirect");
+        const auto* automatic = find(mods, "Automatic");
+        CHECK(file && path_error(file->detail, "folderName", "ps4/UNIFORMS"));
+        CHECK(redirect && path_error(redirect->detail, "folderName", "PS4/UNIFORMS"));
+        CHECK(automatic && path_error(automatic->detail, "folderName", "PS4/UNIFORMS"));
+        const auto unknown_base = game_mods::list(fixture.install, {}, game);
+        CHECK(find(unknown_base, "File") && find(unknown_base, "File")->error.empty());
+        CHECK(find(unknown_base, "Redirect") && find(unknown_base, "Redirect")->error.empty());
+    }
+}
+
+TEST(mod_pack_paths_refuse_program_destinations_on_zip_import)
+{
+    mods_fixture fixture;
+    const auto zip = fixture.root / "Pack.zip";
+    const auto json = mods_fixture::pack("show24", entry("files", "PS4/item.elf", "asset.dat"));
+    FILE* file{};
+    CHECK(_wfopen_s(&file, zip.c_str(), L"wb") == 0);
+    if (!file) return;
+    mz_zip_archive writer{};
+    CHECK(mz_zip_writer_init_cfile(&writer, file, 0));
+    CHECK(mz_zip_writer_add_mem(&writer, "pack.json", json.data(), json.size(), 0));
+    CHECK(mz_zip_writer_add_mem(&writer, "asset.dat", "data", 4, 0));
+    CHECK(mz_zip_writer_finalize_archive(&writer));
+    CHECK(mz_zip_writer_end(&writer));
+    std::fclose(file);
+
+    std::string error;
+    game_mods::error_detail detail;
+    CHECK(!game_mods::import(fixture.install, zip, true, error, fixture.base, nullptr, &detail, false, "show24"));
+    CHECK(path_error(detail, "programFile", "PS4/item.elf"));
+    CHECK(game_mods::list(fixture.install, fixture.base, "show24").empty());
+}
+
+TEST(mod_pack_paths_skip_only_the_invalid_pack_at_play)
+{
+    mods_fixture fixture;
+    fixture.installed("Bad", mods_fixture::pack("show26", R"("files":[
+        {"path":"data/first.dat","source":"asset.dat"},{"path":"data/item.self","source":"asset.dat"}])"));
+    fixture.write("install/data/mods/Bad/asset.dat", "synthetic data");
+    fixture.installed("Good", mods_fixture::pack("show26", redirect_json));
+    std::string error;
+    const auto overlay = game_mods::build_overlay(fixture.install, fixture.base, error, nullptr, "show26");
+    CHECK(overlay && error.empty());
+    CHECK(overlay && overlay->packs == std::vector<std::string>{"Good"});
+    CHECK(overlay && overlay->manifest == "BBMODS1\nR\tPS5/UI/FRONTEND/FRONTEND.LANG_EN\tPS5/UI/FRONTEND/FRONTEND.LANG_EN\n");
+    CHECK(overlay && overlay->skipped.size() == 1 && overlay->skipped[0].name == "Bad" &&
+        overlay->skipped[0].code == "programFile" &&
+        path_error(overlay->skipped[0].detail, "programFile", "data/item.self"));
+    CHECK(game_mods::set_enabled(fixture.install, "Bad", false, error, fixture.base, false, "show26"));
+    CHECK(!game_mods::set_enabled(fixture.install, "Bad", true, error, fixture.base, false, "show26"));
+    const auto mods = game_mods::list(fixture.install, fixture.base, "show26");
+    const auto* bad = find(mods, "Bad");
+    CHECK(bad && !bad->enabled && path_error(bad->detail, "programFile", "data/item.self"));
+}
+
+TEST(mod_pack_paths_check_source_read_access_at_play)
+{
+    mods_fixture fixture;
+    fixture.installed("File", mods_fixture::pack("show24", entry("files", "data/asset.dat", "asset.dat")));
+    fixture.write("install/data/mods/File/asset.dat", "synthetic data");
+    fixture.installed("Folder", mods_fixture::pack("show24", folder_json));
+    fixture.write("install/data/mods/Folder/heads/team/head.dat", "synthetic data");
+    fixture.installed("Good", mods_fixture::pack("show24", entry("files", "data/good.dat", "good.dat")));
+    fixture.write("install/data/mods/Good/good.dat", "synthetic data");
+    fixture.write("install/data/mods/Good/unused.dat", "unused synthetic data");
+
+    std::string error;
+    const game_mods::builtin_policy policy{.folder_files = true};
+    {
+        const auto deny_read = [&](const wchar_t* path) {
+            return show23::input_paths::handle(CreateFileW((fixture.mods / path).c_str(),
+                GENERIC_WRITE, FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        };
+        const auto file = deny_read(L"File/asset.dat");
+        const auto child = deny_read(L"Folder/heads/team/head.dat");
+        const auto unused = deny_read(L"Good/unused.dat");
+        const auto writer = show23::input_paths::handle(CreateFileW((fixture.mods / "Good/good.dat").c_str(),
+            GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        CHECK(file && child && unused && writer);
+
+        const auto mods = game_mods::list(fixture.install, fixture.base, "show24", true);
+        CHECK(mods.size() == 3 && std::ranges::all_of(mods, [](const auto& mod) { return mod.error.empty(); }));
+        CHECK(game_mods::set_enabled(fixture.install, "File", true, error, fixture.base, true, "show24"));
+        const auto overlay = game_mods::build_overlay(fixture.install, fixture.base, error, &policy, "show24");
+        CHECK(overlay && error.empty() && overlay->packs == std::vector<std::string>{"Good"});
+        CHECK(overlay && overlay->manifest == "BBMODS1\nF\tdata/good.dat\tGood/good.dat\n");
+        CHECK(overlay && overlay->skipped.size() == 2);
+        CHECK(overlay && overlay->skipped.size() == 2 && overlay->skipped[0].name == "File" &&
+            overlay->skipped[0].code == "sourceLocked" &&
+            path_error(overlay->skipped[0].detail, "sourceLocked", "asset.dat"));
+        CHECK(overlay && overlay->skipped.size() == 2 && overlay->skipped[1].name == "Folder" &&
+            overlay->skipped[1].code == "sourceLocked" &&
+            path_error(overlay->skipped[1].detail, "sourceLocked", "heads/team/head.dat"));
+    }
+    const auto unlocked = game_mods::build_overlay(fixture.install, fixture.base, error, &policy, "show24");
+    CHECK(unlocked && error.empty() && unlocked->packs.size() == 3 && unlocked->skipped.empty());
 }
 
 TEST(mod_pack_game_key_is_required_on_show26)
