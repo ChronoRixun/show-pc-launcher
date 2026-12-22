@@ -283,6 +283,23 @@ namespace support
                     names.capture(team);
                 }
             }
+            if (line.find("download0/") != line.npos)
+            {
+                // The games look for some files of their own under the online name, in capitals.
+                static const std::regex file("\\bdownload0/" + name +
+                    R"(_(?:[A-Z]+_ROSTERS|RTTS|VULGARITY_FILTER|UNIFORMS|ACCOUNTID)\.(?:ZIP|DAT)\b)");
+                names.capture(file);
+            }
+            if (line.find("APS5_LOCAL_NP_NAME: ") != line.npos)
+            {
+                static const std::regex local("APS5_LOCAL_NP_NAME: " + name + "$");
+                names.capture(local);
+            }
+            if (line.find("] signed in as ") != line.npos)
+            {
+                static const std::regex signed_in(R"(\] signed in as )" + name + R"( \(0x)");
+                names.capture(signed_in);
+            }
             if (line.find("BB_USER_NAME=") != line.npos)
             {
                 static const std::regex user("BB_USER_NAME=" + name + R"((?= for both processes| \(|$|[,;]))");
@@ -525,6 +542,8 @@ namespace support
     {
         const auto suffix = name.find_first_of("#^");
         if (suffix != name.npos) name.resize(name[suffix] == '^' ? suffix - 1 : suffix);
+        // Online names don't differ by case, and the games write them both ways.
+        std::transform(name.begin(), name.end(), name.begin(), fold);
         const auto [it, added] = players_.try_emplace(name);
         if (added)
         {

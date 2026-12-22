@@ -212,6 +212,27 @@ TEST(support_redact_friend_presence_challenges_and_squads)
         "DD squads bound: own 'Player C' (first starter 'Alex Sample'), peer 'Player D' (first starter 'Sam Example')");
 }
 
+TEST(support_redact_hides_the_online_name_in_the_games_own_file_names)
+{
+    support::redactor log({});
+    CHECK(log.apply("APS5_LOCAL_NP_NAME: Player_One\r\n[ol 1] signed in as Player_One (0x123456789abcdef)") ==
+        "APS5_LOCAL_NP_NAME: Player A\r\n[ol 1] signed in as Player A (0x123456789abcdef)");
+    // The same player in capitals, also with an underscore in the name.
+    for (const std::string file : {"_RTTS.ZIP", "_VULGARITY_FILTER.ZIP", "_UNIFORMS.ZIP", "_DEFAULT_ROSTERS.ZIP",
+        "_LIVE_ROSTERS.ZIP", "_MTO_ROSTERS.ZIP", "_INJ_ROSTERS.ZIP", "_ACCOUNTID.DAT"})
+    {
+        CHECK(log.apply("Runtime: open(/download0/PLAYER_ONE" + file + ") -> not found") ==
+            "Runtime: open(/download0/Player A" + file + ") -> not found");
+        CHECK(log.apply("sceKernelOpen] path=/download0/PLAYER-TWO" + file + " flags=0x0") ==
+            "sceKernelOpen] path=/download0/Player B" + file + " flags=0x0");
+    }
+    // The Windows user name is only hidden as a whole word, which an underscore prevents.
+    CHECK(support::redact("open(/download0/SAMPLE_RTTS.ZIP)", {{"Sample", "%USERNAME%"}}) == "open(/download0/Player A_RTTS.ZIP)");
+    for (const std::string kept : {"open(/download0/ARENAUNIFORMS/HOME/GENERATEDUNIFORM.BIN)", "open(/download0/LG.DAT)",
+        "open(/download0/CUSTOMCAMS_-649200109.CAM)", "open(/download0/0_50112325_1)", "used ChronoRixun/show24-pc, 22 releases"})
+        CHECK(support::redact(kept, {}) == kept);
+}
+
 TEST(support_redact_labels_continue_after_z_and_restart_per_report)
 {
     support::redactor log({});
