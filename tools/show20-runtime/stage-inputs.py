@@ -22,6 +22,8 @@ SERVER_MODULES = (
     "may_content", "moments", "moment_content", "pack_types", "progression", "protocol", "rosters", "shop", "showdown_entry",
     "topps_content",
 )
+# The progress saves every game's server shares; servers from before them do not have it.
+OPTIONAL_MODULES = ("progress_file",)
 PREP_SCRIPTS = ("prepare.py", "link_modules.py", "link_libc.py", "content_profile.py")
 
 
@@ -174,9 +176,10 @@ def stage_engine(engine, msys, target, ffmpeg=None, msys2_notices=None):
 def stage_server(server, server_license, python_zip, target):
     target.mkdir(parents=True)
     found = {path.stem for path in server.glob("*.py") if not path.name.startswith("test_")}
-    if found - set(SERVER_MODULES):
-        raise SystemExit(f"server modules missing from SERVER_MODULES: {sorted(found - set(SERVER_MODULES))}")
-    for module in SERVER_MODULES:
+    unknown = found - set(SERVER_MODULES) - set(OPTIONAL_MODULES)
+    if unknown:
+        raise SystemExit(f"server modules missing from SERVER_MODULES: {sorted(unknown)}")
+    for module in (*SERVER_MODULES, *(name for name in OPTIONAL_MODULES if name in found)):
         copy(server / f"{module}.py", target / f"{module}.py")
     copy(server_license, target / "LICENSE.txt")
     copy(HERE / "launcher_server.py", target / "launcher_server.py")
