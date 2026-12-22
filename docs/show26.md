@@ -8,6 +8,8 @@ Choose **Set up**, select your PS5 app0 folder for `PPSA30630` version `01.018.0
 
 The **Cards** panel offers **Download special cards**. With a package that supports card checks, **Update cards** asks before refreshing the list after a complete download. The refresh downloads only the pictures it needs. **Verify card files** checks the local files offline. Use **Repair** in a managed install when the check finds that only the game's copies of the pictures need rebuilding.
 
+If the local server reports a problem with the imported card list during online Play, the Show 26 tile explains what happened. The notice stays until an online Play of that install starts its server without the problem, a card import succeeds, or you restart the launcher.
+
 ## Multipart updates
 
 Starting with launcher 1.4.0 and package 0.1.7, **Download** fetches the missing package parts. Choose **Update** to prepare the new version. The launcher keeps the old set available while the update is pending. Start the game and reach the interactive title menu to confirm the trial. When the new package has a different server part, choose **Play** so the local Diamond Dynasty server is also checked. **Play offline** can confirm a trial when the server part is unchanged.

@@ -123,7 +123,97 @@ namespace
         }
 
         show26::play_diagnostic diagnose() const { return diagnose(started); }
+
+        std::optional<show26::card_use_notice> card_notice() const
+        {
+            const auto file = show23::input_paths::inspect(wrapper, false, true);
+            CHECK(!file.pins.empty());
+            if (file.pins.empty()) return std::nullopt;
+            return show26::read_play_card_notice(run, utils::string::convert(mode), file.pins.back().get());
+        }
     };
+
+    constexpr std::string_view notice_prefix = "2026-12-22T20:15:03.430 The imported cards could not be used: ";
+    constexpr auto server_listening = "[20:15:04Z] PPSA30630 listening on local ports\n";
+}
+
+TEST(show26_card_use_notice_reads_each_server_reason_while_play_starts)
+{
+    const play_log_fixture fixture("online");
+    const auto server = fixture.session / "server.log";
+    fixture.put(fixture.wrapper, "Run logs " + utils::string::path_to_utf8(fixture.session) + "\r\nGame PID ");
+    const std::pair<std::string_view, std::string_view> reasons[]{
+        {"Éva M. Sample and Álvaro C. Example have the same local number", "duplicate"},
+        {"the list could not be read", "unreadable"},
+        {"the list is damaged or cut off", "damaged"},
+        {"the list does not fit the cards in the save", "saveMismatch"},
+        {"the list has data that the server does not understand", "unsupported"}
+    };
+    for (const auto& [reason, code] : reasons)
+    {
+        fixture.put(server, "Roster loaded\r\n" + std::string(notice_prefix) + std::string(reason) +
+            "\r\nUnrelated details\r\n" + server_listening);
+        const auto notice = fixture.card_notice();
+        CHECK(notice && notice->reason == code);
+        if (notice && code == "duplicate")
+        {
+            CHECK(notice->first == "Éva M. Sample");
+            CHECK(notice->second == "Álvaro C. Example");
+        }
+    }
+}
+
+TEST(show26_card_use_notice_ignores_partial_lines_and_bounds_unknown_text)
+{
+    const play_log_fixture fixture("online");
+    const auto server = fixture.session / "server.log";
+    const auto unknown = "[20:15:03Z] The imported cards could not be used: é" + std::string(250, 'x');
+    fixture.put(server, unknown);
+    CHECK(!fixture.card_notice());
+    fixture.put(server, unknown + '\n' + std::string(5 * 1024 * 1024, 'x'));
+    const auto notice = fixture.card_notice();
+    CHECK(notice && notice->reason == "unknown" && notice->first == "é" + std::string(199, 'x'));
+    fixture.put(server, std::string(1024 * 1024 - 3, 'x') + '\n' + unknown + '\n');
+    CHECK(!fixture.card_notice());
+}
+
+TEST(show26_card_use_notice_reads_only_a_plain_log_from_this_online_run)
+{
+    const play_log_fixture fixture("online");
+    const auto server = fixture.session / "server.log";
+    const auto other = fixture.run / "logs" / "20261222-201503-online-abcdefgh" / "server.log";
+    fixture.put(other, std::string(notice_prefix) + "the list could not be read\n");
+    CHECK(!fixture.card_notice());
+
+    std::filesystem::create_hard_link(other, server);
+    CHECK(!fixture.card_notice());
+    std::filesystem::remove(server);
+
+    fixture.put(server, "20:15:03 request body: {\"" + std::string(notice_prefix) +
+        "the list could not be read\"}\n");
+    CHECK(!fixture.card_notice());
+    fixture.put(server, std::string(notice_prefix) + "the list could not be read\n");
+    // A writer with the usual shared-read access may still have the log open.
+    const show23::input_paths::handle writer(CreateFileW(server.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    CHECK(static_cast<bool>(writer));
+    const auto notice = fixture.card_notice();
+    CHECK(notice && notice->reason == "unreadable");
+    fixture.put(fixture.wrapper, utils::string::path_to_utf8(other));
+    CHECK(!fixture.card_notice());
+}
+
+TEST(show26_card_use_notice_requires_positive_server_start_evidence_to_clear)
+{
+    const play_log_fixture online("online"), offline("offline");
+    const auto server = online.session / "server.log";
+    online.put(server, "Roster loaded\n");
+    CHECK(!online.card_notice());
+    online.put(server, server_listening);
+    const auto clear = online.card_notice();
+    CHECK(clear && clear->reason.empty());
+    offline.put(offline.session / "server.log", std::string(notice_prefix) + "the list could not be read\n");
+    CHECK(!offline.card_notice());
 }
 
 TEST(show26_managed_play_matches_only_the_local_primary_pipeline_manifest)

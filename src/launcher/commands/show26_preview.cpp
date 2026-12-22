@@ -34,6 +34,7 @@
 #include <versions/records.hpp>
 
 #include <charconv>
+#include <map>
 #include <thread>
 
 namespace commands::show26_preview
@@ -85,6 +86,12 @@ namespace commands::show26_preview
 
             fs::path run() const { return runtime / "out" / ("launcher-" + run_id); }
         };
+        using card_notice_install = std::pair<fs::path, fs::path>;
+        struct online_card_log
+        {
+            fs::path run;
+            card_notice_install install;
+        };
 
         std::mutex mutex;
         task active{};
@@ -94,6 +101,8 @@ namespace commands::show26_preview
         bool setup_done{}, setup_cancelled{}, setup_carry{};
         bool setup_offer{};
         const char* cards_result = "";
+        std::map<card_notice_install, show26::card_use_notice> card_use_notices;
+        std::optional<card_notice_install> play_notice_install;
         show23::card_progress cards_progress;
         std::optional<std::uint64_t> pictures_saved;
         std::chrono::steady_clock::time_point cards_started;
@@ -150,6 +159,21 @@ namespace commands::show26_preview
                 allocator);
         }
 
+        void add_card_use_notice(rapidjson::Document& response, const card_notice_install& install)
+        {
+            auto& a = response.GetAllocator();
+            rapidjson::Value notice;
+            if (const auto found = card_use_notices.find(install); found != card_use_notices.end())
+            {
+                const auto& value = found->second;
+                notice.SetObject();
+                add_text(notice, "reason", value.reason, a);
+                if (!value.first.empty()) add_text(notice, "first", value.first, a);
+                if (!value.second.empty()) add_text(notice, "second", value.second, a);
+            }
+            response.AddMember("cardUseNotice", notice, a);
+        }
+
         fs::path data_root() { return utils::properties::get_appdata_path(); }
         fs::path cache_root() { return game_channel::packages_root(); }
         fs::path install_root() { return persistent::root(data_root()); }
@@ -199,10 +223,12 @@ namespace commands::show26_preview
         }
 
         outcome card_fetch_finished(const fs::path& record, const show26::card_content& previous,
-            const show26::card_content& current, const std::string& log)
+            const show26::card_content& current, const std::string& log, const card_notice_install& install)
         {
             if (current.imported && !show26::write_card_import(record, previous, current))
                 return {"Show 26 finished downloading cards, but could not save the import status.", log};
+            std::lock_guard lock(mutex);
+            card_use_notices.erase(install);
             return {{}, {}, {}, {}, true};
         }
 
@@ -775,7 +801,8 @@ namespace commands::show26_preview
         outcome invoke(const show26::package& runtime, const fs::path& script,
             std::span<const std::wstring> args, std::stop_token stop_token, task operation = task::none,
             bool keep_log = false, const std::function<void()>& started = {}, bool confirming = false,
-            const fs::path& mod_manifest = {}, const fs::path& managed_run = {})
+            const fs::path& mod_manifest = {}, const fs::path& managed_run = {},
+            const std::optional<online_card_log>& card_log = std::nullopt)
         {
             if (stop_token.stop_requested()) return {};
             const auto logs = paths::ensure_directory(data_root() / "logs" / "show26");
@@ -887,6 +914,25 @@ namespace commands::show26_preview
                     if (!stop_token.stop_requested()) results[static_cast<std::size_t>(task::play)].file_warning = true;
                 }
             };
+            bool card_log_checked{};
+            paths::handle card_log_reader;
+            std::chrono::steady_clock::time_point next_card_check{};
+            const auto follow_card_notice = [&](bool finished)
+            {
+                if (!card_log || card_log_checked) return;
+                const auto now = std::chrono::steady_clock::now();
+                if (!finished && now < next_card_check) return;
+                next_card_check = now + 1s;
+                if (!card_log_reader) card_log_reader = open_reader();
+                if (!card_log_reader) return;
+                auto notice = show26::read_play_card_notice(card_log->run, args.back(), card_log_reader.get());
+                if (!notice) return;
+                card_log_checked = true;
+                std::lock_guard lock(mutex);
+                if (notice->reason.empty()) card_use_notices.erase(card_log->install);
+                else card_use_notices.insert_or_assign(card_log->install, std::move(*notice));
+                play_notice_install = card_log->install;
+            };
             const auto deadline = std::chrono::steady_clock::now() + (operation == task::check_cards ? 60s : 10s);
             while (child.running() && !stop_token.stop_requested())
             {
@@ -910,12 +956,14 @@ namespace commands::show26_preview
                 if (started) started();
                 follow_cards(false);
                 follow_files(16);
+                follow_card_notice(false);
                 std::this_thread::sleep_for(100ms);
             }
             if (stop_token.stop_requested())
             {
                 child.stop();
                 if (progress) follow_cards(true);
+                follow_card_notice(true);
                 return {{}, card_check || progress ? log_path : ""};
             }
             if (started) started();
@@ -924,6 +972,7 @@ namespace commands::show26_preview
             // The original output handle still pins this request's log against replacement.
             if (check_files && !reader) reader = open_reader();
             follow_files(128);
+            follow_card_notice(true);
             const auto code = child.exit_code();
             if (card_check)
             {
@@ -1373,7 +1422,7 @@ namespace commands::show26_preview
                     root / "import-cache" / "cards", stop) : invoke(runtime, runtime.prepare, args, stop, operation, true);
                 if (!result.message.empty() || stop.stop_requested()) return result;
                 return card_fetch_finished(show26::managed_card_import_record(root), previous,
-                    show26::read_managed_card_content(root), result.log);
+                    show26::read_managed_card_content(root), result.log, {root, state.dump});
             }
             std::vector<std::wstring> args{L"--run", run.native(), L"--import-cache", (root / "import-cache").native()};
             fs::path receipt;
@@ -1435,7 +1484,8 @@ namespace commands::show26_preview
                 }
             };
             const auto result = invoke(runtime, runtime.play, args, stop, operation, false, confirm,
-                state.trial && eligible, mods.manifest, run);
+                state.trial && eligible, mods.manifest, run,
+                mode == L"online" ? std::optional{online_card_log{run, {root, state.dump}}} : std::nullopt);
             // Play has released the install lock. Retry any earlier incomplete cleanup after an ordinary game.
             if (state.current && !state.trial)
             {
@@ -1578,7 +1628,7 @@ namespace commands::show26_preview
                     runtime.root / "server/content" / show26::title_id / "cards", stop_token);
                 if (!result.message.empty() || stop_token.stop_requested()) return result;
                 return card_fetch_finished(stamp, previous, show26::read_card_content(runtime.root, selected.run(), stamp),
-                    result.log);
+                    result.log, {selected.runtime, selected.dump});
             }
             if (operation == task::play)
                 choose_first_render_size(support, !runtime.multipart && !runtime.carry_over, utils::gpu::detect());
@@ -1709,7 +1759,8 @@ namespace commands::show26_preview
                         log = fetched.log;
                     }
                     const auto record = legacy_card_import_record(selected);
-                    return card_fetch_finished(record, previous_cards, show26::read_card_content(runtime.root, run, record), log);
+                    return card_fetch_finished(record, previous_cards, show26::read_card_content(runtime.root, run, record),
+                        log, {selected.runtime, selected.dump});
                 }
                 if (operation == task::verify) return {"The Show 26 package and prepared files verified."};
             }
@@ -1737,7 +1788,8 @@ namespace commands::show26_preview
                     return {reason};
                 }
             }
-            return invoke(runtime, runtime.play, args, stop_token, task::play, false, {}, false, mods.manifest);
+            return invoke(runtime, runtime.play, args, stop_token, task::play, false, {}, false, mods.manifest, {},
+                mode == L"online" ? std::optional{online_card_log{run, {selected.runtime, selected.dump}}} : std::nullopt);
         }
 
         outcome apply_render_size(const std::string& size, const std::stop_token stop)
@@ -1779,6 +1831,7 @@ namespace commands::show26_preview
             if (active != task::none || (checking_channel && operation != task::play) || !versioned_start::unlocked())
                 return false;
             if (worker.joinable()) worker.join();
+            play_notice_install.reset();
             if (operation == task::play)
             {
                 play_stop = std::stop_source{};
@@ -2042,6 +2095,8 @@ namespace commands::show26_preview
                 !paths::contains(cache_root(), selected.runtime), a);
             response.AddMember("busy", active != task::none, a);
             response.AddMember("cardChecks", card_checks, a);
+            add_card_use_notice(response, managed ? card_notice_install{install, state.dump} :
+                card_notice_install{selected.runtime, selected.dump});
             add_text(response, "version", show26::game_version, a);
             add_text(response, "runtimeVersion", managed ? managed.version : selected.version, a);
             add_text(response, "runtimePath", path_to_utf8(managed ? sets::folder(cache_root(), managed.version) : selected.runtime), a);
@@ -2731,6 +2786,7 @@ namespace commands::show26_preview
             std::lock_guard lock(mutex);
             reply(task::play, response);
             add_text(response, "phase", phase, response.GetAllocator());
+            if (play_notice_install) add_card_use_notice(response, *play_notice_install);
         });
         ui.add_command("stop-show26-play", [](const auto&, auto& response)
         {

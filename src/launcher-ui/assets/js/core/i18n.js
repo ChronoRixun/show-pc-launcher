@@ -512,6 +512,16 @@
                 "needsName": "Save an online name to play online.",
                 "abandonedMatch": "Your online game stopped responding. Press Stop to leave; nothing is recorded."
             },
+            "cardUseNotice": {
+                "message": "Your imported cards couldn't be used in this game: {{reason}}. You still have the game's own cards and the imported cards you already own.",
+                "duplicate": "{{first}} and {{second}} have the same local number",
+                "unreadable": "the list could not be read",
+                "damaged": "the list is damaged or cut off",
+                "saveMismatch": "the list does not fit the cards in the save",
+                "unsupported": "the list has data that the server does not understand",
+                "retry": "Import the cards again.",
+                "support": "Importing again may not help. Save the logs on the Support page and ask for help."
+            },
             "play": {
                 "saving": "Saving your match result…",
                 "savingHelp": "The local server is finishing the last online game. Play is available again when it’s done (at most 75 seconds).",
@@ -1938,6 +1948,16 @@
                 "needsName": "Enregistrez un nom en ligne pour jouer en ligne.",
                 "abandonedMatch": "Votre partie en ligne ne répond plus. Cliquez sur « Arrêter » pour la quitter. Aucun résultat n’est enregistré."
             },
+            "cardUseNotice": {
+                "message": "Vos cartes importées n’ont pas pu être utilisées dans cette partie : {{reason}}. Vous gardez les cartes du jeu et les cartes importées que vous possédez déjà.",
+                "duplicate": "{{first}} et {{second}} ont le même numéro local",
+                "unreadable": "la liste n’a pas pu être lue",
+                "damaged": "la liste est endommagée ou incomplète",
+                "saveMismatch": "la liste ne correspond pas aux cartes de la sauvegarde",
+                "unsupported": "la liste contient des données que le serveur ne reconnaît pas",
+                "retry": "Importez de nouveau les cartes.",
+                "support": "Une nouvelle importation risque de ne rien changer. Enregistrez les journaux depuis la page Support et demandez de l’aide."
+            },
             "play": {
                 "saving": "Enregistrement du résultat du match…",
                 "savingHelp": "Le serveur local termine la dernière partie en ligne. Jouer redevient disponible ensuite (75 secondes au plus).",
@@ -3353,6 +3373,16 @@
                 "nextPlay": "Los cambios se aplican la próxima vez que inicies el juego.",
                 "needsName": "Guarda un nombre en línea para jugar en línea.",
                 "abandonedMatch": "Tu partida en línea dejó de responder. Pulsa « Detener » para salir. No se registra ningún resultado."
+            },
+            "cardUseNotice": {
+                "message": "No se pudieron usar tus cartas importadas en esta partida: {{reason}}. Conservas las cartas del juego y las cartas importadas que ya tienes.",
+                "duplicate": "{{first}} y {{second}} tienen el mismo número local",
+                "unreadable": "no se pudo leer la lista",
+                "damaged": "la lista está dañada o incompleta",
+                "saveMismatch": "la lista no coincide con las cartas de la partida guardada",
+                "unsupported": "la lista contiene datos que el servidor no reconoce",
+                "retry": "Vuelve a importar las cartas.",
+                "support": "Volver a importar las cartas quizá no sirva. Guarda los registros en la página Soporte y pide ayuda."
             },
             "play": {
                 "saving": "Guardando el resultado del partido…",
@@ -4774,6 +4804,16 @@
                 "nextPlay": "Изменения вступят в силу при следующем запуске игры.",
                 "needsName": "Сохраните сетевое имя, чтобы играть по сети.",
                 "abandonedMatch": "Сетевая игра перестала отвечать. Нажмите «Остановить», чтобы выйти. Результат не записывается."
+            },
+            "cardUseNotice": {
+                "message": "В этой игре не удалось использовать импортированные карточки: {{reason}}. У вас остались карточки из игры и уже полученные импортированные карточки.",
+                "duplicate": "у карточек «{{first}}» и «{{second}}» одинаковый локальный номер",
+                "unreadable": "не удалось прочитать список",
+                "damaged": "список повреждён или неполон",
+                "saveMismatch": "список не соответствует карточкам в сохранении",
+                "unsupported": "в списке есть данные, которые сервер не распознаёт",
+                "retry": "Импортируйте карточки ещё раз.",
+                "support": "Повторный импорт может не помочь. Сохраните журналы на странице «Поддержка» и попросите помощи."
             },
             "play": {
                 "saving": "Сохранение результата матча…",

@@ -205,7 +205,8 @@ namespace show26
         constexpr std::string_view exit_file_failure = "Play failed: Some game files are missing or damaged, which can make the game close";
         constexpr std::string_view retry_suffix = ", then press Play again.";
 
-        std::string play_log_leaf(std::string_view wrapper, const fs::path& run, std::wstring_view mode)
+        std::string play_log_leaf(std::string_view wrapper, const fs::path& run, std::wstring_view mode,
+            bool require_game_failure = true)
         {
             constexpr std::string_view run_logs = "Run logs ", game_pid = "Game PID ",
                 failed = "Play failed:", side_a = "Play failed: side a exited with code ";
@@ -218,8 +219,8 @@ namespace show26
             {
                 const auto line = next_log_line(wrapper);
                 // The newer wrapper can diagnose the game files both before launch and after exit.
-                if (line.starts_with("Warning: some game files are missing") ||
-                    line.starts_with("The game files could not be checked:")) return {};
+                if (require_game_failure && (line.starts_with("Warning: some game files are missing") ||
+                    line.starts_with("The game files could not be checked:"))) return {};
                 auto normalized = std::string(line);
                 std::replace(normalized.begin(), normalized.end(), '\\', '/');
                 auto entry = std::string_view(normalized);
@@ -229,6 +230,7 @@ namespace show26
                     if (!leaf.empty() || !entry.starts_with(folder_prefix)) return {};
                     leaf = entry.substr(folder_prefix.size());
                     if (leaf.size() > 32 || !std::regex_match(leaf, leaf_format)) return {};
+                    if (!require_game_failure) return leaf;
                     folder = entry;
                 }
                 else if (entry.starts_with(game_pid))
@@ -251,6 +253,56 @@ namespace show26
                 }
             }
             return {};
+        }
+
+        std::string play_log_prefix(HANDLE file, std::size_t limit)
+        {
+            LARGE_INTEGER size{};
+            if (!GetFileSizeEx(file, &size) || size.QuadPart <= 0) return {};
+            std::string text(static_cast<std::size_t>(std::min<LONGLONG>(size.QuadPart, limit)), '\0');
+            if (!show23::input_paths::read_at(file, 0, text)) return {};
+            const auto end = text.rfind('\n');
+            if (end == text.npos) return {};
+            text.resize(end + 1);
+            return text;
+        }
+
+        bool server_log_message(std::string_view& line, std::string_view message)
+        {
+            const auto offset = line.find(message);
+            if (offset > 48) return false;
+            const auto prefix = line.substr(0, offset);
+            if (!prefix.empty() && prefix.back() != ' ' && prefix.back() != '\t') return false;
+            if (std::ranges::any_of(prefix, [](unsigned char ch)
+            {
+                return (ch != '\t' && ch < 32) || ch >= 127 || (ch >= 'a' && ch <= 'z') ||
+                    (ch >= 'A' && ch <= 'Z' && ch != 'T' && ch != 'Z');
+            })) return false;
+            line.remove_prefix(offset + message.size());
+            return true;
+        }
+
+        card_use_notice describe_card_use_notice(std::string_view reason)
+        {
+            if (reason == "the list could not be read") return {"unreadable"};
+            if (reason == "the list is damaged or cut off") return {"damaged"};
+            if (reason == "the list does not fit the cards in the save") return {"saveMismatch"};
+            if (reason == "the list has data that the server does not understand") return {"unsupported"};
+            constexpr std::string_view ending = " have the same local number", and_names = " and ";
+            if (reason.ends_with(ending))
+            {
+                const auto names = reason.substr(0, reason.size() - ending.size());
+                const auto middle = names.find(and_names);
+                if (middle != names.npos && middle > 0 && middle + and_names.size() < names.size())
+                    return {"duplicate", std::string(names.substr(0, middle)),
+                        std::string(names.substr(middle + and_names.size()))};
+            }
+            // The line is valid UTF-8. Count the leading bytes so the limit keeps whole characters.
+            unsigned characters{};
+            std::size_t end{};
+            for (; end < reason.size(); ++end)
+                if ((static_cast<unsigned char>(reason[end]) & 0xc0) != 0x80 && ++characters > 200) break;
+            return {"unknown", std::string(reason.substr(0, end))};
         }
 
         bool unchanged_since_launch(HANDLE file, const FILETIME& started)
@@ -457,6 +509,39 @@ namespace show26
             overlong_ = false;
             bytes.remove_prefix(end + 1);
         }
+    }
+
+    std::optional<card_use_notice> read_play_card_notice(const fs::path& run, std::wstring_view mode,
+        HANDLE wrapper_log) noexcept
+    {
+        try
+        {
+            if (mode != L"online") return std::nullopt;
+            const auto leaf = play_log_leaf(play_log_prefix(wrapper_log, 256 * 1024), run, mode, false);
+            if (leaf.empty()) return std::nullopt;
+            const auto server = show23::input_paths::inspect(run / "logs" / leaf / "server.log", false, true, true);
+            if (server.error != show23::input_paths::path_error::none || server.directory || server.links != 1)
+                return std::nullopt;
+            const auto file = server.pins.back().get();
+            FILE_ATTRIBUTE_TAG_INFO attributes{};
+            if (GetFileType(file) != FILE_TYPE_DISK ||
+                !GetFileInformationByHandleEx(file, FileAttributeTagInfo, &attributes, sizeof(attributes)) ||
+                (attributes.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) return std::nullopt;
+
+            const auto text = play_log_prefix(file, 1024 * 1024);
+            std::string_view lines = text;
+            bool listening{};
+            while (!lines.empty())
+            {
+                auto line = next_log_line(lines);
+                if (server_log_message(line, "The imported cards could not be used: ") && file_check_text(line))
+                    return describe_card_use_notice(line);
+                if (server_log_message(line, "PPSA30630 listening on ") && file_check_text(line)) listening = true;
+            }
+            if (listening) return card_use_notice{};
+        }
+        catch (const std::exception&) {} // A log read must never interrupt Play.
+        return std::nullopt;
     }
 
     play_diagnostic diagnose_managed_play(const fs::path& run, std::wstring_view mode, HANDLE wrapper_log,
