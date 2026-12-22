@@ -349,6 +349,14 @@ TEST(log_bundle_readme_has_the_support_facts)
     const auto names = zip_names(result.path);
     CHECK(!names.empty() && names.front() == "README.txt");
     const auto readme = zip_entry(result.path, "README.txt");
+    CHECK(has(readme, "Processor: unknown"));
+    CHECK(has(readme, "Logical cores: unknown"));
+    CHECK(has(readme, "Memory: unknown total, unknown free"));
+    CHECK(has(readme, "Launcher drive: unknown"));
+    CHECK(has(readme, "Launcher data path length: unknown"));
+    CHECK(has(readme, "Windows long paths: unknown"));
+    CHECK(has(readme, "Mod packs: unknown"));
+    CHECK(has(readme, "Progress file: unknown"));
     CHECK(has(readme, "Launcher: 9.9.9-test (beta)"));
     CHECK(has(readme, "Game: Fixture Game (fixture)"));
     CHECK(has(readme, "Game runtime: 0.5.0 (stable)"));
@@ -358,6 +366,140 @@ TEST(log_bundle_readme_has_the_support_facts)
     CHECK(has(readme, "Launcher report line"));
     CHECK(has(readme, "  logs/" + name + " - " + std::to_string(content.size()) + " bytes"));
     CHECK(result.folder == "custom");
+}
+
+TEST(log_bundle_reports_system_and_show26_settings_with_fake_values)
+{
+    bundle_fixture fixture;
+    auto options = options_for(fixture);
+    options.facts.game = "show26";
+    constexpr std::uint64_t mib = 1024ULL * 1024ULL;
+    auto& hardware = options.facts.system;
+    hardware.processor = "Fixture CPU";
+    hardware.logical_cores = 16;
+    hardware.memory_total = 32768 * mib;
+    hardware.memory_free = 10240 * mib;
+    hardware.launcher_drive = {'D', 80000 * mib};
+    hardware.game_drive = support::drive_space{'E', 41000 * mib};
+    hardware.launcher_path_length = 93;
+    hardware.long_paths = false;
+    hardware.packs_enabled = 2;
+    hardware.packs_installed = 4;
+    hardware.progress.present = true;
+    hardware.progress.copies.push_back({"dd-state-backup.json", 12, (11644473600ULL + 1799999999ULL) * 10'000'000ULL});
+
+    auto result = support::create_bundle(options);
+    CHECK(result.success);
+    auto readme = zip_entry(result.path, "README.txt");
+    CHECK(has(readme, "Show 26 render size: not set\n"));
+    CHECK(has(readme, "Show 26 render size picked automatically: unknown"));
+    CHECK(has(readme, "Lighter shadows: not set\n"));
+
+    options.facts.render_size = "1080p";
+    options.facts.shadows = "off";
+    hardware.automatic_render = true;
+    result = support::create_bundle(options);
+    CHECK(result.success);
+    readme = zip_entry(result.path, "README.txt");
+    for (const auto* line : {"Processor: Fixture CPU", "Logical cores: 16", "Memory: 32768 MiB total, 10240 MiB free",
+        "Launcher drive: D:, 80000 MiB free", "Game drive: E:, 41000 MiB free", "Launcher data path length: 93 characters (long)",
+        "Windows long paths: off", "Show 26 render size: 1080p", "Show 26 render size picked automatically: yes",
+        "Lighter shadows: off", "Mod packs: 2 enabled, 4 installed", "Progress file: present",
+        "dd-state-backup.json - 12 bytes - 2027-01-15T07:59:59Z"})
+        CHECK(has(readme, line));
+    CHECK(!has_name(zip_names(result.path), "settings/settings.txt"));
+    CHECK(!has_name(zip_names(result.path), "settings/mods.txt"));
+}
+
+TEST(log_bundle_names_every_progress_copy_the_servers_write)
+{
+    bundle_fixture fixture;
+    const auto folder = fixture.root / "copies";
+    const char* const known[]{"backup.json", "previous.json", "unsaved.json", "damaged-20261222-072023.json",
+        "unsaved-20261222-072023-2.json", "backup-20261222-072023.json", "before-reset-20261222-072023.json",
+        "backup.before-reset-20261222-072023.json", "unsaved-20261222-072023.before-reset-20261222-080000-3.json"};
+    for (const std::string stem : {"state", "player", "dd-state"})
+    {
+        bundle_fixture::write(folder / (stem + ".json"), "{}");
+        for (const auto name : known) bundle_fixture::write(folder / (stem + "." + name), "{}");
+        // Not names a server uses: they could say anything, so they are only counted.
+        for (const auto name : {".backup.Sample Player.json", ".backupsample.json", ".backup..json", "-old friend.json"})
+            bundle_fixture::write(folder / (stem + name), "{}");
+        const auto found = support::inspect_progress(folder, std::wstring(stem.begin(), stem.end()));
+        CHECK(found.present == true);
+        CHECK(found.copies.size() == std::size(known));
+        for (const auto name : known)
+            CHECK(std::ranges::any_of(found.copies, [&](const auto& copy) { return copy.name == stem + "." + name; }));
+        CHECK(found.other == 4 && !found.omitted);
+    }
+}
+
+TEST(log_bundle_progress_metadata_lists_only_the_newest_safe_copies)
+{
+    bundle_fixture fixture;
+    const auto folder = fixture.root / "server";
+    const auto canonical = folder / "state.json";
+    bundle_fixture::write(canonical, "fixture progress contents");
+    bundle_fixture::write(folder / "state-backup-Fixture Person.json", "fixture data");
+    bundle_fixture::write(folder / "state_previous.json", "fixture data");
+    bundle_fixture::write(folder / "other.json", "unrelated");
+    fs::create_directory(folder / "state-damaged.json");
+    const auto time = fs::file_time_type::clock::now() - std::chrono::hours(1);
+    for (int i = 0; i < 30; ++i)
+    {
+        const auto file = folder / ("state-backup-" + std::to_string(i) + ".json");
+        bundle_fixture::write(file, "fixture progress contents");
+        fs::last_write_time(file, time + std::chrono::seconds(i));
+    }
+    using create_symbolic_link = unsigned char(*)(const wchar_t*, const wchar_t*, unsigned long);
+    const auto create_link = reinterpret_cast<create_symbolic_link>(
+        GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateSymbolicLinkW"));
+    const auto linked_file = folder / "state-before-reset.json";
+    if (create_link && create_link(linked_file.c_str(), fixture.root.c_str(), 1 | 2))
+        CHECK(!support::inspect_progress(linked_file, L"state").present.has_value());
+
+    auto options = options_for(fixture);
+    auto& progress = options.facts.system.progress;
+    progress = support::inspect_progress(folder, L"state");
+    CHECK(progress.present == true);
+    CHECK(progress.other == 2);
+    CHECK(progress.omitted == 10);
+    CHECK(progress.copies.size() == 20);
+    CHECK(progress.copies.front().name == "state-backup-29.json");
+    CHECK(progress.copies.back().name == "state-backup-10.json");
+    const auto saved = support::create_bundle(options);
+    CHECK(saved.success);
+    CHECK(zip_names(saved.path) == std::vector<std::string>{"README.txt"});
+    const auto readme = zip_entry(saved.path, "README.txt");
+    CHECK(!has(readme, "fixture progress contents"));
+    CHECK(!has(readme, "Fixture Person"));
+    CHECK(!has(readme, "state-damaged.json"));
+    CHECK(!has(readme, "state-before-reset.json"));
+    CHECK(has(readme, "other files: 2"));
+    CHECK(has(readme, "older copies omitted: 10"));
+    CHECK(support::inspect_progress(folder / "no-profile", L"player").present == false);
+}
+
+TEST(log_bundle_masks_ipv6_in_readme_and_log_text)
+{
+    bundle_fixture fixture;
+    const auto ip = std::string("2001:db8:") + ":7";
+    auto options = options_for(fixture);
+    options.facts.report = "peer [" + ip + "]:443\n";
+    options.launcher_data = fixture.root / "launcher";
+    bundle_fixture::write(options.launcher_data / "data/logs/show-pc.log", options.facts.report);
+    bundle_fixture::write(options.logs_folder / "engine-20261210-180531-5-1.log", options.facts.report);
+    options.settings = {{"settings/bbport.ini", {}, options.facts.report}};
+    const auto saved = support::create_bundle(options);
+    CHECK(saved.success);
+    const auto names = zip_names(saved.path);
+    CHECK(names.size() == 4);
+    for (const auto& name : names)
+    {
+        const auto text = zip_entry(saved.path, name);
+        CHECK(!has(text, ip));
+        CHECK(has(text, "[x:x:x:x:x:x:x:x]:443"));
+    }
 }
 
 TEST(log_bundle_saves_the_launcher_report_without_game_logs)
@@ -795,7 +937,7 @@ TEST(log_bundle_readme_says_when_settings_were_left_out)
     CHECK(result.success);
     const auto readme = zip_entry(result.path, "README.txt");
     CHECK(has(readme, "Settings files: not included"));
-    CHECK(has(readme, "Redaction: home folder, user name and computer name; IPv4 addresses"));
+    CHECK(has(readme, "Redaction: home folder, user name and computer name. IPv4 and IPv6 addresses are masked"));
 }
 
 

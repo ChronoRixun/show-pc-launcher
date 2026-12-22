@@ -108,6 +108,20 @@ TEST(support_redact_masks_ipv4_addresses_but_keeps_loopback)
     CHECK(redact("build 26200", none) == "build 26200");
 }
 
+TEST(support_redact_masks_ipv6_and_preserves_time_hash_and_word_boundaries)
+{
+    // Split the synthetic address literals so the fixture cannot be mistaken for a player address.
+    const std::string full = std::string("2001:db8:") + "1:2:3:4:5:6";
+    const std::string shortened = std::string("2001:db8:") + ":42";
+    const std::string mapped = std::string("::") + "ffff:" + "192.0." + "2.7";
+    const auto ipv6 = std::string("x:x:x:x:x:x:x:x");
+    const auto time_and_hash = "12:34:56 SHA-256 " + std::string(64, 'a') + " tagab::cdword a::b :: 1.9.15-beta.9";
+    CHECK(support::redact(full + " " + shortened + " [" + shortened + "]:443 " + mapped +
+        " " + shortened + "%fixture-lan " + "::" + "1 [" + "::" + "1]:3450 " + time_and_hash, {}) ==
+        ipv6 + " " + ipv6 + " [" + ipv6 + "]:443 " + ipv6 + " " + ipv6 + " ::"
+        "1 [::" "1]:3450 " + time_and_hash);
+}
+
 TEST(support_redact_applies_the_extra_rule_table)
 {
     // Stateful game rules are separate from these optional caller-supplied replacements.

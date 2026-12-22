@@ -55,7 +55,7 @@ namespace support
 
         // An IPv4 address starting at `at`: four 1-3 digit groups 0..255, not part of a longer number or
         // version ("1.2.3.4.5", "1.2.3.4x"). `loopback` is true for 127.x.x.x, which stays readable.
-        bool ipv4_at(const std::string& text, const std::size_t at, std::size_t& length, bool& loopback)
+        bool ipv4_at(std::string_view text, const std::size_t at, std::size_t& length, bool& loopback)
         {
             if (at > 0 && (digit(text[at - 1]) || text[at - 1] == '.')) return false;
             std::array<unsigned, 4> parts{};
@@ -385,13 +385,75 @@ namespace support
             }
         }
 
+        bool ipv6_at(const std::string& text, std::size_t at, std::size_t& length, bool& loopback)
+        {
+            if (at && (word_char(text[at - 1]) || text[at - 1] == ':' || text[at - 1] == '.')) return false;
+            auto end = at;
+            while (end < text.size() && end - at <= 45 &&
+                (hex_digit(text[end]) || text[end] == ':' || text[end] == '.')) ++end;
+            if (end < text.size() && (word_char(text[end]) || text[end] == ':' || text[end] == '.')) return false;
+            auto address = std::string_view(text).substr(at, end - at);
+            if (address.ends_with('.')) address.remove_suffix(1); // Sentence punctuation.
+            if (address.size() > 45 || std::ranges::count(address, ':') < 2) return false;
+            // A bare "::" or "a::b" is far more often code or noise than anybody's address.
+            if (std::ranges::count_if(address, hex_digit) < 3) return false;
+            unsigned groups = 0;
+            bool compressed = false;
+            for (std::size_t pos = 0; pos < address.size();)
+            {
+                if (address[pos] == ':')
+                {
+                    if (compressed || !address.substr(pos).starts_with("::")) return false;
+                    compressed = true;
+                    pos += 2;
+                    continue;
+                }
+                auto next = address.find(':', pos);
+                if (next == address.npos) next = address.size();
+                const auto group = address.substr(pos, next - pos);
+                if (group.find('.') != group.npos)
+                {
+                    std::size_t bytes = 0;
+                    bool v4_loopback = false;
+                    if (next != address.size() || !ipv4_at(group, 0, bytes, v4_loopback) ||
+                        bytes != group.size()) return false;
+                    groups += 2;
+                }
+                else
+                {
+                    if (group.size() > 4) return false;
+                    ++groups;
+                }
+                if (next == address.size() || address.substr(next).starts_with("::")) pos = next;
+                else if (++next == address.size()) return false;
+                else pos = next;
+            }
+            if (compressed ? groups >= 8 : groups != 8) return false;
+            loopback = address.ends_with('1') && address.substr(0, address.size() - 1).find_first_not_of("0:") == address.npos;
+            end = at + address.size();
+            if (end < text.size() && text[end] == '%')
+            {
+                ++end;
+                while (end < text.size() && (word_char(text[end]) || text[end] == '-' || text[end] == '.' ||
+                    text[end] == '%' || static_cast<unsigned char>(text[end]) >= 128)) ++end;
+            }
+            length = end - at;
+            return true;
+        }
+
         void append_addresses(std::string& out, const std::string& text)
         {
             for (std::size_t i = 0; i < text.size();)
             {
                 std::size_t length = 0;
                 bool loopback = false;
-                if (digit(text[i]) && ipv4_at(text, i, length, loopback))
+                if ((hex_digit(text[i]) || text[i] == ':') && ipv6_at(text, i, length, loopback))
+                {
+                    if (loopback) out += "::1";
+                    else out += "x:x:x:x:x:x:x:x";
+                    i += length;
+                }
+                else if (digit(text[i]) && ipv4_at(text, i, length, loopback))
                 {
                     if (loopback) out.append(text, i, length);
                     else out += "x.x.x.x";

@@ -260,6 +260,7 @@ namespace show26
     rapidjson::Document read_card_check(std::string_view line, const unsigned exit_code, const card_check check)
     {
         rapidjson::Document doc;
+        if (line.find("\n[launcher] ") != line.npos) line = last_task_log_line(line);
         if ((exit_code != 0 && exit_code != 3) || line.empty() || line.size() > card_result_limit ||
             line.find_first_of(std::string_view("\0\r\n", 3)) != line.npos) return doc;
         doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(line.data(), line.size());

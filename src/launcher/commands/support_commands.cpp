@@ -187,6 +187,8 @@ namespace commands::support_commands
             bool mods{};
             std::string render_size;
             std::string shadows;
+            fs::path progress_folder;
+            std::wstring_view progress_stem;
         };
 
         std::pair<std::string, std::string> installed_runtime(const fs::path& install)
@@ -214,6 +216,9 @@ namespace commands::support_commands
                 target.folder = *install / "data" / "logs";
                 target.install = *install;
                 target.mods = game.mods;
+                target.progress_folder = *install / "data" / "profiles" / "default" / "server";
+                target.progress_stem = &game == &games::show20 ? L"player" : L"state";
+                if (&game == &games::show20) target.progress_folder /= "profiles";
                 try
                 {
                     target.set_up = game.inspect(*install).state == show23::record_state::ready;
@@ -244,6 +249,8 @@ namespace commands::support_commands
                 target.render_size = utils::properties::load(property_keys::SHOW26_RENDER_SIZE).value_or("");
                 target.shadows = utils::properties::load(show26::shadow_property).value_or("");
                 const auto selected = show26_preview::read_diagnostics_selection();
+                target.progress_folder = selected.run;
+                target.progress_stem = L"dd-state";
                 target.set_up = std::string_view(selected.setup) == "setUp";
                 target.runtime = selected.version;
                 const auto& setting = selected.channel_setting;
@@ -401,6 +408,16 @@ namespace commands::support_commands
         options.facts.runtime = target->runtime;
         options.facts.runtime_channel = target->runtime_channel;
         options.facts.report = diagnostics_text();
+        options.facts.system = support::read_bundle_system(options.launcher_data, target->install,
+            target->progress_folder, target->progress_stem, target->mods,
+            target->show26 ? std::optional(target->render_size) : std::nullopt);
+        if (target->show26)
+        {
+            options.facts.render_size = target->render_size.empty() || show26::parse_render_size(target->render_size)
+                ? target->render_size : "unknown";
+            options.facts.shadows = target->shadows.empty() || show26::parse_shadow_setting(target->shadows)
+                ? target->shadows : "unknown";
+        }
 
         // Optional choices from the "Choose what to include" panel; without them the command saves
         // exactly what the one-click button always did.

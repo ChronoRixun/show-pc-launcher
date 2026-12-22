@@ -246,7 +246,8 @@ namespace show26
                     const auto separator = entry.find(". See ", side_a.size());
                     if (!game || !entry.starts_with(side_a) || separator == entry.npos ||
                         !nonzero_decimal(entry.substr(side_a.size(), separator - side_a.size())) ||
-                        entry.substr(separator + 6) != folder || !wrapper.empty()) return {};
+                        entry.substr(separator + 6) != folder ||
+                        (!wrapper.empty() && wrapper != task_log_footer("Play", 1, false, false))) return {};
                     return leaf;
                 }
             }
@@ -382,6 +383,50 @@ namespace show26
             }
             return expected == marker::done;
         }
+    }
+
+    std::string task_log_footer(std::string_view task, unsigned exit_code, bool cancelled, bool closing)
+    {
+        const auto status = cancelled ? (closing ? "stopped: the launcher closed" : "cancelled by the player") :
+            exit_code ? std::format("failed (exit code {})", exit_code) : "finished";
+        return std::format("{}{}: {}\n", task_log_prefix, task, status);
+    }
+
+    std::string_view last_task_log_line(std::string_view text, bool complete_first_line)
+    {
+        while (!text.empty())
+        {
+            if (text.ends_with('\n')) text.remove_suffix(1);
+            if (text.ends_with('\r')) text.remove_suffix(1);
+            const auto end = text.rfind('\n');
+            const auto line = end == text.npos ? text : text.substr(end + 1);
+            if (!line.starts_with(task_log_prefix))
+                return end == text.npos && !complete_first_line ? std::string_view{} : line;
+            if (end == text.npos) return {};
+            text = text.substr(0, end);
+        }
+        return {};
+    }
+
+    wrapper_diagnostic read_wrapper_diagnostic(std::string_view log, bool preparing, bool details)
+    {
+        wrapper_diagnostic result;
+        const std::string_view prefix = preparing ? "Prepare failed:" : "Play failed:";
+        while (!log.empty())
+        {
+            const auto line = next_log_line(log);
+            if (line.starts_with(task_log_prefix)) continue;
+            if (line.starts_with(prefix)) result.message = line;
+            else if (preparing && line.starts_with("accepted: ")) result.metadata_acceptances.emplace_back(line);
+            else if (details && (line.find(": expected SHA-256 ") != line.npos ||
+                line.ends_with(": unexpected file for this version") ||
+                line.starts_with("sce_sys/param.json: ") || line.starts_with("sce_sys/playgo-chunk.dat: ")))
+            {
+                if (!result.prepare_details.empty()) result.prepare_details += '\n';
+                result.prepare_details += line;
+            }
+        }
+        return result;
     }
 
     play_file_failure describe_play_file_failure(std::string_view line, bool complete)

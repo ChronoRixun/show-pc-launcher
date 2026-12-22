@@ -4,7 +4,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -13,6 +15,43 @@
 // settings. Show 26 also gives its game's run logs, one level below <root>/run/logs.
 namespace support
 {
+    struct progress_copy
+    {
+        std::string name;
+        std::uint64_t bytes{};
+        std::uint64_t modified{}; // Windows file time, UTC
+    };
+
+    struct progress_facts
+    {
+        std::optional<bool> present;
+        std::vector<progress_copy> copies;
+        std::size_t other{}, omitted{};
+    };
+
+    // Enumerate metadata only. The directory and each matching entry must be plain.
+    progress_facts inspect_progress(const std::filesystem::path& folder, std::wstring_view stem);
+
+    struct drive_space
+    {
+        char letter{};
+        std::optional<std::uint64_t> free_bytes;
+    };
+
+    struct bundle_system
+    {
+        std::string processor;
+        std::optional<unsigned> logical_cores;
+        std::optional<std::uint64_t> memory_total, memory_free;
+        drive_space launcher_drive;
+        std::optional<drive_space> game_drive;
+        std::optional<std::size_t> launcher_path_length;
+        std::optional<bool> long_paths;
+        std::optional<bool> automatic_render;
+        std::optional<std::size_t> packs_enabled, packs_installed;
+        progress_facts progress;
+    };
+
     struct bundle_facts
     {
         std::string launcher_version;
@@ -26,6 +65,8 @@ namespace support
         std::string report;          // the Copy diagnostics text, included when present
         bool set_up{true};
         std::string setup_checks;
+        bundle_system system;
+        std::string render_size, shadows;
     };
 
     // One allowlisted settings file: a generated text, or a small existing file read whole. The bundle

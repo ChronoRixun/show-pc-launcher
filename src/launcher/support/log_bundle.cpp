@@ -3,12 +3,14 @@
 #include "settings_files.hpp"
 
 #include "mods/pack_order.hpp"
+#include "games/show26_install.hpp"
 #include "show23/input_paths.hpp"
 
 #include <brand.hpp>
 #include <miniz.h>
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
+#include <utils/finally.hpp>
 #include <utils/string.hpp>
 
 #include <charconv>
@@ -657,6 +659,78 @@ namespace support
         }
     }
 
+    progress_facts inspect_progress(const fs::path& folder, std::wstring_view stem)
+    {
+        if (folder.empty()) return {};
+        const auto directory = show23::input_paths::inspect(folder, true);
+        if (directory.error != show23::input_paths::path_error::none || (directory.present && !directory.directory)) return {};
+        progress_facts result;
+        result.present = false;
+        if (!directory.present) return result;
+
+        const auto base = utils::string::convert(std::wstring(stem));
+        const auto primary = base + ".json";
+        WIN32_FIND_DATAW data{};
+        const auto search = show23::input_paths::extended(directory.path / (std::wstring(stem) + L"*.json"));
+        const auto find = FindFirstFileW(search.c_str(), &data);
+        if (find == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_FILE_NOT_FOUND ? result : progress_facts{};
+        const auto close = utils::finally([&] { FindClose(find); });
+        constexpr std::size_t limit = 20;
+        do
+        {
+            if (data.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) continue;
+            const auto name = utils::string::convert(std::wstring(data.cFileName));
+            const auto normalized = lower(name);
+            if (!normalized.starts_with(base) || !normalized.ends_with(".json")) continue;
+            if (normalized == primary)
+            {
+                result.present = true;
+                continue;
+            }
+            // Copy types can be followed by a number or UTC timestamp. Free-form suffixes may be player names.
+            auto suffix = std::string_view(normalized).substr(base.size(), normalized.size() - primary.size());
+            const bool separated = suffix.starts_with('.') || suffix.starts_with('-');
+            if (separated) suffix.remove_prefix(1);
+            constexpr std::string_view kinds[]{"backup", "bak", "previous", "prev", "unsaved", "damaged", "set-aside", "before-reset"};
+            // A copy can be set aside again: "backup.before-reset-20261222-072023" names two kinds.
+            bool safe = separated;
+            for (bool more = safe; more;)
+            {
+                const auto kind = std::ranges::find_if(kinds, [&](const auto value) { return suffix.starts_with(value); });
+                if (kind == std::end(kinds)) { safe = false; break; }
+                suffix.remove_prefix(kind->size());
+                if (suffix.size() > 1 && (suffix[0] == '-' || suffix[0] == '.') && suffix[1] >= '0' && suffix[1] <= '9')
+                    suffix.remove_prefix((std::min)(suffix.find_first_not_of("0123456789-tz", 1), suffix.size()));
+                if (suffix.empty()) break;
+                more = suffix.size() > 1 && suffix.starts_with('.');
+                safe = more;
+                if (more) suffix.remove_prefix(1);
+            }
+            if (!safe)
+            {
+                ++result.other;
+                continue;
+            }
+            progress_copy copy{name, (static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow,
+                filetime_value(data.ftLastWriteTime)};
+            const auto where = std::ranges::lower_bound(result.copies, copy, [](const auto& a, const auto& b)
+            {
+                if (a.modified != b.modified) return a.modified > b.modified;
+                return a.name < b.name;
+            });
+            if (result.copies.size() < limit || where != result.copies.end())
+                result.copies.insert(where, std::move(copy));
+            else ++result.omitted;
+            if (result.copies.size() > limit)
+            {
+                result.copies.pop_back();
+                ++result.omitted;
+            }
+        }
+        while (FindNextFileW(find, &data));
+        return GetLastError() == ERROR_NO_MORE_FILES ? result : progress_facts{};
+    }
+
     std::string make_readme(const bundle_facts& facts, const std::vector<readme_file>& files,
                             const std::string& saved_utc, const readme_run_logs& runs,
                             const bundle_selection& selection)
@@ -673,6 +747,53 @@ namespace support
         out << "\n";
         out << "Windows: " << (facts.windows.empty() ? "unknown" : facts.windows) << "\n";
         out << "Graphics card: " << (facts.gpu.empty() ? "not detected" : facts.gpu) << "\n";
+        const auto& system = facts.system;
+        const auto number_or_unknown = [](const auto& value) { return value ? std::to_string(*value) : "unknown"; };
+        const auto mib = [](const std::optional<std::uint64_t>& bytes)
+        {
+            return bytes ? std::to_string(*bytes / (1024 * 1024)) + " MiB" : "unknown";
+        };
+        const auto drive = [&](std::string_view label, const drive_space& space)
+        {
+            out << label << ": ";
+            if (space.letter) out << space.letter << ":, " << mib(space.free_bytes) << " free";
+            else out << "unknown";
+            out << "\n";
+        };
+        out << "Processor: " << (system.processor.empty() ? "unknown" : redact_log_text(system.processor)) << "\n";
+        out << "Logical cores: " << number_or_unknown(system.logical_cores) << "\n";
+        out << "Memory: " << mib(system.memory_total) << " total, " << mib(system.memory_free) << " free\n";
+        drive("Launcher drive", system.launcher_drive);
+        if (system.game_drive) drive("Game drive", *system.game_drive);
+        out << "Launcher data path length: " << number_or_unknown(system.launcher_path_length);
+        if (system.launcher_path_length)
+        {
+            out << " characters";
+            if (*system.launcher_path_length > show26_install::path_warning_length) out << " (long)";
+        }
+        out << "\nWindows long paths: " << (!system.long_paths ? "unknown" : *system.long_paths ? "on" : "off") << "\n";
+        if (facts.game == "show26")
+        {
+            out << "Show 26 render size: " << (facts.render_size.empty() ? "not set" : facts.render_size) << "\n";
+            out << "Show 26 render size picked automatically: " <<
+                (!system.automatic_render ? "unknown" : *system.automatic_render ? "yes" : "no") << "\n";
+            out << "Lighter shadows: " << (facts.shadows.empty() ? "not set" : facts.shadows) << "\n";
+        }
+        out << "Mod packs: ";
+        if (system.packs_enabled && system.packs_installed)
+            out << *system.packs_enabled << " enabled, " << *system.packs_installed << " installed\n";
+        else out << "unknown\n";
+        const auto& progress = system.progress;
+        out << "Progress file: " << (!progress.present ? "unknown" : *progress.present ? "present" : "missing") << "\n";
+        out << "Progress copies:";
+        if (!progress.present) out << " unknown";
+        else if (progress.copies.empty()) out << " none";
+        out << "\n";
+        for (const auto& copy : progress.copies)
+            out << "  " << copy.name << " - " << copy.bytes << " bytes - " <<
+                (copy.modified ? utc_iso(unix_from_filetime(copy.modified)) : "unknown") << "\n";
+        if (progress.other) out << "  other files: " << progress.other << "\n";
+        if (progress.omitted) out << "  older copies omitted: " << progress.omitted << "\n";
         out << "Included when available: launcher logs and this game's newest run";
         if (selection.runs > 1) out << " (up to " << selection.runs << " runs)";
         if (selection.since_hours) out << "; earlier runs limited to the last " << selection.since_hours << " hours";
@@ -682,8 +803,8 @@ namespace support
         else if (selection.settings_requested) out << "not included (none of the allowlisted files were found)";
         else out << "not included";
         out << "\n";
-        out << "Redaction: home folder, user name and computer name; IPv4 addresses replaced with x.x.x.x "
-            "except loopback (127.x.x.x). Player and team names become Player A, Player B, etc. "
+        out << "Redaction: home folder, user name and computer name. IPv4 and IPv6 addresses are masked "
+            "except loopback (127.x.x.x and ::1). Player and team names become Player A, Player B, etc. "
             "Account IDs become account-1, account-2, etc. Protocol bodies are removed.\n";
         out << "Files (" << files.size() << "):\n";
         for (const auto& file : files)
