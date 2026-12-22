@@ -3,11 +3,13 @@
 #include "migration/import.hpp"
 #include "input_fixtures.hpp"
 #include "show23/game_record.hpp"
+#include "show23/input_paths.hpp"
 #include "show23/player_name.hpp"
 #include "show23/setup_run.hpp"
 #include "show23/unpacker.hpp"
 
 #include <utils/property_keys.hpp>
+#include <utils/properties.hpp>
 
 #include <utils/cryptography.hpp>
 #include <utils/string.hpp>
@@ -227,6 +229,50 @@ namespace
             if (row.name == key) return row.action;
         return "absent";
     }
+}
+
+TEST(properties_migration_failed_write_keeps_the_previous_settings_readable)
+{
+    namespace props = utils::properties;
+    fixture f("settings-write");
+    auto into = f.target();
+    into.root = props::get_appdata_path();
+    const auto file = into.root / "user" / "properties.json";
+    put(file, R"({"unrelated":"keep","show23-install":"previous folder"})");
+    into.load = props::load;
+    unsigned attempts = 0;
+    std::string before_failure;
+    into.store = [&](const std::string& name, const std::string& value)
+    {
+        if (++attempts == 1)
+        {
+            props::store(name, value);
+            before_failure = get(file);
+            return props::load(name) == value;
+        }
+        // Let the previous launcher write in place, but deny the read that must precede it.
+        const show23::input_paths::handle held(CreateFileW(file.c_str(), FILE_READ_ATTRIBUTES,
+            FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        CHECK(held);
+        if (!held) return false;
+        props::store(name, value);
+        return props::load(name) == value;
+    };
+    migration::options how;
+    how.launcher_version = launcher_version;
+    how.replace_install = true;
+    how.guard = {fixture::unique_mutex("app"), fixture::unique_mutex("bootstrap")};
+    const auto report = migration::run(f.old_root, into, how);
+    CHECK(report.problem == "write");
+    CHECK(report.detail == property_keys::OFFLINE_MODE);
+    CHECK(attempts == 2);
+    CHECK(!before_failure.empty());
+    CHECK(get(file) == before_failure);
+    CHECK(props::load("unrelated") == "keep");
+    CHECK(props::load(property_keys::INSTALL) == "previous folder");
+    CHECK(props::load(property_keys::LANGUAGE) == "fr");
+    CHECK(f.channel_writes == 0);
+    CHECK(!fs::exists(into.root / "user" / "migrated.txt"));
 }
 
 TEST(migration_import_copies_settings_and_adopts_the_install_in_place)
