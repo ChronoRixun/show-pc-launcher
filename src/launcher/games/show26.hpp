@@ -63,6 +63,16 @@ namespace show26
     play_diagnostic diagnose_managed_play(const fs::path& run, std::wstring_view mode, HANDLE wrapper_log,
         const FILETIME& started, const FILETIME& finished) noexcept;
 
+    struct card_use_notice
+    {
+        std::string_view reason{};
+        std::string first{}, second{};
+    };
+    // No result until the current online server reports a card problem or starts listening.
+    // An empty reason is a successful startup with no card problem in the log.
+    std::optional<card_use_notice> read_play_card_notice(const fs::path& run, std::wstring_view mode,
+        HANDLE wrapper_log) noexcept;
+
     struct play_file_failure
     {
         std::string message; // Only the failure reason and, when present, the original side and code.

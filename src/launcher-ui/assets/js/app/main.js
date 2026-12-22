@@ -385,6 +385,16 @@
             setUp && !ready ? t('inPlace.runtimeMissing') :
             [game.firstStart && t('play.firstStart'), game.updated && !versionNote && t('play.baseOnly')].filter(Boolean).join(' ');
         status('game-source-notice', unsupported ? '' : [sourceMessage, versionNote].filter(Boolean).join(' '));
+        const cardNotice = tile.desc.key === 'show26' && !unsupported && game.cardUseNotice;
+        let cardNoticeText = '';
+        if (cardNotice) {
+            const reason = cardNotice.reason === 'unknown' ? cardNotice.first :
+                t('cardUseNotice.' + cardNotice.reason, cardNotice);
+            const advice = cardNotice.reason === 'unreadable' || cardNotice.reason === 'damaged' ? 'retry' : 'support';
+            cardNoticeText = t('cardUseNotice.message', { reason }) + ' ' + t('cardUseNotice.' + advice);
+        }
+        if ($('show26-card-use-notice').textContent !== cardNoticeText)
+            status('show26-card-use-notice', cardNoticeText);
         $('discord-presence-notice').hidden = !state.presenceNotice || tile.desc.key === 'show24intl';
         // Running as administrator and an unwritable data folder are start-up facts, shown on Home.
         $('administrator-notice').hidden = !state.settings.elevated || state.administratorNoticeDismissed;
@@ -3267,6 +3277,8 @@
         try {
             do {
                 tile.play = await run(tile.desc.commands.playStatus) || {};
+                if (tile.desc.key === 'show26' && Object.hasOwn(tile.play, 'cardUseNotice'))
+                    tile.game.cardUseNotice = tile.play.cardUseNotice;
                 if (tile.play.phase === 'editionOriginals') tile.game = await run(tile.desc.commands.status) || {};
                 if (playingShow24Online(tile)) {
                     if (!tile.show24Match) {
