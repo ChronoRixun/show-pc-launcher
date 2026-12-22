@@ -393,6 +393,25 @@ def check_test_hooks_refused(root, package, engine, server):
     print("The packager and package-release.ps1 refuse a test-hooks build")
 
 
+def check_new_player_zip(out, paths):
+    """The second ZIP: the same files under a short folder. Launchers must still find only the first one."""
+    long_name, short_name = ARCHIVE + ".zip", f"{brand.ROOT}-{TAG}.zip"
+    assert sorted(file.name for file in out.iterdir()) == sorted(
+        [long_name, short_name, "SHA256SUMS.txt", "launcher.json"]), list(out.iterdir())
+    with ZipFile(out / long_name) as first, ZipFile(out / short_name) as second:
+        assert second.testzip() is None
+        assert [name.removeprefix("launcher/") for name in second.namelist()] == \
+            [name.removeprefix(ARCHIVE + "/") for name in paths]
+        assert all(name.startswith("launcher/") for name in second.namelist())
+        for name in paths:
+            assert first.read(name) == second.read("launcher/" + name.removeprefix(ARCHIVE + "/")), name
+    lines = (out / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines()
+    assert lines == [f"{hashlib.sha256((out / name).read_bytes()).hexdigest()}  {name}" for name in (long_name, short_name)]
+    manifest = json.loads((out / "launcher.json").read_text(encoding="utf-8"))
+    assert [file["path"] for file in manifest["files"]] == [long_name], manifest["files"]
+    print("The short ZIP for new players holds the same files, and updates still name only the long one")
+
+
 def main():
     packager = runpy.run_path(str(REPO / "tools/package-versioned.py"))
     package = packager["package"]
@@ -409,6 +428,7 @@ def main():
             check("portable-paths.txt", ("\n".join(paths) + "\n").encode())
             check("portable-inventory.txt", archive.read(f"{ARCHIVE}/{brand.ROOT}/versions/{TAG}/version.txt"))
         print(f"{len(paths)} package paths and the sealed inventory match the golden files")
+        check_new_player_zip(out, paths)
         failures = check_engine_licence_gate(root, package, server) + check_stage_inputs_licences(root)
         assert not failures, "\n" + "\n".join(failures)
         print("Engine licence checks passed for 5 staging cases, the bundled runtime, existing slots and the input manifest")

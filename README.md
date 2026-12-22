@@ -15,7 +15,7 @@ Read [Known limits](#known-limits) before you start.
 
 ## Install
 
-1. Download `show-pc-<version>-win64-native-portable.zip` from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases/latest).
+1. New here? Download `show-pc-<version>.zip` from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases/latest). The ZIP with the longer name holds the same files; the launcher uses it to update itself.
 2. Extract the whole ZIP to a short folder such as `C:\show-pc`, with `show-pc.exe` and the `show-pc` folder next to each other. A long path can make MLB The Show 26 Prepare fail.
 3. Run `show-pc.exe`.
 4. Pick a game and choose **Set up**. Choose your own game files (or your PS5 app0 folder for Show 26) and a fresh install folder.

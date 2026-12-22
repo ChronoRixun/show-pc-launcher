@@ -29,7 +29,7 @@ The Cards panel can import special cards from the publisher's public website wit
 
 ## Download and set up
 
-1. Download the latest `*-win64-native-portable.zip` from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases) and extract the whole zip to a folder of your choice. Keep `show-pc.exe` and the `show-pc` folder next to each other.
+1. Download the latest `show-pc-<version>.zip` from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases) and extract the whole zip to a short folder of your choice, such as `C:\show-pc`. The ZIP ending in `-win64-native-portable.zip` holds the same files under a longer folder name; use that one for **Use a downloaded file** in the launcher's own update. Keep `show-pc.exe` and the `show-pc` folder next to each other.
 2. Run `show-pc.exe`, choose the **MLB The Show 23** tile and choose **Set up**.
 3. Choose your base game: an unpacked 1.00 folder, or a package file together with your unpacker. You can add the 1.21 update the same way (folder with folder, package with package). The first time you use an unpacker, the launcher shows its full path and asks before running it.
 4. Pick a fresh install folder. The launcher checks the game files, records where they are and copies the bundled game engine and server into the install. It never writes inside an unpacked game folder.
