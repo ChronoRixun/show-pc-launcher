@@ -400,7 +400,8 @@ namespace support
                 static const std::regex signed_in(R"(\] signed in as [^()]* \((0x[\da-fA-F]+)\))");
                 ids.capture(signed_in);
             }
-            // Whatever the line says around it, a whole number this long is an account.
+            // Whatever the line says around it, a whole number this long is an account. Memory addresses are
+            // as long but start with a zero.
             for (std::size_t at = 0; at < line.size();)
             {
                 if (!digit(line[at])) { ++at; continue; }
@@ -409,7 +410,7 @@ namespace support
                 const bool whole = (!start || (!word_char(line[start - 1]) && line[start - 1] != '.')) &&
                     (at == line.size() || !word_char(line[at])) &&
                     !(at + 1 < line.size() && line[at] == '.' && digit(line[at + 1]));
-                if (whole && at - start >= 15 && at - start <= 20) ids.ranges.emplace_back(start, at - start);
+                if (whole && line[start] != '0' && at - start >= 15 && at - start <= 20) ids.ranges.emplace_back(start, at - start);
             }
         }
 
@@ -711,6 +712,9 @@ namespace support
                 if (end > part) parts.emplace_back(part, end);
                 part = end + 1;
             }
+            // "a.bin to E:\b.bin": the next path starts at its drive letter.
+            if (end < text.size() && text[end] == ':' && end > part && letter(text[end - 1]) &&
+                (end - 1 == part || !word_char(text[end - 2]))) --end;
             if (end > part) parts.emplace_back(part, end);
             if (parts.empty())
             {

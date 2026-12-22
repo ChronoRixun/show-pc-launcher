@@ -245,7 +245,8 @@ TEST(support_redact_masks_account_numbers_in_every_form)
     CHECK(log.apply("owner=1234567890123456789; 123456789012345 (12345678901234567890)") ==
         "owner=account-1; account-3 (account-4)");
     for (const std::string kept : {"12345678901234 bytes", "123456789012345678901", "0.123456789012345678", "1234567890123456.5",
-        "id_1234567890123456", "addr 1234567890123456h"})
+        "id_1234567890123456", "addr 1234567890123456h",
+        "reserved virtual range 0000001234560000, size=222298112"})
         CHECK(support::redact(kept, {}) == kept);
 }
 
@@ -261,6 +262,8 @@ TEST(support_hide_folders_keeps_drive_own_subfolders_and_file_name)
         {"D:/Sam/src/video.cpp:276 failed", "D:/[folder]/video.cpp:276 failed"},
         {R"(Close it (PID 7, O:\Sam\out\run). Then press Play.)", R"(Close it (PID 7, O:\[folder]). Then press Play.)"},
         {R"(copy D:\Sam\a.bin -> E:\Sam\b.bin)", R"(copy D:\[folder]\a.bin -> E:\[folder]\b.bin)"},
+        {R"(backed up O:\Sam\data\mods\A.BIN to O:\Sam\data\mods\A.BIN.bak)", R"(backed up O:\[folder]\data\mods\A.BIN to O:\[folder]\data\mods\A.BIN.bak)"},
+        {R"(moved D:\Sam\a.bin to E:\Sam)", R"(moved D:\[folder]\a.bin to E:\[folder])"},
         {R"(open 'D:\Sam\x.json': denied)", R"(open 'D:\[folder]\x.json': denied)"},
         {R"(cannot write to D:\Sam Sample)", R"(cannot write to D:\[folder])"},
         {R"(\\?\D:\Sam\a.log)", R"(\\?\D:\[folder]\a.log)"},
