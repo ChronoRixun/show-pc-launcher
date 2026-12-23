@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.16-beta.1 (Beta)
+
+- **MLB The Show 26:** new setting **Shorter pause before pitches (experimental)** in **Settings > Game**, off by default. With it on, the stadium lighting can change up to a few minutes of game time late. It appears when your Show 26 package supports it, from 0.1.18-beta.4 on.
+
 ## 1.9.15
 
 - **MLB The Show 24 International Classic** gets its own tile: an offline Exhibition demo with 16 national teams, set up from your own unpacked 1.00 MLB The Show 24 game folder. It has its own install, settings and saves.
