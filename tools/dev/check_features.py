@@ -1377,7 +1377,7 @@ def show26_update_and_play(work, exe, env, name, release=None):
         with session(instance, available_ports()[0], exe, run_env) as launcher:
             expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
             expect(launcher.command("check-game-channel", game), True)
-            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available", game)
+            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available" and not value["busy"], game)
             expect(launcher.command("download-game-channel", {**game, "version": first}), True)
             launcher.wait_command("get-game-channel", lambda value: value["phase"] == "ready", game)
             expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": first})["busy"], True)
@@ -1524,7 +1524,7 @@ def show26_play_diagnostic(work, exe, env, name):
             env, LAUNCHER_FIXTURE_PORT=str(port), LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))) as launcher:
         expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
         expect(launcher.command("check-game-channel", game), True)
-        launcher.wait_command("get-game-channel", lambda s: s["phase"] == "available", game, 60)
+        launcher.wait_command("get-game-channel", lambda s: s["phase"] == "available" and not s["busy"], game, 60)
         expect(launcher.command("download-game-channel", {**game, "version": version}), True)
         launcher.wait_command("get-game-channel", lambda s: s["phase"] == "ready", game, 60)
         expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
@@ -1761,7 +1761,7 @@ def show26_part_resume(exe, env, name):
     with game_feed(fixture, tag_prefix="", serve_zip=serve) as (port, _), session(
             instance, available_ports()[0], exe, dict(env, LAUNCHER_FIXTURE_PORT=str(port))) as launcher:
         expect(launcher.command("check-game-channel", game), True)
-        launcher.wait_command("get-game-channel", lambda state: state["phase"] == "available", game)
+        launcher.wait_command("get-game-channel", lambda state: state["phase"] == "available" and not state["busy"], game)
         expect(launcher.command("download-game-channel", {**game, "version": version}), True)
         progress = launcher.wait_command("get-game-channel", lambda state: state.get("speed", 0) > 0, game)
         expect(launcher.command("cancel-game-channel", game), True)
@@ -2469,7 +2469,7 @@ def show26_card_completion(exe, env, name, dump):
             instance, available_ports()[0], exe, dict(env, LAUNCHER_FIXTURE_PORT=str(port),
                 LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))) as launcher:
         expect(launcher.command("check-game-channel", game), True)
-        launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available", game)
+        launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available" and not value["busy"], game)
         expect(launcher.command("download-game-channel", {**game, "version": version}), True)
         launcher.wait_command("get-game-channel", lambda value: value["phase"] == "ready", game)
         expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
@@ -2579,7 +2579,7 @@ def show26_card_checks(work, exe, env, name, *, capture=None):
         mode("complete")
         with session(instance, available_ports()[0], exe, run_env, flags=flags) as launcher:
             expect(launcher.command("check-game-channel", game), True)
-            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available", game)
+            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available" and not value["busy"], game)
             expect(launcher.command("download-game-channel", {**game, "version": version}), True)
             launcher.wait_command("get-game-channel", lambda value: value["phase"] == "ready", game)
             assert launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"]
@@ -4141,7 +4141,7 @@ def discord_show26_presence(root, data, instance, exe, env):
             LAUNCHER_FIXTURE_DISCORD_PIPE=server.base, LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))) as launcher:
         expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
         expect(launcher.command("check-game-channel", game), True)
-        launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available", game)
+        launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available" and not value["busy"], game)
         expect(launcher.command("download-game-channel", {**game, "version": version}), True)
         launcher.wait_command("get-game-channel", lambda value: value["phase"] == "ready", game)
         expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
@@ -6435,7 +6435,7 @@ def home_runtime_after_settings_download(work, exe, env, name):
         expect(setup["stages"]["finish"]["state"], "done")
         # The player downloads the set from Settings > Updates: a plain download installs nothing.
         expect(launcher.command("check-game-channel", game), True)
-        launcher.wait_command("get-game-channel", lambda s: s["phase"] == "available", game)
+        launcher.wait_command("get-game-channel", lambda s: s["phase"] == "available" and not s["busy"], game)
         expect(launcher.command("download-game-channel", {**game, "version": version}), True)
         downloaded = launcher.wait_command("get-game-channel", lambda s: not s["busy"] and s["phase"] != "downloading", game,
                                            timeout=60)
@@ -6981,7 +6981,7 @@ def signed_test_kit(work, exe, env, name, packager):
             expect(launcher.command("get-game-channel", game)["update"]["kind"], "")
             assert not (data / "test-kits" / ("show23-" + kit_version)).exists()
             expect(launcher.command("check-game-channel", game), True)
-            launcher.wait_command("get-game-channel", lambda row: row["phase"] == "available", payload=game)
+            launcher.wait_command("get-game-channel", lambda row: row["phase"] == "available" and not row["busy"], payload=game)
             expect(launcher.command("download-game-channel", {**game, "version": next_version}), True)
             launcher.wait_command("get-game-channel", lambda row: row["phase"] == "ready", payload=game)
             launcher.wait_command("get-show23", lambda row: row.get("runtimeUpdateVersion") == next_version)
