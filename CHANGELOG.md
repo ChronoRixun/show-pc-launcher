@@ -1,5 +1,9 @@
 # Changelog
 
+## Next beta
+
+- **Save logs for support** now takes every game run from the last 24 hours with one click: at least the 3 newest, at most 10. A very long log keeps its beginning and its end, with a line that says how much was left out. The **Earlier runs** choice is gone.
+
 ## 1.9.16-beta.3 (Beta)
 
 - **Mods:** a mod pack can no longer replace a game's program files. A damaged, locked or refused pack is skipped and named; your other packs stay on.

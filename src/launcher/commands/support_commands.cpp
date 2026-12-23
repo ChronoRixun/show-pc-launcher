@@ -63,14 +63,6 @@ namespace commands::support_commands
             return {member->value.GetString(), member->value.GetStringLength()};
         }
 
-        std::optional<int> int_value(const rapidjson::Value& value, const char* key)
-        {
-            if (!value.IsObject()) return std::nullopt;
-            const auto member = value.FindMember(key);
-            if (member == value.MemberEnd() || !member->value.IsInt()) return std::nullopt;
-            return member->value.GetInt();
-        }
-
         bool bool_value(const rapidjson::Value& value, const char* key)
         {
             if (!value.IsObject()) return false;
@@ -446,16 +438,7 @@ namespace commands::support_commands
             options.facts.spread_lighting = target->spread_lighting ? "on" : "off";
         }
 
-        // Optional choices from the "Choose what to include" panel; without them the command saves
-        // exactly what the one-click button always did.
-        if (const auto runs = int_value(request, "runs"))
-        {
-            const auto wanted = std::clamp(*runs, 1, 5);
-            options.runs = static_cast<std::size_t>(wanted);
-            options.run_logs_folders = static_cast<std::size_t>(wanted);
-        }
-        if (const auto hours = int_value(request, "sinceHours"); hours && *hours > 0)
-            options.since_hours = static_cast<std::size_t>(*hours);
+        // The "Choose what to include" panel can add the settings files.
         if (bool_value(request, "settings"))
         {
             support::settings_source source;
@@ -559,7 +542,7 @@ namespace commands::support_commands
             set_success(response, support::copy_text(text, cef_ui.get_window()));
         });
 
-        // { game, runs?, sinceHours?, settings?, plan? } -> { success, path, name, folder, bytes, files, trimmed },
+        // { game, settings?, plan? } -> { success, path, name, folder, bytes, files, trimmed },
         // { success, plan, files: [{ name, bytes }], totalBytes } for plan, or { success: false, code, error }.
         cef_ui.add_command("save-support-logs", [](const rapidjson::Value& value, rapidjson::Document& response)
         {

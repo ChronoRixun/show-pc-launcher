@@ -226,7 +226,7 @@ test('support logs: every new string exists in English, French, Spanish and Russ
     const i18n = view.window.LauncherI18n;
     const keys = ['saveLogs', 'saveLogsHelp', 'setupSaveLogs', 'logsGame', 'saveLogsButton', 'savingLogs', 'savedLogs',
                   'showLogFile', 'downloads', 'desktop', 'logsNoGames', 'chooseLogs', 'includeLauncher',
-                  'includeAlways', 'includeLatest', 'includeEarlier', 'includeEarlierHelp', 'includeSettings',
+                  'includeAlways', 'includeRuns', 'includeRunsHelp', 'includeSettings',
                   'includeSettingsHelp', 'reviewLogs', 'checkingLogs', 'planTitle', 'planTotal', 'planNote',
                   'planSave', 'planCancel', 'planError'];
     const errors = ['not-set-up', 'no-logs', 'write-failed', 'too-large', 'unsupported-game', 'no-folder', 'generic'];
@@ -257,15 +257,14 @@ test('support logs: the panel reviews the chosen files, then saves them', async 
     assert.equal(view.id('save-logs-choose').getAttribute('aria-expanded'), 'true');
     assert.equal(view.id('support-logs-launcher').checked, true);
     assert.equal(view.id('support-logs-launcher').disabled, true);
-    assert.equal(view.id('support-logs-latest').checked, true);
+    assert.equal(view.id('support-logs-runs').checked, true);
 
-    view.id('support-logs-earlier').checked = true;
     view.id('support-logs-settings').checked = true;
     view.id('save-logs-review').click();
     await view.clock.advance(0);
 
     assert.deepEqual(plain(view.sent('save-support-logs').at(-1).payload),
-        { game: 'show23', runs: 5, sinceHours: 24, settings: true, plan: true });
+        { game: 'show23', settings: true, plan: true });
     assert.equal(view.id('save-logs-plan').hidden, false);
     const rows = view.id('save-logs-plan-list').children;
     assert.equal(rows.length, 2);
@@ -276,7 +275,7 @@ test('support logs: the panel reviews the chosen files, then saves them', async 
     view.id('save-logs-plan-save').click();
     await view.clock.advance(0);
     assert.deepEqual(plain(view.sent('save-support-logs').at(-1).payload),
-        { game: 'show23', runs: 5, sinceHours: 24, settings: true });
+        { game: 'show23', settings: true });
     assert.equal(view.id('save-logs-plan').hidden, true);
     assert.equal(view.id('support-logs-status').textContent,
         'Saved show-pc-logs-show23-20261210-180531.zip to Downloads.');

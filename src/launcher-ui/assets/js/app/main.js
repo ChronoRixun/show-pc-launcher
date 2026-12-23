@@ -2472,7 +2472,6 @@
         $('save-logs-review').disabled = busy || none;
         $('save-logs-plan-save').disabled = busy || none;
         $('support-logs-game').disabled = busy || none;
-        $('support-logs-earlier').disabled = busy || none;
         $('support-logs-settings').disabled = busy || none;
         $('save-logs-label').textContent = state.savingLogs ? t('support.savingLogs') : t('support.saveLogsButton');
         $('save-logs-review').textContent = state.planningLogs ? t('support.checkingLogs') : t('support.reviewLogs');
@@ -2481,10 +2480,6 @@
     // What the panel asks for: the plain button sends only { game }.
     function supportLogChoices() {
         const request = { game: $('support-logs-game').value };
-        if ($('support-logs-earlier').checked) {
-            request.runs = 5;
-            request.sinceHours = 24;
-        }
         if ($('support-logs-settings').checked) request.settings = true;
         return request;
     }
@@ -3796,7 +3791,6 @@
             status('support-logs-status', '');
             $('save-logs-choose').focus();
         });
-        bind('support-logs-earlier', 'change', hideSupportLogPlan);
         bind('support-logs-settings', 'change', hideSupportLogPlan);
         bind('support-show-log', 'click', showSupportLog);
         bind('support-logs-game', 'change', () => {

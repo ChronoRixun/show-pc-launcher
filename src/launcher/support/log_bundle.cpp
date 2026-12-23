@@ -28,11 +28,11 @@ namespace support
     {
         namespace fs = std::filesystem;
 
-        // A shortened log starts with this line; its last part follows.
-        constexpr std::string_view trim_marker = "[... earlier lines trimmed by the launcher ...]\n";
-        // What one file may contribute before the size pass starts shrinking the largest ones.
-        constexpr std::uint64_t initial_tail = 4 * 1024 * 1024;
-        // Never shrink a log below this (the marker and a few lines stay readable).
+        // A long log keeps its beginning (versions and settings) and its end. The size pass shortens the
+        // largest ends first.
+        constexpr std::uint64_t head_bytes = 300 * 1024;
+        constexpr std::uint64_t tail_bytes = 4 * 1024 * 1024;
+        // Never shrink the end of a log below this (a few lines stay readable).
         constexpr std::size_t minimum_tail = 512;
         constexpr std::size_t default_limit = 9000000;
 
@@ -526,12 +526,35 @@ namespace support
             FindClose(handle);
         }
 
-        bool read_tail(const fs::path& path, const std::uint64_t limit, std::string& out, bool& trimmed,
-                       std::uint64_t& original)
+        struct log_text
         {
-            out.clear();
-            trimmed = false;
-            original = 0;
+            std::string head, tail;
+            std::uint64_t original{}, omitted{}; // bytes in the file, bytes left out between head and tail
+        };
+
+        bool read_part(const HANDLE file, const std::uint64_t from, const std::uint64_t count, std::string& out)
+        {
+            LARGE_INTEGER at{};
+            at.QuadPart = static_cast<LONGLONG>(from);
+            if (!SetFilePointerEx(file, at, nullptr, FILE_BEGIN)) return false;
+            out.resize(static_cast<std::size_t>(count));
+            std::size_t done = 0;
+            while (done < out.size())
+            {
+                DWORD read = 0;
+                const auto wanted = static_cast<DWORD>((std::min)(out.size() - done, std::size_t{1} << 20));
+                if (!ReadFile(file, out.data() + done, wanted, &read, nullptr) || !read) break;
+                done += read;
+            }
+            out.resize(done);
+            return true;
+        }
+
+        // Head and tail hold whole lines only. A cut can land inside a name or a path such as
+        // C:\Users\<name>\...: the rest of it would no longer match a redaction.
+        bool read_log(const fs::path& path, log_text& out)
+        {
+            out = {};
             const auto file = CreateFileW(show23::input_paths::extended(path).c_str(), GENERIC_READ,
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
@@ -544,39 +567,35 @@ namespace support
                 return false;
             }
             LARGE_INTEGER size{};
-            const bool have_size = GetFileSizeEx(file, &size) != FALSE;
-            if (have_size) original = static_cast<std::uint64_t>(size.QuadPart);
-            const auto take = have_size ? (std::min)(original, limit) : limit;
-            if (take)
+            bool ok = GetFileSizeEx(file, &size) != FALSE;
+            if (ok)
             {
-                LARGE_INTEGER at{};
-                at.QuadPart = have_size ? static_cast<LONGLONG>(original - take) : 0;
-                if (!SetFilePointerEx(file, at, nullptr, FILE_BEGIN))
+                out.original = static_cast<std::uint64_t>(size.QuadPart);
+                if (out.original > head_bytes)
                 {
-                    CloseHandle(file);
-                    return false;
+                    ok = read_part(file, 0, head_bytes, out.head);
+                    const auto line = out.head.rfind('\n');
+                    out.head.resize(line == std::string::npos ? 0 : line + 1);
                 }
-                out.resize(static_cast<std::size_t>(take));
-                std::size_t done = 0;
-                while (done < out.size())
+                const auto rest = out.original - out.head.size();
+                const auto take = (std::min)(rest, tail_bytes);
+                ok = ok && read_part(file, out.original - take, take, out.tail);
+                if (take < rest)
                 {
-                    DWORD read = 0;
-                    const auto wanted = static_cast<DWORD>((std::min)(out.size() - done, std::size_t{1} << 20));
-                    if (!ReadFile(file, out.data() + done, wanted, &read, nullptr) || !read) break;
-                    done += read;
+                    const auto line = out.tail.find('\n');
+                    out.tail.erase(0, line == std::string::npos ? out.tail.size() : line + 1);
                 }
-                out.resize(done);
-                trimmed = done < original;
-                // A cut can land inside a path such as C:\Users\<name>\...: the rest of the name would no longer
-                // match a redaction. Start the kept part at the next line instead.
-                if (trimmed)
-                {
-                    const auto line = out.find('\n');
-                    out.erase(0, line == std::string::npos ? out.size() : line + 1);
-                }
+                out.omitted = rest - (std::min)(rest, static_cast<std::uint64_t>(out.tail.size()));
             }
             CloseHandle(file);
-            return true;
+            return ok;
+        }
+
+        std::string about(const std::uint64_t bytes)
+        {
+            if (bytes < 1'000'000) return std::to_string((bytes + 999) / 1000) + " KB";
+            const auto tenths = (bytes + 50'000) / 100'000;
+            return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " MB";
         }
 
         bool build_zip(const std::string& readme, const std::vector<std::pair<std::string, std::string>>& files,
@@ -840,10 +859,10 @@ namespace support
                 (copy.modified ? utc_iso(unix_from_filetime(copy.modified)) : "unknown") << "\n";
         if (progress.other) out << "  other files: " << progress.other << "\n";
         if (progress.omitted) out << "  older copies omitted: " << progress.omitted << "\n";
-        out << "Included when available: launcher logs and this game's newest run";
-        if (selection.runs > 1) out << " (up to " << selection.runs << " runs)";
-        if (selection.since_hours) out << "; earlier runs limited to the last " << selection.since_hours << " hours";
-        out << "\n";
+        out << "Included when available: launcher logs and this game's runs";
+        if (selection.since_hours)
+            out << " from the last " << selection.since_hours << " hours, at least the newest " << selection.minimum_runs;
+        out << ", at most " << selection.runs << "\n";
         out << "Settings files: ";
         if (selection.settings) out << "included";
         else if (selection.settings_requested) out << "not included (none of the allowlisted files were found)";
@@ -858,7 +877,7 @@ namespace support
         for (const auto& file : files)
         {
             out << "  " << file.name << " - " << file.bundled << " bytes";
-            if (file.trimmed) out << " (earlier lines trimmed; original " << file.original << " bytes)";
+            if (file.omitted) out << " (about " << about(file.omitted) << " left out; original " << file.original << " bytes)";
             out << "\n";
         }
         if (runs.requested)
@@ -969,15 +988,16 @@ namespace support
             static_cast<std::int64_t>(std::time(nullptr));
         const std::int64_t cutoff = options.since_hours
             ? saved - static_cast<std::int64_t>(options.since_hours) * 3600 : 0;
-        const auto wanted = (std::min)((std::max)(options.runs, std::size_t{1}), std::size_t{5});
+        const auto wanted = (std::max)(options.runs, std::size_t{1});
+        const auto always = (std::max)(options.minimum_runs, std::size_t{1});
 
         std::vector<const candidate*> selected;
         for (const auto& [prefix, log] : edition_logs) selected.push_back(log);
         std::size_t kept_runs = 0;
         for (std::size_t i = 0; i < order.size() && kept_runs < wanted; ++i)
         {
-            // The newest run always goes in; older ones only when they are within `since_hours`.
-            if (kept_runs && cutoff && unix_from_filetime(runs[order[i]].order) < cutoff) continue;
+            // The newest `minimum_runs` always go in; older ones only when they are within `since_hours`.
+            if (kept_runs >= always && cutoff && unix_from_filetime(runs[order[i]].order) < cutoff) continue;
             auto files = run_files[order[i]];
             std::sort(files.begin(), files.end(), [](const candidate* a, const candidate* b) { return a->name < b->name; });
             for (const auto* file : files) selected.push_back(file);
@@ -987,9 +1007,7 @@ namespace support
         struct entry
         {
             std::string name; // a log's bare name, or a settings entry's full ZIP name
-            std::string tail;
-            bool trimmed{};
-            std::uint64_t original{};
+            log_text text;
             bool run_log{};  // a Show 26 run log, shrunk before any launcher log
             bool settings{}; // an allowlisted settings file, never shrunk
         };
@@ -1005,13 +1023,15 @@ namespace support
         std::ranges::stable_sort(literals, std::greater{}, [](const redaction& known) { return known.value.size(); });
         redactor names(literals);
         const auto clean = [&](const std::string& text) { return hide_folders(names.apply(text)); };
+        // Both parts hold whole lines, and the redactor works line by line.
+        const auto clean_log = [&](log_text& log) { log.head = clean(log.head); log.tail = clean(log.tail); };
         std::vector<entry> entries;
         for (const auto* file : selected)
         {
             entry item;
             item.name = file->name;
-            if (!read_tail(file->path, initial_tail, item.tail, item.trimmed, item.original)) continue;
-            item.tail = clean(item.tail);
+            if (!read_log(file->path, item.text)) continue;
+            clean_log(item.text);
             entries.push_back(std::move(item));
         }
         if (!options.launcher_data.empty())
@@ -1027,13 +1047,19 @@ namespace support
                     entry item;
                     const auto name = fs::path(relative).filename();
                     item.name = name.string();
-                    if (!read_tail(folder.path / name, initial_tail, item.tail, item.trimmed, item.original)) continue;
-                    find_pack_names(item.tail, packs);
+                    if (!read_log(folder.path / name, item.text)) continue;
+                    find_pack_names(item.text.head, packs);
+                    find_pack_names(item.text.tail, packs);
                     entries.push_back(std::move(item));
                 }
                 std::ranges::stable_sort(packs, std::greater{}, [](const redaction& pack) { return pack.value.size(); });
                 for (std::size_t i = first; i < entries.size(); ++i)
-                    entries[i].tail = clean(redact_launcher_log(entries[i].tail, packs));
+                {
+                    auto& log = entries[i].text;
+                    log.head = redact_launcher_log(log.head, packs);
+                    log.tail = redact_launcher_log(log.tail, packs);
+                    clean_log(log);
+                }
             }
         }
 
@@ -1050,11 +1076,10 @@ namespace support
                 if (a.time != b.time) return a.time > b.time;
                 return a.name > b.name;
             });
-            const auto folder_wanted = (std::min)((std::max)(options.run_logs_folders, std::size_t{1}), std::size_t{5});
             std::size_t kept_folders = 0;
-            for (std::size_t i = 0; i < folders.size() && kept_folders < folder_wanted; ++i)
+            for (std::size_t i = 0; i < folders.size() && kept_folders < wanted; ++i)
             {
-                if (kept_folders && cutoff && unix_from_filetime(folders[i].time) < cutoff) continue;
+                if (kept_folders >= always && cutoff && unix_from_filetime(folders[i].time) < cutoff) continue;
                 std::vector<candidate> files;
                 collect_run_files(folders[i], files);
                 std::sort(files.begin(), files.end(), [](const candidate& a, const candidate& b)
@@ -1067,13 +1092,14 @@ namespace support
                     entry item;
                     item.name = file.name;
                     item.run_log = true;
-                    if (!read_tail(file.path, initial_tail, item.tail, item.trimmed, item.original)) continue;
-                    item.tail = clean(item.tail);
+                    if (!read_log(file.path, item.text)) continue;
+                    clean_log(item.text);
                     entries.push_back(std::move(item));
                     included = true;
                 }
+                if (!included) continue; // a start that wrote no log takes no place
                 ++kept_folders;
-                if (included) run_logs.ids.push_back(folders[i].name);
+                run_logs.ids.push_back(folders[i].name);
             }
         }
 
@@ -1087,15 +1113,15 @@ namespace support
             item.settings = true;
             if (!extra.path.empty())
             {
-                if (!read_small(extra.path, settings_limit, item.tail, item.original)) continue;
+                if (!read_small(extra.path, settings_limit, item.text.tail, item.text.original)) continue;
             }
             else
             {
                 if (extra.text.size() > settings_limit) continue;
-                item.tail = extra.text;
-                item.original = extra.text.size();
+                item.text.tail = extra.text;
+                item.text.original = extra.text.size();
             }
-            item.tail = clean(item.tail);
+            item.text.tail = clean(item.text.tail);
             entries.push_back(std::move(item));
             settings_included = true;
         }
@@ -1104,7 +1130,8 @@ namespace support
         const auto stamp = utc_stamp(saved);
 
         bundle_selection selection;
-        selection.runs = (std::min)(kept_runs, wanted);
+        selection.runs = wanted;
+        selection.minimum_runs = always;
         selection.since_hours = options.since_hours;
         selection.settings = settings_included;
         selection.settings_requested = options.settings_requested;
@@ -1121,24 +1148,27 @@ namespace support
 
         const std::uint64_t limit = options.max_zip_bytes ? options.max_zip_bytes : default_limit;
         std::vector<std::size_t> keep;
-        for (const auto& item : entries) keep.push_back(item.tail.size());
+        for (const auto& item : entries) keep.push_back(item.text.tail.size());
 
         std::string zip;
+        std::vector<readme_file> listing;
         bool fits = false;
         for (unsigned attempt = 0; attempt < 512 && !fits; ++attempt)
         {
-            std::vector<readme_file> listing;
+            listing.clear();
             std::vector<std::pair<std::string, std::string>> contents;
             for (std::size_t i = 0; i < entries.size(); ++i)
             {
                 const auto& item = entries[i];
-                const bool trimmed = item.trimmed || keep[i] < item.tail.size();
-                std::string bytes;
-                if (trimmed) bytes.append(trim_marker);
-                bytes.append(item.tail, item.tail.size() - keep[i], keep[i]);
+                const auto& log = item.text;
+                const auto from = log.tail.size() - keep[i];
+                const auto omitted = log.omitted + from;
+                auto bytes = log.head;
+                if (omitted) bytes += "[... about " + about(omitted) + " of this log left out here by the launcher ...]\n";
+                bytes.append(log.tail, from);
                 const auto name = item.settings ? item.name : "logs/" + item.name;
                 contents.emplace_back(name, std::move(bytes));
-                listing.push_back({name, contents.back().second.size(), item.original, trimmed});
+                listing.push_back({name, contents.back().second.size(), log.original, omitted});
             }
             auto readme = make_readme(options.facts, listing, saved_utc, run_logs, selection);
             readme = clean(readme);
@@ -1181,6 +1211,14 @@ namespace support
             }
             if (victim == entries.size())
             {
+                // Every end is as short as it gets: now the largest beginning goes.
+                const auto head = std::ranges::max_element(entries, {}, [](const entry& item) { return item.text.head.size(); });
+                if (head != entries.end() && !head->text.head.empty())
+                {
+                    head->text.omitted += head->text.head.size();
+                    head->text.head.clear();
+                    continue;
+                }
                 result.code = "too-large";
                 result.error = "The logs could not be reduced enough to fit Discord's upload limit.";
                 return result;
@@ -1244,11 +1282,10 @@ namespace support
         result.zip_bytes = zip.size();
         for (std::size_t i = 0; i < entries.size(); ++i)
         {
-            const bool trimmed = entries[i].trimmed || keep[i] < entries[i].tail.size();
-            result.total_bytes += keep[i] + (trimmed ? trim_marker.size() : 0);
+            result.total_bytes += listing[i].bundled;
             if (entries[i].settings) continue;
             result.files.push_back(entries[i].name);
-            if (trimmed) result.trimmed.push_back(entries[i].name);
+            if (listing[i].omitted) result.trimmed.push_back(entries[i].name);
         }
         return result;
     }

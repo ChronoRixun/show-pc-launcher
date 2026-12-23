@@ -11,6 +11,7 @@
 
 #include <filesystem>
 #include <chrono>
+#include <ctime>
 #include <fstream>
 #include <stdexcept>
 #include <string_view>
@@ -315,11 +316,9 @@ TEST(log_bundle_caps_the_zip_and_marks_trimmed_tails)
     CHECK(fs::file_size(result.path) <= 9000000);
     CHECK(!result.trimmed.empty());
     const auto readme = zip_entry(result.path, "README.txt");
-    CHECK(has(readme, "earlier lines trimmed"));
-    const auto marker = std::string("[... earlier lines trimmed by the launcher ...]\n");
-    CHECK(zip_entry(result.path, "logs/" + result.trimmed.front()).starts_with(marker));
+    CHECK(has(readme, " left out; original 1572864 bytes)"));
     for (const auto& name : result.trimmed)
-        CHECK(zip_entry(result.path, "logs/" + name).starts_with(marker));
+        CHECK(has(zip_entry(result.path, "logs/" + name), " of this log left out here by the launcher ...]\n"));
 }
 
 TEST(log_bundle_never_overwrites_a_saved_zip)
@@ -636,31 +635,114 @@ TEST(log_bundle_reviews_and_redacts_both_launcher_logs)
     CHECK(linked.planned.front().name == "logs/show-pc.log");
 }
 
-TEST(log_bundle_includes_the_two_newest_show26_run_folders)
+TEST(log_bundle_keeps_a_day_of_show26_run_folders_but_at_least_three)
 {
     bundle_fixture fixture;
     const auto runs = fixture.run_logs();
-    // Two run folders share a time: the newer name wins the tie, and the older folder is left out.
-    bundle_fixture::write(runs / "20261210-120000-online-aaaaaaaa/a-game.log", "oldest\n");
-    set_folder_time(runs / "20261210-120000-online-aaaaaaaa", 30);
-    bundle_fixture::write(runs / "20261211-120000-online-bbbbbbbb/a-game.log", "second\n");
-    set_folder_time(runs / "20261211-120000-online-bbbbbbbb", 20);
-    bundle_fixture::write(runs / "20261212-120000-online-cccccccc/a-game.log", "newest\n");
-    set_folder_time(runs / "20261212-120000-online-cccccccc", 10);
-    // A plain file in the run root is not a run folder.
+    const auto add = [&](const std::string& id, const int hours)
+    {
+        bundle_fixture::write(runs / id / "a-game.log", id + "\n");
+        set_folder_time(runs / id, hours);
+    };
+    add("20261210-120000-online-aaaaaaaa", 60);
+    add("20261211-120000-online-bbbbbbbb", 50);
+    add("20261212-120000-online-cccccccc", 40);
+    add("20261213-120000-online-dddddddd", 30);
+    // A plain file in the run root is not a run folder, and a start without a log takes no place.
     bundle_fixture::write(runs / "stray.log", "stray\n");
+    fs::create_directories(runs / "20261214-120000-online-eeeeeeee");
 
     auto options = options_for(fixture);
     options.run_logs_root = runs;
-    const auto result = support::create_bundle(options);
+    options.unix_seconds = static_cast<std::int64_t>(std::time(nullptr));
+    const auto old = support::create_bundle(options);
+    CHECK(old.success);
+    CHECK(old.files == std::vector<std::string>({"run/20261213-120000-online-dddddddd/a-game.log",
+        "run/20261212-120000-online-cccccccc/a-game.log", "run/20261211-120000-online-bbbbbbbb/a-game.log"}));
+    const auto readme = zip_entry(old.path, "README.txt");
+    CHECK(has(readme, "Game run logs: 20261213-120000-online-dddddddd, 20261212-120000-online-cccccccc, 20261211-120000-online-bbbbbbbb\n"));
+    CHECK(has(readme, "this game's runs from the last 24 hours, at least the newest 3, at most 10\n"));
+
+    // A busy day: ten starts at most, and none from before it.
+    for (int i = 0; i < 12; ++i) add("20261215-1200" + std::to_string(10 + i) + "-online-ffffffff", 13 - i);
+    const auto busy = support::create_bundle(options);
+    CHECK(busy.success);
+    CHECK(busy.files.size() == 10);
+    CHECK(busy.files.front() == "run/20261215-120021-online-ffffffff/a-game.log");
+    CHECK(busy.files.back() == "run/20261215-120012-online-ffffffff/a-game.log");
+}
+
+TEST(log_bundle_keeps_the_beginning_and_the_end_of_a_long_log)
+{
+    bundle_fixture fixture;
+    const auto name = std::string("engine-20261210-180531-650-1.log");
+    std::string text = "version 1.2.3, switch on\n";
+    while (text.size() < 9 * 1024 * 1024) text += "frame " + std::to_string(text.size()) + " drawn\n";
+    text += "last line\n";
+    bundle_fixture::write(fixture.logs() / name, text);
+    // Exactly what fits stays whole, without a cut line.
+    const auto whole_name = std::string("engine-20261211-180531-651-1.log");
+    const auto whole = text.substr(0, text.find('\n', 4 * 1024 * 1024) + 1);
+    bundle_fixture::write(fixture.logs() / whole_name, whole);
+
+    const auto result = support::create_bundle(options_for(fixture));
     CHECK(result.success);
-    CHECK(has_name(result.files, "run/20261212-120000-online-cccccccc/a-game.log"));
-    CHECK(has_name(result.files, "run/20261211-120000-online-bbbbbbbb/a-game.log"));
-    CHECK(!has_name(result.files, "run/20261210-120000-online-aaaaaaaa/a-game.log"));
-    CHECK(!has_name(result.files, "run/stray.log"));
-    CHECK(has_name(zip_names(result.path), "logs/run/20261212-120000-online-cccccccc/a-game.log"));
-    const auto readme = zip_entry(result.path, "README.txt");
-    CHECK(has(readme, "Game run logs: 20261212-120000-online-cccccccc, 20261211-120000-online-bbbbbbbb"));
+    CHECK(result.trimmed == std::vector<std::string>({name}));
+    CHECK(zip_entry(result.path, "logs/" + whole_name) == whole);
+    const auto entry = zip_entry(result.path, "logs/" + name);
+    CHECK(entry.starts_with("version 1.2.3, switch on\n"));
+    CHECK(entry.ends_with("last line\n"));
+    CHECK(entry.size() > 4 * 1024 * 1024 + 290 * 1024 && entry.size() < 4 * 1024 * 1024 + 301 * 1024);
+    // Whole lines on both sides, and the line says how much is missing: 9 MiB less 4 MiB and 300 KiB.
+    const auto cut = entry.find("[... about 4.9 MB of this log left out here by the launcher ...]\nframe ");
+    CHECK(cut != std::string::npos && cut > 290 * 1024 && cut <= 300 * 1024);
+    CHECK(entry.substr(cut - 7, 7) == " drawn\n");
+    CHECK(has(zip_entry(result.path, "README.txt"),
+        name + " - " + std::to_string(entry.size()) + " bytes (about 4.9 MB left out; original " + std::to_string(text.size()) + " bytes)"));
+}
+
+// Both cuts land inside a line that names the player, at many positions: neither side may keep a piece of it.
+TEST(log_bundle_cuts_never_leave_part_of_a_name)
+{
+    constexpr std::size_t head = 300 * 1024;
+    constexpr std::size_t tail = 4 * 1024 * 1024;
+    const auto line = "npid='PlayerOne' on FIXTURE-PC opens " + guest + "\\Games\\a.bin\n";
+    const auto fill = [](std::string& text, const std::size_t size)
+    {
+        while (size - text.size() > 4096) text += std::string(4095, '.') + "\n";
+        if (text.size() < size) text += std::string(size - text.size() - 1, '.') + "\n";
+    };
+    std::vector<std::size_t> positions{1, line.size() - 1, line.size()};
+    for (std::size_t inside = 0; inside < line.size(); inside += 5) positions.push_back(inside);
+    for (const auto inside : positions)
+    {
+        bundle_fixture fixture;
+        const auto name = std::string("engine-20261210-180531-660-1.log");
+        std::string text;
+        fill(text, head - inside);          // the first cut lands `inside` bytes into this line
+        text += line;
+        fill(text, head + 256 * 1024);
+        text += line;                       // ... and the second one into this line
+        std::string last;
+        fill(last, tail - (line.size() - inside));
+        text += last;
+        bundle_fixture::write(fixture.logs() / name, text);
+
+        const auto result = support::create_bundle(options_for(fixture));
+        CHECK(result.success);
+        const auto entry = zip_entry(result.path, "logs/" + name);
+        CHECK(has(entry, " of this log left out here by the launcher ...]\n"));
+        // Only whole masked lines may be left beside the dots and the cut line.
+        for (std::size_t at = 0; at < entry.size();)
+        {
+            const auto next = entry.find('\n', at);
+            CHECK(next != std::string::npos);
+            const auto row = std::string_view(entry).substr(at, next - at);
+            CHECK(row.find_first_not_of('.') == row.npos || row.starts_with("[... about ") ||
+                (row.starts_with("npid='Player A' on %COMPUTERNAME% opens %USERPROFILE%\\") && row.ends_with("a.bin")));
+            at = next + 1;
+        }
+    }
 }
 
 TEST(log_bundle_skips_a_linked_show26_run_folder)
@@ -709,7 +791,7 @@ TEST(log_bundle_tail_trims_show26_run_logs_before_launcher_logs)
     CHECK(!has_name(result.trimmed, "prepare-20261210-180531-620-1.log"));
     CHECK(zip_entry(result.path, "logs/" + engine_name) == engine);
     const auto game = zip_entry(result.path, "logs/run/" + id + "/a-game.log");
-    CHECK(game.starts_with(std::string("[... earlier lines trimmed by the launcher ...]\n")));
+    CHECK(has(game, " MB of this log left out here by the launcher ...]\n"));
     CHECK(has(zip_entry(result.path, "README.txt"), "logs/run/" + id + "/a-game.log"));
 }
 
@@ -824,7 +906,7 @@ TEST(log_bundle_runs_option_keeps_the_one_or_three_newest)
     CHECK(!has_name(second.files, "engine-20250101-010101-800-1.log"));
 }
 
-TEST(log_bundle_since_hours_excludes_old_runs_but_keeps_the_newest)
+TEST(log_bundle_since_hours_excludes_old_runs_but_keeps_the_minimum)
 {
     // 2026-06-10T00:00:00Z: the newest run is recent, the other two are older than 24 hours.
     constexpr std::int64_t now = 1781049600;
@@ -833,6 +915,7 @@ TEST(log_bundle_since_hours_excludes_old_runs_but_keeps_the_newest)
         bundle_fixture::write(fixture.logs() / ("engine-" + std::string(suffix) + ".log"), "run\n");
     auto options = options_for(fixture);
     options.runs = 5;
+    options.minimum_runs = 1;
     options.since_hours = 24;
     options.unix_seconds = now;
     const auto recent = support::create_bundle(options);
@@ -846,12 +929,16 @@ TEST(log_bundle_since_hours_excludes_old_runs_but_keeps_the_newest)
     bundle_fixture::write(old_fixture.logs() / "engine-20250102-010101-821-1.log", "older\n");
     auto old_options = options_for(old_fixture);
     old_options.runs = 5;
+    old_options.minimum_runs = 1;
     old_options.since_hours = 24;
     old_options.unix_seconds = now;
     const auto old = support::create_bundle(old_options);
     CHECK(old.success);
     CHECK(old.files.size() == 1);
     CHECK(has_name(old.files, "engine-20250102-010101-821-1.log"));
+
+    old_options.minimum_runs = 3;
+    CHECK(support::create_bundle(old_options).files.size() == 2);
 }
 
 TEST(log_bundle_settings_allowlist_offers_only_ini_files_and_the_mods_list)

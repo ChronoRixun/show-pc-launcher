@@ -93,7 +93,8 @@ namespace support
     // What the README says the player chose to include.
     struct bundle_selection
     {
-        std::size_t runs = 0;            // runs requested (1..5)
+        std::size_t runs = 0;            // at most this many
+        std::size_t minimum_runs = 0;    // whatever their age
         std::size_t since_hours = 0;     // 0: no age limit
         bool settings = false;           // at least one settings file is in the bundle
         bool settings_requested = false; // the player chose settings files
@@ -104,7 +105,7 @@ namespace support
         std::string name;
         std::uint64_t bundled{};
         std::uint64_t original{};
-        bool trimmed{};
+        std::uint64_t omitted{}; // 0: the whole file is in the ZIP
     };
 
     struct bundle_options
@@ -128,15 +129,15 @@ namespace support
         // 0: now (UTC). Tests pin it so the file name is known.
         std::int64_t unix_seconds{0};
         // Show 26 only: the game's own run logs, <show26 root>/run/logs/<run-id>/<file>. The newest
-        // `run_logs_folders` plain run folders are read one level deep; a missing folder is not an error.
+        // plain run folders with logs are read one level deep; a missing folder is not an error.
         // Empty for the other games.
         std::filesystem::path run_logs_root;
-        std::size_t run_logs_folders = 2;
-        // Runs to keep, newest first. Applies to the logs folder's runs and to the Show 26 run folders.
-        std::size_t runs = 3;
-        // 0: no age limit. Otherwise the newest run is always kept and only runs newer than this many
-        // hours join it.
-        std::size_t since_hours = 0;
+        // Runs to keep, newest first: everything from the last `since_hours` (0: no age limit), but at least
+        // `minimum_runs` and at most `runs`. Applies to the logs folder's runs and, separately, to the
+        // Show 26 run folders.
+        std::size_t runs = 10;
+        std::size_t minimum_runs = 3;
+        std::size_t since_hours = 24;
         // The allowlist in support/settings_files.hpp: generated text or small files to include beside
         // the logs. Never game files, saves, keys or keys' certificates.
         std::vector<extra_file> settings;
