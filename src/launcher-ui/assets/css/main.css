@@ -188,6 +188,7 @@ svg { flex: none; }
   border-radius: 8px; box-shadow: 0 10px 24px rgba(0,0,0,.45);
 }
 .game-overflow-menu .btn { justify-content: flex-start; }
+#start-over-path { user-select: text; overflow-wrap: anywhere; }
 
 /* ---------- buttons ---------- */
 .btn {

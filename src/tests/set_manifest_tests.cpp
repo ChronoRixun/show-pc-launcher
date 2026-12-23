@@ -106,6 +106,36 @@ TEST(set_manifest_carries_overlay_support_only_to_the_emulator)
         CHECK(!set_manifest::parse(set_json("0.2.9", "stable", {}, extra), error));
 }
 
+TEST(set_manifest_carries_start_over_only_to_supported_server_parts)
+{
+    const std::vector<parts::file> files{{"fixture.bin", 1, std::string(64, 'a')}};
+    for (const std::string_view game : {"show20", "show21", "show22", "show23", "show24", "show24intl"})
+    {
+        for (const auto* caps : {R"("capabilities":["start-over-v1","future-v1","offline-only-v1"],)",
+            R"("capabilities":["start-over-v2","offline-only-v1"],)", ""})
+        {
+            std::string error;
+            auto source = set_json("0.2.9", "stable", {}, caps);
+            for (auto at = source.find("show23"); at != source.npos; at = source.find("show23", at + game.size()))
+                source.replace(at, 6, game);
+            const auto set = set_manifest::parse(source, error);
+            CHECK(set);
+            if (!set) continue;
+            const bool available = (game == "show20" || game == "show23" || game == "show24") &&
+                std::string_view(caps).find("\"start-over-v1\"") != std::string_view::npos;
+            CHECK(set->start_over == available);
+            parts::installed_runtime runtime;
+            for (const auto part : set_manifest::runtime_parts)
+            {
+                auto manifest = parts::parse(set_manifest::part_manifest_json(*set, part, files), error);
+                CHECK(manifest && manifest->start_over == (available && part == parts::id::server));
+                runtime.manifests[parts::index(part)] = std::move(manifest);
+            }
+            CHECK(parts::supports_start_over(runtime) == available);
+        }
+    }
+}
+
 TEST(set_manifest_carries_show20_ratings_support_only_to_the_server)
 {
     std::string error;

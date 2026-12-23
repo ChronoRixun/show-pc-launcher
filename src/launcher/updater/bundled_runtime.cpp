@@ -521,7 +521,7 @@ namespace parts
                 lhs.min_launcher == rhs.min_launcher && lhs.compatibility == rhs.compatibility &&
                 lhs.ratings_import == rhs.ratings_import && lhs.pvp_online == rhs.pvp_online &&
                 lhs.pvp_dd_modes == rhs.pvp_dd_modes && lhs.mod_folder_files == rhs.mod_folder_files &&
-                lhs.face_import == rhs.face_import && lhs.art_overlay_108 == rhs.art_overlay_108 &&
+                lhs.start_over == rhs.start_over && lhs.face_import == rhs.face_import && lhs.art_overlay_108 == rhs.art_overlay_108 &&
                 lhs.international_classic == rhs.international_classic && lhs.offline_only == rhs.offline_only &&
                 std::ranges::is_permutation(lhs.files, rhs.files, [](const auto& left, const auto& right)
                 {
@@ -640,12 +640,17 @@ namespace parts
         if (handle_) CloseHandle(handle_);
     }
 
+    bool runtime_has_process(const installed_runtime& runtime)
+    {
+        return runtime_process_running(runtime.root);
+    }
+
     bool runtime_in_use(const fs::path& install)
     {
         bool busy = false;
         const auto handle = open_lease(install, true, false, busy);
         if (handle) CloseHandle(handle);
-        return busy || runtime_process_running(read_runtime(install).root);
+        return busy || runtime_has_process(read_runtime(install));
     }
 
     bool lists_server_files(const installed_runtime& runtime, const server_files required)
@@ -888,6 +893,7 @@ namespace parts
             supports_pvp_online(active) == supports_pvp_online(source) &&
             supports_pvp_dd_modes(active) == supports_pvp_dd_modes(source) &&
             supports_mod_folder_files(active) == supports_mod_folder_files(source) &&
+            supports_start_over(active) == supports_start_over(source) &&
             supports_face_import(active) == supports_face_import(source) &&
             supports_art_overlay_108(active) == supports_art_overlay_108(source) &&
             matching_edition(active, required) && offline_only(active) == offline_only(source) &&

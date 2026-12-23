@@ -3,6 +3,7 @@
 
 #include "cef/cef_ui.hpp"
 #include "games/game.hpp"
+#include "games/start_over.hpp"
 #include "mods/roster_saves.hpp"
 #include "show23/input_paths.hpp"
 #include "updater/part_store.hpp"
@@ -92,7 +93,7 @@ namespace commands::roster_commands
                 finish(response, "failed");
                 return;
             }
-            if (current.active)
+            if (current.active || start_over::busy_for(game))
             {
                 finish(response, "busy");
                 return;
@@ -155,6 +156,12 @@ namespace commands::roster_commands
         listing.AddMember("running", running, a);
         listing.AddMember("saves", saves, a);
         response.AddMember("rosterSaves", listing, a);
+    }
+
+    bool active(std::string_view game)
+    {
+        std::lock_guard lock(job_mutex);
+        return current.active && current.game == game;
     }
 
     void stop_worker()

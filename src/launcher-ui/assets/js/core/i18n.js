@@ -1,6 +1,23 @@
 (function () {
     const translations = {
         "en": {
+            "startOver": {
+                "menu": "Start over in Diamond Dynasty…",
+                "title": "Start over in Diamond Dynasty?",
+                "warning": "Your cards, Stubs, squads and program progress in {{game}} are set aside, and you start from the beginning. Your profile level, online records and the equipment you own go with them, also in Road to the Show. Your careers, Franchise saves, rosters, downloaded cards and settings stay. A copy of your old progress is kept. Nothing is deleted.",
+                "warning20": "You start from the beginning in {{game}}. Your team, cards, Stubs, packs, level and program progress are set aside. Your rosters, card pictures, settings and Road to the Show and Franchise saves stay. A copy of your old progress is kept. Nothing is deleted.",
+                "warning26": "Your cards, Stubs, squads and program progress in {{game}} are set aside, and you start from the beginning. Your team name is new, too, and bats you earned in Diamond Dynasty also disappear from Road to the Show. Your careers, Franchise saves, rosters, downloaded cards and settings stay. A copy of your old progress is kept. Nothing is deleted.",
+                "confirm": "Start over",
+                "busy": "Wait for Play, setup, imports, roster changes, updates or another reset to finish.",
+                "running": "Setting aside Diamond Dynasty progress…",
+                "done": "Done. The next Play starts a new Diamond Dynasty.",
+                "nothingToReset": "There was no progress to set aside.",
+                "unavailable": "Starting over is unavailable for this installation.",
+                "unconfirmed": "Starting over could not be done or could not be confirmed.",
+                "openFolder": "Open folder",
+                "openLogs": "Open logs",
+                "folderUnavailable": "Could not open the progress folder."
+            },
             "show26Cards": {
                 "update": "Update cards",
                 "verify": "Verify card files",
@@ -1447,6 +1464,23 @@
             }
         },
         "fr": {
+            "startOver": {
+                "menu": "Recommencer dans Diamond Dynasty…",
+                "title": "Recommencer dans Diamond Dynasty ?",
+                "warning": "Vos cartes, Stubs, équipes et votre progression dans les programmes de {{game}} sont mis de côté. Vous repartez de zéro. Votre niveau de profil, vos résultats en ligne et l’équipement que vous possédez sont aussi mis de côté, y compris dans Road to the Show. Vos carrières, sauvegardes de Franchise, effectifs, cartes téléchargées et paramètres sont conservés. Une copie de votre ancienne progression est conservée. Rien n’est supprimé.",
+                "warning20": "Vous repartez de zéro dans {{game}}. Votre équipe, vos cartes, Stubs et packs, votre niveau et votre progression dans les programmes sont mis de côté. Vos effectifs, images des cartes, paramètres et sauvegardes de Road to the Show et de Franchise sont conservés. Une copie de votre ancienne progression est conservée. Rien n’est supprimé.",
+                "warning26": "Vos cartes, Stubs, équipes et votre progression dans les programmes de {{game}} sont mis de côté. Vous repartez de zéro. Votre équipe aura aussi un nouveau nom, et les battes gagnées dans Diamond Dynasty disparaissent également de Road to the Show. Vos carrières, sauvegardes de Franchise, effectifs, cartes téléchargées et paramètres sont conservés. Une copie de votre ancienne progression est conservée. Rien n’est supprimé.",
+                "confirm": "Recommencer",
+                "busy": "Attendez la fin du jeu, de la configuration, des imports, des changements d’effectif, des mises à jour ou d’une réinitialisation en cours.",
+                "running": "Mise de côté de la progression dans Diamond Dynasty…",
+                "done": "Terminé. La prochaine fois que vous choisirez Jouer, vous commencerez une nouvelle Diamond Dynasty.",
+                "nothingToReset": "Il n’y avait aucune progression à mettre de côté.",
+                "unavailable": "Cette installation ne permet pas de recommencer.",
+                "unconfirmed": "Impossible de recommencer ou de confirmer que l’opération a réussi.",
+                "openFolder": "Ouvrir le dossier",
+                "openLogs": "Ouvrir les journaux",
+                "folderUnavailable": "Impossible d’ouvrir le dossier de progression."
+            },
             "show26Cards": {
                 "update": "Mettre les cartes à jour",
                 "verify": "Vérifier les fichiers des cartes",
@@ -2883,6 +2917,23 @@
             }
         },
         "es": {
+            "startOver": {
+                "menu": "Empezar de cero en Diamond Dynasty…",
+                "title": "¿Empezar de cero en Diamond Dynasty?",
+                "warning": "Tus cartas, Stubs, equipos y progreso en los programas de {{game}} se guardarán aparte y empezarás de cero. También se guardarán aparte tu nivel de perfil, tus resultados en línea y el equipamiento que posees, incluido el que usas en Road to the Show. Se conservan tus carreras, partidas de Franquicia, plantillas, cartas descargadas y ajustes. Se guarda una copia del progreso anterior. No se borra nada.",
+                "warning20": "Empezarás de cero en {{game}}. Tu equipo, cartas, Stubs, sobres, nivel y progreso en los programas se guardarán aparte. Se conservan tus plantillas, imágenes de cartas, ajustes y partidas de Road to the Show y Franquicia. Se guarda una copia del progreso anterior. No se borra nada.",
+                "warning26": "Tus cartas, Stubs, equipos y progreso en los programas de {{game}} se guardarán aparte y empezarás de cero. Tu equipo también tendrá un nombre nuevo. Los bates que ganaste en Diamond Dynasty dejarán de estar disponibles en Road to the Show. Se conservan tus carreras, partidas de Franquicia, plantillas, cartas descargadas y ajustes. Se guarda una copia del progreso anterior. No se borra nada.",
+                "confirm": "Empezar de cero",
+                "busy": "Espera a que termine la partida, la configuración, las importaciones, los cambios de plantilla, las actualizaciones o el reinicio en curso.",
+                "running": "Guardando aparte el progreso de Diamond Dynasty…",
+                "done": "Listo. La próxima vez que pulses Jugar, empezarás una nueva Diamond Dynasty.",
+                "nothingToReset": "No había progreso que guardar aparte.",
+                "unavailable": "Esta instalación no permite empezar de cero.",
+                "unconfirmed": "No se pudo empezar de cero o confirmar el resultado.",
+                "openFolder": "Abrir carpeta",
+                "openLogs": "Abrir registros",
+                "folderUnavailable": "No se pudo abrir la carpeta de progreso."
+            },
             "show26Cards": {
                 "update": "Actualizar cartas",
                 "verify": "Verificar archivos de cartas",
@@ -4319,6 +4370,23 @@
             }
         },
         "ru": {
+            "startOver": {
+                "menu": "Начать заново в Diamond Dynasty…",
+                "title": "Начать заново в Diamond Dynasty?",
+                "warning": "Ваши карточки, Stubs, составы и прогресс в программах {{game}} будут сохранены отдельно. Вы начнёте с нуля. Уровень профиля, результаты сетевых игр и принадлежащая вам экипировка тоже будут сохранены отдельно, в том числе экипировка из Road to the Show. Карьеры, сохранения Franchise, ростеры, скачанные карточки и настройки останутся. Копия прежнего прогресса сохранится. Ничего не удаляется.",
+                "warning20": "Вы начнёте с нуля в {{game}}. Ваша команда, карточки, Stubs, наборы, уровень и прогресс в программах будут сохранены отдельно. Ростеры, изображения карточек, настройки и сохранения Road to the Show и Franchise останутся. Копия прежнего прогресса сохранится. Ничего не удаляется.",
+                "warning26": "Ваши карточки, Stubs, составы и прогресс в программах {{game}} будут сохранены отдельно. Вы начнёте с нуля. У команды также будет новое название, а биты, заработанные в Diamond Dynasty, исчезнут и из Road to the Show. Карьеры, сохранения Franchise, ростеры, скачанные карточки и настройки останутся. Копия прежнего прогресса сохранится. Ничего не удаляется.",
+                "confirm": "Начать заново",
+                "busy": "Дождитесь завершения игры, настройки, импорта, изменений ростеров, обновлений или текущего сброса.",
+                "running": "Сохранение прежнего прогресса Diamond Dynasty…",
+                "done": "Готово. При следующем нажатии «Играть» начнётся новая Diamond Dynasty.",
+                "nothingToReset": "Прогресса для сохранения не было.",
+                "unavailable": "В этой установке нельзя начать заново.",
+                "unconfirmed": "Не удалось начать заново или подтвердить результат.",
+                "openFolder": "Открыть папку",
+                "openLogs": "Открыть журналы",
+                "folderUnavailable": "Не удалось открыть папку прогресса."
+            },
             "show26Cards": {
                 "update": "Обновить карточки",
                 "verify": "Проверить файлы карточек",

@@ -61,6 +61,19 @@ namespace commands::ui_commands
         {
             response.SetBool(false);
             if (!value.IsObject() || value.HasMember("path")) return;
+            if (value.HasMember("kind") && value["kind"].IsString() &&
+                std::string_view(value["kind"].GetString(), value["kind"].GetStringLength()) == "start-over")
+            {
+                const auto game = value.FindMember("game");
+                if (game == value.MemberEnd() || !game->value.IsString()) return;
+                const auto folder = commands::start_over_folder({game->value.GetString(), game->value.GetStringLength()});
+                if (folder.empty()) return;
+                const auto directory = show23::input_paths::inspect(folder);
+                if (!directory.directory || directory.error != show23::input_paths::path_error::none) return;
+                if (!utils::test_instance::active()) open_directory(directory);
+                response.SetBool(true);
+                return;
+            }
             std::optional<std::string_view> name;
             if (const auto member = value.FindMember("name"); member != value.MemberEnd())
             {
@@ -96,11 +109,13 @@ namespace commands::ui_commands
             {
                 return request.IsObject() && request.HasMember(name) && request[name].IsTrue();
             };
-            if (commands::active_close_work() && !flag("confirmed"))
+            const auto work = commands::active_close_work();
+            if (work && !flag("confirmed"))
             {
                 cef_ui.execute_javascript("window.requestLauncherClose?.()");
                 return;
             }
+            if (work.reset) return;
             commands::begin_shutdown();
             if (flag("force")) commands::cut_server_stops();
             else if (commands::sessions_play_active())

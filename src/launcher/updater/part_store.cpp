@@ -160,6 +160,12 @@ namespace parts
             server && server->mod_folder_files;
     }
 
+    bool supports_start_over(const installed_runtime& runtime)
+    {
+        const auto& server = runtime.manifests[index(id::server)];
+        return runtime.error.empty() && server && server->start_over;
+    }
+
     bool supports_face_import(const installed_runtime& runtime)
     {
         const auto& server = runtime.manifests[index(id::server)];

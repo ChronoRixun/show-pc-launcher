@@ -53,6 +53,7 @@ namespace show26
                     return entry.IsString() && std::string_view(entry.GetString(), entry.GetStringLength()) == name;
                 });
         };
+        support.start_over = has_capability("start-over-v1");
         support.card_checks |= has_capability("card-checks-v1");
         if (!doc.HasMember("render_sizes") || !doc["render_sizes"].IsArray() ||
             !doc.HasMember("experimental_render_sizes") || !doc["experimental_render_sizes"].IsArray()) return support;

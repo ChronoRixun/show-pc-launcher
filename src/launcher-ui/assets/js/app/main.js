@@ -347,6 +347,69 @@
         else if (wasOpen && restoreFocus) toggle.focus();
     }
 
+    function canOfferStartOver(tile) {
+        return ['show20', 'show23', 'show24', 'show26'].includes(tile.desc.key) &&
+            !windowsOnly(tile) && !tile.game.gameMissing && (tile.game.ready || tile.game.setUp) &&
+            tile.game.startOver === true;
+    }
+
+    function startOverBusy(tile) {
+        const game = tile.game;
+        return tiles().some(owner => owner.startingOver) || game.startOverBusy || game.busy ||
+            game.runtimeInUse || game.cardImporting || phaseActive(tile) || tile.startingPlay ||
+            tile.setupBusy || tile.verifying || tile.startingCards || tile.cards.busy || tile.gameUpdate ||
+            tile.repairing || state.startup.waiting || state.startup.deferred;
+    }
+
+    function paintStartOver(tile) {
+        const button = $('start-over');
+        button.hidden = !canOfferStartOver(tile);
+        button.disabled = !!startOverBusy(tile);
+        status('start-over-busy', !button.hidden && button.disabled ? t('startOver.busy') : '');
+        const report = tile.startOverResult;
+        const message = tile.startingOver ? t('startOver.running') : !report ? '' :
+            report.status === 'error' ? report.error : t('startOver.' + report.status);
+        $('start-over-result').hidden = !message;
+        $('start-over-status').textContent = message || '';
+        const folder = !tile.startingOver && ['done', 'error', 'unconfirmed'].includes(report?.status) ? report.folder : '';
+        status('start-over-path', folder);
+        $('start-over-folder').hidden = !folder;
+        $('start-over-logs').hidden = tile.startingOver || report?.status !== 'unconfirmed';
+    }
+
+    async function startOver(tile) {
+        if (!canOfferStartOver(tile) || startOverBusy(tile) || state.confirmingStartOver) return;
+        setGameMore(false, true);
+        state.confirmingStartOver = true;
+        let choice;
+        try {
+            const variant = tile.desc.key === 'show20' ? 'warning20' : tile.desc.key === 'show26' ? 'warning26' : 'warning';
+            choice = await window.showMessageBox(t('startOver.title'),
+                t('startOver.' + variant, { game: tile.desc.displayName }),
+                [{ label: t('common.cancel'), cancel: true }, { label: t('startOver.confirm'), danger: true }]);
+        } finally {
+            state.confirmingStartOver = false;
+        }
+        if (choice !== 1 || !isCurrent(tile) || startOverBusy(tile)) return;
+        tile.startingOver = true;
+        paintHome();
+        const payload = { game: tile.desc.key };
+        let report;
+        try {
+            report = await run('start-over', payload);
+            while (report?.status === 'running') {
+                await sleep(250);
+                report = await run('get-start-over', payload);
+            }
+        } finally {
+            const finished = ['done', 'nothingToReset', 'error', 'busy', 'unavailable', 'unconfirmed'];
+            tile.startOverResult = finished.includes(report?.status) ? report : { status: 'unconfirmed' };
+            tile.startingOver = false;
+            paintHome();
+            await gameState(tile);
+        }
+    }
+
     function paintHome() {
         const tile = cur();
         if (!tile) return;
@@ -416,7 +479,7 @@
         status('runtime-update-result', tile.results.update);
         const updateAction = $('launcher-update-action');
         if (window.LauncherUpdate.status?.state === 'ready') updateAction.disabled = restartBlocked();
-        $('play').disabled = previewBusy || !canPlay || locked || active || tile.startingPlay ||
+        $('play').disabled = tile.startingOver || previewBusy || !canPlay || locked || active || tile.startingPlay ||
             (game.runtimeInUse && !game.cardImporting) || tile.repairing || !!shared || !!originalsBlocked || !!tile.originalsAction;
         $('play').hidden = active;
         $('show26-play-offline').hidden = !preview || !setUp || active;
@@ -466,7 +529,8 @@
         $('setup-open').disabled = $('setup-again').disabled = unsupported || !!previewBusy || !!locked;
         $('setup-again').hidden = setupUnavailable || !setUp;
         const more = $('game-more');
-        more.parentElement.hidden = $('setup-again').hidden && $('remove-game-copy').hidden;
+        paintStartOver(tile);
+        more.parentElement.hidden = $('setup-again').hidden && $('remove-game-copy').hidden && $('start-over').hidden;
         if (more.parentElement.hidden) setGameMore(false);
         $('home-before').hidden = preview || setUp || missing;
         const baseOnly = tile.desc.updateVersion === '';
@@ -709,7 +773,7 @@
 
     function restartBlocked() {
         return tiles().some(tile => !!(tile.game.runtimeInUse || tile.startingPlay || phaseActive(tile) ||
-            tile.cards.busy || tile.setupBusy || tile.repairing || tile.followingRuntime || tile.gameUpdate ||
+            tile.cards.busy || tile.setupBusy || tile.repairing || tile.followingRuntime || tile.gameUpdate || tile.startingOver ||
             (tile.desc.features.preview && (tile.verifying || tile.startingCards || tile.game.busy))));
     }
 
@@ -800,7 +864,7 @@
                     tile.game = status;
                     if (status.modsKnown) {
                         applyShow26Mods(tile);
-                        if (status.cardChecks && isCurrent(tile)) paintHome();
+                        if ((status.cardChecks || status.startOver) && isCurrent(tile)) paintHome();
                         return;
                     }
                 }
@@ -3380,6 +3444,10 @@
 
     async function requestLauncherClose() {
         if (state.finishNamePrompt) { state.finishNamePrompt(true); return; }
+        if (state.confirmingStartOver) {
+            document.querySelector('#message-box [data-escape]')?.click();
+            return;
+        }
         if (state.confirmingClose) return;
         state.confirmingClose = true;
         try {
@@ -3394,6 +3462,7 @@
                 return;
             }
             const work = await run('get-close-work') || {};
+            if (work.startOver || tiles().some(tile => tile.startingOver)) return;
             const playOnly = work.play && !work.cards && !work.setup && !work.verify && !work.previewCards;
             const lines = [work.play && t('play.closeBody'), work.cards && t('cards.closeBody'),
                 work.previewCards && t('cards.closePreview'), work.setup && t('cards.closeSetup'),
@@ -3411,10 +3480,11 @@
 
     async function startPlay(mode) {
         const tile = cur();
-        if (windowsOnly(tile) || tile.followingPlay || tile.startingPlay ||
+        if (windowsOnly(tile) || tile.startingOver || tile.followingPlay || tile.startingPlay ||
             tile.game.originals?.busy || tile.game.originals?.state === 'missing' || tile.originalsAction ||
             (tile.desc.features.preview && (tile.cards.busy || tile.startingCards))) return;
         tile.startingPlay = true;
+        delete tile.startOverResult;
         if (tile.desc.key === 'show26') {
             delete tile.play.warning;
             renderPlayResult();
@@ -3525,7 +3595,23 @@
                 paintHome();
             }
         });
-        bind('game-more', 'click', () => setGameMore($('game-more-menu').hidden, true));
+        bind('game-more', 'click', async () => {
+            const tile = cur();
+            setGameMore($('game-more-menu').hidden, true);
+            if ($('game-more-menu').hidden || !canOfferStartOver(tile)) return;
+            const report = await run(tile.desc.commands.status);
+            if (report && isCurrent(tile) && !$('game-more-menu').hidden) {
+                tile.game.startOver = report.startOver;
+                tile.game.startOverBusy = report.startOverBusy;
+                paintStartOver(tile);
+            }
+        });
+        bind('start-over', 'click', () => startOver(cur()));
+        bind('start-over-folder', 'click', async () => {
+            if (!await run('open-folder', { game: cur().desc.key, kind: 'start-over' }))
+                window.showToast(t('startOver.folderUnavailable'), 'error');
+        });
+        bind('start-over-logs', 'click', () => run('open-logs'));
         document.addEventListener('click', event => {
             if (!$('game-more').parentElement.contains(event.target)) setGameMore(false);
         });
