@@ -174,6 +174,7 @@ namespace commands::support_commands
             bool mods{};
             std::string render_size;
             std::string shadows;
+            bool spread_lighting{};
         };
 
         std::pair<std::string, std::string> installed_runtime(const fs::path& install)
@@ -230,6 +231,7 @@ namespace commands::support_commands
                 target.mods = true;
                 target.render_size = utils::properties::load(property_keys::SHOW26_RENDER_SIZE).value_or("");
                 target.shadows = utils::properties::load(show26::shadow_property).value_or("");
+                target.spread_lighting = show26::saved_spread_lighting();
                 const auto selected = show26_install::read(root).selected();
                 target.set_up = static_cast<bool>(selected);
                 target.runtime = selected.version;
@@ -357,6 +359,7 @@ namespace commands::support_commands
             source.mods = target->mods;
             source.render_size = target->render_size;
             source.shadows = target->shadows;
+            source.spread_lighting = target->spread_lighting;
             options.settings = support::settings_files(source);
             options.settings_requested = true;
         }

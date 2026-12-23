@@ -123,7 +123,8 @@ def fixture_environment():
     """The caller's environment without fixture overrides or a graphics card choice, and one known large
     card for the launcher's automatic choices (Full render size, Auto shadows off) unless a check names another."""
     env = {key: value for key, value in os.environ.items()
-           if not key.upper().startswith(("LAUNCHER_FIXTURE_", "KYTY_SHADOW_SCALE")) and key.upper() != "ANYPS5_GPU"}
+           if not key.upper().startswith(("LAUNCHER_FIXTURE_", "KYTY_SHADOW_SCALE"))
+           and key.upper() not in ("ANYPS5_GPU", "KYTY_SPREAD_STADIUM_LIGHTING")}
     env["LAUNCHER_FIXTURE_GPU"] = "Fixture Large Card|16384"
     return env
 
@@ -992,7 +993,7 @@ def show26_render_update(work, exe, env, name, *, capture=None):
 
 
 def show26_shadows(work, exe, env, name):
-    """Lighter shadows (KYTY_SHADOW_SCALE) and the automatic render size, with the fixture's graphics card."""
+    """Lighter shadows, spread lighting and the automatic render size, with the fixture's graphics card."""
     plain, shadows = "0.1.11", "0.1.12"
     old, _ = show26_part_feed(plain, b"sizes-only fixture runtime", runnable=True)
     new, _ = show26_part_feed(shadows, b"shadow fixture runtime", runnable=True)
@@ -1011,8 +1012,10 @@ def show26_shadows(work, exe, env, name):
     evidence = {"sizesOnlyPackage": {}, "shadowPackage": {}, "layout": {}}
     small = "NVIDIA GeForce GTX 1660 Ti|6144"
     # Values the launcher inherited: a package with the option must never see them.
-    inherited = {"KYTY_SHADOW_SCALE": "9", "KYTY_SHADOW_SCALE_REASON": "inherited"}
+    inherited = {"KYTY_SHADOW_SCALE": "9", "KYTY_SHADOW_SCALE_REASON": "inherited",
+                 "KYTY_SPREAD_STADIUM_LIGHTING": "1"}
     row = "document.getElementById('show26-shadows-row')"
+    lighting_row = "document.getElementById('show26-spread-lighting-row')"
     auto_line = "document.getElementById('show26-shadows-auto')"
     render_line = "document.getElementById('show26-render-auto')"
 
@@ -1052,6 +1055,12 @@ def show26_shadows(work, exe, env, name):
                 time.sleep(0.6)
                 launcher.evaluate("document.getElementById('settings').click()")
 
+            def choose_lighting(choice):
+                button = f"document.getElementById('show26-spread-lighting-choice-{choice}')"
+                launcher.evaluate(f"{button}.click()")
+                launcher.wait_command("get-show26-render-size", lambda value: value["spreadLighting"]["value"] == choice)
+                shown(f"{button}.getAttribute('aria-checked') === 'true'")
+
             expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
             download(plain)
             expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": plain})["busy"], True)
@@ -1062,15 +1071,16 @@ def show26_shadows(work, exe, env, name):
             args, environment = play()
             expect(args[-2:], ["--render-1080p", "online"])
             # A package without the capability shows no option and gets no value from the launcher.
-            expect(environment, {"scale": "9", "reason": "inherited"})
+            expect(environment, {"scale": "9", "reason": "inherited", "spreadLighting": None})
             open_settings()
             # The page shows the automatic size once and acknowledges it at once, so the backend may already
             # have dropped autoSize by the time it is asked: the line on the page is the proof that it was sent.
             shown(f"{render_line}.textContent === 'Set to 1080p for your 6 GB graphics card; change it here. For smoother play, try 720p.' && "
-                  f"!{render_line}.hidden && {row}.hidden")
+                  f"!{render_line}.hidden && {row}.hidden && {lighting_row}.hidden")
             sizes = launcher.command("get-show26-render-size")
             expect(sizes["value"], "1080p")
             expect(sizes["shadows"]["offered"], False)
+            expect(sizes["spreadLighting"], {"offered": False, "value": "off"})
             evidence["sizesOnlyPackage"] = {"autoRender": "1080p", "environment": environment, "optionShown": False}
             open_settings()
             shown(f"{render_line}.hidden")
@@ -1084,9 +1094,10 @@ def show26_shadows(work, exe, env, name):
             offered = launcher.wait_command("get-show26-render-size",
                                             lambda value: value["shadows"]["offered"] and not value["shadows"]["auto"]["checking"])
             expect((offered["value"], offered["shadows"]["value"]), ("1080p", "auto"))
+            expect(offered["spreadLighting"], {"offered": True, "value": "off"})
             expect({key: offered["shadows"]["auto"][key] for key in ("on", "detected", "name", "mib")},
                    {"on": True, "detected": True, "name": "NVIDIA GeForce GTX 1660 Ti", "mib": 6144})
-            shown(f"!{row}.hidden && {auto_line}.textContent === 'Auto: On (GTX 1660 Ti, 6 GB)'")
+            shown(f"!{row}.hidden && !{lighting_row}.hidden && {auto_line}.textContent === 'Auto: On (GTX 1660 Ti, 6 GB)'")
             results = {}
             for choice, expected in (("auto", {"scale": "2", "reason": "launcher auto: NVIDIA GeForce GTX 1660 Ti, 6144 MB"}),
                                      ("off", {"scale": "0", "reason": "launcher setting: off"}),
@@ -1098,14 +1109,32 @@ def show26_shadows(work, exe, env, name):
                     launcher.wait_command("get-show26-render-size", lambda value: value["shadows"]["value"] == choice)
                     shown(f"document.getElementById('show26-shadows-choice-{choice}').getAttribute('aria-checked') === 'true'"
                           f" && {auto_line}.hidden")
+                    choose_lighting("on" if choice == "off" else "off")
                 args, environment = play()
-                expect(environment, expected)
+                expect(environment, {**expected, "spreadLighting": "1" if choice == "off" else "0"})
                 assert args[-2:] == ["--render-1080p", "online"], args
                 results[choice] = environment
 
             # The panel at the launcher's minimum window size, in every language.
             launcher.evaluate("document.getElementById('show26-shadows-choice-auto').click()")
             launcher.wait_command("get-show26-render-size", lambda value: value["shadows"]["value"] == "auto")
+            choose_lighting("on")
+            invalid = launcher.command("set-show26-spread-lighting", {"value": "auto"})
+            expect(invalid["accepted"], False)
+            expect(invalid["spreadLighting"]["value"], "on")
+            bundle = launcher.command("save-support-logs", {"game": "show26", "settings": True})
+            assert bundle["success"], bundle
+            with ZipFile(Path(bundle["path"])) as archive:
+                settings = archive.read("settings/settings.txt").decode("utf-8")
+            assert "Lighter shadows: auto\nShow 26 spread lighting: on\n" in settings, settings
+            log = (data / "data/logs/show-pc.log").read_text(encoding="utf-8", errors="replace")
+            lines = [line.strip() for line in log.splitlines()]
+            expect([line for line in lines if line.startswith("Show 26 spread lighting: ")],
+                   ["Show 26 spread lighting: off", "Show 26 spread lighting: on",
+                    "Show 26 spread lighting: off"])
+            expect([line for line in lines if line.startswith("Show 26 spread lighting setting: ")],
+                   ["Show 26 spread lighting setting: on", "Show 26 spread lighting setting: off",
+                    "Show 26 spread lighting setting: on"])
             launcher.call("Emulation.setDeviceMetricsOverride", width=960, height=600, deviceScaleFactor=1, mobile=False)
             for language in ("en", "fr", "es", "ru"):
                 launcher.evaluate(f"window.LauncherI18n.setLanguage('{language}'); "
@@ -1159,6 +1188,7 @@ def show26_shadows(work, exe, env, name):
                 state = launcher.wait_command("get-show26-render-size",
                                               lambda value: value["shadows"]["offered"] and not value["shadows"]["auto"]["checking"])
                 expect((state["value"], state["shadows"]["value"], "autoSize" in state), ("1080p", "auto", False))
+                expect(state["spreadLighting"], {"offered": True, "value": "on"})
                 deadline = time.monotonic() + scaled(12)
                 while launcher.evaluate(f"{auto_line}.textContent") != line:
                     assert time.monotonic() < deadline, launcher.evaluate(f"{auto_line}.textContent")
@@ -1167,7 +1197,7 @@ def show26_shadows(work, exe, env, name):
                 result = launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
                 expect(result["message"], "")
                 environment = json.loads((run / "play-env.json").read_bytes())
-                expect(environment, expected)
+                expect(environment, {**expected, "spreadLighting": "1"})
                 expect(json.loads((run / "play-args.json").read_bytes())[-2:], ["--render-1080p", "online"])
                 evidence["shadowPackage"]["largeCard" if card != "fail" else "noCard"] = environment
     return evidence

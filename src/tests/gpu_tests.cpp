@@ -136,6 +136,38 @@ TEST(show26_reads_the_shadow_scale_capability)
     CHECK(!show26::parse_shadow_setting(""));
 }
 
+TEST(show26_requires_a_valid_spread_lighting_capability)
+{
+    const auto advertised = R"({"schema":1,"render_sizes":["full"],"experimental_render_sizes":[],"capabilities":["spread-lighting-v1"]})";
+    CHECK(show26::read_render_support("0.1.14", advertised, false).spread_lighting);
+    CHECK(!all_sizes().spread_lighting);
+    CHECK(!show26::read_render_support("0.1.14", advertised, true).spread_lighting);
+    CHECK(!show26::read_render_support("0.1.14", "", false).spread_lighting);
+    CHECK(!show26::read_render_support("0.1.14", std::string_view(advertised).substr(1), false).spread_lighting);
+    CHECK(!show26::read_render_support("0.1.14",
+        R"({"schema":2,"render_sizes":["full"],"experimental_render_sizes":[],"capabilities":["spread-lighting-v1"]})",
+        false).spread_lighting);
+    CHECK(!show26::read_render_support("0.1.14",
+        R"({"schema":1,"render_sizes":["full"],"experimental_render_sizes":[],"capabilities":"spread-lighting-v1"})",
+        false).spread_lighting);
+    CHECK(!show26::read_render_support("0.1.14",
+        R"({"schema":1,"render_sizes":["full"],"experimental_render_sizes":[],"capabilities":["spread-lighting-v1",false]})",
+        false).spread_lighting);
+    CHECK(!show26::read_render_support("0.1.14",
+        R"({"schema":1,"render_sizes":["full"],"experimental_render_sizes":[],"capabilities":["spread-lighting-v2"]})",
+        false).spread_lighting);
+}
+
+TEST(show26_spread_lighting_saved_values_are_on_or_off)
+{
+    CHECK(show26::parse_spread_lighting("on") == true);
+    CHECK(show26::parse_spread_lighting("off") == false);
+    CHECK(!show26::parse_spread_lighting("auto").has_value());
+    CHECK(!show26::parse_spread_lighting("On").has_value());
+    CHECK(!show26::parse_spread_lighting(std::string_view("on\0", 3)).has_value());
+    CHECK(!show26::parse_spread_lighting("").has_value());
+}
+
 TEST(show26_auto_shadows_resolve_in_the_launcher_at_the_8192_mib_boundary)
 {
     using show26::shadow_setting;
@@ -225,6 +257,52 @@ TEST(show26_launcher_shadow_values_replace_inherited_ones)
     const std::string expected = "KYTY_SHADOW_SCALE=2|KYTY_SHADOW_SCALE_REASON=launcher auto: Fixture Card, 6144 MB|";
     if (text != expected) std::printf("    child saw: %s\n", text.c_str());
     CHECK(text == expected);
+}
+
+TEST(show26_spread_lighting_child_environment_uses_the_supported_setting)
+{
+    // The filter must remove inherited spellings case-insensitively.
+    constexpr auto name = L"Kyty_Spread_Stadium_Lighting";
+    std::wstring previous(32767, L'\0');
+    SetLastError(ERROR_SUCCESS);
+    const auto length = GetEnvironmentVariableW(name, previous.data(), static_cast<DWORD>(previous.size()));
+    const bool had = length || GetLastError() != ERROR_ENVVAR_NOT_FOUND;
+    CHECK(length < previous.size());
+    previous.resize(length);
+    const auto restore = utils::finally([&] { SetEnvironmentVariableW(name, had ? previous.c_str() : nullptr); });
+    CHECK(SetEnvironmentVariableW(name, L"9"));
+
+    std::array<wchar_t, MAX_PATH> self{};
+    CHECK(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
+    const auto directory = std::filesystem::temp_directory_path();
+    const std::vector<std::wstring> args{L"--print-environment", show26::spread_lighting_variable};
+    SECURITY_ATTRIBUTES inherited{sizeof(inherited), nullptr, TRUE};
+    const show23::input_paths::handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        &inherited, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    CHECK(input);
+
+    struct test_case { bool offered, enabled; const char* expected; };
+    for (const auto& sample : {test_case{true, true, "1"}, test_case{true, false, "0"}, test_case{false, true, "<unset>"}})
+    {
+        const auto output = directory / ("show26-lighting-env-" + versions::request_id() + ".txt");
+        const auto remove = utils::finally([&] { std::error_code ignored; std::filesystem::remove(output, ignored); });
+        {
+            const show23::input_paths::handle file(CreateFileW(output.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherited,
+                CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+            CHECK(file);
+            std::vector<show23::environment_entry> overrides;
+            if (const auto value = show26::spread_lighting_environment(sample.offered, sample.enabled))
+                overrides.emplace_back(show26::spread_lighting_variable, value);
+            show23::child_process child;
+            CHECK(child.start(self.data(), directory, args, input.get(), file.get(), true, overrides, L"",
+                show26::spread_lighting_variable));
+            for (int i = 0; i < 300 && child.running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            CHECK(child.exit_code() == DWORD{0});
+        }
+        std::ifstream stream(output, std::ios::binary);
+        const std::string text{std::istreambuf_iterator<char>(stream), {}};
+        CHECK(text == std::string("KYTY_SPREAD_STADIUM_LIGHTING=") + sample.expected + "|");
+    }
 }
 
 TEST(show26_automatic_render_size_follows_video_memory)

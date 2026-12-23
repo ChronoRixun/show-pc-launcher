@@ -11,7 +11,7 @@
 // redacts it. Never saves, game files, keys or certificates:
 // - Show 20/23/24: the engine profile ini files the launcher hands the engine (bbport.ini, input.ini
 //   under <install>/data/profiles/default/engine).
-// - Show 26: a generated settings.txt with the launcher's render/shadow selection, and the game's
+// - Show 26: a generated settings.txt with the launcher's graphics settings, and the game's
 //   selection.json.
 // - Every game with a Mods page: a generated mods.txt with the pack names and their on/off state.
 namespace support
@@ -24,6 +24,7 @@ namespace support
         bool mods = false;                  // the game has a Mods page
         std::string render_size;            // Show 26 saved value, empty when not set
         std::string shadows;                // Show 26 saved value, empty when not set
+        bool spread_lighting = false;       // Show 26 saved value, off by default
     };
 
     std::vector<extra_file> settings_files(const settings_source& source);

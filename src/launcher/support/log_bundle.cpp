@@ -806,6 +806,7 @@ namespace support
             std::ostringstream text;
             text << "Show 26 render size: " << (source.render_size.empty() ? "not set" : source.render_size) << "\n";
             text << "Lighter shadows: " << (source.shadows.empty() ? "not set" : source.shadows) << "\n";
+            text << "Show 26 spread lighting: " << (source.spread_lighting ? "on" : "off") << "\n";
             files.push_back({"settings/settings.txt", {}, text.str()});
             if (!source.show26_root.empty())
                 files.push_back({"settings/selection.json", source.show26_root / "selection.json", {}});

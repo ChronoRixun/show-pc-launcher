@@ -775,7 +775,7 @@ namespace commands::show26_preview
         outcome invoke(const show26::package& runtime, const fs::path& script,
             std::span<const std::wstring> args, std::stop_token stop_token, task operation = task::none,
             bool keep_log = false, const std::function<void()>& started = {}, bool confirming = false,
-            const fs::path& mod_manifest = {}, const fs::path& managed_run = {})
+            const fs::path& mod_manifest = {}, const fs::path& managed_run = {}, bool spread_lighting_offered = false)
         {
             if (stop_token.stop_requested()) return {};
             const auto logs = paths::ensure_directory(data_root() / "logs" / "show26");
@@ -829,6 +829,13 @@ namespace commands::show26_preview
                     utils::logger::write("Show 26 lighter shadows: {} ({})", choice.on ? "on" : "off", choice.reason);
                     for (auto& entry : show26::shadow_environment(choice)) environment.push_back(std::move(entry));
                 }
+                if (spread_lighting_offered)
+                {
+                    const bool spread_lighting = show26::saved_spread_lighting();
+                    environment.emplace_back(show26::spread_lighting_variable,
+                        show26::spread_lighting_environment(true, spread_lighting));
+                    utils::logger::write("Show 26 spread lighting: {}", spread_lighting ? "on" : "off");
+                }
                 // The pinned overlay manifest, or unset when no enabled pack applies.
                 if (!mod_manifest.empty())
                     environment.emplace_back(L"BB_MODS_MANIFEST", mod_manifest.native());
@@ -841,7 +848,8 @@ namespace commands::show26_preview
             FILETIME launched{};
             if (diagnose) GetSystemTimeAsFileTime(&launched);
             if (!input || !output || !child.start(runtime.python, runtime.root, command, input.get(), output.get(),
-                true, environment, server_ignored_prefix)) return {"Could not start the Show 26 package's bundled Python.", log_path};
+                true, environment, server_ignored_prefix, show26::spread_lighting_variable))
+                return {"Could not start the Show 26 package's bundled Python.", log_path};
 
             if (operation == task::play)
             {
@@ -1040,12 +1048,17 @@ namespace commands::show26_preview
                 std::error_code ignored;
                 fs::remove(log, ignored);
             }
-            if ((support.recognized() || support.card_checks) && !stop.stop_requested())
+            if (!stop.stop_requested())
             {
                 std::lock_guard lock(mutex);
-                render_fingerprint = runtime.fingerprint;
-                render_capabilities = support;
-                render_requires_carry = !runtime.multipart && !runtime.carry_over;
+                if (support.recognized() || support.card_checks)
+                {
+                    render_fingerprint = runtime.fingerprint;
+                    render_capabilities = support;
+                    render_requires_carry = !runtime.multipart && !runtime.carry_over;
+                }
+                else if (render_fingerprint == runtime.fingerprint)
+                    render_capabilities.spread_lighting = false;
             }
             return support;
         }
@@ -1435,7 +1448,7 @@ namespace commands::show26_preview
                 }
             };
             const auto result = invoke(runtime, runtime.play, args, stop, operation, false, confirm,
-                state.trial && eligible, mods.manifest, run);
+                state.trial && eligible, mods.manifest, run, support.spread_lighting);
             // Play has released the install lock. Retry any earlier incomplete cleanup after an ordinary game.
             if (state.current && !state.trial)
             {
@@ -1737,7 +1750,8 @@ namespace commands::show26_preview
                     return {reason};
                 }
             }
-            return invoke(runtime, runtime.play, args, stop_token, task::play, false, {}, false, mods.manifest);
+            return invoke(runtime, runtime.play, args, stop_token, task::play, false, {}, false, mods.manifest, {},
+                support.spread_lighting);
         }
 
         outcome apply_render_size(const std::string& size, const std::stop_token stop)
@@ -2176,6 +2190,11 @@ namespace commands::show26_preview
             }
             shadows.AddMember("auto", automatic, a);
             response.AddMember("shadows", shadows, a);
+
+            rapidjson::Value spread_lighting(rapidjson::kObjectType);
+            spread_lighting.AddMember("offered", support.spread_lighting, a);
+            add_text(spread_lighting, "value", show26::saved_spread_lighting() ? "on" : "off", a);
+            response.AddMember("spreadLighting", spread_lighting, a);
         }
     }
 
@@ -2587,6 +2606,22 @@ namespace commands::show26_preview
             render_status(response, selected_render_fingerprint());
             response.AddMember("accepted", accepted && utils::properties::load(show26::shadow_property) == value,
                 response.GetAllocator());
+        });
+        ui.add_command("set-show26-spread-lighting", [](const auto& request, auto& response)
+        {
+            std::lock_guard lock(mutex);
+            const auto fingerprint = selected_render_fingerprint();
+            const auto value = field(request, "value");
+            bool accepted = !fingerprint.empty() && fingerprint == render_fingerprint &&
+                render_capabilities.spread_lighting && show26::parse_spread_lighting(value).has_value();
+            if (accepted && utils::properties::load(show26::spread_lighting_property) != value)
+            {
+                utils::properties::store(show26::spread_lighting_property, value);
+                accepted = utils::properties::load(show26::spread_lighting_property) == value;
+                if (accepted) utils::logger::write("Show 26 spread lighting setting: {}", value);
+            }
+            render_status(response, fingerprint);
+            response.AddMember("accepted", accepted, response.GetAllocator());
         });
         ui.add_command("ack-show26-render-auto", [](const auto&, auto& response)
         {

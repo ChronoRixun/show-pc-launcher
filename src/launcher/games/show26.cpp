@@ -13,6 +13,7 @@
 #include <sstream>
 
 #include <utils/cryptography.hpp>
+#include <utils/properties.hpp>
 #include <utils/string.hpp>
 #include <versions/records.hpp>
 
@@ -77,6 +78,8 @@ namespace show26
             support.shadow_scale = std::ranges::all_of(listed, [](bool value) { return value; });
         }
         support.mod_overlay = has_capability("mod-overlay-v1");
+        support.spread_lighting = output.find('\0') == output.npos && has_capability("spread-lighting-v1") &&
+            std::ranges::all_of(capabilities->value.GetArray(), [](const auto& entry) { return entry.IsString(); });
         return support;
     }
 
@@ -552,6 +555,24 @@ namespace show26
     {
         return {{L"KYTY_SHADOW_SCALE", choice.on ? L"2" : L"0"},
             {L"KYTY_SHADOW_SCALE_REASON", utils::string::convert(utils::gpu::printable(choice.reason, max_shadow_reason))}};
+    }
+
+    std::optional<bool> parse_spread_lighting(const std::string_view value)
+    {
+        if (value == "on") return true;
+        if (value == "off") return false;
+        return std::nullopt;
+    }
+
+    bool saved_spread_lighting()
+    {
+        return parse_spread_lighting(utils::properties::load(spread_lighting_property).value_or("")).value_or(false);
+    }
+
+    const wchar_t* spread_lighting_environment(const bool offered, const bool enabled)
+    {
+        if (!offered) return nullptr;
+        return enabled ? L"1" : L"0";
     }
 
     std::pair<std::wstring, std::wstring> player_name_environment(const std::string& name)

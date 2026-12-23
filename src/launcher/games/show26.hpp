@@ -47,6 +47,7 @@ namespace show26
         // a missing key or list means no overlay, whatever the package version.
         bool mod_overlay{};
         bool card_checks{};
+        bool spread_lighting{};
 
         bool supports(render_size size) const { return sizes[static_cast<unsigned>(size)]; }
         bool recognized() const { return reported || legacy; }
@@ -112,6 +113,12 @@ namespace show26
     shadow_choice resolve_shadows(shadow_setting setting, const utils::gpu::detection& card);
     // KYTY_SHADOW_SCALE (2 on, 0 off) and KYTY_SHADOW_SCALE_REASON. They replace inherited values.
     std::vector<std::pair<std::wstring, std::wstring>> shadow_environment(const shadow_choice& choice);
+
+    inline constexpr auto spread_lighting_property = "show26-spread-lighting";
+    inline constexpr auto spread_lighting_variable = L"KYTY_SPREAD_STADIUM_LIGHTING";
+    std::optional<bool> parse_spread_lighting(std::string_view value);
+    bool saved_spread_lighting();
+    const wchar_t* spread_lighting_environment(bool offered, bool enabled);
 
     package read_package(const fs::path& root);
     std::string verify_package(const package& runtime,

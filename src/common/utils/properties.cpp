@@ -146,7 +146,7 @@ namespace utils::properties
             return {};
         }
 
-        return { std::string{ value.GetString() } };
+        return { std::string{ value.GetString(), value.GetStringLength() } };
     }
 
     void store(const std::string& name, const std::string& value)

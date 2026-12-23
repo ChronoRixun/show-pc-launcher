@@ -653,18 +653,22 @@ TEST(log_bundle_settings_show26_render_shadow_and_selection)
     source.install = root;
     source.render_size = "720";
     source.shadows = "on";
+    source.spread_lighting = true;
     const auto extras = support::settings_files(source);
     CHECK(offered_names(extras) == std::vector<std::string>({
         "settings/settings.txt", "settings/selection.json"}));
     CHECK(has(extras.front().text, "Show 26 render size: 720"));
     CHECK(has(extras.front().text, "Lighter shadows: on"));
+    CHECK(has(extras.front().text, "Lighter shadows: on\nShow 26 spread lighting: on\n"));
 
     source.render_size.clear();
     source.shadows.clear();
+    source.spread_lighting = false;
     const auto unset = support::settings_files(source);
     CHECK(!unset.empty());
     CHECK(has(unset.front().text, "Show 26 render size: not set"));
     CHECK(has(unset.front().text, "Lighter shadows: not set"));
+    CHECK(has(unset.front().text, "Show 26 spread lighting: off"));
 }
 
 TEST(log_bundle_readme_says_when_settings_were_left_out)
