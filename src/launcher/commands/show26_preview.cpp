@@ -1166,7 +1166,10 @@ namespace commands::show26_preview
                     render_requires_carry = !runtime.multipart && !runtime.carry_over;
                 }
                 else if (render_fingerprint == runtime.fingerprint)
+                {
                     render_capabilities.spread_lighting = false;
+                    render_capabilities.start_over = false;
+                }
             }
             return support;
         }
