@@ -13,13 +13,16 @@ namespace show23
     class child_process
     {
     public:
+        // Filters apply to inherited variables before overrides, without changing the parent's environment.
         bool start(const fs::path& executable, const fs::path& directory, std::span<const std::wstring> arguments,
                    HANDLE input, HANDLE output, bool console_hidden,
-                   std::span<const environment_entry> overrides = {}, std::wstring_view ignored_prefix = {});
+                   std::span<const environment_entry> overrides = {}, std::wstring_view ignored_prefix = {},
+                   std::wstring_view ignored_name = {});
         // As start, with standard error on its own handle (both handles inheritable).
         bool start(const fs::path& executable, const fs::path& directory, std::span<const std::wstring> arguments,
                    HANDLE input, HANDLE output, HANDLE error, bool console_hidden,
-                   std::span<const environment_entry> overrides = {}, std::wstring_view ignored_prefix = {});
+                   std::span<const environment_entry> overrides = {}, std::wstring_view ignored_prefix = {},
+                   std::wstring_view ignored_name = {});
         bool running() const;
         DWORD id() const;
         input_paths::handle open_job_process(DWORD pid) const;

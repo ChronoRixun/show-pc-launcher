@@ -821,6 +821,8 @@ namespace support
                 (!system.automatic_render ? "unknown" : *system.automatic_render ? "yes" : "no") << "\n";
             out << "Lighter shadows: " << (facts.shadows.empty() ? "unknown" : facts.shadows) <<
                 " (\"Half-size shadows\" in the game's own log)\n";
+            out << "Shorter pause before pitches: " <<
+                (facts.spread_lighting.empty() ? "unknown" : facts.spread_lighting) << "\n";
         }
         out << "Mod packs: ";
         if (system.packs_enabled && system.packs_installed)

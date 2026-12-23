@@ -820,7 +820,7 @@ namespace commands::show26_preview
             std::span<const std::wstring> args, std::stop_token stop_token, task operation = task::none,
             bool keep_log = false, const std::function<void()>& started = {}, bool confirming = false,
             const fs::path& mod_manifest = {}, const fs::path& managed_run = {},
-            const std::optional<online_card_log>& card_log = std::nullopt)
+            const std::optional<online_card_log>& card_log = std::nullopt, bool spread_lighting_offered = false)
         {
             if (stop_token.stop_requested()) return {};
             const auto logs = paths::ensure_directory(data_root() / "logs" / "show26");
@@ -874,6 +874,13 @@ namespace commands::show26_preview
                     utils::logger::write("Show 26 lighter shadows: {} ({})", choice.on ? "on" : "off", choice.reason);
                     for (auto& entry : show26::shadow_environment(choice)) environment.push_back(std::move(entry));
                 }
+                if (spread_lighting_offered)
+                {
+                    const bool spread_lighting = show26::saved_spread_lighting();
+                    environment.emplace_back(show26::spread_lighting_variable,
+                        show26::spread_lighting_environment(true, spread_lighting));
+                    utils::logger::write("Show 26 spread lighting: {}", spread_lighting ? "on" : "off");
+                }
                 // The pinned overlay manifest, or unset when no enabled pack applies.
                 if (!mod_manifest.empty())
                     environment.emplace_back(L"BB_MODS_MANIFEST", mod_manifest.native());
@@ -913,7 +920,8 @@ namespace commands::show26_preview
             FILETIME launched{};
             if (diagnose) GetSystemTimeAsFileTime(&launched);
             if (!input || !output || !child.start(runtime.python, runtime.root, command, input.get(), output.get(),
-                true, environment, server_ignored_prefix)) return {"Could not start the Show 26 package's bundled Python.", log_path};
+                true, environment, server_ignored_prefix, show26::spread_lighting_variable))
+                return {"Could not start the Show 26 package's bundled Python.", log_path};
 
             if (operation == task::play)
             {
@@ -1146,12 +1154,17 @@ namespace commands::show26_preview
                 std::error_code ignored;
                 fs::remove(log, ignored);
             }
-            if ((support.recognized() || support.card_checks) && !stop.stop_requested())
+            if (!stop.stop_requested())
             {
                 std::lock_guard lock(mutex);
-                render_fingerprint = runtime.fingerprint;
-                render_capabilities = support;
-                render_requires_carry = !runtime.multipart && !runtime.carry_over;
+                if (support.recognized() || support.card_checks)
+                {
+                    render_fingerprint = runtime.fingerprint;
+                    render_capabilities = support;
+                    render_requires_carry = !runtime.multipart && !runtime.carry_over;
+                }
+                else if (render_fingerprint == runtime.fingerprint)
+                    render_capabilities.spread_lighting = false;
             }
             return support;
         }
@@ -1542,7 +1555,8 @@ namespace commands::show26_preview
             };
             const auto result = invoke(runtime, runtime.play, args, stop, operation, false, confirm,
                 state.trial && eligible, mods.manifest, run,
-                mode == L"online" ? std::optional{online_card_log{run, {root, state.dump}}} : std::nullopt);
+                mode == L"online" ? std::optional{online_card_log{run, {root, state.dump}}} : std::nullopt,
+                support.spread_lighting);
             // Play has released the install lock. Retry any earlier incomplete cleanup after an ordinary game.
             if (state.current && !state.trial)
             {
@@ -1857,7 +1871,8 @@ namespace commands::show26_preview
                 }
             }
             return invoke(runtime, runtime.play, args, stop_token, task::play, false, {}, false, mods.manifest, {},
-                mode == L"online" ? std::optional{online_card_log{run, {selected.runtime, selected.dump}}} : std::nullopt);
+                mode == L"online" ? std::optional{online_card_log{run, {selected.runtime, selected.dump}}} : std::nullopt,
+                support.spread_lighting);
         }
 
         outcome apply_render_size(const std::string& size, const std::stop_token stop)
@@ -1885,6 +1900,24 @@ namespace commands::show26_preview
             {
                 try { (void)perform(task::render_probe, {}, {}, {}, false, {}, {}, stop, {}, {}); }
                 catch (const std::exception&) {}
+#ifdef LAUNCHER_UPDATE_FIXTURE
+                char flag[2]{};
+                const bool close_check = utils::test_instance::active() &&
+                    GetEnvironmentVariableA("LAUNCHER_FIXTURE_SHOW26_CLOSE_CHECK", flag, sizeof(flag)) == 1 && flag[0] == '1';
+                bool close_stopped{};
+                const auto report_close_check = utils::finally([&]
+                {
+                    if (close_check) utils::logger::write("Show 26 close check: {}", close_stopped ? "finished after stop" : "timed out");
+                });
+                if (close_check)
+                {
+                    utils::logger::write("Show 26 close check: verification returned");
+                    const auto start = std::chrono::steady_clock::now();
+                    while (std::chrono::steady_clock::now() < start + 15s &&
+                        (!stop.stop_requested() || std::chrono::steady_clock::now() < start + 3s)) Sleep(10);
+                    close_stopped = stop.stop_requested() && std::chrono::steady_clock::now() < start + 15s;
+                }
+#endif
                 std::lock_guard lock(mutex);
                 if (!stop.stop_requested()) checked_render_fingerprint = fingerprint;
                 probing_render_fingerprint.clear();
@@ -2309,6 +2342,11 @@ namespace commands::show26_preview
             }
             shadows.AddMember("auto", automatic, a);
             response.AddMember("shadows", shadows, a);
+
+            rapidjson::Value spread_lighting(rapidjson::kObjectType);
+            spread_lighting.AddMember("offered", support.spread_lighting, a);
+            add_text(spread_lighting, "value", show26::saved_spread_lighting() ? "on" : "off", a);
+            response.AddMember("spreadLighting", spread_lighting, a);
         }
     }
 
@@ -2605,6 +2643,7 @@ namespace commands::show26_preview
         }
         if (worker.joinable()) worker.join();
         if (check_worker.joinable()) check_worker.join();
+        // It reads settings and package files, so it has to end before static objects are destroyed.
         if (render_probe_worker.joinable()) render_probe_worker.join();
     }
 
@@ -2722,6 +2761,22 @@ namespace commands::show26_preview
                 utils::logger::write("Show 26 lighter shadows setting: {}", value);
             }
             render_status(response, selected_render_fingerprint());
+            response.AddMember("accepted", accepted, response.GetAllocator());
+        });
+        ui.add_command("set-show26-spread-lighting", [](const auto& request, auto& response)
+        {
+            std::lock_guard lock(mutex);
+            const auto fingerprint = selected_render_fingerprint();
+            const auto value = field(request, "value");
+            bool accepted = !fingerprint.empty() && fingerprint == render_fingerprint &&
+                render_capabilities.spread_lighting && show26::parse_spread_lighting(value).has_value();
+            if (accepted && utils::properties::load(show26::spread_lighting_property) != value)
+            {
+                utils::properties::store(show26::spread_lighting_property, value);
+                accepted = utils::properties::load(show26::spread_lighting_property) == value;
+                if (accepted) utils::logger::write("Show 26 spread lighting setting: {}", value);
+            }
+            render_status(response, fingerprint);
             response.AddMember("accepted", accepted, response.GetAllocator());
         });
         ui.add_command("ack-show26-render-auto", [](const auto&, auto& response)

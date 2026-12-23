@@ -416,6 +416,10 @@
                 "autoChecking": "Auto: checking the graphics card…",
                 "failed": "Could not save this setting."
             },
+            "show26SpreadLighting": {
+                "label": "Shorter pause before pitches (experimental)",
+                "help": "The stadium lighting can change up to a few minutes of game time late. Applies the next time you Play."
+            },
             "resolution": {
                 "label": "Resolution (MLB The Show 20, 23 and 24)",
                 "help": "Higher looks sharper; the game's frame rate is mostly limited by the processor.",
@@ -1858,6 +1862,10 @@
                 "autoChecking": "Auto : détection de la carte graphique…",
                 "failed": "Impossible d’enregistrer ce réglage."
             },
+            "show26SpreadLighting": {
+                "label": "Pause plus courte avant les lancers (expérimental)",
+                "help": "L’éclairage du stade peut changer avec quelques minutes de retard dans le jeu. Ce réglage s’applique la prochaine fois que vous appuyez sur Jouer."
+            },
             "resolution": {
                 "label": "Résolution (MLB The Show 20, 23 et 24)",
                 "help": "Une résolution plus élevée donne une image plus nette. La fréquence d’images du jeu dépend surtout du processeur.",
@@ -3289,6 +3297,10 @@
                 "autoUndetected": "Auto: no (no se detectó la tarjeta gráfica)",
                 "autoChecking": "Auto: detectando la tarjeta gráfica…",
                 "failed": "No se pudo guardar este ajuste."
+            },
+            "show26SpreadLighting": {
+                "label": "Pausa más corta antes de los lanzamientos (experimental)",
+                "help": "La iluminación del estadio puede cambiar con unos minutos de retraso en el tiempo del partido. Se aplica la próxima vez que pulses Jugar."
             },
             "resolution": {
                 "label": "Resolución (MLB The Show 20, 23 y 24)",
@@ -4726,6 +4738,10 @@
                 "autoUndetected": "Авто: выкл. (видеокарта не обнаружена)",
                 "autoChecking": "Авто: определяем видеокарту…",
                 "failed": "Не удалось сохранить настройку."
+            },
+            "show26SpreadLighting": {
+                "label": "Пауза перед подачами короче (экспериментально)",
+                "help": "Освещение стадиона может меняться с задержкой в несколько минут игрового времени. Настройка вступит в силу при следующем нажатии кнопки «Играть»."
             },
             "resolution": {
                 "label": "Разрешение (MLB The Show 20, 23 и 24)",

@@ -11,7 +11,7 @@
 // redacts it. Never saves, game files, keys or certificates:
 // - Show 20/23/24: the engine profile ini files the launcher hands the engine (bbport.ini, input.ini
 //   under <install>/data/profiles/default/engine).
-// - Show 26: the game's selection.json. The README names the render size and the shadows setting.
+// - Show 26: the game's selection.json. The README names the render size, shadows and lighting settings.
 // - Every game with a Mods page: a generated mods.txt with the pack names and their on/off state.
 namespace support
 {

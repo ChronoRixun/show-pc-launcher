@@ -77,7 +77,7 @@ namespace support
         std::string setup_checks;
         bundle_system system;
         std::vector<known_folder> folders;
-        std::string render_size, shadows;
+        std::string render_size, shadows, spread_lighting;
     };
 
     // One allowlisted settings file: a generated text, or a small existing file read whole. The bundle

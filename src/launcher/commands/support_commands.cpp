@@ -202,6 +202,7 @@ namespace commands::support_commands
             std::string shadows;
             fs::path progress_folder;
             std::wstring_view progress_stem;
+            bool spread_lighting{};
         };
 
         std::pair<std::string, std::string> installed_runtime(const fs::path& install)
@@ -271,6 +272,7 @@ namespace commands::support_commands
                 target.base = selected.dump;
                 target.progress_folder = selected.run;
                 target.progress_stem = L"dd-state";
+                target.spread_lighting = show26::saved_spread_lighting();
                 target.set_up = std::string_view(selected.setup) == "setUp";
                 target.runtime = selected.version;
                 const auto& setting = selected.channel_setting;
@@ -438,6 +440,7 @@ namespace commands::support_commands
             options.facts.render_size = target->render_size.empty() || show26::parse_render_size(target->render_size)
                 ? target->render_size : "unknown";
             options.facts.shadows = shadows_in_words(target->shadows);
+            options.facts.spread_lighting = target->spread_lighting ? "on" : "off";
         }
 
         // Optional choices from the "Choose what to include" panel; without them the command saves

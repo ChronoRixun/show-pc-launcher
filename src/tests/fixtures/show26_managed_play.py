@@ -23,9 +23,10 @@ if sys.argv[1:] == ["--capabilities"]:
                         "experimental_render_sizes": ["900p", "720p"]}
         # These stand-ins also carry the mod overlay, so the Mods page and Play's BBMODS1 are checked.
         capabilities["capabilities"] = ["mod-overlay-v1"]
-        # 0.1.12 stands in for a package with the Lighter shadows option.
+        # 0.1.12 stands in for a package with both graphics options.
         if version == "0.1.12":
             capabilities["shadow_scale"] = ["auto", "on", "off"]
+            capabilities["capabilities"].append("spread-lighting-v1")
         print(json.dumps(capabilities))
         sys.exit(0)
     print("play26.py: error: the following arguments are required: mode", file=sys.stderr)
@@ -47,7 +48,8 @@ if "--render-height" in flags:
     assert inputs["render_height"] == int(flags[flags.index("--render-height") + 1])
 (run / "play-args.json").write_text(json.dumps(flags + [mode]), encoding="utf-8")
 (run / "play-env.json").write_text(json.dumps({
-    "scale": os.environ.get("KYTY_SHADOW_SCALE"), "reason": os.environ.get("KYTY_SHADOW_SCALE_REASON")}),
+    "scale": os.environ.get("KYTY_SHADOW_SCALE"), "reason": os.environ.get("KYTY_SHADOW_SCALE_REASON"),
+    "spreadLighting": os.environ.get("KYTY_SPREAD_STADIUM_LIGHTING")}),
     encoding="utf-8")
 # The mod overlay variable, kept apart from the shadows echo the other checks read.
 echo = run / "play-mods.json"

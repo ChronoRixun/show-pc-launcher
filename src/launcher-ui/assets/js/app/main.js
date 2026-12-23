@@ -1986,6 +1986,7 @@
             (smaller ? ' ' + t('show26Render.autoSmall') : '') : '';
         if ($('show26-render-auto').textContent !== autoText) status('show26-render-auto', autoText);
         paintShadows();
+        paintSpreadLighting();
     }
 
     // "NVIDIA GeForce GTX 1660 Ti" reads as "GTX 1660 Ti"; a name without a model number keeps its family.
@@ -2019,6 +2020,16 @@
         if ($('show26-shadows-result').textContent !== failed) status('show26-shadows-result', failed);
     }
 
+    function paintSpreadLighting() {
+        const lighting = state.show26Render?.spreadLighting;
+        const row = $('show26-spread-lighting-row');
+        row.hidden = lighting?.offered !== true;
+        if (row.hidden) return;
+        setRadio('show26-spread-lighting', state.savingSpreadLighting || (lighting.value === 'on' ? 'on' : 'off'));
+        const failed = state.spreadLightingFailed ? t('show26Shadows.failed') : '';
+        if ($('show26-spread-lighting-result').textContent !== failed) status('show26-spread-lighting-result', failed);
+    }
+
     async function followRenderSize() {
         if (state.followingRenderSize || !state.tiles.show26) return;
         state.followingRenderSize = true;
@@ -2044,6 +2055,7 @@
             state.renderAutoNote = null;
             state.renderAutoDismissed = false;
             state.shadowsFailed = false;
+            state.spreadLightingFailed = false;
         }
     }
 
@@ -2466,6 +2478,7 @@
         state.renderAutoNote = null;
         state.renderAutoDismissed = false;
         state.shadowsFailed = false;
+        state.spreadLightingFailed = false;
         if (state.show26Render) paintRenderSize();
         followRenderSize().catch(console.error);
         // Import from show23-pc: look for show23-pc folders again (one may have been updated or moved since).
@@ -2708,6 +2721,27 @@
                 } finally {
                     state.savingShadows = '';
                     paintShadows();
+                }
+            });
+        }
+        for (const choice of ['on', 'off']) {
+            bind('show26-spread-lighting-choice-' + choice, 'click', async () => {
+                const lighting = state.show26Render?.spreadLighting;
+                const current = lighting?.value === 'on' ? 'on' : 'off';
+                if (lighting?.offered !== true || state.savingSpreadLighting || choice === current) return;
+                state.savingSpreadLighting = choice;
+                state.spreadLightingFailed = false;
+                paintSpreadLighting();
+                try {
+                    const saved = await run('set-show26-spread-lighting', { value: choice });
+                    state.spreadLightingFailed = !saved?.accepted;
+                    if (saved?.spreadLighting) state.show26Render.spreadLighting = saved.spreadLighting;
+                } catch (error) {
+                    state.spreadLightingFailed = true;
+                    throw error;
+                } finally {
+                    state.savingSpreadLighting = '';
+                    paintSpreadLighting();
                 }
             });
         }

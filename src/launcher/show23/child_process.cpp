@@ -21,7 +21,8 @@ namespace show23
             }
         };
 
-        std::wstring process_environment(std::span<const environment_entry> overrides, std::wstring_view ignored_prefix)
+        std::wstring process_environment(std::span<const environment_entry> overrides, std::wstring_view ignored_prefix,
+                                         std::wstring_view ignored_name)
         {
             const auto inherited = GetEnvironmentStringsW();
             if (!inherited) return {};
@@ -41,6 +42,7 @@ namespace show23
                     continue;
                 entries.emplace(name, entry.substr(equals + 1));
             }
+            if (!ignored_name.empty()) entries.erase(std::wstring(ignored_name));
             for (const auto& [name, value] : overrides) entries.insert_or_assign(name, value);
             std::wstring block;
             for (const auto& [name, value] : entries)
@@ -127,14 +129,15 @@ namespace show23
 
     bool child_process::start(const fs::path& executable, const fs::path& directory,
         const std::span<const std::wstring> arguments, HANDLE input, HANDLE output, bool console_hidden,
-        std::span<const environment_entry> overrides, std::wstring_view ignored_prefix)
+        std::span<const environment_entry> overrides, std::wstring_view ignored_prefix, std::wstring_view ignored_name)
     {
-        return start(executable, directory, arguments, input, output, output, console_hidden, overrides, ignored_prefix);
+        return start(executable, directory, arguments, input, output, output, console_hidden, overrides, ignored_prefix,
+            ignored_name);
     }
 
     bool child_process::start(const fs::path& executable, const fs::path& directory,
         const std::span<const std::wstring> arguments, HANDLE input, HANDLE output, HANDLE error, bool console_hidden,
-        std::span<const environment_entry> overrides, std::wstring_view ignored_prefix)
+        std::span<const environment_entry> overrides, std::wstring_view ignored_prefix, std::wstring_view ignored_name)
     {
         if (process_ || job_) return false;
         handle job(CreateJobObjectW(nullptr, nullptr));
@@ -159,9 +162,9 @@ namespace show23
             command += quote_process_argument(argument);
         }
         std::wstring environment;
-        if (!overrides.empty() || !ignored_prefix.empty())
+        if (!overrides.empty() || !ignored_prefix.empty() || !ignored_name.empty())
         {
-            environment = process_environment(overrides, ignored_prefix);
+            environment = process_environment(overrides, ignored_prefix, ignored_name);
             if (environment.empty()) return false;
         }
         PROCESS_INFORMATION process{};

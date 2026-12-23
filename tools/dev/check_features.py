@@ -31,7 +31,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 import feature_runs
 import winzip_aes
-from launcher_cdp import LOOPBACK, TIMEOUT_SCALE, scaled, session
+from launcher_cdp import LOOPBACK, TIMEOUT_SCALE, attach, scaled, session
 from native import dummy_edition_originals
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import launcher_brand as brand  # noqa: E402
@@ -123,7 +123,8 @@ def fixture_environment():
     """The caller's environment without fixture overrides or a graphics card choice, and one known large
     card for the launcher's automatic choices (Full render size, Auto shadows off) unless a check names another."""
     env = {key: value for key, value in os.environ.items()
-           if not key.upper().startswith(("LAUNCHER_FIXTURE_", "KYTY_SHADOW_SCALE")) and key.upper() != "ANYPS5_GPU"}
+           if not key.upper().startswith(("LAUNCHER_FIXTURE_", "KYTY_SHADOW_SCALE"))
+           and key.upper() not in ("ANYPS5_GPU", "KYTY_SPREAD_STADIUM_LIGHTING")}
     env["LAUNCHER_FIXTURE_GPU"] = "Fixture Large Card|16384"
     return env
 
@@ -997,8 +998,101 @@ def show26_render_update(work, exe, env, name, *, capture=None):
     return evidence
 
 
+def show26_close_during_check(work, exe, env, name):
+    """Close the windowless page with its own button while its managed render probe awaits shutdown."""
+    version = "0.1.12"
+    game = {"game": "show26"}
+    fixture, _ = show26_part_feed(version, b"synthetic probe data\n" * 131072, runnable=True)
+    root = work / "close-during-check"
+    root.mkdir()
+    launcher_exe = root / brand.ENTRY
+    shutil.copyfile(exe, launcher_exe)
+    instance = name + "-s26-close"
+    data = root / f"{brand.ROOT}-test-{instance}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", b'{"launcher-auto-shortcuts":"false","launcher-last-game":"show26"}\n')
+    dump = root / "app0"
+    write(dump / "eboot.bin", b"synthetic executable")
+    write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
+    control = root / "play-fixture.txt"
+    control.write_text("ready", encoding="ascii")
+    log = data / "data/logs/show-pc.log"
+    results = []
+    entered = "Show 26 close check: verification returned"
+    finished = "Show 26 close check: finished after stop"
+    exited = "launcher: exiting (code 0)"
+
+    def lines():
+        try:
+            return log.read_text(encoding="utf-8", errors="replace").splitlines()
+        except FileNotFoundError:
+            return []
+
+    with game_feed(fixture, tag_prefix="") as (feed, _):
+        local = dict(env, LAUNCHER_FIXTURE_PORT=str(feed), LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))
+        with session(instance, available_ports()[0], launcher_exe, local) as launcher:
+            expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
+            expect(launcher.command("check-game-channel", game), True)
+            launcher.wait_command("get-game-channel", lambda s: s["phase"] == "available", game)
+            expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+            launcher.wait_command("get-game-channel", lambda s: s["phase"] == "ready", game)
+            expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
+            assert launcher.wait_command("get-show26-setup", lambda s: not s["busy"])["succeeded"]
+            launcher.wait_command("get-show26-render-size", lambda s: s["phase"] == "" and len(s["sizes"]) > 1)
+
+        for attempt in range(1, 4):
+            # The launcher's own log is cleared so no evidence can leak from an earlier attempt.
+            log.unlink(missing_ok=True)
+            port = available_ports()[0]
+            args = [str(launcher_exe), "-portable", "-test-instance", instance, "--remote-debugging-port", str(port)]
+            with (root / f"close-{attempt}.log").open("wb") as output:
+                process = subprocess.Popen(
+                    args, cwd=root, env=dict(local, LAUNCHER_FIXTURE_SHOW26_CLOSE_CHECK="1"),
+                    stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+                try:
+                    launcher = attach(instance, port, process)
+                    try:
+                        status = launcher.wait_command("get-show26-render-size",
+                                                       lambda s: s["phase"] == "checking" and entered in lines())
+                        before = lines()
+                        assert finished not in before and exited not in before, before
+                        # The title bar's own button, pressed after the observer has detached.
+                        launcher.evaluate("setTimeout(() => document.getElementById('close-button').click(), 500); true")
+                    finally:
+                        launcher.connection.close()
+                    start = time.monotonic()
+                    try:
+                        code = process.wait(timeout=scaled(25))
+                    except subprocess.TimeoutExpired as error:
+                        raise AssertionError(f"Close {attempt} timed out while checking: {lines()[-20:]}") from error
+                    trace = lines()
+                    row = {"attempt": attempt, "phaseBeforeClose": status["phase"], "debugConnectionClosed": True,
+                           "exitCode": code,
+                           "exitCodeHex": f"0x{code & 0xffffffff:08X}",
+                           "closeSeconds": round(time.monotonic() - start, 3), "logTail": trace[-20:]}
+                    results.append(row)
+                    assert "Show 26 close check: timed out" not in trace, row
+                    # The probe has to end while the launcher still shuts down in order. Without the join its
+                    # line comes after the exit line, or never.
+                    assert trace.count(entered) == trace.count(finished) == 1, row
+                    assert trace.index(entered) < trace.index(finished), row
+                    if code & 0xffffffff == 0x80000003:
+                        # A windowless test copy can stop inside libcef's own shutdown, before the exit line.
+                        assert exited not in trace, row
+                    else:
+                        assert code == 0 and trace.count(exited) == 1, row
+                        assert trace.index(finished) < trace.index(exited) == len(trace) - 1, row
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait(timeout=scaled(5))
+    return {"closes": results}
+
+
 def show26_shadows(work, exe, env, name):
-    """Lighter shadows (KYTY_SHADOW_SCALE) and the automatic render size, with the fixture's graphics card."""
+    """Lighter shadows, spread lighting and the automatic render size, with the fixture's graphics card."""
     plain, shadows = "0.1.11", "0.1.12"
     old, _ = show26_part_feed(plain, b"sizes-only fixture runtime", runnable=True)
     new, _ = show26_part_feed(shadows, b"shadow fixture runtime", runnable=True)
@@ -1017,8 +1111,10 @@ def show26_shadows(work, exe, env, name):
     evidence = {"sizesOnlyPackage": {}, "shadowPackage": {}, "layout": {}}
     small = "NVIDIA GeForce GTX 1660 Ti|6144"
     # Values the launcher inherited: a package with the option must never see them.
-    inherited = {"KYTY_SHADOW_SCALE": "9", "KYTY_SHADOW_SCALE_REASON": "inherited"}
+    inherited = {"KYTY_SHADOW_SCALE": "9", "KYTY_SHADOW_SCALE_REASON": "inherited",
+                 "KYTY_SPREAD_STADIUM_LIGHTING": "1"}
     row = "document.getElementById('show26-shadows-row')"
+    lighting_row = "document.getElementById('show26-spread-lighting-row')"
     auto_line = "document.getElementById('show26-shadows-auto')"
     render_line = "document.getElementById('show26-render-auto')"
 
@@ -1058,6 +1154,12 @@ def show26_shadows(work, exe, env, name):
                 time.sleep(0.6)
                 launcher.evaluate("document.getElementById('settings').click()")
 
+            def choose_lighting(choice):
+                button = f"document.getElementById('show26-spread-lighting-choice-{choice}')"
+                launcher.evaluate(f"{button}.click()")
+                launcher.wait_command("get-show26-render-size", lambda value: value["spreadLighting"]["value"] == choice)
+                shown(f"{button}.getAttribute('aria-checked') === 'true'")
+
             expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
             download(plain)
             expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": plain})["busy"], True)
@@ -1068,15 +1170,16 @@ def show26_shadows(work, exe, env, name):
             args, environment = play()
             expect(args[-2:], ["--render-1080p", "online"])
             # A package without the capability shows no option and gets no value from the launcher.
-            expect(environment, {"scale": "9", "reason": "inherited"})
+            expect(environment, {"scale": "9", "reason": "inherited", "spreadLighting": None})
             open_settings()
             # The page shows the automatic size once and acknowledges it at once, so the backend may already
             # have dropped autoSize by the time it is asked: the line on the page is the proof that it was sent.
             shown(f"{render_line}.textContent === 'Set to 1080p for your 6 GB graphics card; change it here. For smoother play, try 720p.' && "
-                  f"!{render_line}.hidden && {row}.hidden")
+                  f"!{render_line}.hidden && {row}.hidden && {lighting_row}.hidden")
             sizes = launcher.command("get-show26-render-size")
             expect(sizes["value"], "1080p")
             expect(sizes["shadows"]["offered"], False)
+            expect(sizes["spreadLighting"], {"offered": False, "value": "off"})
             evidence["sizesOnlyPackage"] = {"autoRender": "1080p", "environment": environment, "optionShown": False}
             open_settings()
             shown(f"{render_line}.hidden")
@@ -1090,9 +1193,10 @@ def show26_shadows(work, exe, env, name):
             offered = launcher.wait_command("get-show26-render-size",
                                             lambda value: value["shadows"]["offered"] and not value["shadows"]["auto"]["checking"])
             expect((offered["value"], offered["shadows"]["value"]), ("1080p", "auto"))
+            expect(offered["spreadLighting"], {"offered": True, "value": "off"})
             expect({key: offered["shadows"]["auto"][key] for key in ("on", "detected", "name", "mib")},
                    {"on": True, "detected": True, "name": "NVIDIA GeForce GTX 1660 Ti", "mib": 6144})
-            shown(f"!{row}.hidden && {auto_line}.textContent === 'Auto: On (GTX 1660 Ti, 6 GB)'")
+            shown(f"!{row}.hidden && !{lighting_row}.hidden && {auto_line}.textContent === 'Auto: On (GTX 1660 Ti, 6 GB)'")
             results = {}
             for choice, expected in (("auto", {"scale": "2", "reason": "launcher auto: NVIDIA GeForce GTX 1660 Ti, 6144 MB"}),
                                      ("off", {"scale": "0", "reason": "launcher setting: off"}),
@@ -1104,14 +1208,32 @@ def show26_shadows(work, exe, env, name):
                     launcher.wait_command("get-show26-render-size", lambda value: value["shadows"]["value"] == choice)
                     shown(f"document.getElementById('show26-shadows-choice-{choice}').getAttribute('aria-checked') === 'true'"
                           f" && {auto_line}.hidden")
+                    choose_lighting("on" if choice == "off" else "off")
                 args, environment = play()
-                expect(environment, expected)
+                expect(environment, {**expected, "spreadLighting": "1" if choice == "off" else "0"})
                 assert args[-2:] == ["--render-1080p", "online"], args
                 results[choice] = environment
 
             # The panel at the launcher's minimum window size, in every language.
             launcher.evaluate("document.getElementById('show26-shadows-choice-auto').click()")
             launcher.wait_command("get-show26-render-size", lambda value: value["shadows"]["value"] == "auto")
+            choose_lighting("on")
+            invalid = launcher.command("set-show26-spread-lighting", {"value": "auto"})
+            expect(invalid["accepted"], False)
+            expect(invalid["spreadLighting"]["value"], "on")
+            bundle = launcher.command("save-support-logs", {"game": "show26", "settings": True})
+            assert bundle["success"], bundle
+            with ZipFile(Path(bundle["path"])) as archive:
+                readme = archive.read("README.txt").decode("utf-8")
+            assert "Shorter pause before pitches: on\n" in readme, readme
+            log = (data / "data/logs/show-pc.log").read_text(encoding="utf-8", errors="replace")
+            lines = [line.strip() for line in log.splitlines()]
+            expect([line for line in lines if line.startswith("Show 26 spread lighting: ")],
+                   ["Show 26 spread lighting: off", "Show 26 spread lighting: on",
+                    "Show 26 spread lighting: off"])
+            expect([line for line in lines if line.startswith("Show 26 spread lighting setting: ")],
+                   ["Show 26 spread lighting setting: on", "Show 26 spread lighting setting: off",
+                    "Show 26 spread lighting setting: on"])
             launcher.call("Emulation.setDeviceMetricsOverride", width=960, height=600, deviceScaleFactor=1, mobile=False)
             for language in ("en", "fr", "es", "ru"):
                 launcher.evaluate(f"window.LauncherI18n.setLanguage('{language}'); "
@@ -1165,6 +1287,7 @@ def show26_shadows(work, exe, env, name):
                 state = launcher.wait_command("get-show26-render-size",
                                               lambda value: value["shadows"]["offered"] and not value["shadows"]["auto"]["checking"])
                 expect((state["value"], state["shadows"]["value"], "autoSize" in state), ("1080p", "auto", False))
+                expect(state["spreadLighting"], {"offered": True, "value": "on"})
                 deadline = time.monotonic() + scaled(12)
                 while launcher.evaluate(f"{auto_line}.textContent") != line:
                     assert time.monotonic() < deadline, launcher.evaluate(f"{auto_line}.textContent")
@@ -1173,7 +1296,7 @@ def show26_shadows(work, exe, env, name):
                 result = launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
                 expect(result["message"], "")
                 environment = json.loads((run / "play-env.json").read_bytes())
-                expect(environment, expected)
+                expect(environment, {**expected, "spreadLighting": "1"})
                 expect(json.loads((run / "play-args.json").read_bytes())[-2:], ["--render-1080p", "online"])
                 evidence["shadowPackage"]["largeCard" if card != "fail" else "noCard"] = environment
     return evidence
@@ -1353,7 +1476,7 @@ def show26_update_and_play(work, exe, env, name, release=None):
         with session(instance, available_ports()[0], exe, run_env) as launcher:
             expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
             expect(launcher.command("check-game-channel", game), True)
-            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available", game)
+            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available" and not value["busy"], game)
             expect(launcher.command("download-game-channel", {**game, "version": first}), True)
             launcher.wait_command("get-game-channel", lambda value: value["phase"] == "ready", game)
             expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": first})["busy"], True)
@@ -1500,7 +1623,7 @@ def show26_play_diagnostic(work, exe, env, name):
             env, LAUNCHER_FIXTURE_PORT=str(port), LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))) as launcher:
         expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
         expect(launcher.command("check-game-channel", game), True)
-        launcher.wait_command("get-game-channel", lambda s: s["phase"] == "available", game, 60)
+        launcher.wait_command("get-game-channel", lambda s: s["phase"] == "available" and not s["busy"], game, 60)
         expect(launcher.command("download-game-channel", {**game, "version": version}), True)
         launcher.wait_command("get-game-channel", lambda s: s["phase"] == "ready", game, 60)
         expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
@@ -1737,7 +1860,7 @@ def show26_part_resume(exe, env, name):
     with game_feed(fixture, tag_prefix="", serve_zip=serve) as (port, _), session(
             instance, available_ports()[0], exe, dict(env, LAUNCHER_FIXTURE_PORT=str(port))) as launcher:
         expect(launcher.command("check-game-channel", game), True)
-        launcher.wait_command("get-game-channel", lambda state: state["phase"] == "available", game)
+        launcher.wait_command("get-game-channel", lambda state: state["phase"] == "available" and not state["busy"], game)
         expect(launcher.command("download-game-channel", {**game, "version": version}), True)
         progress = launcher.wait_command("get-game-channel", lambda state: state.get("speed", 0) > 0, game)
         expect(launcher.command("cancel-game-channel", game), True)
@@ -2445,7 +2568,7 @@ def show26_card_completion(exe, env, name, dump):
             instance, available_ports()[0], exe, dict(env, LAUNCHER_FIXTURE_PORT=str(port),
                 LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))) as launcher:
         expect(launcher.command("check-game-channel", game), True)
-        launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available", game)
+        launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available" and not value["busy"], game)
         expect(launcher.command("download-game-channel", {**game, "version": version}), True)
         launcher.wait_command("get-game-channel", lambda value: value["phase"] == "ready", game)
         expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
@@ -2555,7 +2678,7 @@ def show26_card_checks(work, exe, env, name, *, capture=None):
         mode("complete")
         with session(instance, available_ports()[0], exe, run_env, flags=flags) as launcher:
             expect(launcher.command("check-game-channel", game), True)
-            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available", game)
+            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available" and not value["busy"], game)
             expect(launcher.command("download-game-channel", {**game, "version": version}), True)
             launcher.wait_command("get-game-channel", lambda value: value["phase"] == "ready", game)
             assert launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"]
@@ -4119,7 +4242,7 @@ def discord_show26_presence(root, data, instance, exe, env):
             LAUNCHER_FIXTURE_DISCORD_PIPE=server.base, LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))) as launcher:
         expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
         expect(launcher.command("check-game-channel", game), True)
-        launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available", game)
+        launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available" and not value["busy"], game)
         expect(launcher.command("download-game-channel", {**game, "version": version}), True)
         launcher.wait_command("get-game-channel", lambda value: value["phase"] == "ready", game)
         expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
@@ -6413,7 +6536,7 @@ def home_runtime_after_settings_download(work, exe, env, name):
         expect(setup["stages"]["finish"]["state"], "done")
         # The player downloads the set from Settings > Updates: a plain download installs nothing.
         expect(launcher.command("check-game-channel", game), True)
-        launcher.wait_command("get-game-channel", lambda s: s["phase"] == "available", game)
+        launcher.wait_command("get-game-channel", lambda s: s["phase"] == "available" and not s["busy"], game)
         expect(launcher.command("download-game-channel", {**game, "version": version}), True)
         downloaded = launcher.wait_command("get-game-channel", lambda s: not s["busy"] and s["phase"] != "downloading", game,
                                            timeout=60)
@@ -6959,7 +7082,7 @@ def signed_test_kit(work, exe, env, name, packager):
             expect(launcher.command("get-game-channel", game)["update"]["kind"], "")
             assert not (data / "test-kits" / ("show23-" + kit_version)).exists()
             expect(launcher.command("check-game-channel", game), True)
-            launcher.wait_command("get-game-channel", lambda row: row["phase"] == "available", payload=game)
+            launcher.wait_command("get-game-channel", lambda row: row["phase"] == "available" and not row["busy"], payload=game)
             expect(launcher.command("download-game-channel", {**game, "version": next_version}), True)
             launcher.wait_command("get-game-channel", lambda row: row["phase"] == "ready", payload=game)
             launcher.wait_command("get-show23", lambda row: row.get("runtimeUpdateVersion") == next_version)
@@ -8720,6 +8843,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show26-card-import", lambda: show26_card_import(work, exe, env, name))
     report.check("show26-card-checks", lambda: show26_card_checks(work, exe, env, name))
     report.check("show26-render-update", lambda: show26_render_update(work, exe, env, name))
+    report.check("show26-close-during-check", lambda: show26_close_during_check(work, exe, env, name))
     report.check("show26-shadows", lambda: show26_shadows(work, exe, env, name))
     report.check("show26-mods", lambda: show26_mods(work, exe, env, name))
     report.check("show26-update-and-play", lambda: show26_update_and_play(work, exe, env, name, show26_release))
@@ -8794,6 +8918,8 @@ def main():
     parser.add_argument("--cards-only", action="store_true", help="Run only card import checks, without Play")
     parser.add_argument("--show26-card-check", choices=("show26-card-import", "show26-card-checks"),
                         help="Run one Show 26 card check by name")
+    parser.add_argument("--show26-close-during-check", action="store_true",
+                        help="Run only the Show 26 render probe shutdown check")
     parser.add_argument("--support-diagnostics-only", action="store_true", help="Run only the synthetic Support report check")
     parser.add_argument("--show26-release", type=Path,
                         help="Also serve this read-only folder's published Show 26 set.json and parts to Update and play")
@@ -8810,14 +8936,18 @@ def main():
     SCREENSHOTS = args.screenshots.resolve() if args.screenshots else None
     out = args.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
-    if args.show26_card_check:
+    if args.show26_card_check or args.show26_close_during_check:
         work = out / f"run-{uuid.uuid4().hex[:12]}"
         work.mkdir()
         exe = work / brand.ENTRY
         shutil.copyfile(RELEASE / exe.name, exe)
         report = Report(work)
-        check = show26_card_checks if args.show26_card_check == "show26-card-checks" else show26_card_import
-        report.check(args.show26_card_check, lambda: check(work, exe, fixture_environment(), work.name))
+        if args.show26_close_during_check:
+            report.check("show26-close-during-check",
+                         lambda: show26_close_during_check(work, exe, fixture_environment(), work.name))
+        else:
+            check = show26_card_checks if args.show26_card_check == "show26-card-checks" else show26_card_import
+            report.check(args.show26_card_check, lambda: check(work, exe, fixture_environment(), work.name))
         return finish_run(report, work, args.keep_run)
     if not args.keep_run:
         removed, errors = feature_runs.prune_runs(out)

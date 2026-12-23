@@ -395,9 +395,11 @@ TEST(log_bundle_reports_system_and_show26_settings_with_fake_values)
     CHECK(has(readme, "Show 26 render size: not set\n"));
     CHECK(has(readme, "Show 26 render size picked automatically: unknown"));
     CHECK(has(readme, "Lighter shadows: unknown (\"Half-size shadows\" in the game's own log)\n"));
+    CHECK(has(readme, "Shorter pause before pitches: unknown\n"));
 
     options.facts.render_size = "1080p";
     options.facts.shadows = "off";
+    options.facts.spread_lighting = "on";
     hardware.automatic_render = true;
     result = support::create_bundle(options);
     CHECK(result.success);
@@ -407,7 +409,7 @@ TEST(log_bundle_reports_system_and_show26_settings_with_fake_values)
         "Install folder: E:, 17 characters, spaces: no, characters outside English: yes, synced folder: OneDrive\n",
         "Game folder: E:, 15 characters, spaces: no, characters outside English: no, synced folder: no\n",
         "Windows long paths: off", "Show 26 render size: 1080p", "Show 26 render size picked automatically: yes",
-        "Lighter shadows: off", "Mod packs: 2 enabled, 4 installed", "Progress file: present",
+        "Lighter shadows: off", "Shorter pause before pitches: on", "Mod packs: 2 enabled, 4 installed", "Progress file: present",
         "dd-state-backup.json - 12 bytes - 2027-01-15T07:59:59Z"})
         CHECK(has(readme, line));
     CHECK(!has_name(zip_names(result.path), "settings/settings.txt"));
