@@ -31,13 +31,14 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 import feature_runs
 import winzip_aes
-from launcher_cdp import LOOPBACK, TIMEOUT_SCALE, scaled, session
+from launcher_cdp import LOOPBACK, TIMEOUT_SCALE, attach, scaled, session
 from native import dummy_edition_originals
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import launcher_brand as brand  # noqa: E402
 from update_e2e_game import feed as game_feed  # noqa: E402
 from update_e2e_game import RUNTIME_SET  # noqa: E402
 from update_e2e_game import GAME_REPO  # noqa: E402
+from update_e2e_window import owned_window, user, wait_for  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/tests/fixtures"))
 import show23_028_install  # noqa: E402
 
@@ -990,6 +991,102 @@ def show26_render_update(work, exe, env, name, *, capture=None):
             if not fresh:
                 evidence["update"]["runtimeUpdateClearedShaderCaches"] = True
     return evidence
+
+
+def show26_close_during_check(work, exe, env, name):
+    """Close an off-screen root window while its managed render probe awaits shutdown."""
+    version = "0.1.12"
+    game = {"game": "show26"}
+    fixture, _ = show26_part_feed(version, b"synthetic probe data\n" * 131072, runnable=True)
+    root = work / "close-during-check"
+    root.mkdir()
+    launcher_exe = root / brand.ENTRY
+    shutil.copyfile(exe, launcher_exe)
+    instance = name + "-s26-close"
+    data = root / f"{brand.ROOT}-test-{instance}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", b'{"launcher-auto-shortcuts":"false","launcher-last-game":"show26"}\n')
+    dump = root / "app0"
+    write(dump / "eboot.bin", b"synthetic executable")
+    write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
+    control = root / "play-fixture.txt"
+    control.write_text("ready", encoding="ascii")
+    log = data / "data/logs/show-pc.log"
+    results = []
+    entered = "Show 26 close check: verification returned"
+    finished = "Show 26 close check: finished after stop"
+    exited = "launcher: exiting (code 0)"
+
+    def lines():
+        try:
+            return log.read_text(encoding="utf-8", errors="replace").splitlines()
+        except FileNotFoundError:
+            return []
+
+    with game_feed(fixture, tag_prefix="") as (feed, _):
+        local = dict(env, LAUNCHER_FIXTURE_PORT=str(feed), LAUNCHER_FIXTURE_SHOW26_PLAY=str(control))
+        with session(instance, available_ports()[0], launcher_exe, local) as launcher:
+            expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
+            expect(launcher.command("check-game-channel", game), True)
+            launcher.wait_command("get-game-channel", lambda s: s["phase"] == "available", game)
+            expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+            launcher.wait_command("get-game-channel", lambda s: s["phase"] == "ready", game)
+            expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
+            assert launcher.wait_command("get-show26-setup", lambda s: not s["busy"])["succeeded"]
+            launcher.wait_command("get-show26-render-size", lambda s: s["phase"] == "" and len(s["sizes"]) > 1)
+
+        for attempt in range(1, 4):
+            # The launcher's own log is cleared so no evidence can leak from an earlier attempt.
+            log.unlink(missing_ok=True)
+            port = available_ports()[0]
+            args = [str(launcher_exe), "-portable", "-test-instance", instance, "--remote-debugging-port", str(port),
+                    "-fixture-capture-window"]
+            with (root / f"close-{attempt}.log").open("wb") as output:
+                process = subprocess.Popen(
+                    args, cwd=root, env=dict(local, LAUNCHER_FIXTURE_SHOW26_CLOSE_CHECK="1"),
+                    stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+                try:
+                    launcher = attach(instance, port, process)
+                    try:
+                        status = launcher.wait_command("get-show26-render-size",
+                                                       lambda s: s["phase"] == "checking" and entered in lines())
+                    finally:
+                        # Detach the observer before taking the native close path.
+                        launcher.connection.close()
+                    hwnd, pid = wait_for(lambda: owned_window(launcher_exe, require_root=True),
+                                         scaled(5), "the fixture's root window")
+                    assert pid == process.pid and process.poll() is None
+                    assert user.GetForegroundWindow() != hwnd
+                    bounds = wintypes.RECT()
+                    assert user.GetWindowRect(hwnd, ctypes.byref(bounds))
+                    assert bounds.left >= user.GetSystemMetrics(76) + user.GetSystemMetrics(78), bounds.left
+                    before = lines()
+                    assert entered in before and finished not in before and exited not in before
+                    assert "Show 26 close check: timed out" not in before
+                    start = time.monotonic()
+                    if not user.PostMessageW(hwnd, 0x0010, 0, 0):  # WM_CLOSE, only the owned root window.
+                        raise ctypes.WinError(ctypes.get_last_error())
+                    try:
+                        code = process.wait(timeout=scaled(25))
+                    except subprocess.TimeoutExpired as error:
+                        raise AssertionError(f"Close {attempt} timed out while checking: {lines()[-20:]}") from error
+                    trace = lines()
+                    row = {"attempt": attempt, "phaseBeforeClose": status["phase"], "debugConnectionClosed": True,
+                           "exitCode": code,
+                           "exitCodeHex": f"0x{code & 0xffffffff:08X}",
+                           "closeSeconds": round(time.monotonic() - start, 3), "logTail": trace[-20:]}
+                    results.append(row)
+                    assert code == 0, row
+                    assert "Show 26 close check: timed out" not in trace, row
+                    assert trace.count(entered) == trace.count(finished) == trace.count(exited) == 1, row
+                    assert trace.index(entered) < trace.index(finished) < trace.index(exited) == len(trace) - 1, row
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait(timeout=scaled(5))
+    return {"closes": results}
 
 
 def show26_shadows(work, exe, env, name):
@@ -8541,6 +8638,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show26-card-import", lambda: show26_card_import(work, exe, env, name))
     report.check("show26-card-checks", lambda: show26_card_checks(work, exe, env, name))
     report.check("show26-render-update", lambda: show26_render_update(work, exe, env, name))
+    report.check("show26-close-during-check", lambda: show26_close_during_check(work, exe, env, name))
     report.check("show26-shadows", lambda: show26_shadows(work, exe, env, name))
     report.check("show26-mods", lambda: show26_mods(work, exe, env, name))
     report.check("show26-update-and-play", lambda: show26_update_and_play(work, exe, env, name, show26_release))
@@ -8613,6 +8711,8 @@ def main():
     parser.add_argument("--cards-only", action="store_true", help="Run only card import checks, without Play")
     parser.add_argument("--show26-card-check", choices=("show26-card-import", "show26-card-checks"),
                         help="Run one Show 26 card check by name")
+    parser.add_argument("--show26-close-during-check", action="store_true",
+                        help="Run only the Show 26 render probe shutdown check")
     parser.add_argument("--support-diagnostics-only", action="store_true", help="Run only the synthetic Support report check")
     parser.add_argument("--show26-release", type=Path,
                         help="Also serve this read-only folder's published Show 26 set.json and parts to Update and play")
@@ -8629,14 +8729,18 @@ def main():
     SCREENSHOTS = args.screenshots.resolve() if args.screenshots else None
     out = args.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
-    if args.show26_card_check:
+    if args.show26_card_check or args.show26_close_during_check:
         work = out / f"run-{uuid.uuid4().hex[:12]}"
         work.mkdir()
         exe = work / brand.ENTRY
         shutil.copyfile(RELEASE / exe.name, exe)
         report = Report(work)
-        check = show26_card_checks if args.show26_card_check == "show26-card-checks" else show26_card_import
-        report.check(args.show26_card_check, lambda: check(work, exe, fixture_environment(), work.name))
+        if args.show26_close_during_check:
+            report.check("show26-close-during-check",
+                         lambda: show26_close_during_check(work, exe, fixture_environment(), work.name))
+        else:
+            check = show26_card_checks if args.show26_card_check == "show26-card-checks" else show26_card_import
+            report.check(args.show26_card_check, lambda: check(work, exe, fixture_environment(), work.name))
         return finish_run(report, work, args.keep_run)
     if not args.keep_run:
         removed, errors = feature_runs.prune_runs(out)

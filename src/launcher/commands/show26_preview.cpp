@@ -1780,6 +1780,24 @@ namespace commands::show26_preview
             {
                 try { (void)perform(task::render_probe, {}, {}, {}, false, {}, {}, stop, {}, {}); }
                 catch (const std::exception&) {}
+#ifdef LAUNCHER_UPDATE_FIXTURE
+                char flag[2]{};
+                const bool close_check = utils::test_instance::active() &&
+                    GetEnvironmentVariableA("LAUNCHER_FIXTURE_SHOW26_CLOSE_CHECK", flag, sizeof(flag)) == 1 && flag[0] == '1';
+                bool close_stopped{};
+                const auto report_close_check = utils::finally([&]
+                {
+                    if (close_check) utils::logger::write("Show 26 close check: {}", close_stopped ? "finished after stop" : "timed out");
+                });
+                if (close_check)
+                {
+                    utils::logger::write("Show 26 close check: verification returned");
+                    const auto start = std::chrono::steady_clock::now();
+                    while (std::chrono::steady_clock::now() < start + 15s &&
+                        (!stop.stop_requested() || std::chrono::steady_clock::now() < start + 3s)) Sleep(10);
+                    close_stopped = stop.stop_requested() && std::chrono::steady_clock::now() < start + 15s;
+                }
+#endif
                 std::lock_guard lock(mutex);
                 if (!stop.stop_requested()) checked_render_fingerprint = fingerprint;
                 probing_render_fingerprint.clear();
@@ -2486,9 +2504,12 @@ namespace commands::show26_preview
             std::lock_guard lock(mutex);
             worker.request_stop();
             check_worker.request_stop();
+            render_probe_worker.request_stop();
         }
         if (worker.joinable()) worker.join();
         if (check_worker.joinable()) check_worker.join();
+        // It reads settings and package files, so it has to end before static objects are destroyed.
+        if (render_probe_worker.joinable()) render_probe_worker.join();
     }
 
     diagnostics_selection read_diagnostics_selection()
