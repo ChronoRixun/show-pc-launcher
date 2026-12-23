@@ -4,6 +4,8 @@ A Windows launcher for PC ports of MLB The Show games. Play your own copies of *
 
 Download the newest release from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases/latest).
 
+<a href="https://recomplauncher.com/game/show-pc-launcher"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 Read [Known limits](#known-limits) before you start.
 
 ## What you need
