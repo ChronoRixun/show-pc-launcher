@@ -1,7 +1,10 @@
 # Changelog
 
-## Next beta
+## 1.9.16-beta.4 (Beta)
 
+- **Settings per game:** every game page has a **Settings** button. Graphics and updates of a game are on its own page now; the main **Settings** page keeps what applies to all games and the launcher itself. Your current choices are kept.
+- **Resolution** can be different for each PS4 game. Each game starts with the resolution you had before.
+- **Set up** pages show the game's update channel and engine download, so you can choose **Beta** before the first setup.
 - **Save logs for support** now takes every game run from the last 24 hours with one click: at least the 3 newest, at most 10. A very long log keeps its beginning and its end, with a line that says how much was left out. The **Earlier runs** choice is gone.
 
 ## 1.9.16-beta.3 (Beta)
