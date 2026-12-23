@@ -7083,6 +7083,8 @@ def signed_test_kit(work, exe, env, name, packager):
             assert not (data / "test-kits" / ("show23-" + kit_version)).exists()
             expect(launcher.command("check-game-channel", game), True)
             launcher.wait_command("get-game-channel", lambda row: row["phase"] == "available" and not row["busy"], payload=game)
+            # The launcher looks at the installed runtime again after Play and refuses a download meanwhile.
+            ready(launcher)
             expect(launcher.command("download-game-channel", {**game, "version": next_version}), True)
             launcher.wait_command("get-game-channel", lambda row: row["phase"] == "ready", payload=game)
             launcher.wait_command("get-show23", lambda row: row.get("runtimeUpdateVersion") == next_version)
