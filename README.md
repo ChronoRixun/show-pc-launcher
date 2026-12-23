@@ -1,6 +1,6 @@
 # show-pc launcher
 
-A Windows launcher for PC ports of MLB The Show games. Play your own copies of **MLB The Show 20**, **21**, **22**, **23** and **24** (PS4) and **MLB The Show 26** (PS5) on PC. Each game has its own tile. The launcher sets each game up from your own game files and starts a native game engine. Games with Diamond Dynasty also use a local server. It is an unofficial, non-commercial fan project. It is not affiliated with or endorsed by Sony Interactive Entertainment, San Diego Studio, Major League Baseball or the MLB Players Association. The launcher never downloads or distributes game files: you need your own copy of each game you play.
+A Windows launcher for PC ports of MLB The Show games. Play your own copies of **MLB The Show 20**, **21**, **22**, **23** and **24** (PS4) and **MLB The Show 26** (PS5) on PC, plus **International Classic**, our edition of Show 24 with 16 national teams. Each game has its own tile. The launcher sets each game up from your own game files and starts a native game engine. Games with Diamond Dynasty also use a local server. It is an unofficial, non-commercial fan project. It is not affiliated with or endorsed by Sony Interactive Entertainment, San Diego Studio, Major League Baseball or the MLB Players Association. The launcher never downloads or distributes game files: you need your own copy of each game you play.
 
 Download the newest release from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases/latest).
 
@@ -10,14 +10,14 @@ Read [Known limits](#known-limits) before you start.
 
 ## What you need
 
-- Windows 10 or 11, 64-bit.
+- Windows 10 or 11, 64-bit. Linux and Steam Deck are experimental: see [Known limits](#known-limits).
 - A graphics card with Vulkan support and current drivers.
 - Your own, legally obtained copy of each game you want to play. See [Games](#games) for what each one takes.
 - For MLB The Show 23 from a package file: an unpacker program of your own (`orbis-unpkg.exe` or `ps4-pkg-tool.exe`) and about 60 GB of free disk space for the unpacked copy.
 
 ## Install
 
-1. New here? Download `show-pc-<version>.zip` from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases/latest). The ZIP with the longer name holds the same files; the launcher uses it to update itself.
+1. Download the launcher ZIP from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases/latest): `show-pc-VERSION.zip` if the release has it, otherwise `show-pc-VERSION-win64-native-portable.zip` (VERSION is the release number). Both hold the same files; the first extracts to a folder with a shorter name.
 2. Extract the whole ZIP to a short folder such as `C:\show-pc`, with `show-pc.exe` and the `show-pc` folder next to each other. A long path can make MLB The Show 26 Prepare fail.
 3. Run `show-pc.exe`.
 4. Pick a game and choose **Set up**. Choose your own game files (or your PS5 app0 folder for Show 26) and a fresh install folder.
@@ -43,13 +43,17 @@ PS4 (`CUSA35521`), version 1.00: an unpacked folder, or a package file plus your
 
 PS4 (`CUSA43942`), version 1.00 as an unpacked folder; the 1.21 update folder is optional, and package files are not offered yet. Its engine and server are not in the launcher download; get them in **MLB The Show 24 > Settings > Updates** after setup (about 41 MB). [Show 24 details](docs/player-guide.md#mlb-the-show-24).
 
+### International Classic (MLB The Show 24)
+
+An unofficial edition of MLB The Show 24 with 16 national teams, playable in offline Exhibition. It has its own tile, install, settings, saves and **Mods** page. You need your own unpacked version 1.00 folder of MLB The Show 24 (`CUSA43942`), which stays unchanged. [International Classic details](https://github.com/ChronoRixun/show24IC-pc#readme).
+
 ### MLB The Show 26
 
 PS5 (`PPSA30630`), version `01.018.000`: your own app0 folder. The launcher downloads, verifies and prepares the package in its data folder. [Show 26 details](docs/player-guide.md#mlb-the-show-26) and [Show 26 setup and package details](docs/show26.md).
 
 ## Mods
 
-Set up MLB The Show 23, 24 or 26 with a version that supports mods, close the game, open its **Mods** page and choose **Add ZIP** or **Add folder**. Packs lower in the list win when they replace the same path, and changes apply at the next Play. Never include the game's files in a shared pack. See [pack format and examples](docs/mods.md).
+Set up MLB The Show 23, 24, International Classic or 26 with a version that supports mods, close the game, open its **Mods** page and choose **Add ZIP** or **Add folder**. Packs lower in the list win when they replace the same path, and changes apply at the next Play. Never include the game's files in a shared pack. See [pack format and examples](docs/mods.md).
 
 ## Help
 
@@ -60,6 +64,7 @@ For help and news, join [The Show PC Community on Discord](https://discord.gg/uJ
 - Frame rate: menus run smoothly, but games have small stutters and do not hold a steady 60 frames a second.
 - A small number of MLB The Show 23 special cards are left out of the import because they can't be matched to a player in the game's roster.
 - MLB The Show 24: no Marketplace listings or Storylines. Online play is in beta: see [Show 24 online play](docs/player-guide.md#show-24-online-play-beta). Play runs 1.00 and Set up takes unpacked folders.
+- Linux and Steam Deck, through Proton, are experimental for MLB The Show 20, 21, 22, 23 and 24. So far, one player has reported a few innings of MLB The Show 24 on a Linux PC with an NVIDIA card. There are no player reports yet for the other games, the Steam Deck or AMD cards on Linux. MLB The Show 26 is Windows only.
 - The game engines target 64-bit Windows. Trophy tracking is off in this release.
 - You need your own legally obtained copy of each game. Nothing here contains game files or card art.
 
