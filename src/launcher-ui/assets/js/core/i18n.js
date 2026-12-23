@@ -3853,7 +3853,7 @@
             "settings": {
                 "learnMore": "Más información",
                 "advanced": "Avanzado",
-                "minimizeOnPlay": "Minimizar el lanzador mientras juegas",
+                "minimizeOnPlay": "Minimizar el iniciador mientras juegas",
                 "developerVersus": "Desarrollo: página de prueba del cara a cara",
                 "developerVersusHelp": "Muestra Cara a cara en la página del juego, para pruebas con dos PC y partidas en red local si sabes abrir los puertos. Más adelante los jugadores empezarán los partidos desde los menús del juego.",
                 "title": "Ajustes",
