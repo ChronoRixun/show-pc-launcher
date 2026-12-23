@@ -3030,6 +3030,8 @@ else:
                 expect(deep, {"path": str(data.parent), "length": len(root), "limit": 80})
             else:
                 expect(deep, None)
+            # The page listens for the click once it has read every game.
+            launcher.evaluate("window.GameChannelView.ready")
             click(launcher, "settings")
             click(launcher, "check-parts")
             available = settings(launcher, "available")
