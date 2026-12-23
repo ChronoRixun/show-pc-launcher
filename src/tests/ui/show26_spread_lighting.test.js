@@ -33,6 +33,26 @@ test('Show 26 hides the spread lighting switch when the package does not offer i
     assert.equal(view.requests.some(({ command }) => command === 'set-show26-spread-lighting'), false);
 });
 
+test('Show 26 settings keep following the package after one failed request', async () => {
+    let calls = 0;
+    const view = open({
+        'get-show26-render-size': () => {
+            calls += 1;
+            if (calls === 2) throw new Error('one request failed');
+            return { value: 'full', sizes: ['full'], spreadLighting: { offered: calls > 2 } };
+        }
+    });
+    await view.clock.advance(0);
+    view.id('settings').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('show26-spread-lighting-row').hidden, true);
+    await view.clock.advance(400);
+    assert.equal(calls, 2);
+    await view.clock.advance(400);
+    assert.equal(calls, 3);
+    assert.equal(view.id('show26-spread-lighting-row').hidden, false);
+});
+
 test('Show 26 spread lighting starts off and switches with the keyboard and mouse', async () => {
     let saved = { offered: true };
     const view = open({

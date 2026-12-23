@@ -2101,7 +2101,8 @@
         paintRenderSize();
         try {
             while (state.page === 'settings') {
-                if (!state.savingRenderSize) {
+                // One failed request must not stop the page from following the package.
+                if (!state.savingRenderSize) try {
                     const refresh = !!state.refreshRenderSize;
                     state.refreshRenderSize = false;
                     const render = await run('get-show26-render-size', { refresh });
@@ -2111,6 +2112,8 @@
                         paintRenderSize();
                         if (completed) await gameState(state.tiles.show26);
                     }
+                } catch (error) {
+                    console.error(error);
                 }
                 await sleep(400);
             }

@@ -1218,6 +1218,20 @@ def show26_shadows(work, exe, env, name):
             launcher.evaluate("document.getElementById('show26-shadows-choice-auto').click()")
             launcher.wait_command("get-show26-render-size", lambda value: value["shadows"]["value"] == "auto")
             choose_lighting("on")
+            # One query without an answer: the options this same package has already named stay.
+            capability_trace = control.with_suffix(".capabilities")
+            asked = capability_trace.read_text(encoding="utf-8").splitlines().count(shadows)
+            control.write_text("probe-error", encoding="ascii")
+            open_settings()
+            deadline = time.monotonic() + scaled(30)
+            while capability_trace.read_text(encoding="utf-8").splitlines().count(shadows) <= asked:
+                assert time.monotonic() < deadline, "the package was not asked again"
+                time.sleep(0.1)
+            launcher.wait_command("get-show26-render-size", lambda value: value["phase"] == "")
+            kept = launcher.command("get-show26-render-size")
+            expect((control.read_text(encoding="ascii"), kept["spreadLighting"], kept["shadows"]["offered"]),
+                   ("ready", {"offered": True, "value": "on"}, True))
+            shown(f"!{row}.hidden && !{lighting_row}.hidden")
             invalid = launcher.command("set-show26-spread-lighting", {"value": "auto"})
             expect(invalid["accepted"], False)
             expect(invalid["spreadLighting"]["value"], "on")

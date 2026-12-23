@@ -145,6 +145,10 @@ namespace commands::show26_preview
         bool checking_channel{}, check_failed{}, check_note{};
         std::jthread check_worker;
         std::string checked_render_fingerprint;
+        // A probe without an answer is asked again a few times before the package counts as checked.
+        std::string failed_render_fingerprint;
+        unsigned failed_render_probes{};
+        std::chrono::steady_clock::time_point next_render_probe{};
         std::string probing_render_fingerprint;
         std::jthread render_probe_worker;
 
@@ -1165,11 +1169,7 @@ namespace commands::show26_preview
                     render_capabilities = support;
                     render_requires_carry = !runtime.multipart && !runtime.carry_over;
                 }
-                else if (render_fingerprint == runtime.fingerprint)
-                {
-                    render_capabilities.spread_lighting = false;
-                    render_capabilities.start_over = false;
-                }
+                // The same package cannot change what it offers: an earlier answer stays when one query fails.
             }
             return support;
         }
@@ -1911,8 +1911,13 @@ namespace commands::show26_preview
         // task runs or when the answer is already known; Settings asks as before.
         void probe_render_size(const std::string& fingerprint, const bool refresh, const bool automatic = false)
         {
-            if (refresh) checked_render_fingerprint.clear();
+            if (refresh)
+            {
+                checked_render_fingerprint.clear();
+                failed_render_fingerprint.clear();
+            }
             else if (automatic && (active != task::none || fingerprint == render_fingerprint)) return;
+            if (fingerprint == failed_render_fingerprint && std::chrono::steady_clock::now() < next_render_probe) return;
             if (fingerprint.empty() || fingerprint == checked_render_fingerprint ||
                 !probing_render_fingerprint.empty() || !versioned_start::unlocked()) return;
             probing_render_fingerprint = fingerprint;
@@ -1940,7 +1945,17 @@ namespace commands::show26_preview
                 }
 #endif
                 std::lock_guard lock(mutex);
-                if (!stop.stop_requested()) checked_render_fingerprint = fingerprint;
+                if (!stop.stop_requested())
+                {
+                    if (failed_render_fingerprint != fingerprint) failed_render_probes = 0;
+                    failed_render_fingerprint = fingerprint;
+                    if (fingerprint == render_fingerprint || ++failed_render_probes >= 3)
+                    {
+                        checked_render_fingerprint = fingerprint;
+                        failed_render_fingerprint.clear();
+                    }
+                    else next_render_probe = std::chrono::steady_clock::now() + 5s;
+                }
                 probing_render_fingerprint.clear();
             });
         }
