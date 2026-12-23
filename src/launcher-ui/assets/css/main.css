@@ -330,6 +330,8 @@ svg { flex: none; }
 .update-controls > .actions { display: contents; }
 .game-group .update-controls { display: grid; justify-items: end; align-self: center; }
 .game-channel-row .select-wrap, .game-graphics .select-wrap { width: 15rem; max-width: 100%; }
+#show26-render-row .select-wrap { width: 18rem; }
+#launcher-checked-row { padding-bottom: 12px; }
 .game-channel-row select, .game-graphics select { width: 100%; white-space: nowrap; }
 .game-channel-row + .game-version-row { align-items: center; }
 .game-version-row h3 { margin: 0; font-size: inherit; }
