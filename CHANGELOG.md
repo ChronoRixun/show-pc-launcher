@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.9.16-beta.3 (Beta)
+
+- **Mods:** a mod pack can no longer replace a game's program files. A damaged, locked or refused pack is skipped and named; your other packs stay on.
+- **Save support logs** works even when a game's Set up has not finished, and the ZIP answers more of our usual questions. Your online name, folder names and account numbers are replaced with placeholders.
+- **Settings** are saved more safely: a full disk or a locked file can no longer empty them.
+- **Minimize the launcher while a game runs:** new option in **Settings > Launcher**, off by default.
+- **MLB The Show 26:** the **Cards** panel says why imported cards could not be used or why the card list could not be updated, when your package reports it.
+- **MLB The Show 26:** cleaning up old copies also archives saves that would otherwise be lost.
+- **MLB The Show 26:** settings that your package offers no longer disappear when the launcher's check of the package fails once after an update.
+- **Start over in Diamond Dynasty** appears in a game's **⋯** menu when its installed version supports it. Your old progress is kept as a copy.
+- **After a launcher update,** closing the new version before it has finished opening no longer counts as a failed start.
+- **Downloads:** new players can use `show-pc-<version>.zip`, which extracts to a folder with a short name. Updates work as before.
+
 ## 1.9.16-beta.2 (Beta)
 
 - **Fixed:** with MLB The Show 26 set up, the launcher could crash while closing if you closed it within seconds of opening it, and it could then say that it did not open.
