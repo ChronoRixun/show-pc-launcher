@@ -322,6 +322,43 @@ def check_progress_module(staging, engine, stage):
         assert (target / "progress_file.py").is_file() == present
     print("Show 20 inputs stage with and without the shared progress module")
 
+    # "Start over in Diamond Dynasty": the start script hands over to a module only newer servers have.
+    write(source, "start_over.py", b"# fixture\n")
+    target = staging / "progress-inputs-start-over"
+    stage_server["stage_server"](source, source / "LICENSE.txt", python, target)
+    assert (target / "start_over.py").is_file()
+    server = staging / "progress-show20"
+    write(server, "start_over.py", b"# fixture\n")
+    out = staging / "progress-start-over"
+    stage(out, "0.2.0", staging / "show20-engine", server, game="show20")
+    assert (out / "runtime/0.2.0/server/start_over.py").is_file()
+    wave = staging / "progress-show24"
+    write(wave, "start_over.py", b"# fixture\n")
+    try:
+        stage(staging / "progress-start-over-24", "0.2.0", engine, wave, game="show24")
+    except ValueError as error:
+        assert "start_over.py" in str(error), error
+    else:
+        raise AssertionError("Show 24 packaged Show 20's start-over module")
+
+    run = staging / "start-over-run"
+    write(run, "launcher_server.py", (REPO / "tools/show20-runtime/launcher_server.py").read_bytes())
+    write(run, "cards.py", b"")
+    write(run, "server.py", b"def generate_keys(folder):\n    raise SystemExit('keys were touched')\n")
+    state = run / "state folder"
+    state.mkdir()
+    command = [sys.executable, "-B", str(run / "launcher_server.py"), "start-over", "--json", str(state), "--profile", "player"]
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode and not result.stdout and "start_over" in result.stderr, result
+    for code in (0, 1):
+        write(run, "start_over.py", f"def start_over_command(state, profile):\n"
+              f"    return {code}, {{'schema': 1, 'state': state.name, 'profile': profile}}\n".encode())
+        result = subprocess.run(command, capture_output=True, text=True)
+        assert result.returncode == code and not result.stderr, result
+        assert result.stdout.count("\n") == 1, result
+        assert json.loads(result.stdout) == {"schema": 1, "state": "state folder", "profile": "player"}, result
+    print("Show 20's start script hands starting over to the server's own module")
+
 
 def check_show24_wave2_server(staging, engine, stage):
     server = staging / "show24-server"

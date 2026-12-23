@@ -13,10 +13,19 @@ import server
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("generate-keys", "run"))
+    parser.add_argument("action", choices=("generate-keys", "run", "start-over"))
     parser.add_argument("state", type=Path)
     args, remaining = parser.parse_known_args()
     state = args.state.resolve(strict=True)
+    if args.action == "start-over":
+        options = argparse.ArgumentParser(add_help=False)
+        options.add_argument("--json", action="store_true", required=True)
+        options.add_argument("--profile", required=True, choices=("player",))
+        # Only servers with the start-over-v1 capability have this module.
+        from start_over import start_over_command
+        code, answer = start_over_command(state, options.parse_args(remaining).profile)
+        print(json.dumps(answer))
+        sys.exit(code)
     keys = state / "keys"
     server.generate_keys(keys)
     if args.action == "generate-keys":

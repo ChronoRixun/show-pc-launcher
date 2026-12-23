@@ -107,6 +107,8 @@ ENGINE_DEVELOPMENT_FILES = {"play.py", "play.ps1", "SOURCE.txt"}
 # server_files; a folder needs a file in it).
 # A module any game's server may ship: the shared progress saves.
 PROGRESS_MODULE = "progress_file.py"
+# Show 20's part of "Start over in Diamond Dynasty"; the other games have it in olserver.py.
+START_OVER_MODULE = "start_over.py"
 IMPORTS_PROGRESS = re.compile(rb"^[ \t]*(?:import|from)[ \t]+progress_file\b", re.MULTILINE)
 
 GAMES = {
@@ -231,7 +233,10 @@ def copy_server(source, target, manual_mode, game="show23", *, require_card_impo
         if users:
             raise ValueError(f"{users[0]} needs {PROGRESS_MODULE}, which the staged server does not have.")
     for name, path in files.items():
-        if name not in required | GAMES[game]["server_extra"] | {PROGRESS_MODULE} and name.split("/")[0] not in roots:
+        allowed = required | GAMES[game]["server_extra"] | {PROGRESS_MODULE}
+        if "launcher_server.py" in required:
+            allowed |= {START_OVER_MODULE}
+        if name not in allowed and name.split("/")[0] not in roots:
             raise ValueError(f"Unexpected file in the staged server: {name}")
         if "__pycache__" in name.split("/") or path.suffix.lower() in {".pyc", ".key", ".pem", ".log"}:
             raise ValueError(f"Unexpected generated or private server file: {name}")
