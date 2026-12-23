@@ -29,6 +29,9 @@ PARTS = {"emulator": "emulator", "server": "server", "profile": "tools/profile"}
 # The bundled Show 23 runtime has its own version line (docs/game-channel.md). It is always given
 # explicitly and never taken from the launcher version: an install's server floor follows it.
 
+# The top folder of the second ZIP, the one for new players.
+NEW_PLAYER_FOLDER = "launcher"
+
 
 def version(value, floor=FIRST_VERSIONED):
     match = re.fullmatch(r"(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-beta\.(0|[1-9]\d{0,8}))?", value, re.ASCII)
@@ -448,11 +451,19 @@ def package(tag, floor, engine, server, out, manual_mode=None, server_license=No
         with ZipFile(pending, "w", ZIP_DEFLATED, compresslevel=6) as archive:
             for rel, file in tree(payload).items():
                 archive.write(file, name + "/" + rel)
+        # The same files for new players, with a short folder: Windows' "Extract All" puts the ZIP's own folder
+        # into another one named after the ZIP. Launchers update only from the first ZIP, so its names must stay.
+        short = root / f"{BRAND['ROOT']}-{tag}.zip"
+        with ZipFile(short, "w", ZIP_DEFLATED, compresslevel=6) as archive:
+            for rel, file in tree(payload).items():
+                archive.write(file, NEW_PLAYER_FOLDER + "/" + rel)
         manifest = part_manifest(tag, channel, floor, pending, pending.name)
-        (root / "SHA256SUMS.txt").write_bytes(f"{manifest['files'][0]['sha256']}  {pending.name}\n".encode())
+        (root / "SHA256SUMS.txt").write_bytes(
+            f"{manifest['files'][0]['sha256']}  {pending.name}\n{digest(short)}  {short.name}\n".encode())
         save_json(root / "launcher.json", manifest)
         zip_path = out / pending.name
         pending.replace(zip_path)
+        short.replace(out / short.name)
         for leaf in ("SHA256SUMS.txt", "launcher.json"):
             (root / leaf).replace(out / leaf)
     print(f"{zip_path} ({manifest['files'][0]['size']} bytes, SHA-256 {manifest['files'][0]['sha256']})")
