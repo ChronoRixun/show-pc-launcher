@@ -20,7 +20,7 @@ The Cards panel can import special cards from the publisher's public website wit
 
 ## What you need
 
-- Windows 10 or 11, 64-bit.
+- Windows 10 or 11, 64-bit. MLB The Show 20, 21, 22, 23 and 24 can also be tried on Linux and Steam Deck through Proton. This is experimental.
 - A graphics card with Vulkan support and current drivers.
 - For MLB The Show 23: your own, legally obtained copy for PS4 (`CUSA35521`), version 1.00, either as an unpacked folder or as a package file. The 1.21 update is optional; if you have it, most special-card pictures come from it.
 - For MLB The Show 24: your own, legally obtained copy for PS4 (`CUSA43942`), version 1.00, as an unpacked folder ([MLB The Show 24](#mlb-the-show-24)).
@@ -29,7 +29,7 @@ The Cards panel can import special cards from the publisher's public website wit
 
 ## Download and set up
 
-1. Download the latest `show-pc-<version>.zip` from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases) and extract the whole zip to a short folder of your choice, such as `C:\show-pc`. The ZIP ending in `-win64-native-portable.zip` holds the same files under a longer folder name; use that one for **Use a downloaded file** in the launcher's own update. Keep `show-pc.exe` and the `show-pc` folder next to each other.
+1. Download the launcher ZIP from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases/latest) (`show-pc-VERSION.zip` if the release has it, otherwise `show-pc-VERSION-win64-native-portable.zip`) and extract the whole ZIP to a short folder of your choice, such as `C:\show-pc`. The ZIP ending in `-win64-native-portable.zip` holds the same files under a longer folder name; use that one for **Use a downloaded file** in the launcher's own update. Keep `show-pc.exe` and the `show-pc` folder next to each other.
 2. Run `show-pc.exe`, choose the **MLB The Show 23** tile and choose **Set up**.
 3. Choose your base game: an unpacked 1.00 folder, or a package file together with your unpacker. You can add the 1.21 update the same way (folder with folder, package with package). The first time you use an unpacker, the launcher shows its full path and asks before running it.
 4. Pick a fresh install folder. The launcher checks the game files, records where they are and copies the bundled game engine and server into the install. It never writes inside an unpacked game folder.
