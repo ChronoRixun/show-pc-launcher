@@ -330,12 +330,13 @@ svg { flex: none; }
 .update-controls > .actions { display: contents; }
 .game-group .update-controls { display: grid; justify-items: end; align-self: center; }
 .game-channel-row .select-wrap, .game-graphics .select-wrap { width: 15rem; max-width: 100%; }
-#show26-render-row .select-wrap { width: 18rem; }
+#show26-render-row { border-top: 0; padding-top: 2px; } /* the first row of its page, after the hidden Resolution row */
+#show26-render-row .select-wrap { width: 17rem; }
 #launcher-checked-row { padding-bottom: 12px; }
 .game-channel-row select, .game-graphics select { width: 100%; white-space: nowrap; }
 .game-channel-row + .game-version-row { align-items: center; }
 .game-version-row h3 { margin: 0; font-size: inherit; }
-#setup-game-updates { margin-top: 20px; max-width: 960px; }
+#setup-game-updates { margin-top: 20px; }
 .update-details {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px;
   color: var(--text-3); font: 400 12.5px/1.45 var(--font-ui); overflow-wrap: anywhere;
@@ -598,6 +599,18 @@ svg.icon { width: 16px; height: 16px; }
 @media (max-width: 1050px) {
   .support-toolbar { align-items: flex-start; flex-direction: column; }
   .sb-cell, .sb-lead { padding-right: 10px; padding-left: 12px; }
+  /* Keep the banner's floodlights behind the game's name dark. */
+  .hero::before {
+    background:
+      linear-gradient(180deg, rgba(11,17,27,0) 45%, var(--canvas) 100%),
+      linear-gradient(90deg, var(--canvas) 0%, rgba(11,17,27,0.93) 60%, rgba(11,17,27,0.55) 80%, rgba(11,17,27,0.2) 100%);
+  }
+}
+/* A short window: every entry and the launcher's version stay readable. */
+@media (max-height: 690px) {
+  .nav { flex: none; height: 34px; margin-bottom: 2px; }
+  .nav-game { height: auto; min-height: 42px; }
+  .side-foot { flex: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .toast { transition: none; }
