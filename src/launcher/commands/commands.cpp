@@ -64,13 +64,6 @@ namespace commands
             return {field->value.GetString(), field->value.GetStringLength()};
         }
 
-        show23::resolution saved_resolution()
-        {
-            const auto id = utils::properties::load(property_keys::RESOLUTION).value_or("");
-            const auto* choice = show23::find_resolution(id);
-            return choice ? *choice : show23::default_resolution;
-        }
-
         rapidjson::Value json(const std::string& text, rapidjson::Document::AllocatorType& allocator)
         {
             return rapidjson::Value(text.data(), static_cast<rapidjson::SizeType>(text.size()), allocator);
@@ -790,7 +783,8 @@ namespace commands
                 response.AddMember("playerName", json(name.name, a), a);
                 response.AddMember("playerNameReplaced", json(name.replaced, a), a);
                 response.AddMember("cardsOffered", utils::properties::load(property_keys::CARDS_OFFERED) == "true", a);
-                response.AddMember("resolution", json(std::string(saved_resolution().id), a), a);
+                if (const auto resolution = show23::load_game_resolution(string(request, "game")))
+                    response.AddMember("resolution", json(std::string(resolution->id), a), a);
                 response.AddMember("fullscreen", utils::properties::load(property_keys::FULLSCREEN) == "true", a);
                 const auto* session = cards_session(request);
                 const auto install = session ? session->descriptor.install_folder() : std::nullopt;
@@ -838,8 +832,8 @@ namespace commands
                 }
                 else if (key == "cardsOffered" && value == "true")
                     saved = utils::properties::store(property_keys::CARDS_OFFERED, value);
-                else if (key == "resolution" && show23::find_resolution(value))
-                    saved = utils::properties::store(property_keys::RESOLUTION, value);
+                else if (key == "resolution")
+                    saved = show23::store_game_resolution(string(request, "game"), value);
                 else if (key == "fullscreen" && (value == "true" || value == "false"))
                     saved = utils::properties::store(property_keys::FULLSCREEN, value);
                 else if (key == "unlockAllCards" && (value == "true" || value == "false"))
@@ -1590,7 +1584,8 @@ namespace commands
                                     show23::play_request request{*install, game.record->base.path,
                                         server.python, server.script, engine,
                                         utils::properties::load(property_keys::FULLSCREEN) == "true", name,
-                                        saved_resolution(), runtime.manifests[parts::index(parts::id::server)]->version};
+                                        show23::load_game_resolution(descriptor.key).value_or(show23::default_resolution),
+                                        runtime.manifests[parts::index(parts::id::server)]->version};
                                     request.offline_only = parts::offline_only(runtime);
                                     request.versus = versus;
                                     if (&descriptor == &games::show20)

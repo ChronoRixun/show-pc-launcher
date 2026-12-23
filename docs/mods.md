@@ -369,7 +369,7 @@ and sets it to an empty value for the local server in both games, which
 serves stock. Older servers ignore the variable. The existing
 `mod-overlay-v1` engine capability controls whether Play writes an overlay.
 With a legacy engine, packs stay in the list and the Mods page directs
-players to **Settings > Updates** for an engine and server update.
+players to the game’s **Settings > Updates** for an engine and server update.
 
 ### Folder entries and the Show 24 face import
 

@@ -10,9 +10,9 @@ function open(replies) {
             if (command in replies) return typeof replies[command] === 'function' ? replies[command](payload) : replies[command];
             return ({
                 'get-games': [{ key: 'show26', displayName: 'MLB The Show 26', state: 'notSetUp',
-                    features: { preview: true }, commands: { status: 'get-show26', playStatus: 'get-show26-play' } }],
+                    features: { preview: true, runtimeChannel: true }, commands: { status: 'get-show26', playStatus: 'get-show26-play' } }],
                 'get-settings': { language: 'en', playerName: 'Player' },
-                'get-show26': {},
+                'get-show26': { ready: true, setUp: true },
                 'get-show26-play': { phase: 'idle' },
                 'get-launcher-update': { enabled: false }
             })[command] ?? null;
@@ -27,7 +27,7 @@ test('Show 26 hides the spread lighting switch when the package does not offer i
             spreadLighting: { offered: false, value: 'on' } }
     });
     await view.clock.advance(0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     assert.equal(view.id('show26-spread-lighting-row').hidden, true);
     assert.equal(view.requests.some(({ command }) => command === 'set-show26-spread-lighting'), false);
@@ -43,7 +43,7 @@ test('Show 26 settings keep following the package after one failed request', asy
         }
     });
     await view.clock.advance(0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     assert.equal(view.id('show26-spread-lighting-row').hidden, true);
     await view.clock.advance(400);
@@ -63,7 +63,7 @@ test('Show 26 spread lighting starts off and switches with the keyboard and mous
         }
     });
     await view.clock.advance(0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     assert.equal(view.id('show26-spread-lighting-row').hidden, false);
     const group = view.id('show26-spread-lighting');
@@ -98,7 +98,7 @@ test('Show 26 spread lighting restores the saved choice and announces a failed s
         'set-show26-spread-lighting': { accepted: false, spreadLighting }
     });
     await view.clock.advance(0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     view.id('show26-spread-lighting-choice-on').click();
     await view.clock.advance(0);
@@ -126,7 +126,7 @@ test('Show 26 spread lighting reads in all four languages', async () => {
             'get-show26-render-size': { value: 'full', sizes: ['full'], spreadLighting: { offered: true, value: 'off' } }
         });
         await view.clock.advance(0);
-        view.id('settings').click();
+        view.id('game-settings-open').click();
         await view.clock.advance(0);
         assert.equal(view.id('show26-spread-lighting-label').textContent, label);
         assert.equal(view.id('show26-spread-lighting-help').textContent, help);

@@ -78,6 +78,7 @@ namespace support
         bundle_system system;
         std::vector<known_folder> folders;
         std::string render_size, shadows, spread_lighting;
+        std::string resolution;
     };
 
     // One allowlisted settings file: a generated text, or a small existing file read whole. The bundle

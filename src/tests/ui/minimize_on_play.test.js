@@ -3,7 +3,7 @@
 const assert = require('assert/strict');
 const { page, test } = require('./harness');
 
-test('minimize on play: Launcher setting defaults off, saves and reloads both ways', async () => {
+test('minimize on play: All games setting defaults off, saves and reloads both ways', async () => {
     let saved;
     const writes = [];
     async function open() {
@@ -25,7 +25,7 @@ test('minimize on play: Launcher setting defaults off, saves and reloads both wa
     }
 
     let view = await open();
-    let toggle = view.document.querySelector('#settings-launcher #minimize-on-play');
+    let toggle = view.document.querySelector('#settings-all-games #minimize-on-play');
     assert.ok(toggle, 'Settings > Launcher contains the minimize-on-play switch');
     assert.equal(toggle.checked, false);
     const label = view.document.querySelector('label[for="minimize-on-play"]');

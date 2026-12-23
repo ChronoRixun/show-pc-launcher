@@ -5,8 +5,8 @@
     const run = (command, data) => window.executeCommand(command, data);
     const t = (key, values) => window.LauncherI18n.t(key, values);
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-    const pages = { game: 'game-page', setup: 'setup', mods: 'mods-panel', versus: 'versus-panel', settings: 'settings-page', support: 'support-page' };
-    const gamePages = new Set(['game', 'setup', 'mods', 'versus']);
+    const pages = { game: 'game-page', setup: 'setup', mods: 'mods-panel', gameSettings: 'game-settings-page', versus: 'versus-panel', settings: 'settings-page', support: 'support-page' };
+    const gamePages = new Set(['game', 'setup', 'mods', 'gameSettings', 'versus']);
     // The Show 23 tile as a launcher without get-games describes it; get-show23 and its companions stay as its names.
     const show23Game = {
         key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521', playableVersion: '1.00', updateVersion: '1.21',
@@ -63,7 +63,7 @@
     const phaseActive = tile => !!(tile.play.phase && tile.play.phase !== 'idle');
     const playPhaseKey = phase => phase === 'editionOriginals' ? 'originals.checking' : 'play.' + phase;
     const cardsSupported = tile => tile.cards.supported ?? (tile.desc.key === show23Game.key);
-    const runtimeActionId = (desc, id) => desc.features.versions ? id : id + '-' + desc.key;
+    const runtimeActionId = (desc, id) => id + '-' + desc.key;
 
     function make(tag, classes, text) {
         const el = document.createElement(tag);
@@ -103,7 +103,9 @@
             else button.removeAttribute('aria-current');
         }
         $('content').scrollTop = 0;
+        mountGameUpdates();
         if (page === 'game') paintHomeRuntime(cur());
+        if (page === 'gameSettings') refreshGameGraphics(cur()).catch(console.error);
         if (focusId) $(focusId).focus();
     }
 
@@ -292,7 +294,7 @@
         setGameMore(false);
         state.current = key;
         paintTile();
-        const page = tile.page || 'game';
+        const page = tile.page === 'gameSettings' && !gameIsSetUp(tile) ? 'game' : tile.page || 'game';
         showPage(page);
         if (page === 'mods') window.ModsView.render(key);
         if (page === 'versus') window.VersusView?.open(key).catch(console.error);
@@ -323,6 +325,7 @@
         $('hero-title').textContent = desc.displayName;
         $('setup-back').textContent = desc.displayName;
         $('mods-back').textContent = desc.displayName;
+        $('game-settings-back').textContent = desc.displayName;
         $('versus-back').textContent = desc.displayName;
         $('mods').hidden = !(desc.features.mods || desc.features.rosterSaves);
         $('match-data-open').dataset.game = desc.key;
@@ -420,7 +423,7 @@
         const ready = !!game.ready;
         const unsupported = windowsOnly(tile);
         const canPlay = !unsupported && (ready || !!game.runtimeFresh);
-        const setUp = ready || !!game.setUp;
+        const setUp = gameIsSetUp(tile);
         const missing = !!game.gameMissing;
         const phase = tile.play.phase || 'idle';
         const active = phase !== 'idle';
@@ -526,6 +529,7 @@
         else $('play').removeAttribute('data-autofocus');
         const setupUnavailable = active || !!tile.cards.busy || !!game.checkingRuntime;
         $('setup-open').hidden = setupUnavailable || setUp;
+        $('game-settings-open').hidden = unsupported || !setUp || !hasGameSettings(tile);
         $('setup-open').disabled = $('setup-again').disabled = unsupported || !!previewBusy || !!locked;
         $('setup-again').hidden = setupUnavailable || !setUp;
         const more = $('game-more');
@@ -1425,11 +1429,13 @@
         if (focusId) $(focusId).focus();
     }
 
-    function openSetup(packageVersion = '') {
+    function openSetup(packageVersion = '', opener = 'setup-open') {
         const tile = cur();
         if (windowsOnly(tile) || tile.setupBusy) return;
+        tile.setupOpener = opener;
         if (tile.desc.features.preview) {
-            tile.inputs = { dump: tile.game.sourcePath || '', runtime: '', freshRun: false, packageVersion };
+            const draftDump = packageVersion && state.page === 'setup' ? tile.inputs.dump : '';
+            tile.inputs = { dump: draftDump || tile.game.sourcePath || '', runtime: '', freshRun: false, packageVersion };
             tile.setupView = 'picker';
             tile.setupReply = null;
             $('show26-advanced').open = false;
@@ -2016,6 +2022,7 @@
     // ---- settings ----
 
     function paintRenderSize() {
+        if (state.page !== 'gameSettings' || cur()?.desc.key !== 'show26') return;
         const render = state.show26Render || { value: 'full', blocked: true, reason: 'checking' };
         const select = $('show26-render-size');
         for (const option of select.options) {
@@ -2100,7 +2107,7 @@
         $('show26-render-row').hidden = false;
         paintRenderSize();
         try {
-            while (state.page === 'settings') {
+            while (state.page === 'gameSettings' && cur()?.desc.key === 'show26') {
                 // One failed request must not stop the page from following the package.
                 if (!state.savingRenderSize) try {
                     const refresh = !!state.refreshRenderSize;
@@ -2142,10 +2149,10 @@
         $('developer-versus').checked = !!saved.developerVersus;
         $('minimize-on-play').checked = saved.minimizeOnPlay === true;
         $('developer-versus').disabled = !!saved.testInstance;
-        const resolution = $('resolution');
-        resolution.value = Array.from(resolution.options).some(option => option.value === saved.resolution)
-            ? saved.resolution : '1080p';
-        paintRenderSize();
+        if (state.page === 'gameSettings') {
+            $('game-settings-lede').textContent = t('settings.onlyGame', { game: cur().desc.displayName });
+            paintRenderSize();
+        }
         $('fullscreen').checked = !!saved.fullscreen;
         $('discord-presence').checked = saved.discordPresence !== false;
         $('player-name').value = saved.playerName || '';
@@ -2264,12 +2271,6 @@
     }
 
     function paintVersions() {
-        const legacy = state.tiles.show23?.desc || show23Game;
-        $('legacy-runtime-version').textContent = t('gameChannel.name') + ' · ' +
-            (runtimeVersion(legacy) || t('settings.noVersion'));
-        const source = runtimeSource(legacy);
-        $('legacy-runtime-status').textContent = source.text || t('settings.notChecked');
-        $('legacy-runtime-status').title = source.hint;
         paintUpdateSummary();
         window.GameChannelView?.render();
     }
@@ -2280,9 +2281,10 @@
         $('footer-channel-dot').className = state.settings.channel === 'beta' ? 'dot warn' : 'dot ok';
         $('footer-version').textContent = t('nav.launcherVersion', { version: currentPart('launcher').version || t('game.unknown') });
         const launcher = currentPart('launcher');
-        $('launcher-installed-version').textContent = launcher.version || t('settings.noVersion');
+        $('launcher-installed-version').textContent = t('settings.launcherVersion') +
+            (launcher.version ? ' ' + launcher.version : '');
         paintPartStatus($('part-status-launcher'), launcher);
-        // The same update the top bar offers, on the launcher's own row in Settings > Updates.
+        // The same update the top bar offers, on the launcher's own row in Settings > Launcher.
         const update = window.LauncherUpdate?.status;
         const updateButton = $('launcher-settings-update');
         if (updateButton) {
@@ -2361,7 +2363,8 @@
                 lines.push(heading);
                 log.appendChild(make('span', 'log-title', heading));
                 for (const { label, value, valueKey, argument, argumentKey } of rows) {
-                    const key = t(label === 'originals' ? 'originals.supportTitle' : 'support.report.' + label);
+                    const labelKey = { originals: 'originals.supportTitle', resolution: 'resolution.label' }[label];
+                    const key = t(labelKey || 'support.report.' + label);
                     const detail = valueKey ? t(valueKey, { value: argumentKey ? t(argumentKey) : argument }) : value;
                     const row = make('span', 'log-row');
                     row.appendChild(make('span', 'k', key + ':'));
@@ -2538,16 +2541,84 @@
         if (state.supportLogPath) run('open-support-log', { path: state.supportLogPath });
     }
 
+    function gameIsSetUp(tile) {
+        return !!(tile.game.setUp || tile.game.ready);
+    }
+
+    function hasGameSettings(tile) {
+        return tile.desc.features.runtimeChannel || tile.desc.features.versions;
+    }
+
+    function mountGameUpdates() {
+        const target = state.page === 'gameSettings' ? $('game-settings-updates') :
+            state.page === 'setup' ? $('setup-game-updates') : null;
+        window.GameChannelView?.mount(cur()?.desc.key, target);
+    }
+
+    async function refreshResolution(tile, revision = tile.resolutionRevision) {
+        const saved = await run('get-settings', { game: tile.desc.key });
+        if (!isCurrent(tile) || state.page !== 'gameSettings' || revision !== tile.resolutionRevision) return;
+        const select = $('resolution');
+        select.value = Array.from(select.options).some(option => option.value === saved?.resolution)
+            ? saved.resolution : '1080p';
+        select.disabled = false;
+    }
+
+    async function refreshGameGraphics(tile) {
+        if (!tile) return;
+        const preview = !!tile.desc.features.preview;
+        $('game-settings-back').textContent = tile.desc.displayName;
+        $('game-settings-lede').textContent = t('settings.onlyGame', { game: tile.desc.displayName });
+        status('game-settings-status', '');
+        $('resolution-row').hidden = preview;
+        $('show26-render-row').hidden = !preview;
+        $('show26-shadows-row').hidden = true;
+        $('show26-spread-lighting-row').hidden = true;
+        if (preview) {
+            state.refreshRenderSize = true;
+            state.show26Render = null;
+            state.renderAutoNote = null;
+            state.renderAutoDismissed = false;
+            state.shadowsFailed = false;
+            state.spreadLightingFailed = false;
+            paintRenderSize();
+            await followRenderSize();
+        } else {
+            $('resolution').disabled = true;
+            await refreshResolution(tile);
+        }
+    }
+
+    async function openGameSettings(opener, updates = false) {
+        const tile = cur();
+        if (!tile || !hasGameSettings(tile)) return;
+        const setUp = gameIsSetUp(tile);
+        const page = setUp ? 'gameSettings' : 'setup';
+        if (setUp) {
+            tile.settingsOpener = opener;
+            showPage(page, 'game-settings-back');
+        } else if (updates) {
+            if (tile.setupBusy || (tile.setupOpener && tile.setupView === 'picker')) {
+                tile.setupOpener = opener;
+                showPage(page);
+                paintSetup();
+            } else openSetup('', opener);
+        } else return;
+        if (state.page !== page) return;
+        if (updates) {
+            await window.GameChannelView?.ready;
+            if (!isCurrent(tile) || state.page !== page) return;
+            const panel = $(setUp ? 'game-settings-updates' : 'setup-game-updates');
+            panel.scrollIntoView?.({ block: 'start' });
+            const channel = $('game-channel-' + tile.desc.key);
+            const focus = channel && !channel.disabled ? channel : panel.querySelector('h2');
+            focus?.focus({ preventScroll: true });
+        }
+        await window.GameChannelView?.refresh();
+    }
+
     async function openSettings() {
         showPage('settings');
-        state.refreshRenderSize = true;
-        // Each visit starts afresh, even when the previous visit's poll has not noticed it ended.
-        state.renderAutoNote = null;
-        state.renderAutoDismissed = false;
-        state.shadowsFailed = false;
-        state.spreadLightingFailed = false;
-        if (state.show26Render) paintRenderSize();
-        followRenderSize().catch(console.error);
         // Import from show23-pc: look for show23-pc folders again (one may have been updated or moved since).
         window.MigrationView?.refresh().catch(console.error);
         await Promise.all([window.LauncherUpdate.refresh(), refreshParts(), window.GameChannelView?.refresh()]);
@@ -2555,6 +2626,8 @@
 
     async function returnHome(button) {
         if (button === 'setup-open' && $(button).hidden) button = 'game-more';
+        else if (button && $(button).hidden) button = !$('game-settings-open').hidden ? 'game-settings-open' :
+            !$('setup-open').hidden ? 'setup-open' : 'game-more';
         showPage('game', button);
         await gameState(cur());
     }
@@ -2617,7 +2690,7 @@
             window.showToast(t(reply?.success ? 'originals.copied' : 'support.copyFailed'), reply?.success ? 'success' : 'error');
         });
         bind('setup-again', 'click', () => openSetup());
-        bind('show26-setup-back', 'click', () => returnHome('setup-open'));
+        bind('show26-setup-back', 'click', () => returnHome(cur().setupOpener || 'setup-open'));
         bind('show26-setup-start', 'click', () => preparePreview());
         bind('show26-fresh-run', 'change', () => { cur().inputs.freshRun = $('show26-fresh-run').checked; });
         bind('show26-runtime-clear', 'click', () => {
@@ -2638,8 +2711,8 @@
                 commitPreviewPath('dump');
             });
         }
-        bind('setup-back', 'click', () => returnHome('setup-open'));
-        bind('setup-cancel', 'click', () => returnHome('setup-open'));
+        bind('setup-back', 'click', () => returnHome(cur().setupOpener || 'setup-open'));
+        bind('setup-cancel', 'click', () => returnHome(cur().setupOpener || 'setup-open'));
         bind('setup-edit', 'click', () => cur().desc.features.preview ? paintPreviewSetup(cur(), true) : showPicker('base-choose'));
         bind('setup-done', 'click', () => returnHome('setup-open'));
         bind('setup-save-logs', 'click', () => openSupport(cur().desc.key));
@@ -2860,6 +2933,10 @@
         });
         document.addEventListener('show26-package-setup', async ({ detail }) => {
             if (!state.tiles.show26) return;
+            if (state.current === 'show26' && state.page === 'setup') {
+                openSetup(detail.version, cur().setupOpener);
+                return;
+            }
             await selectGame('show26');
             if (state.current === 'show26') openSetup(detail.version);
         });
@@ -2874,10 +2951,20 @@
             } finally { $('save-player-name').disabled = false; }
         });
         bind('resolution', 'change', async () => {
-            if (state.savingResolution) return;
-            state.savingResolution = true;
-            try { await save('resolution', $('resolution').value); }
-            finally { state.savingResolution = false; }
+            const tile = cur();
+            if (state.page !== 'gameSettings' || !tile || tile.desc.features.preview) return;
+            const select = $('resolution');
+            const revision = tile.resolutionRevision = (tile.resolutionRevision || 0) + 1;
+            select.disabled = true;
+            try {
+                const saved = await run('save-setting', { game: tile.desc.key, key: 'resolution', value: select.value });
+                if (isCurrent(tile) && state.page === 'gameSettings')
+                    status('game-settings-status', saved ? '' : t('settings.saveError'));
+                await refreshResolution(tile, revision);
+            } finally {
+                if (isCurrent(tile) && state.page === 'gameSettings' && revision === tile.resolutionRevision)
+                    select.disabled = false;
+            }
         });
         bind('fullscreen', 'change', () => save('fullscreen', String($('fullscreen').checked)));
         bind('discord-presence', 'change', () => save('discordPresence', String($('discord-presence').checked)));
@@ -3552,11 +3639,10 @@
         bind('open-community', 'click', openCommunity);
         bind('online-more-details', 'click', openOnlineHelp);
         bind('settings', 'click', openSettings);
-        bind('manage-updates', 'click', async () => {
-            await openSettings();
-            $('settings-updates').scrollIntoView({ block: 'start' });
-            $('channel-' + (state.settings.channel || 'stable')).focus({ preventScroll: true });
-        });
+        bind('game-settings-open', 'click', () => openGameSettings('game-settings-open'));
+        bind('game-settings-back', 'click', () => returnHome(cur().settingsOpener || 'game-settings-open'));
+        bind('manage-updates', 'click', () => openGameSettings('manage-updates', true));
+        bind('game-update-badge', 'click', () => openGameSettings('game-update-badge', true));
         bind('support', 'click', () => openSupport());
         bind('minimize-button', 'click', () => run('minimize'));
         bind('maximize-button', 'click', () => run('toggle-maximize'));
@@ -3620,13 +3706,12 @@
         });
         bind('repair-runtime', 'click', () => changeRuntime(cur(), 'repair-runtime'));
         bind('update-runtime', 'click', () => changeRuntime(cur(), 'update-runtime', 'update'));
-        bind('settings-update-runtime', 'click', () => changeRuntime(state.tiles.show23, 'settings-update-runtime', 'update'));
-        bind('settings-rollback-runtime', 'click', () => changeRuntime(state.tiles.show23, 'settings-rollback-runtime', 'rollback'));
         document.addEventListener('game-runtime-action', ({ detail }) => {
             const tile = state.tiles[detail.game];
             if (tile) changeRuntime(tile, detail.button, detail.operation).catch(console.error);
         });
         document.addEventListener('game-channel-rendered', () => {
+            mountGameUpdates();
             paintHomeVersions();
             paintHomeRuntime(cur());
             paintGameList();
@@ -3660,11 +3745,7 @@
                 if (isCurrent(tile)) paintHomeRuntime(tile);
             }
         });
-        bind('home-runtime-zip', 'click', async () => {
-            const opening = openSettings();
-            $('settings-updates').scrollIntoView?.({ block: 'start' });
-            await opening;
-        });
+        bind('home-runtime-zip', 'click', () => openGameSettings('home-runtime-zip', true));
         bind('retry-launcher-version', 'click', () => window.LauncherUpdate.retry());
         bind('launcher-settings-update', 'click', () => updateLauncher());
         bind('stop-play', 'click', async () => {
@@ -3735,7 +3816,7 @@
         if (waiting) lines.unshift(t('startup.waiting'));
         if (deferred) lines.unshift(t('startup.deferred'));
         status('startup-notice', lines.join(' '));
-        for (const element of document.querySelectorAll('#home-hero button, #settings-page, #setup, #mods-panel, #versus-panel')) {
+        for (const element of document.querySelectorAll('#home-hero button, #settings-page, #game-settings-page, #setup, #mods-panel, #versus-panel')) {
             element.inert = !!(waiting || deferred);
         }
     }

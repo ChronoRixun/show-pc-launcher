@@ -4,6 +4,7 @@
 #include "show26_preview.hpp"
 
 #include "support/diagnostics.hpp"
+#include "show23/resolution.hpp"
 #include "support/log_bundle.hpp"
 #include "support/settings_files.hpp"
 #include "games/game.hpp"
@@ -427,6 +428,8 @@ namespace commands::support_commands
         options.facts.gpu = graphics_card();
         options.facts.game = target->key;
         options.facts.game_name = target->name;
+        if (const auto resolution = show23::load_game_resolution(target->key))
+            options.facts.resolution = resolution->id;
         options.facts.runtime = target->runtime;
         options.facts.runtime_channel = target->runtime_channel;
         options.facts.report = diagnostics_text();

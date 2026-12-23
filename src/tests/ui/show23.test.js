@@ -94,14 +94,14 @@ test('show23: Settings shows the combined runtime version and the unpublished la
             { part: 'server', version: '2.0.0' },
             { part: 'profile', version: '' }
         ] }
-    });
+    }, ['app/game-channel-view.js']);
     await view.clock.advance(0);
     view.id('settings').click();
     await view.clock.advance(0);
-    assert.equal(view.id('settings-updates').querySelector('table'), null);
-    assert.equal(view.id('launcher-installed-version').textContent, '0.1.0');
+    assert.equal(view.id('settings-launcher').querySelector('table'), null);
+    assert.equal(view.id('launcher-installed-version').textContent, 'Launcher version 0.1.0');
     assert.equal(view.id('part-status-launcher').textContent, 'No release published yet');
-    assert.equal(view.id('legacy-runtime-version').textContent, 'Engine and server · 1.2.3-beta.1 / 2.0.0');
+    assert.equal(view.id('game-channel-version-show23').textContent, 'Engine and server 1.2.3-beta.1 / 2.0.0');
 });
 
 test('night game: Home highlights Set up and disables the large Play button', async () => {
@@ -1050,17 +1050,16 @@ if (process.env.LAUNCHER_CARD_UI_EVIDENCE === '1') {
 
 test('Settings groups controls by the player tasks in every language', async () => {
     const expected = [
-        ['settings-game', ['player-name', 'resolution', 'fullscreen']],
-        ['settings-updates', ['channel', 'game-channels', 'check-parts']],
-        ['settings-launcher', ['offline', 'language', 'location', 'switch-mode']],
+        ['settings-all-games', ['player-name', 'fullscreen', 'discord-presence', 'minimize-on-play']],
+        ['settings-launcher', ['language', 'channel', 'check-parts', 'offline', 'location', 'switch-mode']],
         ['settings-advanced', ['settings-unpacker-path', 'import-source', 'import-show23-pc',
             'import-show23-pc-pick', 'use-this-copy', 'developer-versus']]
     ];
     const headings = {
-        en: ['Game', 'Updates', 'Launcher', 'Advanced'],
-        fr: ['Jeu', 'Mises à jour', 'Lanceur', 'Avancé'],
-        es: ['Juego', 'Actualizaciones', 'Iniciador', 'Avanzado'],
-        ru: ['Игра', 'Обновления', 'Лаунчер', 'Дополнительно']
+        en: ['All games', 'Launcher', 'Advanced'],
+        fr: ['Tous les jeux', 'Lanceur', 'Avancé'],
+        es: ['Todos los juegos', 'Iniciador', 'Avanzado'],
+        ru: ['Все игры', 'Лаунчер', 'Дополнительно']
     };
     for (const [language, labels] of Object.entries(headings)) {
         const view = open({ 'get-settings': { language } });
@@ -1094,9 +1093,11 @@ test('Advanced starts collapsed and stays open while navigating within this sess
 test('Resolution defaults to 1080p and saves either choice', async () => {
     let resolution;
     const view = open({
+        'get-show23': { ready: true, setUp: true },
         'get-settings': () => ({ language: 'en', resolution }),
         'save-setting': (_requests, payload) => {
             assert.equal(payload.key, 'resolution');
+            assert.equal(payload.game, 'show23');
             resolution = payload.value;
             return true;
         }
@@ -1105,7 +1106,7 @@ test('Resolution defaults to 1080p and saves either choice', async () => {
     const choice = view.id('resolution');
     assert.equal(choice.tagName, 'SELECT');
     assert.equal(choice.value, '1080p');
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     choice.focus();
     const nav = view.window.FocusNav;
@@ -1263,12 +1264,12 @@ test('Bundled parts identify the launcher download in every language', async () 
                 { part: 'server', version: '0.1.0', bundled: true, state: 'available', availableVersion: '0.1.3' },
                 { part: 'profile', version: '0.1.0', bundled: true, state: 'error', status: 'Bad manifest' }
             ] }
-        });
+        }, ['app/game-channel-view.js']);
         await view.clock.advance(0);
         view.id('settings').click();
         await view.clock.advance(0);
-        assert.equal(view.id('legacy-runtime-status').textContent, label);
-        assert.equal(view.id('legacy-runtime-status').title, hint);
+        assert.equal(view.id('game-channel-status-show23').textContent, label);
+        assert.equal(view.id('game-channel-status-show23').title, hint);
     }
 });
 
@@ -1297,12 +1298,12 @@ test('Versions rows name the source of the active runtime in every language', as
                     { part: 'server', version: '0.2.10', bundled: true, source, state: 'available', availableVersion: '0.2.11' },
                     { part: 'profile', version: '0.2.10', bundled: true, source }
                 ] }
-            });
+            }, ['app/game-channel-view.js']);
             await view.clock.advance(0);
             view.id('settings').click();
             await view.clock.advance(0);
-            assert.equal(view.id('legacy-runtime-status').textContent, label, language);
-            assert.equal(view.id('legacy-runtime-status').title, hint);
+            assert.equal(view.id('game-channel-status-show23').textContent, label, language);
+            assert.equal(view.id('game-channel-status-show23').title, hint);
         }
     }
 });
@@ -1311,19 +1312,19 @@ test('Versions rows without a source keep the launcher wording', async () => {
     const view = open({
         'get-settings': { language: 'en', offline: false, channel: 'stable' },
         'get-parts': { parts: [{ part: 'emulator', version: '0.2.9', bundled: true }, { part: 'server', source: 'channel' }] }
-    });
+    }, ['app/game-channel-view.js']);
     await view.clock.advance(0);
-    assert.equal(view.id('legacy-runtime-status').textContent, 'Included with the launcher');
+    assert.equal(view.id('game-channel-status-show23').textContent, 'Included with the launcher');
 });
 
 test('an offline launcher with a bundled runtime still shows its installed version', async () => {
     const view = open({
         'get-settings': { language: 'en', offline: true },
         'get-parts': { parts: [{ part: 'emulator', version: '0.2.9', bundled: true }] }
-    });
+    }, ['app/game-channel-view.js']);
     await view.clock.advance(0);
-    assert.match(view.id('legacy-runtime-version').textContent, /0\.2\.9/);
-    assert.equal(view.id('legacy-runtime-status').textContent, 'Included with the launcher');
+    assert.match(view.id('game-channel-version-show23').textContent, /0\.2\.9/);
+    assert.equal(view.id('game-channel-status-show23').textContent, 'Included with the launcher');
 });
 
 test('versioned launch keeps Play and update checks closed until the trial is committed', async () => {
@@ -1390,31 +1391,31 @@ test('runtime update is confirmed once from Settings and reports the activated v
             { ready: true, runtimeUpdateVersion: '0.2.1' },
         'change-runtime': () => { installed = true; return true; },
         'get-runtime-repair': { busy: false, success: true }
-    });
+    }, ['app/game-channel-view.js']);
     view.window.showMessageBox = async () => 1;
     await view.clock.advance(0);
     assert.equal(view.id('update-runtime').hidden, false);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
-    view.id('settings-update-runtime').click();
+    view.id('settings-update-runtime-show23').click();
     await view.clock.advance(0);
     const requests = view.requests.filter(item => item.command === 'change-runtime');
     assert.equal(requests.length, 1);
     assert.equal(requests[0].payload.version, '0.2.1');
     assert.equal(requests[0].payload.operation, 'update');
-    assert.match(view.id('settings-runtime-result').textContent, /Updated the engine and server to 0\.2\.1/);
-    assert.equal(view.id('settings-update-runtime').hidden, true);
-    assert.equal(view.id('settings-rollback-runtime').hidden, false);
+    assert.match(view.id('settings-runtime-result-show23').textContent, /Updated the engine and server to 0\.2\.1/);
+    assert.equal(view.id('settings-update-runtime-show23').hidden, true);
+    assert.equal(view.id('settings-rollback-runtime-show23').hidden, false);
 });
 
 test('runtime controls honor Play contention and explain a server-blocked rollback', async () => {
     const view = open({ 'get-show23': { ready: true, runtimeInUse: true, runtimeUpdateVersion: '0.2.1',
-        runtimeRollbackBlocked: true } });
+        runtimeRollbackBlocked: true } }, ['app/game-channel-view.js']);
     await view.clock.advance(0);
     assert.equal(view.id('update-runtime').disabled, true);
-    assert.equal(view.id('settings-update-runtime').disabled, true);
-    assert.equal(view.id('settings-rollback-runtime').hidden, true);
-    assert.match(view.id('settings-runtime-note').textContent, /newer server/i);
+    assert.equal(view.id('settings-update-runtime-show23').disabled, true);
+    assert.equal(view.id('settings-rollback-runtime-show23').hidden, true);
+    assert.match(view.id('settings-runtime-note-show23').textContent, /newer server/i);
 });
 
 test('confirmed Repair reports success and restores Play only after verification', async () => {
@@ -1424,7 +1425,7 @@ test('confirmed Repair reports success and restores Play only after verification
             { setUp: true, runtimeRepairable: true, runtimeError: 'bad runtime file' },
         'repair-runtime': () => { repaired = true; return true; },
         'get-runtime-repair': { busy: false, success: true }
-    });
+    }, ['app/game-channel-view.js']);
     view.window.showMessageBox = async () => 1;
     await view.clock.advance(0);
     view.id('repair-runtime').click();
@@ -1447,7 +1448,7 @@ test('a ready update disables restart while a runtime session is active', async 
     assert.equal(view.id('channel-stable').disabled, true);
 });
 
-test('Settings > Updates offers the launcher update with the same command as the bar', async () => {
+test('Settings > Launcher offers the launcher update with the same command as the bar', async () => {
     const available = { enabled: true, canInstall: true, state: 'available', latest: '1.9.3', current: '1.9.2', size: 1048576 };
     const view = open({ 'get-settings': { language: 'en', offline: false },
         'get-launcher-update': () => available, 'check-launcher-update': () => available,

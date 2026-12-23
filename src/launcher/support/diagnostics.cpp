@@ -10,6 +10,7 @@
 #include "mods/pack_order.hpp"
 #include "show23/game_record.hpp"
 #include "show23/input_paths.hpp"
+#include "show23/resolution.hpp"
 #include "updater/game_channel.hpp"
 #include "updater/launcher_update.hpp"
 #include "updater/part_store.hpp"
@@ -259,6 +260,8 @@ namespace support
                 presence == show23::record_state::invalid ? "missing" : "notSetUp"));
             // Resolve the validated setting against the same launcher channel shown in the header.
             game_channel_row(report, game_channel::channel_setting(game), launcher_channel);
+            if (const auto resolution = show23::load_game_resolution(game.key))
+                report.row("resolution", "Resolution", {std::string(resolution->id)});
 
             const auto active = install ? parts::read_runtime(*install) : parts::installed_runtime{};
             for (const auto& [part, label] : {std::pair{parts::id::emulator, "engine"},

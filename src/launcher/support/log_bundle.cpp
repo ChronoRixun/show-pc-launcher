@@ -783,6 +783,7 @@ namespace support
             << " (" << (facts.launcher_channel.empty() ? "unknown" : facts.launcher_channel) << ")\n";
         out << "Game: " << (facts.game_name.empty() ? facts.game : facts.game_name)
             << " (" << facts.game << ")\n";
+        if (!facts.resolution.empty()) out << "Resolution: " << facts.resolution << '\n';
         out << "Game runtime: " << (facts.runtime.empty() ? "not installed" : facts.runtime);
         if (!facts.runtime_channel.empty()) out << " (" << facts.runtime_channel << ")";
         out << "\n";

@@ -159,5 +159,5 @@ test('Show 20 displays the installed runtime immediately after Set up', async ()
     id('setup-done').click();
     await view.clock.advance(0);
     assert.equal(id('scorebug-runtime').textContent, '0.1.1', 'Home reflects the version activated by Set up');
-    assert.equal(id('game-channel-version-show20').textContent, 'Engine and server · 0.1.1');
+    assert.equal(id('game-channel-version-show20').textContent, 'Engine and server 0.1.1');
 });

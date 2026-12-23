@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 const { page, test } = require('./harness');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const show23 = {
     key: 'show23', displayName: 'MLB The Show 23', titleId: 'CUSA35521', state: 'setUp',
@@ -42,12 +44,12 @@ function open(replies = {}, { modal = false } = {}) {
     return { ...view, id, sent, backend };
 }
 
-test('game channel: Settings > Updates has one row per game with a versions panel, showing the installed runtime', async () => {
+test('game channel: the games with runtime channels each have one update group, showing the installed runtime', async () => {
     const view = open();
     await view.clock.advance(0);
     const rows = view.id('game-channels').querySelectorAll('[data-game-group]');
     assert.deepEqual(rows.map(row => row.dataset.gameGroup), ['show23'], 'only games whose runtime is versioned');
-    assert.equal(view.id('game-channel-version-show23').textContent, 'Engine and server · 0.2.9');
+    assert.equal(view.id('game-channel-version-show23').textContent, 'Engine and server 0.2.9');
     assert.equal(view.id('game-channel-status-show23').textContent, 'Not checked yet');
     assert.equal(view.id('game-channel-show23').value, '');
     assert.match(view.id('game-channel-show23').querySelectorAll('option')[0].textContent, /Same as the launcher \(Stable\)/);
@@ -205,7 +207,7 @@ test('Home runtime download automatically checks the selected channel, installs 
 });
 
 test('A set downloaded from Settings before any install is offered on Home, and Settings points there', async () => {
-    // The game is set up with no engine and server; 0.1.6 was downloaded from Settings > Updates (not installed).
+    // The game is set up with no engine and server; 0.1.6 was downloaded in the game’s Updates (not installed).
     const version = '0.1.6';
     const show24 = {
         key: 'show24', displayName: 'MLB The Show 24', features: { runtimeChannel: true },
@@ -324,7 +326,7 @@ test('Home runtime download retries a failed download with the same selected off
     assert.equal(view.id('play').disabled, false);
 });
 
-test('Set up with no runtime returns to the download panel and the ZIP link opens Settings', async () => {
+test('Set up with no runtime returns to the download panel and the ZIP link opens the game’s Settings', async () => {
     const view = missingRuntime();
     let setup = false;
     const folders = ['Q:/Fixture/Show24 base', 'Q:/Fixture/Show24'];
@@ -349,7 +351,8 @@ test('Set up with no runtime returns to the download panel and the ZIP link open
     assert.equal(view.sent('download-game-channel').length, 0);
     view.id('home-runtime-zip').click();
     await view.clock.advance(0);
-    assert.equal(view.id('settings-page').hidden, false);
+    assert.equal(view.id('game-settings-page').hidden, false);
+    assert.equal(view.id('game-settings-updates').contains(view.id('game-channel-import-show24')), true);
 });
 
 test('game channel: activating a downloaded set updates the installed release and the combined version row', async () => {
@@ -366,15 +369,15 @@ test('game channel: activating a downloaded set updates the installed release an
     });
     view.window.showMessageBox = async () => 1;
     await view.clock.advance(0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
-    assert.equal(view.id('game-channel-version-show23').textContent, 'Engine and server · 0.2.9');
+    assert.equal(view.id('game-channel-version-show23').textContent, 'Engine and server 0.2.9');
     assert.match(view.id('game-channel-status-show23').textContent, /0\.2\.10 is downloaded/);
-    view.id('settings-update-runtime').click();
+    view.id('settings-update-runtime-show23').click();
     await view.clock.advance(0);
     assert.equal(view.sent('change-runtime').at(-1).payload.version, '0.2.10');
     assert.equal(view.id('game-channel-status-show23').textContent, 'Downloaded update');
-    assert.equal(view.id('game-channel-version-show23').textContent, 'Engine and server · 0.2.10');
+    assert.equal(view.id('game-channel-version-show23').textContent, 'Engine and server 0.2.10');
 });
 
 const fourParts = { busy: false, parts: [
@@ -408,18 +411,18 @@ test('game channel: Show 26 shows missing parts, Update, trial confirmation and 
     await view.clock.advance(400);
     assert.equal(view.sent('update-show26-package').at(-1).payload.version, version);
     assert.match(view.id('show26-confirmation').textContent, /local Diamond Dynasty server/);
-    assert.equal(view.id('game-channel-version-show26').textContent, 'Package version · 0.1.7-fixture');
+    assert.equal(view.id('game-channel-version-show26').textContent, 'Package version 0.1.7-fixture');
     assert.match(view.id('show26-kept-space').textContent, /2\.0 MB/);
     phase = 'confirming';
     await view.window.GameChannelView.reread();
     assert.equal(view.id('show26-confirmation').textContent, 'Confirming update…');
-    assert.equal(view.id('game-channel-version-show26').textContent, 'Package version · 0.1.7-fixture');
+    assert.equal(view.id('game-channel-version-show26').textContent, 'Package version 0.1.7-fixture');
     phase = 'pending';
     await view.window.GameChannelView.reread();
     assert.match(view.id('show26-confirmation').textContent, /local Diamond Dynasty server/);
     phase = 'up-to-date';
     await view.window.GameChannelView.reread();
-    assert.equal(view.id('game-channel-version-show26').textContent, 'Package version · ' + version);
+    assert.equal(view.id('game-channel-version-show26').textContent, 'Package version ' + version);
     const restore = view.id('settings-restore-show26');
     assert.equal(restore.textContent, 'Restore previous package (0.1.7-fixture)');
     restore.click();
@@ -435,7 +438,7 @@ test('game channel: Show 26 shows missing parts, Update, trial confirmation and 
     }
 });
 
-test('game channel: Settings keeps one combined Show 23 row ahead of Launcher', async () => {
+test('game channel: main Settings keeps launcher updates and checks the game channel', async () => {
     const view = open({ 'get-games': [show23], 'get-parts': fourParts, 'check-game-channel': () => true });
     await view.clock.advance(0);
     view.id('settings').click();
@@ -444,11 +447,11 @@ test('game channel: Settings keeps one combined Show 23 row ahead of Launcher', 
     const [group] = box.children;
     assert.equal(box.children.length, 1);
     assert.equal(group.getAttribute('aria-labelledby'), 'game-group-show23');
-    assert.equal(group.querySelector('h3').textContent, 'MLB The Show 23');
-    assert.equal(view.id('game-channel-show23').getAttribute('aria-label'), 'MLB The Show 23 · Update channel');
-    assert.equal(view.id('settings-updates').querySelector('table'), null);
-    assert.equal(view.id('legacy-runtime-row').hidden, true);
-    assert.equal(box.parentNode.children.indexOf(box) < box.parentNode.children.indexOf(view.id('launcher-update-row')), true);
+    assert.equal(view.id('game-group-show23').textContent, 'MLB The Show 23');
+    assert.equal(group.querySelector('label').getAttribute('for'), 'game-channel-show23');
+    assert.equal(view.id('settings-launcher').querySelector('table'), null);
+    assert.equal(view.id('settings-page').contains(group), false);
+    assert.equal(view.id('settings-launcher').contains(view.id('check-parts')), true);
 
     view.id('check-parts').click();
     await view.clock.advance(1000);
@@ -460,12 +463,13 @@ test('game channel: the older bridge still shows a combined Show 23 row', async 
     const view = open({ 'get-games': [], 'get-parts': fourParts });
     await view.clock.advance(0);
     assert.equal(view.id('game-channels').hidden, true);
-    assert.equal(view.id('legacy-runtime-row').hidden, false);
-    assert.equal(view.id('legacy-runtime-version').textContent, 'Engine and server · 0.2.9');
-    assert.equal(view.id('legacy-runtime-row').contains(view.id('settings-update-runtime')), true);
+    view.id('game-settings-open').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('game-channel-version-show23').textContent, 'Engine and server 0.2.9');
+    assert.equal(view.id('game-settings-updates').contains(view.id('settings-update-runtime-show23')), true);
 });
 
-test('game channel: Update and Restore sit in the Show 23 group, Check for updates stays alone below the groups', async () => {
+test('game channel: Update and Restore sit in the Show 23 group, launcher checks stay in the Launcher section', async () => {
     let active = '0.2.9';
     const view = open({
         'get-show23': () => active === '0.2.10' ? { ready: true, setUp: true, version: '1.00', runtimeRollbackVersion: '0.2.9' } :
@@ -477,43 +481,43 @@ test('game channel: Update and Restore sit in the Show 23 group, Check for updat
     });
     view.window.showMessageBox = async () => 1;
     await view.clock.advance(0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
-    const [group] = view.id('game-channels').querySelectorAll('.game-group');
+    const [group] = view.id('game-settings-updates').querySelectorAll('.game-group');
     assert.equal(group.querySelector('table'), null);
-    const update = view.id('settings-update-runtime');
-    const restore = view.id('settings-rollback-runtime');
-    assert.equal(group.contains(update) && group.contains(restore) && group.contains(view.id('settings-runtime-result')), true);
-    assert.equal(view.id('runtime-action-buttons').hidden, false);
+    const update = view.id('settings-update-runtime-show23');
+    const restore = view.id('settings-rollback-runtime-show23');
+    assert.equal(group.contains(update) && group.contains(restore) && group.contains(view.id('settings-runtime-result-show23')), true);
+    assert.equal(view.id('runtime-action-buttons-show23').hidden, false);
     assert.equal(update.hidden, false);
     assert.equal(restore.hidden, true);
-    assert.equal(update.getAttribute('aria-labelledby'), 'game-group-show23 settings-update-runtime');
-    assert.equal(restore.getAttribute('aria-labelledby'), 'game-group-show23 settings-rollback-runtime');
+    assert.equal(update.getAttribute('aria-labelledby'), 'game-group-show23 settings-update-runtime-show23');
+    assert.equal(restore.getAttribute('aria-labelledby'), 'game-group-show23 settings-rollback-runtime-show23');
     const shared = view.id('check-parts').parentNode;
     assert.equal(view.id('game-channels').contains(shared), false);
-    assert.deepEqual(shared.querySelectorAll('button').map(button => button.id),
-        ['check-parts'], 'the shared check follows the Launcher row');
+    assert.equal(view.id('launcher-update-row').contains(shared), true);
+    assert.equal(group.contains(view.id('game-check-parts-show23')), true);
     assert.equal(view.id('launcher-update-row').contains(view.id('switch-stable')), true);
     assert.equal(view.id('launcher-update-row').contains(view.id('retry-launcher-version')), true);
 
     update.click();
     await view.clock.advance(0);
     assert.equal(view.sent('change-runtime').at(-1).payload.version, '0.2.10');
-    assert.match(view.id('settings-runtime-result').textContent, /Updated the engine and server to 0\.2\.10/);
+    assert.match(view.id('settings-runtime-result-show23').textContent, /Updated the engine and server to 0\.2\.10/);
     assert.equal(update.hidden, true);
     assert.equal(restore.hidden, false);
-    assert.equal(view.id('runtime-action-buttons').hidden, true);
+    assert.equal(view.id('runtime-action-buttons-show23').hidden, true);
     assert.equal(group.contains(restore), true);
 });
 
-test('game channel: with nothing to update or restore, the Show 23 group has no button row', async () => {
+test('game channel: with nothing to update or restore, the Show 23 group has no runtime action buttons', async () => {
     const view = open({ 'get-parts': fourParts });
     await view.clock.advance(0);
     view.id('settings').click();
     await view.clock.advance(0);
-    assert.equal(view.id('settings-update-runtime').hidden && view.id('settings-rollback-runtime').hidden, true);
-    assert.equal(view.id('runtime-action-buttons').hidden, true);
-    assert.equal(view.document.querySelector('[data-game-group="show23"]').contains(view.id('runtime-actions')), true);
+    assert.equal(view.id('settings-update-runtime-show23').hidden && view.id('settings-rollback-runtime-show23').hidden, true);
+    assert.equal(view.id('runtime-action-buttons-show23').hidden, true);
+    assert.equal(view.document.querySelector('[data-game-group="show23"]').contains(view.id('game-check-parts-show23')), true);
 });
 
 test('game channel: the Download button is read with the game name and sits in that game group', async () => {
@@ -541,7 +545,7 @@ const show24 = {
 const notInstalled = game => channel({ game, installed: '', bundled: game === 'show23' ? '0.2.9' : '' });
 const follows = (view, game) => view.id('game-channel-' + game).querySelectorAll('option')[0].textContent;
 
-test('game channel: every row keeps its dropdown with the primary controls and its restore details below the status', async () => {
+test('game channel: every row keeps its dropdown above the primary controls and its restore details below the status', async () => {
     const show20 = { ...show24, key: 'show20', displayName: 'MLB The Show 20',
         commands: { status: 'get-show20', changeRuntime: 'change-show20-runtime' } };
     const show26 = { key: 'show26', displayName: 'MLB The Show 26',
@@ -565,19 +569,19 @@ test('game channel: every row keeps its dropdown with the primary controls and i
     await view.clock.advance(0);
     for (const game of ['show20', 'show23', 'show24', 'show26']) {
         const row = view.document.querySelector('[data-game-group="' + game + '"]');
-        const [text, controls] = row.children;
+        const [text, controls] = row.querySelector('.game-version-row').children;
         const status = view.id('game-channel-status-' + game);
         const details = text.querySelector('.update-details');
-        assert.equal(controls.contains(view.id('game-channel-' + game)), true, game);
+        assert.equal(row.querySelector('.game-channel-row').contains(view.id('game-channel-' + game)), true, game);
         assert.equal(controls.querySelectorAll('button').every(button => !/rollback|restore/.test(button.id)), true, game);
         assert.equal(text.children[text.children.indexOf(status) + 1], details, game);
     }
     const details = game => view.document.querySelector('[data-game-group="' + game + '"] .update-details');
     assert.equal(details('show20').children.every(child => child.hidden), true);
-    assert.equal(view.id('settings-runtime-note').textContent, 'Restore unavailable: the newer server has already run.');
-    assert.match(view.id('settings-runtime-note').title, /could overwrite progress/);
-    assert.equal(details('show23').contains(view.id('settings-runtime-note')), true);
-    assert.equal(view.id('settings-rollback-runtime').hidden, true);
+    assert.equal(view.id('settings-runtime-note-show23').textContent, 'Restore unavailable: the newer server has already run.');
+    assert.match(view.id('settings-runtime-note-show23').title, /could overwrite progress/);
+    assert.equal(details('show23').contains(view.id('settings-runtime-note-show23')), true);
+    assert.equal(view.id('settings-rollback-runtime-show23').hidden, true);
     const restore24 = view.id('settings-rollback-runtime-show24');
     assert.equal(details('show24').contains(restore24), true);
     assert.equal(restore24.textContent, 'Restore previous engine and server (0.1.1)');
@@ -585,7 +589,7 @@ test('game channel: every row keeps its dropdown with the primary controls and i
     for (const id of ['settings-restore-show26', 'show26-confirmation', 'show26-update-note',
         'show26-kept-space', 'show26-legacy-review']) {
         const detail = view.id(id);
-        assert.equal(details('show26').contains(detail), true, id);
+        assert.equal(view.document.querySelector('[data-game-group="show26"]').contains(detail), true, id);
         assert.equal(detail.hidden, false, id);
     }
     assert.equal(view.id('settings-restore-show26').textContent, 'Restore previous package (0.1.7)');
@@ -601,7 +605,7 @@ test('game channel: every row keeps its dropdown with the primary controls and i
         await view.clock.advance(0);
         assert.equal(restore24.textContent, engine + ' (0.1.1)', language);
         assert.equal(view.id('settings-restore-show26').textContent, pkg + ' (0.1.7)', language);
-        assert.match(view.id('settings-runtime-note').textContent, blocked, language);
+        assert.match(view.id('settings-runtime-note-show23').textContent, blocked, language);
     }
 });
 
@@ -736,7 +740,7 @@ test('test kit: keyboard Escape and pad A on the default Cancel leave the runtim
                 { phase: 'confirm', title: 'Fixture test', ticket: 'local', base: '0.2.9', version: '0.2.10-0.test.1' } : true
         }, { modal: true });
         await view.clock.advance(0);
-        view.id('settings').click();
+        view.id('game-settings-open').click();
         await view.clock.advance(0);
         assert.match(view.id('game-channel-version-show23').textContent, /Test build/);
         const button = view.id('game-channel-import-show23').querySelector('button');
@@ -790,4 +794,157 @@ test('launcher update: Settings and the home banner offer the release ZIP picker
     await view.clock.advance(0);
     assert.deepEqual(Array.from(view.sent('start-launcher-update').at(-1).payload.downloadFiles), ['Q:\\launcher.zip']);
     assert.match(view.id('launcher-settings-import').textContent, /free space/);
+});
+
+test('All seven game pages mount their own Updates and graphics, with Set up access and focus return', async () => {
+    const keys = ['show20', 'show21', 'show22', 'show23', 'show24', 'show24intl', 'show26'];
+    const games = keys.map(key => ({
+        ...show24, key, displayName: key === 'show24intl' ? 'MLB The Show 24 International Classic' :
+            'MLB The Show ' + key.slice(4), features: { runtimeChannel: true, preview: key === 'show26' },
+        commands: { ...show24.commands, status: 'get-' + key }
+    }));
+    const setup = new Set();
+    const choices = {};
+    const resolutions = {};
+    const view = open({
+        'get-games': games,
+        ...Object.fromEntries(keys.map(key => ['get-' + key, () => ({ setUp: setup.has(key), ready: setup.has(key) })])),
+        'get-game-channel': ({ game }) => channel({ game, setting: choices[game] || '', phase: 'up-to-date' }),
+        'set-game-channel': ({ game, channel }) => { choices[game] = channel; return true; },
+        'check-game-channel': () => true,
+        'get-settings': payload => ({ language: 'en', resolution: resolutions[payload?.game] || '720p' }),
+        'save-setting': ({ key, game, value }) => {
+            if (key === 'resolution') resolutions[game] = value;
+            return true;
+        },
+        'get-show26-render-size': { value: '1080p', sizes: ['full', '1080p'],
+            shadows: { offered: true }, spreadLighting: { offered: true } }
+    });
+    await view.clock.advance(0);
+    const nav = view.window.FocusNav;
+    const id = view.id;
+    for (const key of keys) {
+        id(key).click();
+        await view.clock.advance(0);
+        const manage = id('manage-updates');
+        const settings = id('game-settings-open');
+        const select = id('game-channel-' + key);
+        const group = select.closest('.game-group');
+        assert.equal(settings.hidden, true, key);
+        manage.focus();
+        manage.click();
+        await view.clock.advance(0);
+        assert.equal(id('setup').hidden, false, key);
+        assert.equal(id('setup-game-updates').contains(group), true, key);
+        assert.equal(view.document.activeElement, select, key);
+        select.value = 'beta';
+        select.dispatchEvent(new view.window.Event('change'));
+        await view.clock.advance(0);
+        assert.equal(choices[key], 'beta');
+        nav.sync();
+        nav.press('Escape', 'pad');
+        await view.clock.advance(0);
+        assert.equal(id('game-page').hidden, false, key);
+        assert.equal(view.document.activeElement, manage, key);
+        setup.add(key);
+        id(key).click();
+        await view.clock.advance(0);
+        assert.equal(settings.hidden, false, key);
+        settings.focus();
+        settings.click();
+        await view.clock.advance(0);
+        assert.equal(id('game-settings-back').textContent, games.find(game => game.key === key).displayName);
+        assert.equal(view.document.activeElement, id('game-settings-back'), key);
+        assert.deepEqual(id('game-settings-updates').querySelectorAll('.game-group'), [group]);
+        assert.equal(select.value, 'beta');
+        assert.equal(view.document.querySelectorAll('#game-channel-' + key).length, 1);
+        assert.equal(id('resolution-row').hidden, key === 'show26');
+        for (const row of ['show26-render-row', 'show26-shadows-row', 'show26-spread-lighting-row'])
+            assert.equal(id(row).hidden, key !== 'show26', row + ' on ' + key);
+        if (key !== 'show26') {
+            const resolution = id('resolution');
+            assert.equal(resolution.value, '720p', key);
+            resolution.focus();
+            nav.sync();
+            nav.press('Enter', 'pad');
+            nav.press('ArrowDown', 'pad');
+            nav.press('Enter', 'pad');
+            await view.clock.advance(0);
+            assert.equal(resolutions[key], '1080p', key);
+        }
+        id('game-settings-back').click();
+        await view.clock.advance(0);
+        assert.equal(view.document.activeElement, settings);
+        manage.click();
+        await view.clock.advance(0);
+        assert.equal(id('game-settings-page').hidden, false);
+        assert.equal(view.document.activeElement, select);
+        const before = view.sent('check-game-channel').length;
+        id('game-check-parts-' + key).click();
+        await view.clock.advance(0);
+        assert.deepEqual(view.sent('check-game-channel').slice(before).map(item => item.payload.game), [key]);
+        // A physical press on the other input comes after the duplicate-input suppression window.
+        await view.clock.advance(120);
+        nav.sync();
+        nav.press('Escape', 'key');
+        await view.clock.advance(0);
+        assert.equal(view.document.activeElement, manage);
+        await view.clock.advance(120);
+    }
+});
+
+test('A game update keeps the same controls and progress when moving between Settings and Set up', async () => {
+    let phase = 'available';
+    const view = open({
+        'get-game-channel': () => channel({
+            phase, latest: '0.2.10', missing: 1024, done: 512, total: 1024,
+            busy: phase === 'downloading', update: { kind: 'available', version: '0.2.10' }
+        }),
+        'download-game-channel': () => { phase = 'downloading'; return true; }
+    });
+    await view.clock.advance(0);
+    const id = view.id;
+    const badge = id('game-update-badge');
+    assert.equal(badge.hidden, false);
+    badge.focus();
+    badge.click();
+    await view.clock.advance(0);
+    assert.equal(id('game-settings-page').hidden, false);
+    const download = id('game-channel-download-show23');
+    const status = id('game-channel-status-show23');
+    const group = status.closest('.game-group');
+    assert.equal(id('game-settings-updates').contains(group), true);
+    download.click();
+    await view.clock.advance(0);
+    assert.match(status.textContent, /50%/);
+    id('game-settings-back').click();
+    await view.clock.advance(0);
+    assert.equal(view.document.activeElement, badge);
+    id('game-more').click();
+    id('setup-again').click();
+    await view.clock.advance(0);
+    assert.equal(id('setup-game-updates').contains(group), true);
+    assert.equal(id('game-channel-status-show23'), status);
+    assert.match(status.textContent, /50%/);
+    id('setup-back').click();
+    await view.clock.advance(0);
+    id('manage-updates').click();
+    await view.clock.advance(0);
+    assert.equal(id('game-settings-updates').contains(group), true);
+    assert.equal(id('game-channel-download-show23'), download);
+    phase = 'ready';
+    await view.clock.advance(500);
+    assert.match(status.textContent, /0\.2\.10 is downloaded/);
+});
+
+test('The four locale dictionaries have the same message keys', () => {
+    const script = fs.readFileSync(path.resolve(__dirname, '../../launcher-ui/assets/js/core/i18n.js'), 'utf8');
+    const first = script.indexOf('{', script.indexOf('const translations'));
+    const last = script.indexOf(';', script.lastIndexOf('}', script.indexOf('let currentLanguage')));
+    const translations = JSON.parse(script.slice(first, last));
+    const keys = (tree, prefix = '') => Object.entries(tree).flatMap(([key, value]) =>
+        typeof value === 'object' && value !== null ? keys(value, prefix + key + '.') : [prefix + key]).sort();
+    for (const language of ['es', 'fr', 'ru']) {
+        assert.deepEqual(keys(translations[language]), keys(translations.en), language);
+    }
 });

@@ -4,7 +4,7 @@ Choose **Set up**, select your PS5 app0 folder for `PPSA30630` version `01.018.0
 
 **Set up** shows a warning above **Continue** when the launcher's data folder path is longer than 80 characters (counted on the plain path, without a long-path prefix). Prepare copies files about 160 characters below the data root, and Windows without long paths stops at 259, so a deeper folder can make Prepare fail with a file-not-found error. The warning names the folder to move: for a portable launcher, the folder that holds `show-pc.exe`; otherwise, the data folder. Close the launcher, move the whole launcher folder to a short path such as `C:\show-pc`, and start it from there. The warning does not block Set up.
 
-**Settings > Updates** shows the confirmed package version, available downloads and space used by kept versions. Show 26 follows the launcher's Stable or Beta channel by default and supports its own setting.
+**MLB The Show 26 > Settings > Updates** shows the confirmed package version, available downloads and space used by kept versions. Show 26 follows the launcher's Stable or Beta channel by default and supports its own setting. Choose **Set up > Updates > Update channel** on the Show 26 page to start with Beta.
 
 The **Cards** panel offers **Download special cards**. With a package that supports card checks, **Update cards** asks before refreshing the list after a complete download. The refresh downloads only the pictures it needs. **Verify card files** checks the local files offline. Use **Repair** in a managed install when the check finds that only the game's copies of the pictures need rebuilding.
 

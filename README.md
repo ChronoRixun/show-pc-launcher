@@ -27,7 +27,7 @@ The launcher offers updates in the bar at the top of its window (**Update**).
 
 ### MLB The Show 20
 
-PS4 (`CUSA17357`), version 1.00 as an unpacked folder; the 1.08 update folder is optional, and Play uses the 1.00 base. Show 20 has its own engine and server set and its own **Settings > Updates** row. [Show 20 details](docs/player-guide.md#mlb-the-show-20).
+PS4 (`CUSA17357`), version 1.00 as an unpacked folder; the 1.08 update folder is optional, and Play uses the 1.00 base. Show 20 has its own engine and server set with updates under **MLB The Show 20 > Settings > Updates**. [Show 20 details](docs/player-guide.md#mlb-the-show-20).
 
 ### MLB The Show 21 and 22
 
@@ -39,7 +39,7 @@ PS4 (`CUSA35521`), version 1.00: an unpacked folder, or a package file plus your
 
 ### MLB The Show 24
 
-PS4 (`CUSA43942`), version 1.00 as an unpacked folder; the 1.21 update folder is optional, and package files are not offered yet. Its engine and server are not in the launcher download; get them in **Settings > Updates** (about 41 MB). [Show 24 details](docs/player-guide.md#mlb-the-show-24).
+PS4 (`CUSA43942`), version 1.00 as an unpacked folder; the 1.21 update folder is optional, and package files are not offered yet. Its engine and server are not in the launcher download; get them in **MLB The Show 24 > Settings > Updates** after setup (about 41 MB). [Show 24 details](docs/player-guide.md#mlb-the-show-24).
 
 ### MLB The Show 26
 

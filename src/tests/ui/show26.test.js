@@ -33,11 +33,11 @@ function open(status = {}, replies = {}, games = [preview]) {
 }
 
 test('Show 26 render settings explain unavailable sizes on an old package', async () => {
-    const view = open({}, {
+    const view = open({ ready: true }, {
         'get-show26-render-size': { value: 'full', sizes: ['full', '1080p'], experimental: [] }
     });
     await view.clock.advance(0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     const select = view.id('show26-render-size');
     assert.equal(select.value, 'full');
@@ -49,7 +49,7 @@ test('Show 26 render settings explain unavailable sizes on an old package', asyn
 
 test('Show 26 render settings refresh after a package switch and prepare 720p before Play', async () => {
     let result = { value: 'full', sizes: ['full', '1080p'] };
-    const view = open({}, {
+    const view = open({ ready: true }, {
         'get-show26-render-size': () => result,
         'set-show26-render-size': ({ value }) => {
             assert.equal(value, '720p');
@@ -58,7 +58,7 @@ test('Show 26 render settings refresh after a package switch and prepare 720p be
         }
     });
     await view.clock.advance(0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     const select = view.id('show26-render-size');
     assert.equal(select.options[3].disabled, true);
@@ -83,12 +83,12 @@ test('Show 26 render settings refresh after a package switch and prepare 720p be
 test('Show 26 explains every render size lock in all four languages', async () => {
     for (const language of ['en', 'fr', 'es', 'ru']) {
         let result = null;
-        const view = open({}, {
+        const view = open({ ready: true }, {
             'get-settings': { language },
             'get-show26-render-size': () => result
         });
         await view.clock.advance(0);
-        view.id('settings').click();
+        view.id('game-settings-open').click();
         await view.clock.advance(0);
         const select = view.id('show26-render-size');
         const status = view.id('show26-render-result');
@@ -107,11 +107,11 @@ test('Show 26 explains every render size lock in all four languages', async () =
 });
 
 test('Show 26 protects prepared legacy runs that have no save carry-over', async () => {
-    const view = open({}, {
+    const view = open({ ready: true }, {
         'get-show26-render-size': { value: 'full', sizes: ['full', '1080p'], blocked: true, needsCarryUpdate: true }
     });
     await view.clock.advance(0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     assert.equal(view.id('show26-render-size').disabled, true);
     assert.equal(view.id('show26-render-needs').textContent, 'Update MLB The Show 26 to change the render size');
@@ -704,7 +704,7 @@ test('show26 Settings offers the downloaded package and explains what happens to
         'setup-show26': { busy: false, step: 5, succeeded: true }
     });
     await view.clock.advance(0);
-    assert.equal(view.id('game-channel-version-show26').textContent, 'Package version · 0.1.4');
+    assert.equal(view.id('game-channel-version-show26').textContent, 'Package version 0.1.4');
     const select = view.id('game-channel-show26');
     assert.deepEqual(select.querySelectorAll('option').map(item => item.textContent),
         ['Same as the launcher (Stable)', 'Stable', 'Beta']);
@@ -728,6 +728,36 @@ test('show26 Settings offers the downloaded package and explains what happens to
     view.id('show26-setup-start').click();
     await view.clock.advance(0);
     assert.equal(view.requests.find(({ command }) => command === 'setup-show26').payload.packageVersion, '0.1.5');
+});
+
+test('Show 26 keeps the app0 choice when opening Setup Updates and choosing a cached package', async () => {
+    const source = 'Q:/Fixture/Chosen app0';
+    const version = '0.1.5';
+    const view = open({}, {
+        'browse-folder': source,
+        'get-game-channel': { game: 'show26', phase: 'ready', latest: version },
+        'setup-show26': { busy: false, succeeded: true }
+    });
+    await view.clock.advance(0);
+    view.id('setup-open').click();
+    view.id('show26-dump-pick').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('show26-dump-path').value, source);
+    view.id('setup-back').click();
+    await view.clock.advance(0);
+    view.id('manage-updates').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('show26-dump-path').value, source);
+    const setup = view.id('settings-setup-show26');
+    assert.equal(view.id('setup-game-updates').contains(setup), true);
+    setup.click();
+    await view.clock.advance(0);
+    assert.equal(view.id('show26-dump-path').value, source);
+    assert.match(view.id('setup-lede').textContent, /0\.1\.5/);
+    view.id('show26-setup-start').click();
+    await view.clock.advance(0);
+    const request = view.requests.find(({ command }) => command === 'setup-show26');
+    assert.equal(request.payload.packageVersion, version);
 });
 
 test('show26 Settings names both versions when saves carry over and explains reopening a previous run', async () => {
@@ -792,7 +822,7 @@ test('show26 cleanup appears under Updates, asks for consent and opens the archi
     const item = { game: 'show26', phase: 'up-to-date', multipart: true, installed: '0.1.8', restore: '0.1.7',
         canClean: true, keptBytes: 2 * 1024 ** 3, archivedSaves: true,
         cleanupNotice: String(Math.round(6.1 * 1024 ** 3)) };
-    const view = open({}, {
+    const view = open({ ready: true }, {
         'get-game-channel': () => ({ ...item }),
         'ack-show26-cleanup': () => { item.cleanupNotice = ''; return true; },
         'cleanup-show26': () => { item.keptBytes = 1536 * 1024 ** 2; return true; },
@@ -807,11 +837,12 @@ test('show26 cleanup appears under Updates, asks for consent and opens the archi
     const calls = command => view.requests.filter(entry => entry.command === command);
     await view.clock.advance(0);
     assert.equal(calls('ack-show26-cleanup').length, 0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     const action = view.id('settings-cleanup-show26');
     const archive = view.id('settings-open-show26-archive');
-    assert.equal(action.parentElement, view.id('settings-restore-show26').parentElement);
+    assert.equal(action.parentElement, view.id('show26-cleanup-row'));
+    assert.equal(view.id('game-settings-updates').contains(action), true);
     assert.equal(action.className, 'update-link');
     assert.equal(action.hidden, false);
     assert.equal(archive.hidden, false);
@@ -899,35 +930,26 @@ test('show26 switches its active ZIP download to selected local files after canc
     assert.equal(view.id('setup-done').hidden, false);
 });
 
-test('Settings identifies which games use the three display controls in every language', async () => {
-    const view = open({}, {});
-    await view.clock.advance(0);
-    view.id('settings').click();
+test('Game Settings uses short graphics labels in all four languages', async () => {
+    const view = open({ ready: true });
     await view.clock.advance(0);
     const resolution = view.document.querySelector('label[for="resolution"]');
     const fullscreen = view.document.querySelector('label[for="fullscreen"]');
-    const note = view.id('show26-render-scope');
-    // Fullscreen applies to every game, MLB The Show 26 included, so its label names no games.
-    for (const [language, wording, switchLabel, scope] of [
-        ['en', /uses this render size/i, 'Fullscreen',
-            'MLB The Show 26 uses this render size. The Resolution setting above applies to the other games.'],
-        ['fr', /utilise cette taille de rendu/i, 'Plein écran',
-            'MLB The Show 26 utilise cette taille de rendu. Le réglage Résolution ci-dessus s’applique aux autres jeux.'],
-        ['es', /usa este tamaño de renderizado/i, 'Pantalla completa',
-            'MLB The Show 26 usa este tamaño de renderizado. El ajuste de Resolución de arriba se aplica a los demás juegos.'],
-        ['ru', /использует этот размер рендеринга/i, 'Полноэкранный режим',
-            'MLB The Show 26 использует этот размер рендеринга. Настройка «Разрешение» выше относится к другим играм.']
+    const render = view.document.querySelector('label[for="show26-render-size"]');
+    for (const [language, size, switchLabel, renderLabel] of [
+        ['en', 'Resolution', 'Fullscreen', 'Render size'],
+        ['fr', 'Résolution', 'Plein écran', 'Résolution de rendu'],
+        ['es', 'Resolución', 'Pantalla completa', 'Resolución de renderizado'],
+        ['ru', 'Разрешение', 'Полноэкранный режим', 'Разрешение рендеринга']
     ]) {
         view.window.LauncherI18n.setLanguage(language);
         view.window.LauncherI18n.applyStaticTranslations();
-        assert.match(resolution.textContent, /MLB The Show 20, 23/);
-        assert.match(resolution.textContent, /24/);
+        assert.equal(resolution.textContent, size);
         assert.equal(fullscreen.textContent.trim(), switchLabel);
-        assert.match(note.textContent, /MLB The Show 26/);
-        assert.match(note.textContent, wording);
-        assert.equal(note.textContent.trim(), scope);
+        assert.equal(render.textContent, renderLabel);
     }
-    assert.match(view.id('show26-render-size').getAttribute('aria-describedby'), /show26-render-scope/);
+    assert.equal(view.id('show26-render-scope'), null);
+    assert.match(view.id('show26-render-size').getAttribute('aria-describedby'), /show26-render-help/);
 });
 
 const shadowStrings = {
@@ -961,12 +983,12 @@ function shadowState(view) {
 }
 
 test('Show 26 hides Lighter shadows for a package without the shadow_scale capability', async () => {
-    const view = open({}, {
+    const view = open({ ready: true }, {
         'get-show26-render-size': { value: 'full', sizes: ['full', '1080p', '900p', '720p'],
             shadows: { offered: false, value: 'auto', auto: smallCard } }
     });
     await view.clock.advance(0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     assert.equal(view.id('show26-render-row').hidden, false);
     assert.equal(view.id('show26-shadows-row').hidden, true);
@@ -976,7 +998,7 @@ test('Show 26 hides Lighter shadows for a package without the shadow_scale capab
 test('Show 26 Lighter shadows switches Auto, On and Off and explains what Auto chose', async () => {
     let result = { value: 'full', sizes: ['full', '1080p'], shadows: { offered: true, value: 'auto', auto: { checking: true } } };
     const saved = [];
-    const view = open({}, {
+    const view = open({ ready: true }, {
         'get-show26-render-size': () => result,
         'set-show26-shadows': ({ value }) => {
             saved.push(value);
@@ -985,7 +1007,7 @@ test('Show 26 Lighter shadows switches Auto, On and Off and explains what Auto c
         }
     });
     await view.clock.advance(0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     const auto = view.id('show26-shadows-auto');
     assert.equal(view.id('show26-shadows-row').hidden, false);
@@ -1024,12 +1046,12 @@ test('Show 26 Lighter shadows switches Auto, On and Off and explains what Auto c
 
 test('Show 26 Lighter shadows reports a setting it could not save', async () => {
     const result = { value: 'full', sizes: ['full'], shadows: { offered: true, value: 'auto', auto: smallCard } };
-    const view = open({}, {
+    const view = open({ ready: true }, {
         'get-show26-render-size': result,
         'set-show26-shadows': { ...result, accepted: false }
     });
     await view.clock.advance(0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     view.id('show26-shadows-choice-off').click();
     await view.clock.advance(0);
@@ -1041,9 +1063,9 @@ test('Show 26 Lighter shadows and the automatic render size line read in all fou
     for (const [language, text] of Object.entries(shadowStrings)) {
         let result = { value: '1080p', sizes: ['full', '1080p', '900p', '720p'], autoSize: { size: '1080p', mib: 6144 },
             shadows: { offered: true, value: 'auto', auto: smallCard } };
-        const view = open({}, { 'get-settings': { language }, 'get-show26-render-size': () => result });
+        const view = open({ ready: true }, { 'get-settings': { language }, 'get-show26-render-size': () => result });
         await view.clock.advance(0);
-        view.id('settings').click();
+        view.id('game-settings-open').click();
         await view.clock.advance(0);
         assert.equal(view.id('show26-shadows-label').textContent, text.label);
         assert.equal(view.id('show26-shadows-help').textContent, text.help);
@@ -1064,13 +1086,13 @@ test('Show 26 Lighter shadows and the automatic render size line read in all fou
 
 test('Show 26 shows the automatic render size line once and never after the player picks a size', async () => {
     let result = { value: '1080p', sizes: ['full', '1080p', '900p', '720p'], autoSize: { size: '1080p', mib: 6144 } };
-    const view = open({}, {
+    const view = open({ ready: true }, {
         'get-show26-render-size': () => result,
         'ack-show26-render-auto': () => { result = { ...result, autoSize: undefined }; return true; },
         'set-show26-render-size': ({ value }) => (result = { ...result, value, autoSize: undefined })
     });
     await view.clock.advance(0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     const line = view.id('show26-render-auto');
     assert.equal(line.textContent, 'Set to 1080p for your 6 GB graphics card; change it here. For smoother play, try 720p.');
@@ -1081,7 +1103,7 @@ test('Show 26 shows the automatic render size line once and never after the play
     assert.equal(line.hidden, false);
     view.document.querySelector('[data-page="game"]').click();
     await view.clock.advance(500);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     assert.equal(line.hidden, true);
     assert.equal(view.requests.filter(({ command }) => command === 'ack-show26-render-auto').length, 1);
@@ -1106,10 +1128,10 @@ test('Show 26 names Full by its menu label in the automatic render size line in 
         ru: 'Выбрано Полное (по умолчанию, до 4K) для вашей видеокарты на 12 ГБ; можно изменить здесь.'
     };
     for (const [language, text] of Object.entries(expected)) {
-        const view = open({}, { 'get-settings': { language }, 'get-show26-render-size':
+        const view = open({ ready: true }, { 'get-settings': { language }, 'get-show26-render-size':
             { value: 'full', sizes: ['full', '1080p', '900p', '720p'], autoSize: { size: 'full', mib: 12282 } } });
         await view.clock.advance(0);
-        view.id('settings').click();
+        view.id('game-settings-open').click();
         await view.clock.advance(0);
         assert.equal(view.id('show26-render-auto').textContent, text);
     }
@@ -1123,9 +1145,9 @@ test('Show 26 suggests 720p only for cards up to 7 GB on a package that offers i
         [{ size: '1080p', mib: 7168 }, ['full', '1080p'], 'Set to 1080p for your 7 GB graphics card; change it here.'],
         [{ size: '1080p', mib: 7168 }, ['full', '1080p', '900p', '720p'],
             'Set to 1080p for your 7 GB graphics card; change it here. For smoother play, try 720p.']]) {
-        const view = open({}, { 'get-show26-render-size': { value: autoSize.size, sizes, autoSize } });
+        const view = open({ ready: true }, { 'get-show26-render-size': { value: autoSize.size, sizes, autoSize } });
         await view.clock.advance(0);
-        view.id('settings').click();
+        view.id('game-settings-open').click();
         await view.clock.advance(0);
         assert.equal(view.id('show26-render-auto').textContent, expected);
     }

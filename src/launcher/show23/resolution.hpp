@@ -2,6 +2,8 @@
 
 #include "setup.hpp"
 
+#include <optional>
+#include <string>
 #include <string_view>
 
 namespace show23
@@ -17,4 +19,6 @@ namespace show23
     inline constexpr auto default_resolution = resolutions[1];
 
     const resolution* find_resolution(std::string_view id);
+    std::optional<resolution> load_game_resolution(std::string_view game);
+    bool store_game_resolution(std::string_view game, const std::string& id);
 }

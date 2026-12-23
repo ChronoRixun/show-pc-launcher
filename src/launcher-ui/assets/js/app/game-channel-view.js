@@ -1,6 +1,4 @@
-// Settings > Updates: one row per game runtime channel (docs/game-channel.md). Check for updates also
-// asks each game's channel; a newer runtime set is downloaded on request, and Update engine and server
-// then switches to it.
+// The same game update controls are available in Set up and Game Settings.
 (function () {
     'use strict';
 
@@ -90,18 +88,47 @@
 
     function build() {
         const box = $('game-channels');
-        const legacy = $('legacy-runtime-row');
         if (!box) return;
         for (const game of state.games) {
-            const group = make('div', 'set-row update-row game-group');
+            const group = make('div', 'game-group');
             group.dataset.gameGroup = game.key;
             group.setAttribute('role', 'group');
-            const heading = make('h3', 'game-group-h', game.displayName);
-            heading.id = 'game-group-' + game.key;
-            group.setAttribute('aria-labelledby', heading.id);
+            const name = make('span', '', game.displayName);
+            name.id = 'game-group-' + game.key;
+            name.hidden = true;
+            group.appendChild(name);
+            group.setAttribute('aria-labelledby', name.id);
+
+            const channel = make('div', 'set-row game-channel-row');
+            const channelText = make('div');
+            const label = make('label');
+            label.setAttribute('for', 'game-channel-' + game.key);
+            label.setAttribute('data-i18n', 'updateChannel.label');
+            label.textContent = t('updateChannel.label');
+            const help = make('p', 'set-help', t('gameChannel.help'));
+            help.id = 'game-channel-help-' + game.key;
+            help.setAttribute('data-i18n', 'gameChannel.help');
+            channelText.appendChild(label);
+            channelText.appendChild(help);
+            channel.appendChild(channelText);
+            const wrap = make('div', 'select-wrap');
+            wrap.innerHTML = '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg>';
+            const select = make('select');
+            select.id = 'game-channel-' + game.key;
+            select.setAttribute('aria-describedby', help.id);
+            for (const value of ['', 'stable', 'beta']) {
+                const option = make('option');
+                option.value = value;
+                select.appendChild(option);
+            }
+            select.addEventListener('change', () => choose(game.key, select.value));
+            wrap.appendChild(select);
+            channel.appendChild(wrap);
+            group.appendChild(channel);
+
+            const row = make('div', 'set-row update-row game-version-row');
             const text = make('div');
-            text.appendChild(heading);
-            const version = make('span', 'set-help update-version');
+            const version = make('h3', 'set-name update-version');
             version.id = 'game-channel-version-' + game.key;
             text.appendChild(version);
             const status = make('span', 'set-help');
@@ -114,40 +141,50 @@
             local.id = 'game-channel-import-' + game.key;
             local.hidden = true;
             details.appendChild(local);
-            group.appendChild(text);
+            row.appendChild(text);
 
-            const controls = game.features.versions ? $('runtime-actions') : make('div', 'update-controls');
+            const controls = make('div', 'update-controls');
             const slot = make('div', 'actions settings-controls');
             slot.id = 'game-channel-slot-' + game.key;
             controls.appendChild(slot);
-            group.appendChild(controls);
-            if (game.features.versions) {
-                const buttons = controls.querySelector('#runtime-action-buttons');
-                controls.appendChild(buttons);
-                const previous = $('legacy-runtime-details');
-                for (const button of [buttons.querySelector('button'), previous.querySelector('button')]) {
-                    button.setAttribute('aria-labelledby', heading.id + ' ' + button.id);
-                }
-                for (const detail of [...previous.children]) details.appendChild(detail);
-                legacy.hidden = true;
-            } else if (game.commands?.changeRuntime) runtimeActions(game, heading.id, details, controls);
+            const download = make('button', 'btn btn-secondary');
+            download.type = 'button';
+            download.id = 'game-channel-download-' + game.key;
+            download.setAttribute('aria-labelledby', name.id + ' ' + download.id);
+            download.addEventListener('click', () => fetchSet(game.key));
+            slot.appendChild(download);
+            if (game.commands?.changeRuntime || game.features.versions) runtimeActions(game, name.id, details, controls);
+            const check = make('button', 'btn btn-secondary btn-sm');
+            check.type = 'button';
+            check.id = 'game-check-parts-' + game.key;
+            check.innerHTML = '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-refresh"></use></svg><span></span>';
+            check.addEventListener('click', () => {
+                check.disabled = true;
+                checkGame(game.key).catch(console.error).finally(render);
+            });
+            controls.appendChild(check);
+            row.appendChild(controls);
+            group.appendChild(row);
             if (game.features.preview) {
                 const restore = make('button', 'update-link');
                 restore.id = 'settings-restore-show26';
                 restore.type = 'button';
                 restore.hidden = true;
-                restore.setAttribute('aria-labelledby', heading.id + ' ' + restore.id);
+                restore.setAttribute('aria-labelledby', name.id + ' ' + restore.id);
                 restore.addEventListener('click', () => switchShow26('restore', state.channels[game.key].restore));
                 details.appendChild(restore);
+                const cleanup = make('div', 'set-row show26-cleanup-row update-details');
+                cleanup.id = 'show26-cleanup-row';
+                group.appendChild(cleanup);
                 for (const [id, handler] of [['settings-cleanup-show26', cleanShow26],
                     ['settings-open-show26-archive', () => run('open-show26-archive')]]) {
                     const button = make('button', 'update-link');
                     button.id = id;
                     button.type = 'button';
                     button.hidden = true;
-                    button.setAttribute('aria-labelledby', heading.id + ' ' + id);
+                    button.setAttribute('aria-labelledby', name.id + ' ' + id);
                     button.addEventListener('click', handler);
-                    details.appendChild(button);
+                    cleanup.appendChild(button);
                 }
                 for (const name of ['show26-confirmation', 'show26-update-note', 'show26-kept-space',
                     'show26-cleanup-note', 'show26-cleanup-retry', 'show26-legacy-review']) {
@@ -155,7 +192,7 @@
                     note.id = name;
                     note.hidden = true;
                     if (name === 'show26-confirmation' || name === 'show26-cleanup-note') note.setAttribute('role', 'status');
-                    details.appendChild(note);
+                    (['show26-confirmation', 'show26-update-note'].includes(name) ? details : cleanup).appendChild(note);
                 }
             }
             box.appendChild(group);
@@ -165,14 +202,14 @@
     function render() {
         const box = $('game-channels');
         if (!box) return;
-        box.hidden = !state.games.length;
         for (const game of state.games) {
             const info = state.channels[game.key] || {};
             const installed = info.multipart ? info.installed : window.launcherRuntimeVersion?.(game, info) || info.installed;
             const source = window.launcherRuntimeSource?.(game) || {};
             const version = $('game-channel-version-' + game.key);
+            const name = $('game-group-' + game.key);
             const preview = game.features.preview;
-            version.textContent = t(preview ? 'show26.packageVersion' : 'gameChannel.name') + ' · ' + (installed || '—') +
+            version.textContent = t(preview ? 'show26.packageVersion' : 'gameChannel.name') + ' ' + (installed || '—') +
                 (info.testBuild ? ' · ' + t('testKit.label') : '');
             const status = $('game-channel-status-' + game.key);
             const message = line(info, installed, source.text);
@@ -182,36 +219,24 @@
             status.hidden = !text;
             status.title = source.hint || '';
 
-            const select = make('select');
-            select.id = 'game-channel-' + game.key;
-            select.setAttribute('aria-label', game.displayName + ' · ' + t('updateChannel.label'));
-            // "Same as the launcher" names the launcher's channel: what the backend resolves for a game that
-            // follows it, else (a game with its own choice, or before the backend answers) Settings' channel.
+            const select = $('game-channel-' + game.key);
+            // For an override, the backend's effective channel belongs to the game.
             const follow = (!info.setting && info.channel) || state.launcher;
-            for (const [value, key] of [['', 'gameChannel.follow'], ['stable', 'updateChannel.stable'], ['beta', 'updateChannel.beta']]) {
-                const option = make('option', '', value ? t(key) : t(key, { channel: t('updateChannel.' + (follow || 'stable')) }));
-                option.value = value;
-                select.appendChild(option);
+            for (const [index, key] of ['gameChannel.follow', 'updateChannel.stable', 'updateChannel.beta'].entries()) {
+                const label = t(key, { channel: t('updateChannel.' + (follow || 'stable')) });
+                if (select.options[index].textContent !== label) select.options[index].textContent = label;
             }
-            select.value = info.setting || '';
+            if (select.value !== (info.setting || '')) select.value = info.setting || '';
             select.disabled = !!info.busy || !!info.blocked;
-            select.addEventListener('change', () => choose(game.key, select.value));
-            // The same control as Settings > Game > Resolution.
-            const wrap = make('div', 'select-wrap');
-            wrap.innerHTML = '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg>';
-            wrap.appendChild(select);
 
-            const download = make('button', 'btn btn-secondary', t('gameChannel.download', { version: info.latest || '' }));
-            download.type = 'button';
-            download.id = 'game-channel-download-' + game.key;
-            download.setAttribute('aria-labelledby', 'game-group-' + game.key + ' ' + download.id);
+            const download = $('game-channel-download-' + game.key);
+            download.textContent = t('gameChannel.download', { version: info.latest || '' });
             download.hidden = info.phase !== 'available' && !(info.phase === 'error' && info.downloadAssets?.length);
             download.disabled = !!info.busy || !!info.blocked || !!window.IS_OFFLINE;
-            download.addEventListener('click', () => fetchSet(game.key));
+            const check = $('game-check-parts-' + game.key);
+            check.querySelector('span').textContent = t('settings.check');
+            check.disabled = !!info.busy || !!info.blocked || !!window.IS_OFFLINE;
             const slot = $('game-channel-slot-' + game.key);
-            slot.textContent = '';
-            slot.appendChild(wrap);
-            slot.appendChild(download);
             window.DownloadedFile?.render($('game-channel-import-' + game.key), info.kitAccess ?
                 { ...info, blocked: info.busy || info.kitBlocked } : info, {
                 enabled: ['available', 'error'].includes(info.phase) && !info.busy,
@@ -220,28 +245,31 @@
                 release: () => run('open-game-release', { game: game.key, version: info.latest })
             });
             if (preview) {
-                const addAction = (id, label, handler) => {
-                    const button = make('button', 'btn btn-secondary', label);
-                    button.id = id;
-                    button.type = 'button';
-                    button.setAttribute('aria-labelledby', 'game-group-' + game.key + ' ' + id);
-                    button.addEventListener('click', handler);
-                    slot.appendChild(button);
-                    return button;
+                const action = (id, shown, label, handler) => {
+                    let button = $(id);
+                    if (!button && !shown) return;
+                    if (!button) {
+                        button = make('button', 'btn btn-secondary');
+                        button.id = id;
+                        button.type = 'button';
+                        button.setAttribute('aria-labelledby', name.id + ' ' + id);
+                        button.addEventListener('click', handler);
+                        slot.appendChild(button);
+                    }
+                    button.hidden = !shown;
+                    button.textContent = label;
+                    button.disabled = id !== 'settings-cancel-show26' && !!info.blocked;
                 };
-                if (info.phase === 'ready' && info.multipart && info.hasRun) {
-                    const update = addAction('settings-update-show26', t('show26.update'),
-                        () => switchShow26('update', info.latest));
-                    update.disabled = !!info.blocked;
-                } else if (info.phase === 'ready') {
-                    const setup = addAction('settings-setup-show26', t(info.reopen ? 'show26.reopen' : info.hasRun ? 'show26.setupAgain' : 'game.setup'),
-                        () => document.dispatchEvent(new CustomEvent('show26-package-setup', {
-                            detail: { version: info.latest }
-                        })));
-                    setup.disabled = !!info.blocked;
-                }
-                if (info.downloadCancelable)
-                    addAction('settings-cancel-show26', t('common.cancel'), () => run('cancel-game-channel', { game: game.key }));
+                const update = info.phase === 'ready' && info.multipart && info.hasRun;
+                action('settings-update-show26', update, t('show26.update'),
+                    () => switchShow26('update', state.channels[game.key].latest));
+                action('settings-setup-show26', info.phase === 'ready' && !update,
+                    t(info.reopen ? 'show26.reopen' : info.hasRun ? 'show26.setupAgain' : 'game.setup'),
+                    () => document.dispatchEvent(new CustomEvent('show26-package-setup', {
+                        detail: { version: state.channels[game.key].latest }
+                    })));
+                action('settings-cancel-show26', info.downloadCancelable, t('common.cancel'),
+                    () => run('cancel-game-channel', { game: game.key }));
                 const restore = $('settings-restore-show26');
                 restore.hidden = !info.restore;
                 restore.disabled = !!info.blocked;
@@ -275,9 +303,29 @@
                 legacy.hidden = !info.legacyReview;
                 legacy.textContent = t('show26.legacyReview', { count: info.legacyReview });
                 legacy.title = info.legacyReviewPath || '';
+                $('show26-cleanup-row').hidden = [space, cleanup, archive, retry, legacy, $('show26-cleanup-note')].every(node => node.hidden);
             }
         }
         document.dispatchEvent(new CustomEvent('game-channel-rendered'));
+    }
+
+    function mount(key, target) {
+        const box = $('game-channels');
+        const setup = $('setup-game-updates');
+        if (!box) return;
+        let active;
+        for (const game of state.games) {
+            const group = $('game-channel-' + game.key).closest('.game-group');
+            const destination = target && game.key === key ? target : box;
+            if (group.parentElement !== destination) {
+                const focus = group.contains(document.activeElement) && document.activeElement;
+                destination.appendChild(group);
+                if (destination === target && focus) focus.focus({ preventScroll: true });
+            }
+            if (destination === target) active = group;
+        }
+        if (setup) setup.hidden = target !== setup || !active;
+        if (active && key === 'show26') renderCleanupNotice(state.channels[key] || {});
     }
 
     function renderCleanupNotice(info) {
@@ -290,7 +338,7 @@
         const gb = bytes / (1024 ** 3);
         const text = t('show26.cleanupRemoved', { size: gb >= 1 ? t('show26.gb', { size: gb.toFixed(1) }) : size(bytes) });
         if (note.textContent !== text) note.textContent = text;
-        if ($('settings-page')?.hidden || !info.cleanupNotice || info.cleanupNotice === state.acknowledgedCleanup) return;
+        if ((note.closest('.page')?.hidden !== false) || !info.cleanupNotice || info.cleanupNotice === state.acknowledgedCleanup) return;
         state.acknowledgedCleanup = info.cleanupNotice;
         run('ack-show26-cleanup', { notice: info.cleanupNotice });
     }
@@ -350,7 +398,7 @@
 
     async function checkGame(key) {
         if (!await run('check-game-channel', { game: key })) {
-            state.channels[key] = { phase: 'error', error: t('gameChannel.checkFailed') };
+            state.channels[key] = { ...state.channels[key], phase: 'error', error: t('gameChannel.checkFailed') };
             render();
             return;
         }
@@ -456,8 +504,9 @@
     async function init() {
         let games = [];
         try { games = await run('get-games'); } catch (_) { games = []; }
-        state.games = (Array.isArray(games) ? games : [])
-            .filter(game => game?.features?.versions || game?.features?.runtimeChannel);
+        if (!Array.isArray(games) || !games.length)
+            games = [{ key: 'show23', displayName: 'MLB The Show 23', features: { versions: true } }];
+        state.games = games.filter(game => game?.features?.versions || game?.features?.runtimeChannel);
         build();
         for (const game of state.games) await refresh(game.key);
         render();
@@ -465,6 +514,6 @@
     }
 
     const ready = init();
-    window.GameChannelView = { render, check, checkGame, fetchSet, line, size, refresh: follow, reread, launcherChannel, ready,
+    window.GameChannelView = { mount, render, check, checkGame, fetchSet, line, size, refresh: follow, reread, launcherChannel, ready,
         followGame, checkGameQuiet, backgroundCheck, info: key => state.channels[key] };
 })();

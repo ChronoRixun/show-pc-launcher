@@ -344,8 +344,22 @@ def check_ic_sidebar(launcher):
                   {"text": "MLB The Show 24 International Classic", "visible": True}])
 
 
+def open_game_updates(launcher, game):
+    launcher.evaluate(
+        f"document.getElementById({json.dumps(game)}).click(); document.getElementById('manage-updates').click()")
+    launcher.wait_command("get-games", lambda _: launcher.evaluate(
+        f"!!document.querySelector('[data-game-group={game}]')?.getClientRects().length"))
+
+
+def open_game_graphics(launcher, game):
+    launcher.evaluate(f"document.getElementById({json.dumps(game)}).click()")
+    launcher.wait_command(f"get-{game}", lambda _: launcher.evaluate(
+        "!document.getElementById('game-settings-open').hidden"))
+    launcher.evaluate("document.getElementById('game-settings-open').click()")
+
+
 def settings_per_game(work, exe, env, name, packager):
-    """Settings > Updates has one row per game with a runtime channel, then Launcher and Check for updates."""
+    """Each game has a separate Updates section, while launcher updates and the shared check stay in Settings."""
     instance = f"{name}-rows"
     data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
     install = show23_028_install.write_install(work / "rows-show23", packager, "0.2.8")
@@ -364,15 +378,15 @@ def settings_per_game(work, exe, env, name, packager):
     })();"""
     layout = """JSON.stringify({
         launcher: [...document.querySelectorAll('#launcher-update-row button')].map(button => button.id),
-        tables: document.querySelectorAll('#settings-updates table').length,
-        groups: [...document.querySelectorAll('#game-channels .game-group')].map(group => ({
-            game: group.dataset.gameGroup, heading: group.querySelector('.game-group-h').textContent,
+        tables: document.querySelectorAll('.page:not([hidden]) table').length,
+        groups: [...document.querySelectorAll('.page:not([hidden]) [data-game-group]')].map(group => ({
+            game: group.dataset.gameGroup, heading: document.getElementById(group.getAttribute('aria-labelledby')).textContent,
             channel: group.querySelector('select')?.id,
             version: group.querySelector('[id^="game-channel-version-"]')?.textContent,
             primary: [...group.querySelectorAll('.update-controls button')].map(button => button.id),
             // Downloaded-file actions are nested before the row's own Restore button.
             restore: group.querySelector('.update-details > button')?.id})),
-        shared: [...document.getElementById('check-parts').parentNode.querySelectorAll('button')].map(button => button.id),
+        shared: [...document.querySelectorAll('#settings-launcher #check-parts')].map(button => button.id),
         tiles: [...document.querySelectorAll('#game-list [data-game]')].map(tile => tile.dataset.game)})"""
 
     def settings(launcher, label, games):
@@ -380,25 +394,42 @@ def settings_per_game(work, exe, env, name, packager):
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
             f"document.querySelectorAll('#game-list [data-game]').length === {len(games)}"))
         launcher.evaluate("document.getElementById('settings').click()")
-        channels = len(set(games) - {"fixture"})
-        launcher.wait_command("get-games", lambda _: launcher.evaluate(
-            f"document.querySelectorAll('#game-channels .game-group').length === {channels} && "
-            "document.getElementById('game-channel-status-show23').textContent === 'From the install folder' && "
-            "[...document.querySelectorAll('#game-channels .game-group .set-help')].every(line => line.textContent)"))
-        launcher.evaluate("document.getElementById('settings-updates').scrollIntoView({block: 'start'})")
+        main = json.loads(launcher.evaluate(layout))
+        expect(main["groups"], [])
+        expect(main["tiles"], games)
+        expect(main["launcher"], ["launcher-settings-update", "switch-stable", "retry-launcher-version", "check-parts"])
+        expect(main["shared"], ["check-parts"])
+        groups = []
+        for game in (game for game in games if game != "fixture"):
+            open_game_updates(launcher, game)
+            launcher.wait_command("get-game-channel", lambda _: launcher.evaluate(
+                f"!!document.getElementById('game-channel-status-{game}').textContent"), {"game": game})
+            current = json.loads(launcher.evaluate(layout))
+            expect(current["tables"], 0)
+            expect([group["game"] for group in current["groups"]], [game])
+            group = current["groups"][0]
+            assert f"game-check-parts-{game}" in group["primary"], group
+            group["primary"].remove(f"game-check-parts-{game}")
+            panel = "game-settings-updates" if game == "show23" else "setup-game-updates"
+            expect(launcher.evaluate(f"!document.getElementById('{panel}').hidden && "
+                                     f"document.getElementById('{panel}').contains(document.getElementById('game-channel-{game}'))"), True)
+            groups.append(group)
+        open_game_updates(launcher, "show23")
+        expect(launcher.evaluate("document.getElementById('game-channel-status-show23').textContent"),
+               "From the install folder")
         path = work / f"settings-per-game-{label}.png"
         launcher.screenshot(path)
         shots[label] = str(path)
         if SCREENSHOTS:
             SCREENSHOTS.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, SCREENSHOTS / path.name)
-        layouts[label] = json.loads(launcher.evaluate(layout))
+        layouts[label] = {**main, "groups": groups}
         return layouts[label]
 
     runtime = {"game": "show23", "heading": "MLB The Show 23", "channel": "game-channel-show23",
-               "version": "Engine and server · 0.2.8",
-               "primary": ["game-channel-download-show23", "settings-update-runtime"], "restore": "settings-rollback-runtime"}
-    shared = {"launcher": ["launcher-settings-update", "switch-stable", "retry-launcher-version"], "shared": ["check-parts"], "tables": 0}
+               "version": "Engine and server 0.2.8",
+               "primary": ["game-channel-download-show23", "settings-update-runtime-show23"], "restore": "settings-rollback-runtime-show23"}
+    shared = {"launcher": ["launcher-settings-update", "switch-stable", "retry-launcher-version", "check-parts"], "shared": ["check-parts"], "tables": 0}
     with session(instance, available_ports()[0], exe, env) as launcher:
         tile = next(tile for tile in launcher.command("get-games") if tile["key"] == "show20")
         expect(tile["updateVersion"], "1.08")
@@ -406,17 +437,17 @@ def settings_per_game(work, exe, env, name, packager):
         check_ic_sidebar(launcher)
         expect(all_games, {**shared, "tiles": GAME_TILES, "groups": [
             *[{"game": f"show{year}", "heading": f"MLB The Show {year}", "channel": f"game-channel-show{year}",
-               "version": "Engine and server · —", "restore": f"settings-rollback-runtime-show{year}",
+               "version": "Engine and server —", "restore": f"settings-rollback-runtime-show{year}",
                "primary": [f"game-channel-download-show{year}", f"settings-update-runtime-show{year}"]} for year in (20, 21, 22)],
             runtime,
             {"game": "show24", "heading": "MLB The Show 24", "channel": "game-channel-show24",
-                      "version": "Engine and server · —", "restore": "settings-rollback-runtime-show24",
+                      "version": "Engine and server —", "restore": "settings-rollback-runtime-show24",
                       "primary": ["game-channel-download-show24", "settings-update-runtime-show24"]},
             {"game": "show24intl", "heading": "MLB The Show 24 International Classic", "channel": "game-channel-show24intl",
-             "version": "Engine and server · —", "restore": "settings-rollback-runtime-show24intl",
+             "version": "Engine and server —", "restore": "settings-rollback-runtime-show24intl",
              "primary": ["game-channel-download-show24intl", "settings-update-runtime-show24intl"]},
             {"game": "show26", "heading": "MLB The Show 26", "channel": "game-channel-show26",
-             "version": "Package version · —", "restore": "settings-restore-show26",
+             "version": "Package version —", "restore": "settings-restore-show26",
              "primary": ["game-channel-download-show26"]}]})
         launcher.call("Page.enable")  # without it the script is not added to the reloaded page
         launcher.call("Page.addScriptToEvaluateOnNewDocument", source=only_show23)
@@ -439,7 +470,7 @@ def settings_per_game(work, exe, env, name, packager):
 
 
 def settings_channel_follow(work, exe, env, name, packager):
-    """Settings > Updates on a launcher set to Beta with nothing set up: each game's Engine and server row
+    """Set up > Updates on a launcher set to Beta: each game's Updates section
     reads "Same as the launcher (Beta)" and the backend resolves Beta for it; switching the launcher to
     Stable renames both rows at once and the backend resolves Stable; a game's own choice stays its own."""
     instance = f"{name}-chan"
@@ -470,14 +501,16 @@ def settings_channel_follow(work, exe, env, name, packager):
         beta = labels(launcher, "beta")
         expect(beta, {game: {"value": "", "follow": "Same as the launcher (Beta)"} for game in games})
         beta_resolved = expect(resolved(launcher), dict.fromkeys(games, "beta"))
-        launcher.evaluate("document.getElementById('settings-updates').scrollIntoView({block: 'start'})")
+        open_game_updates(launcher, "show23")
         shots["beta"] = str(work / "settings-channel-beta.png")
         launcher.screenshot(Path(shots["beta"]))
 
+        launcher.evaluate("document.getElementById('settings').click()")
         launcher.evaluate("document.getElementById('channel-stable').click()")
         stable = labels(launcher, "stable")
         expect(launcher.command("get-settings")["channel"], "stable")
         stable_resolved = expect(resolved(launcher), dict.fromkeys(games, "stable"))
+        open_game_updates(launcher, "show23")
         shots["stable"] = str(work / "settings-channel-stable.png")
         launcher.screenshot(Path(shots["stable"]))
 
@@ -485,6 +518,7 @@ def settings_channel_follow(work, exe, env, name, packager):
         expect(launcher.command("set-game-channel", {"game": "show23", "channel": "beta"}), True)
         own = expect(resolved(launcher), {**dict.fromkeys(games, "stable"), "show23": "beta"})
         expect(launcher.command("set-game-channel", {"game": "show23", "channel": ""}), True)
+        launcher.evaluate("document.getElementById('settings').click()")
         launcher.evaluate("document.getElementById('channel-beta').click()")
         back = labels(launcher, "beta")
         expect(resolved(launcher), dict.fromkeys(games, "beta"))
@@ -920,8 +954,13 @@ def show26_render_update(work, exe, env, name, *, capture=None):
             prior_probes = capability_trace.read_text().splitlines().count(second) if capability_trace.exists() else 0
             if fresh:
                 shown("!!document.querySelector('#game-list [data-game=show26]')")
-                launcher.evaluate("document.getElementById('settings').click()")
-                shown(f"{select}.disabled && /Set up MLB The Show 26/.test({reason})")
+                shown("document.getElementById('game-settings-open').hidden && "
+                      "document.getElementById('game-settings-page').hidden")
+                render_status = launcher.command("get-show26-render-size")
+                expect((render_status["blocked"], render_status["reason"]), (True, "setupRequired"))
+                open_game_updates(launcher, "show26")
+                shown("!document.getElementById('setup').hidden && "
+                      "!document.getElementById('setup-game-updates').hidden")
             expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
             download(second if fresh else first)
             setup(second if fresh else first)
@@ -931,7 +970,7 @@ def show26_render_update(work, exe, env, name, *, capture=None):
                 expect(journal()["current"]["version"], first)
                 write(run / "_sd/save.dat", b"progress from 0.1.8")
                 (run / "play-args.json").unlink()
-                launcher.evaluate("document.getElementById('settings').click()")
+                open_game_graphics(launcher, "show26")
                 shown(f"!{select}.disabled && {select}.options[3].disabled")
                 launcher.evaluate("document.querySelector('#game-list [data-game=show26]').click()")
                 fixture.sets.update(updated.sets)
@@ -943,7 +982,9 @@ def show26_render_update(work, exe, env, name, *, capture=None):
                 downloaded = [path.rsplit("/", 1)[-1] for path in requests if f"/v{second}/" in path and path.endswith(".zip")]
                 expect(downloaded, [part["name"] for part in parts if part["part"] == "runtime"])
                 expect_show26_shader_caches(shaders, kept=False)
-                launcher.evaluate("document.getElementById('settings').click()")
+                open_game_graphics(launcher, "show26")
+            if fresh:
+                open_game_graphics(launcher, "show26")
             pending = journal()
             expect(pending["trial"]["version"], second)
             assert not (run / "play-args.json").exists()
@@ -1152,7 +1193,7 @@ def show26_shadows(work, exe, env, name):
                 # Leave Settings long enough for its poll to stop, so the next visit starts afresh.
                 launcher.evaluate("document.querySelector('#game-list [data-game=show26]').click()")
                 time.sleep(0.6)
-                launcher.evaluate("document.getElementById('settings').click()")
+                open_game_graphics(launcher, "show26")
 
             def choose_lighting(choice):
                 button = f"document.getElementById('show26-spread-lighting-choice-{choice}')"
@@ -1297,7 +1338,7 @@ def show26_shadows(work, exe, env, name):
                     time.sleep(0.1)
                 launcher.evaluate(f"{tile}.click()")
                 time.sleep(0.6)
-                launcher.evaluate("document.getElementById('settings').click()")
+                open_game_graphics(launcher, "show26")
                 state = launcher.wait_command("get-show26-render-size",
                                               lambda value: value["shadows"]["offered"] and not value["shadows"]["auto"]["checking"])
                 expect((state["value"], state["shadows"]["value"], "autoSize" in state), ("1080p", "auto", False))
@@ -1844,8 +1885,8 @@ def show26_downloaded_zip(work, exe, env, name):
             const native = window.executeCommand;
             window.executeCommand = (name, payload) => name === 'browse-zip-files'
                 ? Promise.resolve({json.dumps(files[1:])}) : native(name, payload);
-            document.getElementById('settings').click();
         }})()""")
+        open_game_updates(launcher, "show26")
         launcher.evaluate("window.GameChannelView.reread()")
         launcher.evaluate("document.querySelector('#game-channel-import-show26 button').click()")
         ready = launcher.wait_command("get-game-channel", lambda state: state["phase"] == "ready", game)
@@ -2147,7 +2188,7 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
         def shot(state):
             if not capture:
                 return
-            launcher.evaluate("document.getElementById('settings').click()")
+            open_game_updates(launcher, "show26")
             launcher.evaluate("window.GameChannelView.reread()")
             launcher.evaluate("document.querySelector('[data-game-group=show26]').scrollIntoView({block:'center'})")
             capture(launcher, f"show26-multipart-{state}")
@@ -2164,7 +2205,7 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
 
         def render_shot(label, condition):
             if capture:
-                launcher.evaluate("document.getElementById('settings').click()")
+                open_game_graphics(launcher, "show26")
                 deadline = time.monotonic() + scaled(8)
                 while not launcher.evaluate(condition):
                     assert time.monotonic() < deadline, condition
@@ -2364,6 +2405,7 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 manual_zip = data / "packages/show26-downloads" / ("e" * 64 + ".zip")
                 sized_fixture(manual_zip, 5)
                 if capture:
+                    open_game_updates(launcher, "show26")
                     launcher.evaluate("document.getElementById('settings-cleanup-show26').click()")
                     capture(launcher, "show26-cleanup-confirmation")
                     launcher.evaluate("document.querySelector('#message-box button[data-escape]').click()")
@@ -2998,10 +3040,10 @@ else:
         return state
 
     def settings(launcher, phase):
-        click(launcher, "settings")
+        open_game_updates(launcher, "show26")
         state = launcher.wait_command("get-game-channel", lambda state: state["phase"] == phase, game)
         launcher.evaluate("window.GameChannelView.reread()")
-        launcher.evaluate("document.getElementById('settings-updates').scrollIntoView()")
+        launcher.evaluate("document.querySelector('.page:not([hidden]) [data-game-group=show26]').scrollIntoView()")
         return state
 
     def shot(launcher, label):
@@ -3331,8 +3373,7 @@ else:
 
 
 def show26_update_layout(launcher, capture):
-    # Keep the real Show 26 download state and add the other row states that a
-    # player can see alongside it. Then measure the multipart confirmation state too.
+    # Compare the separate game pages at the same viewport sizes, including multipart confirmation.
     launcher.evaluate("""(() => {
         const native = window.executeCommand;
         window.executeCommand = async (command, data) => {
@@ -3359,8 +3400,7 @@ def show26_update_layout(launcher, capture):
     launcher.evaluate("document.getElementById('show24').click()")
     launcher.wait_command("get-games", lambda _: launcher.evaluate("!document.getElementById('settings-rollback-runtime-show24').hidden"))
     launcher.evaluate("document.getElementById('show23').click()")
-    launcher.wait_command("get-games", lambda _: launcher.evaluate("!document.getElementById('settings-runtime-note').hidden"))
-    launcher.evaluate("document.getElementById('settings').click()")
+    launcher.wait_command("get-games", lambda _: launcher.evaluate("!document.getElementById('settings-runtime-note-show23').hidden"))
     launcher.evaluate("window.GameChannelView.reread()")
     geometry = """(() => {
         const measure = document.createElement('canvas').getContext('2d');
@@ -3368,27 +3408,31 @@ def show26_update_layout(launcher, capture):
             const {x, y, right, bottom, width, height} = element.getBoundingClientRect();
             return {x, y, right, bottom, width, height};
         };
-        return [...document.querySelectorAll('#game-channels [data-game-group]')].map(row => {
+        return [...document.querySelectorAll('.page:not([hidden]) [data-game-group]')].map(row => {
             const group = row.querySelector('.update-controls');
+            const channel = row.querySelector('.game-channel-row');
             const details = row.querySelector('.update-details');
             const status = row.querySelector('[id^="game-channel-status-"]:not([hidden])') ||
                 row.querySelector('.update-version');
-            const sizes = element => {
+            const sizes = (element, source = element) => {
                 const style = getComputedStyle(element);
                 measure.font = style.font;
-                const options = [...(element.options || [])];
+                const options = [...(source.options || [])];
                 const needed = options.length ? Math.max(...options.map(option => measure.measureText(option.text).width))
                     + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) : element.scrollWidth;
-                return {...rect(element), nowrap: style.whiteSpace === 'nowrap', fits: element.clientWidth + 3 >= needed};
+                return {...rect(element), id: element.id, nowrap: style.whiteSpace === 'nowrap', fits: element.clientWidth + 3 >= needed};
             };
             return {
-                game: row.dataset.gameGroup, row: rect(row), label: rect(row.firstElementChild),
-                group: rect(group), select: sizes(group.querySelector('select')),
+                game: row.dataset.gameGroup, row: rect(row), label: rect(channel.firstElementChild),
+                versionLabel: rect(details.parentElement), channel: rect(channel),
+                group: rect(group), select: sizes(channel.querySelector('[role=combobox]') || channel.querySelector('select'),
+                    channel.querySelector('select')),
                 details: rect(details), status: rect(status),
                 names: [...row.querySelectorAll('.game-group-h, .update-version')].map(sizes),
                 actions: [...group.querySelectorAll('button')]
                     .filter(element => element.getBoundingClientRect().width).map(sizes),
-                notes: [...details.querySelectorAll(':scope > :not([hidden])')].map(note => note.id),
+                notes: [...row.querySelectorAll('.update-details > :not([hidden])')]
+                    .filter(note => note.getClientRects().length).map(note => note.id),
             };
         });
     })()"""
@@ -3398,33 +3442,43 @@ def show26_update_layout(launcher, capture):
             launcher.evaluate("window.testPendingShow26 = true; window.GameChannelView.reread()")
         widths[state] = {}
         for width, height, label in ((960, 600, "minimum"), (1480, 930, "1480x930"), (1920, 1080, "maximized")):
-            if capture:
-                capture(launcher, f"settings-restore-{label}", size="maximized" if label == "maximized" else (width, height))
-            else:
+            if not capture:
                 launcher.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
-            launcher.evaluate("document.getElementById('settings-updates').scrollIntoView()")
-            measured = launcher.evaluate(geometry)
+            measured = []
+            for game in (game for game in GAME_TILES if game != "fixture"):
+                open_game_updates(launcher, game)
+                launcher.evaluate("document.querySelector('.page:not([hidden]) [data-game-group]').scrollIntoView()")
+                if capture:
+                    capture(launcher, f"settings-restore-{game}-{label}",
+                            size="maximized" if label == "maximized" else (width, height))
+                one = launcher.evaluate(geometry)
+                expect([row["game"] for row in one], [game])
+                measured.extend(one)
             rows = {row["game"]: row for row in measured}
             assert list(rows) == [game for game in GAME_TILES if game != "fixture"], measured
             assert rows["show20"]["notes"] == [] and rows["show20"]["details"]["height"] == 0, rows["show20"]
-            assert "settings-runtime-note" in rows["show23"]["notes"] and rows["show23"]["actions"], rows["show23"]
-            assert "settings-rollback-runtime-show24" in rows["show24"]["notes"] and rows["show24"]["actions"], rows["show24"]
+            actions = {game: {item["id"] for item in row["actions"]} for game, row in rows.items()}
+            assert "settings-runtime-note-show23" in rows["show23"]["notes"], rows["show23"]
+            assert "settings-update-runtime-show23" in actions["show23"], rows["show23"]
+            assert "settings-rollback-runtime-show24" in rows["show24"]["notes"], rows["show24"]
+            assert "game-channel-download-show24" in actions["show24"], rows["show24"]
             if state == "pending":
                 assert {"settings-restore-show26", "show26-confirmation", "show26-kept-space", "show26-legacy-review"} <= set(rows["show26"]["notes"]), rows["show26"]
             else:
-                assert "show26-update-note" in rows["show26"]["notes"] and rows["show26"]["actions"], rows["show26"]
+                assert "show26-update-note" in rows["show26"]["notes"], rows["show26"]
+                assert {"settings-setup-show26", "settings-update-show26"} & actions["show26"], rows["show26"]
             assert len({(row["select"]["x"], row["select"]["width"]) for row in measured}) == 1, measured
             for row in measured:
                 select = row["select"]
                 assert all(item["nowrap"] and item["fits"] for item in [*row["names"], select, *row["actions"]]), row
-                assert row["details"]["x"] == row["label"]["x"] and row["details"]["y"] >= row["status"]["bottom"], row
-                if label == "minimum":
-                    assert select["x"] == row["label"]["x"] and select["y"] >= row["label"]["bottom"], row
-                elif not capture:
-                    assert select["y"] == row["label"]["y"] and select["right"] == row["row"]["right"], row
+                assert row["details"]["x"] == row["versionLabel"]["x"] and row["details"]["y"] >= row["status"]["bottom"], row
+                if select["y"] >= row["label"]["bottom"]:
+                    assert select["x"] == row["label"]["x"], row
+                else:
+                    assert select["x"] >= row["label"]["right"] and select["right"] == row["channel"]["right"], row
                 for action in row["actions"]:
                     assert action["y"] >= select["bottom"] and action["right"] <= row["row"]["right"], row
-                    assert action["x"] == select["x"] if label == "minimum" else action["right"] == select["right"], row
+                    assert action["right"] == row["group"]["right"], row
             widths[state][width] = measured
     return widths
 
@@ -3553,7 +3607,7 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
         channel = launcher.wait_command("get-game-channel", lambda state: not state["busy"], {"game": "show24"})
         expect(channel["phase"], "offline")
         expect((channel["installed"], channel["bundled"]), ("", ""))
-        launcher.evaluate("document.getElementById('settings').click()")
+        open_game_updates(launcher, "show24")
         row = "document.getElementById('game-channel-status-show24')"
         page(f"{row} && {row}.textContent !== ''")
         settings_row = launcher.evaluate(f"{row}.textContent")
@@ -5312,7 +5366,7 @@ def show23_import(work, exe, env, name, packager):
             "document.getElementById('import-source').textContent.includes('show23-pc')"))
         launcher.evaluate("document.getElementById('settings-import').scrollIntoView()")
         shot(launcher, "import-settings")
-        settings = launcher.command("get-settings")
+        settings = launcher.command("get-settings", {"game": "show23"})
         expect((settings["playerName"], settings["resolution"], settings["language"], settings["channel"]),
                ("Old_Player", "720p", "fr", "beta"))
         expect(settings["playerNameReplaced"], "7Old Player")
@@ -6873,9 +6927,9 @@ def game_update_notice(work, exe, env, name, packager):
                     # (which offers the downloaded runtime); the command above does not, so announce it here.
                     launcher.evaluate("document.dispatchEvent(new CustomEvent('game-runtime-ready', "
                                       "{detail: {game: 'show23'}}))")
-                    launcher.evaluate("document.getElementById('settings').click()")
-                    shown(launcher, "!$('settings-update-runtime').hidden && !$('settings-update-runtime').disabled", timeout=120)
-                    launcher.evaluate("document.getElementById('settings-update-runtime').click()")
+                    open_game_updates(launcher, "show23")
+                    shown(launcher, "!$('settings-update-runtime-show23').hidden && !$('settings-update-runtime-show23').disabled", timeout=120)
+                    launcher.evaluate("document.getElementById('settings-update-runtime-show23').click()")
                     shown(launcher, "$('message-box').classList.contains('visible')")
                     launcher.evaluate("document.querySelector('#message-box .mb-buttons .btn-primary').click()")
                     updated = launcher.wait_command("get-runtime-repair", lambda s: not s["busy"] and
@@ -6884,8 +6938,8 @@ def game_update_notice(work, exe, env, name, packager):
                     # Restore previous: the version left is not offered again.
                     launcher.wait_command("get-show23", lambda s: s["runtimeRollbackVersion"] == "0.2.8" and not s["checkingRuntime"],
                                           timeout=120)
-                    shown(launcher, "!$('settings-rollback-runtime').hidden && !$('settings-rollback-runtime').disabled")
-                    launcher.evaluate("document.getElementById('settings-rollback-runtime').click()")
+                    shown(launcher, "!$('settings-rollback-runtime-show23').hidden && !$('settings-rollback-runtime-show23').disabled")
+                    launcher.evaluate("document.getElementById('settings-rollback-runtime-show23').click()")
                     shown(launcher, "$('message-box').classList.contains('visible')")
                     launcher.evaluate("document.querySelector('#message-box .mb-buttons .btn-primary').click()")
                     restore = launcher.wait_command("get-runtime-repair", lambda s: not s["busy"] and
@@ -7903,13 +7957,13 @@ def runtime_channel_after_update(work, exe, env, name, packager):
             expect(pending["installed"], old)
             launcher.evaluate(f"document.dispatchEvent(new CustomEvent('game-runtime-ready', "
                               f"{{detail: {{game: '{key}'}}}}))")
-            launcher.evaluate("document.getElementById('settings').click()")
+            open_game_updates(launcher, key)
             launcher.evaluate("window.GameChannelView.refresh()")
             note = f"document.getElementById('game-channel-status-{key}').textContent"
             shown(f"{note}.includes('is downloaded')")
             waiting = launcher.evaluate(note)
 
-            action = "settings-update-runtime" if key == "show23" else f"settings-update-runtime-{key}"
+            action = f"settings-update-runtime-{key}"
             shown(f"$('{action}') && !$('{action}').hidden && !$('{action}').disabled")
             launcher.evaluate(f"document.getElementById('{action}').click()")
             confirm = "document.querySelector('#message-box.visible .mb-buttons .btn-primary')"
@@ -7970,7 +8024,7 @@ def show23_versions_source(work, exe, env, name, packager):
         result = launcher.wait_command("get-runtime-repair", lambda state: not state["busy"], timeout=60)
         assert result["success"], result
 
-    def shot(launcher, label, target="game-channels", block="center"):
+    def shot(launcher, label, target="game-settings-updates", block="center"):
         path = work / f"versions-{label}.png"
         launcher.evaluate(f"document.getElementById('{target}').scrollIntoView({{block: '{block}'}})")
         launcher.screenshot(path)
@@ -7983,33 +8037,33 @@ def show23_versions_source(work, exe, env, name, packager):
         game = launcher.wait_command("get-show23", lambda state: not state["checkingRuntime"] and
                                      state["runtimeUpdateVersion"] == "0.2.10")
         assert game["ready"], game
-        launcher.evaluate("document.getElementById('settings').click()")
+        open_game_updates(launcher, "show23")
         launcher.wait_command("get-parts", showing(launcher, "From the install folder"))
         before = {"sources": expect(sources(launcher), dict.fromkeys(names, "install")), "rows": rows(launcher)}
         shot(launcher, "install-folder")
         # The downloaded set waits for Update engine and server, which shows in the Show 23 group, not below.
         launcher.wait_command("get-show23", lambda _: launcher.evaluate(
-            "!document.getElementById('settings-update-runtime').hidden"))
+            "!document.getElementById('settings-update-runtime-show23').hidden"))
         placement = json.loads(launcher.evaluate("""JSON.stringify({
-            update: document.getElementById('settings-update-runtime').closest('.game-group')?.dataset.gameGroup || '',
-            label: document.getElementById('settings-update-runtime').getAttribute('aria-labelledby'),
+            update: document.getElementById('settings-update-runtime-show23').closest('.game-group')?.dataset.gameGroup || '',
+            label: document.getElementById('settings-update-runtime-show23').getAttribute('aria-labelledby'),
             shared: [...document.getElementById('check-parts').parentNode.querySelectorAll('button:not([hidden])')]
                 .map(button => button.id)})"""))
-        expect(placement, {"update": "show23", "label": "game-group-show23 settings-update-runtime",
+        expect(placement, {"update": "show23", "label": "game-group-show23 settings-update-runtime-show23",
                            "shared": ["check-parts"]})
-        shot(launcher, "update-ready", "settings-updates", "start")
+        shot(launcher, "update-ready", "game-settings-updates", "start")
 
-        change(launcher, "settings-update-runtime", "0.2.10")
+        change(launcher, "settings-update-runtime-show23", "0.2.10")
         launcher.wait_command("get-parts", showing(launcher, "Downloaded update"))
         after = {"sources": expect(sources(launcher), dict.fromkeys(names, "channel")), "rows": rows(launcher)}
         expect(after["rows"]["hint"], "Downloaded by this launcher as an engine and server update.")
         versions = {row["part"]: row["version"] for row in launcher.command("get-parts")["parts"] if row["part"] in names}
         expect(versions, dict.fromkeys(names, "0.2.10"))
         launcher.wait_command("get-show23", lambda _: launcher.evaluate(
-            "!document.getElementById('settings-rollback-runtime').hidden"))
-        shot(launcher, "downloaded-set", "settings-updates", "start")
+            "!document.getElementById('settings-rollback-runtime-show23').hidden"))
+        shot(launcher, "downloaded-set", "game-settings-updates", "start")
 
-        change(launcher, "settings-rollback-runtime", "0.2.8")
+        change(launcher, "settings-rollback-runtime-show23", "0.2.8")
         launcher.wait_command("get-parts", showing(launcher, "From the install folder"))
         restored = {"sources": expect(sources(launcher), dict.fromkeys(names, "install")), "rows": rows(launcher)}
         windows = visible_windows(launcher.pid)
@@ -8081,7 +8135,7 @@ def capture_fixtures(out, screenshots, capture_script, *, card_packager=None, mu
             finally:
                 if dpi_context:
                     user32.SetThreadDpiAwarenessContext(dpi_context)
-            section = '[data-game-group="show23"]' if label.endswith("-minimum") else '#settings-updates'
+            section = '[data-game-group="show23"]' if label.endswith("-minimum") else '#game-settings-updates'
             launcher.evaluate(f"document.querySelector({json.dumps(section)}).scrollIntoView()")
         launcher.evaluate("new Promise(resolve => setTimeout(resolve, 120))")
         result = subprocess.run([sys.executable, capture_script, "capture", screenshots / f"{label}.png",

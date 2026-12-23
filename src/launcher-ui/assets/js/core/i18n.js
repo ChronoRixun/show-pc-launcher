@@ -34,6 +34,7 @@
                 "checkPictures": "Checking pictures {{done}} of {{total}}",
                 "pages": "Card list: page {{page}} of {{total}}",
                 "newOne": "{{count}} new card is available. Update now? This refreshes the whole card list and downloads only the pictures it needs.",
+                "newFew": "{{count}} new cards are available. Update now? This refreshes the whole card list and downloads only the pictures it needs.",
                 "newOther": "{{count}} new cards are available. Update now? This refreshes the whole card list and downloads only the pictures it needs.",
                 "noNewDate": "No new cards since your list from {{date}}. Ratings may still have changed. Update anyway?",
                 "noNew": "No new cards. Ratings may still have changed. Update anyway?",
@@ -50,12 +51,16 @@
                 "complete": "All card files are here: {{cards}}, {{pictures}}.",
                 "listDate": "Card list from {{date}}.",
                 "cardsOne": "{{count}} card",
+                "cardsFew": "{{count}} cards",
                 "cardsOther": "{{count}} cards",
                 "picturesOne": "{{count}} picture",
+                "picturesFew": "{{count}} pictures",
                 "picturesOther": "{{count}} pictures",
                 "missingOne": "{{count}} picture is missing.",
+                "missingFew": "{{count}} pictures are missing.",
                 "missingOther": "{{count}} pictures are missing.",
                 "damagedOne": "{{count}} picture is damaged.",
+                "damagedFew": "{{count}} pictures are damaged.",
                 "damagedOther": "{{count}} pictures are damaged.",
                 "missingItem": "{{card}} (missing)",
                 "damagedItem": "{{card}} (damaged)",
@@ -164,7 +169,7 @@
                 "summary": "Bring over your settings and keep using your existing game install.",
                 "title": "Import from show23-pc",
                 "help": "Copies your show23-pc settings into this launcher: player name, resolution, fullscreen, the special-card offer, language, offline mode and update channel. The unpacker program and your approval of it are not copied: choose your unpacker again in Setup, and the launcher asks before it runs it. Your MLB The Show 23 install is used where it is: saves, Diamond Dynasty progress and imported cards stay in it, and nothing in it is moved or changed. Close show23-pc first.",
-                "rollback": "To go back, close this launcher and start show23-pc.exe: both use the same install. That works until this launcher installs a newer engine and server and you play with them; after that, the older server in show23-pc cannot open your progress. Until you play, Restore previous engine and server in Settings brings the older ones back.",
+                "rollback": "To go back, close this launcher and start show23-pc.exe: both use the same install. That works until this launcher installs a newer engine and server and you play with them; after that, the older server in show23-pc cannot open your progress. Until you play, Restore previous engine and server in MLB The Show 23 > Settings > Updates brings the older ones back.",
                 "sourceLabel": "show23-pc folder",
                 "found": "Found: {{path}}",
                 "notFound": "No show23-pc launcher was found next to this one or in your AppData folder. Choose the folder that holds show23-pc.exe.",
@@ -403,8 +408,7 @@
                 "failed": "Could not update the desktop or Start menu shortcut."
             },
             "show26Render": {
-                "label": "MLB The Show 26 render size",
-                "scope": "MLB The Show 26 uses this render size. The Resolution setting above applies to the other games.",
+                "label": "Render size",
                 "help": "Lower sizes use less video memory. Try 1080p, then 720p, if the field is slow on a graphics card with 8 GB or less.",
                 "full": "Full (game default, up to 4K)",
                 "experimental": "{{size}} (experimental)",
@@ -438,7 +442,7 @@
                 "help": "The stadium lighting can change up to a few minutes of game time late. Applies the next time you Play."
             },
             "resolution": {
-                "label": "Resolution (MLB The Show 20, 23 and 24)",
+                "label": "Resolution",
                 "help": "Higher looks sharper; the game's frame rate is mostly limited by the processor.",
                 "720p": "720p (1280×720)",
                 "1080p": "1080p (1920×1080)"
@@ -610,7 +614,7 @@
                 "editionInvalid": "The International Classic pack failed verification. Verify your game files and try again.",
                 "editionModLimit": "Too many mod files for International Classic: it keeps {{reserved}} for its own files. Turn off a pack and try again.",
                 "editionVersionRequired": "This edition needs MLB The Show 24 version 1.00. Set up again with your unpacked 1.00 game folder.",
-                "offlineRequired": "This tech demo needs an engine and server version made for it. Choose Check for updates in Settings > Updates.",
+                "offlineRequired": "This tech demo needs an engine and server version made for it. Choose Check for updates in the game’s Set up > Updates.",
                 "prepareLaunch": "Could not start game preparation.",
                 "prepareExit": "Game preparation exited with code {{code}}.",
                 "prepareOutput": "Game preparation did not produce a usable cache.",
@@ -757,7 +761,7 @@
             "updateChannel": {
                 "section": "Updates",
                 "label": "Update channel",
-                "help": "Beta gets test versions early. You can switch back to Stable any time.",
+                "help": "Beta gets test versions early. You can switch back to Stable any time. Games follow this unless you choose otherwise on their page.",
                 "stable": "Stable",
                 "beta": "Beta",
                 "badge": "Beta",
@@ -922,7 +926,7 @@
                     "ready": "{{count}} faces imported, {{skipped}} skipped.",
                     "stale": "Your game, its 1.21 update or the server changed since the import. Run it again to use the faces.",
                     "broken": "The face import is incomplete. Run it again.",
-                    "needsUpdate": "The face import needs a newer Show 24 engine and server. Check for an update under Settings > Updates.",
+                    "needsUpdate": "The face import needs a newer Show 24 engine and server. Check for an update under the game’s Settings > Updates.",
                     "failed": "The face import didn’t finish: {{reason}}",
                     "failedPlain": "The face import didn’t finish. The log is in the game’s data\\logs folder.",
                     "canceled": "Face import canceled.",
@@ -950,7 +954,7 @@
                         "facesConflict": "{{name}} also replaces a roster file. Turn one of them off."
                     }
                 },
-                "needsUpdate": "Mods need a newer game engine and server. Check for an update under Settings > Updates.",
+                "needsUpdate": "Mods need a newer game engine and server. Check for an update under the game’s Settings > Updates.",
                 "skippedOne": "1 mod was skipped: {{name}} — {{reason}}",
                 "skippedMany": "{{count}} mods were skipped. First: {{name}} — {{reason}}",
                 "orderHelp": "Use the arrows to move a pack earlier or later in the saved order.",
@@ -1185,13 +1189,14 @@
                 "pickUpdateFolder": "Choose folder"
             },
             "gameChannel": {
+                "help": "Beta gets test versions early.",
                 "name": "Engine and server",
                 "homeDownload": "Download engine and server",
                 "homeOffer": "Download engine and server {{version}} · {{size}}",
                 "homeCached": "Install engine and server {{version}}",
                 "homeOffline": "Connect to the internet to download the engine and local server for {{game}}.",
                 "homeRetry": "Retry",
-                "homeZip": "Or import a downloaded ZIP in Settings > Updates",
+                "homeZip": "Or import a downloaded ZIP",
                 "homeCanceled": "Download canceled.",
                 "installing": "Installing the engine and local server…",
                 "installFailed": "The downloaded engine and local server could not be installed.",
@@ -1246,7 +1251,7 @@
                 "reasonUnknown": "something went wrong",
                 "restoring": "Undoing the update…",
                 "undone": "{{game}} {{version}} didn't pass its check ({{reason}}), so the update was undone. {{previous}} is back and ready to play.",
-                "broken": "{{game}} {{version}} is installed but didn't pass its check: {{reason}}. Use Repair runtime on the game page, or Restore previous in Settings > Updates."
+                "broken": "{{game}} {{version}} is installed but didn't pass its check: {{reason}}. Use Repair runtime on the game page, or open the game’s Settings > Updates and choose Restore previous."
             },
             "settings": {
                 "learnMore": "Learn more",
@@ -1255,7 +1260,10 @@
                 "developerVersus": "Developer: head-to-head test page",
                 "developerVersusHelp": "Shows Head-to-head on the game page, for two-PC tests and LAN play when you know how to open the ports. Players will start matches from the game's own menus later.",
                 "title": "Settings",
-                "game": "Game",
+                "allGames": "All games",
+                "graphics": "Graphics",
+                "onlyGame": "Only for {{game}}.",
+                "launcherVersion": "Launcher version",
                 "unlockAllCards": "Unlock all cards",
                 "unlockAllCardsHelp": "Play with every card in the local catalogue. Earned cards and progress stay yours. Turning this off restores your regular lineup. Applies the next time you Play.",
                 "launcherGroup": "Launcher",
@@ -1497,6 +1505,7 @@
                 "checkPictures": "Vérification des images : {{done}} sur {{total}}",
                 "pages": "Liste des cartes : page {{page}} sur {{total}}",
                 "newOne": "{{count}} nouvelle carte est disponible. Mettre à jour maintenant ? Toute la liste sera actualisée et seules les images nécessaires seront téléchargées.",
+                "newFew": "{{count}} nouvelles cartes sont disponibles. Mettre à jour maintenant ? Toute la liste sera actualisée et seules les images nécessaires seront téléchargées.",
                 "newOther": "{{count}} nouvelles cartes sont disponibles. Mettre à jour maintenant ? Toute la liste sera actualisée et seules les images nécessaires seront téléchargées.",
                 "noNewDate": "Aucune nouvelle carte depuis la liste du {{date}}. Les notes ont pu changer. Mettre à jour quand même ?",
                 "noNew": "Aucune nouvelle carte. Les notes ont pu changer. Mettre à jour quand même ?",
@@ -1513,12 +1522,16 @@
                 "complete": "Tous les fichiers sont présents : {{cards}}, {{pictures}}.",
                 "listDate": "Liste des cartes du {{date}}.",
                 "cardsOne": "{{count}} carte",
+                "cardsFew": "{{count}} cartes",
                 "cardsOther": "{{count}} cartes",
                 "picturesOne": "{{count}} image",
+                "picturesFew": "{{count}} images",
                 "picturesOther": "{{count}} images",
                 "missingOne": "Il manque {{count}} image.",
+                "missingFew": "Il manque {{count}} images.",
                 "missingOther": "Il manque {{count}} images.",
                 "damagedOne": "{{count}} image est endommagée.",
+                "damagedFew": "{{count}} images sont endommagées.",
                 "damagedOther": "{{count}} images sont endommagées.",
                 "missingItem": "{{card}} (manquante)",
                 "damagedItem": "{{card}} (endommagée)",
@@ -1627,7 +1640,7 @@
                 "summary": "Récupérez vos paramètres et continuez à utiliser votre installation actuelle.",
                 "title": "Importer depuis show23-pc",
                 "help": "Copie vos réglages de show23-pc dans ce lanceur : nom du joueur, résolution, plein écran, l’offre de cartes spéciales, la langue, le mode hors ligne et le canal de mise à jour. Le programme d’extraction et votre accord ne sont pas repris : choisissez de nouveau votre programme d’extraction dans la configuration, et le lanceur vous demandera avant de l’exécuter. Votre installation de MLB The Show 23 est utilisée là où elle se trouve : les sauvegardes, la progression Diamond Dynasty et les cartes importées y restent, et rien n’y est déplacé ni modifié. Fermez d’abord show23-pc.",
-                "rollback": "Pour revenir en arrière, fermez ce lanceur et lancez show23-pc.exe : les deux utilisent la même installation. Cela fonctionne jusqu’à ce que ce lanceur installe un moteur et un serveur plus récents et que vous jouiez avec ; ensuite, l’ancien serveur de show23-pc ne peut plus ouvrir votre progression. Tant que vous n’avez pas joué, « Restaurer le moteur et le serveur précédents » dans les Paramètres remet les anciens.",
+                "rollback": "Pour revenir en arrière, fermez ce lanceur et lancez show23-pc.exe : les deux utilisent la même installation. Cela fonctionne jusqu’à ce que ce lanceur installe un moteur et un serveur plus récents et que vous jouiez avec ; ensuite, l’ancien serveur de show23-pc ne peut plus ouvrir votre progression. Tant que vous n’avez pas joué, « Restaurer le moteur et le serveur précédents » dans MLB The Show 23 > Paramètres > Mises à jour remet les anciens.",
                 "sourceLabel": "Dossier show23-pc",
                 "found": "Trouvé : {{path}}",
                 "notFound": "Aucun lanceur show23-pc trouvé à côté de celui-ci ni dans votre dossier AppData. Choisissez le dossier qui contient show23-pc.exe.",
@@ -1866,8 +1879,7 @@
                 "failed": "Impossible de mettre à jour les raccourcis du Bureau et du menu Démarrer."
             },
             "show26Render": {
-                "label": "Résolution de rendu de MLB The Show 26",
-                "scope": "MLB The Show 26 utilise cette taille de rendu. Le réglage Résolution ci-dessus s’applique aux autres jeux.",
+                "label": "Résolution de rendu",
                 "help": "Une résolution plus basse utilise moins de mémoire vidéo. Essayez 1080p, puis 720p, si le jeu ralentit sur le terrain avec une carte graphique de 8 Go ou moins.",
                 "full": "Maximale (par défaut, jusqu’en 4K)",
                 "experimental": "{{size}} (expérimental)",
@@ -1901,7 +1913,7 @@
                 "help": "L’éclairage du stade peut changer avec quelques minutes de retard dans le jeu. Ce réglage s’applique la prochaine fois que vous appuyez sur Jouer."
             },
             "resolution": {
-                "label": "Résolution (MLB The Show 20, 23 et 24)",
+                "label": "Résolution",
                 "help": "Une résolution plus élevée donne une image plus nette. La fréquence d’images du jeu dépend surtout du processeur.",
                 "720p": "720p (1280×720)",
                 "1080p": "1080p (1920×1080)"
@@ -2073,7 +2085,7 @@
                 "editionInvalid": "La vérification du pack International Classic a échoué. Vérifiez les fichiers du jeu et réessayez.",
                 "editionModLimit": "Trop de fichiers de mods pour International Classic : il réserve {{reserved}} emplacements à ses propres fichiers. Désactivez un pack et réessayez.",
                 "editionVersionRequired": "Cette édition nécessite la version 1.00 de MLB The Show 24. Relancez la configuration avec votre dossier de jeu 1.00 décompressé.",
-                "offlineRequired": "Cette démo technique a besoin d’une version du moteur et du serveur prévue pour elle. Choisissez Rechercher des mises à jour dans Paramètres > Mises à jour.",
+                "offlineRequired": "Cette démo technique a besoin d’une version du moteur et du serveur prévue pour elle. Choisissez Rechercher des mises à jour dans Configurer > Mises à jour sur la page du jeu.",
                 "prepareLaunch": "Impossible de lancer la préparation du jeu.",
                 "prepareExit": "La préparation du jeu s’est arrêtée avec le code {{code}}.",
                 "prepareOutput": "La préparation du jeu n’a pas produit de cache utilisable.",
@@ -2161,7 +2173,7 @@
             "updateChannel": {
                 "section": "Mises a jour",
                 "label": "Canal de mise à jour",
-                "help": "Le canal bêta donne un accès anticipé aux versions de test. Vous pouvez revenir au canal stable à tout moment.",
+                "help": "Le canal bêta donne un accès anticipé aux versions de test. Vous pouvez revenir au canal stable à tout moment. Les jeux suivent ce canal, sauf si vous en choisissez un autre sur leur page.",
                 "stable": "Stable",
                 "beta": "Bêta",
                 "badge": "Bêta",
@@ -2220,6 +2232,7 @@
                 "bytes": "octets"
             },
             "launcherUpdate": {
+                "check": "Rechercher des mises à jour",
                 "availableCached": "Dernière mise à jour trouvée : lanceur show-pc {{version}} ({{error}})",
                 "upToDateCached": "À jour d’après la dernière vérification ({{error}}).",
                 "aheadOfStable": "Votre bêta {{version}} est plus récente que la dernière version stable ({{latest}}).",
@@ -2334,13 +2347,14 @@
                 "verifying": "Vérification des fichiers des composants…"
             },
             "gameChannel": {
+                "help": "Le canal bêta donne un accès anticipé aux versions de test.",
                 "name": "Fichiers du jeu",
                 "homeDownload": "Télécharger le moteur et le serveur",
                 "homeOffer": "Télécharger le moteur et le serveur {{version}} · {{size}}",
                 "homeCached": "Installer le moteur et le serveur {{version}}",
                 "homeOffline": "Connectez-vous à Internet pour télécharger le moteur et le serveur local de {{game}}.",
                 "homeRetry": "Réessayer",
-                "homeZip": "Ou importer un ZIP téléchargé dans Paramètres > Mises à jour",
+                "homeZip": "Ou importer un ZIP téléchargé",
                 "homeCanceled": "Téléchargement annulé.",
                 "installing": "Installation du moteur et du serveur local…",
                 "installFailed": "Impossible d’installer le moteur et le serveur local téléchargés.",
@@ -2395,7 +2409,7 @@
                 "reasonUnknown": "une erreur inattendue s’est produite",
                 "restoring": "Annulation de la mise à jour…",
                 "undone": "{{game}} {{version}} n’a pas réussi sa vérification ({{reason}}) : la mise à jour a été annulée. {{previous}} est de retour et prêt à jouer.",
-                "broken": "{{game}} {{version}} est installé mais n’a pas réussi sa vérification : {{reason}}. Utilisez Réparer sur la page du jeu, ou Restaurer la version précédente dans Paramètres > Mises à jour."
+                "broken": "{{game}} {{version}} est installé mais n’a pas réussi sa vérification : {{reason}}. Utilisez Réparer sur la page du jeu, ou Restaurer la version précédente dans Paramètres > Mises à jour sur la page du jeu."
             },
             "settings": {
                 "learnMore": "En savoir plus",
@@ -2404,7 +2418,10 @@
                 "developerVersus": "Développeur : page de test du face-à-face",
                 "developerVersusHelp": "Affiche Face-à-face sur la page du jeu, pour des tests sur deux PC et le jeu en réseau local si vous savez ouvrir les ports. Les joueurs lanceront plus tard les matchs depuis les menus du jeu.",
                 "title": "Paramètres",
-                "game": "Jeu",
+                "allGames": "Tous les jeux",
+                "graphics": "Graphismes",
+                "onlyGame": "Pour {{game}} uniquement.",
+                "launcherVersion": "Version du lanceur",
                 "unlockAllCards": "Débloquer toutes les cartes",
                 "unlockAllCardsHelp": "Jouez avec toutes les cartes du catalogue local. Vos cartes gagnées et votre progression sont conservées. Désactiver cette option rétablit votre alignement habituel. S’applique au prochain lancement du jeu.",
                 "launcherGroup": "Lanceur",
@@ -2498,6 +2515,11 @@
                 "pickUpdateFolder": "Choisir un dossier"
             },
             "mods": {
+                "title": "Mods",
+                "refresh": "Actualiser",
+                "enable": "Activer",
+                "disable": "Désactiver",
+                "appliesNextLaunch": "Le jeu est en cours. Les changements s’appliqueront au prochain lancement.",
                 "editionReplacements": "Remplace {{count}} fichiers créés par International Classic (effectifs, écussons, tenues). L’apparence ou le jeu de ses 16 équipes peut changer. Retirez le pack pour les retrouver.",
                 "editionMenus": "{{count}} fichiers de menu sont ignorés : International Classic utilise toujours ses propres copies vérifiées.",
                 "editionReplacementsOne": "Remplace 1 fichier créé par International Classic (effectifs, écussons, tenues). L’apparence ou le jeu de ses 16 équipes peut changer. Retirez le pack pour le retrouver.",
@@ -2524,7 +2546,7 @@
                     "ready": "{{count}} visages importés, {{skipped}} ignorés.",
                     "stale": "Le jeu, sa mise à jour 1.21 ou le serveur ont changé depuis l’importation. Relancez-la pour utiliser les visages.",
                     "broken": "L’importation des visages est incomplète. Relancez-la.",
-                    "needsUpdate": "L’importation des visages nécessite un moteur et un serveur Show 24 plus récents. Recherchez une mise à jour dans Paramètres > Mises à jour.",
+                    "needsUpdate": "L’importation des visages nécessite un moteur et un serveur Show 24 plus récents. Recherchez une mise à jour dans Paramètres > Mises à jour sur la page du jeu.",
                     "failed": "L’importation des visages n’a pas abouti : {{reason}}",
                     "failedPlain": "L’importation des visages n’a pas abouti. Le journal se trouve dans le dossier data\\logs du jeu.",
                     "canceled": "Importation des visages annulée.",
@@ -2552,7 +2574,7 @@
                         "facesConflict": "{{name}} remplace aussi un fichier d’effectif. Désactivez l’un des deux."
                     }
                 },
-                "needsUpdate": "Les mods nécessitent un moteur de jeu et un serveur plus récents. Recherchez une mise à jour dans Paramètres > Mises à jour.",
+                "needsUpdate": "Les mods nécessitent un moteur de jeu et un serveur plus récents. Recherchez une mise à jour dans Paramètres > Mises à jour sur la page du jeu.",
                 "skippedOne": "1 mod ignoré : {{name}} — {{reason}}",
                 "skippedMany": "{{count}} mods ignorés. Premier : {{name}} — {{reason}}",
                 "empty": "Ajoutez un mod depuis un fichier ZIP ou un dossier, ou copiez un pack dans le dossier des mods.",
@@ -2718,6 +2740,10 @@
                 "restored": "La sauvegarde des métadonnées a été restaurée et le journal supprimé.",
                 "backupKept": "Windows n’a pas pu placer une ancienne sauvegarde de métadonnées d’effectifs dans la Corbeille ; elle a été conservée : {{path}}. L’importation est terminée. Vous pouvez supprimer ce dossier vous-même.",
                 "errors": {
+                    "unexpected": "Fichier ou dossier d’effectif inattendu : {{name}}.",
+                    "size": "Taille de fichier d’effectif non prise en charge : {{name}}.",
+                    "missing-param": "Il manque {{name}} dans le dossier des métadonnées.",
+                    "cancelled": "Importation de l’effectif annulée.",
                     "recovery": "Un déplacement de sauvegarde n’a pas pu être récupéré. Vérifiez les dossiers avant de réessayer.",
                     "setup": "Configurez d’abord le jeu.",
                     "source": "Choisissez un ZIP ou un dossier sur un disque local.",
@@ -2950,6 +2976,7 @@
                 "checkPictures": "Verificando imágenes: {{done}} de {{total}}",
                 "pages": "Lista de cartas: página {{page}} de {{total}}",
                 "newOne": "Hay {{count}} carta nueva. ¿Actualizar ahora? Se actualiza toda la lista y solo se descargan las imágenes necesarias.",
+                "newFew": "Hay {{count}} cartas nuevas. ¿Actualizar ahora? Se actualiza toda la lista y solo se descargan las imágenes necesarias.",
                 "newOther": "Hay {{count}} cartas nuevas. ¿Actualizar ahora? Se actualiza toda la lista y solo se descargan las imágenes necesarias.",
                 "noNewDate": "No hay cartas nuevas desde la lista del {{date}}. Es posible que las valoraciones hayan cambiado. ¿Actualizar de todos modos?",
                 "noNew": "No hay cartas nuevas. Es posible que las valoraciones hayan cambiado. ¿Actualizar de todos modos?",
@@ -2966,12 +2993,16 @@
                 "complete": "Están todos los archivos: {{cards}}, {{pictures}}.",
                 "listDate": "Lista de cartas del {{date}}.",
                 "cardsOne": "{{count}} carta",
+                "cardsFew": "{{count}} cartas",
                 "cardsOther": "{{count}} cartas",
                 "picturesOne": "{{count}} imagen",
+                "picturesFew": "{{count}} imágenes",
                 "picturesOther": "{{count}} imágenes",
                 "missingOne": "Falta {{count}} imagen.",
+                "missingFew": "Faltan {{count}} imágenes.",
                 "missingOther": "Faltan {{count}} imágenes.",
                 "damagedOne": "Hay {{count}} imagen dañada.",
+                "damagedFew": "Hay {{count}} imágenes dañadas.",
                 "damagedOther": "Hay {{count}} imágenes dañadas.",
                 "missingItem": "{{card}} (falta)",
                 "damagedItem": "{{card}} (dañada)",
@@ -3080,7 +3111,7 @@
                 "summary": "Importa tus ajustes y sigue usando la instalación actual del juego.",
                 "title": "Importar desde show23-pc",
                 "help": "Copia tus ajustes de show23-pc en este iniciador: nombre del jugador, resolución, pantalla completa, la oferta de cartas especiales, el idioma, el modo sin conexión y el canal de actualización. El programa de extracción y tu aprobación no se copian: vuelve a elegir tu programa de extracción en la configuración y el iniciador te preguntará antes de ejecutarlo. Tu instalación de MLB The Show 23 se usa donde está: las partidas, el progreso de Diamond Dynasty y las cartas importadas siguen en ella, y nada se mueve ni se modifica. Cierra primero show23-pc.",
-                "rollback": "Para volver atrás, cierra este iniciador e inicia show23-pc.exe: los dos usan la misma instalación. Funciona hasta que este iniciador instale un motor y un servidor más recientes y juegues con ellos; después, el servidor anterior de show23-pc ya no puede abrir tu progreso. Mientras no juegues, «Restaurar el motor y el servidor anteriores» en Ajustes recupera los anteriores.",
+                "rollback": "Para volver atrás, cierra este iniciador e inicia show23-pc.exe: los dos usan la misma instalación. Funciona hasta que este iniciador instale un motor y un servidor más recientes y juegues con ellos; después, el servidor anterior de show23-pc ya no puede abrir tu progreso. Mientras no juegues, «Restaurar el motor y el servidor anteriores» en MLB The Show 23 > Ajustes > Actualizaciones recupera los anteriores.",
                 "sourceLabel": "Carpeta de show23-pc",
                 "found": "Encontrada: {{path}}",
                 "notFound": "No se encontró ningún iniciador show23-pc junto a este ni en tu carpeta AppData. Elige la carpeta que contiene show23-pc.exe.",
@@ -3319,8 +3350,7 @@
                 "failed": "No se pudieron actualizar los accesos directos del escritorio ni del menú Inicio."
             },
             "show26Render": {
-                "label": "Resolución de renderizado de MLB The Show 26",
-                "scope": "MLB The Show 26 usa este tamaño de renderizado. El ajuste de Resolución de arriba se aplica a los demás juegos.",
+                "label": "Resolución de renderizado",
                 "help": "Una resolución más baja usa menos memoria de vídeo. Prueba 1080p y luego 720p si el juego va lento en el campo con una tarjeta gráfica de 8 GB o menos.",
                 "full": "Completa (predeterminada, hasta 4K)",
                 "experimental": "{{size}} (experimental)",
@@ -3354,7 +3384,7 @@
                 "help": "La iluminación del estadio puede cambiar con unos minutos de retraso en el tiempo del partido. Se aplica la próxima vez que pulses Jugar."
             },
             "resolution": {
-                "label": "Resolución (MLB The Show 20, 23 y 24)",
+                "label": "Resolución",
                 "help": "Una resolución más alta da una imagen más nítida. La frecuencia de fotogramas del juego depende sobre todo del procesador.",
                 "720p": "720p (1280×720)",
                 "1080p": "1080p (1920×1080)"
@@ -3526,7 +3556,7 @@
                 "editionInvalid": "No se pudo verificar el paquete de International Classic. Verifica los archivos del juego e inténtalo de nuevo.",
                 "editionModLimit": "Hay demasiados archivos de mods para International Classic: reserva {{reserved}} para sus propios archivos. Desactiva un paquete e inténtalo de nuevo.",
                 "editionVersionRequired": "Esta edición necesita la versión 1.00 de MLB The Show 24. Vuelve a configurar el juego con tu carpeta descomprimida de la versión 1.00.",
-                "offlineRequired": "Esta demo técnica necesita una versión del motor y del servidor hecha para ella. Elige Buscar actualizaciones en Ajustes > Actualizaciones.",
+                "offlineRequired": "Esta demo técnica necesita una versión del motor y del servidor hecha para ella. Elige Buscar actualizaciones en Configurar > Actualizaciones en la página del juego.",
                 "prepareLaunch": "No se pudo iniciar la preparación del juego.",
                 "prepareExit": "La preparación del juego terminó con el código {{code}}.",
                 "prepareOutput": "La preparación del juego no produjo una caché utilizable.",
@@ -3614,7 +3644,7 @@
             "updateChannel": {
                 "section": "Actualizaciones",
                 "label": "Canal de actualización",
-                "help": "El canal beta ofrece acceso anticipado a versiones de prueba. Puedes volver al canal estable en cualquier momento.",
+                "help": "El canal beta ofrece acceso anticipado a versiones de prueba. Puedes volver al canal estable en cualquier momento. Los juegos siguen este canal a menos que elijas otro en su página.",
                 "stable": "Estable",
                 "beta": "Beta",
                 "badge": "Beta",
@@ -3673,6 +3703,7 @@
                 "bytes": "bytes"
             },
             "launcherUpdate": {
+                "check": "Buscar actualizaciones",
                 "availableCached": "Última actualización encontrada: iniciador show-pc {{version}} ({{error}})",
                 "upToDateCached": "Al día según la última comprobación ({{error}}).",
                 "aheadOfStable": "Tu beta {{version}} es más reciente que la última versión estable ({{latest}}).",
@@ -3787,13 +3818,14 @@
                 "verifying": "Verificando los archivos de los componentes…"
             },
             "gameChannel": {
+                "help": "El canal beta ofrece acceso anticipado a versiones de prueba.",
                 "name": "Archivos del juego",
                 "homeDownload": "Descargar motor y servidor",
                 "homeOffer": "Descargar motor y servidor {{version}} · {{size}}",
                 "homeCached": "Instalar motor y servidor {{version}}",
                 "homeOffline": "Conéctate a Internet para descargar el motor y el servidor local de {{game}}.",
                 "homeRetry": "Reintentar",
-                "homeZip": "O importa un ZIP descargado en Ajustes > Actualizaciones",
+                "homeZip": "O importa un ZIP descargado",
                 "homeCanceled": "Descarga cancelada.",
                 "installing": "Instalando el motor y el servidor local…",
                 "installFailed": "No se pudieron instalar el motor y el servidor local descargados.",
@@ -3848,7 +3880,7 @@
                 "reasonUnknown": "algo salió mal",
                 "restoring": "Deshaciendo la actualización…",
                 "undone": "{{game}} {{version}} no superó su comprobación ({{reason}}), así que se deshizo la actualización. {{previous}} ha vuelto y está listo para jugar.",
-                "broken": "{{game}} {{version}} está instalado pero no superó su comprobación: {{reason}}. Usa Reparar en la página del juego o Restaurar la versión anterior en Ajustes > Actualizaciones."
+                "broken": "{{game}} {{version}} está instalado pero no superó su comprobación: {{reason}}. Usa Reparar en la página del juego o Restaurar la versión anterior en Ajustes > Actualizaciones en la página del juego."
             },
             "settings": {
                 "learnMore": "Más información",
@@ -3857,7 +3889,10 @@
                 "developerVersus": "Desarrollo: página de prueba del cara a cara",
                 "developerVersusHelp": "Muestra Cara a cara en la página del juego, para pruebas con dos PC y partidas en red local si sabes abrir los puertos. Más adelante los jugadores empezarán los partidos desde los menús del juego.",
                 "title": "Ajustes",
-                "game": "Juego",
+                "allGames": "Todos los juegos",
+                "graphics": "Gráficos",
+                "onlyGame": "Solo para {{game}}.",
+                "launcherVersion": "Versión del iniciador",
                 "unlockAllCards": "Desbloquear todas las cartas",
                 "unlockAllCardsHelp": "Juega con todas las cartas del catálogo local. Conservas las cartas ganadas y tu progreso. Al desactivar esta opción, se restaura tu alineación habitual. Se aplica la próxima vez que inicies el juego.",
                 "launcherGroup": "Iniciador",
@@ -3951,6 +3986,11 @@
                 "pickUpdateFolder": "Elegir carpeta"
             },
             "mods": {
+                "title": "Mods",
+                "refresh": "Actualizar",
+                "enable": "Activar",
+                "disable": "Desactivar",
+                "appliesNextLaunch": "El juego está en marcha. Los cambios se aplican la próxima vez que lo inicies.",
                 "editionReplacements": "Reemplaza {{count}} archivos que genera International Classic (plantillas, escudos y uniformes). Sus 16 equipos pueden verse o jugar de otra forma. Quita el paquete para recuperarlos.",
                 "editionMenus": "Se omiten {{count}} archivos de menú: International Classic siempre usa sus propias copias verificadas.",
                 "editionReplacementsOne": "Reemplaza 1 archivo que genera International Classic (plantillas, escudos y uniformes). Sus 16 equipos pueden verse o jugar de otra forma. Quita el paquete para recuperarlo.",
@@ -3977,7 +4017,7 @@
                     "ready": "{{count}} caras importadas, {{skipped}} omitidas.",
                     "stale": "El juego, su actualización 1.21 o el servidor cambiaron desde la importación. Vuelve a ejecutarla para usar las caras.",
                     "broken": "La importación de caras está incompleta. Vuelve a ejecutarla.",
-                    "needsUpdate": "La importación de caras necesita una versión más reciente del motor y del servidor de Show 24. Busca una actualización en Ajustes > Actualizaciones.",
+                    "needsUpdate": "La importación de caras necesita una versión más reciente del motor y del servidor de Show 24. Busca una actualización en Ajustes > Actualizaciones en la página del juego.",
                     "failed": "La importación de caras no terminó: {{reason}}",
                     "failedPlain": "La importación de caras no terminó. El registro está en la carpeta data\\logs del juego.",
                     "canceled": "Importación de caras cancelada.",
@@ -4005,7 +4045,7 @@
                         "facesConflict": "{{name}} también reemplaza un archivo de plantilla. Desactiva uno de los dos."
                     }
                 },
-                "needsUpdate": "Los mods necesitan una versión más reciente del motor y del servidor del juego. Busca una actualización en Ajustes > Actualizaciones.",
+                "needsUpdate": "Los mods necesitan una versión más reciente del motor y del servidor del juego. Busca una actualización en Ajustes > Actualizaciones en la página del juego.",
                 "skippedOne": "Se omitió 1 mod: {{name}} — {{reason}}",
                 "skippedMany": "Se omitieron {{count}} mods. Primero: {{name}} — {{reason}}",
                 "empty": "Añade un mod desde un ZIP o una carpeta, o copia un paquete en la carpeta de mods.",
@@ -4171,6 +4211,10 @@
                 "restored": "Se restauró la copia de los metadatos y se descartó el registro.",
                 "backupKept": "Windows no pudo mover una copia antigua de los metadatos de una plantilla a la Papelera de reciclaje, así que se conservó: {{path}}. La importación terminó. Puedes eliminar esta carpeta tú mismo.",
                 "errors": {
+                    "unexpected": "Archivo o carpeta de plantilla inesperado: {{name}}.",
+                    "size": "El tamaño del archivo de plantilla no es compatible: {{name}}.",
+                    "missing-param": "Falta {{name}} en la carpeta de metadatos.",
+                    "cancelled": "Se canceló la importación de la plantilla.",
                     "recovery": "No se pudo recuperar un traslado de plantilla. Comprueba las carpetas antes de volver a intentarlo.",
                     "setup": "Configura el juego primero.",
                     "source": "Elige un ZIP o una carpeta de una unidad local.",
@@ -4538,7 +4582,7 @@
                 "summary": "Перенесите настройки и продолжайте использовать установленную игру.",
                 "title": "Импорт из show23-pc",
                 "help": "Переносит в этот лаунчер настройки show23-pc: имя игрока, разрешение, полноэкранный режим, предложение особых карточек, язык, автономный режим и канал обновлений. Программа распаковки и ваше разрешение на её запуск не переносятся: выберите программу распаковки заново при настройке, и лаунчер спросит, прежде чем её запустить. Установка MLB The Show 23 используется там, где она есть: сохранения, прогресс Diamond Dynasty и импортированные карточки остаются в ней, ничего не перемещается и не меняется. Сначала закройте show23-pc.",
-                "rollback": "Чтобы вернуться, закройте этот лаунчер и запустите show23-pc.exe: оба используют одну и ту же установку. Это работает, пока этот лаунчер не установит более новые движок и сервер и вы не сыграете с ними; после этого старый сервер show23-pc уже не сможет открыть ваш прогресс. Пока вы не сыграли, «Восстановить прежний движок и сервер» в настройках возвращает прежние версии.",
+                "rollback": "Чтобы вернуться, закройте этот лаунчер и запустите show23-pc.exe: оба используют одну и ту же установку. Это работает, пока этот лаунчер не установит более новые движок и сервер и вы не сыграете с ними; после этого старый сервер show23-pc уже не сможет открыть ваш прогресс. Пока вы не сыграли, «Восстановить прежний движок и сервер» в разделе MLB The Show 23 → «Настройки» → «Обновления» возвращает прежние версии.",
                 "sourceLabel": "Папка show23-pc",
                 "found": "Найдено: {{path}}",
                 "notFound": "Лаунчер show23-pc не найден ни рядом с этим, ни в папке AppData. Выберите папку, где лежит show23-pc.exe.",
@@ -4777,8 +4821,7 @@
                 "failed": "Не удалось обновить ярлыки на рабочем столе и в меню «Пуск»."
             },
             "show26Render": {
-                "label": "Разрешение рендеринга в MLB The Show 26",
-                "scope": "MLB The Show 26 использует этот размер рендеринга. Настройка «Разрешение» выше относится к другим играм.",
+                "label": "Разрешение рендеринга",
                 "help": "Более низкое разрешение требует меньше видеопамяти. Если игра на поле тормозит на видеокарте с 8 ГБ памяти или меньше, попробуйте 1080p, а затем 720p.",
                 "full": "Полное (по умолчанию, до 4K)",
                 "experimental": "{{size}} (экспериментально)",
@@ -4812,7 +4855,7 @@
                 "help": "Освещение стадиона может меняться с задержкой в несколько минут игрового времени. Настройка вступит в силу при следующем нажатии кнопки «Играть»."
             },
             "resolution": {
-                "label": "Разрешение (MLB The Show 20, 23 и 24)",
+                "label": "Разрешение",
                 "help": "При более высоком разрешении изображение чётче. Частота кадров в игре в основном зависит от процессора.",
                 "720p": "720p (1280×720)",
                 "1080p": "1080p (1920×1080)"
@@ -4984,7 +5027,7 @@
                 "editionInvalid": "Пакет International Classic не прошёл проверку. Проверьте файлы игры и повторите попытку.",
                 "editionModLimit": "Слишком много файлов модов для International Classic: игра резервирует {{reserved}} мест для своих файлов. Отключите один набор и повторите попытку.",
                 "editionVersionRequired": "Для этого издания нужна версия 1.00 MLB The Show 24. Повторите настройку, указав распакованную папку игры версии 1.00.",
-                "offlineRequired": "Этой технической демоверсии нужна подходящая версия движка и сервера. Выберите «Проверить обновления» в разделе «Настройки» > «Обновления».",
+                "offlineRequired": "Этой технической демоверсии нужна подходящая версия движка и сервера. Выберите «Проверить обновления» в разделе «Настроить» → «Обновления» на странице игры.",
                 "prepareLaunch": "Не удалось начать подготовку игры.",
                 "prepareExit": "Подготовка игры завершилась с кодом {{code}}.",
                 "prepareOutput": "При подготовке игры не удалось создать рабочий кэш.",
@@ -5155,13 +5198,14 @@
                 "verifying": "Проверка файлов компонентов…"
             },
             "gameChannel": {
+                "help": "Бета-канал даёт ранний доступ к тестовым версиям.",
                 "name": "Файлы игры",
                 "homeDownload": "Загрузить движок и сервер",
                 "homeOffer": "Загрузить движок и сервер {{version}} · {{size}}",
                 "homeCached": "Установить движок и сервер {{version}}",
                 "homeOffline": "Подключитесь к Интернету, чтобы загрузить движок и локальный сервер для {{game}}.",
                 "homeRetry": "Повторить",
-                "homeZip": "Или импортируйте ZIP-архив в разделе «Настройки > Обновления»",
+                "homeZip": "Или импортируйте скачанный ZIP-архив",
                 "homeCanceled": "Загрузка отменена.",
                 "installing": "Установка движка и локального сервера…",
                 "installFailed": "Не удалось установить загруженный движок и локальный сервер.",
@@ -5216,7 +5260,7 @@
                 "reasonUnknown": "произошла ошибка",
                 "restoring": "Отмена обновления…",
                 "undone": "{{game}} {{version}} не прошла проверку ({{reason}}), поэтому обновление отменено. Версия {{previous}} снова установлена и готова к игре.",
-                "broken": "{{game}} {{version}} установлена, но не прошла проверку: {{reason}}. Используйте восстановление на странице игры или верните предыдущую версию в разделе «Настройки» > «Обновления»."
+                "broken": "{{game}} {{version}} установлена, но не прошла проверку: {{reason}}. Используйте восстановление на странице игры или верните предыдущую версию в разделе «Настройки» → «Обновления» на странице игры."
             },
             "settings": {
                 "learnMore": "Подробнее",
@@ -5225,7 +5269,10 @@
                 "developerVersus": "Для разработчиков: тестовая страница «Один на один»",
                 "developerVersusHelp": "Показывает «Один на один» на странице игры — для тестов на двух ПК и игры по локальной сети, если вы умеете открывать порты. Позже игроки будут начинать матчи из меню самой игры.",
                 "title": "Настройки",
-                "game": "Игра",
+                "allGames": "Все игры",
+                "graphics": "Графика",
+                "onlyGame": "Только для {{game}}.",
+                "launcherVersion": "Версия лаунчера",
                 "unlockAllCards": "Разблокировать все карты",
                 "unlockAllCardsHelp": "Играйте со всеми картами локального каталога. Заработанные карты и прогресс сохраняются. При отключении вернётся ваш обычный состав. Изменение вступит в силу при следующем запуске игры.",
                 "launcherGroup": "Лаунчер",
@@ -5319,15 +5366,49 @@
                 "pickUpdateFolder": "Выбрать папку"
             },
             "updateChannel": {
+                "section": "Обновления",
+                "footer": "Канал обновлений: {{channel}}",
+                "itemLauncher": "Лаунчер show-pc",
+                "devBuild": "{{version}} (сборка для разработчиков)",
+                "betaAvailable": "Доступна версия {{version}}",
+                "checking": "Проверка канала…",
+                "offline": "В автономном режиме канал не проверяется.",
+                "fromCache": "Не удалось связаться с GitHub ({{error}}). Используется последняя найденная бета-версия ({{version}}).",
+                "aheadNote": "Установлена бета-версия {{current}}, которая новее стабильной {{stable}}. Она сохранится, пока вы не вернётесь на стабильную версию.",
+                "nowBeta": "Канал обновлений: бета. Тестовые версии устанавливаются как обычные обновления.",
+                "nowStable": "Канал обновлений: стабильный.",
+                "switchBackTitle": "Установлена бета-версия",
+                "switchBackBody": "Установлена бета-версия {{current}}. Вернуться на {{stable}}?",
+                "switchBackDetail": "При возврате установятся стабильные версии. Настройки, игры, моды и сборки сохранятся. Если оставить бета-версию, ничего не изменится до выхода новой версии.",
+                "switchBackYes": "Вернуться",
+                "keepBeta": "Оставить бета-версию",
+                "switchBackButton": "Вернуться на стабильный канал",
+                "fromCacheRepo": "{{name}}: не удалось связаться с GitHub ({{error}}). Используется последний результат ({{version}}).",
+                "checkFailedRepo": "{{name}}: не удалось проверить обновления ({{error}}), предыдущего результата нет. Изменений нет, проверка повторится позже.",
+                "resultTitle": "Возврат на стабильный канал",
+                "resultIntro": "Не все версии удалось сменить:",
+                "resultDone": "{{name}}: установлена версия {{version}}.",
+                "resultLauncherReady": "{{name}} {{version}}: скачано. Версия установится после перезапуска лаунчера ({{button}}).",
+                "resultFailed": "{{name}}: осталась версия {{version}} ({{reason}}).",
+                "resultRetry": "Версии, которые не удалось сменить, остались прежними. Чтобы повторить попытку, выберите «Вернуться на стабильный канал».",
+                "resultAllDone": "Стабильный канал восстановлен.",
+                "reasonCancelled": "отменено",
+                "reasonBusy": "не удалось начать",
+                "reasonUnknown": "операция не завершилась",
                 "stableFooter": "Стабильный канал",
                 "betaFooter": "Бета-канал",
                 "label": "Канал обновлений",
                 "stable": "Стабильный",
                 "beta": "Бета",
                 "badge": "Бета",
-                "help": "Бета-канал даёт ранний доступ к тестовым версиям. На стабильный канал можно вернуться в любой момент."
+                "help": "Бета-канал даёт ранний доступ к тестовым версиям. На стабильный канал можно вернуться в любой момент. Игры используют этот канал, если на их странице не выбран другой."
             },
             "mods": {
+                "title": "Моды",
+                "refresh": "Обновить",
+                "enable": "Включить",
+                "disable": "Выключить",
+                "appliesNextLaunch": "Игра запущена. Изменения вступят в силу при следующем запуске.",
                 "editionReplacements": "Заменяет файлы, созданные International Classic ({{count}} файлов составов, эмблем и формы). Внешний вид или игра 16 команд могут измениться. Удалите набор, чтобы вернуть их.",
                 "editionMenus": "Пропущены файлы меню ({{count}}): International Classic всегда использует свои проверенные копии.",
                 "editionReplacementsOne": "Заменяет файл, созданный International Classic (состав, эмблема или форма). Внешний вид или игра 16 команд могут измениться. Удалите набор, чтобы вернуть его.",
@@ -5354,7 +5435,7 @@
                     "ready": "Импортировано лиц: {{count}}, пропущено: {{skipped}}.",
                     "stale": "Игра, её обновление 1.21 или сервер изменились после импорта. Запустите его снова, чтобы использовать лица.",
                     "broken": "Импорт лиц не завершён. Запустите его снова.",
-                    "needsUpdate": "Для импорта лиц нужны более новые версии движка и сервера Show 24. Проверьте наличие обновлений в разделе «Настройки» → «Обновления».",
+                    "needsUpdate": "Для импорта лиц нужны более новые версии движка и сервера Show 24. Проверьте наличие обновлений в разделе «Настройки» → «Обновления» на странице игры.",
                     "failed": "Импорт лиц не завершён: {{reason}}",
                     "failedPlain": "Импорт лиц не завершён. Журнал находится в папке data\\logs игры.",
                     "canceled": "Импорт лиц отменён.",
@@ -5382,7 +5463,7 @@
                         "facesConflict": "{{name}} тоже заменяет файл состава. Отключите один из них."
                     }
                 },
-                "needsUpdate": "Для модов нужны более новые версии игрового движка и сервера. Проверьте наличие обновлений в разделе «Настройки» → «Обновления».",
+                "needsUpdate": "Для модов нужны более новые версии игрового движка и сервера. Проверьте наличие обновлений в разделе «Настройки» → «Обновления» на странице игры.",
                 "skippedOne": "Пропущен 1 мод: {{name}} — {{reason}}",
                 "skippedMany": "Пропущено модов: {{count}}. Первый: {{name}} — {{reason}}",
                 "empty": "Добавьте мод из ZIP или папки либо скопируйте набор в папку модов.",
@@ -5548,6 +5629,10 @@
                 "restored": "Резервная копия метаданных восстановлена, журнал удалён.",
                 "backupKept": "Windows не удалось переместить старую резервную копию метаданных состава в корзину, поэтому она сохранена: {{path}}. Импорт завершён. Эту папку можно удалить вручную.",
                 "errors": {
+                    "unexpected": "Неожиданный файл или папка состава: {{name}}.",
+                    "size": "Неподдерживаемый размер файла состава: {{name}}.",
+                    "missing-param": "В папке метаданных нет {{name}}.",
+                    "cancelled": "Импорт состава отменён.",
                     "recovery": "Не удалось безопасно восстановить перенос состава. Проверьте папки сохранений перед повторной попыткой.",
                     "setup": "Сначала настройте игру.",
                     "source": "Выберите ZIP-архив или папку на локальном диске.",
@@ -5691,6 +5776,7 @@
                 "bytes": "байт"
             },
             "launcherUpdate": {
+                "check": "Проверить обновления",
                 "available": "Доступно обновление лаунчера show-pc {{version}}",
                 "availableCached": "Последнее найденное обновление: лаунчер show-pc {{version}} ({{error}})",
                 "busyTitle": "Лаунчер занят",

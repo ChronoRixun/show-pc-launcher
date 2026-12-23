@@ -14,7 +14,7 @@
 namespace games
 {
     std::string dry_run_plan(const game_descriptor& game, const std::filesystem::path& install,
-                             std::string_view bundled_version)
+                             std::string_view bundled_version, show23::resolution resolution)
     {
         const auto runtime = parts::read_runtime(install);
         const auto engine = runtime.error.empty() && !runtime.root.empty()
@@ -24,7 +24,7 @@ namespace games
         const auto profile = install / "data" / "profiles" / "default";
         const auto cache = install / game.engine_cache / "<cache-key>";
         const auto native = [](std::filesystem::path path) { return path.make_preferred(); };
-        show23::play_request request{install, base, {}, {}, engine, false, {}, show23::default_resolution, {}};
+        show23::play_request request{install, base, {}, {}, engine, false, {}, resolution, {}};
         request.offline_only = parts::offline_only(runtime);
         if (&game == &show24intl)
             request.server_version = runtime.root.empty() ? std::string(bundled_version) : runtime.root.filename().string();
@@ -95,7 +95,10 @@ namespace games
             {
                 const auto install = std::filesystem::absolute(args[i + 2]).lexically_normal();
                 if (::show23::is_local_path(install))
-                    return write(STD_OUTPUT_HANDLE, dry_run_plan(*game, install, VERSION_RELEASE)) ? 0 : 1;
+                {
+                    const auto resolution = show23::load_game_resolution(game->key).value_or(show23::default_resolution);
+                    return write(STD_OUTPUT_HANDLE, dry_run_plan(*game, install, VERSION_RELEASE, resolution)) ? 0 : 1;
+                }
             }
             catch (const std::exception& error)
             {

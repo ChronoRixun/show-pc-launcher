@@ -54,8 +54,8 @@ test('Home puts Play first and keeps Show 26 Play offline beside it', async () =
     });
     await view.clock.advance(0);
     for (const [game, order] of [
-        ['show23', ['play', 'verify', 'mods', 'game-more']],
-        ['show24', ['play', 'verify', 'mods', 'game-more']],
+        ['show23', ['play', 'verify', 'mods', 'game-settings-open', 'game-more']],
+        ['show24', ['play', 'verify', 'mods', 'game-settings-open', 'game-more']],
         ['show26', ['play', 'show26-play-offline', 'verify', 'game-more']]
     ]) {
         view.id(game).click();
@@ -120,8 +120,8 @@ test('every tile has a version strip and shows its own update guidance', async (
     assert.equal(view.id('manage-updates').hidden, false);
     view.id('manage-updates').click();
     await view.clock.advance(0);
-    assert.equal(view.id('settings-page').hidden, false);
-    assert.equal(view.document.activeElement, view.id('channel-stable'));
+    assert.equal(view.id('game-settings-page').hidden, false);
+    assert.equal(view.document.activeElement, view.id('game-channel-show24'));
 });
 
 test('Home overflow exposes setup and removal, and closes on Escape and tile changes', async () => {
@@ -452,7 +452,7 @@ test('show24: Show 23 keeps its version line; Show 24 without an update shows 1.
     assert.match(view.id('game-meta').textContent, /^Game 1\.00(?! \()/);
 });
 
-test('show24: Settings > Updates has a Show 24 engine and server row that never claims a launcher runtime', async () => {
+test('show24: Updates has a Show 24 engine and server row that never claims a launcher runtime', async () => {
     const channel = game => ({ game, setting: '', channel: 'stable', installed: game === 'show23' ? '0.2.9' : '',
         bundled: game === 'show23' ? '0.2.9' : '', phase: game === 'show23' ? 'up-to-date' : 'unpublished', busy: false,
         latest: '', prerelease: false, missing: 0, done: 0, total: 0, error: '', checkedAt: 1 });
@@ -467,7 +467,7 @@ test('show24: Settings > Updates has a Show 24 engine and server row that never 
     await view.clock.advance(0);
     const rows = view.id('game-channels').querySelectorAll('.game-group');
     assert.deepEqual(rows.map(row => row.dataset.gameGroup), ['show23', 'show24'], 'no row for the fixture');
-    assert.equal(view.id('game-channel-version-show24').textContent, 'Engine and server · —');
+    assert.equal(view.id('game-channel-version-show24').textContent, 'Engine and server —');
     assert.equal(view.id('game-channel-status-show24').textContent,
         'No engine and server update has been published on this channel yet.');
     assert.doesNotMatch(view.id('game-channel-status-show24').textContent, /Included with the launcher/);
@@ -490,7 +490,7 @@ test('show24: every language carries the no-engine notice', async () => {
     i18n.setLanguage('en');
 });
 
-test('Settings has one row each for Show 23 and Show 24 and omits Show 26', async () => {
+test('game update groups follow the descriptors and omit the fixture', async () => {
     const view = open({
         'get-games': [show23, show24, show26, fixture],
         'get-show24': setUpWithoutRuntime,
@@ -506,18 +506,18 @@ test('Settings has one row each for Show 23 and Show 24 and omits Show 26', asyn
     const box = view.id('game-channels');
     const groups = box.querySelectorAll('.game-group');
     assert.deepEqual(groups.map(group => group.dataset.gameGroup), ['show23', 'show24'], 'no group for the fixture');
-    assert.deepEqual(groups.map(group => group.querySelector('.game-group-h').textContent), ['MLB The Show 23', 'MLB The Show 24']);
-    assert.equal(view.id('settings-updates').querySelector('table'), null);
-    assert.equal(view.id('launcher-installed-version').textContent, '1.0.0');
-    assert.equal(groups[0].contains(view.id('settings-update-runtime')), true);
+    assert.deepEqual(groups.map(group => group.getAttribute('aria-labelledby').replace('game-group-', '')), ['show23', 'show24']);
+    assert.equal(view.id('settings-launcher').querySelector('table'), null);
+    assert.equal(view.id('launcher-installed-version').textContent, 'Launcher version 1.0.0');
+    assert.equal(groups[0].contains(view.id('settings-update-runtime-show23')), true);
     assert.equal(groups[1].contains(view.id('settings-update-runtime-show24')), true);
     assert.equal(view.id('settings-update-runtime-show24').hidden, true);
     assert.equal(view.id('settings-rollback-runtime-show24').hidden, true);
-    assert.equal(view.id('game-channel-show24').getAttribute('aria-label'), 'MLB The Show 24 · Update channel');
+    assert.equal(groups[1].querySelector('label').getAttribute('for'), 'game-channel-show24');
     for (const language of ['fr', 'es', 'ru']) {
         view.window.LauncherI18n.setLanguage(language);
         view.window.GameChannelView.render();
-        const label = view.id('game-channel-version-show24').textContent.split(' · ')[0];
+        const label = view.id('game-channel-version-show24').textContent.replace(/ —$/, '');
         assert.ok(label && !label.includes('{{') && label !== 'gameChannel.name' && label !== 'Engine and server', language);
         assert.equal(view.id('game-group-show24').textContent, 'MLB The Show 24', 'game names are not translated');
     }
@@ -540,7 +540,7 @@ test('Show 24 update and restore actions send the selected version to its own ru
     });
     view.window.showMessageBox = async () => 1;
     await view.clock.advance(0);
-    view.id('settings').click();
+    view.id('game-settings-open').click();
     await view.clock.advance(0);
     const update = view.id('settings-update-runtime-show24');
     const restore = view.id('settings-rollback-runtime-show24');

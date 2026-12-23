@@ -352,7 +352,8 @@ for (const operation of ['update', 'rollback']) {
         await view.clock.advance(1000);
         assert.ok(statusReads() > initial, 'the availability poll is active');
 
-        view.id(updating ? 'play' : 'settings-rollback-runtime').click();
+        if (!updating) view.id('game-settings-open').click();
+        view.id(updating ? 'play' : 'settings-rollback-runtime-show23').click();
         await view.clock.until(() => view.sent('get-runtime-repair').length, 1000, 'the runtime change');
         assert.equal(view.sent('change-runtime')[0].payload.operation, operation);
         const duringChange = statusReads();
@@ -668,7 +669,7 @@ test('game updates: a new runtime that fails its check is undone and the previou
     await stuck.clock.until(() => stuck.prompts.length === 2, 30000, 'the message');
     await stuck.clock.advance(1000);
     assert.match(stuck.prompts[1].body, /^MLB The Show 23 0\.2\.10 is installed but didn't pass its check: The engine files do not match/);
-    assert.match(stuck.prompts[1].body, /Restore previous in Settings > Updates\.$/);
+    assert.match(stuck.prompts[1].body, /the game’s Settings > Updates and choose Restore previous\.$/);
     assert.equal(stuck.sent('play-show23').length, 0, 'never plays a runtime that failed its check');
     assert.equal(stuck.sent('change-runtime').length, 1);
 });

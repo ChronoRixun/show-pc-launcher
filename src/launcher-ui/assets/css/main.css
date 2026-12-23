@@ -233,7 +233,7 @@ svg { flex: none; }
 .pill.bad { background: var(--danger-soft); color: var(--danger-text); }
 .pill.accent { background: var(--accent-soft); color: var(--accent); }
 .pill svg.icon { width: 13px; height: 13px; }
-#game-update-badge { margin-left: 8px; }
+#game-update-badge { margin-left: 8px; cursor: pointer; border: 0; }
 #game-update-badge.warn { background: var(--warning-soft); color: var(--warning-text); }
 .tag {
   display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px;
@@ -328,13 +328,12 @@ svg { flex: none; }
 .update-row .game-group-h, .update-row .update-version, .update-controls .btn, .update-controls select { white-space: nowrap; }
 .update-controls { display: flex; flex: 0 1 max-content; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 8px; max-width: 100%; }
 .update-controls > .actions { display: contents; }
-.game-channels { container-type: inline-size; }
-.set-row.game-group {
-  display: grid; grid-template-columns: minmax(0, 1fr) max-content;
-}
-.settings-grid .set-row.game-group > div:first-child { min-width: 0; }
-.game-group .update-controls { display: grid; justify-items: end; }
-.game-group .update-controls select { width: 15rem; }
+.game-group .update-controls { display: grid; justify-items: end; align-self: center; }
+.game-channel-row .select-wrap, .game-graphics .select-wrap { width: 15rem; max-width: 100%; }
+.game-channel-row select, .game-graphics select { width: 100%; white-space: nowrap; }
+.game-channel-row + .game-version-row { align-items: center; }
+.game-version-row h3 { margin: 0; font-size: inherit; }
+#setup-game-updates { margin-top: 20px; max-width: 960px; }
 .update-details {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px;
   color: var(--text-3); font: 400 12.5px/1.45 var(--font-ui); overflow-wrap: anywhere;
@@ -350,10 +349,6 @@ svg { flex: none; }
 .download-file .update-link + .update-link { margin-inline-start: 12px; }
 .download-file-copy { margin: 0 0 4px; white-space: pre-line; overflow-wrap: anywhere; }
 #setup-zip-import:not([hidden]) { display: block; }
-@container (max-width: 42rem) {
-  .set-row.game-group { grid-template-columns: minmax(0, 1fr); }
-  .game-group .update-controls { justify-items: start; }
-}
 .setup-advanced > summary { cursor: pointer; color: var(--accent); font-size: 13px; }
 .setup-advanced[open] > summary { margin-bottom: 12px; }
 .show26-fresh { display: block; margin-top: 12px; }

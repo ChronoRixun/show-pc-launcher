@@ -26,6 +26,7 @@
         <symbol id="icon-maximize" viewBox="0 0 24 24"><path d="M6 6h12v12H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="icon-restore" viewBox="0 0 24 24"><path d="M8 5h11v11M5 8h11v11H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="icon-gear" viewBox="0 0 24 24"><path d="M10 3h4l.7 2.5 2 .9 2.3-.9 2 3.5-1.7 1.7v2.5l1.7 1.7-2 3.5-2.3-.9-2 .9L14 21h-4l-.7-2.5-2-.9-2.3.9-2-3.5 1.7-1.7v-2.5L3 9l2-3.5 2.3.9 2-.9L10 3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
         <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h5m4 0h9M7 4h4v4H7zm6 6h4v4h-4zM8 16h4v4H8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="icon-support" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM6 6l3 3m6 6 3 3M18 6l-3 3m-6 6-3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="icon-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5zm4 4h8m-8 3h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -100,7 +101,7 @@
                         <div class="hero-card hero-card-blank" id="hero-card-blank" aria-hidden="true" hidden></div>
                         <div class="hero-info">
                             <span class="pill warn" id="game-pill" role="status"><i class="dot warn" id="game-state-dot" aria-hidden="true"></i><span id="game-state">Not set up</span></span>
-                            <span class="pill accent" id="game-update-badge" role="status" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-download"></use></svg><span id="game-update-badge-text"></span></span>
+                            <button type="button" class="pill accent" id="game-update-badge" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-download"></use></svg><span id="game-update-badge-text" aria-live="polite"></span></button>
                             <h1 class="hero-title" id="hero-title">MLB The Show 23</h1>
                             <div class="hero-meta" id="game-meta"></div>
                             <div class="hero-meta" id="game-update-controls" hidden>
@@ -114,6 +115,7 @@
                                 <button type="button" class="btn btn-primary" id="stop-play" hidden data-i18n="play.stop">Stop</button>
                                 <button type="button" class="btn btn-secondary" id="verify"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-shield"></use></svg><span data-i18n="game.verify">Verify Files</span></button>
                                 <button type="button" class="btn btn-secondary" id="mods" data-view-target="mods-panel"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-layers"></use></svg><span data-i18n="game.mods">Mods</span></button>
+                                <button type="button" class="btn btn-secondary" id="game-settings-open" data-view-target="game-settings-page" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-gear"></use></svg><span data-i18n="settings.title">Settings</span></button>
                                 <button type="button" class="btn btn-secondary" id="versus-open" data-view-target="versus-panel" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-versus"></use></svg><span data-i18n="versus.button">Head-to-head</span></button>
                                 <button type="button" class="btn btn-ghost" id="match-data-open" data-i18n="matchData.button" hidden>Match data</button>
                                 <div class="game-overflow" hidden>
@@ -198,7 +200,7 @@
                             <div class="actions">
                                 <button type="button" class="btn btn-primary" id="home-runtime-action"></button>
                                 <button type="button" class="btn btn-secondary" id="home-runtime-cancel" data-i18n="common.cancel" hidden>Cancel</button>
-                                <button type="button" class="update-link" id="home-runtime-zip" data-i18n="gameChannel.homeZip">Or import a downloaded ZIP in Settings &gt; Updates</button>
+                                <button type="button" class="update-link" id="home-runtime-zip" data-i18n="gameChannel.homeZip">Or import a downloaded ZIP</button>
                             </div>
                         </div>
                         <button type="button" class="btn btn-secondary" id="repair-runtime" data-i18n="runtimeRepair.button" hidden>Repair runtime</button>
@@ -438,6 +440,9 @@
                             <div class="actions"><button type="button" class="btn btn-primary" id="setup-done" hidden><span data-i18n="inPlace.home">Back to game</span></button><button type="button" class="btn btn-secondary" id="setup-edit"><span data-i18n="setup.backTo">Back to set up</span></button><button type="button" class="btn btn-primary" id="setup-retry"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-refresh"></use></svg><span data-i18n="setup.tryAgain">Try again</span></button></div>
                         </footer>
                     </div>
+                    <section class="panel" id="setup-game-updates" hidden>
+                        <h2 class="section-h" tabindex="-1" data-i18n="settings.updates">Updates</h2>
+                    </section>
                 </section>
 
                 <section id="mods-panel" class="page page-section" data-page-parent="game" hidden>
@@ -450,6 +455,81 @@
                     </header>
                     <div id="show23-mods-panel" class="mods-view"></div>
                 </section>
+
+                <section id="game-settings-page" class="page page-section" data-page-parent="game" hidden>
+                    <header class="page-head">
+                        <nav class="crumb" data-i18n-aria="settings.title" aria-label="Settings"><button id="game-settings-back" type="button" data-page-back>MLB The Show 23</button><span aria-hidden="true">/</span><span data-i18n="settings.title">Settings</span></nav>
+                        <div>
+                            <h1 class="page-title" data-i18n="settings.title">Settings</h1>
+                            <p class="page-lede" id="game-settings-lede"></p>
+                        </div>
+                    </header>
+                    <div class="settings-grid">
+                        <section class="panel game-graphics" id="game-settings-graphics">
+                            <h2 class="section-h" data-i18n="settings.graphics">Graphics</h2>
+                            <p class="set-help" id="game-settings-status" role="status" hidden></p>
+                            <div class="set-row" id="resolution-row" hidden>
+                                <div>
+                                    <label for="resolution" data-i18n="resolution.label">Resolution</label>
+                                    <span class="set-help" id="resolution-help" data-i18n="resolution.help">Higher looks sharper; the game's frame rate is mostly limited by the processor.</span>
+                                </div>
+                                <div class="select-wrap">
+                                    <select id="resolution" aria-describedby="resolution-help">
+                                        <option value="720p" data-i18n="resolution.720p">720p (1280×720)</option>
+                                        <option value="1080p" data-i18n="resolution.1080p" selected>1080p (1920×1080)</option>
+                                    </select>
+                                    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg>
+                                </div>
+                            </div>
+                            <div class="set-row" id="show26-render-row" hidden>
+                                <div>
+                                    <label for="show26-render-size" data-i18n="show26Render.label">Render size</label>
+                                    <p class="set-help" id="show26-render-help" data-i18n="show26Render.help">Lower sizes use less video memory. Try 1080p, then 720p, if the field is slow on a graphics card with 8 GB or less.</p>
+                                    <p class="set-help" id="show26-render-needs" hidden></p>
+                                    <p class="set-help" id="show26-render-result" role="status" hidden></p>
+                                    <p class="set-help" id="show26-render-auto" role="status" hidden></p>
+                                </div>
+                                <div class="select-wrap">
+                                    <select id="show26-render-size" aria-describedby="show26-render-help show26-render-needs show26-render-result show26-render-auto" disabled>
+                                        <option value="full">Full</option>
+                                        <option value="1080p">1080p</option>
+                                        <option value="900p" disabled>900p</option>
+                                        <option value="720p" disabled>720p</option>
+                                    </select>
+                                    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg>
+                                </div>
+                            </div>
+                            <div class="set-row" id="show26-shadows-row" hidden>
+                                <div>
+                                    <span class="set-name" id="show26-shadows-label" data-i18n="show26Shadows.label">Lighter shadows (saves video memory)</span>
+                                    <p class="set-help" id="show26-shadows-help" data-i18n="show26Shadows.help">Uses smaller shadow maps, about 200 MB less video memory, slightly softer shadows near objects.</p>
+                                    <p class="set-help" id="show26-shadows-auto" role="status" hidden></p>
+                                    <p class="set-help" id="show26-shadows-result" role="status" hidden></p>
+                                </div>
+                                <div class="seg toggle-group" id="show26-shadows" role="radiogroup" aria-labelledby="show26-shadows-label" aria-describedby="show26-shadows-help show26-shadows-auto show26-shadows-result">
+                                    <button type="button" class="toggle-btn on" id="show26-shadows-choice-auto" role="radio" aria-checked="true" tabindex="0" data-choice="auto"><span data-i18n="show26Shadows.auto">Auto</span></button>
+                                    <button type="button" class="toggle-btn" id="show26-shadows-choice-on" role="radio" aria-checked="false" tabindex="-1" data-choice="on"><span data-i18n="show26Shadows.on">On</span></button>
+                                    <button type="button" class="toggle-btn" id="show26-shadows-choice-off" role="radio" aria-checked="false" tabindex="-1" data-choice="off"><span data-i18n="show26Shadows.off">Off</span></button>
+                                </div>
+                            </div>
+                            <div class="set-row" id="show26-spread-lighting-row" hidden>
+                                <div>
+                                    <span class="set-name" id="show26-spread-lighting-label" data-i18n="show26SpreadLighting.label">Shorter pause before pitches (experimental)</span>
+                                    <p class="set-help" id="show26-spread-lighting-help" data-i18n="show26SpreadLighting.help">The stadium lighting can change up to a few minutes of game time late. Applies the next time you Play.</p>
+                                    <p class="set-help" id="show26-spread-lighting-result" role="status" hidden></p>
+                                </div>
+                                <div class="seg toggle-group" id="show26-spread-lighting" role="radiogroup" aria-labelledby="show26-spread-lighting-label" aria-describedby="show26-spread-lighting-help show26-spread-lighting-result">
+                                    <button type="button" class="toggle-btn" id="show26-spread-lighting-choice-on" role="radio" aria-checked="false" tabindex="-1" data-choice="on"><span data-i18n="show26Shadows.on">On</span></button>
+                                    <button type="button" class="toggle-btn on" id="show26-spread-lighting-choice-off" role="radio" aria-checked="true" tabindex="0" data-choice="off"><span data-i18n="show26Shadows.off">Off</span></button>
+                                </div>
+                            </div>
+                        </section>
+                        <section class="panel" id="game-settings-updates">
+                            <h2 class="section-h" tabindex="-1" data-i18n="settings.updates">Updates</h2>
+                        </section>
+                    </div>
+                </section>
+                <div id="game-channels" hidden></div>
 
                 <section id="versus-panel" class="page page-section" data-page-parent="game" hidden>
                     <header class="page-head">
@@ -517,8 +597,8 @@
                     <header class="page-head"><h1 class="page-title" data-i18n="settings.title">Settings</h1></header>
                     <div class="settings-grid">
                         <p class="status-line" id="settings-status" role="status" hidden></p>
-                        <section class="panel" id="settings-game">
-                            <h2 class="section-h" data-i18n="settings.game">Game</h2>
+                        <section class="panel" id="settings-all-games">
+                            <h2 class="section-h" data-i18n="settings.allGames">All games</h2>
                             <div class="set-row">
                                 <div>
                                     <label for="player-name" data-i18n="playerName.label">Player name</label>
@@ -528,19 +608,6 @@
                                 <div class="row settings-inputs">
                                     <input id="player-name" class="path" type="text" autocomplete="off" aria-describedby="player-name-help player-name-status" data-autofocus>
                                     <button id="save-player-name" type="button" class="btn btn-secondary" data-i18n="playerName.save">Save</button>
-                                </div>
-                            </div>
-                            <div class="set-row">
-                                <div>
-                                    <label for="resolution" data-i18n="resolution.label">Resolution (MLB The Show 20, 23 and 24)</label>
-                                    <span class="set-help" id="resolution-help" data-i18n="resolution.help">Higher looks sharper; the game's frame rate is mostly limited by the processor.</span>
-                                </div>
-                                <div class="select-wrap">
-                                    <select id="resolution" aria-describedby="resolution-help">
-                                        <option value="720p" data-i18n="resolution.720p">720p (1280×720)</option>
-                                        <option value="1080p" data-i18n="resolution.1080p" selected>1080p (1920×1080)</option>
-                                    </select>
-                                    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg>
                                 </div>
                             </div>
                             <div class="set-row">
@@ -554,81 +621,27 @@
                                 </div>
                                 <input class="switch" type="checkbox" id="discord-presence" role="switch" aria-describedby="discord-presence-help">
                             </div>
-                            <div class="set-row" id="show26-render-row" hidden>
-                                <div>
-                                    <label for="show26-render-size" data-i18n="show26Render.label">MLB The Show 26 render size</label>
-                                    <p class="set-help" id="show26-render-scope" data-i18n="show26Render.scope">MLB The Show 26 uses this render size. The Resolution setting above applies to the other games.</p>
-                                    <p class="set-help" id="show26-render-help" data-i18n="show26Render.help">Lower sizes use less video memory. Try 1080p, then 720p, if the field is slow on a graphics card with 8 GB or less.</p>
-                                    <p class="set-help" id="show26-render-needs" hidden></p>
-                                    <p class="set-help" id="show26-render-result" role="status" hidden></p>
-                                    <p class="set-help" id="show26-render-auto" role="status" hidden></p>
-                                </div>
-                                <div class="select-wrap">
-                                    <select id="show26-render-size" aria-describedby="show26-render-scope show26-render-help show26-render-needs show26-render-result show26-render-auto" disabled>
-                                        <option value="full">Full</option>
-                                        <option value="1080p">1080p</option>
-                                        <option value="900p" disabled>900p</option>
-                                        <option value="720p" disabled>720p</option>
-                                    </select>
-                                    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg>
-                                </div>
-                            </div>
-                            <div class="set-row" id="show26-shadows-row" hidden>
-                                <div>
-                                    <span class="set-name" id="show26-shadows-label" data-i18n="show26Shadows.label">Lighter shadows (saves video memory)</span>
-                                    <p class="set-help" id="show26-shadows-help" data-i18n="show26Shadows.help">Uses smaller shadow maps, about 200 MB less video memory, slightly softer shadows near objects.</p>
-                                    <p class="set-help" id="show26-shadows-auto" role="status" hidden></p>
-                                    <p class="set-help" id="show26-shadows-result" role="status" hidden></p>
-                                </div>
-                                <div class="seg toggle-group" id="show26-shadows" role="radiogroup" aria-labelledby="show26-shadows-label" aria-describedby="show26-shadows-help show26-shadows-auto show26-shadows-result">
-                                    <button type="button" class="toggle-btn on" id="show26-shadows-choice-auto" role="radio" aria-checked="true" tabindex="0" data-choice="auto"><span data-i18n="show26Shadows.auto">Auto</span></button>
-                                    <button type="button" class="toggle-btn" id="show26-shadows-choice-on" role="radio" aria-checked="false" tabindex="-1" data-choice="on"><span data-i18n="show26Shadows.on">On</span></button>
-                                    <button type="button" class="toggle-btn" id="show26-shadows-choice-off" role="radio" aria-checked="false" tabindex="-1" data-choice="off"><span data-i18n="show26Shadows.off">Off</span></button>
-                                </div>
-                            </div>
-                            <div class="set-row" id="show26-spread-lighting-row" hidden>
-                                <div>
-                                    <span class="set-name" id="show26-spread-lighting-label" data-i18n="show26SpreadLighting.label">Shorter pause before pitches (experimental)</span>
-                                    <p class="set-help" id="show26-spread-lighting-help" data-i18n="show26SpreadLighting.help">The stadium lighting can change up to a few minutes of game time late. Applies the next time you Play.</p>
-                                    <p class="set-help" id="show26-spread-lighting-result" role="status" hidden></p>
-                                </div>
-                                <div class="seg toggle-group" id="show26-spread-lighting" role="radiogroup" aria-labelledby="show26-spread-lighting-label" aria-describedby="show26-spread-lighting-help show26-spread-lighting-result">
-                                    <button type="button" class="toggle-btn" id="show26-spread-lighting-choice-on" role="radio" aria-checked="false" tabindex="-1" data-choice="on"><span data-i18n="show26Shadows.on">On</span></button>
-                                    <button type="button" class="toggle-btn on" id="show26-spread-lighting-choice-off" role="radio" aria-checked="true" tabindex="0" data-choice="off"><span data-i18n="show26Shadows.off">Off</span></button>
-                                </div>
+                            <div class="set-row">
+                                <label for="minimize-on-play" data-i18n="settings.minimizeOnPlay">Minimize the launcher while a game runs</label>
+                                <input class="switch" type="checkbox" id="minimize-on-play" role="switch">
                             </div>
                         </section>
-                        <section class="panel" id="settings-updates">
-                            <h2 class="section-h" data-i18n="settings.updates">Updates</h2>
-                            <div class="spread channel-settings">
-                                <div><strong id="channel-label" data-i18n="updateChannel.label">Update channel</strong><p class="small faint" data-i18n="updateChannel.help">Beta gets test versions early. You can switch back to Stable any time.</p></div>
+                        <section class="panel" id="settings-launcher">
+                            <h2 class="section-h" data-i18n="settings.launcherGroup">Launcher</h2>
+                            <div class="set-row">
+                                <label for="language" data-i18n="settings.language">Language</label>
+                                <div class="select-wrap"><select id="language"><option value="en">English</option><option value="fr">Français</option><option value="es">Español</option><option value="ru">Русский</option></select><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg></div>
+                            </div>
+                            <div class="set-row channel-settings">
+                                <div><span class="set-name" id="channel-label" data-i18n="updateChannel.label">Update channel</span><p class="set-help" data-i18n="updateChannel.help">Beta gets test versions early. You can switch back to Stable any time. Games follow this unless you choose otherwise on their page.</p></div>
                                 <div class="seg toggle-group" id="channel" role="radiogroup" aria-labelledby="channel-label">
                                     <button type="button" class="toggle-btn on" id="channel-stable" role="radio" aria-checked="true" tabindex="0" data-choice="stable"><span data-i18n="updateChannel.stable">Stable</span></button>
                                     <button type="button" class="toggle-btn" id="channel-beta" role="radio" aria-checked="false" tabindex="-1" data-choice="beta"><i class="dot warn" aria-hidden="true"></i><span data-i18n="updateChannel.beta">Beta</span></button>
                                 </div>
                             </div>
-                            <div class="game-channels" id="game-channels" hidden></div>
-                            <div class="set-row update-row" id="legacy-runtime-row">
-                                <div>
-                                    <h3 class="game-group-h">MLB The Show 23</h3>
-                                    <span class="set-help update-version" id="legacy-runtime-version"></span>
-                                    <span class="set-help" id="legacy-runtime-status"></span>
-                                    <div class="update-details" id="legacy-runtime-details">
-                                        <button type="button" class="update-link" id="settings-rollback-runtime" hidden>Restore previous engine and server</button>
-                                        <p id="settings-runtime-note" hidden></p>
-                                        <p id="settings-runtime-result" role="status" hidden></p>
-                                    </div>
-                                </div>
-                                <div class="update-controls" id="runtime-actions">
-                                    <div class="actions" id="runtime-action-buttons" hidden>
-                                        <button type="button" class="btn btn-secondary" id="settings-update-runtime" data-i18n="runtimeChange.update" hidden>Update engine and server</button>
-                                    </div>
-                                </div>
-                            </div>
                             <div class="set-row update-row" id="launcher-update-row">
                                 <div>
-                                    <h3 class="game-group-h" data-i18n="settings.launcher">Launcher</h3>
-                                    <span class="set-help update-version" id="launcher-installed-version"></span>
+                                    <span class="set-name update-version" id="launcher-installed-version"></span>
                                     <span class="set-help part-status" id="part-status-launcher" role="status"></span>
                                     <div class="update-details"><div class="download-file" id="launcher-settings-import" hidden></div></div>
                                 </div>
@@ -636,29 +649,18 @@
                                     <button type="button" class="btn btn-secondary" id="launcher-settings-update" hidden></button>
                                     <button type="button" class="btn btn-ghost" id="switch-stable" hidden><span data-i18n="settings.goStable">Switch back to Stable</span></button>
                                     <button type="button" class="btn btn-ghost" id="retry-launcher-version" hidden></button>
+                                    <button type="button" class="btn btn-secondary btn-sm" id="check-parts"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-refresh"></use></svg><span data-i18n="settings.check">Check for updates</span></button>
                                 </div>
                             </div>
-                            <div class="actions settings-actions">
-                                <button type="button" class="btn btn-secondary" id="check-parts"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-refresh"></use></svg><span data-i18n="settings.check">Check for updates</span></button>
+                            <div class="actions" id="launcher-checked-row">
                                 <time class="small faint checked" id="parts-checked" hidden></time>
                             </div>
                             <p class="status-line" id="update-status" role="status" hidden></p>
-                        </section>
-                        <section class="panel" id="settings-launcher">
-                            <h2 class="section-h" data-i18n="settings.launcherGroup">Launcher</h2>
                             <div class="set-row">
                                 <div><label for="offline" data-i18n="settings.offline">Offline mode</label><span class="set-help" data-i18n="settings.offlineHelp">Release checks and downloads are disabled after restarting in offline mode.</span></div>
                                 <input class="switch" type="checkbox" id="offline" role="switch">
                             </div>
                             <div class="set-row" id="offline-status" hidden><span class="small faint" data-i18n="settings.offlineActive">Offline mode is active.</span><button type="button" class="btn btn-ghost btn-sm" id="restart-online"><span data-i18n="settings.restartOnline">Restart online</span></button></div>
-                            <div class="set-row">
-                                <label for="minimize-on-play" data-i18n="settings.minimizeOnPlay">Minimize the launcher while a game runs</label>
-                                <input class="switch" type="checkbox" id="minimize-on-play" role="switch">
-                            </div>
-                            <div class="set-row">
-                                <label for="language" data-i18n="settings.language">Language</label>
-                                <div class="select-wrap"><select id="language"><option value="en">English</option><option value="fr">Français</option><option value="es">Español</option><option value="ru">Русский</option></select><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg></div>
-                            </div>
                             <div class="set-row">
                                 <div><span class="set-name" id="location-label" data-i18n="settings.mode">Data location</span><span class="set-help" data-i18n="settings.locationHelp">Installed keeps data in AppData. Portable keeps it next to the launcher.</span></div>
                                 <div class="actions settings-controls">
