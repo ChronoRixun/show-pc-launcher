@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.16-beta.2 (Beta)
+
+- **Fixed:** with MLB The Show 26 set up, the launcher could crash while closing if you closed it within seconds of opening it, and it could then say that it did not open.
+
 ## 1.9.16-beta.1 (Beta)
 
 - **MLB The Show 26:** new setting **Shorter pause before pitches (experimental)** in **Settings > Game**, off by default. With it on, the stadium lighting can change up to a few minutes of game time late. It appears when your Show 26 package supports it, from 0.1.18-beta.4 on.
