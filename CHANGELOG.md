@@ -10,7 +10,7 @@
 - **MLB The Show 26:** cleaning up old copies also archives saves that would otherwise be lost.
 - **MLB The Show 26:** settings that your package offers no longer disappear when the launcher's check of the package fails once after an update.
 - **Start over in Diamond Dynasty** appears in a game's **⋯** menu when its installed version supports it. Your old progress is kept as a copy.
-- **After a launcher update,** closing the new version before it has finished opening no longer counts as a failed start.
+- If you closed the launcher maximized, its window now appears when it has finished opening, instead of empty at first.
 - **Downloads:** new players can use `show-pc-<version>.zip`, which extracts to a folder with a short name. Updates work as before.
 
 ## 1.9.16-beta.2 (Beta)

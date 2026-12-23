@@ -244,7 +244,8 @@ namespace cef
         }
         else if (bounds.maximized)
         {
-            ShowWindow(this->get_window(), SW_MAXIMIZE);
+            // Like any other start, the window appears with the page's "show": nobody can close it before it is ready.
+            SetPropA(this->get_window(), brand::prop_start_maximized, reinterpret_cast<HANDLE>(1));
         }
     }
 

@@ -157,13 +157,14 @@ namespace commands::ui_commands
             auto* const window = cef_ui.get_window();
             if (!window) return;
 
+            const bool start_maximized = RemovePropA(window, brand::prop_start_maximized) != nullptr;
             // Preserve the window's current state. SW_SHOWDEFAULT would un-maximize a
             // window that was restored maximized on launch, and clobber the saved flag.
             if (IsIconic(window))
             {
                 ShowWindow(window, SW_RESTORE);
             }
-            else if (IsZoomed(window))
+            else if (start_maximized || IsZoomed(window))
             {
                 ShowWindow(window, SW_SHOWMAXIMIZED);
             }
