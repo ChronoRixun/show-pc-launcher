@@ -2417,6 +2417,15 @@ namespace commands::show26_preview
         return location;
     }
 
+    mods_package mods_tools()
+    {
+        const auto state = persistent::read(install_root());
+        if (!state.valid) return {};
+        const auto package = state.selected() ? managed_runtime(state.selected()) : show26::read_package(read_selection().runtime);
+        if (!package.error.empty()) return {};
+        return {package.root, package.python};
+    }
+
     void start_over_command(bool start, rapidjson::Document& response)
     {
         std::lock_guard lock(mutex);

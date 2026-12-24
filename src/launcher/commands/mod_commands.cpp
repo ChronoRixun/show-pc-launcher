@@ -4,6 +4,7 @@
 #include "show26_preview.hpp"
 #include "cef/cef_ui.hpp"
 #include "mods/game_mods.hpp"
+#include "mods/korean_pack.hpp"
 #include "games/game.hpp"
 #include "games/show26.hpp"
 #include "games/show24/faces.hpp"
@@ -19,8 +20,10 @@
 #include <utils/io.hpp>
 #include <utils/logger.hpp>
 #include <utils/nt.hpp>
+#include <utils/properties.hpp>
 #include <utils/string.hpp>
 #include <utils/test_instance.hpp>
+#include <versions/update_fixture.hpp>
 
 #include <thread>
 
@@ -47,6 +50,7 @@ namespace commands::mod_commands
             std::string name;
             std::string error;
             game_mods::error_detail detail;
+            std::optional<unsigned> korean; // making the Korean translation: percent done
         };
 
         std::mutex jobs_mutex_;
@@ -163,6 +167,34 @@ namespace commands::mod_commands
             }
             return mods_target{key, *path, game_base(*config, *path),
                 folder_entries_allowed(config->descriptor, *path)};
+        }
+
+        // The Korean community's own ZIP, which the installed Show 26 package turns into a pack.
+        std::optional<std::string> import_korean(const mods_target& target, const std::filesystem::path& source,
+                                                 std::string& error, game_mods::error_detail& detail)
+        {
+            const auto refuse = [&](const char* code) -> std::optional<std::string>
+            {
+                detail = {code, {}};
+                error = "The Korean translation could not be installed.";
+                return std::nullopt;
+            };
+            if (utils::io::directory_exists(game_mods::mods_folder(target.install) / korean_pack::folder_name)) return refuse("koreanInstalled");
+            const auto package = show26_preview::mods_tools();
+            const auto tool = package.root.empty() ? std::nullopt : korean_pack::find_tool(package.root, package.python);
+            if (!tool) return refuse("koreanNeedsPackage");
+            const auto name = game_mods::import_made(target.install, korean_pack::folder_name,
+                [&](const std::filesystem::path& pack, game_mods::error_detail& reason)
+                {
+                    return korean_pack::build(*tool, source, target.base, pack, utils::properties::get_appdata_path() / "logs" / "show26",
+                        [&](const unsigned percent)
+                        {
+                            std::lock_guard lock(jobs_mutex_);
+                            jobs_[target.key].korean = percent;
+                        }, reason);
+                }, error, target.base, detail, target.key);
+            if (!name) error = "The Korean translation could not be installed.";
+            return name;
         }
 
         void add_mod_rows(rapidjson::Value& mods, std::vector<game_mods::mod_info>&& list,
@@ -391,19 +423,37 @@ namespace commands::mod_commands
                     set_result(response, false, "A mod is already being installed for this game.");
                     return;
                 }
-                job = {true, false, {}, {}, {}};
+                job = {.active = true};
             }
 
-            std::thread([game = target->key, game_dir = target->install, base = target->base, source, is_zip,
-                         password = std::move(password), folder_files = target->folder_files]
+            std::thread([target = *target, source, is_zip, password = std::move(password)]
             {
+                const auto& game = target.key;
                 std::string error;
                 game_mods::error_detail detail;
                 std::optional<std::string> name;
                 try
                 {
-                    name = game_mods::import(game_dir, source, is_zip, error, base, password.empty() ? nullptr : &password, &detail,
-                        folder_files, game);
+                    std::string pinned(korean_pack::manifest_sha256);
+#ifdef LAUNCHER_UPDATE_FIXTURE
+                    if (const auto fixture = versions::fixture::setting("LAUNCHER_FIXTURE_KOREAN_MANIFEST"); !fixture.empty()) pinned = fixture;
+#endif
+                    const auto korean = is_zip && game == show26::key ? korean_pack::identify(source, pinned) : korean_pack::archive_kind::unrelated;
+                    if (korean == korean_pack::archive_kind::supported)
+                    {
+                        {
+                            std::lock_guard lock(jobs_mutex_);
+                            jobs_[game].korean = 0;
+                        }
+                        name = import_korean(target, source, error, detail);
+                    }
+                    else if (korean == korean_pack::archive_kind::other_version)
+                    {
+                        error = "This version of the Korean translation is not supported.";
+                        detail = {"koreanVersion", {}};
+                    }
+                    else name = game_mods::import(target.install, source, is_zip, error, target.base,
+                        password.empty() ? nullptr : &password, &detail, target.folder_files, game);
                 }
                 catch (const std::exception& e)
                 {
@@ -423,7 +473,7 @@ namespace commands::mod_commands
             set_result(response, true);
         });
 
-        // { active, finished, name, error }
+        // { active, finished, name, error, koreanPercent? }
         cef_ui.add_command("get-mod-import", [&ctx](const rapidjson::Value& value, rapidjson::Document& response)
         {
             response.SetObject();
@@ -442,6 +492,7 @@ namespace commands::mod_commands
             response.AddMember("finished", job.finished, allocator);
             response.AddMember("name", make_string(job.name, allocator), allocator);
             response.AddMember("error", make_string(job.error, allocator), allocator);
+            if (job.korean) response.AddMember("koreanPercent", *job.korean, allocator);
             add_detail(response, job.detail, allocator);
         });
 

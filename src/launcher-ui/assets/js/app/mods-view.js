@@ -644,12 +644,31 @@
 
     // A translated message for a backend error: mods.errors.<errorCode> with its values, else
     // the backend's own text.
+    // The Korean translation is for Korean players, and the launcher has no Korean: its messages carry a
+    // second line in Korean, whatever the language.
+    const KOREAN = {
+        making: '한글 모드를 만드는 중입니다… {{percent}}%',
+        made: '한글 모드가 설치되고 켜졌습니다. 이 모드에는 게임 파일 일부가 들어 있으니 공유하지 마시고, 대신 커뮤니티의 ZIP 파일을 공유해 주세요.',
+        koreanGameFile: '게임 파일이 원본이 아니어서 한글 모드를 만들 수 없습니다. 게임 설정(Set up)에서 패치하지 않은 원본 게임 폴더를 선택해 주세요.',
+        koreanGameFolder: '게임 폴더를 찾을 수 없습니다. 게임 설정(Set up)에서 원본 게임 폴더를 다시 선택해 주세요.',
+        koreanSpace: '디스크 공간이 부족합니다. 런처가 있는 드라이브에 약 {{size}}가 필요합니다.',
+        koreanZip: 'ZIP 파일이 손상되었거나 변경되었습니다. 한글 패치를 다시 내려받아 주세요.',
+        koreanVersion: '이 버전의 한글 패치는 지원하지 않습니다. 통합 한글패치 066의 원본 ZIP 파일을 선택해 주세요.',
+        koreanInstalled: '한글 모드가 이미 설치되어 있습니다. 다시 만들려면 먼저 삭제해 주세요.',
+        koreanNeedsPackage: '현재 설치된 Show 26 패키지에는 이 기능이 없습니다. MLB The Show 26 > Settings > Updates에서 Beta를 선택하고 업데이트해 주세요.',
+        koreanFailed: '한글 모드를 만들지 못했습니다. Support 페이지에서 로그를 저장해 문의해 주세요.'
+    };
+
+    function withKorean(text, key, values = {}) {
+        return KOREAN[key] ? text + '\n' + KOREAN[key].replace(/\{\{(\w+)\}\}/g, (_, name) => values[name] ?? '') : text;
+    }
+
     function modError(source) {
         const code = source && source.errorCode;
         if (code) {
             const key = 'mods.errors.' + code;
             const text = t(key, source.errorValues || {});
-            if (text !== key) return text;
+            if (text !== key) return withKorean(text, code, source.errorValues);
         }
         return (source && source.error) || t('mods.installFailed');
     }
@@ -749,6 +768,7 @@
             s.importing = label;
             showStatus(gameId, t('mods.installing', { name: label }));
             const job = await waitForImport(gameId);
+            const korean = job && Number.isInteger(job.koreanPercent);
             s.importing = null;
             // An encrypted ZIP: ask for the password, again after a wrong one; Cancel stops.
             if (job && (job.errorCode === 'passwordRequired' || job.errorCode === 'wrongPassword')) {
@@ -760,7 +780,7 @@
             if (job && (job.error || job.errorCode)) {
                 showStatus(gameId, modError(job), 'error');
             } else {
-                showStatus(gameId, '');
+                showStatus(gameId, korean ? withKorean(t('mods.koreanMade'), 'made') : '');
                 window.showToast(t('mods.installed', { name: (job && job.name) || '' }), 'success');
             }
             return load(gameId);
@@ -776,6 +796,10 @@
                 return { active: false, finished: true, error: String(error.message || error) };
             }
             if (!job || !job.active) return job;
+            if (Number.isInteger(job.koreanPercent)) {
+                const values = { percent: job.koreanPercent };
+                showStatus(gameId, withKorean(t('mods.koreanMaking', values), 'making', values));
+            }
             await new Promise(resolve => setTimeout(resolve, 300));
         }
     }

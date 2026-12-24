@@ -734,6 +734,61 @@ namespace game_mods
             }
             return false;
         }
+
+        // Checks the one pack in `staging` and moves it into the mods folder, switched on. `fallback` names
+        // a pack that lies at the root of the staging folder.
+        std::optional<std::string> publish_staged(const std::filesystem::path& folder, const std::filesystem::path& staging,
+                                                  const std::filesystem::path& fallback, const std::filesystem::path& base,
+                                                  const bool folder_files, const std::string_view game,
+                                                  std::string& error, error_detail& code)
+        {
+            const auto root = find_content_root(staging);
+            if (!root)
+            {
+                set_error(error, code, "noPack", "The selected ZIP or folder must contain one content pack with a pack.json file.");
+                return std::nullopt;
+            }
+            mod_info info;
+            std::vector<overlay_entry> entries;
+            if (!read_pack(*root, base, info, entries, game))
+            {
+                error = std::move(info.error);
+                code = std::move(info.detail);
+                return std::nullopt;
+            }
+            if (!folder_files && std::ranges::any_of(entries, [](const overlay_entry& entry) { return entry.folder; }))
+            {
+                const bool show26 = game == "show26";
+                set_error(error, code, show26 ? "folderShow26" : "folderNeedsUpdate",
+                    show26 ? folder_needs_update_show26 : folder_needs_update);
+                return std::nullopt;
+            }
+            std::error_code fs_error;
+            const auto wanted = sanitize_name(utils::string::path_to_utf8(*root == staging ?
+                fallback : root->filename()));
+
+            std::lock_guard lock(mutex_);
+            const auto name = unique_name(folder, wanted);
+            if (!paths::component_from_utf8(name) || std::ranges::any_of(entries, [&](const auto& entry)
+                {
+                    if (entry.kind != 'F') return false;
+                    const auto below = entry.folder ? entry.longest_child + 1 : 0;
+                    return name.size() + 1 + entry.source.size() + below > path_limit;
+                }))
+            {
+                set_error(error, code, "nameTooLong", "The pack folder or one of its file paths is too long or unsafe.");
+                return std::nullopt;
+            }
+            std::filesystem::rename(*root, folder / utils::string::utf8_to_path(name), fs_error);
+            if (fs_error)
+            {
+                set_error(error, code, "move", "The mod could not be moved into the mods folder.");
+                return std::nullopt;
+            }
+
+            reconcile(folder);
+            return name;
+        }
     }
 
     std::string sanitize_name(std::string name)
@@ -938,52 +993,40 @@ namespace game_mods
             }
         }
 
-        const auto root = find_content_root(staging);
-        if (!root)
-        {
-            set_error(error, code, "noPack", "The selected ZIP or folder must contain one content pack with a pack.json file.");
-            return std::nullopt;
-        }
-        mod_info info;
-        std::vector<overlay_entry> entries;
-        if (!read_pack(*root, base, info, entries, game))
-        {
-            error = std::move(info.error);
-            code = std::move(info.detail);
-            return std::nullopt;
-        }
-        if (!folder_files && std::ranges::any_of(entries, [](const overlay_entry& entry) { return entry.folder; }))
-        {
-            const bool show26 = game == "show26";
-            set_error(error, code, show26 ? "folderShow26" : "folderNeedsUpdate",
-                show26 ? folder_needs_update_show26 : folder_needs_update);
-            return std::nullopt;
-        }
-        std::error_code fs_error;
-        const auto wanted = sanitize_name(utils::string::path_to_utf8(*root == staging ?
-            (is_zip ? source.stem() : source.filename()) : root->filename()));
+        return publish_staged(folder, staging, is_zip ? source.stem() : source.filename(), base, folder_files, game, error, code);
+    }
 
-        std::lock_guard lock(mutex_);
-        const auto name = unique_name(folder, wanted);
-        if (!paths::component_from_utf8(name) || std::ranges::any_of(entries, [&](const auto& entry)
-            {
-                if (entry.kind != 'F') return false;
-                const auto below = entry.folder ? entry.longest_child + 1 : 0;
-                return name.size() + 1 + entry.source.size() + below > path_limit;
-            }))
+    std::optional<std::string> import_made(const std::filesystem::path& game_dir, const std::string_view name,
+                                           const std::function<bool(const std::filesystem::path& pack, error_detail& detail)>& make,
+                                           std::string& error, const std::filesystem::path& base, error_detail& detail,
+                                           const std::string_view game)
+    {
+        detail = {};
+        const auto folder = paths::ensure_directory(mods_folder(game_dir));
+        if (folder.error != paths::path_error::none || !folder.directory)
         {
-            set_error(error, code, "nameTooLong", "The pack folder or one of its file paths is too long or unsafe.");
+            set_error(error, detail, "modsFolderUnsafe", "The mods folder is unsafe.");
             return std::nullopt;
         }
-        std::filesystem::rename(*root, folder / utils::string::utf8_to_path(name), fs_error);
-        if (fs_error)
+        const auto staging = make_staging(folder.path);
+        std::error_code failed;
+        if (!std::filesystem::create_directory(staging, failed) || failed)
         {
-            set_error(error, code, "move", "The mod could not be moved into the mods folder.");
+            set_error(error, detail, "staging", "Could not create the mod staging folder.");
             return std::nullopt;
         }
-
-        reconcile(folder);
-        return name;
+        const auto cleanup = utils::finally([&]
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(staging, ignored);
+        });
+        const auto pack = staging / utils::string::utf8_to_path(std::string(name));
+        if (!make(pack, detail))
+        {
+            error = "The mod could not be made.";
+            return std::nullopt;
+        }
+        return publish_staged(folder.path, staging, pack.filename(), base, false, game, error, detail);
     }
 
     std::optional<std::string> build_overlay(const std::filesystem::path& root, const std::vector<std::string>& files,

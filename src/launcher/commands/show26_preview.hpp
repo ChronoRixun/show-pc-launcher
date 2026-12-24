@@ -32,6 +32,12 @@ namespace commands::show26_preview
         bool overlay{};
     };
     mods_location mods_place();
+    // The selected package's folder and Python for a mod tool it carries; both empty without a usable package.
+    struct mods_package
+    {
+        std::filesystem::path root, python;
+    };
+    mods_package mods_tools();
     void channel_command(const char* command, const rapidjson::Value& request, rapidjson::Document& response);
     // -preload-stable for Show 26: resolves, downloads, verifies and assembles the newest stable set in
     // the package cache. No selection and no Set up. Returns an error (empty on success); `version`

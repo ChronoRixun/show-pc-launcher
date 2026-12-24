@@ -484,6 +484,7 @@ svg.icon { width: 16px; height: 16px; }
 .before-list .step-num { transform: none; }
 .status-line { margin: 10px 0 0; color: var(--text-2); overflow-wrap: anywhere; }
 .status-line:not([hidden]) { margin-bottom: 14px; }
+.content-packs-status { white-space: pre-line; }
 .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; width: 100%; max-width: 960px; }
 .settings-grid .panel { min-width: 0; }
 .settings-grid .set-row, .settings-grid .spread { flex-wrap: wrap; }

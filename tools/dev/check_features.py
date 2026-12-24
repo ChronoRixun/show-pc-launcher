@@ -758,7 +758,7 @@ def assert_resumed_ranges(rows, size):
     return sum(r["last"] - r["first"] + 1 for r in rows[1:])
 
 
-def show26_part_feed(version, payload, *, runnable=False, card_checks=False):
+def show26_part_feed(version, payload, *, runnable=False, card_checks=False, tools=None):
     members = {
         "runtime": {"runtime/relinker.exe": b"fixture", "runtime/libs/transfer.prx": payload},
         "server": {"server/olserver.py": b"pass"},
@@ -780,6 +780,7 @@ def show26_part_feed(version, payload, *, runnable=False, card_checks=False):
 assert sys.argv[1:] == ['--capabilities']
 print('{"schema":1,"render_sizes":["full"],"experimental_render_sizes":[],"capabilities":["card-checks-v1"]}')
 """
+    members["tools"].update(tools or {})
     assets, parts = {}, []
     compression = ZIP_DEFLATED if runnable else ZIP_STORED
     for role, files in members.items():
@@ -1354,6 +1355,103 @@ def show26_shadows(work, exe, env, name):
                 expect(environment, {**expected, "spreadLighting": "1"})
                 expect(json.loads((run / "play-args.json").read_bytes())[-2:], ["--render-1080p", "online"])
                 evidence["shadowPackage"]["largeCard" if card != "fail" else "noCard"] = environment
+    return evidence
+
+
+KOREAN_TOOL = b"""import json, pathlib, sys, time
+archive, game, pack = map(pathlib.Path, sys.argv[1:])
+assert (game / 'eboot.bin').is_file() and not pack.exists() and pack.parent.is_dir(), sys.argv
+wish = archive.with_suffix('.txt')
+if wish.is_file():
+    message, _, reason = wish.read_text().partition('|')
+    sys.stderr.write('Korean translation import failed: ' + message + '\\n' + (f'[korean26] reason={reason}\\n' if reason else ''))
+    raise SystemExit(1)
+for percent in range(0, 101, 10):
+    print(f'Building the Korean translation: {percent}%')
+    time.sleep(0.15)
+target = pack / 'PS5/UI/FRONTEND/FRONTEND.LANG_EN'
+target.parent.mkdir(parents=True)
+target.write_text('translated')
+(pack / 'pack.json').write_text(json.dumps({'name': 'Korean', 'version': '066', 'game': 'show26', 'files': [
+    {'path': 'PS5/UI/FRONTEND/FRONTEND.LANG_EN', 'source': 'PS5/UI/FRONTEND/FRONTEND.LANG_EN'}]}))
+"""
+
+
+def show26_korean_zip(work, exe, env, name):
+    """The Korean community's ZIP through Add mod: the package's tool makes the pack, with progress, errors and a refusal
+    from a package that has no tool. A stand-in tool and a synthetic manifest; the real ones are tested by hand."""
+    root = work / "korean-zip"
+    dump = root / "app0"
+    write(dump / "eboot.bin", b"synthetic executable")
+    write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
+    write(dump / "PS5/UI/FRONTEND/FRONTEND.LANG_EN", b"original text")
+    before = tree_digest(dump)
+    manifest = b'{"schema":"mlb26-fixture/v1","title_id":"PPSA30630"}'
+
+    def archive(leaf, contents):
+        path = root / leaf
+        with ZipFile(path, "w") as target:
+            target.writestr("KR_066_FINAL/apply.bat", "exit 1")
+            target.writestr("KR_066_FINAL/manifest.json", contents)
+        return path
+
+    good, other = archive("korean.zip", manifest), archive("korean 067.zip", manifest.replace(b"v1", b"v2"))
+    game = {"game": "show26"}
+    evidence = {}
+    for version, tools in (("0.1.9", None), ("0.1.10", {"tools/korean26.py": KOREAN_TOOL})):
+        feed, _ = show26_part_feed(version, b"korean fixture runtime", runnable=True, tools=tools)
+        instance = f"{name}-s26-ko{len(evidence)}"
+        data = exe.parent / f"{brand.ROOT}-test-{instance}"
+        shutil.copytree(CEF, data / "data/cef/release")
+        shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+        mods = data / "data/games/show26/data/mods"
+        with game_feed(feed, tag_prefix="") as (port, _), session(
+                instance, available_ports()[0], exe,
+                dict(env, LAUNCHER_FIXTURE_PORT=str(port),
+                     LAUNCHER_FIXTURE_KOREAN_MANIFEST=hashlib.sha256(manifest).hexdigest())) as launcher:
+            expect(launcher.command("check-game-channel", game), True)
+            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available", game)
+            expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "ready", game)
+            expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": version})["busy"], True)
+            assert launcher.wait_command("get-show26-setup", lambda value: not value["busy"])["succeeded"]
+
+            def add(path):
+                expect(launcher.command("import-mod", {**game, "kind": "zip", "path": str(path)})["success"], True)
+                percents = set()
+
+                def finished(job):
+                    percents.add(job.get("koreanPercent"))
+                    return not job["active"]
+
+                return launcher.wait_command("get-mod-import", finished, game), percents
+
+            if not tools:
+                expect(add(good)[0]["errorCode"], "koreanNeedsPackage")
+                evidence["without the tool"] = "koreanNeedsPackage"
+                continue
+            expect(add(other)[0]["errorCode"], "koreanVersion")
+            wish = good.with_suffix(".txt")
+            for message, code, values in (
+                ("your game file PS5/UI/LIVE.TEX is not the original one, so the translation cannot be applied to it",
+                 "koreanGameFile", {"file": "PS5/UI/LIVE.TEX"}),
+                ("not enough free space: about 2.6 GB is needed", "koreanSpace", {"size": "2.6 GB"}),
+                ("a later sentence|zip-damaged", "koreanZip", {}),
+            ):
+                wish.write_text(message)
+                job, _ = add(good)
+                expect((job["errorCode"], job.get("errorValues")), (code, values))
+                expect(launcher.command("get-mods", game)["mods"], [])
+            wish.unlink()
+            job, percents = add(good)
+            expect((job["name"], job.get("errorCode")), ("korean-translation-066", None))
+            assert len(percents - {None, 0}) >= 3, percents
+            listed = launcher.command("get-mods", game)["mods"]
+            expect([(mod["name"], mod["enabled"], mod["files"]) for mod in listed], [("korean-translation-066", True, 2)])
+            expect(add(good)[0]["errorCode"], "koreanInstalled")
+            assert not list(mods.glob(".staging-*")), list(mods.iterdir())
+            evidence["with the tool"] = {"percent": sorted(value for value in percents if value is not None), "mods": listed}
+    expect(tree_digest(dump), before)
     return evidence
 
 
@@ -8922,6 +9020,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show26-close-during-check", lambda: show26_close_during_check(work, exe, env, name))
     report.check("show26-shadows", lambda: show26_shadows(work, exe, env, name))
     report.check("show26-mods", lambda: show26_mods(work, exe, env, name))
+    report.check("show26-korean-zip", lambda: show26_korean_zip(work, exe, env, name))
     report.check("show26-update-and-play", lambda: show26_update_and_play(work, exe, env, name, show26_release))
     report.check("show26-newer-while-pending", lambda: show26_newer_while_pending(work, exe, env, name))
     report.check("show26-play-diagnostic", lambda: show26_play_diagnostic(work, exe, env, name))

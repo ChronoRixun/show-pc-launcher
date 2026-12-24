@@ -112,6 +112,13 @@ namespace game_mods
                                       const std::filesystem::path& base = {}, const archive::secret* password = nullptr,
                                       error_detail* detail = nullptr, bool folder_files = false, std::string_view game = {});
 
+    // As import, for a pack the launcher makes itself: `make` fills a new folder inside the staging folder
+    // (its name becomes the pack's folder name), then the pack passes the same checks.
+    std::optional<std::string> import_made(const std::filesystem::path& game_dir, std::string_view name,
+                                           const std::function<bool(const std::filesystem::path& pack, error_detail& detail)>& make,
+                                           std::string& error, const std::filesystem::path& base, error_detail& detail,
+                                           std::string_view game);
+
     // A folder name for an imported pack: characters Windows refuses removed, no leading dots or
     // spaces, no trailing dots or spaces, at most 100 bytes without splitting a UTF-8 character.
     std::string sanitize_name(std::string name);

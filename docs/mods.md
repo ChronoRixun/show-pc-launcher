@@ -114,6 +114,16 @@ the password in memory for that import only, and never stores or logs it. Old
 ZipCrypto encryption is refused because it is not safe: re-zip with AES-256 in
 7-Zip or WinRAR. Roster save ZIPs can't be password-protected.
 
+### The Korean translation of MLB The Show 26
+
+**Add mod (.zip)** on the MLB The Show 26 **Mods** page also takes the ZIP of the Korean PS5
+community translation, version 066 (`MLB26_KR_066_FINAL.zip`), although it has no `pack.json`. The
+launcher recognises it by the SHA-256 of its `manifest.json` and runs `tools/korean26.py` of the
+installed Show 26 package, which makes a pack from the ZIP and your own game folder. The game folder
+is only read, and the scripts in the ZIP are never run. You need an original, unpatched game folder
+and about 3 GB of free space. The finished pack contains parts of the game: don't share it. The first
+Show 26 package with this tool is 0.1.16-beta.1; the Stable 0.1.16 does not have it.
+
 - The password protects the ZIP file. After import the pack is stored unencrypted on this PC.
 - ZIP passwords protect the files' contents; file names inside the ZIP stay visible.
 - The launcher clears the password from its own memory after import; it can't guarantee the browser component's copies are wiped immediately.
