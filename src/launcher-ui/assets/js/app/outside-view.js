@@ -6,12 +6,15 @@
     const POLL_MS = 400;
     const ERRORS = new Set(['list', 'download', 'space', 'install', 'restore', 'failed']);
 
+    const COPY_PROBLEMS = new Set(['folder', 'encryptedImage', 'image', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete',
+        'path', 'eboot', 'ebootEncrypted', 'ebootFormat', 'ebootOther']);
+
     const $ = id => document.getElementById(id);
     const t = (key, values) => window.LauncherI18n ? window.LauncherI18n.t(key, values) : key;
     const run = (command, data) => window.executeCommand(command, data);
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-    const view = { games: [], key: '', latest: {}, asked: new Set(), polling: false, acting: false };
+    const view = { games: [], key: '', latest: {}, asked: new Set(), polling: false, acting: false, filled: '' };
 
     const game = () => view.games.find(entry => entry.key === view.key);
     const shown = () => !!$('outside-page') && !$('outside-page').hidden;
@@ -39,6 +42,7 @@
         if (status.work === 'checking') return t('outside.checking');
         if (status.work === 'installing') return t('outside.installing');
         if (status.work === 'restoring') return t('outside.restoring');
+        if (status.work === 'settingUp') return t('outside.checkingCopy');
         if (status.work === 'downloading') return t('outside.downloading', { done: megabytes(status.done), total: megabytes(status.total) });
         if (status.withdrawn) return t(status.latest ? 'outside.withdrawnOther' : 'outside.withdrawn',
             { version: status.installed, latest: status.latest });
@@ -79,6 +83,17 @@
         $('outside-check').disabled = busy;
         $('outside-restore').hidden = !status.previous || busy;
         $('outside-restore').textContent = t('outside.restore', { version: status.previous });
+        const problem = COPY_PROBLEMS.has(status.copyProblem) ? status.copyProblem : '';
+        setText('outside-copy-status', problem ? t('outside.copy.' + problem, { found: status.copyFound, id: desc.titleId,
+            version: desc.playableVersion }) + (status.setUp ? ' ' + t('outside.copy.kept') : '') : status.setUp ? t('outside.copy.fits') : '');
+        $('outside-copy-status').classList.toggle('outside-error', !!problem);
+        // The saved places are shown once; after that the fields are the player's.
+        if (view.filled !== desc.key && status.folder !== undefined) {
+            view.filled = desc.key;
+            $('outside-folder').value = status.folder;
+            $('outside-eboot').value = status.eboot;
+        }
+        for (const id of ['outside-setup-start', 'outside-folder-pick', 'outside-eboot-pick']) $(id).disabled = busy;
         $('outside-project').hidden = $('outside-help').hidden = !!status.offline;
     }
 
@@ -144,12 +159,24 @@
         }));
     }
 
+    async function pick(id, command, data) {
+        const path = await run(command, data);
+        if (path) $(id).value = path;
+    }
+
     function start() {
         if (!$('outside-page')) return;
         bind('outside-download', download);
         bind('outside-check', () => act('check-outside'));
         bind('outside-cancel', () => run('cancel-outside', { game: view.key }));
         bind('outside-restore', () => act('restore-outside'));
+        bind('outside-folder-pick', () => pick('outside-folder', 'browse-folder'));
+        bind('outside-eboot-pick', () => pick('outside-eboot', 'browse-file', {
+            title: t('outside.eboot'), filters: [{ name: 'EBOOT.ELF', pattern: '*.elf' }]
+        }));
+        bind('outside-setup-start', () => act('setup-outside', {
+            folder: $('outside-folder').value.trim(), eboot: $('outside-eboot').value.trim()
+        }));
         bind('outside-project', () => run('open-outside-page', { game: view.key, page: 'project' }));
         bind('outside-help', () => run('open-outside-page', { game: view.key, page: 'help' }));
     }

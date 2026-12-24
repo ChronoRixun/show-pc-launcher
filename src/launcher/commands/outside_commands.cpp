@@ -5,6 +5,7 @@
 #include "outside/games.hpp"
 #include "outside/list_source.hpp"
 #include "outside/package.hpp"
+#include "outside/ps3_copy.hpp"
 #include "tools/checked_download.hpp"
 #include "updater/launcher_update.hpp"
 #include "versioned_start.hpp"
@@ -22,7 +23,7 @@ namespace commands::outside_commands
     {
         namespace fs = std::filesystem;
 
-        enum class work { none, checking, downloading, installing, restoring };
+        enum class work { none, checking, downloading, installing, restoring, settingUp };
 
         struct session
         {
@@ -33,6 +34,9 @@ namespace commands::outside_commands
             std::optional<outside::offer> answer;
             // What went wrong last: list, download, space, install or restore. The details are in the log.
             std::string error;
+            // The saved copy as the last check saw it, and a chosen one that didn't fit. A failed choice
+            // changes nothing: the saved copy stays in use.
+            std::optional<outside::copy_result> copy, refused;
             std::uint64_t done{}, total{};
             double speed{};
             std::atomic_bool cancel{};
@@ -49,7 +53,7 @@ namespace commands::outside_commands
 
         const char* name(const work value)
         {
-            return std::array{"idle", "checking", "downloading", "installing", "restoring"}[static_cast<std::size_t>(value)];
+            return std::array{"idle", "checking", "downloading", "installing", "restoring", "settingUp"}[static_cast<std::size_t>(value)];
         }
 
         const char* name(const outside::status value)
@@ -80,6 +84,22 @@ namespace commands::outside_commands
         std::string withdrawn_key(const session& entry)
         {
             return "outside-" + std::string(entry.game->game) + "-withdrawn";
+        }
+
+        std::string property(const session& entry, const char* name)
+        {
+            return "outside-" + std::string(entry.game->game) + "-" + name;
+        }
+
+        std::string load(const session& entry, const char* name)
+        {
+            return utils::properties::load(property(entry, name)).value_or("");
+        }
+
+        outside::copy_result check_saved_copy(const session& entry)
+        {
+            return outside::check_copy(utils::string::utf8_to_path(load(entry, "folder")),
+                                       utils::string::utf8_to_path(load(entry, "eboot")), entry.game->copy);
         }
 
         // Called with the entry locked. The body runs without the lock and returns an error code or "".
@@ -176,6 +196,7 @@ namespace commands::outside_commands
         {
             const auto selected = outside::read_selection(root_of(entry));
             const auto withdrawn = utils::properties::load(withdrawn_key(entry)).value_or("");
+            const auto folder = load(entry, "folder"), eboot = load(entry, "eboot");
             response.SetObject();
             auto& a = response.GetAllocator();
             std::lock_guard lock(entry.mutex);
@@ -185,6 +206,14 @@ namespace commands::outside_commands
             response.AddMember("withdrawn", !selected.current.empty() && withdrawn == selected.current, a);
             add(response, "work", name(entry.active), a);
             add(response, "error", entry.error, a);
+            // The saved copy is looked at once per start and after every Set up.
+            if (!entry.copy && !folder.empty() && entry.active == work::none) entry.copy = check_saved_copy(entry);
+            response.AddMember("setUp", !folder.empty() && entry.copy && entry.copy->problem.empty(), a);
+            add(response, "folder", folder, a);
+            add(response, "eboot", eboot, a);
+            const auto& shown = entry.refused ? entry.refused : entry.copy;
+            add(response, "copyProblem", shown ? shown->problem : std::string{}, a);
+            add(response, "copyFound", shown ? shown->found : std::string{}, a);
             response.AddMember("offline", game_channel_commands::offline_mode(), a);
             response.AddMember("done", entry.done, a);
             response.AddMember("total", entry.total, a);
@@ -195,6 +224,23 @@ namespace commands::outside_commands
             response.AddMember("size", offered ? entry.answer->found->size : 0, a);
             add(response, "needsLauncher", entry.answer ? entry.answer->needs_launcher : std::string{}, a);
             add(response, "needsVersion", entry.answer ? entry.answer->needs_version : std::string{}, a);
+        }
+
+        // Checks the chosen copy and remembers where it is. Nothing is copied or changed.
+        std::string set_up(session& entry, const fs::path& folder, const fs::path& eboot)
+        {
+            auto found = outside::check_copy(folder, eboot, entry.game->copy);
+            const bool fits = found.problem.empty();
+            if (fits)
+            {
+                const auto folder_name = property(entry, "folder"), eboot_name = property(entry, "eboot");
+                const auto folder_text = utils::string::path_to_utf8(found.folder), eboot_text = utils::string::path_to_utf8(found.eboot);
+                if (!utils::properties::store_many({{folder_name, folder_text}, {eboot_name, eboot_text}})) return "failed";
+            }
+            std::lock_guard lock(entry.mutex);
+            entry.refused.reset();
+            (fits ? entry.copy : entry.refused) = std::move(found);
+            return {};
         }
 
         bool open(const std::wstring& address)
@@ -253,6 +299,16 @@ namespace commands::outside_commands
                 return failure.empty() ? std::string{} : log(*entry, "restore", failure);
             }));
         });
+        ui.add_command("setup-outside", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            response.SetBool(false);
+            auto* entry = find(value);
+            if (!entry) return;
+            const auto folder = utils::string::utf8_to_path(string(value, "folder"));
+            const auto eboot = utils::string::utf8_to_path(string(value, "eboot"));
+            std::lock_guard lock(entry->mutex);
+            response.SetBool(start(*entry, work::settingUp, [entry, folder, eboot] { return set_up(*entry, folder, eboot); }));
+        });
         // The author's own pages. The addresses come from the compiled-in repository, never from the page.
         ui.add_command("open-outside-page", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
@@ -275,8 +331,8 @@ namespace commands::outside_commands
             rapidjson::Value tile(rapidjson::kObjectType);
             add(tile, "key", key, a);
             add(tile, "displayName", entry.game->name, a);
-            add(tile, "titleId", entry.game->title_id, a);
-            add(tile, "playableVersion", entry.game->game_version, a);
+            add(tile, "titleId", entry.game->copy.title_id, a);
+            add(tile, "playableVersion", entry.game->copy.version, a);
             add(tile, "updateVersion", "", a);
             rapidjson::Value art(rapidjson::kObjectType);
             for (const auto* kind : {"card", "banner", "thumb"}) add(art, kind, "", a);
@@ -286,7 +342,7 @@ namespace commands::outside_commands
                                         "runtimeChannel", "versus"})
                 features.AddMember(rapidjson::StringRef(feature), false, a);
             tile.AddMember("features", features, a);
-            add(tile, "state", "notSetUp", a);
+            add(tile, "state", load(entry, "folder").empty() ? "notSetUp" : "setUp", a);
             rapidjson::Value outside(rapidjson::kObjectType);
             add(outside, "author", entry.game->author, a);
             add(outside, "repo", entry.game->repo, a);

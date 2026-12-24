@@ -69,6 +69,22 @@ Each game has its own folder under the launcher's data folder, `outside\<game>`:
 
 The launcher downloads the one ZIP the player was shown, from the author's release. Before unpacking it checks size and SHA-256 against the signed list and keeps the file locked until it's unpacked. Names that would leave the folder, repeat on Windows or aren't plain file names are refused. The new version is unpacked beside the installed ones and selected as the last step, so a failure or Cancel leaves the old one in place. The current version and the one before are kept. **Go back** checks the earlier version's files and selects it.
 
+## The player's copy
+
+The two known programs were made from the US discs of the PS3 games, version 01.00. Set up takes the unpacked game folder and the decrypted `EBOOT.ELF`, checks them and remembers where they are. It reads only: nothing is copied, moved or changed.
+
+| Check | Rule |
+| --- | --- |
+| Folder | Holds `PS3_GAME`, or is `PS3_GAME` itself, on a local drive |
+| `PS3_GAME/PARAM.SFO` | `TITLE_ID` is the program's; `VERSION` and `APP_VER`, each where present, are its version |
+| `PS3_GAME/USRDIR` | Has the two `SPECIALWAD` files |
+| `EBOOT.ELF` | A complete 64-bit big-endian PowerPC executable whose entry and loaded parts have the layout of the one build the program was made from. Another version of the game has another layout |
+| Paths | Reach the program unchanged: it reads its arguments in the system's code page and into short buffers |
+
+The layout numbers in `games.hpp` are the ones the authors publish with their projects. They describe the file; they aren't part of it. A SHA-256 can be added once an author names it.
+
+**Keys play no part.** The launcher never asks for a disc key, looks for one, reads, stores or logs one. A disc image isn't accepted yet. The check only tells an encrypted image from a plain one and names it, and an encrypted executable is refused as such.
+
 ## The tile
 
 Outside games are listed after our own games, with the author's name. They have a page of their own (`outside-view.js`) and commands of their own (`outside_commands.cpp`), so nothing of it runs in our games' tiles. The page says who made the program and that the author supports it. It links to the author's project and issues page. The first download asks the player once, because another author's program will run with the player's rights. The page asks the signed list once per run when it is opened, and after that only on request. No tile has the author's or the publisher's artwork.

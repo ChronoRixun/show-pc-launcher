@@ -551,10 +551,25 @@
                         <p class="status-line" id="outside-status" role="status" hidden></p>
                         <div class="progress" id="outside-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-i18n-aria="outside.progress" aria-label="Download" hidden><i id="outside-progress-fill"></i></div>
                         <p class="status-line outside-error" id="outside-error" role="alert" hidden></p>
+                        <section class="panel" id="outside-setup" aria-labelledby="outside-setup-title">
+                            <h2 class="section-h" id="outside-setup-title" data-i18n="outside.setupTitle">Your copy of the game</h2>
+                            <p id="outside-copy"></p>
+                            <div class="field">
+                                <label class="field-label" for="outside-folder" data-i18n="outside.folder">Game folder</label>
+                                <div class="row"><input id="outside-folder" class="path grow" type="text" autocomplete="off" spellcheck="false" aria-describedby="outside-folder-help"><button type="button" class="btn btn-secondary" id="outside-folder-pick" data-i18n="outside.browse">Browse</button></div>
+                                <p class="hint" id="outside-folder-help" data-i18n="outside.folderHelp">The unpacked folder that contains PS3_GAME.</p>
+                            </div>
+                            <div class="field">
+                                <label class="field-label" for="outside-eboot" data-i18n="outside.eboot">Decrypted EBOOT.ELF</label>
+                                <div class="row"><input id="outside-eboot" class="path grow" type="text" autocomplete="off" spellcheck="false" aria-describedby="outside-eboot-help"><button type="button" class="btn btn-secondary" id="outside-eboot-pick" data-i18n="outside.browse">Browse</button></div>
+                                <p class="hint" id="outside-eboot-help" data-i18n="outside.ebootHelp">Leave this empty if the file is in PS3_GAME\USRDIR.</p>
+                            </div>
+                            <p class="status-line" id="outside-copy-status" role="status" hidden></p>
+                            <div class="actions"><button type="button" class="btn btn-secondary" id="outside-setup-start" data-i18n="outside.setUp">Check and use this copy</button></div>
+                        </section>
                         <section class="panel" aria-labelledby="outside-about-title">
                             <h2 class="section-h" id="outside-about-title" data-i18n="outside.about">About this version</h2>
                             <p id="outside-source"></p>
-                            <p id="outside-copy"></p>
                             <div class="actions">
                                 <button type="button" class="btn btn-secondary btn-sm" id="outside-project" data-i18n="outside.project">Open the project page</button>
                                 <button type="button" class="btn btn-secondary btn-sm" id="outside-help" data-i18n="outside.help">Get help or report a problem</button>

@@ -21,6 +21,10 @@ namespace show23
     // Malformed data returns nullopt. An absent key is left empty so its check can report it.
     std::optional<sfo_metadata> read_sfo(std::string_view bytes);
 
+    // One text field; empty when it is absent. nullopt for a malformed file, or when the field is there
+    // twice, is a number or holds anything but plain characters.
+    std::optional<std::string> sfo_text(std::string_view bytes, std::string_view name);
+
     // What the launcher, the preparation scripts and the engine read from a game's param.sfo.
     struct sfo_reference
     {

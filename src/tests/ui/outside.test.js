@@ -156,3 +156,39 @@ test('outside games: the page only names which of the author’s pages to open',
     assert.deepEqual(view.sent('open-outside-page').map(item => ({ ...item.payload })),
         [{ game: 'fixture16', page: 'help' }, { game: 'fixture16', page: 'project' }]);
 });
+
+test('outside games: the player’s copy is checked, named and never asked for a key', async () => {
+    const view = open({ status: { list: 'upToDate', installed: '0.5.0', folder: '', eboot: '', setUp: false } });
+    await show(view);
+    assert.equal(/key|\bdkey\b/i.test(view.id('outside-setup').textContent), false);
+    view.id('outside-folder').value = ' D:\\Games\\Fixture ';
+    view.id('outside-eboot').value = 'D:\\Games\\EBOOT.ELF';
+    view.set({ copyProblem: 'otherVersion', copyFound: '01.10' });
+    view.id('outside-setup-start').click();
+    await settle();
+    assert.deepEqual({ ...view.sent('setup-outside')[0].payload },
+        { game: 'fixture16', folder: 'D:\\Games\\Fixture', eboot: 'D:\\Games\\EBOOT.ELF' });
+    assert.match(view.id('outside-copy-status').textContent, /version 01\.10 of the game\. This program needs version 01\.00/);
+    assert.doesNotMatch(view.id('outside-copy-status').textContent, /stays in use/);
+    view.set({ setUp: true });
+    view.id('outside-setup-start').click();
+    await settle();
+    assert.match(view.id('outside-copy-status').textContent, /version 01\.10 .*The copy you set up before stays in use/);
+    view.set({ copyProblem: '', copyFound: '', setUp: true, folder: 'D:\\Games\\Fixture', eboot: 'D:\\Games\\EBOOT.ELF' });
+    view.id('outside-setup-start').click();
+    await settle();
+    assert.match(view.id('outside-copy-status').textContent, /This copy fits/);
+    assert.equal(view.id('outside-folder').value, ' D:\\Games\\Fixture ', 'what the player typed stays');
+});
+
+test('outside games: every problem with a copy has its own text in every language', async () => {
+    const view = open({ status: { list: 'upToDate' } });
+    await settle();
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        view.window.LauncherI18n.setLanguage(language);
+        const texts = ['folder', 'encryptedImage', 'image', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete', 'path', 'eboot',
+            'ebootEncrypted', 'ebootFormat', 'ebootOther'].map(code => view.window.LauncherI18n.t('outside.copy.' + code));
+        assert.equal(new Set(texts).size, 13);
+        assert.equal(texts.some(text => text.startsWith('outside.')), false);
+    }
+});
