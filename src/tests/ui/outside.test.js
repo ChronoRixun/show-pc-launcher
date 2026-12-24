@@ -32,7 +32,7 @@ function open({ games = [show23, outside], status = idle, after = {}, choice = 1
     });
     view.window.showMessageBox = async (title, body, buttons) => { questions.push({ title, body, buttons }); return choice; };
     const id = name => view.document.getElementById(name);
-    return { ...view, id, requests, questions, sent: command => requests.filter(item => item.command === command),
+    return { ...view, id, requests, questions, after, sent: command => requests.filter(item => item.command === command),
         set: next => { now = { ...now, ...next }; } };
 }
 
@@ -361,4 +361,26 @@ test('outside games: a save in use is not called a program file', async () => {
     assert.match(text, /in the saves folder can't be read right now \(my-save\.dat\).*try again/);
     assert.doesNotMatch(text, /program file|remove|repair/i);
     assert.equal(view.id('outside-play').disabled, false);
+});
+
+test('outside games: opening the page looks at a damaged program again', async () => {
+    const view = open({ status: { ...ready, damaged: true, latest: '0.5.0', playEnd: 'extra', playFound: 'version.dll' } });
+    await show(view);
+    assert.equal(view.sent('check-outside').length, 1);
+    assert.equal(view.id('outside-play').disabled, true);
+    view.id('show23').click();
+    await settle();
+    // Meanwhile the player removed the file, and this look finds that out.
+    view.after['check-outside'] = { damaged: false, latest: '', playEnd: '', list: 'upToDate' };
+    view.id('fixture16').click();
+    await settle();
+    assert.equal(view.sent('check-outside').length, 2);
+    assert.equal(view.id('outside-play').disabled, false);
+    assert.equal(view.id('outside-download').hidden, true);
+    assert.equal(view.id('outside-error').hidden, true);
+    view.id('show23').click();
+    await settle();
+    view.id('fixture16').click();
+    await settle();
+    assert.equal(view.sent('check-outside').length, 2, 'a program without damage is not looked at again');
 });

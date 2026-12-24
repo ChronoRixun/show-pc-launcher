@@ -199,6 +199,39 @@ namespace commands::outside_commands
             return answered ? std::string{} : std::string("list");
         }
 
+        // Every file of the installed `version` was just found right, and nothing foreign beside them.
+        void intact(session& entry, const std::string& version)
+        {
+            std::lock_guard lock(entry.mutex);
+            if (!entry.damaged) return;
+            entry.damaged = false;
+            entry.play_end.clear();
+            // While it counted as damaged, the same version was offered again as its repair.
+            if (entry.answer && entry.answer->found && entry.answer->found->version == version)
+            {
+                entry.answer->found.reset();
+                entry.answer->state = outside::status::up_to_date;
+            }
+        }
+
+        // The player may have removed the foreign file, or the antivirus program let go of one: then no repair
+        // is needed any more.
+        void look_again(session& entry)
+        {
+            {
+                std::lock_guard lock(entry.mutex);
+                if (!entry.damaged) return;
+            }
+            const auto root = root_of(entry);
+            const auto lock_file = outside::lock_folder(root);
+            if (!lock_file) return;
+            const auto version = outside::read_selection(root).current;
+            const auto installed = outside::read_package(root, version);
+            if (!installed || !outside::verify(*installed, [] { return shutting_down.load(); }).empty() || !outside::extra_file(*installed).empty()) return;
+            entry.trouble.since.reset();
+            intact(entry, version);
+        }
+
         std::string log(const session& entry, const char* code, const std::string& details)
         {
             if (details != "cancelled") utils::logger::write("outside games: {}: {}: {}", entry.game->game, code, details);
@@ -388,6 +421,7 @@ namespace commands::outside_commands
             if (!outside::passable_path(saves)) return finish("savesPath");
             // Last of all, so that a file added during the other checks is noticed too.
             if (const auto extra = outside::extra_file(*installed); !extra.empty()) return damaged("extra", extra);
+            intact(entry, version);
             const auto result = outside::play({installed->folder / std::string(entry.game->program), game, eboot, saves, root / "cache",
                 root / "logs", load_settings(entry), entry.game->frame_limit_option}, {.stop = stopped, .started = [&entry]
             {
@@ -442,7 +476,11 @@ namespace commands::outside_commands
             auto* entry = find(value);
             if (!entry || game_channel_commands::offline_mode()) return;
             std::lock_guard lock(entry->mutex);
-            response.SetBool(start(*entry, work::checking, [entry] { return check(*entry); }));
+            response.SetBool(start(*entry, work::checking, [entry]
+            {
+                look_again(*entry);
+                return check(*entry);
+            }));
         });
         // Only the version the page showed is downloaded, and only when the list, asked again, still offers it.
         ui.add_command("download-outside", [](const rapidjson::Value& value, rapidjson::Document& response)

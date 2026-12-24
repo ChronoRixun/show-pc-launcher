@@ -323,6 +323,28 @@ def check(work, exe, env, name, screenshots=None):
         state = status(lambda state: state["playEnd"] == "extra")
         assert state["playFound"] == "version.dll" and state["damaged"] and state["latest"] == "0.5.0", state
         assert not (saves / "arguments.txt").exists(), "the program was started"
+        # Removing it by hand is enough too: "Check for updates" looks at the files again. While it is there,
+        # that changes nothing.
+        click("outside-check")
+        status(lambda state: state["damaged"] and state["latest"] == "0.5.0" and state["playEnd"] == "extra")
+        (folder / "version.dll").unlink()
+        click("outside-check")
+        state = status(lambda state: not state["damaged"] and state["list"] == "upToDate")
+        assert not state["latest"] and not state["playEnd"], state
+        # Without the list Play stays possible, and a start that finds everything right clears it as well.
+        body = feed.files.pop("/releases/v1/outside-games.json")
+        (folder / "version.dll").write_bytes(b"foreign")
+        play("exit 0")
+        status(lambda state: state["playEnd"] == "extra" and state["damaged"] and not state["latest"])
+        (folder / "version.dll").unlink()
+        play("exit 0")
+        status(lambda state: state["playEnd"] == "finished" and not state["damaged"])
+        (saves / "arguments.txt").unlink()
+        feed.files["/releases/v1/outside-games.json"] = body
+        (folder / "version.dll").write_bytes(b"foreign")
+        time.sleep(2.1)
+        play("exit 0")
+        status(lambda state: state["playEnd"] == "extra" and state["latest"] == "0.5.0")
         click("outside-download")
         status(lambda state: not state["damaged"] and state["list"] == "upToDate")
         assert not (folder / "version.dll").exists()

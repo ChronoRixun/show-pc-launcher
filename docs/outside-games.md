@@ -99,7 +99,7 @@ Play checks everything again, then starts the program, and nothing else: no engi
 4. **The player's copy**, as at Set up.
 5. **The saves folder:** no program file, library or link at its top, by name or by its first bytes. It is the program's working folder, and Windows looks there for a library it finds nowhere else. A file there that can't be read right now, for instance during a cloud sync, stops the start too, but the page only asks for another try. This and 3 are checked last, right before the start.
 
-After damage found by 2, or after 3, the page offers **Repair**, which downloads the newest listed version and replaces the folder.
+After damage found by 2, or after 3, the page offers **Repair**, which downloads the newest listed version and replaces the folder. When the cause goes away by itself, no repair is needed: opening the page, **Check for updates** and Play look at the files again.
 
 - **Arguments:** `--game=`, `--eboot=` and `--data=` with the checked paths, then the settings. Each setting is one of a fixed list of values, so nothing the player or the page writes reaches the command line. A program without a frame limit option never gets one, and the setting isn't shown.
 - **Environment:** inherited variables that would change what the program does are removed, by prefix (`launch.cpp`). That includes the one for a disc key. Two variables put its graphics caches into `outside\<game>\cache`.

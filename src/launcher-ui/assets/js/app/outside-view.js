@@ -183,8 +183,9 @@
     async function open(key) {
         view.key = key;
         const status = await refresh(key);
-        // Ask our list once per run without being told to; after that only on request.
-        if (!view.asked.has(key) && !status.offline && !working(status)) {
+        // Ask our list once per run without being told to; after that only on request. A damaged program is
+        // looked at again each time, because the cause may be gone.
+        if ((!view.asked.has(key) || status.damaged) && !status.offline && !working(status)) {
             view.asked.add(key);
             await act('check-outside');
         } else await follow();
