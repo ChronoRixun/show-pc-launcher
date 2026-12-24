@@ -19,6 +19,15 @@ namespace commands
             bool directory;
         };
 
+        // What moves along when only the player's own data does: the settings, and the saves of outside games
+        // (docs/outside-games.md#play). Their programs are downloads and can be fetched again.
+        constexpr auto outside_saves = L"outside-saves";
+
+        bool own_data(const fs::path& child)
+        {
+            return paths::contains(L"user", child) || paths::contains(outside_saves, child);
+        }
+
         bool valid_root(const paths::location& root)
         {
             return root.error == paths::path_error::none && (!root.present || root.directory);
@@ -43,9 +52,9 @@ namespace commands
                     ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) && !utils::nt::is_wine_mount(full.c_str()))) return false;
                 const bool directory = (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
                 const bool skip = name == brand::portable_marker || name == L"data-moved.marker" ||
-                    name.extension() == L".log" || child == fs::path(L"user") / L"cef-data" || child == L"updates";
+                    (name.extension() == L".log" && !paths::contains(outside_saves, child)) || child == fs::path(L"user") / L"cef-data" || child == L"updates";
                 if (skip) continue;
-                auto* copy = versioned && !paths::contains(L"user", child) ? nullptr : entries;
+                auto* copy = versioned && !own_data(child) ? nullptr : entries;
                 if (copy) copy->push_back({child, directory});
                 if (directory && !walk_tree(root, child, copy, versioned, depth + 1)) return false;
             }
@@ -60,6 +69,13 @@ namespace commands
             if (output.error != paths::path_error::none || output.directory || output.links > 1) return false;
             return CopyFileW(paths::extended(input.path).c_str(), paths::extended(output.path).c_str(),
                 !output.present) != FALSE;
+        }
+
+        // Saves can't be fetched again, so their copy is read back before the new place is used.
+        bool same_file(const fs::path& a, const fs::path& b)
+        {
+            const auto first = paths::sha256(paths::inspect(a, false, true));
+            return first && first == paths::sha256(paths::inspect(b, false, true));
         }
 
         bool create_marker(const fs::path& marker)
@@ -109,7 +125,8 @@ namespace commands
                 if (!source_dir.directory || source_dir.error != paths::path_error::none) return "copy-failed";
                 if (!paths::ensure_directory(*output).directory) return "copy-failed";
             }
-            else if (!copy_data_file(*input, *output)) return "copy-failed";
+            else if (!copy_data_file(*input, *output) ||
+                (paths::contains(outside_saves, entry.relative) && !same_file(*input, *output))) return "copy-failed";
         }
 
         const auto marker = (to_portable ? root.path : src.path) / brand::portable_marker;

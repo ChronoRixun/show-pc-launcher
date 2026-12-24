@@ -209,6 +209,34 @@ TEST(portable_switch_copies_ordinary_user_data_and_updates_marker)
     CHECK(!fs::exists(portable / "portable.marker"));
 }
 
+TEST(portable_switch_takes_the_saves_of_outside_games_along)
+{
+    fixture f;
+    const auto local = f.root / "local";
+    const auto portable = f.root / "portable";
+    write(local / "user" / "settings.json", "settings");
+    write(local / "outside-saves" / "fixture1" / "gamedata" / "save.dat", "progress");
+    write(local / "outside-saves" / "fixture1" / "season.log", "a save can have any name");
+    write(local / "outside" / "fixture1" / "versions" / "0.5.0" / "program" / "Example.exe", "a download");
+    write(portable / "outside-saves" / "fixture1" / "gamedata" / "save.dat", "older");
+    CHECK(commands::switch_data_root(local, portable, true, true) == nullptr);
+    CHECK(read(portable / "outside-saves" / "fixture1" / "gamedata" / "save.dat") == "progress");
+    CHECK(read(portable / "outside-saves" / "fixture1" / "season.log") == "a save can have any name");
+    CHECK(!fs::exists(portable / "outside"));
+    // The old place keeps its files, and the way back brings the newer save along.
+    CHECK(read(local / "outside-saves" / "fixture1" / "gamedata" / "save.dat") == "progress");
+    write(portable / "outside-saves" / "fixture1" / "gamedata" / "save.dat", "further");
+    CHECK(commands::switch_data_root(portable, local, false, true) == nullptr);
+    CHECK(read(local / "outside-saves" / "fixture1" / "gamedata" / "save.dat") == "further");
+
+    // A link among the saves stops the change before anything is selected.
+    const auto elsewhere = f.root / "elsewhere";
+    write(elsewhere / "file.txt", "not ours");
+    CHECK(junction(local / "outside-saves" / "fixture1" / "linked", elsewhere));
+    CHECK(commands::switch_data_root(local, portable, true, true) != nullptr);
+    CHECK(!fs::exists(portable / "portable.marker"));
+}
+
 TEST(mod_folder_resolution_checks_identity_directory_type_and_links)
 {
     fixture f;

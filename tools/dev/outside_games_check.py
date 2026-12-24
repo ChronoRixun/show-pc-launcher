@@ -277,9 +277,15 @@ def check(work, exe, env, name, screenshots=None):
         shown("outside-status", "The game is running")
         shot("3-playing")
         assert launcher.command("setup-outside", {**game, "folder": str(wrong), "eboot": ""}) is False, "busy while playing"
+        # Neither the data location changes nor the launcher restarts under a running game.
+        for portable in (True, False):
+            assert launcher.command("switch-portable", {"portable": portable}) == {"success": False, "error": "busy"}
+        assert launcher.command("relaunch") is False and launcher.command("relaunch-online") is False
         click("outside-stop")
         status(lambda state: state["playEnd"] == "stopped")
         assert (saves / "saved.txt").read_text() == "finished writing"
+
+        assert launcher.command("switch-portable", {"portable": False})["error"] == "test-instance", "nothing runs any more"
 
         # A foreign library beside the program: nothing starts, and Repair brings the checked state back.
         folder = data / "outside" / GAME / "versions/0.5.0/program"
