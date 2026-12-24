@@ -68,6 +68,7 @@
         $('outside-art').textContent = 'M' + (/(\d+)/.exec(desc.displayName) || ['', ''])[1];
         $('outside-credit').textContent = t('outside.credit', { author });
         $('outside-copy').textContent = t('outside.ownCopy', { id: desc.titleId, version: desc.playableVersion });
+        setText('outside-original', desc.outside.original ? t('outside.original', { title: desc.outside.original }) : '');
         $('outside-source').textContent = t('outside.source', { author });
         setText('outside-version', status.installed ? t('outside.installed', { version: status.installed }) : t('outside.notInstalled'));
         setText('outside-status', statusText(status, desc.displayName));

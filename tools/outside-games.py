@@ -205,7 +205,7 @@ def verify(args):
 
 def known_programs(header=GAMES_HEADER):
     """The repository and program of every game the launcher knows, from its own table."""
-    rows = re.findall(r'known\{\{"([a-z0-9]+)", "([^"]+)"\}, "[^"]*", "[^"]*", "([^"]+)"', header.read_text(encoding="utf-8"))
+    rows = re.findall(r'known\{\{"([a-z0-9]+)", "([^"]+)"\}, (?:"[^"]*", )*"([^"]+\.exe)"', header.read_text(encoding="utf-8"))
     if not rows:
         raise Failure(f"no game found in {header}")
     return {game: (repo, program) for game, repo, program in rows}

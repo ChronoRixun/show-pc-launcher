@@ -2,6 +2,7 @@
     const translations = {
         "en": {
             "outside": {
+                "original": "Original title: {{title}}",
                 "playingUnchecked": "The game is running. We couldn't check just now whether this version is still recommended.",
                 "repair": "Repair with {{version}}",
                 "playWithdrawnTitle": "Play version {{version}} anyway?",
@@ -1595,6 +1596,7 @@
         },
         "fr": {
             "outside": {
+                "original": "Titre d’origine : {{title}}",
                 "playingUnchecked": "Le jeu est en cours. Nous n’avons pas pu vérifier à l’instant si cette version est toujours recommandée.",
                 "repair": "Réparer avec {{version}}",
                 "playWithdrawnTitle": "Jouer quand même à la version {{version}} ?",
@@ -3188,6 +3190,7 @@
         },
         "es": {
             "outside": {
+                "original": "Título original: {{title}}",
                 "playingUnchecked": "El juego está en marcha. Ahora mismo no pudimos comprobar si esta versión sigue siendo recomendable.",
                 "repair": "Reparar con {{version}}",
                 "playWithdrawnTitle": "¿Jugar de todos modos con la versión {{version}}?",
@@ -4781,6 +4784,7 @@
         },
         "ru": {
             "outside": {
+                "original": "Оригинальное название: {{title}}",
                 "playingUnchecked": "Игра запущена. Сейчас не удалось проверить, рекомендуется ли ещё эта версия.",
                 "repair": "Восстановить: {{version}}",
                 "playWithdrawnTitle": "Всё равно играть в версии {{version}}?",

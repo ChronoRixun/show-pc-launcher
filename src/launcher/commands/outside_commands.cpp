@@ -639,6 +639,7 @@ namespace commands::outside_commands
             add(tile, "state", load(entry, "folder").empty() ? "notSetUp" : "setUp", a);
             rapidjson::Value outside(rapidjson::kObjectType);
             add(outside, "author", entry.game->author, a);
+            add(outside, "original", entry.game->original, a);
             add(outside, "repo", entry.game->repo, a);
             tile.AddMember("outside", outside, a);
             games.PushBack(tile, a);

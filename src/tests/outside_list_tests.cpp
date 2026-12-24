@@ -175,6 +175,8 @@ TEST(outside_known_games_have_distinct_keys_and_valid_repositories)
         CHECK(keys.insert(entry.game).second);
         CHECK(!release_index::file_name(entry.repo).empty());
         CHECK(outside::known_game(entry.game) == &entry);
+        // In one list with ours, so the number stands in the same place.
+        CHECK(std::string_view(entry.name).starts_with("MLB The Show ") && std::string_view(entry.name) != entry.original);
     }
     CHECK(!outside::known_game("show23"));
 }

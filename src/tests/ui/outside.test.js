@@ -384,3 +384,14 @@ test('outside games: opening the page looks at a damaged program again', async (
     await settle();
     assert.equal(view.sent('check-outside').length, 2, 'a program without damage is not looked at again');
 });
+
+test('outside games: another title on the box is named in one small line', async () => {
+    const renamed = { ...outside, outside: { ...outside.outside, original: 'Baseball 16: The Fixture' } };
+    const view = open({ games: [show23, renamed] });
+    await show(view);
+    assert.equal(view.id('outside-title').textContent, 'Fixture Baseball 16');
+    assert.equal(view.id('outside-original').textContent, 'Original title: Baseball 16: The Fixture');
+    const same = open();
+    await show(same);
+    assert.equal(same.id('outside-original').hidden, true);
+});

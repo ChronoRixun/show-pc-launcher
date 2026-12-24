@@ -125,6 +125,7 @@ svg { flex: none; }
 .nav-card-status[hidden] { display: none; }
 .nav-outside { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font: 400 11px/1.2 var(--font-ui); }
 .outside-credit { margin: 0 0 8px; color: var(--text-1); }
+.outside-original { font-size: 12px; color: var(--text-3); }
 .outside-error { color: var(--danger-text); }
 #outside-page .panel + .panel { margin-top: 16px; }
 #outside-settings .field { margin-top: 0; }
