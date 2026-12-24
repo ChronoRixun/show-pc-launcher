@@ -328,6 +328,15 @@ namespace utils::properties
         return values;
     }
 
+    std::vector<std::optional<std::string>> load_list(const std::vector<std::string>& names)
+    {
+        const auto doc = load_snapshot();
+        std::vector<std::optional<std::string>> values;
+        values.reserve(names.size());
+        for (const auto& name : names) values.push_back(string_setting(doc, name));
+        return values;
+    }
+
     bool store(const std::string& name, const std::string& value)
     {
         return store_many({{name, value}});

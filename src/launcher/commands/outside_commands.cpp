@@ -148,6 +148,27 @@ namespace commands::outside_commands
             return settings;
         }
 
+        struct saved_values
+        {
+            std::string withdrawn, folder, eboot;
+            outside::play_settings settings;
+        };
+
+        // Everything the page shows, with one look at the settings file: while something runs, it asks more than twice a second.
+        saved_values load_saved(const session& entry)
+        {
+            saved_values saved;
+            const auto choices = outside::choices(saved.settings);
+            std::vector<std::string> names{property(entry, "withdrawn"), property(entry, "folder"), property(entry, "eboot")};
+            for (const auto& [name, value] : choices) names.push_back(property(entry, name.c_str()));
+            const auto values = utils::properties::load_list(names);
+            saved.withdrawn = values[0].value_or("");
+            saved.folder = values[1].value_or("");
+            saved.eboot = values[2].value_or("");
+            for (std::size_t i = 0; i < choices.size(); ++i) outside::set_choice(saved.settings, choices[i].first, values[i + 3].value_or(""));
+            return saved;
+        }
+
         // Called with the entry locked. The body runs without the lock and returns an error code or "".
         bool start(session& entry, const work kind, std::function<std::string()> body)
         {
@@ -298,11 +319,13 @@ namespace commands::outside_commands
         void write_status(session& entry, rapidjson::Document& response)
         {
             const auto selected = outside::read_selection(root_of(entry));
-            const auto withdrawn = withdrawn_versions(entry);
-            const auto folder = load(entry, "folder"), eboot = load(entry, "eboot");
+            const auto saved = load_saved(entry);
+            const auto& folder = saved.folder;
+            const auto offline = game_channel_commands::offline_mode();
             response.SetObject();
             auto& a = response.GetAllocator();
             std::lock_guard lock(entry.mutex);
+            const auto withdrawn = entry.news.with(outside::split_versions(saved.withdrawn));
             add(response, "game", entry.game->game, a);
             add(response, "installed", selected.current, a);
             add(response, "previous", selected.previous, a);
@@ -314,7 +337,7 @@ namespace commands::outside_commands
             if (!entry.copy && !folder.empty() && entry.active == work::none) entry.copy = check_saved_copy(entry);
             response.AddMember("setUp", !folder.empty() && entry.copy && entry.copy->problem.empty(), a);
             add(response, "folder", folder, a);
-            add(response, "eboot", eboot, a);
+            add(response, "eboot", saved.eboot, a);
             const auto& shown = entry.refused ? entry.refused : entry.copy;
             add(response, "copyProblem", shown ? shown->problem : std::string{}, a);
             add(response, "copyFound", shown ? shown->found : std::string{}, a);
@@ -324,11 +347,11 @@ namespace commands::outside_commands
             response.AddMember("unchecked", entry.unchecked, a);
             response.AddMember("exitCode", entry.exit_code, a);
             rapidjson::Value settings(rapidjson::kObjectType);
-            for (const auto& [name, value] : outside::choices(load_settings(entry)))
+            for (const auto& [name, value] : outside::choices(saved.settings))
                 if (name != "frameLimit" || entry.game->frame_limit_option)
                     settings.AddMember(rapidjson::Value(name.c_str(), a), rapidjson::Value(value.c_str(), a), a);
             response.AddMember("settings", settings, a);
-            response.AddMember("offline", game_channel_commands::offline_mode(), a);
+            response.AddMember("offline", offline, a);
             response.AddMember("done", entry.done, a);
             response.AddMember("total", entry.total, a);
             response.AddMember("speed", entry.speed, a);
