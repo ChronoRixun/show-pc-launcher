@@ -3,6 +3,7 @@
 #include "show23/input_paths.hpp"
 
 #include <brand.hpp>
+#include <utils/finally.hpp>
 #include <utils/properties.hpp>
 #include <utils/wine_mount.hpp>
 
@@ -74,8 +75,32 @@ namespace commands
         // Saves can't be fetched again, so their copy is read back before the new place is used.
         bool same_file(const fs::path& a, const fs::path& b)
         {
-            const auto first = paths::sha256(paths::inspect(a, false, true));
-            return first && first == paths::sha256(paths::inspect(b, false, true));
+            const auto one = paths::inspect(a, true, true), other = paths::inspect(b, true, true);
+            if (one.length != other.length) return false;
+            const auto first = paths::sha256(one);
+            return first && first == paths::sha256(other);
+        }
+
+        // One game's saves at the new place that had to make room.
+        struct kept_saves
+        {
+            fs::path from, to;
+        };
+
+        // "" when it can't be renamed, for instance because something has a file in it open.
+        fs::path keep_beside(const fs::path& path)
+        {
+            SYSTEMTIME now{};
+            GetLocalTime(&now);
+            const auto stamp = std::format(L".kept-{:04}{:02}{:02}-{:02}{:02}{:02}", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+            for (int number = 1; number < 10; ++number)
+            {
+                auto target = path;
+                target += number == 1 ? stamp : stamp + L"-" + std::to_wstring(number);
+                if (MoveFileExW(paths::extended(path).c_str(), paths::extended(target).c_str(), MOVEFILE_WRITE_THROUGH)) return target;
+                if (GetFileAttributesW(paths::extended(target).c_str()) == INVALID_FILE_ATTRIBUTES) break; // the name wasn't the problem
+            }
+            return {};
         }
 
         bool create_marker(const fs::path& marker)
@@ -99,9 +124,9 @@ namespace commands
         if (!valid_root(src) || !valid_root(dst) || paths::contains(src.path, dst.path) || paths::contains(dst.path, src.path))
             return "copy-failed";
 
-        std::vector<copy_entry> entries;
+        std::vector<copy_entry> entries, existing;
         if ((src.present && !walk_tree(src.path, {}, &entries, versioned)) ||
-            (dst.present && !walk_tree(dst.path, {}, nullptr, versioned))) return "copy-failed";
+            (dst.present && !walk_tree(dst.path, {}, &existing, versioned))) return "copy-failed";
         // Check every mapped destination before starting a copy, including type conflicts and hard links.
         for (const auto& entry : entries)
         {
@@ -114,6 +139,35 @@ namespace commands
         }
         const auto root = paths::ensure_directory(dst.path);
         if (!root.directory || root.error != paths::path_error::none) return "not-writable";
+
+        // The new place can have saves of its own, from another launcher or an earlier stay. Unless they are all
+        // the same as the ones that move there, they are kept under a dated name beside them, never overwritten
+        // or mixed. When the change fails after that, they get their place back.
+        std::vector<kept_saves> kept;
+        auto undo = utils::finally([&kept]
+        {
+            for (const auto& saves : kept)
+            {
+                std::error_code error;
+                fs::remove_all(paths::extended(saves.from), error); // only what was copied here just now
+                if (!error) MoveFileExW(paths::extended(saves.to).c_str(), paths::extended(saves.from).c_str(), MOVEFILE_WRITE_THROUGH);
+            }
+        });
+        for (const auto& entry : entries)
+        {
+            // What lies directly in outside-saves: one folder for each game.
+            if (!paths::contains(outside_saves, entry.relative) || std::distance(entry.relative.begin(), entry.relative.end()) != 2) continue;
+            const bool same = std::ranges::all_of(existing, [&](const copy_entry& own)
+            {
+                return own.directory || !paths::contains(entry.relative, own.relative) || same_file(src.path / own.relative, root.path / own.relative);
+            });
+            if (same) continue;
+            kept.reserve(kept.size() + 1);
+            const auto place = root.path / entry.relative;
+            auto moved = keep_beside(place);
+            if (moved.empty()) return "copy-failed";
+            kept.push_back({place, std::move(moved)});
+        }
         for (const auto& entry : entries)
         {
             const auto input = paths::relative_child(src.path, entry.relative);
@@ -140,6 +194,7 @@ namespace commands
             if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) return "copy-failed";
         }
 
+        undo.cancel();
         // Legacy startup clears the previous data root only after the new location is selected.
         if (!versioned) create_marker(utils::properties::get_move_marker(root.path));
         return nullptr;
