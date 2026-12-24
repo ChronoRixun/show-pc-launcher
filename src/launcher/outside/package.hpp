@@ -1,6 +1,7 @@
 #pragma once
 
 #include "list.hpp"
+#include "show23/input_paths.hpp"
 
 #include <filesystem>
 #include <functional>
@@ -52,8 +53,15 @@ namespace outside
     std::string install(const fs::path& root, const release& listed, const fs::path& zip, std::string_view program,
                         const cancel_check& cancelled = {});
 
-    // Every recorded file is there with its size and SHA-256. Files the program added are ignored.
-    std::string verify(const package& value, const cancel_check& cancelled = {});
+    // Every recorded file is there with its size and SHA-256. Files that aren't recorded are not looked at:
+    // extra_file() does that. With `held`, every file stays locked against writing, replacing and deleting
+    // from its check until `held` is gone, so that what was checked is what runs.
+    std::string verify(const package& value, const cancel_check& cancelled = {},
+                       std::vector<show23::input_paths::location>* held = nullptr);
+
+    // The first file or link in the program's folder that the record doesn't have, "" when there is none.
+    // Windows would load a foreign library beside the program, so nothing is started with one there.
+    std::string extra_file(const package& value);
 
     // Selects the version before, after checking its files; the current one becomes the previous one.
     // "withdrawn" when that version is one of `withdrawn`: going back never leads to a broken version.

@@ -234,9 +234,9 @@ test('outside games: a normal end says nothing, and each problem has its own tex
     assert.equal(view.id('outside-error').hidden, true);
     for (const language of ['en', 'fr', 'es', 'ru']) {
         view.window.LauncherI18n.setLanguage(language);
-        const texts = ['program', 'savesPath', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']
+        const texts = ['program', 'extra', 'withdrawn', 'savesPath', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']
             .map(code => view.window.LauncherI18n.t('outside.end.' + code));
-        assert.equal(new Set(texts).size, 8);
+        assert.equal(new Set(texts).size, 10);
         assert.equal(texts.some(text => text.startsWith('outside.')), false);
     }
 });
@@ -260,4 +260,40 @@ test('outside games: the logs of this game are saved from its own page', async (
     await settle();
     assert.deepEqual({ ...view.sent('save-support-logs')[0].payload }, { game: 'fixture16' });
     assert.equal(view.sent('open-outside-saves').length, 1);
+});
+
+test('outside games: a withdrawn version starts only after a question, every time', async () => {
+    const refused = open({ status: { ...ready, withdrawn: true }, choice: 0 });
+    await show(refused);
+    refused.id('outside-play').click();
+    await settle();
+    assert.equal(refused.questions.length, 1);
+    assert.equal(refused.sent('play-outside').length, 0);
+
+    const view = open({ status: { ...ready, withdrawn: true } });
+    await show(view);
+    for (let time = 1; time <= 2; time++) {
+        view.id('outside-play').click();
+        await settle();
+        assert.equal(view.questions.length, time);
+        assert.deepEqual({ ...view.sent('play-outside')[time - 1].payload }, { game: 'fixture16', accepted: '0.5.0' });
+    }
+    const normal = open({ status: ready });
+    await show(normal);
+    normal.id('outside-play').click();
+    await settle();
+    assert.deepEqual({ ...normal.sent('play-outside')[0].payload }, { game: 'fixture16' });
+    assert.equal(normal.questions.length, 0);
+});
+
+test('outside games: a foreign file is named, and Repair takes the place of Play', async () => {
+    const view = open({ status: { ...ready, damaged: true, playEnd: 'extra', playFound: 'version.dll', latest: '0.5.0', size: 1e7, list: 'available' } });
+    await show(view);
+    assert.match(view.id('outside-error').textContent, /doesn't belong to it \(version\.dll\)/);
+    assert.equal(view.id('outside-download').textContent, 'Repair with 0.5.0');
+    assert.equal(view.id('outside-play').disabled, true);
+    view.id('outside-download').click();
+    await settle();
+    assert.deepEqual({ ...view.sent('download-outside')[0].payload }, { game: 'fixture16', version: '0.5.0' });
+    assert.equal(view.questions.length, 0);
 });

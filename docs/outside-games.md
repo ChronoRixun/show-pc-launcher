@@ -87,7 +87,14 @@ The layout numbers in `games.hpp` are the ones the authors publish with their pr
 
 ## Play
 
-Play checks every file of the installed version and the player's copy again, then starts the program, and nothing else: no engine, local server, profile or shell.
+Play checks everything again, then starts the program, and nothing else: no engine, local server, profile or shell.
+
+1. **Withdrawn?** A withdrawn version starts only after a question, every time. The command needs the player's answer for exactly that version.
+2. **The program's files:** each one has the recorded size and SHA-256. From its check until the game has ended it stays locked against writing, replacing and deleting.
+3. **Nothing else:** any file or link in the program's folder that wasn't in the ZIP stops the start and is named. Windows would load a foreign library lying beside the program.
+4. **The player's copy**, as at Set up.
+
+After 2 or 3 the page offers **Repair**, which downloads the newest listed version and replaces the folder.
 
 - **Arguments:** `--game=`, `--eboot=` and `--data=` with the checked paths, then the settings. Each setting is one of a fixed list of values, so nothing the player or the page writes reaches the command line. A program without a frame limit option never gets one, and the setting isn't shown.
 - **Environment:** inherited variables that would change what the program does are removed, by prefix (`launch.cpp`). That includes the one for a disc key. Two variables put its graphics caches into `outside\<game>\cache`.

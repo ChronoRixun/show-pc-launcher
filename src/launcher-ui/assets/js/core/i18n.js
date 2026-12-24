@@ -2,11 +2,17 @@
     const translations = {
         "en": {
             "outside": {
+                "repair": "Repair with {{version}}",
+                "playWithdrawnTitle": "Play version {{version}} anyway?",
+                "playWithdrawn": "This version turned out to have a problem, and we no longer recommend it. Your saves could be affected.",
+                "playAnyway": "Play anyway",
                 "starting": "Starting the game…",
                 "playing": "The game is running.",
                 "openSaves": "Open the saves folder",
                 "end": {
-                    "program": "The program's files are damaged or missing. Download this version again.",
+                    "extra": "There's a file beside the program that doesn't belong to it ({{found}}), so nothing was started. Repair puts the program back as we checked it.",
+                    "withdrawn": "This version was withdrawn and wasn't started.",
+                    "program": "The program's files are damaged or missing, so nothing was started. Repair downloads them again.",
                     "savesPath": "The launcher's data folder has a path the program can't read. Move it in Settings, for example to D:\\Games.",
                     "memory": "The game couldn't get the memory it needs. Close other programs and try again.",
                     "eboot": "The program couldn't read your EBOOT.ELF. Check your copy of the game below.",
@@ -1582,11 +1588,17 @@
         },
         "fr": {
             "outside": {
+                "repair": "Réparer avec {{version}}",
+                "playWithdrawnTitle": "Jouer quand même à la version {{version}} ?",
+                "playWithdrawn": "Cette version présente un problème et nous ne la recommandons plus. Vos sauvegardes pourraient être touchées.",
+                "playAnyway": "Jouer quand même",
                 "starting": "Lancement du jeu…",
                 "playing": "Le jeu est en cours.",
                 "openSaves": "Ouvrir le dossier des sauvegardes",
                 "end": {
-                    "program": "Les fichiers du programme sont endommagés ou absents. Téléchargez de nouveau cette version.",
+                    "extra": "Un fichier étranger se trouve à côté du programme ({{found}}) ; rien n’a donc été lancé. La réparation remet le programme dans l’état vérifié.",
+                    "withdrawn": "Cette version a été retirée et n’a pas été lancée.",
+                    "program": "Les fichiers du programme sont endommagés ou absents ; rien n’a donc été lancé. La réparation les télécharge de nouveau.",
                     "savesPath": "Le chemin du dossier de données du lanceur n’est pas lisible par le programme. Déplacez-le dans les paramètres, par exemple vers D:\\Games.",
                     "memory": "Le jeu n’a pas obtenu la mémoire nécessaire. Fermez d’autres programmes et réessayez.",
                     "eboot": "Le programme n’a pas pu lire votre EBOOT.ELF. Vérifiez votre exemplaire du jeu ci-dessous.",
@@ -3162,11 +3174,17 @@
         },
         "es": {
             "outside": {
+                "repair": "Reparar con {{version}}",
+                "playWithdrawnTitle": "¿Jugar de todos modos con la versión {{version}}?",
+                "playWithdrawn": "Esta versión tiene un problema y ya no la recomendamos. Tus partidas guardadas podrían verse afectadas.",
+                "playAnyway": "Jugar de todos modos",
                 "starting": "Iniciando el juego…",
                 "playing": "El juego está en marcha.",
                 "openSaves": "Abrir la carpeta de partidas guardadas",
                 "end": {
-                    "program": "Los archivos del programa están dañados o faltan. Descarga de nuevo esta versión.",
+                    "extra": "Junto al programa hay un archivo que no le pertenece ({{found}}), así que no se inició nada. La reparación deja el programa como lo comprobamos.",
+                    "withdrawn": "Esta versión se retiró y no se inició.",
+                    "program": "Los archivos del programa están dañados o faltan, así que no se inició nada. La reparación los descarga de nuevo.",
                     "savesPath": "El programa no puede leer la ruta de la carpeta de datos del iniciador. Muévela en Ajustes, por ejemplo a D:\\Games.",
                     "memory": "El juego no obtuvo la memoria que necesita. Cierra otros programas e inténtalo de nuevo.",
                     "eboot": "El programa no pudo leer tu EBOOT.ELF. Comprueba tu copia del juego más abajo.",
@@ -4742,11 +4760,17 @@
         },
         "ru": {
             "outside": {
+                "repair": "Восстановить: {{version}}",
+                "playWithdrawnTitle": "Всё равно играть в версии {{version}}?",
+                "playWithdrawn": "В этой версии обнаружена проблема, и мы её больше не рекомендуем. Она может повредить сохранения.",
+                "playAnyway": "Всё равно играть",
                 "starting": "Запуск игры…",
                 "playing": "Игра запущена.",
                 "openSaves": "Открыть папку сохранений",
                 "end": {
-                    "program": "Файлы программы повреждены или отсутствуют. Загрузите эту версию ещё раз.",
+                    "extra": "Рядом с программой лежит посторонний файл ({{found}}), поэтому ничего не запущено. Восстановление вернёт программу в проверенное состояние.",
+                    "withdrawn": "Эта версия отозвана и не была запущена.",
+                    "program": "Файлы программы повреждены или отсутствуют, поэтому ничего не запущено. Восстановление загрузит их снова.",
                     "savesPath": "Программа не может прочитать путь к папке данных лаунчера. Переместите её в настройках, например в D:\\Games.",
                     "memory": "Игре не хватило памяти. Закройте другие программы и попробуйте ещё раз.",
                     "eboot": "Программа не смогла прочитать ваш EBOOT.ELF. Проверьте вашу копию игры ниже.",

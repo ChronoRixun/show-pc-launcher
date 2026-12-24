@@ -281,3 +281,54 @@ TEST(outside_package_never_goes_back_to_a_withdrawn_version)
     CHECK(outside::restore(temp.root, {"0.4.0"}).empty());
     CHECK(outside::read_selection(temp.root).current == "0.5.0");
 }
+
+TEST(outside_package_finds_a_foreign_file_and_a_new_install_removes_it)
+{
+    const folder temp;
+    CHECK(install(temp, "0.5.0", program("five")).empty());
+    const auto installed = outside::read_package(temp.root, "0.5.0");
+    CHECK(installed.has_value());
+    if (!installed) return;
+    CHECK(outside::extra_file(*installed).empty());
+    fs::create_directories(installed->folder / "empty");
+    CHECK(outside::extra_file(*installed).empty());
+    write(installed->folder / "version.dll", "a foreign library");
+    CHECK(outside::verify(*installed).empty()); // the program's own files are fine
+    CHECK(outside::extra_file(*installed) == "version.dll");
+    CHECK(install(temp, "0.5.0", program("five")).empty());
+    CHECK(outside::extra_file(*installed).empty() && !fs::exists(installed->folder / "version.dll"));
+    fs::create_directories(installed->folder / "data" / "deep");
+    write(installed->folder / "data" / "deep" / "x.dll", "hidden deeper");
+    CHECK(!outside::extra_file(*installed).empty());
+    // Upper and lower case are the same file on Windows.
+    fs::remove_all(installed->folder / "data" / "deep");
+    fs::rename(installed->folder / "README.md", installed->folder / "readme.MD");
+    CHECK(outside::extra_file(*installed).empty());
+}
+
+TEST(outside_package_keeps_checked_files_locked_while_they_are_held)
+{
+    const folder temp;
+    CHECK(install(temp, "0.5.0", program("five")).empty());
+    const auto installed = outside::read_package(temp.root, "0.5.0");
+    CHECK(installed.has_value());
+    if (!installed) return;
+    const auto target = installed->folder / "Example.exe";
+    const auto changeable = [&]
+    {
+        const auto handle = CreateFileW(target.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                        OPEN_EXISTING, 0, nullptr);
+        if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+        return handle != INVALID_HANDLE_VALUE;
+    };
+    {
+        std::vector<show23::input_paths::location> held;
+        CHECK(outside::verify(*installed, {}, &held).empty() && held.size() == installed->files.size());
+        std::error_code error;
+        fs::rename(target, installed->folder / "moved.exe", error);
+        CHECK(error && !changeable());
+        fs::remove(target, error);
+        CHECK(fs::exists(target) && read(target) == "five");
+    }
+    CHECK(changeable());
+}

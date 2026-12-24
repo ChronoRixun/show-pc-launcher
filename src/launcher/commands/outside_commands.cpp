@@ -40,8 +40,10 @@ namespace commands::outside_commands
             // changes nothing: the saved copy stays in use.
             std::optional<outside::copy_result> copy, refused;
             // How the last Play ended ("" before the first one), and the program's exit code.
-            std::string play_end;
+            std::string play_end, play_found;
             std::uint32_t exit_code{};
+            // Play found the installed version damaged, or a foreign file in it: the page offers a repair.
+            bool damaged{};
             std::uint64_t done{}, total{};
             double speed{};
             std::atomic_bool cancel{};
@@ -159,7 +161,13 @@ namespace commands::outside_commands
 
         std::string check(session& entry)
         {
-            const auto installed = outside::read_selection(root_of(entry)).current;
+            bool damaged;
+            {
+                std::lock_guard lock(entry.mutex);
+                damaged = entry.damaged;
+            }
+            // For a damaged version the newest one is offered as if none was installed: that repairs it.
+            const auto installed = damaged ? std::string{} : outside::read_selection(root_of(entry)).current;
             auto answer = outside::look_up(*entry.game, installed, launcher_update::running_version());
             const bool answered = answer.state != outside::status::unavailable && answer.state != outside::status::off;
             if (answered && answer.listed)
@@ -213,6 +221,11 @@ namespace commands::outside_commands
             fs::remove(file, failed);
             checked_download::forget_resume(file);
             utils::logger::write("outside games: {}: installed {}", entry.game->game, found.version);
+            {
+                std::lock_guard lock(entry.mutex);
+                entry.damaged = false;
+                entry.play_end.clear();
+            }
             check(entry); // the new version works, whatever the list answers now
             return {};
         }
@@ -247,6 +260,8 @@ namespace commands::outside_commands
             add(response, "copyProblem", shown ? shown->problem : std::string{}, a);
             add(response, "copyFound", shown ? shown->found : std::string{}, a);
             add(response, "playEnd", entry.play_end, a);
+            add(response, "playFound", entry.play_found, a);
+            response.AddMember("damaged", entry.damaged, a);
             response.AddMember("exitCode", entry.exit_code, a);
             rapidjson::Value settings(rapidjson::kObjectType);
             for (const auto& [name, value] : outside::choices(load_settings(entry)))
@@ -265,7 +280,8 @@ namespace commands::outside_commands
             add(response, "needsVersion", entry.answer ? entry.answer->needs_version : std::string{}, a);
         }
 
-        std::string play(session& entry)
+        // `accepted` is the withdrawn version the player chose to start anyway, else empty.
+        std::string play(session& entry, const std::string& accepted)
         {
             const auto finish = [&entry](const char* end, const std::uint32_t code = 0)
             {
@@ -274,16 +290,28 @@ namespace commands::outside_commands
                 entry.exit_code = code;
                 return std::string{};
             };
+            const auto damaged = [&](const char* end, const std::string& found)
+            {
+                log(entry, "verify", found);
+                {
+                    std::lock_guard lock(entry.mutex);
+                    entry.damaged = true;
+                    entry.play_found = found;
+                }
+                if (!game_channel_commands::offline_mode()) check(entry);
+                return finish(end);
+            };
             const auto stopped = [&entry] { return entry.cancel.load() || shutting_down.load(); };
             const auto root = root_of(entry);
-            const auto installed = outside::read_package(root, outside::read_selection(root).current);
-            if (!installed) return finish("program");
-            if (const auto failure = outside::verify(*installed, stopped); !failure.empty())
-            {
-                if (failure == "cancelled") return finish("stopped");
-                log(entry, "verify", failure);
-                return finish("program");
-            }
+            const auto version = outside::read_selection(root).current;
+            const auto installed = outside::read_package(root, version);
+            if (!installed) return damaged("program", "no readable record");
+            if (contains(withdrawn_versions(entry), version) && accepted != version) return finish("withdrawn");
+            // Every file of the program stays locked from its check until the game has ended.
+            std::vector<show23::input_paths::location> held;
+            if (const auto failure = outside::verify(*installed, stopped, &held); !failure.empty())
+                return failure == "cancelled" ? finish("stopped") : damaged("program", failure);
+            if (const auto extra = outside::extra_file(*installed); !extra.empty()) return damaged("extra", extra);
             auto copy = check_saved_copy(entry);
             const bool fits = copy.problem.empty();
             const auto game = copy.folder, eboot = copy.eboot;
@@ -376,6 +404,11 @@ namespace commands::outside_commands
                 const auto failure = outside::restore(root_of(*entry), withdrawn_versions(*entry), [] { return shutting_down.load(); });
                 if (failure == "withdrawn") return log(*entry, "restoreWithdrawn", failure);
                 if (!failure.empty()) return log(*entry, "restore", failure);
+                {
+                    std::lock_guard other(entry->mutex);
+                    entry->damaged = false;
+                    entry->play_end.clear();
+                }
                 // The last answer was about the other version.
                 if (!game_channel_commands::offline_mode()) check(*entry);
                 else
@@ -404,7 +437,8 @@ namespace commands::outside_commands
             std::lock_guard lock(entry->mutex);
             if (entry->active != work::none) return;
             entry->play_end.clear();
-            response.SetBool(start(*entry, work::starting, [entry] { return play(*entry); }));
+            entry->play_found.clear();
+            response.SetBool(start(*entry, work::starting, [entry, accepted = string(value, "accepted")] { return play(*entry, accepted); }));
         });
         ui.add_command("stop-outside", [](const rapidjson::Value& value, rapidjson::Document& response)
         {

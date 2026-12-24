@@ -8,6 +8,7 @@
 #include <rapidjson/prettywriter.h>
 
 #include <atomic>
+#include <set>
 
 namespace outside
 {
@@ -155,7 +156,7 @@ namespace outside
         return result;
     }
 
-    std::string verify(const package& value, const cancel_check& cancelled)
+    std::string verify(const package& value, const cancel_check& cancelled, std::vector<show23::input_paths::location>* held)
     {
         for (const auto& file : value.files)
         {
@@ -163,14 +164,47 @@ namespace outside
             const fs::path relative(std::u8string(file.path.begin(), file.path.end()));
             const auto path = paths::relative_child(value.folder, relative);
             if (!path) return "The record names an unsafe file: " + file.path;
-            const auto found = paths::inspect(*path, true, true);
-            if (found.error != paths::path_error::none || !found.present || found.directory) return "Missing or unreadable: " + file.path;
+            auto found = paths::inspect(*path, true, true);
+            if (found.error != paths::path_error::none || !found.present || found.directory || found.links != 1)
+                return "Missing or unreadable: " + file.path;
             if (found.length != file.size) return "Changed: " + file.path;
             const auto hash = paths::sha256(found, cancelled);
             if (cancelled && cancelled()) return "cancelled";
             if (hash != file.sha256) return "Changed: " + file.path;
+            if (held) held->push_back(std::move(found));
         }
         return {};
+    }
+
+    std::string extra_file(const package& value)
+    {
+        auto before = [](const std::wstring& a, const std::wstring& b)
+        {
+            return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+        };
+        std::set<std::wstring, decltype(before)> known(before);
+        for (const auto& file : value.files)
+        {
+            fs::path relative(std::u8string(file.path.begin(), file.path.end()));
+            known.insert(relative.make_preferred().native());
+        }
+        const auto named = [&](const fs::path& path)
+        {
+            const auto name = path.lexically_relative(value.folder).u8string();
+            return name.empty() ? std::string("?") : std::string(name.begin(), name.end());
+        };
+        const auto start = paths::extended(value.folder);
+        std::error_code error;
+        for (fs::recursive_directory_iterator entry(start, error), end; entry != end; entry.increment(error))
+        {
+            if (error) return "?";
+            const auto path = value.folder / entry->path().lexically_relative(start);
+            const auto attributes = GetFileAttributesW(entry->path().c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return named(path);
+            // Empty folders do no harm; a file in one is found below.
+            if (!(attributes & FILE_ATTRIBUTE_DIRECTORY) && !known.contains(path.lexically_relative(value.folder).native())) return named(path);
+        }
+        return error ? "?" : std::string{};
     }
 
     std::string install(const fs::path& root, const release& listed, const fs::path& zip, const std::string_view program,
@@ -199,7 +233,7 @@ namespace outside
         if (const auto existing = read_package(root, listed.version); existing && existing->sha256 == listed.sha256)
         {
             const auto failure = verify(*existing, cancelled);
-            if (failure.empty()) return select();
+            if (failure.empty() && extra_file(*existing).empty()) return select();
             if (failure == "cancelled") return failure;
         }
 

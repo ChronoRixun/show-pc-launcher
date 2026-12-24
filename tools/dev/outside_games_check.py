@@ -170,6 +170,7 @@ def check(work, exe, env, name, screenshots=None):
         def click(element, timeout=20):
             # As a player: only a button that is shown and enabled can be clicked.
             end = time.monotonic() + timeout
+            launcher.evaluate("window.OutsideView.refresh().then(() => true)")
             while not launcher.evaluate(f"(e => e && !e.hidden && !e.disabled && (e.click(), true))(document.getElementById({json.dumps(element)}))"):
                 assert time.monotonic() < end, f"{element} can't be clicked"
                 time.sleep(0.1)
@@ -278,6 +279,24 @@ def check(work, exe, env, name, screenshots=None):
         status(lambda state: state["playEnd"] == "stopped")
         assert (saves / "saved.txt").read_text() == "finished writing"
 
+        # A foreign library beside the program: nothing starts, and Repair brings the checked state back.
+        folder = data / "outside" / GAME / "versions/0.5.0/program"
+        (folder / "version.dll").write_bytes(b"foreign")
+        (saves / "arguments.txt").unlink()
+        play("exit 0")
+        state = status(lambda state: state["playEnd"] == "extra")
+        assert state["playFound"] == "version.dll" and state["damaged"] and state["latest"] == "0.5.0", state
+        assert not (saves / "arguments.txt").exists(), "the program was started"
+        click("outside-download")
+        status(lambda state: not state["damaged"] and state["list"] == "upToDate")
+        assert not (folder / "version.dll").exists()
+        (folder / PROGRAM).write_bytes(b"swapped")
+        play("exit 0")
+        status(lambda state: state["playEnd"] == "program" and state["damaged"])
+        assert not (saves / "arguments.txt").exists(), "a changed program was started"
+        assert launcher.command("download-outside", {**game, "version": "0.5.0"}) is True
+        status(lambda state: not state["damaged"] and state["list"] == "upToDate")
+
         # A withdrawn version is named; an update and going back leave the saves alone.
         (saves / "my-save.dat").write_bytes(b"progress")
         feed.publish_list([second], ["0.5.0"])
@@ -285,6 +304,14 @@ def check(work, exe, env, name, screenshots=None):
         status(lambda state: state["withdrawn"] and state["latest"] == "0.5.1")
         shown("outside-status", "We recommend 0.5.1")
         shot("4-withdrawn")
+        # It starts only when the player says so for exactly this version.
+        play("exit 0")
+        status(lambda state: state["playEnd"] == "withdrawn")
+        assert launcher.command("play-outside", {**game, "accepted": "0.5.1"}) is True
+        status(lambda state: state["playEnd"] == "withdrawn")
+        assert not (saves / "arguments.txt").exists(), "a withdrawn version was started"
+        assert launcher.command("play-outside", {**game, "accepted": "0.5.0"}) is True
+        status(lambda state: state["playEnd"] == "finished")
         assert launcher.command("download-outside", {**game, "version": "0.5.1"}) is True
         state = status(lambda state: state["installed"] == "0.5.1")
         assert state["previous"] == "0.5.0" and not state["withdrawn"], state

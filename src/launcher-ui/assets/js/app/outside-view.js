@@ -9,7 +9,7 @@
     const COPY_PROBLEMS = new Set(['folder', 'encryptedImage', 'image', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete',
         'path', 'eboot', 'ebootEncrypted', 'ebootFormat', 'ebootOther']);
 
-    const PLAY_ENDS = new Set(['program', 'savesPath', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']);
+    const PLAY_ENDS = new Set(['program', 'extra', 'withdrawn', 'savesPath', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']);
 
     const $ = id => document.getElementById(id);
     const t = (key, values) => window.LauncherI18n ? window.LauncherI18n.t(key, values) : key;
@@ -81,7 +81,7 @@
 
         const download = $('outside-download');
         download.hidden = !status.latest || busy;
-        download.textContent = t(!status.installed ? 'outside.download' : status.withdrawn ? 'outside.switch' : 'outside.updateNow', { version: status.latest });
+        download.textContent = t(!status.installed ? 'outside.download' : status.damaged ? 'outside.repair' : status.withdrawn ? 'outside.switch' : 'outside.updateNow', { version: status.latest });
         $('outside-cancel').hidden = !(loading || status.work === 'installing');
         $('outside-check').hidden = !!status.offline;
         $('outside-check').disabled = busy;
@@ -89,14 +89,15 @@
         $('outside-restore').textContent = t('outside.restore', { version: status.previous });
         const playing = status.work === 'starting' || status.work === 'playing';
         $('outside-play').hidden = !status.installed || playing;
-        $('outside-play').disabled = busy || !status.setUp;
+        $('outside-play').disabled = busy || !status.setUp || (!!status.damaged && !!status.latest);
         $('outside-stop').hidden = !playing;
         // With a playable version, Play is the main button and the download steps back.
         download.classList.toggle('btn-lg', !status.installed);
-        download.classList.toggle('btn-primary', !status.installed || !!status.withdrawn);
-        download.classList.toggle('btn-secondary', !!status.installed && !status.withdrawn);
+        const wanted = !status.installed || !!status.withdrawn || !!status.damaged;
+        download.classList.toggle('btn-primary', wanted);
+        download.classList.toggle('btn-secondary', !wanted);
         const end = PLAY_ENDS.has(status.playEnd) && !busy ? status.playEnd : '';
-        if (end) setText('outside-error', t('outside.end.' + end, { author, code: status.exitCode }));
+        if (end) setText('outside-error', t('outside.end.' + end, { author, code: status.exitCode, found: status.playFound }));
         for (const select of document.querySelectorAll('[data-outside-setting]')) {
             const value = (status.settings || {})[select.dataset.outsideSetting];
             select.closest('.field').hidden = value === undefined;
@@ -162,6 +163,15 @@
         await act('download-outside', { version: status.latest });
     }
 
+    // A withdrawn version starts only after a question, each time.
+    async function play() {
+        const status = state();
+        if (!status.withdrawn) return act('play-outside');
+        const choice = await window.showMessageBox(t('outside.playWithdrawnTitle', { version: status.installed }), t('outside.playWithdrawn'),
+            [{ label: t('common.cancel'), cancel: true }, { label: t('outside.playAnyway'), danger: true }]);
+        if (choice === 1) await act('play-outside', { accepted: status.installed });
+    }
+
     async function open(key) {
         view.key = key;
         const status = await refresh(key);
@@ -205,7 +215,7 @@
         bind('outside-setup-start', () => act('setup-outside', {
             folder: $('outside-folder').value.trim(), eboot: $('outside-eboot').value.trim()
         }));
-        bind('outside-play', () => act('play-outside'));
+        bind('outside-play', play);
         bind('outside-stop', () => run('stop-outside', { game: view.key }));
         bind('outside-saves', () => run('open-outside-saves', { game: view.key }));
         bind('outside-logs', saveLogs);
