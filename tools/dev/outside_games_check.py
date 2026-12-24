@@ -215,6 +215,20 @@ def check(work, exe, env, name, screenshots=None):
         feed.files[address] = good
         assert launcher.command("download-outside", {**game, "version": "0.5.1"}) is False, "only the shown version"
 
+        # An old answer isn't enough: the version is withdrawn, or the list is gone, before the click.
+        asked = feed.asked.count(address)
+        feed.publish_list([second], ["0.5.0"])
+        assert launcher.command("download-outside", {**game, "version": "0.5.0"}) is True
+        status(lambda state: state["error"] == "changed" and state["latest"] == "0.5.1")
+        body = feed.files.pop("/releases/v1/outside-games.json")
+        assert launcher.command("download-outside", {**game, "version": "0.5.1"}) is True
+        status(lambda state: state["error"] == "list" and not state["latest"])
+        feed.files["/releases/v1/outside-games.json"] = body
+        assert feed.asked.count(address) == asked and not any("0.5.1/" in path for path in feed.asked), "a file was asked for"
+        feed.publish_list([first])
+        click("outside-check")
+        status(lambda state: state["latest"] == "0.5.0")
+
         # The player is asked before the first download.
         click("outside-download")
         shown("message-box-content", "not by us")

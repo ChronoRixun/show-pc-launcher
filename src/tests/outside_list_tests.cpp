@@ -332,6 +332,21 @@ TEST(outside_choice_never_goes_back_unless_the_version_was_withdrawn)
     CHECK(switched_off.withdrawn && switched_off.state == status::not_offered && !switched_off.found);
 }
 
+TEST(outside_an_old_answer_counts_only_while_the_list_still_says_the_same)
+{
+    const auto shown = outside::choose(parsed(list({game({release("0.5.0")})})), fixture, {}, launcher);
+    CHECK(shown.found.has_value());
+    if (!shown.found) return;
+    const auto asked_again = [&](const std::string& body) { return outside::still_offers(outside::choose(parsed(body), fixture, {}, launcher), *shown.found); };
+    CHECK(asked_again(list({game({release("0.5.0")})}, 6)));
+    CHECK(!asked_again(list({game({}, {"0.5.0"})}, 6)));                    // withdrawn
+    CHECK(!asked_again(list({game({release("0.5.0")}, {}, false)}, 6)));    // switched off
+    CHECK(!asked_again(list({game({release("0.5.0"), release("0.5.1")})}, 6))); // a newer one
+    CHECK(!asked_again(replaced(list({game({release("0.5.0")})}, 6), std::string(64, 'a'), std::string(64, 'b'))));
+    CHECK(!asked_again(replaced(list({game({release("0.5.0")})}, 6), "\"size\":10", "\"size\":11")));
+    CHECK(!outside::still_offers({}, *shown.found));                         // the list couldn't be read
+}
+
 TEST(outside_withdrawn_versions_are_remembered_as_a_whole)
 {
     const auto answer = outside::choose(parsed(list({game({release("0.4.4")}, {"0.5.0", "0.4.1"})})), fixture, "0.4.4", launcher);

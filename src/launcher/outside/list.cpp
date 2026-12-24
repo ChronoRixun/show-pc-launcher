@@ -211,6 +211,11 @@ namespace outside
         return result;
     }
 
+    bool still_offers(const offer& answer, const release& shown)
+    {
+        return answer.state == status::available && answer.found == shown;
+    }
+
     std::string join_versions(const std::vector<std::string>& versions)
     {
         std::string text;

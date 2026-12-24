@@ -4,7 +4,7 @@
     'use strict';
 
     const POLL_MS = 400;
-    const ERRORS = new Set(['list', 'download', 'space', 'install', 'restore', 'restoreWithdrawn', 'failed']);
+    const ERRORS = new Set(['list', 'changed', 'download', 'space', 'install', 'restore', 'restoreWithdrawn', 'failed']);
 
     const COPY_PROBLEMS = new Set(['folder', 'encryptedImage', 'image', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete',
         'path', 'eboot', 'ebootEncrypted', 'ebootFormat', 'ebootOther']);

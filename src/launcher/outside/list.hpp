@@ -45,6 +45,7 @@ namespace outside
     {
         std::string tag, version, name, sha256, min_launcher;
         std::uint64_t size{};
+        bool operator==(const release&) const = default;
     };
 
     struct listing
@@ -101,6 +102,9 @@ namespace outside
     // What to offer for `game` with `installed` ("" when none). The newest listed version, when it is
     // newer than the installed one, or when the installed one was withdrawn: then also an older one.
     offer choose(const document& list, const source& game, std::string_view installed, std::string_view launcher);
+
+    // Whether a new answer still offers exactly what the player was shown: the same file in every detail.
+    bool still_offers(const offer& answer, const release& shown);
 
     // The withdrawn versions as one setting ("0.4.9,0.5.0") and back. Anything that isn't a version is dropped.
     std::string join_versions(const std::vector<std::string>& versions);

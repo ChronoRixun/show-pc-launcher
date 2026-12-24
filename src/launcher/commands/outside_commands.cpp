@@ -177,6 +177,12 @@ namespace commands::outside_commands
 
         std::string download(session& entry, const outside::release& found)
         {
+            // An answer can be hours old. Ask again: the list may have expired, or the version was withdrawn.
+            if (check(entry) == "list") return "list";
+            {
+                std::lock_guard lock(entry.mutex);
+                if (!entry.answer || !outside::still_offers(*entry.answer, found)) return "changed";
+            }
             const auto root = root_of(entry);
             const auto downloads = outside::downloads_folder(root);
             std::error_code failed;
@@ -339,7 +345,7 @@ namespace commands::outside_commands
             std::lock_guard lock(entry->mutex);
             response.SetBool(start(*entry, work::checking, [entry] { return check(*entry); }));
         });
-        // Only the version the page showed is downloaded, and only while the list still offers it.
+        // Only the version the page showed is downloaded, and only when the list, asked again, still offers it.
         ui.add_command("download-outside", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
             response.SetBool(false);
