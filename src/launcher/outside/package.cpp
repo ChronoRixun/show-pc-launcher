@@ -17,8 +17,7 @@ namespace outside
         namespace paths = show23::input_paths;
 
         constexpr std::size_t max_record_bytes = 4 * 1024 * 1024;
-        constexpr mz_uint max_files = 4096;
-        constexpr std::uint64_t max_expanded_bytes = 4ull * 1024 * 1024 * 1024;
+        constexpr auto max_files = package_limits{}.files;
         constexpr std::uint64_t spare_bytes = 256ull * 1024 * 1024;
 
         std::string_view text(const rapidjson::Value& object, const char* name)
@@ -249,7 +248,7 @@ namespace outside
     }
 
     std::string install(const fs::path& root, const release& listed, const fs::path& zip, const std::string_view program,
-                        const cancel_check& cancelled)
+                        const cancel_check& cancelled, const package_limits& allowed)
     {
         if (!is_version(listed.version) || !digest(listed.sha256)) return "The listed version is invalid.";
         if (!safe_directory(root) || !safe_directory(versions_folder(root))) return "The program folder can't be used.";
@@ -280,8 +279,8 @@ namespace outside
 
         game_channel::runtime_archive archive;
         archive::zip_limits limits;
-        limits.entries = max_files;
-        limits.file_bytes = limits.total_bytes = max_expanded_bytes;
+        limits.entries = allowed.files;
+        limits.file_bytes = limits.total_bytes = allowed.bytes;
         limits.reserve_bytes = 0;
         // Ordinary ZIPs are fine: folder entries, timestamps and other harmless extra fields. Links, devices,
         // encryption and unsafe names are refused. The signed hash already binds every byte.

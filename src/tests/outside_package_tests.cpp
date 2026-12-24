@@ -6,7 +6,10 @@
 #include <Windows.h>
 #include <miniz.h>
 
+#include <cstdlib>
 #include <fstream>
+#include <functional>
+#include <iterator>
 #include <map>
 
 #include <utils/cryptography.hpp>
@@ -196,7 +199,14 @@ TEST(outside_package_refuses_unsafe_archives)
         {{"Example.exe", "x"}, {"data/../../outside.txt", "x"}},
         {{"Example.exe", "x"}, {"EXAMPLE.EXE", "twice on Windows"}},
         {{"Example.exe", "x"}, {"CON.txt", "x"}},
-        {{"Example.exe", "x"}, {"name:stream", "x"}}})
+        {{"Example.exe", "x"}, {"name:stream", "x"}},
+        {{"Example.exe", "x"}, {"trailing.", "x"}},
+        {{"Example.exe", "x"}, {"folder./file", "x"}},
+        {{"Example.exe", "x"}, {"trailing ", "x"}},
+        {{"Example.exe", "x"}, {"//server/share/file", "x"}},
+        {{"Example.exe", "x"}, {"a//b", "x"}},
+        {{"Example.exe", "x"}, {"./file", "x"}},
+        {{"Example.exe", "x"}, {"data", "a file"}, {"data/x", "in a file"}}})
     {
         CHECK(refused_the_archive(install(temp, "0.5.0", files)));
         CHECK(outside::read_selection(temp.root).current.empty());
@@ -367,4 +377,149 @@ TEST(outside_package_leftovers_are_cleared_but_the_wanted_download_goes_on)
     CHECK(outside::read_selection(temp.root).current == "0.5.0");
     outside::clear_leftovers(temp.root);
     CHECK(fs::is_empty(downloads));
+}
+
+namespace
+{
+    // Installs a finished archive after `change` edited its bytes, listed with the hash of the edited file.
+    std::string install_edited(const folder& temp, const entries& files, const std::function<void(std::string&)>& change)
+    {
+        const auto zip = temp.path / "edited.zip";
+        auto listed = make_zip(zip, "0.5.0", files);
+        auto bytes = read(zip);
+        change(bytes);
+        write(zip, bytes);
+        listed.size = bytes.size();
+        listed.sha256 = digest_of(bytes);
+        return outside::install(temp.root, listed, zip, "Example.exe");
+    }
+
+    void nothing_happened(const folder& temp)
+    {
+        CHECK(outside::read_selection(temp.root).current.empty());
+        CHECK(!fs::exists(temp.root / "versions" / "0.5.0") && !fs::exists(temp.path / "outside.txt"));
+    }
+
+    // Replaces every occurrence of a stand-in name by one of the same length; how many there were.
+    std::size_t rename_entry(std::string& bytes, const std::string& from, const std::string& to, const std::size_t only = std::string::npos)
+    {
+        std::size_t count{};
+        for (auto at = bytes.find(from); at != bytes.npos; at = bytes.find(from, at + 1), ++count)
+            if (only == std::string::npos || only == count) bytes.replace(at, from.size(), to);
+        return count;
+    }
+
+    bool make_junction(const fs::path& link, const fs::path& target)
+    {
+        // "mklink /J" needs no rights, unlike a symbolic link.
+        const auto command = std::format(L"cmd.exe /d /c mklink /J \"{}\" \"{}\" >nul 2>&1", link.native(), target.native());
+        return _wsystem(command.c_str()) == 0 && (GetFileAttributesW(link.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT);
+    }
+}
+
+TEST(outside_package_refuses_backslashes_and_network_names)
+{
+    for (const auto* name : {"..\\..\\x.txt", "\\\\srv\\s\\x.t", "data\\xx.txt"})
+    {
+        const folder temp;
+        const std::string wanted(name), stand_in(wanted.size(), 'q');
+        CHECK(refused_the_archive(install_edited(temp, {{"Example.exe", "x"}, {stand_in, "x"}}, [&](std::string& bytes)
+        {
+            CHECK(rename_entry(bytes, stand_in, wanted) == 2);
+        })));
+        nothing_happened(temp);
+    }
+}
+
+TEST(outside_package_goes_by_the_directory_when_the_two_names_of_an_entry_differ)
+{
+    // The entry says "../out.txt" and the directory "qqqqqqqqqq", or the other way round: never outside the folder.
+    for (const std::size_t which : {0u, 1u})
+    {
+        const folder temp;
+        const std::string plain(10, 'q'), bad("../out.txt");
+        const auto failure = install_edited(temp, {{"Example.exe", "x"}, {plain, "x"}}, [&](std::string& bytes) { rename_entry(bytes, plain, bad, which); });
+        CHECK(!fs::exists(temp.root / "versions" / "0.5.0" / "out.txt") && !fs::exists(temp.root / "versions" / "out.txt"));
+        CHECK(!fs::exists(temp.root / "out.txt") && !fs::exists(temp.path / "out.txt"));
+        if (which == 1) CHECK(refused_the_archive(failure));
+        if (failure.empty())
+        {
+            const auto installed = outside::read_package(temp.root, "0.5.0");
+            CHECK(installed && outside::verify(*installed).empty() && outside::extra_file(*installed).empty());
+        }
+    }
+}
+
+TEST(outside_package_refuses_links_in_a_zip)
+{
+    const folder temp;
+    CHECK(refused_the_archive(install_edited(temp, {{"Example.exe", "x"}, {"qlinkq", "C:/Windows"}}, [](std::string& bytes)
+    {
+        // In the directory entry: made by Unix, and the attributes of a symbolic link.
+        const auto name = bytes.rfind("qlinkq");
+        CHECK(name != bytes.npos && name >= 46 && bytes.compare(name - 46, 4, "PK\x01\x02") == 0);
+        bytes[name - 46 + 5] = 3;
+        bytes[name - 46 + 38] = bytes[name - 46 + 39] = 0;
+        bytes[name - 46 + 40] = static_cast<char>(0xff);
+        bytes[name - 46 + 41] = static_cast<char>(0xa1);
+    })));
+    nothing_happened(temp);
+}
+
+TEST(outside_package_never_follows_a_junction)
+{
+    // The folder of the versions leads somewhere else.
+    const folder temp;
+    const auto elsewhere = temp.path / "elsewhere";
+    fs::create_directories(elsewhere);
+    write(elsewhere / "precious.txt", "keep");
+    fs::create_directories(temp.root);
+    CHECK(make_junction(temp.root / "versions", elsewhere));
+    CHECK(!install(temp, "0.5.0", program("five")).empty());
+    CHECK(read(elsewhere / "precious.txt") == "keep" && std::distance(fs::directory_iterator(elsewhere), fs::directory_iterator()) == 1);
+    fs::remove(temp.root / "versions");
+
+    // A link among the leftovers and one inside a damaged version are removed as links.
+    CHECK(install(temp, "0.5.0", program("five")).empty());
+    CHECK(make_junction(temp.root / "versions" / ".staging-9-9-9", elsewhere));
+    const auto installed = outside::read_package(temp.root, "0.5.0");
+    CHECK(installed && make_junction(installed->folder / "linked", elsewhere));
+    CHECK(installed && outside::extra_file(*installed) == "linked");
+    outside::clear_leftovers(temp.root);
+    CHECK(install(temp, "0.5.0", program("five")).empty());
+    CHECK(installed && outside::extra_file(*installed).empty() && !fs::exists(temp.root / "versions" / ".staging-9-9-9"));
+    CHECK(read(elsewhere / "precious.txt") == "keep");
+}
+
+TEST(outside_package_keeps_to_its_limits)
+{
+    const folder temp;
+    const auto zip = temp.path / "limits.zip";
+    const auto listed = make_zip(zip, "0.5.0", program("five")); // four files, 4 + 7 + 0 + 4 bytes
+    const auto with = [&](const outside::package_limits& limits) { return outside::install(temp.root, listed, zip, "Example.exe", {}, limits); };
+    CHECK(refused_the_archive(with({3, 1000})));
+    CHECK(refused_the_archive(with({4096, 14})));
+    nothing_happened(temp);
+    CHECK(with({4, 15}).empty());
+    const outside::package_limits normal;
+    CHECK(normal.files == 4096 && normal.bytes == 4ull * 1024 * 1024 * 1024);
+}
+
+TEST(outside_package_cancel_leaves_everything_as_it_was)
+{
+    const folder temp;
+    CHECK(install(temp, "0.4.0", program("four")).empty());
+    const auto zip = temp.path / "next.zip";
+    const auto listed = make_zip(zip, "0.5.0", program("five"));
+    // Cancelled at every point where the install asks.
+    for (int allowed = 0; allowed < 60; ++allowed)
+    {
+        int asked{};
+        const auto result = outside::install(temp.root, listed, zip, "Example.exe", [&] { return asked++ >= allowed; });
+        if (result.empty()) break;
+        CHECK(result == "cancelled" && outside::read_selection(temp.root).current == "0.4.0");
+        CHECK(!fs::exists(temp.root / "versions" / "0.5.0"));
+        CHECK(allowed < 59);
+    }
+    CHECK(outside::read_selection(temp.root).current == "0.5.0");
 }

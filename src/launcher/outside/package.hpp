@@ -55,11 +55,18 @@ namespace outside
     // The record of an installed version, without reading its files; nullopt when missing or damaged.
     std::optional<package> read_package(const fs::path& root, std::string_view version);
 
+    // What a ZIP may hold at most. Only the tests use other numbers.
+    struct package_limits
+    {
+        std::uint32_t files = 4096;
+        std::uint64_t bytes = 4ull * 1024 * 1024 * 1024;
+    };
+
     // Call with the folder locked. Checks `zip` against the listed size and SHA-256, unpacks it beside the installed versions and
     // selects it. `program` must be a file at the top of the ZIP. Until the last step the version
     // selected before stays as it was. Empty on success, "cancelled", else an error for the log.
     std::string install(const fs::path& root, const release& listed, const fs::path& zip, std::string_view program,
-                        const cancel_check& cancelled = {});
+                        const cancel_check& cancelled = {}, const package_limits& allowed = {});
 
     // Every recorded file is there with its size and SHA-256. Files that aren't recorded are not looked at:
     // extra_file() does that. With `held`, every file stays locked against writing, replacing and deleting
