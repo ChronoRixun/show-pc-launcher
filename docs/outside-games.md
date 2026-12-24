@@ -85,6 +85,8 @@ The two known programs were made from the US discs of the PS3 games, version 01.
 
 The layout numbers in `games.hpp` are the ones the authors publish with their projects. They describe the file; they aren't part of it. A SHA-256 can be added once an author names it.
 
+**No instructions.** The page says that the program needs the decrypted `EBOOT.ELF` from the player's own copy. A player who doesn't have the right one gets one plain sentence and a button to the author's project page. No text names a tool, a key or a step, and a page test checks that in every language.
+
 **Keys play no part.** The launcher never asks for a disc key, looks for one, reads, stores or logs one. A disc image isn't accepted yet. The check only tells an encrypted image from a plain one and names it, and an encrypted executable is refused as such.
 
 ## Play

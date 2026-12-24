@@ -297,3 +297,29 @@ test('outside games: a foreign file is named, and Repair takes the place of Play
     assert.deepEqual({ ...view.sent('download-outside')[0].payload }, { game: 'fixture16', version: '0.5.0' });
     assert.equal(view.questions.length, 0);
 });
+
+test('outside games: without the right EBOOT.ELF there is a plain sentence, the author’s page and no instructions', async () => {
+    for (const problem of ['eboot', 'ebootEncrypted', 'ebootFormat', 'ebootOther']) {
+        const view = open({ status: { list: 'upToDate', installed: '0.5.0', copyProblem: problem } });
+        await show(view);
+        assert.match(view.id('outside-copy-status').textContent, /described on Example Author's project page\.$/);
+        assert.equal(view.id('outside-copy-project').hidden, false);
+        view.id('outside-copy-project').click();
+        await settle();
+        assert.deepEqual({ ...view.sent('open-outside-page')[0].payload }, { game: 'fixture16', page: 'project' });
+    }
+    const other = open({ status: { list: 'upToDate', installed: '0.5.0', copyProblem: 'noGame' } });
+    await show(other);
+    assert.equal(other.id('outside-copy-project').hidden, true);
+    assert.doesNotMatch(other.id('outside-copy-status').textContent, /project page/);
+    const offline = open({ status: { offline: true, installed: '0.5.0', copyProblem: 'eboot' } });
+    await show(offline);
+    assert.equal(offline.id('outside-copy-project').hidden, true);
+
+    // No tool, no key and no step is named, in any language.
+    const source = require('fs').readFileSync(require('path').resolve(__dirname, '../../launcher-ui/assets/js/core/i18n.js'), 'utf8')
+        .replace(/\r\n/g, '\n');
+    const blocks = source.split(/^            "outside": \{$/m).slice(1).map(text => text.split(/^            \},?$/m)[0]);
+    assert.equal(blocks.length, 4);
+    for (const block of blocks) assert.doesNotMatch(block, /rpcs3|\bdkey\b|disc key|\bkeys?\b|\bclé|\bclave|(?<![а-яё])ключ|firmware|dumper/i);
+});

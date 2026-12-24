@@ -105,8 +105,12 @@
             select.disabled = playing;
         }
         const problem = COPY_PROBLEMS.has(status.copyProblem) ? status.copyProblem : '';
+        // Without the right EBOOT.ELF: one plain sentence and the way to the author's page. This launcher
+        // never explains how such a file is made.
+        const aboutEboot = problem.startsWith('eboot');
+        $('outside-copy-project').hidden = !aboutEboot || !!status.offline;
         setText('outside-copy-status', problem ? t('outside.copy.' + problem, { found: status.copyFound, id: desc.titleId,
-            version: desc.playableVersion }) + (status.setUp ? ' ' + t('outside.copy.kept') : '') : status.setUp ? t('outside.copy.fits') : '');
+            version: desc.playableVersion }) + (aboutEboot ? ' ' + t('outside.copy.askAuthor', { author }) : '') + (status.setUp ? ' ' + t('outside.copy.kept') : '') : status.setUp ? t('outside.copy.fits') : '');
         $('outside-copy-status').classList.toggle('outside-error', !!problem);
         // The saved places are shown once; after that the fields are the player's.
         if (view.filled !== desc.key && status.folder !== undefined) {
@@ -224,6 +228,7 @@
                 .then(() => refresh()).catch(console.error));
         }
         bind('outside-project', () => run('open-outside-page', { game: view.key, page: 'project' }));
+        bind('outside-copy-project', () => run('open-outside-page', { game: view.key, page: 'project' }));
         bind('outside-help', () => run('open-outside-page', { game: view.key, page: 'help' }));
     }
 
