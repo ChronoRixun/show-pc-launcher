@@ -4,12 +4,12 @@
     'use strict';
 
     const POLL_MS = 400;
-    const ERRORS = new Set(['list', 'changed', 'download', 'space', 'install', 'restore', 'restoreWithdrawn', 'failed']);
+    const ERRORS = new Set(['list', 'changed', 'inUse', 'download', 'space', 'install', 'restore', 'restoreWithdrawn', 'failed']);
 
     const COPY_PROBLEMS = new Set(['folder', 'encryptedImage', 'image', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete',
         'path', 'eboot', 'ebootEncrypted', 'ebootFormat', 'ebootOther']);
 
-    const PLAY_ENDS = new Set(['program', 'extra', 'withdrawn', 'savesPath', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']);
+    const PLAY_ENDS = new Set(['inUse', 'program', 'extra', 'withdrawn', 'savesPath', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']);
 
     const $ = id => document.getElementById(id);
     const t = (key, values) => window.LauncherI18n ? window.LauncherI18n.t(key, values) : key;

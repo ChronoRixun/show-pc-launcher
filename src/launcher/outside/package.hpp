@@ -43,11 +43,19 @@ namespace outside
     };
 
     fs::path downloads_folder(const fs::path& root);
+
+    // Held during a download, an install, a restore and Play. The lock is a file in the game's folder and
+    // not a named object, because two signed-in Windows users can share one portable folder.
+    show23::input_paths::handle lock_folder(const fs::path& root);
+
+    // Call with the folder locked. Removes what an interrupted or refused download and install left behind,
+    // except the partial file of `wanted` (a SHA-256), which can go on.
+    void clear_leftovers(const fs::path& root, std::string_view wanted = {});
     selection read_selection(const fs::path& root);
     // The record of an installed version, without reading its files; nullopt when missing or damaged.
     std::optional<package> read_package(const fs::path& root, std::string_view version);
 
-    // Checks `zip` against the listed size and SHA-256, unpacks it beside the installed versions and
+    // Call with the folder locked. Checks `zip` against the listed size and SHA-256, unpacks it beside the installed versions and
     // selects it. `program` must be a file at the top of the ZIP. Until the last step the version
     // selected before stays as it was. Empty on success, "cancelled", else an error for the log.
     std::string install(const fs::path& root, const release& listed, const fs::path& zip, std::string_view program,

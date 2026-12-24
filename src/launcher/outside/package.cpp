@@ -96,6 +96,25 @@ namespace outside
                 std::format("{{\"schema\":1,\"current\":\"{}\",\"previous\":\"{}\"}}\n", value.current, value.previous));
         }
 
+        // With the long form of the path, so that very long names can be removed too. A link is removed
+        // as a link.
+        void remove_tree(const fs::path& path, std::error_code& error)
+        {
+            fs::remove_all(paths::extended(path), error);
+        }
+
+        // Everything unpacked is on the disk before the new version is selected.
+        bool flush(const fs::path& folder, const std::vector<parts::file>& files)
+        {
+            return std::ranges::all_of(files, [&](const parts::file& file)
+            {
+                const auto path = paths::relative_child(folder, fs::path(std::u8string(file.path.begin(), file.path.end())));
+                const paths::handle handle(path ? CreateFileW(paths::extended(*path).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr) : INVALID_HANDLE_VALUE);
+                return handle && FlushFileBuffers(handle.get());
+            });
+        }
+
         // Removes staging folders of an interrupted install and versions that aren't selected.
         void prune(const fs::path& root)
         {
@@ -110,7 +129,7 @@ namespace outside
                 for (const auto c : name) version += c < 0x80 ? static_cast<char>(c) : '?';
                 if (!staging && (!is_version(version) || version == selected.current || version == selected.previous)) continue;
                 std::error_code ignored;
-                fs::remove_all(entry->path(), ignored);
+                remove_tree(entry->path(), ignored);
             }
         }
     }
@@ -118,6 +137,28 @@ namespace outside
     fs::path downloads_folder(const fs::path& root)
     {
         return root / "downloads";
+    }
+
+    show23::input_paths::handle lock_folder(const fs::path& root)
+    {
+        if (!safe_directory(root)) return {};
+        return paths::handle(CreateFileW(paths::extended(root / "in-use.lock").c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    }
+
+    void clear_leftovers(const fs::path& root, const std::string_view wanted)
+    {
+        std::error_code error, ignored;
+        const auto keep = wanted.empty() ? std::wstring{} : L".asset-" + std::wstring(wanted.begin(), wanted.end()) + L".part";
+        if (paths::inspect(downloads_folder(root)).directory)
+            for (fs::directory_iterator entry(downloads_folder(root), error), end; !error && entry != end; entry.increment(error))
+            {
+                const auto name = entry->path().filename().native();
+                if (name.starts_with(L".asset-") && (keep.empty() || !name.starts_with(keep))) remove_tree(entry->path(), ignored);
+            }
+        if (paths::inspect(versions_folder(root)).directory)
+            for (fs::directory_iterator entry(versions_folder(root), error), end; !error && entry != end; entry.increment(error))
+                if (entry->path().filename().native().starts_with(L".staging-")) remove_tree(entry->path(), ignored);
     }
 
     selection read_selection(const fs::path& root)
@@ -256,17 +297,18 @@ namespace outside
         auto clean = utils::finally([&]
         {
             std::error_code ignored;
-            fs::remove_all(stage, ignored);
+            remove_tree(stage, ignored);
         });
         if (!safe_directory(stage) || !safe_directory(stage / "program")) return "Could not create a folder for the new version.";
         if (auto failure = archive.extract(stage / "program", cancelled); !failure.empty()) return failure;
+        if (!flush(stage / "program", archive.files())) return "Could not finish writing the new version.";
         if (!write_text(stage, "package.json", record_json(listed, archive.files()))) return "Could not write the new version's record.";
         if (cancelled && cancelled()) return "cancelled";
 
         std::error_code error;
         if (fs::exists(fs::symlink_status(target, error)))
         {
-            fs::remove_all(target, error);
+            remove_tree(target, error);
             if (error) return "Could not replace the damaged copy of " + listed.version + ".";
         }
         if (!MoveFileExW(paths::extended(stage).c_str(), paths::extended(target).c_str(), MOVEFILE_WRITE_THROUGH))

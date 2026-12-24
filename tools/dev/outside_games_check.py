@@ -216,6 +216,8 @@ def check(work, exe, env, name, screenshots=None):
         assert launcher.command("download-outside", {**game, "version": "0.5.0"}) is True
         state = status(lambda state: state["error"] == "download")
         assert not state["installed"], state
+        partial = list((data / "outside" / GAME / "downloads").glob(".asset-*.part"))
+        assert len(partial) <= 1, partial
         feed.files[address] = good
         assert launcher.command("download-outside", {**game, "version": "0.5.1"}) is False, "only the shown version"
 

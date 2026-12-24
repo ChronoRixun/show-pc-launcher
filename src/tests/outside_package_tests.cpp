@@ -332,3 +332,39 @@ TEST(outside_package_keeps_checked_files_locked_while_they_are_held)
     }
     CHECK(changeable());
 }
+
+TEST(outside_package_folder_has_one_user_at_a_time)
+{
+    const folder temp;
+    auto first = outside::lock_folder(temp.root);
+    CHECK(static_cast<bool>(first));
+    CHECK(!outside::lock_folder(temp.root)); // the same rule holds between processes and Windows users
+    CHECK(static_cast<bool>(outside::lock_folder(temp.path / "another game")));
+    first = {};
+    CHECK(static_cast<bool>(outside::lock_folder(temp.root)));
+}
+
+TEST(outside_package_leftovers_are_cleared_but_the_wanted_download_goes_on)
+{
+    const folder temp;
+    const std::string wanted(64, 'a'), old(64, 'b');
+    const auto downloads = outside::downloads_folder(temp.root);
+    CHECK(install(temp, "0.5.0", program("five")).empty());
+    fs::create_directories(downloads);
+    for (const auto& hash : {wanted, old})
+        for (const auto* ending : {".part", ".part.resume"}) write(downloads / (".asset-" + hash + ending), "partial");
+    const auto stale = temp.root / "versions" / ".staging-1-2-3";
+    // A name so long that only the long form of the path can remove it.
+    auto deep = show23::input_paths::extended(stale);
+    for (int i = 0; i < 4; ++i) deep += L"\\" + std::wstring(80, L'x');
+    fs::create_directories(deep);
+    write(fs::path(deep) / "file.txt", "left behind");
+
+    outside::clear_leftovers(temp.root, wanted);
+    CHECK(fs::exists(downloads / (".asset-" + wanted + ".part")) && fs::exists(downloads / (".asset-" + wanted + ".part.resume")));
+    CHECK(!fs::exists(downloads / (".asset-" + old + ".part")) && !fs::exists(downloads / (".asset-" + old + ".part.resume")));
+    CHECK(!fs::exists(stale));
+    CHECK(outside::read_selection(temp.root).current == "0.5.0");
+    outside::clear_leftovers(temp.root);
+    CHECK(fs::is_empty(downloads));
+}

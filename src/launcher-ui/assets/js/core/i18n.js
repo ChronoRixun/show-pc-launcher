@@ -10,6 +10,7 @@
                 "playing": "The game is running.",
                 "openSaves": "Open the saves folder",
                 "end": {
+                    "inUse": "This game's folder is in use by another launcher, perhaps of another Windows user on this PC. Close it and try again.",
                     "extra": "There's a file beside the program that doesn't belong to it ({{found}}), so nothing was started. Repair puts the program back as we checked it.",
                     "withdrawn": "This version was withdrawn and wasn't started.",
                     "program": "The program's files are damaged or missing, so nothing was started. Repair downloads them again.",
@@ -97,6 +98,7 @@
                 "confirm": "This program is made by {{author}}, not by us. It runs on your PC with the same rights as any program you start. We check that you get exactly the file we listed.",
                 "confirmDownload": "Download",
                 "error": {
+                    "inUse": "This game's folder is in use by another launcher, perhaps of another Windows user on this PC. Close it and try again.",
                     "changed": "The offer changed in the meantime, so nothing was downloaded. Look at what's offered now.",
                     "restoreWithdrawn": "The version before turned out to have a problem, so we don't go back to it.",
                     "list": "We couldn't read our list of checked versions, so there's nothing new to offer. Try again later. An installed version still works.",
@@ -1596,6 +1598,7 @@
                 "playing": "Le jeu est en cours.",
                 "openSaves": "Ouvrir le dossier des sauvegardes",
                 "end": {
+                    "inUse": "Le dossier de ce jeu est utilisé par un autre lanceur, peut-être celui d’un autre utilisateur Windows de ce PC. Fermez-le et réessayez.",
                     "extra": "Un fichier étranger se trouve à côté du programme ({{found}}) ; rien n’a donc été lancé. La réparation remet le programme dans l’état vérifié.",
                     "withdrawn": "Cette version a été retirée et n’a pas été lancée.",
                     "program": "Les fichiers du programme sont endommagés ou absents ; rien n’a donc été lancé. La réparation les télécharge de nouveau.",
@@ -1683,6 +1686,7 @@
                 "confirm": "Ce programme est créé par {{author}}, pas par nous. Il s’exécute sur votre PC avec les mêmes droits que tout programme que vous lancez. Nous vérifions que vous recevez exactement le fichier de notre liste.",
                 "confirmDownload": "Télécharger",
                 "error": {
+                    "inUse": "Le dossier de ce jeu est utilisé par un autre lanceur, peut-être celui d’un autre utilisateur Windows de ce PC. Fermez-le et réessayez.",
                     "changed": "L’offre a changé entre-temps ; rien n’a été téléchargé. Regardez ce qui est proposé maintenant.",
                     "restoreWithdrawn": "La version précédente présente un problème ; nous n’y revenons donc pas.",
                     "list": "Impossible de lire notre liste de versions vérifiées : aucune nouveauté à proposer. Réessayez plus tard. Une version installée fonctionne toujours.",
@@ -3182,6 +3186,7 @@
                 "playing": "El juego está en marcha.",
                 "openSaves": "Abrir la carpeta de partidas guardadas",
                 "end": {
+                    "inUse": "Otro iniciador está usando la carpeta de este juego, quizá el de otro usuario de Windows en este PC. Ciérralo e inténtalo de nuevo.",
                     "extra": "Junto al programa hay un archivo que no le pertenece ({{found}}), así que no se inició nada. La reparación deja el programa como lo comprobamos.",
                     "withdrawn": "Esta versión se retiró y no se inició.",
                     "program": "Los archivos del programa están dañados o faltan, así que no se inició nada. La reparación los descarga de nuevo.",
@@ -3269,6 +3274,7 @@
                 "confirm": "Este programa es de {{author}}, no nuestro. Se ejecuta en tu PC con los mismos permisos que cualquier programa que inicies. Comprobamos que recibes exactamente el archivo de nuestra lista.",
                 "confirmDownload": "Descargar",
                 "error": {
+                    "inUse": "Otro iniciador está usando la carpeta de este juego, quizá el de otro usuario de Windows en este PC. Ciérralo e inténtalo de nuevo.",
                     "changed": "La oferta cambió entretanto, así que no se descargó nada. Mira lo que se ofrece ahora.",
                     "restoreWithdrawn": "La versión anterior tiene un problema, así que no volvemos a ella.",
                     "list": "No pudimos leer nuestra lista de versiones comprobadas, así que no hay nada nuevo que ofrecer. Inténtalo más tarde. La versión instalada sigue funcionando.",
@@ -4768,6 +4774,7 @@
                 "playing": "Игра запущена.",
                 "openSaves": "Открыть папку сохранений",
                 "end": {
+                    "inUse": "Папку этой игры использует другой лаунчер, возможно, другого пользователя Windows на этом ПК. Закройте его и попробуйте ещё раз.",
                     "extra": "Рядом с программой лежит посторонний файл ({{found}}), поэтому ничего не запущено. Восстановление вернёт программу в проверенное состояние.",
                     "withdrawn": "Эта версия отозвана и не была запущена.",
                     "program": "Файлы программы повреждены или отсутствуют, поэтому ничего не запущено. Восстановление загрузит их снова.",
@@ -4855,6 +4862,7 @@
                 "confirm": "Эту программу создаёт {{author}}, а не мы. Она работает на вашем ПК с теми же правами, что и любая запущенная вами программа. Мы проверяем, что вы получаете именно файл из нашего списка.",
                 "confirmDownload": "Загрузить",
                 "error": {
+                    "inUse": "Папку этой игры использует другой лаунчер, возможно, другого пользователя Windows на этом ПК. Закройте его и попробуйте ещё раз.",
                     "changed": "Предложение за это время изменилось, поэтому ничего не загружено. Посмотрите, что предлагается сейчас.",
                     "restoreWithdrawn": "В предыдущей версии обнаружена проблема, поэтому мы к ней не возвращаемся.",
                     "list": "Не удалось прочитать наш список проверенных версий, поэтому предложить нечего. Попробуйте позже. Установленная версия по-прежнему работает.",

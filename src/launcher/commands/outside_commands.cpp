@@ -192,10 +192,14 @@ namespace commands::outside_commands
                 if (!entry.answer || !outside::still_offers(*entry.answer, found)) return "changed";
             }
             const auto root = root_of(entry);
+            const auto lock_file = outside::lock_folder(root);
+            if (!lock_file) return "inUse";
+            outside::clear_leftovers(root, found.sha256);
+            const auto folder = show23::input_paths::ensure_directory(outside::downloads_folder(root));
+            if (!folder.directory || folder.error != show23::input_paths::path_error::none)
+                return log(entry, "install", "the download folder can't be used");
             const auto downloads = outside::downloads_folder(root);
             std::error_code failed;
-            fs::create_directories(downloads, failed);
-            if (failed) return log(entry, "install", "the download folder can't be created");
             const auto stopped = [&entry] { return entry.cancel.load() || shutting_down.load(); };
 
             const auto url = outside::file_url(*entry.game, found);
@@ -303,6 +307,8 @@ namespace commands::outside_commands
             };
             const auto stopped = [&entry] { return entry.cancel.load() || shutting_down.load(); };
             const auto root = root_of(entry);
+            auto lock_file = outside::lock_folder(root);
+            if (!lock_file) return finish("inUse");
             const auto version = outside::read_selection(root).current;
             const auto installed = outside::read_package(root, version);
             if (!installed) return damaged("program", "no readable record");
@@ -401,6 +407,8 @@ namespace commands::outside_commands
             std::lock_guard lock(entry->mutex);
             response.SetBool(start(*entry, work::restoring, [entry]
             {
+                const auto lock_file = outside::lock_folder(root_of(*entry));
+                if (!lock_file) return std::string("inUse");
                 const auto failure = outside::restore(root_of(*entry), withdrawn_versions(*entry), [] { return shutting_down.load(); });
                 if (failure == "withdrawn") return log(*entry, "restoreWithdrawn", failure);
                 if (!failure.empty()) return log(*entry, "restore", failure);
