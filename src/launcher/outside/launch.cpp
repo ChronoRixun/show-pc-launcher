@@ -145,7 +145,7 @@ namespace outside
 
     const char* name(const play_end value)
     {
-        return std::array{"finished", "stopped", "memory", "eboot", "copy", "unexpected", "library", "launch", "files"}[static_cast<std::size_t>(value)];
+        return std::array{"finished", "stopped", "memory", "eboot", "copy", "unexpected", "library", "savesBusy", "launch", "files"}[static_cast<std::size_t>(value)];
     }
 
     play_end classify(const std::uint32_t code, const bool error_line)
@@ -157,32 +157,40 @@ namespace outside
         return play_end::unexpected;
     }
 
-    std::string loadable_file(const fs::path& folder)
+    saves_check check_saves(const fs::path& folder)
     {
         const auto named = [](const fs::path& path)
         {
             const auto name = path.filename().u8string();
             return std::string(name.begin(), name.end());
         };
-        std::error_code error;
-        for (fs::directory_iterator entry(paths::extended(folder), error), end; entry != end; entry.increment(error))
+        saves_check busy;
+        const auto unreadable = [&](const fs::path& path)
         {
-            if (error) return "?";
+            if (busy.found.empty()) busy = {play_end::savesBusy, named(path)};
+        };
+        std::error_code error;
+        for (fs::directory_iterator entry(paths::extended(folder), error), end; !error && entry != end; entry.increment(error))
+        {
             const auto& path = entry->path();
             const auto attributes = GetFileAttributesW(path.c_str());
-            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return named(path);
-            if (attributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            if (attributes != INVALID_FILE_ATTRIBUTES)
+            {
+                if (attributes & FILE_ATTRIBUTE_REPARSE_POINT) return {play_end::library, named(path)};
+                if (attributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            }
             for (const auto* extension : {L".dll", L".exe", L".com", L".drv", L".ocx", L".cpl", L".sys", L".local", L".manifest"})
-                if (CompareStringOrdinal(path.extension().c_str(), -1, extension, -1, TRUE) == CSTR_EQUAL) return named(path);
-            // A library can carry any name. One that can't be read now isn't trusted either.
+                if (CompareStringOrdinal(path.extension().c_str(), -1, extension, -1, TRUE) == CSTR_EQUAL) return {play_end::library, named(path)};
+            // A library can carry any name. A file that can't be read now isn't trusted either.
             const paths::handle file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                                  OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
             char start[2]{};
             DWORD size{};
-            if (!file || !ReadFile(file.get(), start, sizeof(start), &size, nullptr) || (size == 2 && start[0] == 'M' && start[1] == 'Z'))
-                return named(path);
+            if (!file || !ReadFile(file.get(), start, sizeof(start), &size, nullptr)) unreadable(path);
+            else if (size == 2 && start[0] == 'M' && start[1] == 'Z') return {play_end::library, named(path)};
         }
-        return error ? "?" : std::string{};
+        if (error) unreadable(folder);
+        return busy;
     }
 
     play_result play(const play_request& request, const play_options& options)
@@ -202,7 +210,7 @@ namespace outside
         if (stopped()) return {play_end::stopped, 0, log};
 
         // As late as possible, right before the start.
-        if (auto found = loadable_file(request.saves); !found.empty()) return {play_end::library, 0, log, std::move(found)};
+        if (auto saves = check_saves(request.saves); saves.end != play_end::finished) return {saves.end, 0, log, std::move(saves.found)};
         show23::child_process child;
         const auto variables = environment(request);
         // The working folder is the saves folder: whatever the program writes beside itself survives an update.

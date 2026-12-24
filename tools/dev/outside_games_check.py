@@ -339,6 +339,15 @@ def check(work, exe, env, name, screenshots=None):
                 state = status(lambda state: state["playEnd"] == "unreadable")
                 assert state["playFound"] == name.name and not state["damaged"], state
             assert not (saves / "arguments.txt").exists(), "the program was started"
+        # The same for a save, for instance while a cloud sync copies it. It isn't called a program file.
+        (saves / "synced.dat").write_bytes(b"progress")
+        (saves / "behaviour.txt").write_text("exit 0", encoding="ascii")
+        with in_use(saves / "synced.dat"):
+            click("outside-play")
+            state = status(lambda state: state["playEnd"] == "savesBusy")
+            assert state["playFound"] == "synced.dat" and not state["damaged"], state
+            shown("outside-error", "can't be read right now (synced.dat)")
+        assert not (saves / "arguments.txt").exists(), "the program was started"
         play("exit 0")
         status(lambda state: state["playEnd"] == "finished" and not state["damaged"])
         (saves / "arguments.txt").unlink()

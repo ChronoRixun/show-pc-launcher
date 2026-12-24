@@ -395,7 +395,7 @@ namespace commands::outside_commands
                 entry.active = work::playing;
             }});
             utils::logger::write("outside games: {}: {} ended: {}, code {}", entry.game->game, installed->version, outside::name(result.end), result.code);
-            if (result.end == outside::play_end::library)
+            if (result.end == outside::play_end::library || result.end == outside::play_end::savesBusy)
             {
                 std::lock_guard lock(entry.mutex);
                 entry.play_found = result.found;

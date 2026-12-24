@@ -251,4 +251,19 @@ TEST(outside_play_starts_nothing_with_a_library_in_the_saves_folder)
         fs::remove(game.request.saves / name);
     }
     CHECK(started().end == play_end::finished);
+
+    // A save that something else holds open could be a library, so nothing starts. But it isn't called one.
+    {
+        const show23::input_paths::handle other(CreateFileW((game.request.saves / "save.dat").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL, nullptr));
+        CHECK(static_cast<bool>(other));
+        auto result = started();
+        CHECK(result.end == play_end::savesBusy && result.found == "save.dat");
+        // A real find is named first, also when it comes later in the folder.
+        write(game.request.saves / "version.dll", "x");
+        result = started();
+        CHECK(result.end == play_end::library && result.found == "version.dll");
+        fs::remove(game.request.saves / "version.dll");
+    }
+    CHECK(started().end == play_end::finished);
 }

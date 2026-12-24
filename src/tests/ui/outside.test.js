@@ -234,9 +234,9 @@ test('outside games: a normal end says nothing, and each problem has its own tex
     assert.equal(view.id('outside-error').hidden, true);
     for (const language of ['en', 'fr', 'es', 'ru']) {
         view.window.LauncherI18n.setLanguage(language);
-        const texts = ['inUse', 'library', 'unreadable', 'program', 'extra', 'withdrawn', 'savesPath', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']
+        const texts = ['inUse', 'library', 'savesBusy', 'unreadable', 'program', 'extra', 'withdrawn', 'savesPath', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']
             .map(code => view.window.LauncherI18n.t('outside.end.' + code));
-        assert.equal(new Set(texts).size, 13);
+        assert.equal(new Set(texts).size, 14);
         assert.equal(texts.some(text => text.startsWith('outside.')), false);
     }
 });
@@ -352,4 +352,13 @@ test('outside games: a file that is only busy leads to another try, not to a dow
     assert.match(view.id('outside-error').textContent, /can't be read right now \(Example\.exe\).*try again/);
     assert.equal(view.id('outside-play').disabled, false);
     assert.equal(view.id('outside-download').hidden, true);
+});
+
+test('outside games: a save in use is not called a program file', async () => {
+    const view = open({ status: { ...ready, playEnd: 'savesBusy', playFound: 'my-save.dat' } });
+    await show(view);
+    const text = view.id('outside-error').textContent;
+    assert.match(text, /in the saves folder can't be read right now \(my-save\.dat\).*try again/);
+    assert.doesNotMatch(text, /program file|remove|repair/i);
+    assert.equal(view.id('outside-play').disabled, false);
 });

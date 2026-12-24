@@ -11,6 +11,7 @@
                 "playing": "The game is running.",
                 "openSaves": "Open the saves folder",
                 "end": {
+                    "savesBusy": "A file in the saves folder can't be read right now ({{found}}), so nothing was started. Something else may be using it, such as a cloud sync or an antivirus program. Wait a moment and try again.",
                     "unreadable": "A file of the program can't be read right now ({{found}}), so nothing was started. Another program, such as an antivirus program, may be using it. Wait a minute and try again. If it still can't be read then, you can repair the program here.",
                     "library": "There's a program file in the saves folder ({{found}}). Windows could run it together with the game, so nothing was started. Open the saves folder, remove that file and try again.",
                     "inUse": "This game's folder is in use by another launcher, perhaps of another Windows user on this PC. Close it and try again.",
@@ -1603,6 +1604,7 @@
                 "playing": "Le jeu est en cours.",
                 "openSaves": "Ouvrir le dossier des sauvegardes",
                 "end": {
+                    "savesBusy": "Un fichier du dossier des sauvegardes ne peut pas être lu pour le moment ({{found}}) ; rien n’a donc été lancé. Une synchronisation cloud ou un antivirus l’utilise peut-être. Attendez un instant et réessayez.",
                     "unreadable": "Un fichier du programme ne peut pas être lu pour le moment ({{found}}) ; rien n’a donc été lancé. Un autre programme, par exemple un antivirus, l’utilise peut-être. Attendez une minute et réessayez. S’il reste illisible, vous pourrez réparer le programme ici.",
                     "library": "Un fichier de programme se trouve dans le dossier des sauvegardes ({{found}}). Windows pourrait l’exécuter avec le jeu ; rien n’a donc été lancé. Ouvrez le dossier des sauvegardes, retirez ce fichier et réessayez.",
                     "inUse": "Le dossier de ce jeu est utilisé par un autre lanceur, peut-être celui d’un autre utilisateur Windows de ce PC. Fermez-le et réessayez.",
@@ -3195,6 +3197,7 @@
                 "playing": "El juego está en marcha.",
                 "openSaves": "Abrir la carpeta de partidas guardadas",
                 "end": {
+                    "savesBusy": "Ahora mismo no se puede leer un archivo de la carpeta de partidas guardadas ({{found}}), así que no se inició nada. Quizá lo esté usando una sincronización en la nube o un antivirus. Espera un momento e inténtalo de nuevo.",
                     "unreadable": "Ahora mismo no se puede leer un archivo del programa ({{found}}), así que no se inició nada. Quizá lo esté usando otro programa, por ejemplo un antivirus. Espera un minuto e inténtalo de nuevo. Si sigue sin poder leerse, podrás reparar el programa aquí.",
                     "library": "Hay un archivo de programa en la carpeta de partidas guardadas ({{found}}). Windows podría ejecutarlo junto con el juego, así que no se inició nada. Abre la carpeta, quita ese archivo e inténtalo de nuevo.",
                     "inUse": "Otro iniciador está usando la carpeta de este juego, quizá el de otro usuario de Windows en este PC. Ciérralo e inténtalo de nuevo.",
@@ -4787,6 +4790,7 @@
                 "playing": "Игра запущена.",
                 "openSaves": "Открыть папку сохранений",
                 "end": {
+                    "savesBusy": "Сейчас не удаётся прочитать файл в папке сохранений ({{found}}), поэтому ничего не запущено. Возможно, его использует облачная синхронизация или антивирус. Подождите немного и попробуйте ещё раз.",
                     "unreadable": "Сейчас не удаётся прочитать файл программы ({{found}}), поэтому ничего не запущено. Возможно, его использует другая программа, например антивирус. Подождите минуту и попробуйте ещё раз. Если файл так и не прочитается, программу можно будет восстановить здесь.",
                     "library": "В папке сохранений лежит файл программы ({{found}}). Windows может запустить его вместе с игрой, поэтому ничего не запущено. Откройте папку сохранений, удалите этот файл и попробуйте ещё раз.",
                     "inUse": "Папку этой игры использует другой лаунчер, возможно, другого пользователя Windows на этом ПК. Закройте его и попробуйте ещё раз.",
