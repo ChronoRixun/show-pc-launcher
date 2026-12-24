@@ -51,7 +51,11 @@ namespace outside
     // PS3_GAME/USRDIR/EBOOT.ELF in that folder.
     copy_result check_copy(const fs::path& folder, const fs::path& eboot, const copy_reference& expected);
 
+    // The code page Windows gives to programs that don't choose one. This launcher chose UTF-8 for itself
+    // (resource/app.manifest), so GetACP() answers for the launcher only and is no help here.
+    unsigned system_code_page();
+
     // The authors' programs read their arguments in the system's code page and into short buffers. A path
     // that would arrive changed or cut off is refused here instead of failing in the program.
-    bool passable_path(const fs::path& path);
+    bool passable_path(const fs::path& path, unsigned code_page = system_code_page());
 }

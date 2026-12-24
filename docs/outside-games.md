@@ -81,7 +81,7 @@ The two known programs were made from the US discs of the PS3 games, version 01.
 | `PS3_GAME/PARAM.SFO` | `TITLE_ID` is the program's; `VERSION` and `APP_VER`, each where present, are its version |
 | `PS3_GAME/USRDIR` | Has the two `SPECIALWAD` files |
 | `EBOOT.ELF` | A complete 64-bit big-endian PowerPC executable whose entry and loaded parts have the layout of the one build the program was made from. Another version of the game has another layout |
-| Paths | Reach the program unchanged: it reads its arguments in the system's code page and into short buffers |
+| Paths | Reach the program unchanged: it reads its arguments in the system's code page and into short buffers. The launcher itself runs with UTF-8, so it asks Windows for the system's code page and converts there and back |
 
 The layout numbers in `games.hpp` are the ones the authors publish with their projects. They describe the file; they aren't part of it. A SHA-256 can be added once an author names it.
 

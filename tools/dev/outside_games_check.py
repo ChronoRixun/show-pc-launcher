@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 import uuid
+import winreg
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from launcher_cdp import LOOPBACK, session
@@ -245,6 +246,15 @@ def check(work, exe, env, name, screenshots=None):
         assert launcher.command("setup-outside", {**game, "folder": str(wrong), "eboot": ""}) is True
         state = status(lambda state: state["copyProblem"] == "otherGame")
         assert state["copyFound"] == "BCUS00236" and not state["setUp"], state
+        # A folder name the author's program would get garbled is refused at Set up, not at Play. The launcher
+        # itself runs with UTF-8, so only a launcher started for real shows this.
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Nls\CodePage") as key:
+            page = winreg.QueryValueEx(key, "ACP")[0]
+        if page != "65001":
+            foreign = "\uac8c\uc784" if page != "949" else "\u00e9\u00f1"
+            assert launcher.command("setup-outside", {**game, "folder": str(player_copy(work / "Games" / foreign)), "eboot": ""}) is True
+            state = status(lambda state: state["copyProblem"] == "path")
+            assert not state["setUp"], state
         launcher.evaluate(f"document.getElementById('outside-folder').value = {json.dumps(str(right))}")
         click("outside-setup-start")
         status(lambda state: state["setUp"] and not state["copyProblem"])

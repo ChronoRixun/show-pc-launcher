@@ -60,14 +60,37 @@ namespace outside
         }
     }
 
-    bool passable_path(const fs::path& path)
+    unsigned system_code_page()
+    {
+        // What Windows itself starts with, also with its own UTF-8 option turned on.
+        wchar_t text[16]{};
+        DWORD size = sizeof(text);
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage", L"ACP", RRF_RT_REG_SZ, nullptr, text,
+                         &size) == ERROR_SUCCESS)
+            if (const auto value = std::wcstoul(text, nullptr, 10); value && IsValidCodePage(value)) return value;
+        DWORD value{};
+        if (GetLocaleInfoEx(LOCALE_NAME_SYSTEM_DEFAULT, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER,
+                            reinterpret_cast<wchar_t*>(&value), sizeof(value) / sizeof(wchar_t)) && value && IsValidCodePage(value)) return value;
+        return 1252;
+    }
+
+    bool passable_path(const fs::path& path, const unsigned code_page)
     {
         const auto& text = path.native();
         if (text.empty() || text.size() > max_path_length || text.find(L'"') != text.npos) return false;
-        BOOL replaced{};
-        const auto size = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr,
-                                              GetACP() == CP_UTF8 ? nullptr : &replaced);
-        return size > 0 && static_cast<std::size_t>(size) <= max_path_length && !replaced;
+        const auto length = static_cast<int>(text.size());
+        std::string bytes(max_path_length + 1, '\0');
+        // Fails for a text that gets too long.
+        const auto size = WideCharToMultiByte(code_page, 0, text.data(), length, bytes.data(), static_cast<int>(bytes.size()), nullptr, nullptr);
+        if (size <= 0 || static_cast<std::size_t>(size) > max_path_length) return false;
+        bytes.resize(static_cast<std::size_t>(size));
+        // The way back shows whether anything was lost or replaced by a similar character.
+        std::wstring back(text.size() + 1, L'\0');
+        const auto returned = MultiByteToWideChar(code_page, 0, bytes.data(), size, back.data(), static_cast<int>(back.size()));
+        if (returned != length || back.compare(0, text.size(), text) != 0) return false;
+        // In some East Asian code pages the second half of a character is the byte of a backslash, and the
+        // programs would take it for a folder.
+        return std::ranges::count(bytes, '\\') == std::ranges::count(text, L'\\');
     }
 
     copy_result check_copy(const fs::path& folder, const fs::path& eboot, const copy_reference& expected)

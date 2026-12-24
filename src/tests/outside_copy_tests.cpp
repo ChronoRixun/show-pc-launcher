@@ -5,6 +5,7 @@
 
 #include <Windows.h>
 
+#include <cwchar>
 #include <fstream>
 #include <map>
 
@@ -186,5 +187,18 @@ TEST(outside_paths_must_reach_the_program_unchanged)
     CHECK(outside::passable_path(L"D:\\Games\\MLB The Show 16 (USA)"));
     CHECK(!outside::passable_path({}));
     CHECK(!outside::passable_path(L"D:\\" + std::wstring(200, L'a')));
-    if (GetACP() != CP_UTF8) CHECK(!outside::passable_path(L"D:\\Spiele \x91CE\x7403 \x0416"));
+    // The launcher runs with UTF-8, which holds every name; the author's program gets the system's code page.
+    const std::wstring western(L"D:\\Juegos \u00e9\u00f1"), cyrillic(L"D:\\\u0418\u0433\u0440\u044b"), korean(L"D:\\\uac8c\uc784");
+    CHECK(outside::passable_path(western, 1252) && !outside::passable_path(cyrillic, 1252) && !outside::passable_path(korean, 1252));
+    CHECK(outside::passable_path(cyrillic, 1251) && !outside::passable_path(western, 1251));
+    CHECK(outside::passable_path(korean, 949) && !outside::passable_path(korean, 932));
+    CHECK(outside::passable_path(cyrillic, CP_UTF8) && outside::passable_path(korean, CP_UTF8));
+    // Similar characters aren't the same: 1252 would turn this one into a plain "A".
+    CHECK(!outside::passable_path(L"D:\\\u0100", 1252));
+    // Japanese: the second byte of this character is the byte of a backslash.
+    CHECK(outside::passable_path(L"D:\\\u91ce", 932) && !outside::passable_path(L"D:\\\u8868", 932));
+    // Longer in bytes than in characters.
+    CHECK(!outside::passable_path(L"D:\\" + std::wstring(100, L'\uac8c'), 949));
+    const auto page = outside::system_code_page();
+    CHECK(page && IsValidCodePage(page));
 }
