@@ -1,0 +1,158 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { page, settle, test } = require('./harness');
+
+// Our Show 23 tile beside a made-up outside game (docs/outside-games.md).
+const show23 = {
+    key: 'show23', displayName: 'MLB The Show 23', state: 'setUp', art: { card: '', banner: '' }, features: {},
+    commands: { status: 'get-show23', playStatus: 'get-play' }
+};
+const outside = {
+    key: 'fixture16', displayName: 'Fixture Baseball 16', titleId: 'TEST00016', playableVersion: '01.00', updateVersion: '',
+    art: { card: '', banner: '', thumb: '' }, features: {}, state: 'notSetUp',
+    outside: { author: 'Example Author', repo: 'example-owner/example-game' }
+};
+const idle = { game: 'fixture16', installed: '', previous: '', withdrawn: false, work: 'idle', error: '', offline: false, done: 0, total: 0,
+    speed: 0, list: 'notAsked', latest: '', size: 0, needsLauncher: '', needsVersion: '' };
+
+function open({ games = [show23, outside], status = idle, after = {}, choice = 1 } = {}) {
+    const requests = [];
+    const questions = [];
+    let now = { ...idle, ...status };
+    const view = page({
+        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/mods-view.js', 'app/launcher-update.js', 'app/outside-view.js', 'app/main.js'],
+        backend: { handle(command, payload) {
+            requests.push({ command, payload });
+            if (after[command]) now = { ...now, ...after[command] };
+            return { 'get-settings': { language: 'en', channel: 'stable' }, 'get-launcher-update': { enabled: false }, 'get-games': games,
+                'get-show23': { ready: true, setUp: true, version: '1.00', folder: 'Q:\\Fixture' }, 'get-play': { phase: 'idle' },
+                'get-outside': now, 'check-outside': true, 'download-outside': true, 'restore-outside': true, 'cancel-outside': true,
+                'open-outside-page': true }[command] ?? null;
+        } }
+    });
+    view.window.showMessageBox = async (title, body, buttons) => { questions.push({ title, body, buttons }); return choice; };
+    const id = name => view.document.getElementById(name);
+    return { ...view, id, requests, questions, sent: command => requests.filter(item => item.command === command),
+        set: next => { now = { ...now, ...next }; } };
+}
+
+async function show(view) {
+    await settle();
+    view.id('fixture16').click();
+    await settle();
+}
+
+test('outside games: without any, the list and Home are as before and nothing is asked', async () => {
+    const view = open({ games: [show23] });
+    await settle();
+    assert.equal(view.document.querySelectorAll('.nav-game').length, 1);
+    assert.equal(view.id('outside-page').hidden, true);
+    assert.equal(view.requests.some(item => item.command.includes('outside')), false);
+});
+
+test('outside games: the list and the page name the author, and our games stay separate', async () => {
+    const view = open({ after: { 'check-outside': { list: 'available', latest: '0.5.0', size: 84100432 } } });
+    await settle();
+    assert.equal(view.id('home-hero').hidden, false);
+    assert.match(view.id('fixture16').textContent, /by Example Author/);
+    assert.equal(view.sent('get-outside').length, 0, 'nothing is asked before the page is opened');
+    view.id('fixture16').click();
+    await settle();
+    assert.equal(view.id('outside-page').hidden, false);
+    assert.equal(view.id('game-page').hidden, true);
+    assert.equal(view.id('fixture16').getAttribute('aria-current'), 'page');
+    assert.equal(view.id('show23').getAttribute('aria-current'), null);
+    assert.match(view.id('outside-credit').textContent, /Made and supported by Example Author, not by The Show PC/);
+    assert.match(view.id('outside-copy').textContent, /TEST00016.*01\.00/);
+    assert.match(view.id('outside-status').textContent, /Version 0\.5\.0 is ready to download \(84/);
+    assert.equal(view.sent('check-outside').length, 1);
+    view.id('show23').click();
+    await settle();
+    assert.equal(view.id('outside-page').hidden, true);
+    assert.equal(view.id('game-page').hidden, false);
+    view.id('fixture16').click();
+    await settle();
+    assert.equal(view.sent('check-outside').length, 1, 'the list is asked once per run without a click');
+});
+
+test('outside games: the first download asks first and names exactly the shown version', async () => {
+    const offered = { list: 'available', latest: '0.5.0', size: 1e7 };
+    const refused = open({ status: offered, choice: 0 });
+    await show(refused);
+    refused.id('outside-download').click();
+    await settle();
+    assert.equal(refused.questions.length, 1);
+    assert.match(refused.questions[0].body, /made by Example Author, not by us/);
+    assert.equal(refused.sent('download-outside').length, 0);
+
+    const view = open({ status: offered });
+    await show(view);
+    view.id('outside-download').click();
+    await settle();
+    assert.deepEqual({ ...view.sent('download-outside')[0].payload }, { game: 'fixture16', version: '0.5.0' });
+
+    const update = open({ status: { ...offered, installed: '0.4.0' } });
+    await show(update);
+    assert.equal(update.id('outside-download').textContent, 'Update to 0.5.0');
+    update.id('outside-download').click();
+    await settle();
+    assert.equal(update.questions.length, 0);
+    assert.equal(update.sent('download-outside').length, 1);
+});
+
+test('outside games: an unreadable list offers nothing and keeps the installed version', async () => {
+    const view = open({ status: { installed: '0.4.0' }, after: { 'check-outside': { list: 'unavailable', error: 'list' } } });
+    await show(view);
+    assert.equal(view.id('outside-download').hidden, true);
+    assert.match(view.id('outside-error').textContent, /nothing new to offer/);
+    assert.equal(view.id('outside-version').textContent, 'Version 0.4.0 installed');
+});
+
+test('outside games: a withdrawn version is named, with the way out when there is one', async () => {
+    const stuck = open({ status: { installed: '0.5.0', withdrawn: true, list: 'notOffered' } });
+    await show(stuck);
+    assert.match(stuck.id('outside-status').textContent, /0\.5\.0 turned out to have a problem\. There's no other/);
+    const view = open({ status: { installed: '0.5.0', withdrawn: true, list: 'available', latest: '0.4.4', size: 1e7, previous: '0.4.4' } });
+    await show(view);
+    assert.match(view.id('outside-status').textContent, /We recommend 0\.4\.4/);
+    assert.equal(view.id('outside-download').textContent, 'Switch to 0.4.4');
+    view.id('outside-restore').click();
+    await settle();
+    assert.deepEqual({ ...view.sent('restore-outside')[0].payload }, { game: 'fixture16' });
+});
+
+test('outside games: a download shows its progress and can be cancelled', async () => {
+    const view = open({ status: { work: 'downloading', done: 25e6, total: 100e6 } });
+    await settle();
+    view.id('fixture16').click();
+    await view.clock.advance(50);
+    assert.equal(view.id('outside-progress').hidden, false);
+    assert.equal(view.id('outside-progress').getAttribute('aria-valuenow'), '25');
+    assert.equal(view.id('outside-check').disabled, true);
+    view.id('outside-cancel').click();
+    await view.clock.advance(50);
+    assert.equal(view.sent('cancel-outside').length, 1);
+    view.set({ work: 'idle', installed: '0.5.0', list: 'upToDate' });
+    await view.clock.advance(1000);
+    assert.equal(view.id('outside-progress').hidden, true);
+    assert.equal(view.id('outside-version').textContent, 'Version 0.5.0 installed');
+});
+
+test('outside games: offline asks nobody and hides the links', async () => {
+    const view = open({ status: { offline: true, installed: '0.5.0' } });
+    await show(view);
+    assert.equal(view.sent('check-outside').length, 0);
+    assert.equal(view.id('outside-check').hidden, true);
+    assert.equal(view.id('outside-project').hidden, true);
+    assert.match(view.id('outside-status').textContent, /still works/);
+});
+
+test('outside games: the page only names which of the author’s pages to open', async () => {
+    const view = open({ status: { list: 'upToDate', installed: '0.5.0' } });
+    await show(view);
+    view.id('outside-help').click();
+    view.id('outside-project').click();
+    await settle();
+    assert.deepEqual(view.sent('open-outside-page').map(item => ({ ...item.payload })),
+        [{ game: 'fixture16', page: 'help' }, { game: 'fixture16', page: 'project' }]);
+});

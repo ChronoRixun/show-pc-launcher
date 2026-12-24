@@ -5,7 +5,7 @@
     const run = (command, data) => window.executeCommand(command, data);
     const t = (key, values) => window.LauncherI18n.t(key, values);
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-    const pages = { game: 'game-page', setup: 'setup', mods: 'mods-panel', gameSettings: 'game-settings-page', versus: 'versus-panel', settings: 'settings-page', support: 'support-page' };
+    const pages = { game: 'game-page', setup: 'setup', mods: 'mods-panel', gameSettings: 'game-settings-page', versus: 'versus-panel', outside: 'outside-page', settings: 'settings-page', support: 'support-page' };
     const gamePages = new Set(['game', 'setup', 'mods', 'gameSettings', 'versus']);
     // The Show 23 tile as a launcher without get-games describes it; get-show23 and its companions stay as its names.
     const show23Game = {
@@ -97,7 +97,8 @@
         // Keep sub-view visibility explicit so navigation and tests can track the hero.
         $('home-hero').hidden = page !== 'game';
         for (const button of document.querySelectorAll('[data-page]')) {
-            const active = button.dataset.game ? gamePage && button.dataset.game === state.current : button.dataset.page === page;
+            const active = button.dataset.page === 'outside' ? page === 'outside' && button.dataset.game === window.OutsideView?.current() :
+                button.dataset.game ? gamePage && button.dataset.game === state.current : button.dataset.page === page;
             button.classList.toggle('active', active);
             if (active) button.setAttribute('aria-current', 'page');
             else button.removeAttribute('aria-current');
@@ -162,6 +163,33 @@
         return { tone: 'warn', key: 'game.notReady' };
     }
 
+    // Outside games have their own page and commands (outside-view.js); here they are only names in the list.
+    function addOutsideGames(list) {
+        for (const desc of window.OutsideView?.games() || []) {
+            const button = make('button', 'nav nav-item nav-game');
+            button.type = 'button';
+            button.id = desc.key;
+            button.dataset.page = 'outside';
+            button.dataset.game = desc.key;
+            const thumb = make('span', 'nav-thumb nav-thumb-blank', 'M' + (/(\d+)/.exec(desc.displayName) || ['', ''])[1]);
+            thumb.setAttribute('aria-hidden', 'true');
+            button.appendChild(thumb);
+            const label = make('span', 'nav-game-text');
+            label.appendChild(make('span', 'nav-label', desc.displayName));
+            label.appendChild(make('span', 'nav-outside', t('outside.by', { author: desc.outside.author })));
+            button.appendChild(label);
+            button.addEventListener('click', () => {
+                const opened = window.OutsideView.open(desc.key);
+                showPage('outside');
+                opened.catch(error => {
+                    console.error(error);
+                    window.showToast(t('support.error'), 'error');
+                });
+            });
+            list.appendChild(button);
+        }
+    }
+
     function renderGameList() {
         const list = $('game-list');
         list.textContent = '';
@@ -210,6 +238,7 @@
             });
             list.appendChild(button);
         }
+        addOutsideGames(list);
         const caption = several ? 'nav.games' : 'nav.caption';
         $('games-caption').setAttribute('data-i18n', caption);
         $('games-caption').textContent = t(caption);
@@ -259,7 +288,9 @@
         let listed = null;
         try { listed = await run('get-games'); }
         catch (error) { console.error(error); }
-        const games = (Array.isArray(listed) ? listed : []).filter(game => game && typeof game.key === 'string' && game.key);
+        const rows = (Array.isArray(listed) ? listed : []).filter(game => game && typeof game.key === 'string' && game.key);
+        window.OutsideView?.setGames(rows.filter(game => game.outside));
+        const games = rows.filter(game => !game.outside);
         state.games = (games.length ? games : [show23Game]).map(describe);
         const kept = state.tiles;
         state.tiles = {};

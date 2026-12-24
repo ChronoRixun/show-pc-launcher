@@ -3,6 +3,7 @@
 #include "versioned_start.hpp"
 #include "commands.hpp"
 #include "game_channel_commands.hpp"
+#include "outside_commands.hpp"
 #include "game_status.hpp"
 #include "show26_preview.hpp"
 #include "match_commands.hpp"
@@ -2002,6 +2003,7 @@ namespace commands
     void begin_shutdown()
     {
         shutting_down = true;
+        outside_commands::begin_shutdown();
         for (auto& [key, session] : sessions())
         {
             session.setup_canceled = true;
@@ -2042,7 +2044,7 @@ namespace commands
 
     bool restart_launcher(std::string& error)
     {
-        if (show26_preview::busy())
+        if (show26_preview::busy() || outside_commands::busy())
         {
             error = "busy";
             return false;
@@ -2061,6 +2063,7 @@ namespace commands
     {
         begin_shutdown();
         show26_preview::stop();
+        outside_commands::stop_workers();
         pvp::friend_match::stop_workers();
         migration_commands::stop_workers();
         roster_commands::stop_worker();
@@ -2125,6 +2128,7 @@ namespace commands
             });
         }
         show26_preview::register_commands(ui);
+        outside_commands::register_commands(ui);
         pvp::friend_match::register_commands(ui, {
             .game = &games::show23,
             .block = [&session] { return session.versus_block(); },
@@ -2197,7 +2201,7 @@ namespace commands
         });
         ui.add_command("get-games", [](const auto&, rapidjson::Document& response)
         {
-            write_game_tiles(response, sessions(), show26_preview::append_tile);
+            write_game_tiles(response, sessions(), show26_preview::append_tile, outside_commands::append_tiles);
         });
         ui.add_command("confirm-launcher-started", [&ui](const auto&, auto&)
         {

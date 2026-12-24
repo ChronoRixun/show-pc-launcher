@@ -10,10 +10,10 @@
 namespace commands
 {
     // The map's key order is chronological for show20 through show24. Show 26 has
-    // its own tile writer, and the optional test fixture always comes last.
+    // its own tile writer, outside games follow, and the optional test fixture always comes last.
     template <typename Session>
     void write_game_tiles(rapidjson::Document& response, std::map<std::string_view, Session>& sessions,
-                          void (*append_show26)(rapidjson::Document&))
+                          void (*append_show26)(rapidjson::Document&), void (*append_outside)(rapidjson::Document&) = nullptr)
     {
         response.SetArray();
         auto& a = response.GetAllocator();
@@ -26,6 +26,7 @@ namespace commands
         for (auto& [key, session] : sessions)
             if (key != "fixture") append(session);
         append_show26(response);
+        if (append_outside) append_outside(response);
         if (const auto fixture = sessions.find("fixture"); fixture != sessions.end())
             append(fixture->second);
     }

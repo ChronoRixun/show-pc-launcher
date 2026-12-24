@@ -1,0 +1,159 @@
+// The page of an outside game (docs/outside-games.md): made, published and supported by another
+// author. It has its own commands (get-outside and companions) and shares no state with our games' tiles.
+(function () {
+    'use strict';
+
+    const POLL_MS = 400;
+    const ERRORS = new Set(['list', 'download', 'space', 'install', 'restore', 'failed']);
+
+    const $ = id => document.getElementById(id);
+    const t = (key, values) => window.LauncherI18n ? window.LauncherI18n.t(key, values) : key;
+    const run = (command, data) => window.executeCommand(command, data);
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+    const view = { games: [], key: '', latest: {}, asked: new Set(), polling: false, acting: false };
+
+    const game = () => view.games.find(entry => entry.key === view.key);
+    const shown = () => !!$('outside-page') && !$('outside-page').hidden;
+    const state = () => view.latest[view.key] || {};
+    const working = status => !!status.work && status.work !== 'idle';
+
+    function setGames(rows) {
+        view.games = rows;
+        if (!game()) view.key = '';
+    }
+
+    function setText(id, text) {
+        $(id).textContent = text || '';
+        $(id).hidden = !text;
+    }
+
+    function megabytes(bytes) {
+        return new Intl.NumberFormat(window.LauncherI18n.getLanguage(), {
+            style: 'unit', unit: 'megabyte', maximumFractionDigits: 0
+        }).format(Math.max(1, Math.round(bytes / 1e6)));
+    }
+
+    // One sentence about the program: what is running, else what the signed list said.
+    function statusText(status, name) {
+        if (status.work === 'checking') return t('outside.checking');
+        if (status.work === 'installing') return t('outside.installing');
+        if (status.work === 'restoring') return t('outside.restoring');
+        if (status.work === 'downloading') return t('outside.downloading', { done: megabytes(status.done), total: megabytes(status.total) });
+        if (status.withdrawn) return t(status.latest ? 'outside.withdrawnOther' : 'outside.withdrawn',
+            { version: status.installed, latest: status.latest });
+        if (status.list === 'needsLauncher') return t('outside.needsLauncher', { version: status.needsVersion, launcher: status.needsLauncher });
+        if (status.latest) return t(status.installed ? 'outside.update' : 'outside.first', { version: status.latest, size: megabytes(status.size), game: name });
+        if (status.offline) return t(status.installed ? 'outside.offlineInstalled' : 'outside.offline');
+        if (status.list === 'notOffered') return t(status.installed ? 'outside.notOfferedInstalled' : 'outside.notOffered');
+        if (status.list === 'upToDate') return t('outside.upToDate');
+        return '';
+    }
+
+    function render() {
+        const desc = game();
+        if (!desc || !$('outside-title')) return;
+        const status = state();
+        const busy = working(status) || view.acting;
+        const author = desc.outside.author;
+        $('outside-title').textContent = desc.displayName;
+        $('outside-art').textContent = 'M' + (/(\d+)/.exec(desc.displayName) || ['', ''])[1];
+        $('outside-credit').textContent = t('outside.credit', { author });
+        $('outside-copy').textContent = t('outside.ownCopy', { id: desc.titleId, version: desc.playableVersion });
+        $('outside-source').textContent = t('outside.source', { author });
+        setText('outside-version', status.installed ? t('outside.installed', { version: status.installed }) : t('outside.notInstalled'));
+        setText('outside-status', statusText(status, desc.displayName));
+        setText('outside-error', ERRORS.has(status.error) ? t('outside.error.' + status.error) : '');
+
+        const loading = status.work === 'downloading';
+        $('outside-progress').hidden = !loading;
+        const percent = loading && status.total ? Math.floor(status.done * 100 / status.total) : 0;
+        $('outside-progress').setAttribute('aria-valuenow', String(percent));
+        $('outside-progress-fill').style.width = percent + '%';
+
+        const download = $('outside-download');
+        download.hidden = !status.latest || busy;
+        download.textContent = t(!status.installed ? 'outside.download' : status.withdrawn ? 'outside.switch' : 'outside.updateNow', { version: status.latest });
+        $('outside-cancel').hidden = !(loading || status.work === 'installing');
+        $('outside-check').hidden = !!status.offline;
+        $('outside-check').disabled = busy;
+        $('outside-restore').hidden = !status.previous || busy;
+        $('outside-restore').textContent = t('outside.restore', { version: status.previous });
+        $('outside-project').hidden = $('outside-help').hidden = !!status.offline;
+    }
+
+    async function refresh(key = view.key) {
+        const answer = await run('get-outside', { game: key });
+        if (answer) view.latest[key] = answer;
+        if (key === view.key) render();
+        return view.latest[key] || {};
+    }
+
+    // Polls while this page is shown and something runs.
+    async function follow() {
+        if (view.polling) return;
+        view.polling = true;
+        try {
+            while (shown() && working(await refresh())) await sleep(POLL_MS);
+        } finally {
+            view.polling = false;
+        }
+    }
+
+    async function act(command, data = {}) {
+        if (view.acting) return;
+        view.acting = true;
+        render();
+        try {
+            await run(command, { game: view.key, ...data });
+        } finally {
+            view.acting = false;
+        }
+        await refresh();
+        await follow();
+    }
+
+    // The question before somebody else's program is downloaded for the first time.
+    async function download() {
+        const desc = game();
+        const status = state();
+        if (!desc || !status.latest) return;
+        if (!status.installed) {
+            const choice = await window.showMessageBox(t('outside.confirmTitle', { game: desc.displayName }),
+                t('outside.confirm', { author: desc.outside.author }),
+                [{ label: t('common.cancel'), cancel: true }, { label: t('outside.confirmDownload') }]);
+            if (choice !== 1) return;
+        }
+        await act('download-outside', { version: status.latest });
+    }
+
+    async function open(key) {
+        view.key = key;
+        const status = await refresh(key);
+        // Ask our list once per run without being told to; after that only on request.
+        if (!view.asked.has(key) && !status.offline && !working(status)) {
+            view.asked.add(key);
+            await act('check-outside');
+        } else await follow();
+    }
+
+    function bind(id, action) {
+        $(id).addEventListener('click', () => Promise.resolve(action()).catch(error => {
+            console.error(error);
+            window.showToast(t('support.error'), 'error');
+        }));
+    }
+
+    function start() {
+        if (!$('outside-page')) return;
+        bind('outside-download', download);
+        bind('outside-check', () => act('check-outside'));
+        bind('outside-cancel', () => run('cancel-outside', { game: view.key }));
+        bind('outside-restore', () => act('restore-outside'));
+        bind('outside-project', () => run('open-outside-page', { game: view.key, page: 'project' }));
+        bind('outside-help', () => run('open-outside-page', { game: view.key, page: 'help' }));
+    }
+
+    window.OutsideView = { setGames, open, refresh, render, games: () => view.games, current: () => view.key };
+    start();
+})();

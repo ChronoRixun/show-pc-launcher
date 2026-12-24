@@ -56,4 +56,21 @@ The launcher checks the size, the signature, the format, the expiry by this PC's
 
 There is no upload command yet, because outside games are switched off. The list expires after 14 days, like the release index.
 
+## Installed files
+
+Each game has its own folder under the launcher's data folder, `outside\<game>`:
+
+| Path | Contents |
+| --- | --- |
+| `versions\<version>\program\` | The ZIP's files |
+| `versions\<version>\package.json` | The ZIP's SHA-256, and the size and SHA-256 of every file |
+| `selection.json` | The version Play starts and the one before it |
+| `downloads\` | The ZIP while it is being downloaded and unpacked |
+
+The launcher downloads the one ZIP the player was shown, from the author's release. Before unpacking it checks size and SHA-256 against the signed list and keeps the file locked until it's unpacked. Names that would leave the folder, repeat on Windows or aren't plain file names are refused. The new version is unpacked beside the installed ones and selected as the last step, so a failure or Cancel leaves the old one in place. The current version and the one before are kept. **Go back** checks the earlier version's files and selects it.
+
+## The tile
+
+Outside games are listed after our own games, with the author's name. They have a page of their own (`outside-view.js`) and commands of their own (`outside_commands.cpp`), so nothing of it runs in our games' tiles. The page says who made the program and that the author supports it. It links to the author's project and issues page. The first download asks the player once, because another author's program will run with the player's rights. The page asks the signed list once per run when it is opened, and after that only on request. No tile has the author's or the publisher's artwork.
+
 A signature proves that a download is the file that was checked. It doesn't prove that the program is free of faults.

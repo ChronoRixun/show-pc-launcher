@@ -1,0 +1,250 @@
+#include "std_include.hpp"
+#include "package.hpp"
+
+#include "show23/input_paths.hpp"
+#include "updater/runtime_archive.hpp"
+
+#include <utils/finally.hpp>
+#include <rapidjson/prettywriter.h>
+
+#include <atomic>
+
+namespace outside
+{
+    namespace
+    {
+        namespace paths = show23::input_paths;
+
+        constexpr std::size_t max_record_bytes = 4 * 1024 * 1024;
+        constexpr mz_uint max_files = 4096;
+        constexpr std::uint64_t max_expanded_bytes = 4ull * 1024 * 1024 * 1024;
+        constexpr std::uint64_t spare_bytes = 256ull * 1024 * 1024;
+
+        std::string_view text(const rapidjson::Value& object, const char* name)
+        {
+            const auto field = object.FindMember(name);
+            return field != object.MemberEnd() && field->value.IsString() ?
+                std::string_view(field->value.GetString(), field->value.GetStringLength()) : std::string_view{};
+        }
+
+        bool digest(const std::string_view value)
+        {
+            return value.size() == 64 && value.find_first_not_of("0123456789abcdef") == value.npos;
+        }
+
+        std::string read_text(const fs::path& path, const std::size_t limit)
+        {
+            const auto file = paths::inspect(path, true, true);
+            if (file.error != paths::path_error::none || !file.present || file.directory || !file.length || file.length > limit) return {};
+            std::string bytes(static_cast<std::size_t>(file.length), '\0');
+            return paths::read_at(file.pins.back().get(), 0, bytes) ? bytes : std::string{};
+        }
+
+        fs::path versions_folder(const fs::path& root)
+        {
+            return root / "versions";
+        }
+
+        bool safe_directory(const fs::path& path)
+        {
+            const auto folder = paths::ensure_directory(path);
+            return folder.directory && folder.error == paths::path_error::none;
+        }
+
+        bool write_text(const fs::path& folder, const char* name, const std::string& value)
+        {
+            const auto parent = paths::inspect(folder);
+            return parent.directory && parent.error == paths::path_error::none && paths::atomically_write(parent, name, value);
+        }
+
+        std::string record_json(const release& listed, const std::vector<parts::file>& files)
+        {
+            rapidjson::StringBuffer buffer;
+            rapidjson::PrettyWriter<rapidjson::StringBuffer> writer(buffer);
+            writer.SetIndent(' ', 1);
+            const auto string = [&](const char* name, const std::string& value)
+            {
+                writer.Key(name);
+                writer.String(value.data(), static_cast<rapidjson::SizeType>(value.size()));
+            };
+            writer.StartObject();
+            writer.Key("schema");
+            writer.Uint(1);
+            string("version", listed.version);
+            string("tag", listed.tag);
+            string("sha256", listed.sha256);
+            writer.Key("files");
+            writer.StartArray();
+            for (const auto& file : files)
+            {
+                writer.StartObject();
+                string("path", file.path);
+                writer.Key("size");
+                writer.Uint64(file.size);
+                string("sha256", file.sha256);
+                writer.EndObject();
+            }
+            writer.EndArray();
+            writer.EndObject();
+            return std::string(buffer.GetString(), buffer.GetSize()) + "\n";
+        }
+
+        bool write_selection(const fs::path& root, const selection& value)
+        {
+            return write_text(root, "selection.json",
+                std::format("{{\"schema\":1,\"current\":\"{}\",\"previous\":\"{}\"}}\n", value.current, value.previous));
+        }
+
+        // Removes staging folders of an interrupted install and versions that aren't selected.
+        void prune(const fs::path& root)
+        {
+            const auto selected = read_selection(root);
+            if (selected.current.empty()) return;
+            std::error_code error;
+            for (fs::directory_iterator entry(versions_folder(root), error), end; !error && entry != end; entry.increment(error))
+            {
+                const auto name = entry->path().filename().wstring();
+                const bool staging = name.starts_with(L".staging-");
+                std::string version;
+                for (const auto c : name) version += c < 0x80 ? static_cast<char>(c) : '?';
+                if (!staging && (!is_version(version) || version == selected.current || version == selected.previous)) continue;
+                std::error_code ignored;
+                fs::remove_all(entry->path(), ignored);
+            }
+        }
+    }
+
+    fs::path downloads_folder(const fs::path& root)
+    {
+        return root / "downloads";
+    }
+
+    selection read_selection(const fs::path& root)
+    {
+        const auto json = read_text(root / "selection.json", 1024);
+        rapidjson::Document doc;
+        doc.Parse(json.data(), json.size());
+        if (doc.HasParseError() || !doc.IsObject()) return {};
+        selection result{std::string(text(doc, "current")), std::string(text(doc, "previous"))};
+        if (!is_version(result.current)) return {};
+        if (!is_version(result.previous) || result.previous == result.current) result.previous.clear();
+        return result;
+    }
+
+    std::optional<package> read_package(const fs::path& root, const std::string_view version)
+    {
+        if (!is_version(version)) return std::nullopt;
+        const auto folder = versions_folder(root) / std::string(version);
+        const auto json = read_text(folder / "package.json", max_record_bytes);
+        rapidjson::Document doc;
+        doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(json.data(), json.size());
+        if (doc.HasParseError() || !doc.IsObject()) return std::nullopt;
+        const auto files = doc.FindMember("files");
+        package result{std::string(text(doc, "version")), std::string(text(doc, "tag")), std::string(text(doc, "sha256")), {}, folder / "program"};
+        if (result.version != version || !digest(result.sha256) || files == doc.MemberEnd() || !files->value.IsArray() ||
+            files->value.Empty() || files->value.Size() > max_files) return std::nullopt;
+        for (const auto& entry : files->value.GetArray())
+        {
+            if (!entry.IsObject()) return std::nullopt;
+            const auto size = entry.FindMember("size");
+            package_file file{std::string(text(entry, "path")), std::string(text(entry, "sha256"))};
+            if (file.path.empty() || !digest(file.sha256) || size == entry.MemberEnd() || !size->value.IsUint64()) return std::nullopt;
+            file.size = size->value.GetUint64();
+            result.files.push_back(std::move(file));
+        }
+        return result;
+    }
+
+    std::string verify(const package& value, const cancel_check& cancelled)
+    {
+        for (const auto& file : value.files)
+        {
+            if (cancelled && cancelled()) return "cancelled";
+            const fs::path relative(std::u8string(file.path.begin(), file.path.end()));
+            const auto path = paths::relative_child(value.folder, relative);
+            if (!path) return "The record names an unsafe file: " + file.path;
+            const auto found = paths::inspect(*path, true, true);
+            if (found.error != paths::path_error::none || !found.present || found.directory) return "Missing or unreadable: " + file.path;
+            if (found.length != file.size) return "Changed: " + file.path;
+            const auto hash = paths::sha256(found, cancelled);
+            if (cancelled && cancelled()) return "cancelled";
+            if (hash != file.sha256) return "Changed: " + file.path;
+        }
+        return {};
+    }
+
+    std::string install(const fs::path& root, const release& listed, const fs::path& zip, const std::string_view program,
+                        const cancel_check& cancelled)
+    {
+        if (!is_version(listed.version) || !digest(listed.sha256)) return "The listed version is invalid.";
+        if (!safe_directory(root) || !safe_directory(versions_folder(root))) return "The program folder can't be used.";
+
+        // The pin keeps writers out until the ZIP has been unpacked: what was checked is what is read.
+        const auto pin = paths::inspect(zip, false, true);
+        if (pin.error != paths::path_error::none || pin.directory || pin.links != 1 || pin.length != listed.size)
+            return "The downloaded ZIP is missing or has another size.";
+        if (paths::sha256(pin, cancelled) != listed.sha256)
+            return cancelled && cancelled() ? "cancelled" : "The downloaded ZIP does not match the signed list.";
+
+        const auto target = versions_folder(root) / listed.version;
+        const auto before = read_selection(root);
+        const auto select = [&]() -> std::string
+        {
+            selection next{listed.version, before.current == listed.version ? before.previous : before.current};
+            if (!next.previous.empty() && !read_package(root, next.previous)) next.previous.clear();
+            if (!write_selection(root, next)) return "Could not select the new version.";
+            prune(root);
+            return {};
+        };
+        if (const auto existing = read_package(root, listed.version); existing && existing->sha256 == listed.sha256)
+        {
+            const auto failure = verify(*existing, cancelled);
+            if (failure.empty()) return select();
+            if (failure == "cancelled") return failure;
+        }
+
+        game_channel::runtime_archive archive;
+        archive::zip_limits limits;
+        limits.entries = max_files;
+        limits.file_bytes = limits.total_bytes = max_expanded_bytes;
+        limits.reserve_bytes = 0;
+        if (auto failure = archive.load(zip, limits, [](std::string_view) { return true; }); !failure.empty()) return failure;
+        if (std::ranges::none_of(archive.files(), [&](const parts::file& file) { return file.path == program && file.size; }))
+            return "The ZIP does not have " + std::string(program) + " at its top.";
+        const auto space = paths::free_space(root);
+        if (!space || *space < archive.expanded_size() + spare_bytes) return "space";
+
+        static std::atomic_uint serial{};
+        const auto stage = versions_folder(root) /
+            std::format(".staging-{}-{}-{}", GetCurrentProcessId(), GetTickCount64(), ++serial);
+        auto clean = utils::finally([&]
+        {
+            std::error_code ignored;
+            fs::remove_all(stage, ignored);
+        });
+        if (!safe_directory(stage) || !safe_directory(stage / "program")) return "Could not create a folder for the new version.";
+        if (auto failure = archive.extract(stage / "program", cancelled); !failure.empty()) return failure;
+        if (!write_text(stage, "package.json", record_json(listed, archive.files()))) return "Could not write the new version's record.";
+        if (cancelled && cancelled()) return "cancelled";
+
+        std::error_code error;
+        if (fs::exists(fs::symlink_status(target, error)))
+        {
+            fs::remove_all(target, error);
+            if (error) return "Could not replace the damaged copy of " + listed.version + ".";
+        }
+        if (!MoveFileExW(paths::extended(stage).c_str(), paths::extended(target).c_str(), MOVEFILE_WRITE_THROUGH))
+            return "Could not put the new version in place.";
+        clean.cancel();
+        return select();
+    }
+
+    std::string restore(const fs::path& root, const cancel_check& cancelled)
+    {
+        const auto selected = read_selection(root);
+        const auto previous = read_package(root, selected.previous);
+        if (!previous) return "There is no earlier version.";
+        if (auto failure = verify(*previous, cancelled); !failure.empty()) return failure;
+        return write_selection(root, {selected.previous, selected.current}) ? std::string{} : "Could not select the earlier version.";
+    }
+}

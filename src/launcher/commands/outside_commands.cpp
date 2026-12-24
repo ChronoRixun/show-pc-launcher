@@ -1,0 +1,319 @@
+#include "std_include.hpp"
+#include "outside_commands.hpp"
+#include "game_channel_commands.hpp"
+
+#include "outside/games.hpp"
+#include "outside/list_source.hpp"
+#include "outside/package.hpp"
+#include "tools/checked_download.hpp"
+#include "updater/launcher_update.hpp"
+#include "versioned_start.hpp"
+
+#include <utils/logger.hpp>
+#include <utils/properties.hpp>
+#include <utils/string.hpp>
+
+#include <map>
+#include <thread>
+
+namespace commands::outside_commands
+{
+    namespace
+    {
+        namespace fs = std::filesystem;
+
+        enum class work { none, checking, downloading, installing, restoring };
+
+        struct session
+        {
+            const outside::known* game{};
+            std::mutex mutex;
+            work active{};
+            // The last answer of the signed list this run, and whether it was asked at all.
+            std::optional<outside::offer> answer;
+            // What went wrong last: list, download, space, install or restore. The details are in the log.
+            std::string error;
+            std::uint64_t done{}, total{};
+            double speed{};
+            std::atomic_bool cancel{};
+            std::jthread worker;
+        };
+
+        std::map<std::string, session, std::less<>>& sessions()
+        {
+            static std::map<std::string, session, std::less<>> entries;
+            return entries;
+        }
+
+        std::atomic_bool shutting_down{};
+
+        const char* name(const work value)
+        {
+            return std::array{"idle", "checking", "downloading", "installing", "restoring"}[static_cast<std::size_t>(value)];
+        }
+
+        const char* name(const outside::status value)
+        {
+            return std::array{"off", "unavailable", "notOffered", "needsLauncher", "upToDate", "available"}[static_cast<std::size_t>(value)];
+        }
+
+        fs::path root_of(const session& entry)
+        {
+            return utils::properties::get_appdata_path() / "outside" / std::string(entry.game->game);
+        }
+
+        std::string string(const rapidjson::Value& value, const char* key)
+        {
+            if (!value.IsObject()) return {};
+            const auto field = value.FindMember(key);
+            return field != value.MemberEnd() && field->value.IsString() ?
+                std::string(field->value.GetString(), field->value.GetStringLength()) : std::string{};
+        }
+
+        session* find(const rapidjson::Value& value)
+        {
+            const auto entry = sessions().find(string(value, "game"));
+            return entry == sessions().end() ? nullptr : &entry->second;
+        }
+
+        // The withdrawn version is remembered, so that the notice stays without a connection.
+        std::string withdrawn_key(const session& entry)
+        {
+            return "outside-" + std::string(entry.game->game) + "-withdrawn";
+        }
+
+        // Called with the entry locked. The body runs without the lock and returns an error code or "".
+        bool start(session& entry, const work kind, std::function<std::string()> body)
+        {
+            if (entry.active != work::none || shutting_down || !versioned_start::unlocked()) return false;
+            if (entry.worker.joinable()) entry.worker.join();
+            entry.active = kind;
+            entry.error.clear();
+            entry.cancel = false;
+            entry.done = entry.total = 0;
+            entry.speed = 0;
+            try
+            {
+                entry.worker = std::jthread([&entry, body = std::move(body)]
+                {
+                    std::string error;
+                    try { error = body(); }
+                    catch (const std::exception& failure)
+                    {
+                        utils::logger::write("outside games: {}: {}", entry.game->game, failure.what());
+                        error = "failed";
+                    }
+                    std::lock_guard lock(entry.mutex);
+                    entry.active = work::none;
+                    entry.error = entry.cancel ? std::string{} : std::move(error);
+                });
+                return true;
+            }
+            catch (const std::exception&) { entry.active = work::none; }
+            return false;
+        }
+
+        std::string check(session& entry)
+        {
+            const auto installed = outside::read_selection(root_of(entry)).current;
+            auto answer = outside::look_up(*entry.game, installed, launcher_update::running_version());
+            const bool answered = answer.state != outside::status::unavailable && answer.state != outside::status::off;
+            if (answered) utils::properties::store(withdrawn_key(entry), answer.withdrawn ? installed : std::string{});
+            std::lock_guard lock(entry.mutex);
+            entry.answer = std::move(answer);
+            return answered ? std::string{} : std::string("list");
+        }
+
+        std::string log(const session& entry, const char* code, const std::string& details)
+        {
+            if (details != "cancelled") utils::logger::write("outside games: {}: {}: {}", entry.game->game, code, details);
+            return code;
+        }
+
+        std::string download(session& entry, const outside::release& found)
+        {
+            const auto root = root_of(entry);
+            const auto downloads = outside::downloads_folder(root);
+            std::error_code failed;
+            fs::create_directories(downloads, failed);
+            if (failed) return log(entry, "install", "the download folder can't be created");
+            const auto stopped = [&entry] { return entry.cancel.load() || shutting_down.load(); };
+
+            const auto url = outside::file_url(*entry.game, found);
+            if (!outside::allowed_url(*entry.game, url)) return log(entry, "download", "address refused");
+            const auto space = fs::space(downloads, failed);
+            if (failed || space.available < found.size + found.size / 10) return log(entry, "space", "download");
+            const auto file = checked_download::staging_file(downloads, found.sha256);
+            const auto failure = checked_download::download_file(url, file, found.size, found.sha256,
+                [&entry](const std::uint64_t done, const std::uint64_t total, const double speed)
+                {
+                    std::lock_guard lock(entry.mutex);
+                    entry.done = done;
+                    entry.total = total;
+                    entry.speed = speed;
+                }, stopped);
+            if (!failure.empty()) return log(entry, "download", failure);
+            {
+                std::lock_guard lock(entry.mutex);
+                entry.active = work::installing;
+            }
+            if (auto error = outside::install(root, found, file, entry.game->program, stopped); !error.empty())
+                return log(entry, error == "space" ? "space" : "install", error);
+            fs::remove(file, failed);
+            checked_download::forget_resume(file);
+            utils::logger::write("outside games: {}: installed {}", entry.game->game, found.version);
+            check(entry); // the new version works, whatever the list answers now
+            return {};
+        }
+
+        void add(rapidjson::Value& object, const char* key, const std::string_view value, rapidjson::Document::AllocatorType& a)
+        {
+            object.AddMember(rapidjson::StringRef(key),
+                rapidjson::Value(value.data(), static_cast<rapidjson::SizeType>(value.size()), a), a);
+        }
+
+        void write_status(session& entry, rapidjson::Document& response)
+        {
+            const auto selected = outside::read_selection(root_of(entry));
+            const auto withdrawn = utils::properties::load(withdrawn_key(entry)).value_or("");
+            response.SetObject();
+            auto& a = response.GetAllocator();
+            std::lock_guard lock(entry.mutex);
+            add(response, "game", entry.game->game, a);
+            add(response, "installed", selected.current, a);
+            add(response, "previous", selected.previous, a);
+            response.AddMember("withdrawn", !selected.current.empty() && withdrawn == selected.current, a);
+            add(response, "work", name(entry.active), a);
+            add(response, "error", entry.error, a);
+            response.AddMember("offline", game_channel_commands::offline_mode(), a);
+            response.AddMember("done", entry.done, a);
+            response.AddMember("total", entry.total, a);
+            response.AddMember("speed", entry.speed, a);
+            add(response, "list", entry.answer ? name(entry.answer->state) : "notAsked", a);
+            const bool offered = entry.answer && entry.answer->found;
+            add(response, "latest", offered ? entry.answer->found->version : std::string{}, a);
+            response.AddMember("size", offered ? entry.answer->found->size : 0, a);
+            add(response, "needsLauncher", entry.answer ? entry.answer->needs_launcher : std::string{}, a);
+            add(response, "needsVersion", entry.answer ? entry.answer->needs_version : std::string{}, a);
+        }
+
+        bool open(const std::wstring& address)
+        {
+            return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", address.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+        }
+    }
+
+    void register_commands(cef::cef_ui& ui)
+    {
+        if (!outside::enabled()) return;
+        for (const auto& game : outside::known_games) sessions()[std::string(game.game)].game = &game;
+
+        ui.add_command("get-outside", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            if (auto* entry = find(value)) write_status(*entry, response);
+        });
+        ui.add_command("check-outside", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            response.SetBool(false);
+            auto* entry = find(value);
+            if (!entry || game_channel_commands::offline_mode()) return;
+            std::lock_guard lock(entry->mutex);
+            response.SetBool(start(*entry, work::checking, [entry] { return check(*entry); }));
+        });
+        // Only the version the page showed is downloaded, and only while the list still offers it.
+        ui.add_command("download-outside", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            response.SetBool(false);
+            auto* entry = find(value);
+            if (!entry || game_channel_commands::offline_mode()) return;
+            std::lock_guard lock(entry->mutex);
+            if (!entry->answer || !entry->answer->found || entry->answer->found->version != string(value, "version")) return;
+            response.SetBool(start(*entry, work::downloading, [entry, found = *entry->answer->found] { return download(*entry, found); }));
+        });
+        ui.add_command("cancel-outside", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            response.SetBool(false);
+            auto* entry = find(value);
+            if (!entry) return;
+            std::lock_guard lock(entry->mutex);
+            if (entry->active != work::downloading && entry->active != work::installing) return;
+            entry->cancel = true;
+            response.SetBool(true);
+        });
+        ui.add_command("restore-outside", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            response.SetBool(false);
+            auto* entry = find(value);
+            if (!entry) return;
+            std::lock_guard lock(entry->mutex);
+            response.SetBool(start(*entry, work::restoring, [entry]
+            {
+                const auto failure = outside::restore(root_of(*entry), [] { return shutting_down.load(); });
+                if (failure.empty()) utils::properties::store(withdrawn_key(*entry), "");
+                return failure.empty() ? std::string{} : log(*entry, "restore", failure);
+            }));
+        });
+        // The author's own pages. The addresses come from the compiled-in repository, never from the page.
+        ui.add_command("open-outside-page", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            response.SetBool(false);
+            const auto* entry = find(value);
+            if (!entry || game_channel_commands::offline_mode()) return;
+            const auto page = string(value, "page");
+            auto address = L"https://github.com/" + utils::string::convert(std::string(entry->game->repo));
+            if (page == "help") address += L"/issues";
+            else if (page != "project") return;
+            response.SetBool(open(address));
+        });
+    }
+
+    void append_tiles(rapidjson::Document& games)
+    {
+        auto& a = games.GetAllocator();
+        for (const auto& [key, entry] : sessions())
+        {
+            rapidjson::Value tile(rapidjson::kObjectType);
+            add(tile, "key", key, a);
+            add(tile, "displayName", entry.game->name, a);
+            add(tile, "titleId", entry.game->title_id, a);
+            add(tile, "playableVersion", entry.game->game_version, a);
+            add(tile, "updateVersion", "", a);
+            rapidjson::Value art(rapidjson::kObjectType);
+            for (const auto* kind : {"card", "banner", "thumb"}) add(art, kind, "", a);
+            tile.AddMember("art", art, a);
+            rapidjson::Value features(rapidjson::kObjectType);
+            for (const auto* feature : {"cardImport", "mods", "unlockAllCards", "removeCopy", "setupPackages", "versions", "matchData",
+                                        "runtimeChannel", "versus"})
+                features.AddMember(rapidjson::StringRef(feature), false, a);
+            tile.AddMember("features", features, a);
+            add(tile, "state", "notSetUp", a);
+            rapidjson::Value outside(rapidjson::kObjectType);
+            add(outside, "author", entry.game->author, a);
+            add(outside, "repo", entry.game->repo, a);
+            tile.AddMember("outside", outside, a);
+            games.PushBack(tile, a);
+        }
+    }
+
+    bool busy()
+    {
+        for (auto& [key, entry] : sessions())
+        {
+            std::lock_guard lock(entry.mutex);
+            if (entry.active != work::none && entry.active != work::checking) return true;
+        }
+        return false;
+    }
+
+    void begin_shutdown() { shutting_down = true; }
+
+    void stop_workers()
+    {
+        begin_shutdown();
+        for (auto& [key, entry] : sessions())
+        {
+            entry.cancel = true;
+            if (entry.worker.joinable()) entry.worker.join();
+        }
+    }
+}

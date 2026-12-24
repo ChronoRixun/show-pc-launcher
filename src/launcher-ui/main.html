@@ -18,6 +18,7 @@
     <script defer src="./assets/js/app/launcher-update.js"></script>
     <script defer src="./assets/js/app/game-channel-view.js"></script>
     <script defer src="./assets/js/app/migration-view.js"></script>
+    <script defer src="./assets/js/app/outside-view.js"></script>
     <script defer src="./assets/js/app/main.js"></script>
 </head>
 <body>
@@ -530,6 +531,37 @@
                     </div>
                 </section>
                 <div id="game-channels" hidden></div>
+
+                <section id="outside-page" class="page-section" aria-labelledby="outside-title" hidden>
+                    <header class="hero no-banner">
+                        <div class="hero-card hero-card-blank" id="outside-art" aria-hidden="true"></div>
+                        <div class="hero-info">
+                            <h1 class="hero-title" id="outside-title"></h1>
+                            <p class="outside-credit" id="outside-credit"></p>
+                            <div class="hero-meta"><span id="outside-version"></span></div>
+                            <div class="actions" id="outside-actions">
+                                <button type="button" class="btn btn-primary btn-lg" id="outside-download" hidden></button>
+                                <button type="button" class="btn btn-secondary" id="outside-cancel" data-i18n="common.cancel" hidden>Cancel</button>
+                                <button type="button" class="btn btn-secondary" id="outside-check" data-i18n="outside.check">Check for updates</button>
+                                <button type="button" class="btn btn-ghost" id="outside-restore" hidden></button>
+                            </div>
+                        </div>
+                    </header>
+                    <div class="home-details">
+                        <p class="status-line" id="outside-status" role="status" hidden></p>
+                        <div class="progress" id="outside-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-i18n-aria="outside.progress" aria-label="Download" hidden><i id="outside-progress-fill"></i></div>
+                        <p class="status-line outside-error" id="outside-error" role="alert" hidden></p>
+                        <section class="panel" aria-labelledby="outside-about-title">
+                            <h2 class="section-h" id="outside-about-title" data-i18n="outside.about">About this version</h2>
+                            <p id="outside-source"></p>
+                            <p id="outside-copy"></p>
+                            <div class="actions">
+                                <button type="button" class="btn btn-secondary btn-sm" id="outside-project" data-i18n="outside.project">Open the project page</button>
+                                <button type="button" class="btn btn-secondary btn-sm" id="outside-help" data-i18n="outside.help">Get help or report a problem</button>
+                            </div>
+                        </section>
+                    </div>
+                </section>
 
                 <section id="versus-panel" class="page page-section" data-page-parent="game" hidden>
                     <header class="page-head">
