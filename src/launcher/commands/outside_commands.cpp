@@ -34,6 +34,9 @@ namespace commands::outside_commands
             work active{};
             // The last answer of the signed list this run, and whether it was asked at all.
             std::optional<outside::offer> answer;
+            outside::withdrawal_news news;
+            // Before the last start the list was due to be asked again, and couldn't be.
+            bool unchecked{};
             // What went wrong last: list, download, space, install or restore. The details are in the log.
             std::string error;
             // The saved copy as the last check saw it, and a chosen one that didn't fit. A failed choice
@@ -99,9 +102,24 @@ namespace commands::outside_commands
 
         // The withdrawn versions of the last list that could be read. They are remembered, so that a broken
         // version stays marked without a connection, and also as the version before.
-        std::vector<std::string> withdrawn_versions(const session& entry)
+        // Call without the entry's lock.
+        std::vector<std::string> withdrawn_versions(session& entry)
         {
-            return outside::split_versions(load(entry, "withdrawn"));
+            auto remembered = outside::split_versions(load(entry, "withdrawn"));
+            std::lock_guard lock(entry.mutex);
+            return entry.news.with(std::move(remembered));
+        }
+
+        // How old an answer may be before Play asks again. The off-screen check makes it shorter.
+        std::chrono::seconds answer_limit()
+        {
+#ifdef LAUNCHER_UPDATE_FIXTURE
+            char text[8]{};
+            std::size_t length{};
+            if (utils::test_instance::active() && !getenv_s(&length, text, "LAUNCHER_FIXTURE_OUTSIDE_LIST_SECONDS") && length > 1)
+                return std::chrono::seconds(std::atoi(text));
+#endif
+            return std::chrono::hours(1);
         }
 
         bool contains(const std::vector<std::string>& versions, const std::string& version)
@@ -159,7 +177,8 @@ namespace commands::outside_commands
             return false;
         }
 
-        std::string check(session& entry)
+        // With `before_play` the player is waiting: a short limit, and a failure leaves the page's offer as it was.
+        std::string check(session& entry, const bool before_play = false)
         {
             bool damaged;
             {
@@ -168,12 +187,13 @@ namespace commands::outside_commands
             }
             // For a damaged version the newest one is offered as if none was installed: that repairs it.
             const auto installed = damaged ? std::string{} : outside::read_selection(root_of(entry)).current;
-            auto answer = outside::look_up(*entry.game, installed, launcher_update::running_version());
+            auto answer = outside::look_up(*entry.game, installed, launcher_update::running_version(), before_play ? 3 : 10);
             const bool answered = answer.state != outside::status::unavailable && answer.state != outside::status::off;
             if (answered && answer.listed)
                 utils::properties::store(property(entry, "withdrawn"), outside::join_versions(answer.withdrawn_versions));
             std::lock_guard lock(entry.mutex);
-            entry.answer = std::move(answer);
+            entry.news.learn(answer, std::chrono::steady_clock::now());
+            if (answered || !before_play) entry.answer = std::move(answer);
             return answered ? std::string{} : std::string("list");
         }
 
@@ -266,6 +286,7 @@ namespace commands::outside_commands
             add(response, "playEnd", entry.play_end, a);
             add(response, "playFound", entry.play_found, a);
             response.AddMember("damaged", entry.damaged, a);
+            response.AddMember("unchecked", entry.unchecked, a);
             response.AddMember("exitCode", entry.exit_code, a);
             rapidjson::Value settings(rapidjson::kObjectType);
             for (const auto& [name, value] : outside::choices(load_settings(entry)))
@@ -309,6 +330,19 @@ namespace commands::outside_commands
             const auto root = root_of(entry);
             auto lock_file = outside::lock_folder(root);
             if (!lock_file) return finish("inUse");
+            // A version can be withdrawn while the launcher stays open. An old answer isn't enough for a start,
+            // but a list that can't be reached doesn't keep anybody from playing: the page says so instead.
+            bool ask;
+            {
+                std::lock_guard lock(entry.mutex);
+                ask = entry.news.is_old(std::chrono::steady_clock::now(), answer_limit());
+            }
+            const bool unchecked = ask && !game_channel_commands::offline_mode() && check(entry, true) == "list";
+            {
+                std::lock_guard lock(entry.mutex);
+                entry.unchecked = unchecked;
+            }
+            if (stopped()) return finish("stopped");
             const auto version = outside::read_selection(root).current;
             const auto installed = outside::read_package(root, version);
             if (!installed) return damaged("program", "no readable record");

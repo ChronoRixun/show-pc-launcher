@@ -3,6 +3,7 @@
 #include "updater/release_index.hpp"
 #include "updater/seen_sequences.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -103,6 +104,21 @@ namespace outside
     // What to offer for `game` with `installed` ("" when none). The newest listed version, when it is
     // newer than the installed one, or when the installed one was withdrawn: then also an older one.
     offer choose(const document& list, const source& game, std::string_view installed, std::string_view launcher);
+
+    // What this run knows about withdrawn versions. A launcher can stay open for days, so an answer gets old.
+    struct withdrawal_news
+    {
+        std::vector<std::string> versions; // of the last usable answer that had the game
+        std::optional<std::chrono::steady_clock::time_point> asked;
+
+        // Call with every answer. One from an unusable list changes nothing.
+        void learn(const offer& answer, std::chrono::steady_clock::time_point now);
+        // Whether to ask the list again before a start.
+        bool is_old(std::chrono::steady_clock::time_point now, std::chrono::seconds limit = std::chrono::hours(1)) const;
+        // Together with the remembered ones, which count without a connection and after a restart. The ones
+        // from this run count even when they couldn't be saved.
+        std::vector<std::string> with(std::vector<std::string> remembered) const;
+    };
 
     // Whether a new answer still offers exactly what the player was shown: the same file in every detail.
     bool still_offers(const offer& answer, const release& shown);

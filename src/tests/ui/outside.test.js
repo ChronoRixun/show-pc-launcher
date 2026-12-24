@@ -323,3 +323,25 @@ test('outside games: without the right EBOOT.ELF there is a plain sentence, the 
     assert.equal(blocks.length, 4);
     for (const block of blocks) assert.doesNotMatch(block, /rpcs3|\bdkey\b|disc key|\bkeys?\b|\bclé|\bclave|(?<![а-яё])ключ|firmware|dumper/i);
 });
+
+test('outside games: a withdrawal noticed only at Play is asked about before anything starts', async () => {
+    const view = open({ status: ready, after: { 'play-outside': { withdrawn: true, playEnd: 'withdrawn' } } });
+    await show(view);
+    view.id('outside-play').click();
+    await settle();
+    assert.equal(view.questions.length, 1);
+    assert.deepEqual(view.sent('play-outside').map(item => ({ ...item.payload })),
+        [{ game: 'fixture16' }, { game: 'fixture16', accepted: '0.5.0' }]);
+
+    const refused = open({ status: ready, after: { 'play-outside': { withdrawn: true, playEnd: 'withdrawn' } }, choice: 0 });
+    await show(refused);
+    refused.id('outside-play').click();
+    await settle();
+    assert.equal(refused.sent('play-outside').length, 1);
+
+    const unknown = open({ status: { ...ready, work: 'playing', unchecked: true } });
+    await settle();
+    unknown.id('fixture16').click();
+    await unknown.clock.advance(50);
+    assert.match(unknown.id('outside-status').textContent, /running\. We couldn't check/);
+});

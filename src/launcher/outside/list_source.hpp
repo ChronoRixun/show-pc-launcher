@@ -19,7 +19,8 @@ namespace outside
 
     // Fetches the list and chooses for `game`. `off` without any request when outside games are
     // switched off; `unavailable` with -offline or when the list can't be used.
-    offer look_up(const source& game, std::string_view installed, std::string_view launcher);
+    // `seconds` limits each of the two small requests.
+    offer look_up(const source& game, std::string_view installed, std::string_view launcher, long seconds = 10);
 
     // The address of an offered file, and whether an address belongs to `game`'s releases.
     std::string file_url(const source& game, const release& value);

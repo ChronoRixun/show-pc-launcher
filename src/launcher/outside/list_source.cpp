@@ -30,10 +30,10 @@ namespace outside
             return utils::test_instance::active() ? std::string{} : std::string(release_index_keys::base_url);
         }
 
-        http_answer get(const std::string& url)
+        http_answer get(const std::string& url, const long seconds)
         {
             const auto local = fixture_origin();
-            const auto result = utils::http::get_small(url, local.empty() ? std::string(release_index_keys::origin) : local, max_list_bytes, 10);
+            const auto result = utils::http::get_small(url, local.empty() ? std::string(release_index_keys::origin) : local, max_list_bytes, seconds);
             http_answer answer;
             if (!result || result->code != CURLE_OK)
             {
@@ -59,7 +59,7 @@ namespace outside
                 [](const std::string& line) { utils::logger::write("{}", line); },
             }};
             static const io value{
-                get,
+                {}, // look_up() adds the request with its time limit
                 list_base,
                 []
                 {
@@ -89,7 +89,7 @@ namespace outside
         return built_in();
     }
 
-    offer look_up(const source& game, const std::string_view installed, const std::string_view launcher)
+    offer look_up(const source& game, const std::string_view installed, const std::string_view launcher, const long seconds)
     {
         offer result;
         if (!enabled())
@@ -102,7 +102,9 @@ namespace outside
             result.error = "Offline mode.";
             return result;
         }
-        const auto list = fetch(sources(), result.error);
+        auto access = sources();
+        access.get = [seconds](const std::string& url) { return get(url, seconds); };
+        const auto list = fetch(access, result.error);
         return list ? choose(*list, game, installed, launcher) : result;
     }
 

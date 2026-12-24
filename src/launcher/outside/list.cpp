@@ -200,6 +200,25 @@ namespace outside
         return result;
     }
 
+    void withdrawal_news::learn(const offer& answer, const std::chrono::steady_clock::time_point now)
+    {
+        if (answer.state == status::unavailable || answer.state == status::off) return;
+        asked = now;
+        if (answer.listed) versions = answer.withdrawn_versions;
+    }
+
+    bool withdrawal_news::is_old(const std::chrono::steady_clock::time_point now, const std::chrono::seconds limit) const
+    {
+        return !asked || now - *asked >= limit;
+    }
+
+    std::vector<std::string> withdrawal_news::with(std::vector<std::string> remembered) const
+    {
+        for (const auto& version : versions)
+            if (std::ranges::find(remembered, version) == remembered.end()) remembered.push_back(version);
+        return remembered;
+    }
+
     bool still_offers(const offer& answer, const release& shown)
     {
         return answer.state == status::available && answer.found == shown;

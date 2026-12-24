@@ -158,7 +158,7 @@ def check(work, exe, env, name, screenshots=None):
         port = probe.getsockname()[1]
     shots = []
 
-    with session(instance, port, exe, dict(env, LAUNCHER_FIXTURE_PORT=str(feed.port))) as launcher:
+    with session(instance, port, exe, dict(env, LAUNCHER_FIXTURE_PORT=str(feed.port), LAUNCHER_FIXTURE_OUTSIDE_LIST_SECONDS="2")) as launcher:
         launcher.call("Emulation.setDeviceMetricsOverride", width=1360, height=800, deviceScaleFactor=1, mobile=False)
 
         def shot(label):
@@ -324,6 +324,32 @@ def check(work, exe, env, name, screenshots=None):
         # A withdrawn version is named; an update and going back leave the saves alone.
         (saves / "my-save.dat").write_bytes(b"progress")
         feed.publish_list([second], ["0.5.0"])
+        # Nobody pressed "Check for updates". The answer is older than allowed, so Play itself asks again and
+        # notices the withdrawal. The launcher can't even save what it learned, and still knows it.
+        time.sleep(2.1)
+        settings = data / "user/properties.json"
+        before = settings.read_bytes()
+        settings.chmod(0o444)
+        try:
+            (saves / "arguments.txt").unlink(missing_ok=True)
+            play("exit 0")
+            state = status(lambda state: state["playEnd"] == "withdrawn")
+            assert state["withdrawn"] and not (saves / "arguments.txt").exists(), state
+            assert settings.read_bytes() == before, "the settings could be saved"
+        finally:
+            settings.chmod(0o666)
+        # Without the list the game starts, and the page says that it couldn't ask.
+        feed.publish_list([first])
+        click("outside-check")
+        status(lambda state: state["list"] == "upToDate" and not state["withdrawn"])
+        time.sleep(2.1)
+        body = feed.files.pop("/releases/v1/outside-games.json")
+        play("exit 0")
+        state = status(lambda state: state["playEnd"] == "finished")
+        assert state["unchecked"] and state["list"] == "upToDate", state
+        (saves / "arguments.txt").unlink()  # written by the program: it was started
+        feed.files["/releases/v1/outside-games.json"] = body
+        feed.publish_list([second], ["0.5.0"])
         click("outside-check")
         status(lambda state: state["withdrawn"] and state["latest"] == "0.5.1")
         shown("outside-status", "We recommend 0.5.1")
@@ -352,6 +378,9 @@ def check(work, exe, env, name, screenshots=None):
         assert (saves / "my-save.dat").read_bytes() == b"progress"
 
         # The support ZIP has the program's logs, without saves and without a value shaped like a key.
+        # Only the newest five logs are kept, so the program writes such a value once more.
+        play("value 0")
+        status(lambda state: state["playEnd"] == "finished")
         answer = launcher.command("save-support-logs", game)
         assert answer["success"], answer
         with ZipFile(answer["path"]) as archive:

@@ -45,7 +45,7 @@
         if (status.work === 'installing') return t('outside.installing');
         if (status.work === 'restoring') return t('outside.restoring');
         if (status.work === 'starting') return t('outside.starting');
-        if (status.work === 'playing') return t('outside.playing');
+        if (status.work === 'playing') return t(status.unchecked ? 'outside.playingUnchecked' : 'outside.playing');
         if (status.work === 'settingUp') return t('outside.checkingCopy');
         if (status.work === 'downloading') return t('outside.downloading', { done: megabytes(status.done), total: megabytes(status.total) });
         if (status.withdrawn) return t(status.latest ? 'outside.withdrawnOther' : 'outside.withdrawn',
@@ -167,10 +167,14 @@
         await act('download-outside', { version: status.latest });
     }
 
-    // A withdrawn version starts only after a question, each time.
+    // A withdrawn version starts only after a question, each time. The launcher may learn of the withdrawal
+    // only now, when it asks the list again: then nothing was started yet, and the question follows.
     async function play() {
+        if (!state().withdrawn) {
+            await act('play-outside');
+            if (state().playEnd !== 'withdrawn' || !state().withdrawn) return;
+        }
         const status = state();
-        if (!status.withdrawn) return act('play-outside');
         const choice = await window.showMessageBox(t('outside.playWithdrawnTitle', { version: status.installed }), t('outside.playWithdrawn'),
             [{ label: t('common.cancel'), cancel: true }, { label: t('outside.playAnyway'), danger: true }]);
         if (choice === 1) await act('play-outside', { accepted: status.installed });

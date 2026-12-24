@@ -374,6 +374,32 @@ TEST(outside_an_old_answer_counts_only_while_the_list_still_says_the_same)
     CHECK(!outside::still_offers({}, *shown.found));                         // the list couldn't be read
 }
 
+TEST(outside_withdrawals_are_learned_again_after_an_hour_and_without_the_settings)
+{
+    using namespace std::chrono;
+    const steady_clock::time_point start{hours(1000)};
+    const auto answer = [&](const std::vector<std::string>& withdrawn)
+    {
+        return outside::choose(parsed(list({game({release("0.4.4")}, withdrawn)})), fixture, "0.5.0", launcher);
+    };
+    outside::withdrawal_news news;
+    CHECK(news.is_old(start) && news.with({}).empty());
+    news.learn({}, start); // the list couldn't be read
+    CHECK(news.is_old(start));
+    news.learn(answer({}), start);
+    CHECK(!news.is_old(start) && !news.is_old(start + minutes(59)) && news.is_old(start + minutes(60)));
+
+    // Two hours later the version was withdrawn. It counts even when nothing could be saved.
+    news.learn(answer({"0.5.0"}), start + hours(2));
+    CHECK(news.with({}) == std::vector<std::string>{"0.5.0"} && !news.is_old(start + hours(2)));
+    CHECK(news.with({"0.4.1", "0.5.0"}) == std::vector<std::string>({"0.4.1", "0.5.0"}));
+    // An unreadable list, or one without the game, takes nothing back.
+    news.learn({}, start + hours(4));
+    CHECK(news.is_old(start + hours(4)) && news.with({}).size() == 1);
+    news.learn(outside::choose(parsed(list({})), fixture, "0.5.0", launcher), start + hours(4));
+    CHECK(!news.is_old(start + hours(4)) && news.with({}).size() == 1);
+}
+
 TEST(outside_withdrawn_versions_are_remembered_as_a_whole)
 {
     const auto answer = outside::choose(parsed(list({game({release("0.4.4")}, {"0.5.0", "0.4.1"})})), fixture, "0.4.4", launcher);

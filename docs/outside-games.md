@@ -93,7 +93,7 @@ The layout numbers in `games.hpp` are the ones the authors publish with their pr
 
 Play checks everything again, then starts the program, and nothing else: no engine, local server, profile or shell.
 
-1. **Withdrawn?** A withdrawn version starts only after a question, every time. The command needs the player's answer for exactly that version.
+1. **Withdrawn?** When the last answer of the list is an hour old, Play asks again, with a limit of a few seconds. If the list can't be reached, the game starts and the page says that it couldn't check. A withdrawn version starts only after a question, every time. The command needs the player's answer for exactly that version.
 2. **The program's files:** each one has the recorded size and SHA-256. From its check until the game has ended it stays locked against writing, replacing and deleting.
 3. **Nothing else:** any file or link in the program's folder that wasn't in the ZIP stops the start and is named. Windows would load a foreign library lying beside the program.
 4. **The player's copy**, as at Set up.
