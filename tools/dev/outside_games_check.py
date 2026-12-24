@@ -308,6 +308,12 @@ def check(work, exe, env, name, screenshots=None):
         click("outside-download")
         status(lambda state: not state["damaged"] and state["list"] == "upToDate")
         assert not (folder / "version.dll").exists()
+        (saves / "version.dll").write_bytes(b"from a pack of saves")
+        play("exit 0")
+        state = status(lambda state: state["playEnd"] == "library")
+        assert state["playFound"] == "version.dll" and not state["damaged"], state
+        assert not (saves / "arguments.txt").exists(), "the program was started"
+        (saves / "version.dll").unlink()
         (folder / PROGRAM).write_bytes(b"swapped")
         play("exit 0")
         status(lambda state: state["playEnd"] == "program" and state["damaged"])

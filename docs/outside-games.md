@@ -97,6 +97,7 @@ Play checks everything again, then starts the program, and nothing else: no engi
 2. **The program's files:** each one has the recorded size and SHA-256. From its check until the game has ended it stays locked against writing, replacing and deleting.
 3. **Nothing else:** any file or link in the program's folder that wasn't in the ZIP stops the start and is named. Windows would load a foreign library lying beside the program.
 4. **The player's copy**, as at Set up.
+5. **The saves folder:** no program file, library or link at its top, by name or by its first bytes. It is the program's working folder, and Windows looks there for a library it finds nowhere else. This and 3 are checked last, right before the start.
 
 After 2 or 3 the page offers **Repair**, which downloads the newest listed version and replaces the folder.
 

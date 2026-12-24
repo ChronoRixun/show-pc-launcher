@@ -10,6 +10,7 @@
                 "playing": "The game is running.",
                 "openSaves": "Open the saves folder",
                 "end": {
+                    "library": "There's a program file in the saves folder ({{found}}). Windows could run it together with the game, so nothing was started. Open the saves folder, remove that file and try again.",
                     "inUse": "This game's folder is in use by another launcher, perhaps of another Windows user on this PC. Close it and try again.",
                     "extra": "There's a file beside the program that doesn't belong to it ({{found}}), so nothing was started. Repair puts the program back as we checked it.",
                     "withdrawn": "This version was withdrawn and wasn't started.",
@@ -1599,6 +1600,7 @@
                 "playing": "Le jeu est en cours.",
                 "openSaves": "Ouvrir le dossier des sauvegardes",
                 "end": {
+                    "library": "Un fichier de programme se trouve dans le dossier des sauvegardes ({{found}}). Windows pourrait l’exécuter avec le jeu ; rien n’a donc été lancé. Ouvrez le dossier des sauvegardes, retirez ce fichier et réessayez.",
                     "inUse": "Le dossier de ce jeu est utilisé par un autre lanceur, peut-être celui d’un autre utilisateur Windows de ce PC. Fermez-le et réessayez.",
                     "extra": "Un fichier étranger se trouve à côté du programme ({{found}}) ; rien n’a donc été lancé. La réparation remet le programme dans l’état vérifié.",
                     "withdrawn": "Cette version a été retirée et n’a pas été lancée.",
@@ -3188,6 +3190,7 @@
                 "playing": "El juego está en marcha.",
                 "openSaves": "Abrir la carpeta de partidas guardadas",
                 "end": {
+                    "library": "Hay un archivo de programa en la carpeta de partidas guardadas ({{found}}). Windows podría ejecutarlo junto con el juego, así que no se inició nada. Abre la carpeta, quita ese archivo e inténtalo de nuevo.",
                     "inUse": "Otro iniciador está usando la carpeta de este juego, quizá el de otro usuario de Windows en este PC. Ciérralo e inténtalo de nuevo.",
                     "extra": "Junto al programa hay un archivo que no le pertenece ({{found}}), así que no se inició nada. La reparación deja el programa como lo comprobamos.",
                     "withdrawn": "Esta versión se retiró y no se inició.",
@@ -4777,6 +4780,7 @@
                 "playing": "Игра запущена.",
                 "openSaves": "Открыть папку сохранений",
                 "end": {
+                    "library": "В папке сохранений лежит файл программы ({{found}}). Windows может запустить его вместе с игрой, поэтому ничего не запущено. Откройте папку сохранений, удалите этот файл и попробуйте ещё раз.",
                     "inUse": "Папку этой игры использует другой лаунчер, возможно, другого пользователя Windows на этом ПК. Закройте его и попробуйте ещё раз.",
                     "extra": "Рядом с программой лежит посторонний файл ({{found}}), поэтому ничего не запущено. Восстановление вернёт программу в проверенное состояние.",
                     "withdrawn": "Эта версия отозвана и не была запущена.",

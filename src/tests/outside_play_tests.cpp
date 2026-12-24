@@ -222,3 +222,33 @@ TEST(outside_logs_never_show_a_value_shaped_like_a_key)
     for (const auto& text : {std::string(64, 'a'), std::string(31, 'a'), std::string(33, 'a'), std::string(32, 'g'), std::string("0x0A8A0 frame 12")})
         CHECK(support::hide_key_values(text) == text);
 }
+
+TEST(outside_play_starts_nothing_with_a_library_in_the_saves_folder)
+{
+    using outside::play_end;
+    const stage game("exit 0");
+    const auto started = [&]
+    {
+        std::error_code error;
+        fs::remove(game.request.saves / "arguments.txt", error);
+        const auto result = outside::play(game.request, {});
+        CHECK(fs::exists(game.request.saves / "arguments.txt") == (result.end == play_end::finished));
+        return result;
+    };
+    // What the program itself leaves there is no problem, and neither is a library deeper down.
+    write(game.request.saves / "save.dat", "progress");
+    write(game.request.saves / "empty.bin", "");
+    fs::create_directories(game.request.saves / "dev_hdd0");
+    write(game.request.saves / "dev_hdd0" / "version.dll", "not in the search");
+    CHECK(started().end == play_end::finished);
+
+    for (const auto& [name, text] : std::vector<std::pair<std::string, std::string>>{
+        {"version.dll", "x"}, {"DXGI.DLL", ""}, {"game.exe.local", "x"}, {"notes.txt", "MZ and so on"}, {"library", "MZ"}})
+    {
+        write(game.request.saves / name, text);
+        const auto result = started();
+        CHECK(result.end == play_end::library && result.found == name);
+        fs::remove(game.request.saves / name);
+    }
+    CHECK(started().end == play_end::finished);
+}

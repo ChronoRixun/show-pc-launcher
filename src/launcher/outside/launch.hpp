@@ -55,6 +55,7 @@ namespace outside
         eboot,      // 2: EBOOT.ELF is missing or unreadable
         copy,       // 3: the game copy wasn't found or can't be opened
         unexpected, // anything else
+        library,    // a program file lies at the top of the saves folder; nothing was started
         launch,     // Windows could not start the program
         files       // a folder or the log can't be used
     };
@@ -69,7 +70,14 @@ namespace outside
         play_end end{};
         std::uint32_t code{};
         fs::path log;
+        std::string found; // with `library`: the file's name
     };
+
+    // The first file at the top of `folder` that Windows could load as a program or library, by its name or
+    // its first bytes, and any link; "" when there is none. The saves folder is the program's working folder,
+    // and Windows also looks there for a library it finds nowhere else. A pack of saves from somebody else
+    // must not bring one.
+    std::string loadable_file(const fs::path& folder);
 
     struct play_options
     {

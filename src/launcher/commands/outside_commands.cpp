@@ -317,7 +317,6 @@ namespace commands::outside_commands
             std::vector<show23::input_paths::location> held;
             if (const auto failure = outside::verify(*installed, stopped, &held); !failure.empty())
                 return failure == "cancelled" ? finish("stopped") : damaged("program", failure);
-            if (const auto extra = outside::extra_file(*installed); !extra.empty()) return damaged("extra", extra);
             auto copy = check_saved_copy(entry);
             const bool fits = copy.problem.empty();
             const auto game = copy.folder, eboot = copy.eboot;
@@ -328,6 +327,8 @@ namespace commands::outside_commands
             if (!fits) return finish("copy");
             const auto saves = saves_of(entry);
             if (!outside::passable_path(saves)) return finish("savesPath");
+            // Last of all, so that a file added during the other checks is noticed too.
+            if (const auto extra = outside::extra_file(*installed); !extra.empty()) return damaged("extra", extra);
             const auto result = outside::play({installed->folder / std::string(entry.game->program), game, eboot, saves, root / "cache",
                 root / "logs", load_settings(entry), entry.game->frame_limit_option}, {.stop = stopped, .started = [&entry]
             {
@@ -335,6 +336,11 @@ namespace commands::outside_commands
                 entry.active = work::playing;
             }});
             utils::logger::write("outside games: {}: {} ended: {}, code {}", entry.game->game, installed->version, outside::name(result.end), result.code);
+            if (result.end == outside::play_end::library)
+            {
+                std::lock_guard lock(entry.mutex);
+                entry.play_found = result.found;
+            }
             return finish(outside::name(result.end), result.code);
         }
 

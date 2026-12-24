@@ -145,7 +145,7 @@ namespace outside
 
     const char* name(const play_end value)
     {
-        return std::array{"finished", "stopped", "memory", "eboot", "copy", "unexpected", "launch", "files"}[static_cast<std::size_t>(value)];
+        return std::array{"finished", "stopped", "memory", "eboot", "copy", "unexpected", "library", "launch", "files"}[static_cast<std::size_t>(value)];
     }
 
     play_end classify(const std::uint32_t code, const bool error_line)
@@ -155,6 +155,34 @@ namespace outside
         if (error_line && code == 2) return play_end::eboot;
         if (error_line && code == 3) return play_end::copy;
         return play_end::unexpected;
+    }
+
+    std::string loadable_file(const fs::path& folder)
+    {
+        const auto named = [](const fs::path& path)
+        {
+            const auto name = path.filename().u8string();
+            return std::string(name.begin(), name.end());
+        };
+        std::error_code error;
+        for (fs::directory_iterator entry(paths::extended(folder), error), end; entry != end; entry.increment(error))
+        {
+            if (error) return "?";
+            const auto& path = entry->path();
+            const auto attributes = GetFileAttributesW(path.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return named(path);
+            if (attributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            for (const auto* extension : {L".dll", L".exe", L".com", L".drv", L".ocx", L".cpl", L".sys", L".local", L".manifest"})
+                if (CompareStringOrdinal(path.extension().c_str(), -1, extension, -1, TRUE) == CSTR_EQUAL) return named(path);
+            // A library can carry any name. One that can't be read now isn't trusted either.
+            const paths::handle file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                                 OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+            char start[2]{};
+            DWORD size{};
+            if (!file || !ReadFile(file.get(), start, sizeof(start), &size, nullptr) || (size == 2 && start[0] == 'M' && start[1] == 'Z'))
+                return named(path);
+        }
+        return error ? "?" : std::string{};
     }
 
     play_result play(const play_request& request, const play_options& options)
@@ -173,6 +201,8 @@ namespace outside
         if (program.error != paths::path_error::none || program.directory) return {play_end::files};
         if (stopped()) return {play_end::stopped, 0, log};
 
+        // As late as possible, right before the start.
+        if (auto found = loadable_file(request.saves); !found.empty()) return {play_end::library, 0, log, std::move(found)};
         show23::child_process child;
         const auto variables = environment(request);
         // The working folder is the saves folder: whatever the program writes beside itself survives an update.
