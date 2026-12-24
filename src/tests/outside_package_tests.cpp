@@ -37,6 +37,21 @@ namespace
         std::ofstream(path, std::ios::binary).write(text.data(), static_cast<std::streamsize>(text.size()));
     }
 
+    // Lower-case, as the signed list has it. Another spelling would be refused before the ZIP is looked at.
+    std::string digest_of(const std::string& bytes)
+    {
+        utils::cryptography::sha256::stream hash;
+        hash.update(bytes.data(), bytes.size());
+        return hash.finish_hex();
+    }
+
+    // Whether the install got as far as the archive itself and refused it.
+    bool refused_the_archive(const std::string& failure)
+    {
+        return !failure.empty() && failure != "The listed version is invalid." && failure.find("signed list") == failure.npos &&
+            failure.find("another size") == failure.npos;
+    }
+
     // Writes the ZIP and the entry the signed list would have for it.
     outside::release make_zip(const fs::path& path, const std::string& version, const entries& files)
     {
@@ -62,9 +77,7 @@ namespace
             CHECK(replaced == 2); // in the entry and in the directory
         }
         write(path, bytes);
-        utils::cryptography::sha256::stream hash;
-        hash.update(bytes.data(), bytes.size());
-        return {version, version, "Example.zip", hash.finish_hex(), "1.9.16", bytes.size()};
+        return {version, version, "Example.zip", digest_of(bytes), "1.9.16", bytes.size()};
     }
 
     entries program(const std::string& text)
@@ -105,6 +118,37 @@ TEST(outside_package_installs_updates_and_goes_back)
     selected = outside::read_selection(temp.root);
     CHECK(selected.current == "0.6.0" && selected.previous == "0.5.0");
     CHECK(!fs::exists(temp.root / "versions" / "0.4.0"));
+}
+
+TEST(outside_package_takes_zips_as_common_tools_make_them)
+{
+    const folder temp;
+    const auto path = temp.path / "ordinary.zip";
+    mz_zip_archive writer{};
+    std::FILE* file{};
+    CHECK(_wfopen_s(&file, path.c_str(), L"wb") == 0 && mz_zip_writer_init_cfile(&writer, file, 0));
+    // Entries for empty and for filled folders, as Python's zipfile, 7-Zip and Info-ZIP write them.
+    for (const auto* name : {"vfs/", "vfs/dev_hdd0/", "data/"}) CHECK(mz_zip_writer_add_mem(&writer, name, nullptr, 0, MZ_NO_COMPRESSION));
+    // Info-ZIP's timestamp (0x5455) and owner (0x7875) fields, and NTFS times (0x000a) as Explorer and 7-Zip write them.
+    const std::string unix_times("UT\x05\x00\x03\x00\x00\x00\x00" "ux\x0b\x00\x01\x04\x00\x00\x00\x00\x04\x00\x00\x00\x00", 24);
+    std::string windows_times("\x0a\x00\x20\x00\x00\x00\x00\x00\x01\x00\x18\x00", 12);
+    windows_times += std::string(24, '\x01');
+    MZ_TIME_T now = 1'700'000'000;
+    const auto add = [&](const char* name, const std::string& text, const std::string& extra)
+    {
+        CHECK(mz_zip_writer_add_mem_ex_v2(&writer, name, text.data(), text.size(), nullptr, 0, static_cast<mz_uint>(MZ_BEST_SPEED), 0, 0, &now,
+                                          extra.data(), static_cast<mz_uint>(extra.size()), extra.data(), static_cast<mz_uint>(extra.size())));
+    };
+    add("Example.exe", "ordinary", unix_times);
+    add("data/table.bin", "1234", windows_times);
+    CHECK(mz_zip_writer_finalize_archive(&writer) && mz_zip_writer_end(&writer));
+    std::fclose(file);
+    const auto bytes = read(path);
+    const outside::release listed{"0.5.0", "0.5.0", "ordinary.zip", digest_of(bytes), "1.9.16", bytes.size()};
+    CHECK(outside::install(temp.root, listed, path, "Example.exe").empty());
+    const auto installed = outside::read_package(temp.root, "0.5.0");
+    CHECK(installed && installed->files.size() == 2 && outside::verify(*installed).empty());
+    CHECK(installed && read(installed->folder / "data" / "table.bin") == "1234");
 }
 
 TEST(outside_package_refuses_a_file_the_list_does_not_name)
@@ -154,7 +198,7 @@ TEST(outside_package_refuses_unsafe_archives)
         {{"Example.exe", "x"}, {"CON.txt", "x"}},
         {{"Example.exe", "x"}, {"name:stream", "x"}}})
     {
-        CHECK(!install(temp, "0.5.0", files).empty());
+        CHECK(refused_the_archive(install(temp, "0.5.0", files)));
         CHECK(outside::read_selection(temp.root).current.empty());
         CHECK(!fs::exists(temp.root / "versions" / "0.5.0"));
         CHECK(!fs::exists(temp.path / "outside.txt") && !fs::exists(temp.root / "outside.txt"));
@@ -162,8 +206,8 @@ TEST(outside_package_refuses_unsafe_archives)
         CHECK(fs::is_empty(temp.root / "versions"));
     }
     write(temp.path / "text.zip", "this is not a ZIP");
-    CHECK(!outside::install(temp.root, {"0.5.0", "0.5.0", "text.zip", utils::cryptography::sha256::compute("this is not a ZIP", true), "1.9.16", 17},
-                            temp.path / "text.zip", "Example.exe").empty());
+    CHECK(refused_the_archive(outside::install(temp.root, {"0.5.0", "0.5.0", "text.zip", digest_of("this is not a ZIP"), "1.9.16", 17},
+                                               temp.path / "text.zip", "Example.exe")));
 }
 
 TEST(outside_package_verify_finds_changes_and_a_new_install_repairs_them)

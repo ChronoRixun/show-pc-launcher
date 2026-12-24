@@ -208,7 +208,9 @@ namespace outside
         limits.entries = max_files;
         limits.file_bytes = limits.total_bytes = max_expanded_bytes;
         limits.reserve_bytes = 0;
-        if (auto failure = archive.load(zip, limits, [](std::string_view) { return true; }); !failure.empty()) return failure;
+        // Ordinary ZIPs are fine: folder entries, timestamps and other harmless extra fields. Links, devices,
+        // encryption and unsafe names are refused. The signed hash already binds every byte.
+        if (auto failure = archive.load(zip, limits, {}); !failure.empty()) return failure;
         if (std::ranges::none_of(archive.files(), [&](const parts::file& file) { return file.path == program && file.size; }))
             return "The ZIP does not have " + std::string(program) + " at its top.";
         const auto space = paths::free_space(root);

@@ -14,7 +14,10 @@ Commands:
   verify  --pub KEY [--pub KEY] [--min-sequence N] DIR/outside-games.json
           The launcher's rules.
   check-zip --approved APPROVED.json --game KEY --version VERSION FILE.zip
-          Compares a local ZIP's name, size and SHA-256 with its entry. Never opens or runs it.
+          Compares a local ZIP's name, size and SHA-256 with its entry, then applies the launcher's rules
+          to its file list, so that no version gets listed which players can't install. Refuses files
+          that look like parts of a game or like a disc key, and names every file to look at by hand.
+          Reads only: nothing is unpacked to disk or started, and a value is never printed.
 
 APPROVED.json: {"games": [{"game", "repo", "offered", "releases": [{"tag", "version", "name", "size",
 "sha256", "min_launcher"}], "withdrawn": ["0.4.9"]}]}
@@ -29,6 +32,7 @@ import re
 import runpy
 import sys
 import tempfile
+import zipfile
 
 MIRROR = runpy.run_path(str(Path(__file__).with_name("mirror-index.py")))
 Failure = MIRROR["Failure"]
@@ -45,6 +49,12 @@ VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}")
 GAME = re.compile(r"[a-z0-9]{1,32}")
 ZIP = re.compile(r"(?!\.)(?!.*\.\.)[A-Za-z0-9._-]{1,124}\.zip")
 HASH = re.compile(r"[0-9a-f]{64}")
+GAMES_HEADER = Path(__file__).resolve().parents[1] / "src/launcher/outside/games.hpp"
+MAX_FILES = 4096
+MAX_EXPANDED = 4 * 1024 ** 3
+RESERVED = re.compile(r"(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(COM|LPT)[0-9\u00b9\u00b2\u00b3])", re.I)
+GAME_FILES = (".iso", ".elf", ".self", ".sprx", ".prx", ".sdat", ".edat", ".wad", ".pkg", ".dkey", ".rif", ".rap")
+KEY_VALUE = re.compile(rb"(?<![0-9A-Za-z])[0-9A-Fa-f]{32}(?![0-9A-Za-z])")
 
 
 def _text(value, pattern):
@@ -193,6 +203,64 @@ def verify(args):
               f"{'; withdrawn ' + ', '.join(game['withdrawn']) if game['withdrawn'] else ''}")
 
 
+def known_programs(header=GAMES_HEADER):
+    """The repository and program of every game the launcher knows, from its own table."""
+    rows = re.findall(r'known\{\{"([a-z0-9]+)", "([^"]+)"\}, "[^"]*", "[^"]*", "([^"]+)"', header.read_text(encoding="utf-8"))
+    if not rows:
+        raise Failure(f"no game found in {header}")
+    return {game: (repo, program) for game, repo, program in rows}
+
+
+def safe_part(part):
+    """input_paths.cpp, safe_component."""
+    return bool(part) and len(part.encode("utf-16-le")) <= 510 and part[-1] not in ". " and \
+        not re.search(r'[<>:"/\\|?*\x00-\x1f\x7f-\x9f]', part) and not RESERVED.fullmatch(part.split(".")[0].rstrip(" "))
+
+
+def check_archive(path, program):
+    """The launcher's rules for a ZIP's file list; returns the files to look at by hand."""
+    look, seen, total, has_program = [], {}, 0, False
+    with zipfile.ZipFile(path) as archive:
+        entries = archive.infolist()
+        if len(entries) > MAX_FILES:
+            raise Failure(f"more than {MAX_FILES} entries")
+        for entry in entries:
+            # zipfile turns a backslash into '/'; the launcher refuses the stored name.
+            name, folder = entry.orig_filename, entry.is_dir()
+            parts = (name[:-1] if folder else name).split("/")
+            if not all(safe_part(part) for part in parts):
+                raise Failure(f"unsafe name {name!r}")
+            if entry.flag_bits & 1:
+                raise Failure(f"{name} is encrypted")
+            if entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                raise Failure(f"{name} uses a compression method the launcher can't read")
+            kind = (entry.external_attr >> 16) & 0o170000
+            if entry.external_attr & 0x448 or (entry.create_system == 3 and kind not in (0, 0o040000 if folder else 0o100000)):
+                raise Failure(f"{name} is a link or a device")
+            key = "/".join(parts).lower()
+            if seen.get(key, folder) != folder or (key in seen and not folder):
+                raise Failure(f"{name} is in the ZIP twice, as Windows sees it")
+            seen[key] = folder
+            for depth in range(1, len(parts)):
+                if seen.setdefault("/".join(parts[:depth]).lower(), True) is not True:
+                    raise Failure(f"{name} lies in something that is a file")
+            if folder:
+                continue
+            total += entry.file_size
+            if total > MAX_EXPANDED:
+                raise Failure("larger than 4 GiB when unpacked")
+            has_program |= name == program and entry.file_size > 0
+            if name.lower().endswith(GAME_FILES):
+                raise Failure(f"{name} looks like a part of a game or a key")
+            if entry.file_size <= 256 * 1024 ** 2 and KEY_VALUE.search(archive.read(entry)):
+                look.append(f"{name}: has a value shaped like a disc key")
+            if name.lower().endswith((".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".scr", ".com")) and name != program:
+                look.append(f"{name}: a second program or script")
+    if not has_program:
+        raise Failure(f"{program} isn't at the top of the ZIP")
+    return look
+
+
 def check_zip(args):
     entry = next((release for game in read_approved(args.approved) if game["game"] == args.game
                   for release in game["releases"] if release["version"] == args.version), None)
@@ -208,6 +276,16 @@ def check_zip(args):
     if different:
         raise Failure(f"{path.name} differs from the approved entry: {', '.join(different)}")
     print(f"OK {path.name}: name, size and SHA-256 match {args.game} {args.version}")
+    programs = known_programs() if args.program is None else {args.game: (None, args.program)}
+    if args.game not in programs:
+        raise Failure(f"the launcher doesn't know {args.game}")
+    try:
+        look = check_archive(path, programs[args.game][1])
+    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, UnicodeError) as error:
+        raise Failure(f"{path.name} can't be read: {error}") from None
+    print("OK: the launcher can install it")
+    for line in look:
+        print(f"LOOK AT {line}")
 
 
 def main(argv=None):
@@ -237,6 +315,7 @@ def main(argv=None):
     command.add_argument("--approved", required=True)
     command.add_argument("--game", required=True)
     command.add_argument("--version", required=True)
+    command.add_argument("--program", help=argparse.SUPPRESS)  # tests
     command.add_argument("zip")
     command.set_defaults(run=check_zip)
     args = parser.parse_args(argv)

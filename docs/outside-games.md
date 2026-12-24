@@ -51,7 +51,7 @@ The launcher checks the size, the signature, the format, the expiry by this PC's
 
 1. The author says which release is ready for players.
 2. Check the ZIP without starting it: its file list, a virus scan, no game files, no keys, licence texts.
-3. Add the entry to the approved file by hand and compare the ZIP with it: `python tools/outside-games.py check-zip --approved approved.json --game <key> --version <version> <file.zip>`.
+3. Add the entry to the approved file by hand and compare the ZIP with it: `python tools/outside-games.py check-zip --approved approved.json --game <key> --version <version> <file.zip>`. It also applies the launcher's own rules to the file list, refuses files that look like parts of a game or keys, and names what to look at by hand, for example a value shaped like a disc key (never the value itself).
 4. `python tools/outside-games.py build`, `sign` and `verify`. The tool never reads GitHub's release list, so nothing is added by itself.
 
 There is no upload command yet, because outside games are switched off. The list expires after 14 days, like the release index.
@@ -67,7 +67,7 @@ Each game has its own folder under the launcher's data folder, `outside\<game>`:
 | `selection.json` | The version Play starts and the one before it |
 | `downloads\` | The ZIP while it is being downloaded and unpacked |
 
-The launcher downloads the one ZIP the player was shown, from the author's release. Before the download it asks the list again and goes on only when the list still names exactly that file; an answer from earlier in the day isn't enough. Before unpacking it checks size and SHA-256 against the signed list and keeps the file locked until it's unpacked. Names that would leave the folder, repeat on Windows or aren't plain file names are refused. The new version is unpacked beside the installed ones and selected as the last step, so a failure or Cancel leaves the old one in place. The current version and the one before are kept. **Go back** checks the earlier version's files and selects it. The withdrawn versions of the last list are remembered (`outside-<game>-withdrawn`), so a broken version stays marked without a connection, and Go back never leads to one.
+The launcher downloads the one ZIP the player was shown, from the author's release. Before the download it asks the list again and goes on only when the list still names exactly that file; an answer from earlier in the day isn't enough. Before unpacking it checks size and SHA-256 against the signed list and keeps the file locked until it's unpacked. ZIPs as common tools make them are fine: folder entries, timestamps and other harmless extra fields. Names that would leave the folder, repeat on Windows or aren't plain file names are refused, and so are links and encrypted entries. The new version is unpacked beside the installed ones and selected as the last step, so a failure or Cancel leaves the old one in place. The current version and the one before are kept. **Go back** checks the earlier version's files and selects it. The withdrawn versions of the last list are remembered (`outside-<game>-withdrawn`), so a broken version stays marked without a connection, and Go back never leads to one.
 
 ## The player's copy
 

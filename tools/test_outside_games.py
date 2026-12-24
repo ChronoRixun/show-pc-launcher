@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
 
 HERE = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location("outside_games", HERE / "outside-games.py")
@@ -22,7 +23,20 @@ mirror = tool.MIRROR
 
 NOW = "2026-12-24T12:00:00Z"
 SEED = bytes([21]) * 32
-PACKAGE = b"made-up package"
+
+
+def made_up_zip(files):
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in files:
+            entry = name if isinstance(name, zipfile.ZipInfo) else zipfile.ZipInfo(name)
+            archive.writestr(entry, data)
+    return stream.getvalue()
+
+
+# As the authors' packaging scripts write it: empty folders are entries of their own.
+ORDINARY = [("Example.exe", b"program"), ("README.md", b"read me"), ("vfs/dev_hdd0/", b""), ("gamedata/trophies/", b"")]
+PACKAGE = made_up_zip(ORDINARY)
 
 
 def run(*argv):
@@ -114,7 +128,8 @@ class OutsideGames(unittest.TestCase):
 
     def test_check_zip_compares_name_size_and_hash(self):
         package = self.temp / "Example-0.5.0-win64.zip"
-        check = lambda: run("check-zip", "--approved", self.approved, "--game", "fixture1", "--version", "0.5.0", package)
+        check = lambda: run("check-zip", "--approved", self.approved, "--game", "fixture1", "--version", "0.5.0",
+                            "--program", "Example.exe", package)
         package.write_bytes(PACKAGE)
         self.assertEqual(check()[0], 0)
         package.write_bytes(PACKAGE[:-1] + b"X")
@@ -122,6 +137,43 @@ class OutsideGames(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("sha256", text)
         self.assertEqual(run("check-zip", "--approved", self.approved, "--game", "fixture1", "--version", "0.6.0", package)[0], 1)
+
+    def test_check_zip_applies_the_launchers_rules(self):
+        def problem(files):
+            path = self.temp / "case.zip"
+            path.write_bytes(made_up_zip(files))
+            try:
+                return tool.check_archive(path, "Example.exe")
+            except mirror["Failure"] as error:
+                return str(error)
+
+        self.assertEqual(problem(ORDINARY), [])
+        program = ("Example.exe", b"program")
+        for name in ("../x", "/x", "a//x", "C:/x", "x.", "x ", "CON.txt", "com1", "a/nul", "x:y", "a\x01"):
+            self.assertIn("unsafe name", problem([program, (name, b"x")]), name)
+        # zipfile writes '/' for a backslash, so this name is put into the finished file.
+        path = self.temp / "backslash.zip"
+        path.write_bytes(made_up_zip([program, ("a#x", b"x")]).replace(b"a#x", b"a\\x"))
+        with self.assertRaisesRegex(mirror["Failure"], "unsafe name"):
+            tool.check_archive(path, "Example.exe")
+        self.assertIn("isn't at the top", problem([("bin/Example.exe", b"x")]))
+        self.assertIn("isn't at the top", problem([("Example.exe", b"")]))
+        self.assertIn("twice", problem([program, ("EXAMPLE.EXE", b"x")]))
+        self.assertIn("twice", problem([program, ("data", b"x"), ("Data/", b"")]))
+        self.assertIn("is a file", problem([program, ("data", b"x"), ("Data/x", b"x")]))
+        link = zipfile.ZipInfo("link")
+        link.create_system, link.external_attr = 3, 0o120777 << 16
+        self.assertIn("link", problem([program, (link, b"target")]))
+        for name in ("game/EBOOT.ELF", "disc.dkey", "disc.iso", "a.sdat"):
+            self.assertIn("part of a game or a key", problem([program, (name, b"x")]), name)
+        value = b"a1" * 16
+        found = problem([program, ("Play.bat", b"set KEY=" + value), ("notes.txt", b"c" * 64)])
+        self.assertEqual(found, ["Play.bat: has a value shaped like a disc key", "Play.bat: a second program or script"])
+        self.assertNotIn(value.decode(), " ".join(found))
+
+    def test_the_known_programs_come_from_the_launcher(self):
+        programs = tool.known_programs()
+        self.assertEqual({key: entry[1] for key, entry in programs.items()}, {"show15": "MLB15Recomp.exe", "show16": "MLB16Recomp.exe"})
 
     @unittest.skipUnless(openssl(), "OpenSSL 3 is not installed")
     def test_sign_with_an_encrypted_key(self):

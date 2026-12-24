@@ -24,7 +24,7 @@ import sys
 import threading
 import time
 import uuid
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from launcher_cdp import LOOPBACK, session
 
@@ -95,6 +95,9 @@ class Feed:
         with ZipFile(stream, "w", ZIP_DEFLATED) as archive:
             archive.writestr(PROGRAM, program)
             archive.writestr("README.md", f"made-up version {version}")
+            # The authors' packaging scripts write empty folders as entries of their own.
+            for folder in ("gamedata/trophies/", "vfs/dev_hdd0/", "vfs/dev_hdd1/"):
+                archive.writestr(ZipInfo(folder), b"")
         body, name = stream.getvalue(), f"Example-{version}-win64.zip"
         self.files[f"/{REPO}/releases/download/{version}/{name}"] = body
         return {"tag": version, "version": version, "name": name, "size": len(body), "sha256": hashlib.sha256(body).hexdigest(),
