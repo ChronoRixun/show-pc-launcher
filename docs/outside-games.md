@@ -114,6 +114,6 @@ After damage found by 2, or after 3, the page offers **Repair**, which downloads
 
 ## The tile
 
-Outside games are listed after our own games, with the author's name. They have a page of their own (`outside-view.js`) and commands of their own (`outside_commands.cpp`), so nothing of it runs in our games' tiles. The page says who made the program and that the author supports it. It links to the author's project and issues page. The first download asks the player once, because another author's program will run with the player's rights. The page asks the signed list once per run when it is opened, and after that only on request. No tile has the author's or the publisher's artwork.
+Outside games stand among our own games in the order of the years, with the author's name. They have a page of their own (`outside-view.js`) and commands of their own (`outside_commands.cpp`), so nothing of it runs in our games' tiles. The page says who made the program and that the author supports it. It links to the author's project and issues page. The first download asks the player once, because another author's program will run with the player's rights. The page asks the signed list once per run when it is opened, and after that only on request. No tile has the author's or the publisher's artwork.
 
 A signature proves that a download is the file that was checked. It doesn't prove that the program is free of faults.

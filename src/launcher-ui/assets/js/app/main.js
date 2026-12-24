@@ -179,35 +179,37 @@
     }
 
     // Outside games have their own page and commands (outside-view.js); here they are only names in the list.
-    function addOutsideGames(list) {
-        for (const desc of window.OutsideView?.games() || []) {
-            const button = make('button', 'nav nav-item nav-game');
-            button.type = 'button';
-            button.id = desc.key;
-            button.dataset.page = 'outside';
-            button.dataset.game = desc.key;
-            button.appendChild(navThumb(desc.art.thumb, 'M' + (/(\d+)/.exec(desc.displayName) || ['', ''])[1]));
-            const label = make('span', 'nav-game-text');
-            label.appendChild(make('span', 'nav-label', desc.displayName));
-            label.appendChild(make('span', 'nav-outside', t('outside.by', { author: desc.outside.author })));
-            button.appendChild(label);
-            button.addEventListener('click', () => {
-                const opened = window.OutsideView.open(desc.key);
-                showPage('outside');
-                opened.catch(error => {
-                    console.error(error);
-                    window.showToast(t('support.error'), 'error');
-                });
+    function outsideGame(desc) {
+        const button = make('button', 'nav nav-item nav-game');
+        button.type = 'button';
+        button.id = desc.key;
+        button.dataset.page = 'outside';
+        button.dataset.game = desc.key;
+        button.appendChild(navThumb(desc.art.thumb, 'M' + (/(\d+)/.exec(desc.displayName) || ['', ''])[1]));
+        const label = make('span', 'nav-game-text');
+        label.appendChild(make('span', 'nav-label', desc.displayName));
+        label.appendChild(make('span', 'nav-outside', t('outside.by', { author: desc.outside.author })));
+        button.appendChild(label);
+        button.addEventListener('click', () => {
+            const opened = window.OutsideView.open(desc.key);
+            showPage('outside');
+            opened.catch(error => {
+                console.error(error);
+                window.showToast(t('support.error'), 'error');
             });
-            list.appendChild(button);
-        }
+        });
+        return button;
     }
 
     function renderGameList() {
         const list = $('game-list');
         list.textContent = '';
         const several = state.games.length > 1;
+        // Outside games stand among ours in the order of the years.
+        const year = desc => Number((/(\d+)/.exec(desc.displayName) || [])[1] || Infinity);
+        const others = [...(window.OutsideView?.games() || [])].sort((a, b) => year(a) - year(b));
         for (const desc of state.games) {
+            while (others.length && year(others[0]) < year(desc)) list.appendChild(outsideGame(others.shift()));
             const button = make('button', 'nav nav-item nav-game');
             button.type = 'button';
             button.id = desc.key;
@@ -239,7 +241,7 @@
             });
             list.appendChild(button);
         }
-        addOutsideGames(list);
+        for (const desc of others) list.appendChild(outsideGame(desc));
         const caption = several ? 'nav.games' : 'nav.caption';
         $('games-caption').setAttribute('data-i18n', caption);
         $('games-caption').textContent = t(caption);

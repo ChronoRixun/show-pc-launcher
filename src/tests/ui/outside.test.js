@@ -412,3 +412,15 @@ test('outside games: a tile shows its art, and letters when there is none', asyn
     assert.equal(plain.id('outside-card').hidden, true);
     assert.equal(plain.id('outside-art').hidden, false);
 });
+
+test('outside games: the list follows the years, and Home still opens with our first game', async () => {
+    const named = (key, displayName, more = {}) => ({ ...outside, key, displayName, ...more });
+    const show24 = { ...show23, key: 'show24', displayName: 'MLB The Show 24' };
+    const view = open({ games: [show23, show24, named('later25', 'Fixture Baseball 25'), named('early15', 'Fixture Baseball 15'),
+        named('same23', 'Fixture Baseball 23'), named('early16', 'Fixture Baseball 16')] });
+    await settle();
+    const keys = [...view.document.querySelectorAll('.nav-game')].map(button => button.id);
+    assert.deepEqual([...keys], ['early15', 'early16', 'show23', 'same23', 'show24', 'later25']);
+    assert.equal(view.id('home-hero').hidden, false);
+    assert.equal(view.id('show23').getAttribute('aria-current'), 'page');
+});
