@@ -117,9 +117,10 @@ namespace
                 if (WaitForSingleObject(event, 100) != WAIT_OBJECT_0)
                 {
                     CancelIoEx(pipe, &overlapped);
-                    WaitForSingleObject(event, 100);
-                    GetOverlappedResult(pipe, &overlapped, &done, TRUE);
-                    return io::timeout;
+                    // A message that arrived just before the cancel is still a message.
+                    if (!GetOverlappedResult(pipe, &overlapped, &done, TRUE) || done == 0) return io::timeout;
+                    out.assign(buffer, done);
+                    return io::ok;
                 }
                 if (!GetOverlappedResult(pipe, &overlapped, &done, FALSE))
                 {
