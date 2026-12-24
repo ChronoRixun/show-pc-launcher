@@ -2,6 +2,7 @@
 
 #include "release_channel.hpp"
 #include "release_index.hpp"
+#include "seen_sequences.hpp"
 
 #include <chrono>
 #include <functional>
@@ -52,6 +53,7 @@ namespace release_resolver
         std::function<std::vector<release_index::public_key>()> keys;
         std::function<bool(std::string_view url, std::string_view repo)> allowed; // release_source::allowed_download_url
         std::function<void(const std::string& line)> note; // one log line per index check
+        release_index::seen_sequences* seen{}; // the highest sequences; an index is only used with it
     };
 
     // The property a channel's last valid choice of `repo` is kept under.

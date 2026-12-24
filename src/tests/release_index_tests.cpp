@@ -194,6 +194,21 @@ namespace
         std::vector<std::string> asked, notes;
         std::int64_t now = *release_index::parse_utc(now_text);
         std::vector<release_index::public_key> keys{current.pub, next.pub};
+        std::unique_ptr<release_index::seen_sequences> seen = new_run();
+
+        // As after a restart: only the properties are left.
+        std::unique_ptr<release_index::seen_sequences> new_run()
+        {
+            return std::make_unique<release_index::seen_sequences>(release_index::seen_sequences::settings{
+                [this](const std::string& key) -> std::optional<std::string>
+                {
+                    const auto it = this->properties.find(key);
+                    return it == this->properties.end() ? std::nullopt : std::optional(it->second);
+                },
+                [this](const std::string& key, const std::uint64_t value) { this->properties[key] = std::to_string(value); },
+                {}, {},
+            });
+        }
 
         void publish(const std::string& body, const std::string& signature)
         {
@@ -243,6 +258,7 @@ namespace
                 return release_channel::is_download_url(url, owner, "https://github.com");
             };
             io.note = [this](const std::string& line) { this->notes.push_back(line); };
+            io.seen = this->seen.get();
             return io;
         }
 
@@ -408,8 +424,13 @@ TEST(release_index_sequence_never_goes_back)
     // Lower (an old index replayed): refused, GitHub asked, the stored value kept.
     CHECK(serve(8).chosen && host.asked_api() && host.properties[sequence_key] == "9");
     CHECK(host.last_note().find("its sequence 8 is lower than 9 already seen") != std::string::npos);
-    // A damaged stored value reads as none.
+    // A damaged stored value: this run still knows its own number, and puts it back with the next index.
     host.properties[sequence_key] = "nine";
+    CHECK(serve(8).chosen && host.asked_api());
+    CHECK(serve(9).chosen && !host.asked_api() && host.properties[sequence_key] == "9");
+    // After a restart it reads as none.
+    host.properties[sequence_key] = "nine";
+    host.seen = host.new_run();
     CHECK(serve(3).chosen && !host.asked_api() && host.properties[sequence_key] == "3");
 }
 
@@ -598,4 +619,10 @@ TEST(release_index_without_an_index_host_asks_github_as_before)
     host.notes.clear();
     CHECK(!release_resolver::index_releases(io, repo));
     CHECK(host.notes.empty());
+
+    // Without a place to remember the sequence, no index is used.
+    io = host.io();
+    io.seen = nullptr;
+    CHECK(!release_resolver::index_releases(io, repo));
+    CHECK(host.asked.empty());
 }

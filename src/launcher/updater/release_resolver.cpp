@@ -17,18 +17,6 @@ namespace release_resolver
 
         constexpr auto missing_files = "A release has been published, but its required files are missing.";
 
-        // Held while a repository's highest index sequence is compared and stored.
-        std::mutex sequence_mutex;
-
-        std::optional<std::uint64_t> stored_sequence(const io& io, const std::string& repo)
-        {
-            const auto text = io.load ? io.load(release_index::sequence_key(repo)) : std::nullopt;
-            if (!text || text->empty() || text->size() > 16 || !std::ranges::all_of(*text, [](const char c) { return c >= '0' && c <= '9'; }))
-                return std::nullopt;
-            const auto value = std::stoull(*text);
-            return value <= release_index::max_sequence ? std::optional(value) : std::nullopt;
-        }
-
         std::string unreachable(const http_answer& answer)
         {
             if (!answer.reached) return "unreachable (" + (answer.reach_error.empty() ? std::string("no connection") : answer.reach_error) + ")";
@@ -72,6 +60,7 @@ namespace release_resolver
         const auto base = io.index_base();
         const auto file = release_index::file_name(repo);
         if (base.empty()) return refused("no index host in this build");
+        if (!io.seen) return refused("no place for its sequence");
         if (file.empty()) return refused("not a repository name");
         const auto body = io.index_get(base + "/" + file);
         if (!body.reached || body.status != 200) return refused("the index is " + unreachable(body));
@@ -81,14 +70,15 @@ namespace release_resolver
         const auto now = io.wall_clock ? io.wall_clock() :
             std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
         const auto keys = io.keys ? io.keys() : std::vector<release_index::public_key>{};
-        std::lock_guard lock(sequence_mutex);
-        const auto seen = stored_sequence(io, repo);
+        const auto key = release_index::sequence_key(repo);
+        const auto lock = io.seen->lock();
+        const auto seen = io.seen->highest(key);
         const auto verdict = release_index::check(repo, body.body, signature.body, now, seen, keys, [&](const std::string_view url)
         {
             return io.allowed && io.allowed(url, repo);
         });
         if (!verdict.usable) return refused(verdict.error);
-        if ((!seen || verdict.sequence > *seen) && io.store) io.store(release_index::sequence_key(repo), std::to_string(verdict.sequence));
+        io.seen->accepted(key, verdict.sequence);
         note(std::format("used, sequence {}, {} releases{}", verdict.sequence, verdict.releases.size(),
                          verdict.skipped ? std::format(" ({} skipped: asset address not allowed)", verdict.skipped) : std::string{}));
         return release_index::with_prefix(verdict.releases, tag_prefix);

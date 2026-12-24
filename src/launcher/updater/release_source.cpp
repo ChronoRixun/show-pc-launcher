@@ -102,6 +102,15 @@ namespace release_source
 
         const release_resolver::io& sources()
         {
+            static release_index::seen_sequences seen{{
+                [](const std::string& key) { return utils::properties::load(key); },
+                [](const std::string& key, const std::uint64_t value)
+                {
+                    utils::properties::store_if_higher(key, value, release_index::max_sequence);
+                },
+                utils::properties::readable,
+                [](const std::string& line) { utils::logger::write("{}", line); },
+            }};
             static const release_resolver::io io{
                 get,
                 [](const std::string& key)
@@ -133,6 +142,7 @@ namespace release_source
                 {
                     utils::logger::write("{}", line);
                 },
+                &seen,
             };
             return io;
         }
