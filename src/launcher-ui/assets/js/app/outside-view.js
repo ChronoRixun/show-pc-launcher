@@ -9,7 +9,7 @@
     const COPY_PROBLEMS = new Set(['folder', 'encryptedImage', 'image', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete',
         'path', 'eboot', 'ebootEncrypted', 'ebootFormat', 'ebootOther']);
 
-    const PLAY_ENDS = new Set(['inUse', 'library', 'savesBusy', 'unreadable', 'program', 'extra', 'withdrawn', 'savesPath', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']);
+    const PLAY_ENDS = new Set(['inUse', 'library', 'savesBusy', 'unreadable', 'program', 'extra', 'withdrawn', 'savesPath', 'room', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']);
 
     const $ = id => document.getElementById(id);
     const t = (key, values) => window.LauncherI18n ? window.LauncherI18n.t(key, values) : key;
@@ -39,12 +39,23 @@
         }).format(Math.max(1, Math.round(bytes / 1e6)));
     }
 
+    function gigabytes(bytes) {
+        return new Intl.NumberFormat(window.LauncherI18n.getLanguage(), {
+            style: 'unit', unit: 'gigabyte', minimumFractionDigits: 1, maximumFractionDigits: 1
+        }).format(bytes / 1e9);
+    }
+
+    const running = status => status.work === 'starting' || status.work === 'playing';
+    // The game's first start copies its large files beside the saves, and its own window doesn't show that.
+    const copyingData = status => running(status) && !!status.dataCopying;
+
     // One sentence about the program: what is running, else what the signed list said.
     function statusText(status, name) {
         if (status.work === 'checking') return t('outside.checking');
         if (status.work === 'installing') return t('outside.installing');
         if (status.work === 'restoring') return t('outside.restoring');
         if (status.work === 'starting') return t('outside.starting');
+        if (copyingData(status)) return t('outside.copyingData', { done: gigabytes(status.dataDone), total: gigabytes(status.dataTotal) });
         if (status.work === 'playing') return t(status.unchecked ? 'outside.playingUnchecked' : 'outside.playing');
         if (status.work === 'settingUp') return t('outside.checkingCopy');
         if (status.work === 'downloading') return t('outside.downloading', { done: megabytes(status.done), total: megabytes(status.total) });
@@ -82,8 +93,13 @@
         setText('outside-error', ERRORS.has(status.error) ? t('outside.error.' + status.error) : '');
 
         const loading = status.work === 'downloading';
-        $('outside-progress').hidden = !loading;
-        const percent = loading && status.total ? Math.floor(status.done * 100 / status.total) : 0;
+        const copying = copyingData(status);
+        $('outside-progress').hidden = !loading && !copying;
+        const percent = loading && status.total ? Math.floor(status.done * 100 / status.total) :
+            copying ? Math.floor(status.dataDone * 100 / status.dataTotal) : 0;
+        const missing = (status.dataTotal || 0) - (status.dataDone || 0);
+        setText('outside-first-start', status.installed && status.setUp && missing > 0 && !copying ?
+            t('outside.firstStart', { size: gigabytes(missing) }) : '');
         $('outside-progress').setAttribute('aria-valuenow', String(percent));
         $('outside-progress-fill').style.width = percent + '%';
 
@@ -188,6 +204,16 @@
         if (choice === 1) await act('play-outside', { accepted: status.installed });
     }
 
+    async function stop() {
+        const status = await refresh();
+        if (copyingData(status)) {
+            const choice = await window.showMessageBox(t('outside.stopCopyTitle'), t('outside.stopCopy'),
+                [{ label: t('outside.keepCopying'), cancel: true }, { label: t('play.stop'), danger: true }]);
+            if (choice !== 1) return;
+        }
+        await run('stop-outside', { game: view.key });
+    }
+
     async function open(key) {
         view.key = key;
         const status = await refresh(key);
@@ -233,7 +259,7 @@
             folder: $('outside-folder').value.trim(), eboot: $('outside-eboot').value.trim()
         }));
         bind('outside-play', play);
-        bind('outside-stop', () => run('stop-outside', { game: view.key }));
+        bind('outside-stop', stop);
         bind('outside-saves', () => run('open-outside-saves', { game: view.key }));
         bind('outside-logs', saveLogs);
         for (const select of document.querySelectorAll('[data-outside-setting]')) {

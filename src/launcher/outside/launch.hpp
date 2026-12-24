@@ -66,6 +66,21 @@ namespace outside
     // wrote an "ERROR:" line.
     play_end classify(std::uint32_t code, bool error_line);
 
+    // On its first start the game copies two of its large files beside the saves, about 10 GB. Its window
+    // doesn't show that, so the launcher looks at the sizes of the files.
+    struct game_data
+    {
+        std::uint64_t total{}, done{}; // bytes; both 0 when the player's copy doesn't have the files
+        bool copying{};                // one of them is there, but still shorter than in the player's copy
+
+        std::uint64_t missing() const { return total - done; }
+        // What the drive with the saves needs before a start, with some room for the game's other files; 0 when
+        // everything is there.
+        std::uint64_t needed() const { return missing() ? missing() + (1ull << 30) : 0; }
+    };
+    // `game` is the checked folder with PS3_GAME, `saves` the folder the program gets as --data.
+    game_data look_at_game_data(const fs::path& game, const fs::path& saves, std::string_view title_id);
+
     struct play_result
     {
         play_end end{};

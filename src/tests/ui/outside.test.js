@@ -234,9 +234,9 @@ test('outside games: a normal end says nothing, and each problem has its own tex
     assert.equal(view.id('outside-error').hidden, true);
     for (const language of ['en', 'fr', 'es', 'ru']) {
         view.window.LauncherI18n.setLanguage(language);
-        const texts = ['inUse', 'library', 'savesBusy', 'unreadable', 'program', 'extra', 'withdrawn', 'savesPath', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']
+        const texts = ['inUse', 'library', 'savesBusy', 'unreadable', 'program', 'extra', 'withdrawn', 'savesPath', 'room', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']
             .map(code => view.window.LauncherI18n.t('outside.end.' + code));
-        assert.equal(new Set(texts).size, 14);
+        assert.equal(new Set(texts).size, 15);
         assert.equal(texts.some(text => text.startsWith('outside.')), false);
     }
 });
@@ -423,4 +423,39 @@ test('outside games: the list follows the years, and Home still opens with our f
     assert.deepEqual([...keys], ['early15', 'early16', 'show23', 'same23', 'show24', 'later25']);
     assert.equal(view.id('home-hero').hidden, false);
     assert.equal(view.id('show23').getAttribute('aria-current'), 'page');
+});
+
+test('outside games: the long copying at the first start is announced, shown and not stopped by accident', async () => {
+    const data = { ...ready, dataTotal: 10158461400, dataDone: 0, dataCopying: false };
+    const view = open({ status: data, choice: 0 });
+    await show(view);
+    assert.match(view.id('outside-first-start').textContent, /first start copies 10\.2 GB/);
+    assert.equal(view.id('outside-progress').hidden, true);
+    view.set({ work: 'playing', dataDone: 5079230700, dataCopying: true });
+    view.id('outside-play').click();
+    await view.clock.advance(50);
+    assert.match(view.id('outside-status').textContent, /copying its data: 5\.1 GB of 10\.2 GB/);
+    assert.equal(view.id('outside-first-start').hidden, true);
+    assert.equal(view.id('outside-progress').hidden, false);
+    assert.equal(view.id('outside-progress').getAttribute('aria-valuenow'), '50');
+    // Stop asks first, and "Keep copying" stops nothing.
+    view.id('outside-stop').click();
+    await view.clock.advance(50);
+    assert.equal(view.questions.length, 1);
+    assert.equal(view.sent('stop-outside').length, 0);
+    view.set({ dataDone: 10158461400, dataCopying: false });
+    await view.clock.advance(1000);
+    assert.equal(view.id('outside-status').textContent, 'The game is running.');
+    assert.equal(view.id('outside-progress').hidden, true);
+    view.id('outside-stop').click();
+    await view.clock.advance(50);
+    assert.equal(view.questions.length, 1);
+    assert.equal(view.sent('stop-outside').length, 1);
+
+    // A copy without these files, or one that is complete, is not mentioned.
+    for (const done of [{ dataTotal: 0, dataDone: 0 }, { dataTotal: 5, dataDone: 5 }]) {
+        const quiet = open({ status: { ...ready, ...done } });
+        await show(quiet);
+        assert.equal(quiet.id('outside-first-start').hidden, true);
+    }
 });

@@ -223,6 +223,36 @@ TEST(outside_logs_never_show_a_value_shaped_like_a_key)
         CHECK(support::hide_key_values(text) == text);
 }
 
+TEST(outside_play_sees_how_far_the_first_start_has_copied)
+{
+    const stage game("exit 0");
+    const auto folder = game.request.game, saves = game.request.saves;
+    const auto look = [&] { return outside::look_at_game_data(folder, saves, "TEST00016"); };
+    CHECK(look().total == 0 && !look().copying && look().needed() == 0); // a copy without the two files needs nothing
+
+    const auto source = folder / "PS3_GAME" / "USRDIR", target = saves / "dev_hdd0" / "game" / "TEST00016_R" / "USRDIR";
+    fs::create_directories(source);
+    write(source / "MLBPS3_GD.WAD", std::string(4000, 'g'));
+    write(source / "MLBPS3_EXT.WAD", std::string(6000, 'e'));
+    constexpr std::uint64_t spare = 1ull << 30;
+    CHECK(look().total == 10000 && look().done == 0 && !look().copying && look().needed() == 10000 + spare);
+
+    fs::create_directories(target);
+    {
+        // The game has the file open for writing while the launcher looks.
+        const show23::input_paths::handle busy(CreateFileW((target / "MLBPS3_GD.WAD").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr));
+        DWORD written{};
+        CHECK(busy && WriteFile(busy.get(), std::string(1500, 'g').data(), 1500, &written, nullptr));
+        CHECK(look().copying && look().done == 1500 && look().needed() == 8500 + spare);
+    }
+    write(target / "MLBPS3_GD.WAD", std::string(4000, 'g'));
+    CHECK(!look().copying && look().done == 4000);
+    write(target / "MLBPS3_EXT.WAD", std::string(6001, 'e')); // another size: the program copies it again
+    CHECK(!look().copying && look().done == 4000);
+    write(target / "MLBPS3_EXT.WAD", std::string(6000, 'e'));
+    CHECK(look().missing() == 0 && look().needed() == 0);
+}
+
 TEST(outside_play_starts_nothing_with_a_library_in_the_saves_folder)
 {
     using outside::play_end;

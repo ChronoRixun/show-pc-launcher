@@ -2,6 +2,11 @@
     const translations = {
         "en": {
             "outside": {
+                "firstStart": "The first start copies {{size}} of the game's data and can take several minutes. The game's window doesn't show that and keeps repeating its first picture. You see the progress here.",
+                "copyingData": "The game is copying its data: {{done}} of {{total}}. Its window keeps repeating the first picture until that's done.",
+                "stopCopyTitle": "Stop while the game copies its data?",
+                "stopCopy": "The game isn't finished copying. If you stop now, it copies unfinished files again at the next start. Your copy of the game stays as it is.",
+                "keepCopying": "Keep copying",
                 "original": "Original title: {{title}}",
                 "playingUnchecked": "The game is running. We couldn't check just now whether this version is still recommended.",
                 "repair": "Repair with {{version}}",
@@ -12,6 +17,7 @@
                 "playing": "The game is running.",
                 "openSaves": "Open the saves folder",
                 "end": {
+                    "room": "There isn't enough free space on the drive with your saves. The first start needs about {{found}} GB there. Free some space and try again.",
                     "savesBusy": "A file in the saves folder can't be read right now ({{found}}), so nothing was started. Something else may be using it, such as a cloud sync or an antivirus program. Wait a moment and try again.",
                     "unreadable": "A file of the program can't be read right now ({{found}}), so nothing was started. Another program, such as an antivirus program, may be using it. Wait a minute and try again. If it still can't be read then, you can repair the program here.",
                     "library": "There's a program file in the saves folder ({{found}}). Windows could run it together with the game, so nothing was started. Open the saves folder, remove that file and try again.",
@@ -1596,6 +1602,11 @@
         },
         "fr": {
             "outside": {
+                "firstStart": "Le premier lancement copie {{size}} de données du jeu et peut prendre plusieurs minutes. La fenêtre du jeu ne l’indique pas et répète sa première image. La progression s’affiche ici.",
+                "copyingData": "Le jeu copie ses données : {{done}} sur {{total}}. Sa fenêtre répète la première image jusqu’à la fin.",
+                "stopCopyTitle": "Arrêter pendant que le jeu copie ses données ?",
+                "stopCopy": "Le jeu n’a pas fini de copier. Si vous arrêtez maintenant, il recopiera les fichiers inachevés au prochain lancement. Votre copie du jeu reste intacte.",
+                "keepCopying": "Continuer la copie",
                 "original": "Titre d’origine : {{title}}",
                 "playingUnchecked": "Le jeu est en cours. Nous n’avons pas pu vérifier à l’instant si cette version est toujours recommandée.",
                 "repair": "Réparer avec {{version}}",
@@ -1606,6 +1617,7 @@
                 "playing": "Le jeu est en cours.",
                 "openSaves": "Ouvrir le dossier des sauvegardes",
                 "end": {
+                    "room": "Il n’y a pas assez d’espace libre sur le disque des sauvegardes. Le premier lancement y a besoin d’environ {{found}} Go. Libérez de l’espace et réessayez.",
                     "savesBusy": "Un fichier du dossier des sauvegardes ne peut pas être lu pour le moment ({{found}}) ; rien n’a donc été lancé. Une synchronisation cloud ou un antivirus l’utilise peut-être. Attendez un instant et réessayez.",
                     "unreadable": "Un fichier du programme ne peut pas être lu pour le moment ({{found}}) ; rien n’a donc été lancé. Un autre programme, par exemple un antivirus, l’utilise peut-être. Attendez une minute et réessayez. S’il reste illisible, vous pourrez réparer le programme ici.",
                     "library": "Un fichier de programme se trouve dans le dossier des sauvegardes ({{found}}). Windows pourrait l’exécuter avec le jeu ; rien n’a donc été lancé. Ouvrez le dossier des sauvegardes, retirez ce fichier et réessayez.",
@@ -3190,6 +3202,11 @@
         },
         "es": {
             "outside": {
+                "firstStart": "El primer inicio copia {{size}} de datos del juego y puede tardar varios minutos. La ventana del juego no lo indica y repite su primera imagen. Aquí ves el progreso.",
+                "copyingData": "El juego está copiando sus datos: {{done}} de {{total}}. Su ventana repite la primera imagen hasta que termine.",
+                "stopCopyTitle": "¿Detener mientras el juego copia sus datos?",
+                "stopCopy": "El juego no ha terminado de copiar. Si lo detienes ahora, volverá a copiar los archivos sin terminar en el próximo inicio. Tu copia del juego queda como está.",
+                "keepCopying": "Seguir copiando",
                 "original": "Título original: {{title}}",
                 "playingUnchecked": "El juego está en marcha. Ahora mismo no pudimos comprobar si esta versión sigue siendo recomendable.",
                 "repair": "Reparar con {{version}}",
@@ -3200,6 +3217,7 @@
                 "playing": "El juego está en marcha.",
                 "openSaves": "Abrir la carpeta de partidas guardadas",
                 "end": {
+                    "room": "No hay suficiente espacio libre en la unidad de tus partidas guardadas. El primer inicio necesita allí unos {{found}} GB. Libera espacio e inténtalo de nuevo.",
                     "savesBusy": "Ahora mismo no se puede leer un archivo de la carpeta de partidas guardadas ({{found}}), así que no se inició nada. Quizá lo esté usando una sincronización en la nube o un antivirus. Espera un momento e inténtalo de nuevo.",
                     "unreadable": "Ahora mismo no se puede leer un archivo del programa ({{found}}), así que no se inició nada. Quizá lo esté usando otro programa, por ejemplo un antivirus. Espera un minuto e inténtalo de nuevo. Si sigue sin poder leerse, podrás reparar el programa aquí.",
                     "library": "Hay un archivo de programa en la carpeta de partidas guardadas ({{found}}). Windows podría ejecutarlo junto con el juego, así que no se inició nada. Abre la carpeta, quita ese archivo e inténtalo de nuevo.",
@@ -4784,6 +4802,11 @@
         },
         "ru": {
             "outside": {
+                "firstStart": "При первом запуске игра копирует {{size}} своих данных, это может занять несколько минут. Окно игры этого не показывает и повторяет первую картинку. Ход копирования виден здесь.",
+                "copyingData": "Игра копирует свои данные: {{done}} из {{total}}. До конца копирования её окно повторяет первую картинку.",
+                "stopCopyTitle": "Остановить, пока игра копирует данные?",
+                "stopCopy": "Игра ещё не закончила копирование. Если остановить сейчас, при следующем запуске она скопирует незаконченные файлы заново. Ваша копия игры не изменится.",
+                "keepCopying": "Продолжить копирование",
                 "original": "Оригинальное название: {{title}}",
                 "playingUnchecked": "Игра запущена. Сейчас не удалось проверить, рекомендуется ли ещё эта версия.",
                 "repair": "Восстановить: {{version}}",
@@ -4794,6 +4817,7 @@
                 "playing": "Игра запущена.",
                 "openSaves": "Открыть папку сохранений",
                 "end": {
+                    "room": "На диске с сохранениями недостаточно места. Для первого запуска там нужно около {{found}} ГБ. Освободите место и попробуйте ещё раз.",
                     "savesBusy": "Сейчас не удаётся прочитать файл в папке сохранений ({{found}}), поэтому ничего не запущено. Возможно, его использует облачная синхронизация или антивирус. Подождите немного и попробуйте ещё раз.",
                     "unreadable": "Сейчас не удаётся прочитать файл программы ({{found}}), поэтому ничего не запущено. Возможно, его использует другая программа, например антивирус. Подождите минуту и попробуйте ещё раз. Если файл так и не прочитается, программу можно будет восстановить здесь.",
                     "library": "В папке сохранений лежит файл программы ({{found}}). Windows может запустить его вместе с игрой, поэтому ничего не запущено. Откройте папку сохранений, удалите этот файл и попробуйте ещё раз.",

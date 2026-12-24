@@ -139,7 +139,7 @@ def player_copy(folder, title="BCUS01089"):
     usrdir = folder / "PS3_GAME/USRDIR"
     usrdir.mkdir(parents=True)
     (folder / "PS3_GAME/PARAM.SFO").write_bytes(info_file(title))
-    for name in ("SPECIALWAD.SDAT", "SPECIALWADHDR.SDAT"):
+    for name in ("SPECIALWAD.SDAT", "SPECIALWADHDR.SDAT", "MLBPS3_GD.WAD", "MLBPS3_EXT.WAD"):
         (usrdir / name).write_bytes(b"made up")
     entry, segments = LAYOUT
     header = b"\x7fELF\x02\x02\x01" + bytes(9) + struct.pack(">HHIQQQIHHHHHH", 2, 21, 1, entry, 64, 0, 0, 64, 56, len(segments), 0, 0, 0)
@@ -309,6 +309,14 @@ def check(work, exe, env, name, screenshots=None):
         for portable in (True, False):
             assert launcher.command("switch-portable", {"portable": portable}) == {"success": False, "error": "busy"}
         assert launcher.command("relaunch") is False and launcher.command("relaunch-online") is False
+        # The first start copies the game's large files beside the saves; the page shows how far it is.
+        copied = saves / "dev_hdd0/game" / "BCUS01089_R/USRDIR"
+        copied.mkdir(parents=True)
+        (copied / "MLBPS3_GD.WAD").write_bytes(b"mad")
+        shown("outside-status", "The game is copying its data")
+        for name in ("MLBPS3_GD.WAD", "MLBPS3_EXT.WAD"):
+            shutil.copyfile(right / "PS3_GAME/USRDIR" / name, copied / name)
+        shown("outside-status", "The game is running")
         click("outside-stop")
         status(lambda state: state["playEnd"] == "stopped")
         assert (saves / "saved.txt").read_text() == "finished writing"

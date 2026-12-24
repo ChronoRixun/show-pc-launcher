@@ -336,6 +336,11 @@ namespace commands::outside_commands
             // The saved copy is looked at once per start and after every Set up.
             if (!entry.copy && !folder.empty() && entry.active == work::none) entry.copy = check_saved_copy(entry);
             response.AddMember("setUp", !folder.empty() && entry.copy && entry.copy->problem.empty(), a);
+            const auto data = entry.copy && entry.copy->problem.empty() ?
+                outside::look_at_game_data(entry.copy->folder, saves_of(entry), entry.game->copy.title_id) : outside::game_data{};
+            response.AddMember("dataTotal", data.total, a);
+            response.AddMember("dataDone", data.done, a);
+            response.AddMember("dataCopying", data.copying, a);
             add(response, "folder", folder, a);
             add(response, "eboot", saved.eboot, a);
             const auto& shown = entry.refused ? entry.refused : entry.copy;
@@ -442,6 +447,19 @@ namespace commands::outside_commands
             if (!fits) return finish("copy");
             const auto saves = saves_of(entry);
             if (!outside::passable_path(saves)) return finish("savesPath");
+            // The first start copies about 10 GB beside the saves; without room it would fail in the middle.
+            if (const auto needed = outside::look_at_game_data(game, saves, entry.game->copy.title_id).needed())
+            {
+                const auto room = show23::input_paths::free_space(utils::properties::get_appdata_path());
+                if (room && *room < needed)
+                {
+                    std::lock_guard lock(entry.mutex);
+                    entry.play_found = std::to_string((needed + 999'999'999) / 1'000'000'000);
+                    entry.play_end = "room";
+                    entry.exit_code = 0;
+                    return {};
+                }
+            }
             // Last of all, so that a file added during the other checks is noticed too.
             if (const auto extra = outside::extra_file(*installed); !extra.empty()) return damaged("extra", extra);
             intact(entry, version);

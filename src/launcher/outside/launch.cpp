@@ -148,6 +148,32 @@ namespace outside
         return std::array{"finished", "stopped", "memory", "eboot", "copy", "unexpected", "library", "savesBusy", "launch", "files"}[static_cast<std::size_t>(value)];
     }
 
+    game_data look_at_game_data(const fs::path& game, const fs::path& saves, const std::string_view title_id)
+    {
+        // Asks for the size without opening the file for reading: the game is writing it.
+        const auto size = [](const fs::path& path) -> std::optional<std::uint64_t>
+        {
+            WIN32_FILE_ATTRIBUTE_DATA info{};
+            if (!GetFileAttributesExW(paths::extended(path).c_str(), GetFileExInfoStandard, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+                return std::nullopt;
+            return (static_cast<std::uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
+        };
+        const auto target = saves / "dev_hdd0" / "game" / (std::string(title_id) + "_R") / "USRDIR";
+        game_data result;
+        for (const auto* name : {"MLBPS3_GD.WAD", "MLBPS3_EXT.WAD"})
+        {
+            const auto whole = size(game / "PS3_GAME" / "USRDIR" / name);
+            if (!whole || !*whole) continue;
+            result.total += *whole;
+            // The program deletes a copy of another size at its next start, so a longer one counts as none.
+            const auto there = size(target / name).value_or(0);
+            if (there > *whole) continue;
+            result.done += there;
+            result.copying |= there && there < *whole;
+        }
+        return result;
+    }
+
     play_end classify(const std::uint32_t code, const bool error_line)
     {
         if (!code) return play_end::finished;
