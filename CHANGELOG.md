@@ -1,8 +1,9 @@
 # Changelog
 
-## Next beta
+## 1.9.16-beta.5 (Beta)
 
 - **MLB The Show 26, Korean translation:** **Add mod (.zip)** takes the Korean PS5 community's own ZIP (통합 한글패치 066) and makes the mod on your PC from it and your own, unpatched game folder. The game folder isn't changed and the ZIP's scripts aren't run. Needs a Show 26 package that carries the tool (0.1.18-beta.4 does).
+- **Mods:** closing the launcher while a mod is being installed no longer leaves a hidden folder behind; leftovers of earlier versions are removed when you open a **Mods** page.
 
 ## 1.9.16-beta.4 (Beta)
 
