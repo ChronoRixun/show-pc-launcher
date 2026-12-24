@@ -55,6 +55,8 @@ MAX_EXPANDED = 4 * 1024 ** 3
 RESERVED = re.compile(r"(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(COM|LPT)[0-9\u00b9\u00b2\u00b3])", re.I)
 GAME_FILES = (".iso", ".elf", ".self", ".sprx", ".prx", ".sdat", ".edat", ".wad", ".pkg", ".dkey", ".rif", ".rap")
 KEY_VALUE = re.compile(rb"(?<![0-9A-Za-z])[0-9A-Fa-f]{32}(?![0-9A-Za-z])")
+# SDL's list of game controllers, which many programs contain: "<id>,<name>,a:b0,b:b1,..."
+CONTROLLER = re.compile(rb",[^,\0]{1,120},[a-z+-]+:")
 
 
 def _text(value, pattern):
@@ -211,6 +213,27 @@ def known_programs(header=GAMES_HEADER):
     return {game: (repo, program) for game, repo, program in rows}
 
 
+def key_values(stream, size=16 * 1024 ** 2):
+    """How many values shaped like a disc key a file has, whatever its size, and how many are controller ids."""
+    found = controllers = base = 0
+    last, data = -1, b""
+    while True:
+        block = stream.read(size)
+        data += block
+        for value in KEY_VALUE.finditer(data):
+            if block and value.start() > len(data) - 200:
+                break  # judged with the next block, when what follows it is known
+            if base + value.start() <= last or (base and not value.start()):
+                continue  # counted already, or the rest of a longer number
+            last = base + value.start()
+            found += 1
+            controllers += CONTROLLER.match(data, value.end()) is not None
+        if not block:
+            return found, controllers
+        cut = max(0, len(data) - 400)
+        base, data = base + cut, data[cut:]
+
+
 def safe_part(part):
     """input_paths.cpp, safe_component."""
     return bool(part) and len(part.encode("utf-16-le")) <= 510 and part[-1] not in ". " and \
@@ -252,7 +275,9 @@ def check_archive(path, program):
             has_program |= name == program and entry.file_size > 0
             if name.lower().endswith(GAME_FILES):
                 raise Failure(f"{name} looks like a part of a game or a key")
-            if entry.file_size <= 256 * 1024 ** 2 and KEY_VALUE.search(archive.read(entry)):
+            with archive.open(entry) as stream:
+                found, controllers = key_values(stream)
+            if found > controllers:
                 look.append(f"{name}: has a value shaped like a disc key")
             if name.lower().endswith((".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".scr", ".com")) and name != program:
                 look.append(f"{name}: a second program or script")

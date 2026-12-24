@@ -171,6 +171,16 @@ class OutsideGames(unittest.TestCase):
         self.assertEqual(found, ["Play.bat: has a value shaped like a disc key", "Play.bat: a second program or script"])
         self.assertNotIn(value.decode(), " ".join(found))
 
+    def test_key_shaped_values_are_counted_in_files_of_any_size(self):
+        value, longer = b"a1" * 16, b"c" * 64
+        controller = b"03000000" + b"5" * 24 + b",Example Pad,a:b0,b:b1,platform:Windows,"
+        text = b"\0".join([value, longer, controller, b"x" * 700, value + b",", controller, b"y" * 900, longer, value])
+        for size in (1, 7, 200, 401, 4096):  # every way a value can be cut in two
+            self.assertEqual(tool.key_values(io.BytesIO(text), size), (5, 2), size)
+        self.assertEqual(tool.key_values(io.BytesIO(b"")), (0, 0))
+        large = io.BytesIO(b"\0" * (33 * 1024 ** 2) + value)
+        self.assertEqual(tool.key_values(large), (1, 0))
+
     def test_the_known_programs_come_from_the_launcher(self):
         programs = tool.known_programs()
         self.assertEqual({key: entry[1] for key, entry in programs.items()}, {"show15": "MLB15Recomp.exe", "show16": "MLB16Recomp.exe"})
