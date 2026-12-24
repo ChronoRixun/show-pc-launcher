@@ -1,0 +1,224 @@
+#include "std_include.hpp"
+#include "test.hpp"
+#include "outside_play_tests.hpp"
+
+#include "outside/launch.hpp"
+#include "support/redact.hpp"
+
+#include <Windows.h>
+
+#include <cstdio>
+#include <fstream>
+#include <set>
+
+#include <utils/string.hpp>
+
+// Starting an outside game's program (docs/outside-games.md#play). The program is this test executable:
+// it writes down what it was given and does what behaviour.txt in the saves folder says.
+namespace
+{
+    namespace fs = std::filesystem;
+
+    std::string read(const fs::path& path)
+    {
+        std::ifstream file(path, std::ios::binary);
+        return {std::istreambuf_iterator<char>(file), {}};
+    }
+
+    void write(const fs::path& path, const std::string& text)
+    {
+        std::ofstream(path, std::ios::binary) << text;
+    }
+
+    LRESULT CALLBACK program_window(const HWND window, const UINT message, const WPARAM w, const LPARAM l)
+    {
+        if (message == WM_CLOSE) DestroyWindow(window);
+        if (message == WM_DESTROY) PostQuitMessage(0);
+        return DefWindowProcW(window, message, w, l);
+    }
+
+    struct stage
+    {
+        fs::path root = fs::temp_directory_path() / std::format("outside-play-{}-{}", GetCurrentProcessId(), GetTickCount64());
+        outside::play_request request;
+
+        explicit stage(const std::string& behaviour)
+        {
+            fs::remove_all(root);
+            wchar_t self[MAX_PATH]{};
+            CHECK(GetModuleFileNameW(nullptr, self, MAX_PATH) != 0);
+            request = {self, root / "My game", root / "My game" / "EBOOT.ELF", root / "saves", root / "cache", root / "logs", {}, true};
+            fs::create_directories(request.saves);
+            write(request.saves / "behaviour.txt", behaviour);
+        }
+        ~stage() { std::error_code error; fs::remove_all(root, error); }
+
+        std::set<std::string> lines(const char* file) const
+        {
+            std::istringstream text(read(request.saves / file));
+            std::set<std::string> result;
+            for (std::string line; std::getline(text, line);) result.insert(line);
+            return result;
+        }
+    };
+
+    bool has(const std::vector<std::wstring>& values, const std::wstring_view value)
+    {
+        return std::ranges::find(values, value) != values.end();
+    }
+}
+
+int outside_program(const int argc, wchar_t** argv)
+{
+    fs::path saves;
+    std::string given;
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::wstring_view argument(argv[i]);
+        given += utils::string::convert(std::wstring(argument)) + "\n";
+        if (argument.starts_with(L"--data=")) saves = argument.substr(7);
+    }
+    write(saves / "arguments.txt", given);
+    std::string variables;
+    const auto block = GetEnvironmentStringsW();
+    for (const wchar_t* entry = block; entry && *entry; entry += std::wcslen(entry) + 1)
+        variables += utils::string::convert(std::wstring(entry)) + "\n";
+    if (block) FreeEnvironmentStringsW(block);
+    write(saves / "environment.txt", variables);
+    write("beside.txt", "written to the working folder");
+
+    std::istringstream behaviour(read(saves / "behaviour.txt"));
+    std::string what;
+    int code{};
+    behaviour >> what >> code;
+    std::puts("=== made-up program ===");
+    if (what == "error") std::fputs("ERROR: something is missing\n", stderr);
+    if (what == "wait") Sleep(30'000);
+    if (what == "value") std::printf("value %s\n", std::string(32, 'a').c_str());
+    if (what == "window")
+    {
+        // Off screen and never active: a test must not take the focus.
+        WNDCLASSW type{};
+        type.lpfnWndProc = program_window;
+        type.hInstance = GetModuleHandleW(nullptr);
+        type.lpszClassName = L"outside-test-program";
+        RegisterClassW(&type);
+        const auto window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, type.lpszClassName, L"", WS_POPUP, -30000, -30000, 10, 10,
+                                            nullptr, nullptr, type.hInstance, nullptr);
+        ShowWindow(window, SW_SHOWNOACTIVATE);
+        write(saves / "window.txt", "open");
+        MSG message;
+        while (GetMessageW(&message, nullptr, 0, 0) > 0) DispatchMessageW(&message);
+        write(saves / "saved.txt", "finished writing");
+    }
+    std::fflush(nullptr);
+    return code;
+}
+
+TEST(outside_play_passes_exact_paths_and_keeps_other_variables_out)
+{
+    for (const auto* name : {L"PS3_ISO_DKEY", L"PS3RECOMP_ANISO", L"mlb16_depth_of_field", L"RECOMPLAUNCHER_DATA", L"EDGE_HLE"})
+        SetEnvironmentVariableW(name, L"inherited");
+    SetEnvironmentVariableW(L"OUTSIDE_TEST_KEPT", L"kept");
+    const stage game("exit 0");
+    bool started{};
+    const auto result = outside::play(game.request, {.started = [&] { started = true; }});
+    for (const auto* name : {L"PS3_ISO_DKEY", L"PS3RECOMP_ANISO", L"mlb16_depth_of_field", L"RECOMPLAUNCHER_DATA", L"EDGE_HLE", L"OUTSIDE_TEST_KEPT"})
+        SetEnvironmentVariableW(name, nullptr);
+    CHECK(started && result.end == outside::play_end::finished && result.code == 0);
+    const auto given = game.lines("arguments.txt");
+    CHECK(given.contains("--game=" + utils::string::path_to_utf8(game.request.game)));
+    CHECK(given.contains("--eboot=" + utils::string::path_to_utf8(game.request.eboot)));
+    CHECK(given.contains("--data=" + utils::string::path_to_utf8(game.request.saves)));
+    const auto variables = game.lines("environment.txt");
+    CHECK(std::ranges::none_of(variables, [](const std::string& line) { return line.ends_with("=inherited"); }));
+    CHECK(variables.contains("OUTSIDE_TEST_KEPT=kept"));
+    CHECK(variables.contains("RSX_SHADER_CACHE_DIR=" + utils::string::path_to_utf8(game.request.cache / "shaders")));
+    CHECK(fs::exists(game.request.saves / "beside.txt")); // the working folder is the saves folder
+    CHECK(read(result.log).find("=== made-up program ===") != std::string::npos);
+}
+
+TEST(outside_play_names_what_the_exit_code_means)
+{
+    using outside::play_end;
+    for (const auto& [behaviour, end] : std::vector<std::pair<std::string, play_end>>{
+        {"exit 0", play_end::finished}, {"error 1", play_end::memory}, {"error 2", play_end::eboot}, {"error 3", play_end::copy},
+        {"exit 2", play_end::unexpected}, {"exit 3", play_end::unexpected}, {"error 7", play_end::unexpected}})
+    {
+        const stage game(behaviour);
+        CHECK(outside::play(game.request, {}).end == end);
+    }
+    stage missing("exit 0");
+    missing.request.program = missing.root / "missing.exe";
+    CHECK(outside::play(missing.request, {}).end == play_end::files);
+    stage not_a_program("exit 0");
+    not_a_program.request.program = not_a_program.root / "text.exe";
+    write(not_a_program.request.program, "this is not a program");
+    CHECK(outside::play(not_a_program.request, {}).end == play_end::launch);
+}
+
+TEST(outside_play_asks_the_program_to_close_before_ending_it)
+{
+    const stage game("window 0");
+    const auto result = outside::play(game.request, {.stop = [&] { return fs::exists(game.request.saves / "window.txt"); }});
+    CHECK(result.end == outside::play_end::stopped);
+    CHECK(read(game.request.saves / "saved.txt") == "finished writing");
+
+    const stage silent("wait 0");
+    const auto begin = GetTickCount64();
+    CHECK(outside::play(silent.request, {.stop = [&] { return fs::exists(silent.request.saves / "arguments.txt"); }}).end == outside::play_end::stopped);
+    CHECK(GetTickCount64() - begin < 15'000);
+}
+
+TEST(outside_play_keeps_the_newest_logs_only)
+{
+    const stage game("exit 0");
+    fs::create_directories(game.request.logs);
+    for (int day = 10; day < 20; ++day) write(game.request.logs / std::format("play-202612{}-000000-1-1.log", day), "old");
+    write(game.request.logs / "notes.txt", "not ours");
+    const auto result = outside::play(game.request, {});
+    // Two starts in the same second have a log each.
+    const auto again = outside::play(game.request, {});
+    CHECK(result.end == outside::play_end::finished && again.end == outside::play_end::finished && result.log != again.log);
+    std::size_t logs{};
+    for (const auto& entry : fs::directory_iterator(game.request.logs)) logs += entry.path().extension() == ".log";
+    CHECK(logs == 5 && fs::exists(result.log) && fs::exists(game.request.logs / "notes.txt"));
+    CHECK(!fs::exists(game.request.logs / "play-20261210-000000-1-1.log") && fs::exists(game.request.logs / "play-20261219-000000-1-1.log"));
+}
+
+TEST(outside_play_settings_become_fixed_arguments)
+{
+    outside::play_request request;
+    request.has_frame_limit = true;
+    auto& settings = request.settings;
+    auto given = outside::arguments(request);
+    CHECK(has(given, L"--windowed") && has(given, L"--resolution=1080p") && given.size() == 5);
+    CHECK(outside::set_choice(settings, "window", "fullscreen") && outside::set_choice(settings, "resolution", "4k"));
+    CHECK(outside::set_choice(settings, "vsync", "off") && outside::set_choice(settings, "filtering", "16"));
+    CHECK(outside::set_choice(settings, "fastGeometry", "off"));
+    given = outside::arguments(request);
+    CHECK(has(given, L"--fullscreen") && has(given, L"--resolution=4k") && has(given, L"--vsync=off") && has(given, L"--flip-pacing=adaptive"));
+    CHECK(has(given, L"--aniso=16") && has(given, L"--edge-hle=off") && !has(given, L"--unlock-fps"));
+    CHECK(outside::set_choice(settings, "frameLimit", "off"));
+    given = outside::arguments(request);
+    CHECK(has(given, L"--unlock-fps") && !has(given, L"--vsync=off"));
+    // A program without the option never gets it.
+    request.has_frame_limit = false;
+    given = outside::arguments(request);
+    CHECK(!has(given, L"--unlock-fps") && has(given, L"--vsync=off") && !has(given, L"--flip-pacing=adaptive"));
+
+    for (const auto& [name, value] : std::vector<std::pair<std::string, std::string>>{
+        {"resolution", "8k"}, {"resolution", ""}, {"window", "--game=x"}, {"other", "on"}, {"vsync", "on --unlock-fps"}})
+        CHECK(!outside::set_choice(settings, name, value));
+    CHECK(settings.resolution == "4k" && settings.window == "fullscreen");
+}
+
+TEST(outside_logs_never_show_a_value_shaped_like_a_key)
+{
+    const std::string digits(32, 'a');
+    CHECK(support::hide_key_values("key=" + digits + "\nnext") == "key=[hidden value]\nnext");
+    CHECK(support::hide_key_values("\"" + std::string(16, '0') + std::string(16, 'F') + "\"") == "\"[hidden value]\"");
+    // Longer hashes, shorter numbers and words stay readable.
+    for (const auto& text : {std::string(64, 'a'), std::string(31, 'a'), std::string(33, 'a'), std::string(32, 'g'), std::string("0x0A8A0 frame 12")})
+        CHECK(support::hide_key_values(text) == text);
+}

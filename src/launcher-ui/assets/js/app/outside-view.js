@@ -9,6 +9,8 @@
     const COPY_PROBLEMS = new Set(['folder', 'encryptedImage', 'image', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete',
         'path', 'eboot', 'ebootEncrypted', 'ebootFormat', 'ebootOther']);
 
+    const PLAY_ENDS = new Set(['program', 'savesPath', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']);
+
     const $ = id => document.getElementById(id);
     const t = (key, values) => window.LauncherI18n ? window.LauncherI18n.t(key, values) : key;
     const run = (command, data) => window.executeCommand(command, data);
@@ -42,6 +44,8 @@
         if (status.work === 'checking') return t('outside.checking');
         if (status.work === 'installing') return t('outside.installing');
         if (status.work === 'restoring') return t('outside.restoring');
+        if (status.work === 'starting') return t('outside.starting');
+        if (status.work === 'playing') return t('outside.playing');
         if (status.work === 'settingUp') return t('outside.checkingCopy');
         if (status.work === 'downloading') return t('outside.downloading', { done: megabytes(status.done), total: megabytes(status.total) });
         if (status.withdrawn) return t(status.latest ? 'outside.withdrawnOther' : 'outside.withdrawn',
@@ -83,6 +87,22 @@
         $('outside-check').disabled = busy;
         $('outside-restore').hidden = !status.previous || busy;
         $('outside-restore').textContent = t('outside.restore', { version: status.previous });
+        const playing = status.work === 'starting' || status.work === 'playing';
+        $('outside-play').hidden = !status.installed || playing;
+        $('outside-play').disabled = busy || !status.setUp;
+        $('outside-stop').hidden = !playing;
+        // With a playable version, Play is the main button and the download steps back.
+        download.classList.toggle('btn-lg', !status.installed);
+        download.classList.toggle('btn-primary', !status.installed || !!status.withdrawn);
+        download.classList.toggle('btn-secondary', !!status.installed && !status.withdrawn);
+        const end = PLAY_ENDS.has(status.playEnd) && !busy ? status.playEnd : '';
+        if (end) setText('outside-error', t('outside.end.' + end, { author, code: status.exitCode }));
+        for (const select of document.querySelectorAll('[data-outside-setting]')) {
+            const value = (status.settings || {})[select.dataset.outsideSetting];
+            select.closest('.field').hidden = value === undefined;
+            if (value !== undefined && document.activeElement !== select) select.value = value;
+            select.disabled = playing;
+        }
         const problem = COPY_PROBLEMS.has(status.copyProblem) ? status.copyProblem : '';
         setText('outside-copy-status', problem ? t('outside.copy.' + problem, { found: status.copyFound, id: desc.titleId,
             version: desc.playableVersion }) + (status.setUp ? ' ' + t('outside.copy.kept') : '') : status.setUp ? t('outside.copy.fits') : '');
@@ -164,6 +184,14 @@
         if (path) $(id).value = path;
     }
 
+    async function saveLogs() {
+        const answer = await run('save-support-logs', { game: view.key });
+        const file = answer?.name || '';
+        window.showToast(answer?.success ? t('support.savedLogs', { file,
+            folder: t(answer.folder === 'desktop' ? 'support.desktop' : 'support.downloads') }) : t('support.logsError.generic'),
+        answer?.success ? 'success' : 'error');
+    }
+
     function start() {
         if (!$('outside-page')) return;
         bind('outside-download', download);
@@ -177,6 +205,14 @@
         bind('outside-setup-start', () => act('setup-outside', {
             folder: $('outside-folder').value.trim(), eboot: $('outside-eboot').value.trim()
         }));
+        bind('outside-play', () => act('play-outside'));
+        bind('outside-stop', () => run('stop-outside', { game: view.key }));
+        bind('outside-saves', () => run('open-outside-saves', { game: view.key }));
+        bind('outside-logs', saveLogs);
+        for (const select of document.querySelectorAll('[data-outside-setting]')) {
+            select.addEventListener('change', () => run('set-outside', { game: view.key, name: select.dataset.outsideSetting, value: select.value })
+                .then(() => refresh()).catch(console.error));
+        }
         bind('outside-project', () => run('open-outside-page', { game: view.key, page: 'project' }));
         bind('outside-help', () => run('open-outside-page', { game: view.key, page: 'help' }));
     }

@@ -15,13 +15,14 @@ namespace outside
         const char* author;       // as the author wants to be named
         const char* program;      // the file at the top of the ZIP that Play starts
         copy_reference copy;      // the game the program was made for
+        bool frame_limit_option;  // the program knows --unlock-fps
     };
 
     inline constexpr std::array known_games{
         known{{"show15", "kelvin-quida/mlb-15-recomp"}, "MLB 15: The Show", "INDIOCOMECU", "MLB15Recomp.exe",
-             {"BCUS00236", "01.00", {0x1002230, {{{0x10000, 0xfeade8, 0xfeade8}, {0x1000000, 0xf1400, 0x4716e8}}}}}},
+             {"BCUS00236", "01.00", {0x1002230, {{{0x10000, 0xfeade8, 0xfeade8}, {0x1000000, 0xf1400, 0x4716e8}}}}}, false},
         known{{"show16", "kelvin-quida/mlb-16-recomp"}, "MLB The Show 16", "INDIOCOMECU", "MLB16Recomp.exe",
-             {"BCUS01089", "01.00", {0x10a21c0, {{{0x10000, 0x108fe68, 0x108fe68}, {0x10a0000, 0xefc00, 0x460808}}}}}},
+             {"BCUS01089", "01.00", {0x10a21c0, {{{0x10000, 0x108fe68, 0x108fe68}, {0x10a0000, 0xefc00, 0x460808}}}}}, true},
     };
 
     constexpr const known* known_game(const std::string_view key)

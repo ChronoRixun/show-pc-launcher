@@ -7,6 +7,8 @@
 #include "show23/resolution.hpp"
 #include "support/log_bundle.hpp"
 #include "support/settings_files.hpp"
+#include "outside/list_source.hpp"
+#include "outside/package.hpp"
 #include "games/game.hpp"
 #include "games/show26.hpp"
 #include "games/show26_install.hpp"
@@ -196,6 +198,7 @@ namespace commands::support_commands
             fs::path progress_folder;
             std::wstring_view progress_stem;
             bool spread_lighting{};
+            bool outside{}; // another author's program
         };
 
         std::pair<std::string, std::string> installed_runtime(const fs::path& install)
@@ -279,8 +282,28 @@ namespace commands::support_commands
             return target;
         }
 
+        // Only the logs the launcher made of the program's output. Its own folder, the saves and the
+        // player's copy are never read.
+        logs_target outside_target(const outside::known& game)
+        {
+            logs_target target;
+            target.key = game.game;
+            target.name = game.name;
+            target.outside = true;
+            target.install = utils::properties::get_appdata_path() / "outside" / std::string(game.game);
+            target.folder = target.install / "logs";
+            target.prefixes = {"play"};
+            target.runtime = outside::read_selection(target.install).current;
+            target.runtime_channel = "stable";
+            const auto copy = utils::properties::load("outside-" + target.key + "-folder").value_or("");
+            target.set_up = !copy.empty();
+            target.base = utils::string::utf8_to_path(copy);
+            return target;
+        }
+
         std::optional<logs_target> target_for(const std::string& key)
         {
+            if (const auto* game = outside::enabled() ? outside::known_game(key) : nullptr) return outside_target(*game);
             if (key == games::show23.key) return descriptor_target(games::show23);
             if (key == games::show24.key && games::show24_listed()) return descriptor_target(games::show24);
             if (key == games::show20.key && games::show20_listed()) return descriptor_target(games::show20);
@@ -414,6 +437,7 @@ namespace commands::support_commands
         options.prefixes = target->prefixes;
         options.group_by_suffix = target->group_by_suffix;
         options.redactions = support::current_redactions();
+        options.mask_key_values = target->outside;
         options.facts.launcher_version = launcher_update::running_version();
         options.facts.launcher_channel = release_channel::channel_name(release_source::current_channel());
         options.facts.windows = windows_version();

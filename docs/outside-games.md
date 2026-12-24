@@ -85,6 +85,21 @@ The layout numbers in `games.hpp` are the ones the authors publish with their pr
 
 **Keys play no part.** The launcher never asks for a disc key, looks for one, reads, stores or logs one. A disc image isn't accepted yet. The check only tells an encrypted image from a plain one and names it, and an encrypted executable is refused as such.
 
+## Play
+
+Play checks every file of the installed version and the player's copy again, then starts the program, and nothing else: no engine, local server, profile or shell.
+
+- **Arguments:** `--game=`, `--eboot=` and `--data=` with the checked paths, then the settings. Each setting is one of a fixed list of values, so nothing the player or the page writes reaches the command line. A program without a frame limit option never gets one, and the setting isn't shown.
+- **Environment:** inherited variables that would change what the program does are removed, by prefix (`launch.cpp`). That includes the one for a disc key. Two variables put its graphics caches into `outside\<game>\cache`.
+- **Saves:** `outside-saves\<game>` in the launcher's data folder, beside the installed versions. No download, update, Go back or repair touches it. It is the program's working folder as well, so a file it writes "beside itself" isn't lost either. The program copies some of the game's own files there, so the folder is never part of a support ZIP.
+- **Stop** asks the program to close its window and ends it after ten seconds. Closing the launcher asks first, as for our games.
+- **Exit codes:** 0 is a normal end. 1 (memory), 2 (`EBOOT.ELF`) and 3 (the copy) are named only when the program also wrote a line that starts with `ERROR:`, because the game itself can end with these numbers later on. Everything else is an unexpected end, shown with its code and the author's name.
+- **Logs:** the launcher writes the program's output to `outside\<game>\logs` and keeps the newest five.
+
+**Save logs for support** on the game's page takes those logs and the launcher's own log through the usual redaction. Any value of exactly 32 hexadecimal digits, the shape of a disc key, is hidden as well. The program's folder, its `.ini` files, the saves and the player's copy are never read.
+
+`tools/dev/outside_games_check.py` runs the whole way off screen with a made-up list, program and copy.
+
 ## The tile
 
 Outside games are listed after our own games, with the author's name. They have a page of their own (`outside-view.js`) and commands of their own (`outside_commands.cpp`), so nothing of it runs in our games' tiles. The page says who made the program and that the author supports it. It links to the author's project and issues page. The first download asks the player once, because another author's program will run with the player's rights. The page asks the signed list once per run when it is opened, and after that only on request. No tile has the author's or the publisher's artwork.

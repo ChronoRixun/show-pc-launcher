@@ -13,6 +13,7 @@ namespace commands::outside_commands
     void append_tiles(rapidjson::Document& games);
     // Something is running that closing or restarting the launcher would cut short.
     bool busy();
+    bool playing();
     void begin_shutdown();
     void stop_workers();
 }

@@ -1989,6 +1989,7 @@ namespace commands
     {
         auto work = show26_preview::active_close_work();
         work.reset = start_over::busy();
+        work.play |= outside_commands::playing();
         for (auto& [key, session] : sessions())
         {
             std::lock_guard lock(session.verify.mutex);

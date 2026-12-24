@@ -126,6 +126,8 @@ svg { flex: none; }
 .nav-outside { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font: 400 11px/1.2 var(--font-ui); }
 .outside-credit { margin: 0 0 8px; color: var(--text-1); }
 .outside-error { color: var(--danger-text); }
+#outside-page .panel + .panel { margin-top: 16px; }
+#outside-settings .field { margin-top: 0; }
 .nav-update-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); font: 500 11px/1.1 var(--font-ui); }
 .nav-update-status.is-launcher { color: var(--warning-text); }
 .nav-update-status[hidden] { display: none; }

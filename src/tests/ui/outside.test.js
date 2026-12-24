@@ -192,3 +192,68 @@ test('outside games: every problem with a copy has its own text in every languag
         assert.equal(texts.some(text => text.startsWith('outside.')), false);
     }
 });
+
+const ready = { list: 'upToDate', installed: '0.5.0', setUp: true, folder: 'D:\\Games\\Fixture', eboot: 'D:\\Games\\EBOOT.ELF',
+    settings: { window: 'window', resolution: '1080p', vsync: 'on', filtering: '8', fastGeometry: 'on' } };
+
+test('outside games: Play needs an installed version and a copy that fits', async () => {
+    const without = open({ status: { ...ready, setUp: false } });
+    await show(without);
+    assert.equal(without.id('outside-play').hidden, false);
+    assert.equal(without.id('outside-play').disabled, true);
+    const none = open({ status: { ...ready, installed: '' } });
+    await show(none);
+    assert.equal(none.id('outside-play').hidden, true);
+
+    const view = open({ status: ready });
+    await show(view);
+    assert.equal(view.id('outside-play').disabled, false);
+    view.set({ work: 'playing' });
+    view.id('outside-play').click();
+    await view.clock.advance(50);
+    assert.equal(view.sent('play-outside').length, 1);
+    assert.equal(view.id('outside-play').hidden, true);
+    assert.equal(view.id('outside-status').textContent, 'The game is running.');
+    assert.equal(view.id('outside-set-resolution').disabled, true);
+    view.id('outside-stop').click();
+    await view.clock.advance(50);
+    assert.deepEqual({ ...view.sent('stop-outside')[0].payload }, { game: 'fixture16' });
+    view.set({ work: 'idle', playEnd: 'unexpected', exitCode: 3221225477 });
+    await view.clock.advance(1000);
+    assert.match(view.id('outside-error').textContent, /closed unexpectedly \(code 3221225477\).*send them to Example Author/);
+    assert.equal(view.id('outside-stop').hidden, true);
+});
+
+test('outside games: a normal end says nothing, and each problem has its own text in every language', async () => {
+    const view = open({ status: { ...ready, playEnd: 'finished' } });
+    await show(view);
+    assert.equal(view.id('outside-error').hidden, true);
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        view.window.LauncherI18n.setLanguage(language);
+        const texts = ['program', 'savesPath', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']
+            .map(code => view.window.LauncherI18n.t('outside.end.' + code));
+        assert.equal(new Set(texts).size, 8);
+        assert.equal(texts.some(text => text.startsWith('outside.')), false);
+    }
+});
+
+test('outside games: a setting is saved by name, and one the program lacks is not shown', async () => {
+    const view = open({ status: ready });
+    await show(view);
+    assert.equal(view.id('outside-set-resolution').value, '1080p');
+    assert.equal(view.id('outside-set-frameLimit').closest('.field').hidden, true);
+    view.id('outside-set-resolution').value = '4k';
+    view.id('outside-set-resolution').dispatchEvent(new view.window.Event('change'));
+    await settle();
+    assert.deepEqual({ ...view.sent('set-outside')[0].payload }, { game: 'fixture16', name: 'resolution', value: '4k' });
+});
+
+test('outside games: the logs of this game are saved from its own page', async () => {
+    const view = open({ status: ready });
+    await show(view);
+    view.id('outside-logs').click();
+    view.id('outside-saves').click();
+    await settle();
+    assert.deepEqual({ ...view.sent('save-support-logs')[0].payload }, { game: 'fixture16' });
+    assert.equal(view.sent('open-outside-saves').length, 1);
+});

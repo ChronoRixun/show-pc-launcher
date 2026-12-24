@@ -125,6 +125,9 @@ namespace support
         // of their own.
         bool group_by_suffix{true};
         std::vector<redaction> redactions;
+        // Replaces every value of exactly 32 hexadecimal digits, the shape of a disc key. For the programs of
+        // other authors, whose logs this project doesn't control.
+        bool mask_key_values{};
         std::uint64_t max_zip_bytes{9'000'000};
         // 0: now (UTC). Tests pin it so the file name is known.
         std::int64_t unix_seconds{0};

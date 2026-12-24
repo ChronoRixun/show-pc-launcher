@@ -786,6 +786,30 @@ namespace support
         return out;
     }
 
+    std::string hide_key_values(const std::string& text)
+    {
+        const auto word = [](const char c)
+        {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        };
+        std::string result;
+        for (std::size_t at = 0; at < text.size();)
+        {
+            if (!word(text[at]))
+            {
+                result += text[at++];
+                continue;
+            }
+            auto end = at;
+            while (end < text.size() && word(text[end])) ++end;
+            const auto run = std::string_view(text).substr(at, end - at);
+            const bool key = run.size() == 32 && run.find_first_not_of("0123456789abcdefABCDEF") == run.npos;
+            result += key ? std::string_view("[hidden value]") : run;
+            at = end;
+        }
+        return result;
+    }
+
     std::string folder_name(const std::string& path)
     {
         const auto trimmed = trim_separators(path);

@@ -541,6 +541,8 @@
                             <div class="hero-meta"><span id="outside-version"></span></div>
                             <div class="actions" id="outside-actions">
                                 <button type="button" class="btn btn-primary btn-lg" id="outside-download" hidden></button>
+                                <button type="button" class="btn btn-primary btn-lg" id="outside-play" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-play"></use></svg><span data-i18n="game.play">Play</span></button>
+                                <button type="button" class="btn btn-primary" id="outside-stop" data-i18n="play.stop" hidden>Stop</button>
                                 <button type="button" class="btn btn-secondary" id="outside-cancel" data-i18n="common.cancel" hidden>Cancel</button>
                                 <button type="button" class="btn btn-secondary" id="outside-check" data-i18n="outside.check">Check for updates</button>
                                 <button type="button" class="btn btn-ghost" id="outside-restore" hidden></button>
@@ -567,11 +569,43 @@
                             <p class="status-line" id="outside-copy-status" role="status" hidden></p>
                             <div class="actions"><button type="button" class="btn btn-secondary" id="outside-setup-start" data-i18n="outside.setUp">Check and use this copy</button></div>
                         </section>
+                        <section class="panel" id="outside-settings" aria-labelledby="outside-settings-title">
+                            <h2 class="section-h" id="outside-settings-title" data-i18n="outside.settings.title">Settings</h2>
+                            <div class="versus-grid">
+                                <div class="field">
+                                    <label class="field-label" for="outside-set-resolution" data-i18n="outside.settings.resolution"></label>
+                                    <div class="select-wrap"><select id="outside-set-resolution" data-outside-setting="resolution"><option value="720p" data-i18n="outside.settings.original"></option><option value="900p">1600 x 900</option><option value="1080p">1920 x 1080</option><option value="1440p">2560 x 1440</option><option value="4k">3840 x 2160</option></select><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg></div>
+                                </div>
+                                <div class="field">
+                                    <label class="field-label" for="outside-set-window" data-i18n="outside.settings.window"></label>
+                                    <div class="select-wrap"><select id="outside-set-window" data-outside-setting="window"><option value="window" data-i18n="outside.settings.windowed"></option><option value="fullscreen" data-i18n="outside.settings.fullscreen"></option></select><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg></div>
+                                </div>
+                                <div class="field">
+                                    <label class="field-label" for="outside-set-vsync" data-i18n="outside.settings.vsync"></label>
+                                    <div class="select-wrap"><select id="outside-set-vsync" data-outside-setting="vsync"><option value="on" data-i18n="outside.settings.on"></option><option value="off" data-i18n="outside.settings.off"></option></select><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg></div>
+                                </div>
+                                <div class="field">
+                                    <label class="field-label" for="outside-set-frameLimit" data-i18n="outside.settings.frameLimit"></label>
+                                    <div class="select-wrap"><select id="outside-set-frameLimit" data-outside-setting="frameLimit"><option value="on" data-i18n="outside.settings.sixty"></option><option value="off" data-i18n="outside.settings.unlimited"></option></select><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg></div>
+                                </div>
+                                <div class="field">
+                                    <label class="field-label" for="outside-set-filtering" data-i18n="outside.settings.filtering"></label>
+                                    <div class="select-wrap"><select id="outside-set-filtering" data-outside-setting="filtering"><option value="0" data-i18n="outside.settings.off"></option><option value="2">2x</option><option value="4">4x</option><option value="8">8x</option><option value="16">16x</option></select><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg></div>
+                                </div>
+                                <div class="field">
+                                    <label class="field-label" for="outside-set-fastGeometry" data-i18n="outside.settings.fastGeometry"></label>
+                                    <div class="select-wrap"><select id="outside-set-fastGeometry" data-outside-setting="fastGeometry"><option value="on" data-i18n="outside.settings.on"></option><option value="off" data-i18n="outside.settings.offTrouble"></option></select><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg></div>
+                                </div>
+                            </div>
+                            <p class="hint" data-i18n="outside.settings.next">Changes take effect the next time you play.</p>
+                            <div class="actions"><button type="button" class="btn btn-secondary btn-sm" id="outside-saves" data-i18n="outside.openSaves">Open the saves folder</button></div>
+                        </section>
                         <section class="panel" aria-labelledby="outside-about-title">
                             <h2 class="section-h" id="outside-about-title" data-i18n="outside.about">About this version</h2>
                             <p id="outside-source"></p>
                             <div class="actions">
                                 <button type="button" class="btn btn-secondary btn-sm" id="outside-project" data-i18n="outside.project">Open the project page</button>
+                                <button type="button" class="btn btn-secondary btn-sm" id="outside-logs" data-i18n="support.saveLogs">Save logs for support</button>
                                 <button type="button" class="btn btn-secondary btn-sm" id="outside-help" data-i18n="outside.help">Get help or report a problem</button>
                             </div>
                         </section>
