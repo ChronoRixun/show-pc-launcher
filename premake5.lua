@@ -290,7 +290,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/games/show20.cpp", "./src/launcher/games/show20/show20.cpp",
        "./src/launcher/commands/game_status.cpp",
        "./src/launcher/updater/versioned_update_files.cpp", "./src/launcher/updater/release_channel.cpp",
-       "./src/launcher/updater/release_resolver.cpp", "./src/launcher/updater/release_index.cpp",
+       "./src/launcher/updater/release_resolver.cpp", "./src/launcher/updater/release_index.cpp", "./src/launcher/updater/seen_sequences.cpp",
        "./src/launcher/updater/part_manifest.cpp",
        "./src/launcher/updater/set_manifest.cpp", "./src/launcher/updater/show26_packages.cpp",
        "./src/launcher/updater/show26_sets.cpp", "./src/launcher/updater/update_notice.cpp",
