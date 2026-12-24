@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <set>
+#include <span>
 
 namespace outside
 {
@@ -38,6 +39,12 @@ namespace outside
             if (file.error != paths::path_error::none || !file.present || file.directory || !file.length || file.length > limit) return {};
             std::string bytes(static_cast<std::size_t>(file.length), '\0');
             return paths::read_at(file.pins.back().get(), 0, bytes) ? bytes : std::string{};
+        }
+
+        // Windows itself refused to open or read it. A link or an unsafe path has no Windows error.
+        bool refused_now(const paths::location& found)
+        {
+            return found.error == paths::path_error::access && found.windows_error != ERROR_SUCCESS;
         }
 
         fs::path versions_folder(const fs::path& root)
@@ -196,6 +203,25 @@ namespace outside
         return result;
     }
 
+    std::string unreadable_record(const fs::path& root, const std::string_view version)
+    {
+        const auto refused = [](const fs::path& path)
+        {
+            const auto found = paths::inspect(path, true, true);
+            char first{};
+            return refused_now(found) || (found.error == paths::path_error::none && found.present && !found.directory && found.length &&
+                !paths::read_at(found.pins.back().get(), 0, std::span(&first, 1)));
+        };
+        if (refused(root / "selection.json")) return "selection.json";
+        return is_version(version) && refused(versions_folder(root) / std::string(version) / "package.json") ? "package.json" : "";
+    }
+
+    bool reading_trouble::lasts(const std::chrono::steady_clock::time_point now)
+    {
+        if (!since) since = now;
+        return now - *since >= std::chrono::minutes(1);
+    }
+
     std::string verify(const package& value, const cancel_check& cancelled, std::vector<show23::input_paths::location>* held)
     {
         for (const auto& file : value.files)
@@ -205,12 +231,14 @@ namespace outside
             const auto path = paths::relative_child(value.folder, relative);
             if (!path) return "The record names an unsafe file: " + file.path;
             auto found = paths::inspect(*path, true, true);
+            if (refused_now(found)) return std::string(unreadable) + file.path;
             if (found.error != paths::path_error::none || !found.present || found.directory || found.links != 1)
-                return "Missing or unreadable: " + file.path;
+                return "Missing or replaced: " + file.path;
             if (found.length != file.size) return "Changed: " + file.path;
             const auto hash = paths::sha256(found, cancelled);
             if (cancelled && cancelled()) return "cancelled";
-            if (hash != file.sha256) return "Changed: " + file.path;
+            if (!hash) return std::string(unreadable) + file.path;
+            if (*hash != file.sha256) return "Changed: " + file.path;
             if (held) held->push_back(std::move(found));
         }
         return {};

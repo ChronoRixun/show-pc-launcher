@@ -234,9 +234,9 @@ test('outside games: a normal end says nothing, and each problem has its own tex
     assert.equal(view.id('outside-error').hidden, true);
     for (const language of ['en', 'fr', 'es', 'ru']) {
         view.window.LauncherI18n.setLanguage(language);
-        const texts = ['inUse', 'library', 'program', 'extra', 'withdrawn', 'savesPath', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']
+        const texts = ['inUse', 'library', 'unreadable', 'program', 'extra', 'withdrawn', 'savesPath', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']
             .map(code => view.window.LauncherI18n.t('outside.end.' + code));
-        assert.equal(new Set(texts).size, 12);
+        assert.equal(new Set(texts).size, 13);
         assert.equal(texts.some(text => text.startsWith('outside.')), false);
     }
 });
@@ -344,4 +344,12 @@ test('outside games: a withdrawal noticed only at Play is asked about before any
     unknown.id('fixture16').click();
     await unknown.clock.advance(50);
     assert.match(unknown.id('outside-status').textContent, /running\. We couldn't check/);
+});
+
+test('outside games: a file that is only busy leads to another try, not to a download', async () => {
+    const view = open({ status: { ...ready, playEnd: 'unreadable', playFound: 'Example.exe' } });
+    await show(view);
+    assert.match(view.id('outside-error').textContent, /can't be read right now \(Example\.exe\).*try again/);
+    assert.equal(view.id('outside-play').disabled, false);
+    assert.equal(view.id('outside-download').hidden, true);
 });

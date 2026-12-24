@@ -3,6 +3,7 @@
 #include "list.hpp"
 #include "show23/input_paths.hpp"
 
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -54,6 +55,9 @@ namespace outside
     selection read_selection(const fs::path& root);
     // The record of an installed version, without reading its files; nullopt when missing or damaged.
     std::optional<package> read_package(const fs::path& root, std::string_view version);
+    // The record that is there but can't be read right now, "" when both can: selection.json, or package.json
+    // of `version` unless that is empty.
+    std::string unreadable_record(const fs::path& root, std::string_view version);
 
     // What a ZIP may hold at most. Only the tests use other numbers.
     struct package_limits
@@ -70,13 +74,25 @@ namespace outside
 
     // Every recorded file is there with its size and SHA-256. Files that aren't recorded are not looked at:
     // extra_file() does that. With `held`, every file stays locked against writing, replacing and deleting
-    // from its check until `held` is gone, so that what was checked is what runs.
+    // from its check until `held` is gone, so that what was checked is what runs. A file that is there but
+    // can't be read right now, for instance because a virus scanner has it open, isn't a damaged one: the
+    // answer then starts with `unreadable`, followed by the file.
+    inline constexpr std::string_view unreadable = "Unreadable: ";
     std::string verify(const package& value, const cancel_check& cancelled = {},
                        std::vector<show23::input_paths::location>* held = nullptr);
 
     // The first file or link in the program's folder that the record doesn't have, "" when there is none.
     // Windows would load a foreign library beside the program, so nothing is started with one there.
     std::string extra_file(const package& value);
+
+    // Such a file is usually free again soon. Only when it stays unreadable for a minute, a repair is offered.
+    struct reading_trouble
+    {
+        std::optional<std::chrono::steady_clock::time_point> since;
+
+        // Call each time Play can't read a file; true when that has lasted. Reset `since` when it can.
+        bool lasts(std::chrono::steady_clock::time_point now);
+    };
 
     // Selects the version before, after checking its files; the current one becomes the previous one.
     // "withdrawn" when that version is one of `withdrawn`: going back never leads to a broken version.

@@ -240,6 +240,55 @@ TEST(outside_package_verify_finds_changes_and_a_new_install_repairs_them)
     CHECK(outside::verify(*installed, [] { return true; }) == "cancelled");
 }
 
+TEST(outside_package_a_busy_file_is_not_a_damaged_one)
+{
+    const folder temp;
+    CHECK(install(temp, "0.5.0", program("five")).empty());
+    const auto installed = outside::read_package(temp.root, "0.5.0");
+    CHECK(installed.has_value());
+    if (!installed) return;
+    const auto busy = [](const fs::path& path)
+    {
+        return show23::input_paths::handle(CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    };
+    {
+        const auto other = busy(installed->folder / "Example.exe");
+        CHECK(other && outside::verify(*installed) == "Unreadable: Example.exe");
+        CHECK(outside::unreadable_record(temp.root, "0.5.0").empty());
+    }
+    CHECK(outside::verify(*installed).empty());
+    {
+        // Somebody else locked a part of it: it opens, but reading it fails.
+        const show23::input_paths::handle other(CreateFileW((installed->folder / "Example.exe").c_str(), GENERIC_READ, FILE_SHARE_READ,
+            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        CHECK(other && LockFile(other.get(), 0, 0, 1, 0));
+        CHECK(outside::verify(*installed) == "Unreadable: Example.exe");
+    }
+    CHECK(outside::verify(*installed).empty());
+    {
+        const auto other = busy(temp.root / "versions" / "0.5.0" / "package.json");
+        CHECK(!outside::read_package(temp.root, "0.5.0") && outside::unreadable_record(temp.root, "0.5.0") == "package.json");
+    }
+    {
+        const auto other = busy(temp.root / "selection.json");
+        CHECK(outside::read_selection(temp.root).current.empty() && outside::unreadable_record(temp.root, "") == "selection.json");
+    }
+    CHECK(outside::unreadable_record(temp.root, "0.5.0").empty());
+    // Missing, changed and replaced files are still damage.
+    CHECK(outside::unreadable_record(temp.root, "0.4.0").empty());
+    fs::remove(installed->folder / "Example.exe");
+    CHECK(outside::verify(*installed) == "Missing or replaced: Example.exe");
+    fs::create_directories(installed->folder / "Example.exe");
+    CHECK(outside::verify(*installed) == "Missing or replaced: Example.exe");
+
+    using namespace std::chrono;
+    outside::reading_trouble trouble;
+    const steady_clock::time_point start{hours(5)};
+    CHECK(!trouble.lasts(start) && !trouble.lasts(start + seconds(59)) && trouble.lasts(start + seconds(60)));
+    trouble.since.reset();
+    CHECK(!trouble.lasts(start + hours(1)));
+}
+
 TEST(outside_package_going_back_needs_an_intact_version)
 {
     const folder temp;

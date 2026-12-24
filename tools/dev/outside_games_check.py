@@ -10,6 +10,8 @@ is fetched from anywhere but this script's loopback server.
 import argparse
 import base64
 import contextlib
+import ctypes
+from ctypes import wintypes
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -115,6 +117,22 @@ def info_file(title):
         data += text
     start = 20 + len(table)
     return b"\0PSF" + struct.pack("<IIII", 0x0101, start, start + len(keys), len(fields)) + table + keys + data
+
+
+@contextlib.contextmanager
+def in_use(path):
+    """Holds a file open the way a virus scanner may: nobody else can open it."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
+                                   wintypes.HANDLE]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.CreateFileW(str(path), 0x80000000, 0, None, 3, 0x80, None)
+    assert handle != wintypes.HANDLE(-1).value, ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def player_copy(folder, title="BCUS01089"):
@@ -314,6 +332,16 @@ def check(work, exe, env, name, screenshots=None):
         assert state["playFound"] == "version.dll" and not state["damaged"], state
         assert not (saves / "arguments.txt").exists(), "the program was started"
         (saves / "version.dll").unlink()
+        # Another program has a file open for a moment: no damage and no download, only another try.
+        for name in (folder / PROGRAM, folder.parent / "package.json", data / "outside" / GAME / "selection.json"):
+            with in_use(name):
+                assert launcher.command("play-outside", game) is True
+                state = status(lambda state: state["playEnd"] == "unreadable")
+                assert state["playFound"] == name.name and not state["damaged"], state
+            assert not (saves / "arguments.txt").exists(), "the program was started"
+        play("exit 0")
+        status(lambda state: state["playEnd"] == "finished" and not state["damaged"])
+        (saves / "arguments.txt").unlink()
         (folder / PROGRAM).write_bytes(b"swapped")
         play("exit 0")
         status(lambda state: state["playEnd"] == "program" and state["damaged"])

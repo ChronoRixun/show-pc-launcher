@@ -47,6 +47,8 @@ namespace commands::outside_commands
             std::uint32_t exit_code{};
             // Play found the installed version damaged, or a foreign file in it: the page offers a repair.
             bool damaged{};
+            // Only the worker of this game uses it.
+            outside::reading_trouble trouble;
             std::uint64_t done{}, total{};
             double speed{};
             std::atomic_bool cancel{};
@@ -326,6 +328,18 @@ namespace commands::outside_commands
                 if (!game_channel_commands::offline_mode()) check(entry);
                 return finish(end);
             };
+            // The file is there, but something else has it open. That is no reason for a new download.
+            const auto unreadable = [&](const std::string& found)
+            {
+                if (entry.trouble.lasts(std::chrono::steady_clock::now()))
+                    return damaged("program", std::string(outside::unreadable) + found);
+                log(entry, "verify", std::string(outside::unreadable) + found);
+                {
+                    std::lock_guard lock(entry.mutex);
+                    entry.play_found = found;
+                }
+                return finish("unreadable");
+            };
             const auto stopped = [&entry] { return entry.cancel.load() || shutting_down.load(); };
             const auto root = root_of(entry);
             auto lock_file = outside::lock_folder(root);
@@ -343,14 +357,25 @@ namespace commands::outside_commands
                 entry.unchecked = unchecked;
             }
             if (stopped()) return finish("stopped");
-            const auto version = outside::read_selection(root).current;
-            const auto installed = outside::read_package(root, version);
-            if (!installed) return damaged("program", "no readable record");
+            auto version = outside::read_selection(root).current;
+            auto installed = outside::read_package(root, version);
+            if (!installed)
+            {
+                if (const auto found = outside::unreadable_record(root, version); !found.empty()) return unreadable(found);
+                // Whatever had a record open may just have closed it.
+                version = outside::read_selection(root).current;
+                installed = outside::read_package(root, version);
+            }
+            if (!installed) return damaged("program", "no usable record");
             if (contains(withdrawn_versions(entry), version) && accepted != version) return finish("withdrawn");
             // Every file of the program stays locked from its check until the game has ended.
             std::vector<show23::input_paths::location> held;
             if (const auto failure = outside::verify(*installed, stopped, &held); !failure.empty())
-                return failure == "cancelled" ? finish("stopped") : damaged("program", failure);
+            {
+                if (failure == "cancelled") return finish("stopped");
+                return failure.starts_with(outside::unreadable) ? unreadable(failure.substr(outside::unreadable.size())) : damaged("program", failure);
+            }
+            entry.trouble.since.reset();
             auto copy = check_saved_copy(entry);
             const bool fits = copy.problem.empty();
             const auto game = copy.folder, eboot = copy.eboot;
