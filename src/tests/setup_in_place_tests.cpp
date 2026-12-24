@@ -209,6 +209,21 @@ TEST(portable_switch_copies_ordinary_user_data_and_updates_marker)
     CHECK(!fs::exists(portable / "portable.marker"));
 }
 
+TEST(portable_switch_leaves_show26_and_its_saves_in_both_places)
+{
+    fixture f;
+    const auto local = f.root / "local";
+    const auto portable = f.root / "portable";
+    const auto save = std::filesystem::path("data") / "games" / "show26" / "data" / "_sd" / "save.dat";
+    write(local / "user" / "settings.json", "settings");
+    write(local / save, "one season");
+    write(portable / save, "another season");
+    CHECK(commands::switch_data_root(local, portable, true, true) == nullptr);
+    CHECK(read(portable / "user" / "settings.json") == "settings");
+    CHECK(read(portable / save) == "another season");
+    CHECK(read(local / save) == "one season");
+}
+
 TEST(mod_folder_resolution_checks_identity_directory_type_and_links)
 {
     fixture f;
