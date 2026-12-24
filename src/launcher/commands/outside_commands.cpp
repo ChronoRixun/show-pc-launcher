@@ -629,7 +629,10 @@ namespace commands::outside_commands
             add(tile, "playableVersion", entry.game->copy.version, a);
             add(tile, "updateVersion", "", a);
             rapidjson::Value art(rapidjson::kObjectType);
-            for (const auto* kind : {"card", "banner", "thumb"}) add(art, kind, "", a);
+            // Drawn by us (art/tiles/build.py), until the author has art of their own.
+            add(art, "card", key + "-card.png", a);
+            add(art, "banner", "", a);
+            add(art, "thumb", key + "-thumb.png", a);
             tile.AddMember("art", art, a);
             rapidjson::Value features(rapidjson::kObjectType);
             for (const auto* feature : {"cardImport", "mods", "unlockAllCards", "removeCopy", "setupPackages", "versions", "matchData",

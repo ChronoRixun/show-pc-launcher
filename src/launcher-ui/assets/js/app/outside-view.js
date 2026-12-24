@@ -65,6 +65,13 @@
         const busy = working(status) || view.acting;
         const author = desc.outside.author;
         $('outside-title').textContent = desc.displayName;
+        const card = desc.art.card;
+        $('outside-card').hidden = !card;
+        $('outside-art').hidden = !!card;
+        if (card) {
+            $('outside-card').setAttribute('src', './assets/img/' + card);
+            $('outside-card').setAttribute('srcset', './assets/img/' + card.replace(/\.png$/, '-2x.png') + ' 2x');
+        }
         $('outside-art').textContent = 'M' + (/(\d+)/.exec(desc.displayName) || ['', ''])[1];
         $('outside-credit').textContent = t('outside.credit', { author });
         $('outside-copy').textContent = t('outside.ownCopy', { id: desc.titleId, version: desc.playableVersion });

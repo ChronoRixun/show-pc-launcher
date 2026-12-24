@@ -395,3 +395,20 @@ test('outside games: another title on the box is named in one small line', async
     await show(same);
     assert.equal(same.id('outside-original').hidden, true);
 });
+
+test('outside games: a tile shows its art, and letters when there is none', async () => {
+    const drawn = { ...outside, art: { card: 'fixture16-card.png', banner: '', thumb: 'fixture16-thumb.png' } };
+    const view = open({ games: [show23, drawn] });
+    await show(view);
+    const thumb = view.id('fixture16').querySelector('.nav-thumb');
+    assert.equal(thumb.getAttribute('src'), './assets/img/fixture16-thumb.png');
+    assert.equal(thumb.getAttribute('srcset'), './assets/img/fixture16-thumb-2x.png 2x');
+    assert.equal(view.id('outside-card').getAttribute('src'), './assets/img/fixture16-card.png');
+    assert.equal(view.id('outside-card').hidden, false);
+    assert.equal(view.id('outside-art').hidden, true);
+    const plain = open();
+    await show(plain);
+    assert.equal(plain.id('fixture16').querySelector('.nav-thumb').textContent, 'M16');
+    assert.equal(plain.id('outside-card').hidden, true);
+    assert.equal(plain.id('outside-art').hidden, false);
+});

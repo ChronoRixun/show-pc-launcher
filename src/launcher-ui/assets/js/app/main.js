@@ -163,6 +163,21 @@
         return { tone: 'warn', key: 'game.notReady' };
     }
 
+    // A game's small picture in the list, or letters when it has none.
+    function navThumb(file, letters) {
+        if (!file) {
+            const blank = make('span', 'nav-thumb nav-thumb-blank', letters);
+            blank.setAttribute('aria-hidden', 'true');
+            return blank;
+        }
+        const thumb = make('img', 'nav-thumb');
+        thumb.setAttribute('src', artPath(file));
+        thumb.setAttribute('srcset', artPath(retina(file)) + ' 2x');
+        thumb.setAttribute('alt', '');
+        thumb.setAttribute('draggable', 'false');
+        return thumb;
+    }
+
     // Outside games have their own page and commands (outside-view.js); here they are only names in the list.
     function addOutsideGames(list) {
         for (const desc of window.OutsideView?.games() || []) {
@@ -171,9 +186,7 @@
             button.id = desc.key;
             button.dataset.page = 'outside';
             button.dataset.game = desc.key;
-            const thumb = make('span', 'nav-thumb nav-thumb-blank', 'M' + (/(\d+)/.exec(desc.displayName) || ['', ''])[1]);
-            thumb.setAttribute('aria-hidden', 'true');
-            button.appendChild(thumb);
+            button.appendChild(navThumb(desc.art.thumb, 'M' + (/(\d+)/.exec(desc.displayName) || ['', ''])[1]));
             const label = make('span', 'nav-game-text');
             label.appendChild(make('span', 'nav-label', desc.displayName));
             label.appendChild(make('span', 'nav-outside', t('outside.by', { author: desc.outside.author })));
@@ -201,19 +214,7 @@
             button.dataset.page = 'game';
             button.dataset.game = desc.key;
             // The sidebar uses the small thumb drawn for it, else the card scaled down.
-            const thumbArt = desc.art.thumb || desc.art.card;
-            if (thumbArt) {
-                const thumb = make('img', 'nav-thumb');
-                thumb.setAttribute('src', artPath(thumbArt));
-                thumb.setAttribute('srcset', artPath(retina(thumbArt)) + ' 2x');
-                thumb.setAttribute('alt', '');
-                thumb.setAttribute('draggable', 'false');
-                button.appendChild(thumb);
-            } else {
-                const thumb = make('span', 'nav-thumb nav-thumb-blank', initials(desc.displayName));
-                thumb.setAttribute('aria-hidden', 'true');
-                button.appendChild(thumb);
-            }
+            button.appendChild(navThumb(desc.art.thumb || desc.art.card, initials(desc.displayName)));
             const label = make('span', 'nav-game-text');
             label.appendChild(make('span', 'nav-label', desc.displayName));
             const cardStatus = make('span', 'nav-card-status');
