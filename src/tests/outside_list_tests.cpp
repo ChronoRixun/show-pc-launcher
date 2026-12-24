@@ -332,6 +332,16 @@ TEST(outside_choice_never_goes_back_unless_the_version_was_withdrawn)
     CHECK(switched_off.withdrawn && switched_off.state == status::not_offered && !switched_off.found);
 }
 
+TEST(outside_withdrawn_versions_are_remembered_as_a_whole)
+{
+    const auto answer = outside::choose(parsed(list({game({release("0.4.4")}, {"0.5.0", "0.4.1"})})), fixture, "0.4.4", launcher);
+    CHECK(answer.listed && !answer.withdrawn && answer.withdrawn_versions == std::vector<std::string>({"0.5.0", "0.4.1"}));
+    CHECK(!outside::choose(parsed(list({})), fixture, "0.4.4", launcher).listed);
+    CHECK(outside::join_versions(answer.withdrawn_versions) == "0.5.0,0.4.1" && outside::join_versions({}).empty());
+    CHECK(outside::split_versions("0.5.0,0.4.1") == answer.withdrawn_versions);
+    CHECK(outside::split_versions(",x,0.5.0,,../0.4,") == std::vector<std::string>{"0.5.0"} && outside::split_versions("").empty());
+}
+
 TEST(outside_choice_keeps_to_the_compiled_in_repository)
 {
     const auto moved = parsed(list({game({release("0.5.0")}, {}, true, {fixture.game, "somebody-else/example-game"})}));

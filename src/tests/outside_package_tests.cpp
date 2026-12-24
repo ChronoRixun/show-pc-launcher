@@ -95,10 +95,10 @@ TEST(outside_package_installs_updates_and_goes_back)
     selected = outside::read_selection(temp.root);
     CHECK(selected.current == "0.5.0" && selected.previous == "0.4.0");
 
-    CHECK(outside::restore(temp.root).empty());
+    CHECK(outside::restore(temp.root, {}).empty());
     selected = outside::read_selection(temp.root);
     CHECK(selected.current == "0.4.0" && selected.previous == "0.5.0");
-    CHECK(outside::restore(temp.root).empty());
+    CHECK(outside::restore(temp.root, {}).empty());
 
     // Only the selected version and the one before stay.
     CHECK(install(temp, "0.6.0", program("six")).empty());
@@ -189,12 +189,12 @@ TEST(outside_package_verify_finds_changes_and_a_new_install_repairs_them)
 TEST(outside_package_going_back_needs_an_intact_version)
 {
     const folder temp;
-    CHECK(!outside::restore(temp.root).empty());
+    CHECK(!outside::restore(temp.root, {}).empty());
     CHECK(install(temp, "0.4.0", program("four")).empty());
-    CHECK(!outside::restore(temp.root).empty());
+    CHECK(!outside::restore(temp.root, {}).empty());
     CHECK(install(temp, "0.5.0", program("five")).empty());
     write(temp.root / "versions" / "0.4.0" / "program" / "Example.exe", "FOUR");
-    CHECK(!outside::restore(temp.root).empty());
+    CHECK(!outside::restore(temp.root, {}).empty());
     CHECK(outside::read_selection(temp.root).current == "0.5.0");
 }
 
@@ -222,4 +222,18 @@ TEST(outside_package_ignores_damaged_records)
     CHECK(!outside::read_package(temp.root, "../0.5.0"));
     write(temp.root / "selection.json", R"({"schema":1,"current":"../../x","previous":""})");
     CHECK(outside::read_selection(temp.root).current.empty());
+}
+
+TEST(outside_package_never_goes_back_to_a_withdrawn_version)
+{
+    // 0.5.0 was installed and then withdrawn; the player switched to 0.4.4, so 0.5.0 is the version before.
+    const folder temp;
+    CHECK(install(temp, "0.5.0", program("five")).empty());
+    CHECK(install(temp, "0.4.4", program("four")).empty());
+    CHECK(outside::read_selection(temp.root).previous == "0.5.0");
+    CHECK(outside::restore(temp.root, {"0.5.0"}) == "withdrawn");
+    CHECK(outside::restore(temp.root, {"0.4.0", "0.5.0"}) == "withdrawn");
+    CHECK(outside::read_selection(temp.root).current == "0.4.4");
+    CHECK(outside::restore(temp.root, {"0.4.0"}).empty());
+    CHECK(outside::read_selection(temp.root).current == "0.5.0");
 }

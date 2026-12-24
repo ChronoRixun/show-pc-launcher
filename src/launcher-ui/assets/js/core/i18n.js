@@ -91,6 +91,7 @@
                 "confirm": "This program is made by {{author}}, not by us. It runs on your PC with the same rights as any program you start. We check that you get exactly the file we listed.",
                 "confirmDownload": "Download",
                 "error": {
+                    "restoreWithdrawn": "The version before turned out to have a problem, so we don't go back to it.",
                     "list": "We couldn't read our list of checked versions, so there's nothing new to offer. Try again later. An installed version still works.",
                     "download": "The download didn't finish, or the file wasn't the one we listed. Try again.",
                     "space": "There isn't enough free space on this drive.",
@@ -1669,6 +1670,7 @@
                 "confirm": "Ce programme est créé par {{author}}, pas par nous. Il s’exécute sur votre PC avec les mêmes droits que tout programme que vous lancez. Nous vérifions que vous recevez exactement le fichier de notre liste.",
                 "confirmDownload": "Télécharger",
                 "error": {
+                    "restoreWithdrawn": "La version précédente présente un problème ; nous n’y revenons donc pas.",
                     "list": "Impossible de lire notre liste de versions vérifiées : aucune nouveauté à proposer. Réessayez plus tard. Une version installée fonctionne toujours.",
                     "download": "Le téléchargement ne s’est pas terminé, ou le fichier n’était pas celui de notre liste. Réessayez.",
                     "space": "Il n’y a pas assez d’espace libre sur ce lecteur.",
@@ -3247,6 +3249,7 @@
                 "confirm": "Este programa es de {{author}}, no nuestro. Se ejecuta en tu PC con los mismos permisos que cualquier programa que inicies. Comprobamos que recibes exactamente el archivo de nuestra lista.",
                 "confirmDownload": "Descargar",
                 "error": {
+                    "restoreWithdrawn": "La versión anterior tiene un problema, así que no volvemos a ella.",
                     "list": "No pudimos leer nuestra lista de versiones comprobadas, así que no hay nada nuevo que ofrecer. Inténtalo más tarde. La versión instalada sigue funcionando.",
                     "download": "La descarga no terminó o el archivo no era el de nuestra lista. Inténtalo de nuevo.",
                     "space": "No hay suficiente espacio libre en esta unidad.",
@@ -4825,6 +4828,7 @@
                 "confirm": "Эту программу создаёт {{author}}, а не мы. Она работает на вашем ПК с теми же правами, что и любая запущенная вами программа. Мы проверяем, что вы получаете именно файл из нашего списка.",
                 "confirmDownload": "Загрузить",
                 "error": {
+                    "restoreWithdrawn": "В предыдущей версии обнаружена проблема, поэтому мы к ней не возвращаемся.",
                     "list": "Не удалось прочитать наш список проверенных версий, поэтому предложить нечего. Попробуйте позже. Установленная версия по-прежнему работает.",
                     "download": "Загрузка не завершилась, или файл оказался не из нашего списка. Попробуйте ещё раз.",
                     "space": "На этом диске недостаточно свободного места.",

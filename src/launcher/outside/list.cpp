@@ -182,6 +182,8 @@ namespace outside
         offer result;
         const auto* entry = list.find(game);
         // A withdrawn version stays marked even while the game is switched off.
+        result.listed = entry != nullptr;
+        if (entry) result.withdrawn_versions = entry->withdrawn;
         result.withdrawn = entry && std::ranges::find(entry->withdrawn, installed) != entry->withdrawn.end();
         if (!entry || !entry->offered || entry->releases.empty())
         {
@@ -207,6 +209,26 @@ namespace outside
         result.state = status::available;
         result.found = *newest;
         return result;
+    }
+
+    std::string join_versions(const std::vector<std::string>& versions)
+    {
+        std::string text;
+        for (const auto& version : versions) text += (text.empty() ? "" : ",") + version;
+        return text;
+    }
+
+    std::vector<std::string> split_versions(std::string_view text)
+    {
+        std::vector<std::string> versions;
+        while (!text.empty())
+        {
+            const auto comma = text.find(',');
+            const auto version = text.substr(0, comma);
+            if (is_version(version)) versions.emplace_back(version);
+            text = comma == text.npos ? std::string_view{} : text.substr(comma + 1);
+        }
+        return versions;
     }
 
     std::string download_url(const source& game, const release& value, const std::string_view origin)

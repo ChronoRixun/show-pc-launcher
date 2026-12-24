@@ -56,5 +56,6 @@ namespace outside
     std::string verify(const package& value, const cancel_check& cancelled = {});
 
     // Selects the version before, after checking its files; the current one becomes the previous one.
-    std::string restore(const fs::path& root, const cancel_check& cancelled = {});
+    // "withdrawn" when that version is one of `withdrawn`: going back never leads to a broken version.
+    std::string restore(const fs::path& root, const std::vector<std::string>& withdrawn, const cancel_check& cancelled = {});
 }

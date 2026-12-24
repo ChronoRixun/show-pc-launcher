@@ -67,7 +67,7 @@ Each game has its own folder under the launcher's data folder, `outside\<game>`:
 | `selection.json` | The version Play starts and the one before it |
 | `downloads\` | The ZIP while it is being downloaded and unpacked |
 
-The launcher downloads the one ZIP the player was shown, from the author's release. Before unpacking it checks size and SHA-256 against the signed list and keeps the file locked until it's unpacked. Names that would leave the folder, repeat on Windows or aren't plain file names are refused. The new version is unpacked beside the installed ones and selected as the last step, so a failure or Cancel leaves the old one in place. The current version and the one before are kept. **Go back** checks the earlier version's files and selects it.
+The launcher downloads the one ZIP the player was shown, from the author's release. Before unpacking it checks size and SHA-256 against the signed list and keeps the file locked until it's unpacked. Names that would leave the folder, repeat on Windows or aren't plain file names are refused. The new version is unpacked beside the installed ones and selected as the last step, so a failure or Cancel leaves the old one in place. The current version and the one before are kept. **Go back** checks the earlier version's files and selects it. The withdrawn versions of the last list are remembered (`outside-<game>-withdrawn`), so a broken version stays marked without a connection, and Go back never leads to one.
 
 ## The player's copy
 

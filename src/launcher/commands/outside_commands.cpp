@@ -85,12 +85,6 @@ namespace commands::outside_commands
             return entry == sessions().end() ? nullptr : &entry->second;
         }
 
-        // The withdrawn version is remembered, so that the notice stays without a connection.
-        std::string withdrawn_key(const session& entry)
-        {
-            return "outside-" + std::string(entry.game->game) + "-withdrawn";
-        }
-
         std::string property(const session& entry, const char* name)
         {
             return "outside-" + std::string(entry.game->game) + "-" + name;
@@ -99,6 +93,18 @@ namespace commands::outside_commands
         std::string load(const session& entry, const char* name)
         {
             return utils::properties::load(property(entry, name)).value_or("");
+        }
+
+        // The withdrawn versions of the last list that could be read. They are remembered, so that a broken
+        // version stays marked without a connection, and also as the version before.
+        std::vector<std::string> withdrawn_versions(const session& entry)
+        {
+            return outside::split_versions(load(entry, "withdrawn"));
+        }
+
+        bool contains(const std::vector<std::string>& versions, const std::string& version)
+        {
+            return std::ranges::find(versions, version) != versions.end();
         }
 
         outside::copy_result check_saved_copy(const session& entry)
@@ -156,7 +162,8 @@ namespace commands::outside_commands
             const auto installed = outside::read_selection(root_of(entry)).current;
             auto answer = outside::look_up(*entry.game, installed, launcher_update::running_version());
             const bool answered = answer.state != outside::status::unavailable && answer.state != outside::status::off;
-            if (answered) utils::properties::store(withdrawn_key(entry), answer.withdrawn ? installed : std::string{});
+            if (answered && answer.listed)
+                utils::properties::store(property(entry, "withdrawn"), outside::join_versions(answer.withdrawn_versions));
             std::lock_guard lock(entry.mutex);
             entry.answer = std::move(answer);
             return answered ? std::string{} : std::string("list");
@@ -213,7 +220,7 @@ namespace commands::outside_commands
         void write_status(session& entry, rapidjson::Document& response)
         {
             const auto selected = outside::read_selection(root_of(entry));
-            const auto withdrawn = utils::properties::load(withdrawn_key(entry)).value_or("");
+            const auto withdrawn = withdrawn_versions(entry);
             const auto folder = load(entry, "folder"), eboot = load(entry, "eboot");
             response.SetObject();
             auto& a = response.GetAllocator();
@@ -221,7 +228,8 @@ namespace commands::outside_commands
             add(response, "game", entry.game->game, a);
             add(response, "installed", selected.current, a);
             add(response, "previous", selected.previous, a);
-            response.AddMember("withdrawn", !selected.current.empty() && withdrawn == selected.current, a);
+            response.AddMember("withdrawn", contains(withdrawn, selected.current), a);
+            response.AddMember("previousWithdrawn", contains(withdrawn, selected.previous), a);
             add(response, "work", name(entry.active), a);
             add(response, "error", entry.error, a);
             // The saved copy is looked at once per start and after every Set up.
@@ -359,9 +367,17 @@ namespace commands::outside_commands
             std::lock_guard lock(entry->mutex);
             response.SetBool(start(*entry, work::restoring, [entry]
             {
-                const auto failure = outside::restore(root_of(*entry), [] { return shutting_down.load(); });
-                if (failure.empty()) utils::properties::store(withdrawn_key(*entry), "");
-                return failure.empty() ? std::string{} : log(*entry, "restore", failure);
+                const auto failure = outside::restore(root_of(*entry), withdrawn_versions(*entry), [] { return shutting_down.load(); });
+                if (failure == "withdrawn") return log(*entry, "restoreWithdrawn", failure);
+                if (!failure.empty()) return log(*entry, "restore", failure);
+                // The last answer was about the other version.
+                if (!game_channel_commands::offline_mode()) check(*entry);
+                else
+                {
+                    std::lock_guard changed(entry->mutex);
+                    entry->answer.reset();
+                }
+                return std::string{};
             }));
         });
         ui.add_command("setup-outside", [](const rapidjson::Value& value, rapidjson::Document& response)

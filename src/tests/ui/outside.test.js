@@ -119,6 +119,10 @@ test('outside games: a withdrawn version is named, with the way out when there i
     view.id('outside-restore').click();
     await settle();
     assert.deepEqual({ ...view.sent('restore-outside')[0].payload }, { game: 'fixture16' });
+
+    const broken = open({ status: { installed: '0.4.4', list: 'upToDate', previous: '0.5.0', previousWithdrawn: true } });
+    await show(broken);
+    assert.equal(broken.id('outside-restore').hidden, true, 'a withdrawn version is never the way back');
 });
 
 test('outside games: a download shows its progress and can be cancelled', async () => {

@@ -239,9 +239,10 @@ namespace outside
         return select();
     }
 
-    std::string restore(const fs::path& root, const cancel_check& cancelled)
+    std::string restore(const fs::path& root, const std::vector<std::string>& withdrawn, const cancel_check& cancelled)
     {
         const auto selected = read_selection(root);
+        if (std::ranges::find(withdrawn, selected.previous) != withdrawn.end()) return "withdrawn";
         const auto previous = read_package(root, selected.previous);
         if (!previous) return "There is no earlier version.";
         if (auto failure = verify(*previous, cancelled); !failure.empty()) return failure;

@@ -271,8 +271,16 @@ def check(work, exe, env, name, screenshots=None):
         assert launcher.command("download-outside", {**game, "version": "0.5.1"}) is True
         state = status(lambda state: state["installed"] == "0.5.1")
         assert state["previous"] == "0.5.0" and not state["withdrawn"], state
+        # Going back never leads to the withdrawn version, not even without a connection to the list.
+        assert state["previousWithdrawn"], state
         assert launcher.command("restore-outside", game) is True
-        status(lambda state: state["installed"] == "0.5.0")
+        state = status(lambda state: state["error"] == "restoreWithdrawn")
+        assert state["installed"] == "0.5.1", state
+        feed.publish_list([second])
+        click("outside-check")
+        status(lambda state: not state["previousWithdrawn"] and state["list"] == "upToDate")
+        assert launcher.command("restore-outside", game) is True
+        status(lambda state: state["installed"] == "0.5.0" and state["latest"] == "0.5.1")
         assert (saves / "my-save.dat").read_bytes() == b"progress"
 
         # The support ZIP has the program's logs, without saves and without a value shaped like a key.

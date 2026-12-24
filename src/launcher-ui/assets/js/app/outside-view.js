@@ -4,7 +4,7 @@
     'use strict';
 
     const POLL_MS = 400;
-    const ERRORS = new Set(['list', 'download', 'space', 'install', 'restore', 'failed']);
+    const ERRORS = new Set(['list', 'download', 'space', 'install', 'restore', 'restoreWithdrawn', 'failed']);
 
     const COPY_PROBLEMS = new Set(['folder', 'encryptedImage', 'image', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete',
         'path', 'eboot', 'ebootEncrypted', 'ebootFormat', 'ebootOther']);
@@ -85,7 +85,7 @@
         $('outside-cancel').hidden = !(loading || status.work === 'installing');
         $('outside-check').hidden = !!status.offline;
         $('outside-check').disabled = busy;
-        $('outside-restore').hidden = !status.previous || busy;
+        $('outside-restore').hidden = !status.previous || !!status.previousWithdrawn || busy;
         $('outside-restore').textContent = t('outside.restore', { version: status.previous });
         const playing = status.work === 'starting' || status.work === 'playing';
         $('outside-play').hidden = !status.installed || playing;

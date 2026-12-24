@@ -92,12 +92,19 @@ namespace outside
         std::optional<release> found; // only with `available`
         std::string needs_launcher, needs_version;
         bool withdrawn{}; // the installed version was withdrawn
+        // Every withdrawn version of the game, for the launcher to remember; only when the list has the game.
+        bool listed{};
+        std::vector<std::string> withdrawn_versions;
         std::string error; // technical, for the log
     };
 
     // What to offer for `game` with `installed` ("" when none). The newest listed version, when it is
     // newer than the installed one, or when the installed one was withdrawn: then also an older one.
     offer choose(const document& list, const source& game, std::string_view installed, std::string_view launcher);
+
+    // The withdrawn versions as one setting ("0.4.9,0.5.0") and back. Anything that isn't a version is dropped.
+    std::string join_versions(const std::vector<std::string>& versions);
+    std::vector<std::string> split_versions(std::string_view text);
 
     // GitHub's address of a listed file, made from the compiled-in repository.
     std::string download_url(const source& game, const release& value, std::string_view origin = "https://github.com");
