@@ -1,6 +1,7 @@
 #pragma once
 
 #include "updater/release_index.hpp"
+#include "updater/seen_sequences.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -127,8 +128,7 @@ namespace outside
         std::function<std::string()> base; // "https://releases.aethyrion.org/v1"; empty: none
         std::function<std::int64_t()> wall_clock;
         std::function<std::vector<release_index::public_key>()> keys;
-        std::function<std::optional<std::string>(const std::string& key)> load;
-        std::function<void(const std::string& key, const std::string& value)> store;
+        release_index::seen_sequences* seen{};
         std::function<void(const std::string& line)> note;
     };
 

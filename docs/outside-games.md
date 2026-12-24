@@ -45,7 +45,7 @@ Outside games are made, published and supported by other authors. The launcher l
 
 The signature is Ed25519, with the release index's keys. It covers the line `show-pc-outside-games-v1` with its line break, followed by the exact bytes of the file. So a signed release index or test kit can't pass as this list, and this list can't pass as one of them.
 
-The launcher checks the size, the signature, the format, the expiry by this PC's clock, and then the sequence, which must not be lower than the highest one seen (`outside-games-sequence`). After any failure nothing new is offered. Installed versions stay playable.
+The launcher checks the size, the signature, the format, the expiry by this PC's clock, and then the sequence, which must not be lower than the highest one seen (`outside-games-sequence`). The numbers are kept by `updater/seen_sequences.hpp`. After any failure nothing new is offered. Installed versions stay playable.
 
 ## Adding a version
 

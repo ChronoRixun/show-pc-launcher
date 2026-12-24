@@ -3,7 +3,6 @@
 
 #include <initializer_list>
 #include <limits>
-#include <mutex>
 #include <set>
 
 namespace outside
@@ -88,16 +87,6 @@ namespace outside
             return result;
         }
 
-        std::optional<std::uint64_t> stored_sequence(const io& io)
-        {
-            const auto value = io.load ? io.load(sequence_key) : std::nullopt;
-            if (!value || !only(*value, "0123456789", 16)) return std::nullopt;
-            const auto number = std::stoull(*value);
-            return number <= release_index::max_sequence ? std::optional(number) : std::nullopt;
-        }
-
-        // Held while the highest sequence is compared and stored.
-        std::mutex sequence_mutex;
     }
 
     const listing* document::find(const source& game) const
@@ -250,7 +239,7 @@ namespace outside
             return std::nullopt;
         };
         const auto base = io.base ? io.base() : std::string{};
-        if (base.empty() || !io.get) return refused("no list host in this build");
+        if (base.empty() || !io.get || !io.seen) return refused("no list host in this build");
         const auto read = [&](const std::string& name, std::string& body)
         {
             auto answer = io.get(base + "/" + name);
@@ -265,12 +254,12 @@ namespace outside
 
         const auto now = io.wall_clock ? io.wall_clock() : (std::numeric_limits<std::int64_t>::max)();
         const auto keys = io.keys ? io.keys() : std::vector<release_index::public_key>{};
-        std::lock_guard lock(sequence_mutex);
-        const auto seen = stored_sequence(io);
+        const auto lock = io.seen->lock();
+        const auto seen = io.seen->highest(sequence_key);
         std::string why;
         auto result = check(body, signature, now, seen, keys, why);
         if (!result) return refused(why);
-        if ((!seen || result->sequence > *seen) && io.store) io.store(sequence_key, std::to_string(result->sequence));
+        io.seen->accepted(sequence_key, result->sequence);
         if (io.note) io.note(std::format("outside games: list used, sequence {}, {} games", result->sequence, result->games.size()));
         error.clear();
         return result;

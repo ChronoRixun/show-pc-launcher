@@ -49,6 +49,15 @@ namespace outside
 
         const io& sources()
         {
+            static release_index::seen_sequences seen{{
+                [](const std::string& key) { return utils::properties::load(key); },
+                [](const std::string& key, const std::uint64_t value)
+                {
+                    utils::properties::store_if_higher(key, value, release_index::max_sequence);
+                },
+                utils::properties::readable,
+                [](const std::string& line) { utils::logger::write("{}", line); },
+            }};
             static const io value{
                 get,
                 list_base,
@@ -65,8 +74,7 @@ namespace outside
 #endif
                     return keys;
                 },
-                [](const std::string& key) { return utils::properties::load(key); },
-                [](const std::string& key, const std::string& value) { utils::properties::store(key, value); },
+                &seen,
                 [](const std::string& line) { utils::logger::write("{}", line); },
             };
             return value;

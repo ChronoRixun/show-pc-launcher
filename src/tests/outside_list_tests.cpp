@@ -101,6 +101,17 @@ namespace
         std::map<std::string, std::string> properties;
         std::vector<std::string> asked, notes;
         std::int64_t now = *release_index::parse_utc(now_text);
+        bool readable{true};
+        release_index::seen_sequences seen{{
+            [this](const std::string& key) -> std::optional<std::string>
+            {
+                const auto found = properties.find(key);
+                return !readable || found == properties.end() ? std::nullopt : std::optional(found->second);
+            },
+            [this](const std::string& key, const std::uint64_t value) { if (readable) properties[key] = std::to_string(value); },
+            [this] { return readable; },
+            [this](const std::string& line) { notes.push_back(line); },
+        }};
 
         void publish(const std::string& body, const std::string& signature)
         {
@@ -120,12 +131,7 @@ namespace
                 [] { return std::string(base); },
                 [this] { return now; },
                 [] { return std::vector{current.pub, next.pub}; },
-                [this](const std::string& key) -> std::optional<std::string>
-                {
-                    const auto found = properties.find(key);
-                    return found == properties.end() ? std::nullopt : std::optional(found->second);
-                },
-                [this](const std::string& key, const std::string& value) { properties[key] = value; },
+                &seen,
                 [this](const std::string& line) { notes.push_back(line); },
             };
         }
@@ -252,6 +258,27 @@ TEST(outside_list_problems_never_ask_anybody_else)
     io.base = [] { return std::string{}; };
     std::string error;
     CHECK(!outside::fetch(io, error) && unconfigured.asked.empty());
+}
+
+TEST(outside_list_uses_the_numbers_seen_so_far)
+{
+    const auto serve = [](host& server, const std::uint64_t sequence)
+    {
+        const auto body = list({game({release("0.5.0")})}, sequence);
+        server.publish(body, sign(current, body));
+        return server.fetch().has_value();
+    };
+    host server;
+    CHECK(serve(server, 6) && server.properties[outside::sequence_key] == "6");
+    server.properties.clear();
+    CHECK(!serve(server, 5) && server.notes.back().find("is lower than 6") != std::string::npos);
+    CHECK(serve(server, 6) && server.properties[outside::sequence_key] == "6");
+
+    // A player whose settings can't be read still gets a valid list, and the log says so.
+    host unreadable;
+    unreadable.readable = false;
+    CHECK(serve(unreadable, 6) && std::ranges::any_of(unreadable.notes, [](const std::string& line) { return line.find("can't be read") != line.npos; }));
+    CHECK(!serve(unreadable, 5));
 }
 
 TEST(outside_list_is_strict)
