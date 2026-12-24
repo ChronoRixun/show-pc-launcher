@@ -8831,7 +8831,8 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
                 # settings allowlist. Saves, certificates and properties.json never join the ZIP.
                 logs = install / "data" / "logs"
                 profile = os.environ.get("USERPROFILE", "")
-                for suffix in ("20991211-090000-22345-1", "20991212-090000-22346-1"):
+                runs = ("20991210-090000-22344-1", "20991211-090000-22345-1", "20991212-090000-22346-1")
+                for suffix in runs:
                     write(logs / f"engine-{suffix}.log", b"engine run\n")
                     write(logs / f"server-console-{suffix}.log", b"server run\n")
                 engine = install / "data" / "profiles" / "default" / "engine"
@@ -8863,8 +8864,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
                 assert "Settings files: included" in readme, readme
                 assert not any("save.dat" in name or ".pem" in name or "properties.json" in name
                                for name in saved), saved
-                # The two newer runs and the Play before them: at least three, whatever their age.
-                assert len([name for name in saved if name.startswith("logs/engine-")]) == 3, saved
+                assert {f"logs/{part}-{suffix}.log" for suffix in runs for part in ("engine", "server-console")} <= set(saved), saved
                 if profile:
                     assert profile.lower() not in ini.lower(), ini
                 return {"plan": plan["files"], "saved": saved, "readme": readme.splitlines()[:10]}
