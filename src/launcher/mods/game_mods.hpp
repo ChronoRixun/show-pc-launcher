@@ -112,6 +112,10 @@ namespace game_mods
                                       const std::filesystem::path& base = {}, const archive::secret* password = nullptr,
                                       error_detail* detail = nullptr, bool folder_files = false, std::string_view game = {});
 
+    // Removes the hidden folders of imports that never ended, for example because the launcher was closed.
+    // The caller makes sure that no import runs for this game.
+    void remove_unfinished_imports(const std::filesystem::path& game_dir);
+
     // As import, for a pack the launcher makes itself: `make` fills a new folder inside the staging folder
     // (its name becomes the pack's folder name), then the pack passes the same checks.
     std::optional<std::string> import_made(const std::filesystem::path& game_dir, std::string_view name,

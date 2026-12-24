@@ -1380,8 +1380,9 @@ target.write_text('translated')
 def show26_korean_zip(work, exe, env, name):
     """The Korean community's ZIP through Add mod: the package's tool makes the pack, with progress, errors and a refusal
     from a package that has no tool. A stand-in tool and a synthetic manifest; the real ones are tested by hand."""
-    root = work / "korean-zip"
-    dump = root / "app0"
+    # A Korean player's folders: spaces and square brackets everywhere.
+    root = work / "MLB THE SHOW [KR 066]"
+    dump = root / "Show 26 [app0]"
     write(dump / "eboot.bin", b"synthetic executable")
     write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
     write(dump / "PS5/UI/FRONTEND/FRONTEND.LANG_EN", b"original text")
@@ -1395,7 +1396,7 @@ def show26_korean_zip(work, exe, env, name):
             target.writestr("KR_066_FINAL/manifest.json", contents)
         return path
 
-    good, other = archive("korean.zip", manifest), archive("korean 067.zip", manifest.replace(b"v1", b"v2"))
+    good, other = archive("MLB26_KR_066 [final] 1.zip", manifest), archive("MLB26_KR_067 [new].zip", manifest.replace(b"v1", b"v2"))
     game = {"game": "show26"}
     evidence = {}
     for version, tools in (("0.1.9", None), ("0.1.10", {"tools/korean26.py": KOREAN_TOOL})):
@@ -1443,12 +1444,25 @@ def show26_korean_zip(work, exe, env, name):
                 expect((job["errorCode"], job.get("errorValues")), (code, values))
                 expect(launcher.command("get-mods", game)["mods"], [])
             wish.unlink()
+            # A half import from a launcher that was closed: gone as soon as the page lists the mods.
+            write(mods / ".staging-0a1b2c3d/korean-translation-066/PS5/A.TXT", b"half")
+            expect(launcher.command("get-mods", game)["mods"], [])
+            assert not (mods / ".staging-0a1b2c3d").exists(), list(mods.iterdir())
             job, percents = add(good)
             expect((job["name"], job.get("errorCode")), ("korean-translation-066", None))
             assert len(percents - {None, 0}) >= 3, percents
             listed = launcher.command("get-mods", game)["mods"]
             expect([(mod["name"], mod["enabled"], mod["files"]) for mod in listed], [("korean-translation-066", True, 2)])
-            expect(add(good)[0]["errorCode"], "koreanInstalled")
+            again = add(good)[0]
+            expect((again["errorCode"], again["errorValues"]), ("koreanInstalled", {"name": "korean-translation-066"}))
+            # The same pack made by hand under another folder name is recognised, not installed twice.
+            (mods / "korean-translation-066").rename(mods / "korean-066")
+            pack = json.loads((mods / "korean-066/pack.json").read_text())
+            (mods / "korean-066/pack.json").write_text(json.dumps({**pack, "author": "Korean PS5 community",
+                                                                   "name": "Korean PS5 community translation (066)"}))
+            again = add(good)[0]
+            expect((again["errorCode"], again["errorValues"]), ("koreanInstalled", {"name": "korean-066"}))
+            expect([mod["name"] for mod in launcher.command("get-mods", game)["mods"]], ["korean-066"])
             assert not list(mods.glob(".staging-*")), list(mods.iterdir())
             evidence["with the tool"] = {"percent": sorted(value for value in percents if value is not None), "mods": listed}
     expect(tree_digest(dump), before)

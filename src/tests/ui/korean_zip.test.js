@@ -45,7 +45,7 @@ test('korean zip: shows the percentage, then the note about sharing', async () =
 
 test('korean zip: every error has its sentence in four languages and a Korean line', async () => {
     const errors = { koreanGameFile: { file: 'PS5/UI/LIVE.TEX' }, koreanGameFolder: {}, koreanSpace: { size: '2.6 GB' }, koreanZip: {},
-                     koreanVersion: {}, koreanInstalled: {}, koreanNeedsPackage: {}, koreanFailed: {} };
+                     koreanVersion: {}, koreanInstalled: { name: 'korean-066' }, koreanNeedsPackage: {}, koreanFailed: {} };
     for (const language of ['en', 'fr', 'es', 'ru']) {
         const seen = new Set();
         for (const [errorCode, errorValues] of Object.entries(errors)) {

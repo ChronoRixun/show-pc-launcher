@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <format>
 #include <fstream>
 #include <stdexcept>
 
@@ -151,6 +152,41 @@ TEST(korean_pack_uses_only_a_listed_and_unchanged_tool)
     CHECK(!korean_pack::find_tool(package, python));
     fs::remove(script);
     CHECK(!korean_pack::find_tool(package, python));
+}
+
+TEST(mods_unfinished_imports_are_removed_and_nothing_else)
+{
+    korean_fixture fixture;
+    const auto install = fixture.root / "install", mods = game_mods::mods_folder(install);
+    game_mods::remove_unfinished_imports(install);
+    for (const auto* name : {".staging-0a1b2c3d/korean-translation-066/PS5/A.TXT", ".staging-ffffffff/x.txt"})
+        korean_fixture::write(mods / name, "half");
+    const std::vector<std::string> kept{".staging-0a1b2c3", ".staging-0a1b2c3d4", ".staging-0A1B2C3D x", "my .staging-0a1b2c3d", "pack"};
+    for (const auto& name : kept) korean_fixture::write(mods / name / "x.txt", "kept");
+    korean_fixture::write(mods / ".staging-12345678", "a file");
+    game_mods::remove_unfinished_imports(install);
+    CHECK(!fs::exists(mods / ".staging-0a1b2c3d") && !fs::exists(mods / ".staging-ffffffff"));
+    for (const auto& name : kept) CHECK(fs::exists(mods / name / "x.txt"));
+}
+
+// A player may have made the pack with the package's command and moved it into the mods folder.
+TEST(korean_pack_finds_a_pack_made_by_hand)
+{
+    korean_fixture fixture;
+    const auto install = fixture.root / "install [KR] 1";
+    const auto mods = game_mods::mods_folder(install);
+    CHECK(!korean_pack::installed(install));
+    const auto pack = [&](const fs::path& folder, std::string_view title, std::string_view author, std::string_view version)
+    {
+        korean_fixture::write(mods / folder / "PS5/A.TXT", "x");
+        korean_fixture::write(mods / folder / "pack.json", std::format(
+            R"({{"name":"{}","author":"{}","version":"{}","game":"show26","files":[{{"path":"PS5/A.TXT","source":"PS5/A.TXT"}}]}})", title, author, version));
+    };
+    pack("other", "Korean uniforms", "Somebody", "066");
+    pack("newer", "Korean PS5 community translation (067)", "Korean PS5 community", "067");
+    CHECK(!korean_pack::installed(install));
+    pack("korean-066", "Korean PS5 community translation (066)", "Korean PS5 community", "066");
+    CHECK(korean_pack::installed(install) == "korean-066");
 }
 
 TEST(korean_pack_made_packs_pass_the_same_checks)

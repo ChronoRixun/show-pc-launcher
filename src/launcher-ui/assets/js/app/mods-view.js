@@ -654,7 +654,7 @@
         koreanSpace: '디스크 공간이 부족합니다. 런처가 있는 드라이브에 약 {{size}}가 필요합니다.',
         koreanZip: 'ZIP 파일이 손상되었거나 변경되었습니다. 한글 패치를 다시 내려받아 주세요.',
         koreanVersion: '이 버전의 한글 패치는 지원하지 않습니다. 통합 한글패치 066의 원본 ZIP 파일을 선택해 주세요.',
-        koreanInstalled: '한글 모드가 이미 설치되어 있습니다. 다시 만들려면 먼저 삭제해 주세요.',
+        koreanInstalled: '한글 모드가 이미 목록에 있습니다({{name}}). 다시 만들려면 먼저 삭제해 주세요.',
         koreanNeedsPackage: '현재 설치된 Show 26 패키지에는 이 기능이 없습니다. MLB The Show 26 > Settings > Updates에서 Beta를 선택하고 업데이트해 주세요.',
         koreanFailed: '한글 모드를 만들지 못했습니다. Support 페이지에서 로그를 저장해 문의해 주세요.'
     };

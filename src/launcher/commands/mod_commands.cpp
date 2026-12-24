@@ -169,17 +169,25 @@ namespace commands::mod_commands
                 folder_entries_allowed(config->descriptor, *path)};
         }
 
+        // An import that was cut off (the launcher closed) leaves a hidden folder of up to a few GB.
+        void remove_unfinished_imports(const std::string& game, const std::filesystem::path& install)
+        {
+            std::lock_guard lock(jobs_mutex_); // an import marks its job under this lock before it starts
+            const auto job = jobs_.find(game);
+            if (job == jobs_.end() || !job->second.active) game_mods::remove_unfinished_imports(install);
+        }
+
         // The Korean community's own ZIP, which the installed Show 26 package turns into a pack.
         std::optional<std::string> import_korean(const mods_target& target, const std::filesystem::path& source,
                                                  std::string& error, game_mods::error_detail& detail)
         {
-            const auto refuse = [&](const char* code) -> std::optional<std::string>
+            const auto refuse = [&](const char* code, std::vector<std::pair<std::string, std::string>> values = {}) -> std::optional<std::string>
             {
-                detail = {code, {}};
+                detail = {code, std::move(values)};
                 error = "The Korean translation could not be installed.";
                 return std::nullopt;
             };
-            if (utils::io::directory_exists(game_mods::mods_folder(target.install) / korean_pack::folder_name)) return refuse("koreanInstalled");
+            if (const auto existing = korean_pack::installed(target.install)) return refuse("koreanInstalled", {{"name", *existing}});
             const auto package = show26_preview::mods_tools();
             const auto tool = package.root.empty() ? std::nullopt : korean_pack::find_tool(package.root, package.python);
             if (!tool) return refuse("koreanNeedsPackage");
@@ -304,6 +312,7 @@ namespace commands::mod_commands
                 response.AddMember("running", play_active(), allocator);
                 if (location.installed)
                 {
+                    remove_unfinished_imports(show26::key, location.install);
                     // The package's capability, not a version: no "mod-overlay-v1" means no page.
                     response.AddMember("supported", location.overlay, allocator);
                     response.AddMember("folder", make_string(utils::string::path_to_utf8(
@@ -323,6 +332,7 @@ namespace commands::mod_commands
 
             if (installed)
             {
+                remove_unfinished_imports(config->get_game_key(), *path);
                 const auto runtime = parts::read_runtime(*path);
                 const bool edition = &config->descriptor == &games::show24intl;
                 const auto files = edition ? show24::edition::mod_files(*path, runtime) : game_mods::edition_files{};

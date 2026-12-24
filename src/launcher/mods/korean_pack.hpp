@@ -30,6 +30,9 @@ namespace korean_pack
     // The tool of a package folder, only when its SHA256SUMS.txt lists the script and Python and both match.
     std::optional<tool> find_tool(const fs::path& package_root, const fs::path& python);
 
+    // The folder name of a pack this tool made, also one a player made by hand and moved into the mods folder.
+    std::optional<std::string> installed(const fs::path& game_dir);
+
     // Makes the pack in `output`, a folder that must not exist yet. False with a code on failure.
     bool build(const tool& tool, const fs::path& zip, const fs::path& game, const fs::path& output, const fs::path& logs,
                const std::function<void(unsigned)>& progress, game_mods::error_detail& detail);

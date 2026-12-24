@@ -996,6 +996,23 @@ namespace game_mods
         return publish_staged(folder, staging, is_zip ? source.stem() : source.filename(), base, folder_files, game, error, code);
     }
 
+    void remove_unfinished_imports(const std::filesystem::path& game_dir)
+    {
+        const auto folder = paths::inspect(mods_folder(game_dir), true);
+        if (folder.error != paths::path_error::none || !folder.directory) return;
+        std::error_code error;
+        std::vector<std::filesystem::path> found;
+        for (std::filesystem::directory_iterator it(folder.path, error), end; !error && it != end; it.increment(error))
+        {
+            const auto name = utils::string::path_to_utf8(it->path().filename());
+            const std::string_view prefix = staging_prefix;
+            if (name.starts_with(prefix) && name.size() == prefix.size() + 8 &&
+                name.find_first_not_of("0123456789abcdef", prefix.size()) == std::string::npos && parts::ordinary_path(it->path()))
+                found.push_back(it->path());
+        }
+        for (const auto& path : found) std::filesystem::remove_all(path, error);
+    }
+
     std::optional<std::string> import_made(const std::filesystem::path& game_dir, const std::string_view name,
                                            const std::function<bool(const std::filesystem::path& pack, error_detail& detail)>& make,
                                            std::string& error, const std::filesystem::path& base, error_detail& detail,

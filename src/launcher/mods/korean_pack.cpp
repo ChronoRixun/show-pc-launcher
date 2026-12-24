@@ -148,6 +148,15 @@ namespace korean_pack
         return found;
     }
 
+    std::optional<std::string> installed(const fs::path& game_dir)
+    {
+        // The tool writes the same title, author and version into every pack.json, whatever the folder is called.
+        for (const auto& mod : game_mods::list(game_dir, {}, "show26"))
+            if (mod.name == folder_name || (mod.author == "Korean PS5 community" && mod.version == "066" &&
+                mod.title.starts_with("Korean PS5 community translation"))) return mod.name;
+        return std::nullopt;
+    }
+
     bool build(const tool& tool, const fs::path& zip, const fs::path& game, const fs::path& output, const fs::path& logs,
                const std::function<void(unsigned)>& progress, game_mods::error_detail& detail)
     {
