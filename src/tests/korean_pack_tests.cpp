@@ -201,7 +201,7 @@ TEST(korean_pack_made_packs_pass_the_same_checks)
     {
         return game_mods::import_made(install, korean_pack::folder_name, [&](const fs::path& pack, game_mods::error_detail&)
         {
-            CHECK(!fs::exists(pack) && pack.parent_path().parent_path() == mods);
+            CHECK(!fs::exists(pack) && fs::equivalent(pack.parent_path().parent_path(), mods)); // TEMP can hold a short 8.3 name
             korean_fixture::write(pack / "PS5/UI/TEXT.LANG_EN", "translated");
             korean_fixture::write(pack / "pack.json", json);
             return true;
