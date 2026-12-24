@@ -945,6 +945,11 @@
         }) : t('cards.none'));
         const button = $('import-cards');
         button.disabled = !!(blocked || card.busy || card.paused || card.resuming || tile.startingCards);
+        // The cards count without their pictures. This also holds after a restart, when there is no result.
+        const missing = !card.busy && !card.paused && Number.isSafeInteger(card.missingPictures) ? card.missingPictures : 0;
+        const start = missing ? 'cards.startPictures' : 'cards.start';
+        button.setAttribute('data-i18n', start);
+        button.textContent = t(start);
         status('cards-blocked', card.paused ? t('cards.paused') : blocked && !card.busy ? t('cards.' + blocked) : '');
         $('cancel-card-import').hidden = !(card.busy || card.wanted);
         $('cancel-card-import').disabled = !!card.canceling;
@@ -953,14 +958,16 @@
             tile.desc.key === 'show20' ? 'cards.catalogueNote' : 'cards.downloadNote';
         $('cards-note').setAttribute('data-i18n', note);
         $('cards-note').textContent = t(note);
-        const result = tile.desc.key === 'show20' && ['network', 'canceled', 'serverRunning'].includes(card.result) ?
-            card.result + 'Show20' : card.result;
-        let message = result && result !== 'complete' ? t('cards.' + result, { path: card.log || '' }) : '';
+        const ended = card.result || (missing ? 'picturesMissing' : '');
+        const result = tile.desc.key === 'show20' && ['network', 'canceled', 'serverRunning'].includes(ended) ?
+            ended + 'Show20' : ended;
+        const values = { path: card.log || '', count: new Intl.NumberFormat(locale).format(missing) };
+        let message = result && result !== 'complete' ? t('cards.' + result, values) : '';
         if (card.ratings && card.result) {
             const step = t(card.step === 'ratings' ? 'cards.ratings' : 'cards.title');
             const detail = { failed: 'downloadFailed', launch: 'downloadLaunch', canceledShow20: 'downloadCanceled',
                 complete: 'downloadComplete' }[result] || result;
-            message = t('cards.stepResult', { step, result: t('cards.' + detail, { path: card.log || '' }) });
+            message = t('cards.stepResult', { step, result: t('cards.' + detail, values) });
         }
         if (result === 'networkShow20') message += ' ' + t('cards.resumes');
         status('cards-result', message);

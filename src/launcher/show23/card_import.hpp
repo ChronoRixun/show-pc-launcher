@@ -17,6 +17,7 @@ namespace show23
         std::string date;     // the server's UTC day, which names the folder
         std::string finished; // when the import finished, UTC (ISO 8601), when the manifest says
         fs::path folder; // data/import-cache/<date>
+        unsigned missing_pictures{}; // the cards are complete, but the picture download stopped early
     };
 
     enum class card_step { cards, ratings };
@@ -57,6 +58,7 @@ namespace show23
         unsigned pictures{};
         unsigned picture_total{};
         bool counted{};
+        unsigned pictures_missing{}; // "import: pictures incomplete N"
         bool done{};
         std::optional<unsigned> eta_seconds;
     };
@@ -71,6 +73,7 @@ namespace show23
         void append(std::string_view bytes, const reporter& report);
         void finish(const reporter& report);
         bool completed() const { return progress_.done; }
+        const card_progress& progress() const { return progress_; }
 
     private:
         card_step step_;
@@ -82,6 +85,12 @@ namespace show23
     std::optional<card_status> read_card_status(const fs::path& install, const games::game_descriptor& game = games::show23);
     bool valid_card_timestamp(std::string_view utc);
     bool ratings_import_complete(const fs::path& install);
+
+    // How an importer that wasn't canceled ended. Exit code 2 has two meanings: with the line and the manifest
+    // of a picture download that stopped early the cards are complete and usable ("picturesMissing");
+    // otherwise the connection failed before the cards were ("network"). The same for every game's importer.
+    const char* card_exit_status(std::optional<unsigned long> code, const card_progress& progress,
+                                 const std::optional<card_status>& status);
 
     struct card_import_result
     {

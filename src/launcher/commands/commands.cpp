@@ -359,6 +359,7 @@ namespace commands
                 response.AddMember("cards", latest->cards, a);
                 response.AddMember("date", json(latest->date, a), a);
                 if (!latest->finished.empty()) response.AddMember("finished", json(latest->finished, a), a);
+                if (latest->missing_pictures) response.AddMember("missingPictures", latest->missing_pictures, a);
             }
             // Without the 1.21 update most card pictures are not in the game files: the first import
             // downloads thousands of them.

@@ -184,6 +184,7 @@ namespace show23
         constexpr std::string_view done_prefix = "import: done ";
         const std::string_view done_suffix = step == card_step::cards ? " cards" : " ratings";
         constexpr std::string_view pictures_prefix = "import: pictures ";
+        constexpr std::string_view incomplete_prefix = "import: pictures incomplete ";
         if (!progress.total && line.size() > reused_prefix.size() + reused_suffix.size() &&
             line.starts_with(reused_prefix) && line.ends_with(reused_suffix))
         {
@@ -205,6 +206,13 @@ namespace show23
             progress.page = page;
             progress.total = total;
             progress.done = false;
+            return true;
+        }
+        if (step == card_step::cards && line.starts_with(incomplete_prefix))
+        {
+            unsigned missing{};
+            if (!number(line.substr(incomplete_prefix.size()), missing) || !missing) return false;
+            progress.pictures_missing = missing;
             return true;
         }
         if (step == card_step::cards && line.starts_with(pictures_prefix))
@@ -303,6 +311,12 @@ namespace show23
             }
             if (require_finished && finished.empty()) continue;
             newest = card_status{count->value.GetUint(), date, std::move(finished), cache.path / folder};
+            const auto pictures = doc.FindMember("pictures");
+            if (pictures == doc.MemberEnd() || !pictures->value.IsObject()) continue;
+            const auto state = pictures->value.FindMember("state"), missing = pictures->value.FindMember("missing");
+            if (state != pictures->value.MemberEnd() && state->value == "partial" &&
+                missing != pictures->value.MemberEnd() && missing->value.IsUint())
+                newest->missing_pictures = missing->value.GetUint();
         }
         return newest;
     }
@@ -316,6 +330,13 @@ namespace show23
     bool ratings_import_complete(const fs::path& install)
     {
         return read_completed_import(install / "data/import-cache/ratings", "ratings", true).has_value();
+    }
+
+    const char* card_exit_status(const std::optional<unsigned long> code, const card_progress& progress,
+                                 const std::optional<card_status>& status)
+    {
+        if (code != 2ul) return "failed";
+        return progress.pictures_missing && status && status->missing_pictures ? "picturesMissing" : "network";
     }
 
     card_import_result import_cards(const fs::path& install, const fs::path& server_folder,
@@ -397,7 +418,6 @@ namespace show23
             (ratings ? ratings_import_complete(target.path) : read_card_status(target.path, game).has_value()))
             return {"complete", log};
         if (canceled) return {"canceled", log};
-        if (code == 2) return {"network", log};
-        return {"failed", log};
+        return {card_exit_status(code, lines.progress(), ratings ? std::nullopt : read_card_status(target.path, game)), log};
     }
 }

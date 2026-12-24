@@ -288,6 +288,37 @@ test('show24: Cards handles ready, import progress, cancel, completion, network 
     cards = { supported: true, result: 'network', log: 'Q:/Show24/card-import.log' };
     await view.clock.advance(250);
     assert.match(view.id('cards-result').textContent, /connection failed/i);
+
+    // The cards are complete, only pictures are missing: no word about the connection, and a button for the rest.
+    start.click();
+    await view.clock.advance(0);
+    cards = { supported: true, result: 'picturesMissing', cards: 3152, date: '2026-12-24', missingPictures: 1301,
+        log: 'Q:/Show24/card-import.log' };
+    await view.clock.advance(250);
+    const missing = view.id('cards-result').textContent;
+    assert.match(missing, /cards are ready to use.*still missing: 1,301/i);
+    assert.doesNotMatch(missing, /connection|failed|\{\{/i);
+    assert.match(view.id('cards-status').textContent, /3,152/);
+    assert.equal(start.textContent, 'Download the missing pictures');
+    assert.equal(start.disabled, false);
+    // Still known after a restart, when there is no result.
+    cards = { supported: true, cards: 3152, date: '2026-12-24', missingPictures: 1301 };
+    view.id('show23').click();
+    await view.clock.advance(0);
+    view.id('show24').click();
+    await view.clock.advance(0);
+    assert.match(view.id('cards-result').textContent, /cards are ready to use/i);
+    // While it runs and once it is complete, the button has its usual name again.
+    start.click();
+    await view.clock.advance(0);
+    cards = { supported: true, busy: true, cards: 3152, date: '2026-12-24', missingPictures: 1301, pictures: 3, pictureTotal: 1301 };
+    await view.clock.advance(250);
+    assert.equal(view.id('cards-result').hidden, true);
+    cards = { supported: true, result: 'complete', cards: 3152, date: '2026-12-24' };
+    await view.clock.advance(250);
+    assert.equal(view.id('cards-result').hidden, true);
+    assert.equal(start.textContent, 'Download special cards');
+
     offline = true;
     cards = { supported: true, blocked: 'offline' };
     view.id('show23').click();

@@ -141,6 +141,31 @@ TEST(card_import_follows_the_logs_of_old_and_new_importers)
     CHECK(seen[5].done && seen[5].counted && seen[5].pictures == 2);
 }
 
+TEST(card_import_tells_missing_pictures_from_a_failed_connection)
+{
+    card_progress_lines lines;
+    const std::string_view log = "import: page 1/1\nimport: cards done 3152 cards\nimport: pictures 815/1116 90000 bytes\r\n"
+        "import: pictures incomplete 301\nimport: All cards are here. 301 pictures are still missing; "
+        "run the download again later to get them.\nimport: network error: 301 pictures still missing (timed out)\n";
+    lines.append(log, {});
+    const auto& stopped = lines.progress();
+    CHECK(stopped.pictures_missing == 301 && stopped.pictures == 815 && stopped.picture_total == 1116 && !lines.completed());
+    card_progress progress;
+    for (const auto line : {"import: pictures incomplete", "import: pictures incomplete ", "import: pictures incomplete 0",
+        "import: pictures incomplete -3", "import: pictures incomplete 3x", "import: pictures incomplete 3 4"})
+        CHECK(!parse_card_progress(line, progress) && !progress.pictures_missing);
+    CHECK(!parse_card_progress("import: pictures incomplete 3", progress, card_step::ratings));
+
+    const std::string_view network = "network", missing = "picturesMissing", failed = "failed";
+    const card_status whole{3152, "2026-12-24"}, partial{3152, "2026-12-24", {}, {}, 301};
+    CHECK(card_exit_status(2, stopped, partial) == missing);
+    // The line, the exit code and the manifest have to agree.
+    CHECK(card_exit_status(2, progress, partial) == network);
+    CHECK(card_exit_status(2, stopped, whole) == network && card_exit_status(2, stopped, std::nullopt) == network);
+    CHECK(card_exit_status(1, stopped, partial) == failed && card_exit_status(std::nullopt, stopped, partial) == failed);
+    CHECK(card_exit_status(0, stopped, partial) == failed); // 0 without "done" isn't a finished import
+}
+
 TEST(card_import_status_prefers_newest_complete_valid_manifest)
 {
     const auto root = fs::absolute("build") / ("card-status-fixture-" + std::to_string(GetCurrentProcessId()) +
@@ -164,7 +189,18 @@ TEST(card_import_status_prefers_newest_complete_valid_manifest)
     CHECK(status && status->cards == 4101 && status->date == "2026-11-21");
     write("2026-12-01", R"({"complete":true,"cards":5012,"date":"2026-12-01"})");
     status = read_card_status(root);
-    CHECK(status && status->cards == 5012 && status->date == "2026-12-01");
+    CHECK(status && status->cards == 5012 && status->date == "2026-12-01" && !status->missing_pictures);
+    const auto pictures = [&](const char* value)
+    {
+        write("2026-12-02", (std::string(R"({"complete":true,"cards":3152,"date":"2026-12-02","pictures":)") + value + "}").c_str());
+        const auto read = read_card_status(root);
+        CHECK(read && read->cards == 3152);
+        return read ? read->missing_pictures : 0u;
+    };
+    CHECK(pictures(R"({"state":"partial","done":815,"wanted":1116,"missing":301})") == 301);
+    for (const auto* value : {R"({"state":"complete","done":1116,"wanted":1116})", R"({"state":"pending"})", R"({"state":"not asked"})",
+        R"({"state":"partial"})", R"({"state":"partial","missing":-1})", R"({"state":7,"missing":3})", R"("partial")", "null"})
+        CHECK(pictures(value) == 0);
     std::error_code ignored;
     fs::remove_all(root, ignored);
 }
