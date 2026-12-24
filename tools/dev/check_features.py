@@ -3469,7 +3469,9 @@ def show26_update_layout(launcher, capture):
             else:
                 assert "show26-update-note" in rows["show26"]["notes"], rows["show26"]
                 assert {"settings-setup-show26", "settings-update-show26"} & actions["show26"], rows["show26"]
-            assert len({(row["select"]["x"], row["select"]["width"]) for row in measured}) == 1, measured
+            # Set up is wider than a game's own Settings, so only the width is the same everywhere; the
+            # right edge is checked per row below.
+            assert len({row["select"]["width"] for row in measured}) == 1, measured
             for row in measured:
                 select = row["select"]
                 assert all(item["nowrap"] and item["fits"] for item in [*row["names"], select, *row["actions"]]), row
@@ -8247,7 +8249,7 @@ def support_diagnostics(work, exe, env, name):
         initial = report()
         expect([tree_digest(path) for path in watched], before)
         unconfigured = [
-            "Setup: not set up", "Game channel: follows launcher (beta)",
+            "Setup: not set up", "Game channel: follows launcher (beta)", "Resolution: 1080p",
             "Game engine: not installed", "Local server: not installed", "Profile: not installed",
         ]
         for title in titles[:4]:
@@ -8257,16 +8259,17 @@ def support_diagnostics(work, exe, env, name):
         for index, (key, path) in enumerate(others.items()):
             version = f"0.5.{index}"
             stage_bundle(path, version, key)
-            expect(diagnostic_section(report(), titles[index]), unconfigured[:2] + [
+            expect(diagnostic_section(report(), titles[index]), unconfigured[:3] + [
                 f"Game engine: {version}", f"Local server: {version}", f"Profile: {version}"])
         expect(diagnostic_section(initial, "MLB The Show 24"), [
-            "Setup: set up", "Game channel: stable", "Game engine: 0.8.1-beta.2", "Local server: not installed",
+            "Setup: set up", "Game channel: stable", "Resolution: 1080p", "Game engine: 0.8.1-beta.2",
+            "Local server: not installed",
             "Profile: not installed", f"Show 24 pvp-events.json: present ({len(private.encode())} bytes)",
             "Show 24 pvp-battle-royale.json: absent",
         ])
         expect(diagnostic_section(initial, "MLB The Show 24 International Classic"), [
-            "Setup: missing or invalid", "Game channel: follows launcher (beta)", "Game engine: 0.7.2",
-            "Local server: 0.7.2", "Profile: 0.7.1", "International Classic pack: build refused",
+            "Setup: missing or invalid", "Game channel: follows launcher (beta)", "Resolution: 1080p",
+            "Game engine: 0.7.2", "Local server: 0.7.2", "Profile: 0.7.1", "International Classic pack: build refused",
             "International Classic originals: not needed",
         ])
 
@@ -8824,7 +8827,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
                 return {"path": answer["path"], "files": names, "readme": readme.splitlines()[:8]}
 
             def support_logs_choose():
-                # "Choose what to include": plan first (nothing written), then save two runs and the
+                # "Choose what to include": plan first (nothing written), then save the runs and the
                 # settings allowlist. Saves, certificates and properties.json never join the ZIP.
                 logs = install / "data" / "logs"
                 profile = os.environ.get("USERPROFILE", "")
@@ -8841,7 +8844,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
                       b"-----BEGIN CERTIFICATE-----\n")
                 write(install / "data" / "user" / "properties.json", b'{"secret": true}\n')
                 plan = launcher.command("save-support-logs",
-                                        {"game": "fixture", "runs": 2, "settings": True, "plan": True})
+                                        {"game": "fixture", "settings": True, "plan": True})
                 assert plan["success"] and plan["plan"], plan
                 names = [item["name"] for item in plan["files"]]
                 assert "settings/bbport.ini" in names and "settings/input.ini" in names, names
@@ -8849,7 +8852,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
                                for name in names), names
                 assert sum(item["bytes"] for item in plan["files"]) == plan["totalBytes"], plan
                 answer = launcher.command("save-support-logs",
-                                          {"game": "fixture", "runs": 2, "settings": True})
+                                          {"game": "fixture", "settings": True})
                 assert answer["success"], answer
                 with ZipFile(Path(answer["path"])) as archive:
                     saved = archive.namelist()
@@ -8860,7 +8863,8 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
                 assert "Settings files: included" in readme, readme
                 assert not any("save.dat" in name or ".pem" in name or "properties.json" in name
                                for name in saved), saved
-                assert len([name for name in saved if name.startswith("logs/engine-")]) == 2, saved
+                # The two newer runs and the Play before them: at least three, whatever their age.
+                assert len([name for name in saved if name.startswith("logs/engine-")]) == 3, saved
                 if profile:
                     assert profile.lower() not in ini.lower(), ini
                 return {"plan": plan["files"], "saved": saved, "readme": readme.splitlines()[:10]}
