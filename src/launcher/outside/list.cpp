@@ -1,0 +1,251 @@
+#include "std_include.hpp"
+#include "list.hpp"
+
+#include <initializer_list>
+#include <limits>
+#include <mutex>
+#include <set>
+
+namespace outside
+{
+    namespace
+    {
+        bool has_fields(const rapidjson::Value& object, const std::initializer_list<std::string_view> names)
+        {
+            if (!object.IsObject() || object.MemberCount() != names.size()) return false;
+            std::set<std::string_view> seen;
+            for (auto member = object.MemberBegin(); member != object.MemberEnd(); ++member)
+            {
+                const std::string_view name(member->name.GetString(), member->name.GetStringLength());
+                if (std::ranges::find(names, name) == names.end() || !seen.insert(name).second) return false;
+            }
+            return true;
+        }
+
+        std::string_view text(const rapidjson::Value& object, const char* name)
+        {
+            const auto& value = object[name];
+            return value.IsString() ? std::string_view(value.GetString(), value.GetStringLength()) : std::string_view{};
+        }
+
+        bool only(const std::string_view value, const std::string_view allowed, const std::size_t limit)
+        {
+            return !value.empty() && value.size() <= limit && value.find_first_not_of(allowed) == value.npos;
+        }
+
+        bool game_key(const std::string_view value)
+        {
+            return only(value, "abcdefghijklmnopqrstuvwxyz0123456789", 32);
+        }
+
+        bool zip_name(const std::string_view value)
+        {
+            return only(value, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-", 128) &&
+                value.front() != '.' && value.find("..") == value.npos && value.size() > 4 && value.ends_with(".zip");
+        }
+
+        bool digest(const std::string_view value)
+        {
+            return value.size() == 64 && only(value, "0123456789abcdef", 64);
+        }
+
+        std::optional<release> parse_release(const rapidjson::Value& value)
+        {
+            if (!has_fields(value, {"tag", "version", "name", "size", "sha256", "min_launcher"}) || !value["size"].IsUint64())
+                return std::nullopt;
+            release result{std::string(text(value, "tag")), std::string(text(value, "version")), std::string(text(value, "name")),
+                           std::string(text(value, "sha256")), std::string(text(value, "min_launcher")), value["size"].GetUint64()};
+            // The tag is part of the address: the version itself, or "v" and the version.
+            if (!is_version(result.version) || (result.tag != result.version && result.tag != "v" + result.version) ||
+                !zip_name(result.name) || !digest(result.sha256) || !release_channel::is_version(result.min_launcher) ||
+                !result.size || result.size > max_package_bytes)
+                return std::nullopt;
+            return result;
+        }
+
+        std::optional<listing> parse_listing(const rapidjson::Value& value)
+        {
+            if (!has_fields(value, {"game", "repo", "offered", "releases", "withdrawn"}) || !value["offered"].IsBool() ||
+                !value["releases"].IsArray() || value["releases"].Size() > max_releases ||
+                !value["withdrawn"].IsArray() || value["withdrawn"].Size() > max_withdrawn)
+                return std::nullopt;
+            listing result{std::string(text(value, "game")), std::string(text(value, "repo")), value["offered"].GetBool(), {}, {}};
+            if (!game_key(result.game) || result.repo.size() > 200 || release_index::file_name(result.repo).empty()) return std::nullopt;
+            std::set<std::string> versions;
+            for (const auto& entry : value["withdrawn"].GetArray())
+            {
+                const std::string version = entry.IsString() ? std::string(entry.GetString(), entry.GetStringLength()) : std::string{};
+                if (!is_version(version) || !versions.insert(version).second) return std::nullopt;
+                result.withdrawn.push_back(version);
+            }
+            for (const auto& entry : value["releases"].GetArray())
+            {
+                auto parsed = parse_release(entry);
+                // Listed twice, or listed and withdrawn: the list contradicts itself.
+                if (!parsed || !versions.insert(parsed->version).second) return std::nullopt;
+                result.releases.push_back(std::move(*parsed));
+            }
+            return result;
+        }
+
+        std::optional<std::uint64_t> stored_sequence(const io& io)
+        {
+            const auto value = io.load ? io.load(sequence_key) : std::nullopt;
+            if (!value || !only(*value, "0123456789", 16)) return std::nullopt;
+            const auto number = std::stoull(*value);
+            return number <= release_index::max_sequence ? std::optional(number) : std::nullopt;
+        }
+
+        // Held while the highest sequence is compared and stored.
+        std::mutex sequence_mutex;
+    }
+
+    const listing* document::find(const source& game) const
+    {
+        const auto found = std::ranges::find_if(games, [&](const listing& entry)
+        {
+            return entry.game == game.game && entry.repo == game.repo;
+        });
+        return found == games.end() ? nullptr : &*found;
+    }
+
+    bool is_version(const std::string_view value)
+    {
+        std::size_t numbers{}, start{};
+        for (;;)
+        {
+            const auto dot = value.find('.', start);
+            const auto part = value.substr(start, dot == value.npos ? value.npos : dot - start);
+            if (!only(part, "0123456789", 9) || (part.size() > 1 && part.front() == '0')) return false;
+            ++numbers;
+            if (dot == value.npos) return numbers == 3;
+            start = dot + 1;
+        }
+    }
+
+    std::optional<document> parse(const std::string_view json, std::string& error)
+    {
+        const auto invalid = [&](const char* why) -> std::optional<document>
+        {
+            error = why;
+            return std::nullopt;
+        };
+        error.clear();
+        if (json.empty() || json.size() > max_list_bytes || json.find('\0') != json.npos)
+            return invalid("the list is empty, too large or contains a null byte");
+        rapidjson::Document root;
+        root.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(json.data(), json.size());
+        if (root.HasParseError() || !has_fields(root, {"schema", "kind", "sequence", "generated", "expires", "games"}))
+            return invalid("the list is not valid JSON with exactly the known fields");
+        if (!root["schema"].IsUint() || root["schema"].GetUint() != 1 || text(root, "kind") != "show-pc-outside-games")
+            return invalid("the list is not schema 1 of the outside games");
+        const auto from = release_index::parse_utc(text(root, "generated"));
+        const auto until = release_index::parse_utc(text(root, "expires"));
+        if (!from || !until || *until <= *from || *until - *from > release_index::max_lifetime_seconds)
+            return invalid("the list's validity period is not valid");
+        if (!root["sequence"].IsUint64() || root["sequence"].GetUint64() > release_index::max_sequence ||
+            !root["games"].IsArray() || root["games"].Size() > max_games)
+            return invalid("the list has a field of the wrong type or size");
+
+        document result{root["sequence"].GetUint64(), *from, *until, {}};
+        std::set<std::string> keys;
+        for (const auto& value : root["games"].GetArray())
+        {
+            auto entry = parse_listing(value);
+            if (!entry || !keys.insert(entry->game).second) return invalid("the list has an invalid game");
+            result.games.push_back(std::move(*entry));
+        }
+        return result;
+    }
+
+    std::optional<document> check(const std::string_view body, const std::string_view signature, const std::int64_t now,
+                                  const std::optional<std::uint64_t> highest_seen,
+                                  const std::span<const release_index::public_key> keys, std::string& error)
+    {
+        const auto refused = [&](std::string why) -> std::optional<document>
+        {
+            error = std::move(why);
+            return std::nullopt;
+        };
+        if (body.size() > max_list_bytes || signature.size() > release_index::max_signature_bytes) return refused("larger than allowed");
+        if (!release_index::verify(std::string(domain) + std::string(body), signature, keys)) return refused("the signature does not verify");
+        auto result = parse(body, error);
+        if (!result) return std::nullopt;
+        if (now >= result->expires) return refused("it has expired");
+        if (highest_seen && result->sequence < *highest_seen)
+            return refused(std::format("its sequence {} is lower than {} already seen", result->sequence, *highest_seen));
+        return result;
+    }
+
+    offer choose(const document& list, const source& game, const std::string_view installed, const std::string_view launcher)
+    {
+        offer result;
+        const auto* entry = list.find(game);
+        // A withdrawn version stays marked even while the game is switched off.
+        result.withdrawn = entry && std::ranges::find(entry->withdrawn, installed) != entry->withdrawn.end();
+        if (!entry || !entry->offered || entry->releases.empty())
+        {
+            result.state = status::not_offered;
+            return result;
+        }
+        const auto newest = std::ranges::max_element(entry->releases, [](const release& a, const release& b)
+        {
+            return release_channel::compare(a.version, b.version) < 0;
+        });
+        if (!installed.empty() && !result.withdrawn && release_channel::compare(newest->version, installed) <= 0)
+        {
+            result.state = status::up_to_date;
+            return result;
+        }
+        if (!release_channel::is_version(launcher) || release_channel::compare(launcher, newest->min_launcher) < 0)
+        {
+            result.state = status::needs_launcher;
+            result.needs_launcher = newest->min_launcher;
+            result.needs_version = newest->version;
+            return result;
+        }
+        result.state = status::available;
+        result.found = *newest;
+        return result;
+    }
+
+    std::string download_url(const source& game, const release& value, const std::string_view origin)
+    {
+        return std::format("{}/{}/releases/download/{}/{}", origin, game.repo, value.tag, value.name);
+    }
+
+    std::optional<document> fetch(const io& io, std::string& error)
+    {
+        const auto refused = [&](const std::string& why) -> std::optional<document>
+        {
+            error = why;
+            if (io.note) io.note("outside games: list not used, " + why + "; nothing new is offered");
+            return std::nullopt;
+        };
+        const auto base = io.base ? io.base() : std::string{};
+        if (base.empty() || !io.get) return refused("no list host in this build");
+        const auto read = [&](const std::string& name, std::string& body)
+        {
+            auto answer = io.get(base + "/" + name);
+            if (!answer.reached) return "unreachable (" + (answer.reach_error.empty() ? std::string("no connection") : answer.reach_error) + ")";
+            if (answer.status != 200) return std::format("HTTP {}", answer.status);
+            body = std::move(answer.body);
+            return std::string{};
+        };
+        std::string body, signature;
+        if (const auto why = read(file_name, body); !why.empty()) return refused("the list is " + why);
+        if (const auto why = read(std::string(file_name) + ".sig", signature); !why.empty()) return refused("the signature is " + why);
+
+        const auto now = io.wall_clock ? io.wall_clock() : (std::numeric_limits<std::int64_t>::max)();
+        const auto keys = io.keys ? io.keys() : std::vector<release_index::public_key>{};
+        std::lock_guard lock(sequence_mutex);
+        const auto seen = stored_sequence(io);
+        std::string why;
+        auto result = check(body, signature, now, seen, keys, why);
+        if (!result) return refused(why);
+        if ((!seen || result->sequence > *seen) && io.store) io.store(sequence_key, std::to_string(result->sequence));
+        if (io.note) io.note(std::format("outside games: list used, sequence {}, {} games", result->sequence, result->games.size()));
+        error.clear();
+        return result;
+    }
+}

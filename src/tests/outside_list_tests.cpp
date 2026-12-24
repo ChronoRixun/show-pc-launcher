@@ -1,0 +1,351 @@
+#include "std_include.hpp"
+#include "test.hpp"
+
+#include "outside/games.hpp"
+#include "outside/list_source.hpp"
+
+#include <array>
+#include <map>
+#include <set>
+
+#include <tomcrypt.h>
+
+// The signed list of outside games (docs/outside-games.md) against made-up lists signed with test
+// keys made here, and an in-memory host.
+namespace
+{
+    constexpr outside::source fixture{"fixture1", "example-owner/example-game"};
+    constexpr outside::source other{"fixture2", "example-owner/other-game"};
+    constexpr auto base = "https://list.example/v1";
+    constexpr auto now_text = "2026-12-24T12:00:00Z";
+    constexpr auto launcher = "1.9.16";
+
+    struct test_key
+    {
+        std::array<unsigned char, 32> seed{};
+        release_index::public_key pub{};
+    };
+
+    test_key make_key(const unsigned char fill)
+    {
+        register_hash(&sha512_desc);
+        test_key key;
+        key.seed.fill(fill);
+        curve25519_key imported{};
+        if (ed25519_import_raw(key.seed.data(), 32, PK_PRIVATE, &imported) == CRYPT_OK) std::copy_n(imported.pub, 32, key.pub.begin());
+        return key;
+    }
+
+    const test_key current = make_key(11);
+    const test_key next = make_key(12);
+    const test_key stranger = make_key(13);
+
+    std::string sign_bytes(const test_key& key, const std::string_view message)
+    {
+        curve25519_key imported{};
+        CHECK(ed25519_import_raw(key.seed.data(), 32, PK_PRIVATE, &imported) == CRYPT_OK);
+        std::array<unsigned char, 64> signature{};
+        unsigned long length = 64;
+        CHECK(ed25519_sign(reinterpret_cast<const unsigned char*>(message.data()), static_cast<unsigned long>(message.size()),
+                           signature.data(), &length, &imported) == CRYPT_OK);
+        std::string text(136, '\0');
+        length = static_cast<unsigned long>(text.size());
+        CHECK(base64_encode(signature.data(), 64, text.data(), &length) == CRYPT_OK);
+        text.resize(length);
+        return text + "\n";
+    }
+
+    std::string sign(const test_key& key, const std::string_view body)
+    {
+        return sign_bytes(key, std::string(outside::domain) + std::string(body));
+    }
+
+    std::string release(const std::string& version, const std::string& min_launcher = "1.9.16")
+    {
+        return std::format(R"({{"tag":"{0}","version":"{0}","name":"Example-{0}-win64.zip","size":10,"sha256":"{1}","min_launcher":"{2}"}})",
+                           version, std::string(64, 'a'), min_launcher);
+    }
+
+    std::string joined(const std::vector<std::string>& values, const bool quoted = false)
+    {
+        std::string text;
+        for (const auto& value : values) text += (text.empty() ? "" : ",") + (quoted ? '"' + value + '"' : value);
+        return text;
+    }
+
+    std::string game(const std::vector<std::string>& releases, const std::vector<std::string>& withdrawn = {}, const bool offered = true,
+                     const outside::source& source = fixture)
+    {
+        return std::format(R"({{"game":"{}","repo":"{}","offered":{},"releases":[{}],"withdrawn":[{}]}})",
+                           source.game, source.repo, offered, joined(releases), joined(withdrawn, true));
+    }
+
+    std::string list(const std::vector<std::string>& games, const std::uint64_t sequence = 5,
+                     const std::string& generated = "2026-12-24T00:00:00Z", const std::string& expires = "2027-01-07T00:00:00Z")
+    {
+        return std::format(R"({{"schema":1,"kind":"show-pc-outside-games","sequence":{},"generated":"{}","expires":"{}","games":[{}]}})",
+                           sequence, generated, expires, joined(games));
+    }
+
+    outside::document parsed(const std::string& body)
+    {
+        std::string error;
+        const auto result = outside::parse(body, error);
+        CHECK(result && error.empty());
+        return result.value_or(outside::document{});
+    }
+
+    struct host
+    {
+        std::map<std::string, outside::http_answer> answers;
+        std::map<std::string, std::string> properties;
+        std::vector<std::string> asked, notes;
+        std::int64_t now = *release_index::parse_utc(now_text);
+
+        void publish(const std::string& body, const std::string& signature)
+        {
+            answers[std::string(base) + "/outside-games.json"] = {true, {}, 200, body};
+            answers[std::string(base) + "/outside-games.json.sig"] = {true, {}, 200, signature};
+        }
+
+        outside::io io()
+        {
+            return {
+                [this](const std::string& url)
+                {
+                    asked.push_back(url);
+                    const auto found = answers.find(url);
+                    return found == answers.end() ? outside::http_answer{false, "no connection", 0, {}} : found->second;
+                },
+                [] { return std::string(base); },
+                [this] { return now; },
+                [] { return std::vector{current.pub, next.pub}; },
+                [this](const std::string& key) -> std::optional<std::string>
+                {
+                    const auto found = properties.find(key);
+                    return found == properties.end() ? std::nullopt : std::optional(found->second);
+                },
+                [this](const std::string& key, const std::string& value) { properties[key] = value; },
+                [this](const std::string& line) { notes.push_back(line); },
+            };
+        }
+
+        std::optional<outside::document> fetch()
+        {
+            std::string error;
+            return outside::fetch(io(), error);
+        }
+
+        // Only the list and its signature were ever asked for.
+        bool asked_only_the_list() const
+        {
+            return std::ranges::all_of(asked, [](const std::string& url)
+            {
+                return url == std::string(base) + "/outside-games.json" || url == std::string(base) + "/outside-games.json.sig";
+            });
+        }
+    };
+
+    std::string replaced(std::string text, const std::string& from, const std::string& to)
+    {
+        const auto at = text.find(from);
+        CHECK(at != text.npos);
+        return at == text.npos ? text : text.replace(at, from.size(), to);
+    }
+}
+
+TEST(outside_games_are_switched_off_in_an_ordinary_build)
+{
+#ifndef LAUNCHER_OUTSIDE_GAMES
+    CHECK(!outside::built_in());
+#endif
+}
+
+TEST(outside_known_games_have_distinct_keys_and_valid_repositories)
+{
+    std::set<std::string_view> keys;
+    for (const auto& entry : outside::known_games)
+    {
+        CHECK(keys.insert(entry.game).second);
+        CHECK(!release_index::file_name(entry.repo).empty());
+        CHECK(outside::known_game(entry.game) == &entry);
+    }
+    CHECK(!outside::known_game("show23"));
+}
+
+TEST(outside_list_offers_the_newest_checked_version)
+{
+    host server;
+    const auto body = list({game({release("0.4.4"), release("0.10.0"), release("0.5.0")})});
+    server.publish(body, sign(current, body));
+    const auto found = server.fetch();
+    CHECK(found && found->sequence == 5);
+    CHECK(server.asked_only_the_list() && server.asked.size() == 2);
+    CHECK(server.properties[outside::sequence_key] == "5");
+    if (!found) return;
+    const auto offer = outside::choose(*found, fixture, {}, launcher);
+    CHECK(offer.state == outside::status::available && offer.found && offer.found->version == "0.10.0");
+    CHECK(offer.found && offer.found->sha256 == std::string(64, 'a') && offer.found->size == 10);
+    CHECK(offer.found && outside::download_url(fixture, *offer.found) ==
+          "https://github.com/example-owner/example-game/releases/download/0.10.0/Example-0.10.0-win64.zip");
+    // The key a later launcher signs with is accepted as well.
+    server.publish(body, sign(next, body));
+    CHECK(server.fetch().has_value());
+}
+
+TEST(outside_list_problems_never_ask_anybody_else)
+{
+    const auto good = list({game({release("0.5.0")})});
+    const auto refused = [](host& server, const std::string& why)
+    {
+        std::string error;
+        CHECK(!outside::fetch(server.io(), error));
+        CHECK(error.find(why) != error.npos);
+        CHECK(server.asked_only_the_list());
+        CHECK(!server.notes.empty() && server.notes.back().ends_with("; nothing new is offered"));
+    };
+    host unreachable;
+    refused(unreachable, "unreachable");
+
+    host missing;
+    missing.answers[std::string(base) + "/outside-games.json"] = {true, {}, 404, "not found"};
+    refused(missing, "HTTP 404");
+
+    host without_signature;
+    without_signature.answers[std::string(base) + "/outside-games.json"] = {true, {}, 200, good};
+    refused(without_signature, "the signature is unreachable");
+
+    host foreign;
+    foreign.publish(good, sign(stranger, good));
+    refused(foreign, "the signature does not verify");
+    CHECK(foreign.properties.empty());
+
+    host changed;
+    changed.publish(replaced(good, std::string(64, 'a'), std::string(64, 'b')), sign(current, good));
+    refused(changed, "the signature does not verify");
+
+    // A signature of the same bytes made for the release index does not count here, nor the reverse.
+    host borrowed;
+    borrowed.publish(good, sign_bytes(current, good));
+    refused(borrowed, "the signature does not verify");
+    const std::array<release_index::public_key, 1> keys{current.pub};
+    CHECK(!release_index::verify(good, sign(current, good), keys));
+
+    host expired;
+    expired.publish(good, sign(current, good));
+    expired.now = *release_index::parse_utc("2027-01-07T00:00:00Z");
+    refused(expired, "it has expired");
+
+    host replayed;
+    replayed.properties[outside::sequence_key] = "6";
+    replayed.publish(good, sign(current, good));
+    refused(replayed, "is lower than 6");
+    CHECK(replayed.properties[outside::sequence_key] == "6");
+
+    host large;
+    const std::string filler(outside::max_list_bytes + 1, ' ');
+    large.publish(filler, sign(current, filler));
+    refused(large, "larger than allowed");
+
+    host unconfigured;
+    auto io = unconfigured.io();
+    io.base = [] { return std::string{}; };
+    std::string error;
+    CHECK(!outside::fetch(io, error) && unconfigured.asked.empty());
+}
+
+TEST(outside_list_is_strict)
+{
+    const auto good = list({game({release("0.5.0")}, {"0.4.9"}), game({}, {}, true, other)});
+    std::string error;
+    CHECK(outside::parse(good, error).has_value());
+    const auto refused = [&](const std::string& from, const std::string& to)
+    {
+        CHECK(!outside::parse(replaced(good, from, to), error) && !error.empty());
+    };
+    refused("\"schema\":1", "\"schema\":2");
+    refused("show-pc-outside-games", "show-pc-test-kit");
+    refused("\"sequence\":5", "\"sequence\":-5");
+    refused("\"sequence\":5", "\"sequence\":5,\"sequence\":5");
+    refused("\"sequence\":5", "\"sequence\":5,\"extra\":1");
+    refused("2027-01-07", "2027-03-07");                                 // valid for too long
+    refused("\"offered\":true", "\"offered\":1");
+    refused("\"game\":\"fixture2\"", "\"game\":\"fixture1\"");             // a game twice
+    refused("\"game\":\"fixture1\"", "\"game\":\"../x\"");
+    refused("example-owner/example-game", "example-owner");
+    refused("\"tag\":\"0.5.0\"", "\"tag\":\"0.5.1\"");                     // another tag than the version
+    refused("\"tag\":\"0.5.0\"", "\"tag\":\"../0.5.0\"");
+    refused("\"version\":\"0.5.0\"", "\"version\":\"0.5\"");
+    refused("Example-0.5.0-win64.zip", "../Example.zip");
+    refused("Example-0.5.0-win64.zip", "a/b.zip");
+    refused("Example-0.5.0-win64.zip", "Example.exe");
+    refused("Example-0.5.0-win64.zip", "a?b.zip");
+    refused("\"size\":10", "\"size\":0");
+    refused("\"size\":10", "\"size\":99999999999");
+    refused("\"size\":10", "\"size\":\"10\"");
+    refused(std::string(64, 'a'), std::string(64, 'A'));
+    refused(std::string(64, 'a'), std::string(63, 'a'));
+    refused("\"min_launcher\":\"1.9.16\"", "\"min_launcher\":\"\"");
+    refused("[\"0.4.9\"]", "[\"0.5.0\"]");                                 // listed and withdrawn
+    refused("[\"0.4.9\"]", "[\"0.4.9\",\"0.4.9\"]");
+    refused("[\"0.4.9\"]", "[7]");
+    CHECK(!outside::parse("", error));
+    CHECK(!outside::parse("[]", error));
+    CHECK(!outside::parse(good + "x", error));
+
+    const auto with_v = replaced(good, "\"tag\":\"0.5.0\"", "\"tag\":\"v0.5.0\"");
+    CHECK(outside::parse(with_v, error).has_value());
+    CHECK(!outside::parse(list({game(std::vector<std::string>(outside::max_releases + 1, release("0.5.0")))}), error));
+}
+
+TEST(outside_versions_have_three_plain_numbers)
+{
+    for (const auto* good : {"0.5.0", "10.20.30", "0.0.0"}) CHECK(outside::is_version(good));
+    for (const auto* bad : {"", "1", "0.5", "0.5.0" ".1", "0.05.0", "0.5.0-beta.1", "0.5.0+1", "v0.5.0", "0..5", ".0.5", "0.5.", "0.5.1234567890"})
+        CHECK(!outside::is_version(bad));
+}
+
+TEST(outside_choice_never_goes_back_unless_the_version_was_withdrawn)
+{
+    const auto list_with = [](const std::vector<std::string>& versions, const std::vector<std::string>& withdrawn, const bool offered = true)
+    {
+        std::vector<std::string> releases;
+        for (const auto& version : versions) releases.push_back(release(version));
+        return parsed(list({game(releases, withdrawn, offered)}));
+    };
+    using outside::status;
+    const auto normal = list_with({"0.4.4", "0.5.0"}, {});
+    CHECK(outside::choose(normal, fixture, "0.5.0", launcher).state == status::up_to_date);
+    CHECK(outside::choose(normal, fixture, "0.6.0", launcher).state == status::up_to_date);
+    CHECK(outside::choose(normal, fixture, "0.4.4", launcher).state == status::available);
+
+    const auto back = list_with({"0.4.4"}, {"0.5.0"});
+    const auto older = outside::choose(back, fixture, "0.5.0", launcher);
+    CHECK(older.withdrawn && older.state == status::available && older.found && older.found->version == "0.4.4");
+    CHECK(!outside::choose(back, fixture, "0.4.4", launcher).withdrawn);
+    CHECK(outside::choose(back, fixture, "0.4.4", launcher).state == status::up_to_date);
+
+    const auto nothing_left = outside::choose(list_with({}, {"0.5.0"}), fixture, "0.5.0", launcher);
+    CHECK(nothing_left.withdrawn && nothing_left.state == status::not_offered && !nothing_left.found);
+
+    const auto switched_off = outside::choose(list_with({"0.5.0"}, {"0.4.4"}, false), fixture, "0.4.4", launcher);
+    CHECK(switched_off.withdrawn && switched_off.state == status::not_offered && !switched_off.found);
+}
+
+TEST(outside_choice_keeps_to_the_compiled_in_repository)
+{
+    const auto moved = parsed(list({game({release("0.5.0")}, {}, true, {fixture.game, "somebody-else/example-game"})}));
+    const auto offer = outside::choose(moved, fixture, {}, launcher);
+    CHECK(offer.state == outside::status::not_offered && !offer.found);
+    CHECK(outside::choose(moved, other, {}, launcher).state == outside::status::not_offered);
+}
+
+TEST(outside_choice_names_the_launcher_a_version_needs)
+{
+    const auto newer = parsed(list({game({release("0.4.4", "1.9.16"), release("0.5.0", "1.9.17")})}));
+    const auto offer = outside::choose(newer, fixture, {}, launcher);
+    CHECK(offer.state == outside::status::needs_launcher && !offer.found);
+    CHECK(offer.needs_launcher == "1.9.17" && offer.needs_version == "0.5.0");
+    CHECK(outside::choose(newer, fixture, {}, "1.9.17").state == outside::status::available);
+    CHECK(outside::choose(newer, fixture, {}, "not a version").state == outside::status::needs_launcher);
+}

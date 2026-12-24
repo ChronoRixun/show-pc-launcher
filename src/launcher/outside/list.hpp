@@ -1,0 +1,126 @@
+#pragma once
+
+#include "updater/release_index.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// The signed list of outside games (docs/outside-games.md): games made and published by other
+// authors, which the launcher only lists, checks and starts. One file names, for each game, the exact
+// versions the maintainer has checked. Unlike the release index (updater/release_index.hpp):
+//
+//   - the size and SHA-256 in this list are the binding ones: the authors' releases have no set.json;
+//   - there is no fallback. When the list can't be fetched or is refused, nothing new is offered.
+//     GitHub's release list is never asked, because it would name versions nobody checked;
+//   - which repository a game comes from is compiled in (games.hpp). The list can only pick versions.
+//
+// The signature covers `domain` and the file's bytes, so no other signed file can pass as this list.
+//
+// No network, files or Windows here (list_source.cpp fetches): the unit tests build it.
+namespace outside
+{
+    inline constexpr std::string_view domain = "show-pc-outside-games-v1\n";
+    inline constexpr auto file_name = "outside-games.json";
+    inline constexpr auto sequence_key = "outside-games-sequence";
+    inline constexpr std::size_t max_list_bytes = 64 * 1024;
+    inline constexpr std::size_t max_games = 32;
+    inline constexpr std::size_t max_releases = 10;
+    inline constexpr std::size_t max_withdrawn = 100;
+    inline constexpr std::uint64_t max_package_bytes = 2ull * 1024 * 1024 * 1024;
+
+    // A game this launcher knows, and the only repository its downloads may come from.
+    struct source
+    {
+        std::string_view game; // "show16"
+        std::string_view repo; // "owner/name"
+    };
+
+    // One checked version: exactly one ZIP of the author's release.
+    struct release
+    {
+        std::string tag, version, name, sha256, min_launcher;
+        std::uint64_t size{};
+    };
+
+    struct listing
+    {
+        std::string game, repo;
+        bool offered{};                     // false: switched off, nothing is offered
+        std::vector<release> releases;
+        std::vector<std::string> withdrawn; // versions that must not be installed or recommended
+    };
+
+    struct document
+    {
+        std::uint64_t sequence{};
+        std::int64_t generated{}, expires{}; // Unix seconds
+        std::vector<listing> games;
+
+        const listing* find(const source& game) const; // key and repository must both match
+    };
+
+    // Three numbers without leading zeros ("0.5.0"). Test versions are never listed.
+    bool is_version(std::string_view text);
+
+    // Strict: schema 1, every known field exactly once and nothing else, and the caps above.
+    std::optional<document> parse(std::string_view json, std::string& error);
+
+    // The whole check, in this order: sizes, signature, parse, validity (`now` in Unix seconds), then
+    // the sequence against `highest_seen` (equal is fine). nullopt with `error` when refused.
+    std::optional<document> check(std::string_view body, std::string_view signature, std::int64_t now,
+                                  std::optional<std::uint64_t> highest_seen,
+                                  std::span<const release_index::public_key> keys, std::string& error);
+
+    enum class status
+    {
+        off,         // this build doesn't list outside games
+        unavailable, // the list can't be used: nothing new is offered
+        not_offered, // the list doesn't have the game, or switched it off
+        needs_launcher,
+        up_to_date,
+        available,
+    };
+
+    struct offer
+    {
+        status state{status::unavailable};
+        std::optional<release> found; // only with `available`
+        std::string needs_launcher, needs_version;
+        bool withdrawn{}; // the installed version was withdrawn
+        std::string error; // technical, for the log
+    };
+
+    // What to offer for `game` with `installed` ("" when none). The newest listed version, when it is
+    // newer than the installed one, or when the installed one was withdrawn: then also an older one.
+    offer choose(const document& list, const source& game, std::string_view installed, std::string_view launcher);
+
+    // GitHub's address of a listed file, made from the compiled-in repository.
+    std::string download_url(const source& game, const release& value, std::string_view origin = "https://github.com");
+
+    struct http_answer
+    {
+        bool reached{};
+        std::string reach_error;
+        unsigned status{};
+        std::string body;
+    };
+
+    struct io
+    {
+        std::function<http_answer(const std::string& url)> get;
+        std::function<std::string()> base; // "https://releases.aethyrion.org/v1"; empty: none
+        std::function<std::int64_t()> wall_clock;
+        std::function<std::vector<release_index::public_key>()> keys;
+        std::function<std::optional<std::string>(const std::string& key)> load;
+        std::function<void(const std::string& key, const std::string& value)> store;
+        std::function<void(const std::string& line)> note;
+    };
+
+    // Fetches and checks the list. Asks for the list and its signature, and for nothing else.
+    std::optional<document> fetch(const io& io, std::string& error);
+}
