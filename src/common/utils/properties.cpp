@@ -15,6 +15,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
+#include <functional>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -308,6 +310,15 @@ namespace utils::properties
         return string_setting(load_snapshot(), name);
     }
 
+    bool readable()
+    {
+        const auto guard = lock_until(clock::now() + lock_wait);
+        std::string bytes;
+        rapidjson::Document doc;
+        const auto state = guard ? read_settings(clock::now() + access_wait, bytes, doc) : read_state::unreadable;
+        return state == read_state::missing || state == read_state::valid;
+    }
+
     std::vector<std::optional<std::string>> load_many(std::initializer_list<std::string_view> names)
     {
         const auto doc = load_snapshot();
@@ -322,7 +333,9 @@ namespace utils::properties
         return store_many({{name, value}});
     }
 
-    bool store_many(std::initializer_list<std::pair<std::string_view, std::string_view>> entries)
+    // `wanted` sees the current settings inside the lock and can leave them as they are.
+    static bool store_entries(std::initializer_list<std::pair<std::string_view, std::string_view>> entries,
+                              const std::function<bool(const rapidjson::Document&)>& wanted)
     {
         const auto guard = lock_until(clock::now() + lock_wait);
         const auto deadline = clock::now() + access_wait;
@@ -353,6 +366,7 @@ namespace utils::properties
             fs::create_directories(path.parent_path(), error);
             if (error) return false;
         }
+        if (wanted && !wanted(doc)) return true;
 
         auto& allocator = doc.GetAllocator();
         for (const auto& [name, value] : entries)
@@ -376,5 +390,25 @@ namespace utils::properties
 
         last_good.store(std::move(saved));
         return true;
+    }
+
+    bool store_many(std::initializer_list<std::pair<std::string_view, std::string_view>> entries)
+    {
+        return store_entries(entries, {});
+    }
+
+    bool store_if_higher(const std::string& name, const std::uint64_t value, const std::uint64_t limit)
+    {
+        if (value > limit) return false;
+        const auto text = std::to_string(value);
+        return store_entries({{name, text}}, [&](const rapidjson::Document& doc)
+        {
+            const auto current = string_setting(doc, name);
+            std::uint64_t number{};
+            if (!current || current->empty()) return true;
+            const auto [end, error] = std::from_chars(current->data(), current->data() + current->size(), number);
+            // Anything that isn't a whole number up to the limit is replaced.
+            return error != std::errc{} || end != current->data() + current->size() || number > limit || value > number;
+        });
     }
 }

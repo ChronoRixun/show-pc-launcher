@@ -159,6 +159,32 @@ TEST(properties_store_refuses_a_failed_read)
     CHECK(no_staged_files());
 }
 
+TEST(properties_store_if_higher_never_lowers_a_number)
+{
+    const auto file = settings_file();
+    constexpr std::uint64_t limit = 9007199254740991; // the highest number a signed list can have
+    CHECK(props::readable()); // nothing saved yet
+    CHECK(props::store_if_higher("number", 6, limit) && props::load("number") == "6");
+    const auto saved = utils::io::read_file(file);
+    CHECK(props::store_if_higher("number", 5, limit) && props::store_if_higher("number", 6, limit));
+    CHECK(utils::io::read_file(file) == saved);
+    CHECK(props::store_if_higher("number", 10, limit) && props::load("number") == "10");
+    CHECK(props::store("number", "6x") && props::store_if_higher("number", 5, limit) && props::load("number") == "5");
+    // Only digits, but above the limit or too long for a number: replaced as well, else it would stay for good.
+    for (const auto* large : {"9007199254740992", "99999999999999999", "99999999999999999999999"})
+        CHECK(props::store("number", large) && props::store_if_higher("number", 5, limit) && props::load("number") == "5");
+    CHECK(props::store("number", "9007199254740991") && props::store_if_higher("number", 5, limit) && props::load("number") == "9007199254740991");
+    CHECK(!props::store_if_higher("number", limit + 1, limit) && props::store("number", "5"));
+    {
+        // Shares nothing, so that nobody else can read the file.
+        const handle held(CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        CHECK(held);
+        if (!held) return;
+        CHECK(!props::readable() && !props::store_if_higher("number", 9, limit));
+    }
+    CHECK(props::readable() && props::load("number") == "5" && no_staged_files());
+}
+
 TEST(properties_load_answers_from_last_good_read_while_locked)
 {
     const auto file = settings_file();
