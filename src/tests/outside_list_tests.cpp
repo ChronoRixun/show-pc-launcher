@@ -331,6 +331,32 @@ TEST(outside_list_is_strict)
     CHECK(!outside::parse(list({game(std::vector<std::string>(outside::max_releases + 1, release("0.5.0")))}), error));
 }
 
+TEST(outside_list_says_what_a_version_needs)
+{
+    std::string error;
+    const auto needs = [&](const std::string& value) -> std::optional<std::vector<std::string>>
+    {
+        const auto body = list({game({replaced(release("0.5.0"), "\"min_launcher\":\"1.9.16\"", "\"min_launcher\":\"1.9.16\",\"needs\":" + value)})});
+        const auto parsed = outside::parse(body, error);
+        return parsed ? std::optional(parsed->games.front().releases.front().needs) : std::nullopt;
+    };
+    CHECK(needs(R"(["avx2","fma","directx12"])") == (std::vector<std::string>{"avx2", "fma", "directx12"}));
+    CHECK(needs("[]") == std::vector<std::string>{});
+    // A word of a later launcher is kept, so that it can be named in the log.
+    CHECK(needs(R"(["avx512"])") == std::vector<std::string>{"avx512"});
+    for (const auto* wrong : {"null", "\"avx2\"", "[7]", "[\"\"]", "[\"AVX2\"]", "[\"a b\"]", "[\"avx2\",\"avx2\"]", R"(["avx2"],"needs":["fma"])",
+                              R"(["a","b","c","d","e","f","g","h","i"])"})
+        CHECK(!needs(wrong) && !error.empty());
+
+    // Another need is another offer: the player gets to see it before the download.
+    outside::offer answer{outside::status::available};
+    answer.found = outside::release{"0.5.0", "0.5.0", "Example-0.5.0-win64.zip", std::string(64, 'a'), "1.9.16", 10, {"directx12"}};
+    auto seen = *answer.found;
+    CHECK(outside::still_offers(answer, seen));
+    seen.needs.clear();
+    CHECK(!outside::still_offers(answer, seen));
+}
+
 TEST(outside_versions_have_three_plain_numbers)
 {
     for (const auto* good : {"0.5.0", "10.20.30", "0.0.0"}) CHECK(outside::is_version(good));

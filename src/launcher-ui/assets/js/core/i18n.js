@@ -2,6 +2,9 @@
     const translations = {
         "en": {
             "outside": {
+                "lacks": "Version {{version}} can't run on this PC, because it needs {{what}}.",
+                "needsProcessor": "a processor with {{features}}",
+                "needsCard": "a graphics card with a DirectX 12 driver",
                 "addsFiles": "On its first start the program adds two small files (11 MB) and three empty folders to your game folder. Nothing that is there changes.",
                 "firstStart": "The first start copies {{size}} of the game's data and can take several minutes. The game's window doesn't show that and keeps repeating its first picture. You see the progress here.",
                 "copyingData": "The game is copying its data: {{done}} of {{total}}. Its window keeps repeating the first picture until that's done.",
@@ -1603,6 +1606,9 @@
         },
         "fr": {
             "outside": {
+                "lacks": "La version {{version}} ne peut pas fonctionner sur ce PC, car il lui faut {{what}}.",
+                "needsProcessor": "un processeur avec {{features}}",
+                "needsCard": "une carte graphique avec un pilote DirectX 12",
                 "addsFiles": "Au premier lancement, le programme ajoute deux petits fichiers (11 Mo) et trois dossiers vides à votre dossier du jeu. Rien de ce qui s’y trouve n’est modifié.",
                 "firstStart": "Le premier lancement copie {{size}} de données du jeu et peut prendre plusieurs minutes. La fenêtre du jeu ne l’indique pas et répète sa première image. La progression s’affiche ici.",
                 "copyingData": "Le jeu copie ses données : {{done}} sur {{total}}. Sa fenêtre répète la première image jusqu’à la fin.",
@@ -3204,6 +3210,9 @@
         },
         "es": {
             "outside": {
+                "lacks": "La versión {{version}} no puede funcionar en este PC, porque necesita {{what}}.",
+                "needsProcessor": "un procesador con {{features}}",
+                "needsCard": "una tarjeta gráfica con un controlador de DirectX 12",
                 "addsFiles": "En el primer inicio, el programa añade dos archivos pequeños (11 MB) y tres carpetas vacías a la carpeta de tu juego. No cambia nada de lo que ya hay en ella.",
                 "firstStart": "El primer inicio copia {{size}} de datos del juego y puede tardar varios minutos. La ventana del juego no lo indica y repite su primera imagen. Aquí ves el progreso.",
                 "copyingData": "El juego está copiando sus datos: {{done}} de {{total}}. Su ventana repite la primera imagen hasta que termine.",
@@ -4805,6 +4814,9 @@
         },
         "ru": {
             "outside": {
+                "lacks": "Версия {{version}} не сможет работать на этом компьютере. Для неё требуется: {{what}}.",
+                "needsProcessor": "процессор с поддержкой {{features}}",
+                "needsCard": "видеокарта с драйвером DirectX 12",
                 "addsFiles": "При первом запуске программа добавит в папку с вашей игрой два небольших файла (11 МБ) и три пустые папки. Всё, что там уже есть, останется без изменений.",
                 "firstStart": "При первом запуске игра копирует {{size}} своих данных, это может занять несколько минут. Окно игры этого не показывает и повторяет первую картинку. Ход копирования виден здесь.",
                 "copyingData": "Игра копирует свои данные: {{done}} из {{total}}. До конца копирования её окно повторяет первую картинку.",

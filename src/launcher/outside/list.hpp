@@ -33,6 +33,7 @@ namespace outside
     inline constexpr std::size_t max_games = 32;
     inline constexpr std::size_t max_releases = 10;
     inline constexpr std::size_t max_withdrawn = 100;
+    inline constexpr std::size_t max_needs = 8;
     inline constexpr std::uint64_t max_package_bytes = 2ull * 1024 * 1024 * 1024;
 
     // A game this launcher knows, and the only repository its downloads may come from.
@@ -47,6 +48,7 @@ namespace outside
     {
         std::string tag, version, name, sha256, min_launcher;
         std::uint64_t size{};
+        std::vector<std::string> needs; // what the PC must have (machine.hpp); also words this launcher doesn't know
         bool operator==(const release&) const = default;
     };
 

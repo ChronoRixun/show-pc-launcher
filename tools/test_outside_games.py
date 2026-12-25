@@ -126,6 +126,17 @@ class OutsideGames(unittest.TestCase):
         self.write(self.games * 2)
         self.assertEqual(self.build()[0], 1)
 
+    def test_needs_are_known_words_each_once(self):
+        def change(needs):
+            games = copy.deepcopy(self.games)
+            games[0]["releases"][0]["needs"] = needs
+            return games
+        for good in ([], ["directx12"], ["avx2", "fma", "directx12"]):
+            tool.check_games(change(good))
+        for wrong in (None, "avx2", ["AVX2"], ["avx2", "avx2"], ["avx512"], [7], [["avx2"]]):
+            with self.assertRaises(tool.Failure, msg=repr(wrong)):
+                tool.check_games(change(wrong))
+
     def test_check_zip_compares_name_size_and_hash(self):
         package = self.temp / "Example-0.5.0-win64.zip"
         check = lambda: run("check-zip", "--approved", self.approved, "--game", "fixture1", "--version", "0.5.0",

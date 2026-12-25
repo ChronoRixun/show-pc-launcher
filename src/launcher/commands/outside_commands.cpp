@@ -4,6 +4,7 @@
 
 #include "outside/games.hpp"
 #include "outside/list_source.hpp"
+#include "outside/machine.hpp"
 #include "outside/launch.hpp"
 #include "outside/package.hpp"
 #include "outside/ps3_copy.hpp"
@@ -37,6 +38,8 @@ namespace commands::outside_commands
             work active{};
             // The last answer of the signed list this run, and whether it was asked at all.
             std::optional<outside::offer> answer;
+            // What the offered version needs and this PC doesn't have, or doesn't say.
+            outside::shortfall pc;
             outside::withdrawal_news news;
             // Before the last start the list was due to be asked again, and couldn't be.
             bool unchecked{};
@@ -221,11 +224,22 @@ namespace commands::outside_commands
             const auto installed = damaged ? std::string{} : outside::read_selection(root_of(entry)).current;
             auto answer = outside::look_up(*entry.game, installed, launcher_update::running_version(), before_play ? 3 : 10);
             const bool answered = answer.state != outside::status::unavailable && answer.state != outside::status::off;
+            // Without the entry's lock: the first look asks the graphics driver.
+            const auto pc = answer.found ? outside::compare(answer.found->needs, answer.found->needs.empty() ? outside::machine{} : outside::this_machine()) :
+                outside::shortfall{};
             if (answered && answer.listed)
                 utils::properties::store(property(entry, "withdrawn"), outside::join_versions(answer.withdrawn_versions));
             std::lock_guard lock(entry.mutex);
             entry.news.learn(answer, std::chrono::steady_clock::now());
-            if (answered || !before_play) entry.answer = std::move(answer);
+            if (answered || !before_play)
+            {
+                if (pc != entry.pc)
+                    for (const auto& [names, what] : {std::pair{&pc.missing, "is missing on this PC"}, std::pair{&pc.unknown, "couldn't be checked, so the download stays possible"}})
+                        for (const auto& need : *names)
+                            utils::logger::write("outside games: {}: {} needs {}: {}", entry.game->game, answer.found->version, need, what);
+                entry.pc = pc;
+                entry.answer = std::move(answer);
+            }
             return answered ? std::string{} : std::string("list");
         }
 
@@ -275,6 +289,7 @@ namespace commands::outside_commands
             {
                 std::lock_guard lock(entry.mutex);
                 if (!entry.answer || !outside::still_offers(*entry.answer, found)) return "changed";
+                if (!entry.pc.missing.empty()) return {}; // the page says what is missing
             }
             const auto root = root_of(entry);
             const auto lock_file = outside::lock_folder(root);
@@ -377,6 +392,10 @@ namespace commands::outside_commands
             const bool offered = entry.answer && entry.answer->found;
             add(response, "latest", offered ? entry.answer->found->version : std::string{}, a);
             response.AddMember("size", offered ? entry.answer->found->size : 0, a);
+            rapidjson::Value lacks(rapidjson::kArrayType);
+            if (offered)
+                for (const auto& need : entry.pc.missing) lacks.PushBack(rapidjson::Value(need.c_str(), a), a);
+            response.AddMember("lacks", lacks, a);
             add(response, "needsLauncher", entry.answer ? entry.answer->needs_launcher : std::string{}, a);
             add(response, "needsVersion", entry.answer ? entry.answer->needs_version : std::string{}, a);
         }
@@ -549,7 +568,8 @@ namespace commands::outside_commands
             auto* entry = find(value);
             if (!entry || game_channel_commands::offline_mode()) return;
             std::lock_guard lock(entry->mutex);
-            if (!entry->answer || !entry->answer->found || entry->answer->found->version != string(value, "version")) return;
+            if (!entry->answer || !entry->answer->found || entry->answer->found->version != string(value, "version") ||
+                !entry->pc.missing.empty()) return;
             response.SetBool(start(*entry, work::downloading, [entry, found = *entry->answer->found] { return download(*entry, found); }));
         });
         ui.add_command("cancel-outside", [](const rapidjson::Value& value, rapidjson::Document& response)

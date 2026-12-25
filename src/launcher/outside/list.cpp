@@ -50,15 +50,28 @@ namespace outside
 
         std::optional<release> parse_release(const rapidjson::Value& value)
         {
-            if (!has_fields(value, {"tag", "version", "name", "size", "sha256", "min_launcher"}) || !value["size"].IsUint64())
+            // "needs" is the only field that may be left out.
+            const bool needs = value.IsObject() && value.HasMember("needs");
+            if (!(needs ? has_fields(value, {"tag", "version", "name", "size", "sha256", "min_launcher", "needs"}) :
+                          has_fields(value, {"tag", "version", "name", "size", "sha256", "min_launcher"})) || !value["size"].IsUint64())
                 return std::nullopt;
             release result{std::string(text(value, "tag")), std::string(text(value, "version")), std::string(text(value, "name")),
-                           std::string(text(value, "sha256")), std::string(text(value, "min_launcher")), value["size"].GetUint64()};
+                           std::string(text(value, "sha256")), std::string(text(value, "min_launcher")), value["size"].GetUint64(), {}};
             // The tag is part of the address: the version itself, or "v" and the version.
             if (!is_version(result.version) || (result.tag != result.version && result.tag != "v" + result.version) ||
                 !zip_name(result.name) || !digest(result.sha256) || !release_channel::is_version(result.min_launcher) ||
                 !result.size || result.size > max_package_bytes)
                 return std::nullopt;
+            if (needs)
+            {
+                if (!value["needs"].IsArray() || value["needs"].Size() > max_needs) return std::nullopt;
+                for (const auto& entry : value["needs"].GetArray())
+                {
+                    const std::string need = entry.IsString() ? std::string(entry.GetString(), entry.GetStringLength()) : std::string{};
+                    if (!game_key(need) || std::ranges::find(result.needs, need) != result.needs.end()) return std::nullopt;
+                    result.needs.push_back(need);
+                }
+            }
             return result;
         }
 

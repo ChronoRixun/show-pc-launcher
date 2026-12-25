@@ -21,6 +21,7 @@ Commands:
 
 APPROVED.json: {"games": [{"game", "repo", "offered", "releases": [{"tag", "version", "name", "size",
 "sha256", "min_launcher"}], "withdrawn": ["0.4.9"]}]}
+A release can also have "needs": what the author's notes ask of the PC, of "avx2", "fma" and "directx12".
 """
 
 import argparse
@@ -38,6 +39,8 @@ MIRROR = runpy.run_path(str(Path(__file__).with_name("mirror-index.py")))
 Failure = MIRROR["Failure"]
 
 DOMAIN = b"show-pc-outside-games-v1\n"
+# What a version can ask of the PC (src/launcher/outside/machine.hpp).
+NEEDS = ("avx2", "fma", "directx12")
 FILE_NAME = "outside-games.json"
 MAX_LIST = 64 * 1024
 MAX_GAMES = 32
@@ -89,7 +92,8 @@ def check_games(games):
                 raise Failure(f"{key}: withdrawn version {version!r} is not three plain numbers, or is there twice")
             versions.add(version)
         for release in game["releases"]:
-            exact(release, ("tag", "version", "name", "size", "sha256", "min_launcher"), f"{key}: a release")
+            fields = ("tag", "version", "name", "size", "sha256", "min_launcher")
+            exact(release, fields + (("needs",) if isinstance(release, dict) and "needs" in release else ()), f"{key}: a release")
             version = release["version"]
             if not _text(version, VERSION):
                 raise Failure(f"{key}: version {version!r} is not three plain numbers")
@@ -106,6 +110,10 @@ def check_games(games):
                 raise Failure(f"{key} {version}: sha256 must be 64 lowercase hex digits")
             if not isinstance(release["min_launcher"], str) or not MIRROR["is_version"](release["min_launcher"]):
                 raise Failure(f"{key} {version}: min_launcher is not a version")
+            needs = release.get("needs", [])
+            if (not isinstance(needs, list) or not all(isinstance(need, str) and need in NEEDS for need in needs)
+                    or len(set(needs)) != len(needs)):
+                raise Failure(f"{key} {version}: needs may only name {', '.join(NEEDS)}, each once")
 
 
 def load(data, where):

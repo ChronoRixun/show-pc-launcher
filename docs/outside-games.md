@@ -29,7 +29,8 @@ Outside games are made, published and supported by other authors. The launcher l
    "offered": true,
    "releases": [
     {"tag": "0.5.0", "version": "0.5.0", "name": "Example-0.5.0-win64.zip", "size": 1234,
-     "sha256": "<64 lowercase hex>", "min_launcher": "1.9.16"}
+     "sha256": "<64 lowercase hex>", "min_launcher": "1.9.16",
+     "needs": ["avx2", "fma", "directx12"]}
    ],
    "withdrawn": ["0.4.9"]
   }
@@ -37,9 +38,10 @@ Outside games are made, published and supported by other authors. The launcher l
 }
 ~~~
 
-- Every object has exactly the fields shown, each once. At most 64 KiB, 32 games, 10 releases and 100 withdrawn versions per game.
+- Every object has exactly the fields shown, each once. Only `needs` may be left out. At most 64 KiB, 32 games, 10 releases and 100 withdrawn versions per game.
 - `game` and `repo` must both match the compiled-in pair, or the game isn't offered. A game this launcher doesn't know is ignored.
 - `version` has three plain numbers, and `tag` is the version, with or without a `v`. `name` is one plain ZIP name. The launcher makes the address from these and the compiled-in repository, so the list has no addresses.
+- `needs` names what the author's notes for this version ask of the PC: `avx2` and `fma` of the processor, `directx12` for a graphics card and driver with DirectX 12 (feature level 11_0). It stands with each version, so a newer one can ask for something else without a launcher release. At most 8 words; the tool only lets known ones through, and the launcher ignores and logs any other.
 - `offered: false` switches a game off without a launcher release.
 - `withdrawn` names versions that turned out to be broken. A player who has one is told, and is offered the newest listed version even when it's older. A version can't be listed and withdrawn at once.
 
@@ -68,6 +70,8 @@ Each game has its own folder under the launcher's data folder, `outside\<game>`:
 | `downloads\` | The ZIP while it is being downloaded and unpacked |
 
 The launcher downloads the one ZIP the player was shown, from the author's release. Before the download it asks the list again and goes on only when the list still names exactly that file; an answer from earlier in the day isn't enough. Before unpacking it checks size and SHA-256 against the signed list and keeps the file locked until it's unpacked. ZIPs as common tools make them are fine: folder entries, timestamps and other harmless extra fields. Names that would leave the folder, repeat on Windows or aren't plain file names are refused, and so are links and encrypted entries. The new version is unpacked beside the installed ones and selected as the last step, so a failure or Cancel leaves the old one in place. Every new file is written through to the disk before that step. The current version and the one before are kept; leftovers of interrupted downloads and installs go when the next one starts. A lock file in the game's folder (`in-use.lock`) lets only one launcher at a time download, install, go back or play, also when two Windows users share a portable folder.
+
+**What the PC needs:** when a version is offered, the launcher looks once per run at the processor and the graphics cards (`src/launcher/outside/machine.hpp`). If something the version needs is certainly missing, the page says what, and there is no download. If it can't be found out, the download stays possible and the log says so. An installed version isn't affected.
 
 **Go back** checks the earlier version's files and selects it. The withdrawn versions of the last list are remembered (`outside-<game>-withdrawn`), so a broken version stays marked without a connection, and Go back never leads to one.
 

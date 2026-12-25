@@ -494,3 +494,46 @@ test('outside games: before the first start the page says what the program adds 
         assert.match(view.window.LauncherI18n.t('outside.addsFiles'), /11/);
     }
 });
+
+test('outside games: a PC that lacks something is told what, instead of a download', async () => {
+    const offer = { list: 'available', latest: '0.5.2', size: 84292329 };
+    const said = async (lacks, more = {}) => {
+        const view = open({ status: { ...offer, lacks, ...more } });
+        await show(view);
+        return { view, text: view.id('outside-status').textContent, hidden: view.id('outside-download').hidden,
+            red: view.id('outside-status').classList.contains('outside-error') };
+    };
+    for (const [lacks, what] of [[['avx2', 'fma'], 'a processor with AVX2 and FMA'], [['avx2'], 'a processor with AVX2'], [['fma'], 'a processor with FMA'],
+        [['directx12'], 'a graphics card with a DirectX 12 driver'],
+        [['fma', 'directx12', 'avx2'], 'a processor with AVX2 and FMA and a graphics card with a DirectX 12 driver']]) {
+        const page = await said(lacks);
+        assert.equal(page.text, `Version 0.5.2 can't run on this PC, because it needs ${what}.`);
+        assert.equal(page.hidden, true);
+        assert.equal(page.red, true);
+        page.view.id('outside-download').click();
+        await settle();
+        assert.equal(page.view.questions.length + page.view.sent('download-outside').length, 0, 'neither a question nor a download');
+    }
+    // An installed version stays playable, and a withdrawn one is still named.
+    const update = await said(['fma'], { installed: '0.5.1', setUp: true });
+    assert.equal(update.view.id('outside-play').disabled, false);
+    const withdrawn = await said(['fma'], { installed: '0.5.1', withdrawn: true });
+    assert.match(withdrawn.text, /^Version 0\.5\.1 turned out to have a problem\..*Version 0\.5\.2 can't run on this PC/);
+    // Nothing missing, or an answer without the field: as before.
+    for (const lacks of [[], undefined]) {
+        const page = await said(lacks);
+        assert.match(page.text, /ready to download/);
+        assert.equal(page.hidden, false);
+        assert.equal(page.red, false);
+    }
+    // While something else runs, the line says that and isn't red.
+    const busy = await said(['fma'], { installed: '0.5.1', work: 'playing' });
+    assert.equal(busy.red, false);
+    const { view } = await said(['avx2', 'directx12']);
+    for (const language of ['fr', 'es', 'ru']) {
+        view.window.LauncherI18n.setLanguage(language);
+        view.window.OutsideView.render();
+        const text = view.id('outside-status').textContent;
+        assert.ok(['0.5.2', 'AVX2', 'DirectX 12'].every(part => text.includes(part)) && !/[{}]|can't/.test(text), text);
+    }
+});

@@ -49,6 +49,16 @@
     // The game's first start copies its large files beside the saves, and its own window doesn't show that.
     const copyingData = status => running(status) && !!status.dataCopying;
 
+    // What the offered version needs and this PC doesn't have, in one sentence; "" when nothing is missing.
+    function lackText(status) {
+        const missing = status.latest ? status.lacks || [] : [];
+        const join = names => new Intl.ListFormat(window.LauncherI18n.getLanguage(), { type: 'conjunction' }).format(names);
+        const features = [['avx2', 'AVX2'], ['fma', 'FMA']].filter(([need]) => missing.includes(need)).map(([, label]) => label);
+        const what = [...features.length ? [t('outside.needsProcessor', { features: join(features) })] : [],
+            ...missing.includes('directx12') ? [t('outside.needsCard')] : []];
+        return what.length ? t('outside.lacks', { version: status.latest, what: join(what) }) : '';
+    }
+
     // One sentence about the program: what is running, else what the signed list said.
     function statusText(status, name) {
         if (status.work === 'checking') return t('outside.checking');
@@ -59,6 +69,8 @@
         if (status.work === 'playing') return t(status.unchecked ? 'outside.playingUnchecked' : 'outside.playing');
         if (status.work === 'settingUp') return t('outside.checkingCopy');
         if (status.work === 'downloading') return t('outside.downloading', { done: megabytes(status.done), total: megabytes(status.total) });
+        const lacks = lackText(status);
+        if (lacks) return (status.withdrawn ? t('outside.withdrawn', { version: status.installed }) + ' ' : '') + lacks;
         if (status.withdrawn) return t(status.latest ? 'outside.withdrawnOther' : 'outside.withdrawn',
             { version: status.installed, latest: status.latest });
         if (status.list === 'needsLauncher') return t('outside.needsLauncher', { version: status.needsVersion, launcher: status.needsLauncher });
@@ -90,6 +102,8 @@
         $('outside-source').textContent = t('outside.source', { author });
         setText('outside-version', status.installed ? t('outside.installed', { version: status.installed }) : t('outside.notInstalled'));
         setText('outside-status', statusText(status, desc.displayName));
+        const lacks = !!lackText(status);
+        $('outside-status').classList.toggle('outside-error', lacks && !working(status));
         setText('outside-error', ERRORS.has(status.error) ? t('outside.error.' + status.error) : '');
 
         const loading = status.work === 'downloading';
@@ -108,7 +122,7 @@
         $('outside-discord-notice').hidden = !status.discordNotice;
 
         const download = $('outside-download');
-        download.hidden = !status.latest || busy;
+        download.hidden = !status.latest || busy || lacks;
         download.textContent = t(!status.installed ? 'outside.download' : status.damaged ? 'outside.repair' : status.withdrawn ? 'outside.switch' : 'outside.updateNow', { version: status.latest });
         $('outside-cancel').hidden = !(loading || status.work === 'installing');
         $('outside-check').hidden = !!status.offline;
@@ -185,7 +199,7 @@
     async function download() {
         const desc = game();
         const status = state();
-        if (!desc || !status.latest) return;
+        if (!desc || !status.latest || lackText(status)) return;
         if (!status.installed) {
             const choice = await window.showMessageBox(t('outside.confirmTitle', { game: desc.displayName }),
                 t('outside.confirm', { author: desc.outside.author }),

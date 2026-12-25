@@ -176,7 +176,8 @@ def check(work, exe, env, name, screenshots=None):
         port = probe.getsockname()[1]
     shots = []
 
-    with session(instance, port, exe, dict(env, LAUNCHER_FIXTURE_PORT=str(feed.port), LAUNCHER_FIXTURE_OUTSIDE_LIST_SECONDS="2")) as launcher:
+    with session(instance, port, exe, dict(env, LAUNCHER_FIXTURE_PORT=str(feed.port), LAUNCHER_FIXTURE_OUTSIDE_LIST_SECONDS="2",
+                                               LAUNCHER_FIXTURE_OUTSIDE_PC="avx2=no,fma=yes,directx12=unknown")) as launcher:
         launcher.call("Emulation.setDeviceMetricsOverride", width=1360, height=800, deviceScaleFactor=1, mobile=False)
 
         def shot(label):
@@ -230,6 +231,33 @@ def check(work, exe, env, name, screenshots=None):
         status(lambda state: state["latest"] == "0.5.0")
         shown("outside-status", "0.5.0 is ready to download")
         shot("1-not-installed")
+
+        # The made-up PC has no AVX2, and nothing is known about its card. Only what is certainly missing stops the download.
+        feed.publish_list([{**first, "needs": ["avx2", "fma", "directx12"]}])
+        click("outside-check")
+        state = status(lambda state: state["lacks"] == ["avx2"])
+        shown("outside-status", "Version 0.5.0 can't run on this PC, because it needs a processor with AVX2.")
+        assert launcher.evaluate("document.getElementById('outside-download').hidden"), "the download is still offered"
+        assert launcher.command("download-outside", {**game, "version": "0.5.0"}) is False, "a download that can't work was started"
+        shot("1-lacks")
+        # The list changes after the page was shown: the click asks again and stops.
+        feed.publish_list([first])
+        click("outside-check")
+        status(lambda state: state["latest"] == "0.5.0" and not state["lacks"])
+        feed.publish_list([{**first, "needs": ["avx2"]}])
+        before = feed.asked.count(address)
+        assert launcher.command("download-outside", {**game, "version": "0.5.0"}) is True
+        status(lambda state: state["lacks"] == ["avx2"])
+        assert feed.asked.count(address) == before, "the file was asked for"
+        feed.publish_list([{**first, "needs": ["fma", "directx12"]}])
+        click("outside-check")
+        status(lambda state: state["latest"] == "0.5.0" and not state["lacks"])
+        shown("outside-status", "0.5.0 is ready to download")
+        told = (data / brand.LOG).read_text(encoding="utf-8", errors="replace")
+        assert "0.5.0 needs avx2: is missing on this PC" in told and "0.5.0 needs directx12: couldn't be checked" in told, told[-2000:]
+        feed.publish_list([first])
+        click("outside-check")
+        status(lambda state: state["latest"] == "0.5.0")
         good = feed.files[address]
         feed.files[address] = good[:-40] + bytes([good[-40] ^ 1]) + good[-39:]
         assert launcher.command("download-outside", {**game, "version": "0.5.0"}) is True
