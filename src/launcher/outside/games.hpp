@@ -20,9 +20,9 @@ namespace outside
     };
 
     inline constexpr std::array known_games{
-        known{{"show15", "kelvin-quida/mlb-15-recomp"}, "MLB The Show 15", "MLB 15: The Show", "INDIOCOMECU", "MLB15Recomp.exe",
+        known{{"show15", "kelvin-quida/mlb-15-recomp"}, "MLB The Show 15", "MLB 15: The Show", "Kelvin Quida", "MLB15Recomp.exe",
              {"BCUS00236", "01.00", {0x1002230, {{{0x10000, 0xfeade8, 0xfeade8}, {0x1000000, 0xf1400, 0x4716e8}}}}}, true}, // since 0.8.0
-        known{{"show16", "kelvin-quida/mlb-16-recomp"}, "MLB The Show 16", "", "INDIOCOMECU", "MLB16Recomp.exe",
+        known{{"show16", "kelvin-quida/mlb-16-recomp"}, "MLB The Show 16", "", "Kelvin Quida", "MLB16Recomp.exe",
              {"BCUS01089", "01.00", {0x10a21c0, {{{0x10000, 0x108fe68, 0x108fe68}, {0x10a0000, 0xefc00, 0x460808}}}}}, true},
     };
 
