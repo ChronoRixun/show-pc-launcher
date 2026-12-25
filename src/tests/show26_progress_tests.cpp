@@ -219,6 +219,19 @@ TEST(show26_progress_put_back_that_was_cut_off_is_undone)
             CHECK(!fs::exists(at.run / "_sd" / "z.bin") && !fs::exists(at.work));
         }
     }
+    {
+        place at; // the list can't be read: nothing may be called undone
+        write(at.work / "new" / "_sd" / "a.bin", "after");
+        write(at.work / "old" / "_sd" / "a.bin", "before");
+        write(at.work / "list", "_sd/a.bin\n");
+        {
+            const show23::input_paths::handle other(CreateFileW((at.work / "list").c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+                nullptr, OPEN_EXISTING, 0, nullptr));
+            CHECK(!show26_progress::recover(at.run, at.work));
+            CHECK(!fs::exists(at.run / "_sd" / "a.bin"));
+        }
+        CHECK(show26_progress::recover(at.run, at.work) && read(at.run / "_sd" / "a.bin") == "before");
+    }
     place at; // cut off before the list was written: nothing had moved
     at.play("one");
     write(at.work / "new" / "dd-state.json", "half");

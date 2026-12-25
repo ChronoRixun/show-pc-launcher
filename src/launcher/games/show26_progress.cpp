@@ -116,6 +116,15 @@ namespace show26_progress
             return MoveFileExW(paths::extended(from).c_str(), paths::extended(to).c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
         }
 
+        // An inspected path stays open, so nothing can move or delete it. This only answers and lets go.
+        enum class found { nothing, file, folder, unclear };
+        found look(const fs::path& path)
+        {
+            const auto there = paths::inspect(path, true);
+            return there.error != paths::path_error::none ? found::unclear : !there.present ? found::nothing :
+                there.directory ? found::folder : found::file;
+        }
+
         void remove_tree(const fs::path& path)
         {
             std::error_code ignored;
@@ -328,6 +337,44 @@ namespace show26_progress
             prune(store, wanted);
             return kept::made;
         }
+
+        // While a copy is put in place, <work>/list names its files. All of them are in <work>/new before the list
+        // is written, what the run had goes to <work>/old, and deleting the list is what completes the change.
+        bool undo(const fs::path& run, const fs::path& work)
+        {
+            const auto there = look(work);
+            if (there == found::nothing) return true;
+            if (there != found::folder) return false;
+            const auto list = look(work / "list");
+            if (list == found::unclear || list == found::folder) return false;
+            if (list == found::file)
+            {
+                // First what was put in goes out again, then what was taken out comes back. Each step can be repeated.
+                const auto text = versions::read_record(work / "list", record_limit);
+                if (text.empty()) return false; // it is there and never empty, so it can't be read right now
+                std::istringstream names(text);
+                for (std::string name; std::getline(names, name);)
+                {
+                    const auto relative = path_of(name);
+                    const auto target = paths::relative_child(run, relative);
+                    if (!target) return false;
+                    const auto staged = look(work / "new" / relative), placed = look(*target);
+                    if (staged == found::unclear || placed == found::unclear) return false;
+                    if (staged == found::nothing && placed == found::file &&
+                        (!ready((work / "new" / relative).parent_path()) || !move(*target, work / "new" / relative))) return false;
+                }
+                std::error_code error;
+                std::vector<fs::path> taken;
+                for (fs::recursive_directory_iterator it(work / "old", error), end; !error && it != end; it.increment(error))
+                    if (it->is_regular_file()) taken.push_back(it->path().lexically_relative(work / "old"));
+                if (error) return false;
+                for (const auto& relative : taken)
+                    if (!ready((run / relative).parent_path()) || !move(work / "old" / relative, run / relative)) return false;
+                if (!DeleteFileW(paths::extended(work / "list").c_str())) return false;
+            }
+            remove_tree(work);
+            return look(work) == found::nothing;
+        }
     }
 
     std::uint64_t copy::bytes() const
@@ -441,39 +488,11 @@ namespace show26_progress
         return std::ranges::all_of(value.files, [&](const file& item) { return blob_intact(store, item); });
     }
 
-    // While a copy is put in place, <work>/list names its files. All of them are in <work>/new before the list
-    // is written, what the run had goes to <work>/old, and deleting the list is what completes the change.
     bool recover(const fs::path& run, const fs::path& work)
     {
-        const auto there = paths::inspect(work, true);
-        if (there.error != paths::path_error::none) return false;
-        if (!there.present) return true;
-        if (!there.directory) return false;
-        const auto list = paths::inspect(work / "list", true);
-        if (list.error != paths::path_error::none) return false;
-        if (list.present)
-        {
-            // First what was put in goes out again, then what was taken out comes back. Each step can be repeated.
-            std::istringstream names(versions::read_record(work / "list", record_limit));
-            for (std::string name; std::getline(names, name);)
-            {
-                const auto relative = path_of(name);
-                const auto target = paths::relative_child(run, relative);
-                if (!target) return false;
-                if (!paths::inspect(work / "new" / relative, true).present && paths::inspect(*target, true).present &&
-                    (!ready((work / "new" / relative).parent_path()) || !move(*target, work / "new" / relative))) return false;
-            }
-            std::error_code error;
-            std::vector<fs::path> taken;
-            for (fs::recursive_directory_iterator it(work / "old", error), end; !error && it != end; it.increment(error))
-                if (it->is_regular_file()) taken.push_back(it->path().lexically_relative(work / "old"));
-            if (error) return false;
-            for (const auto& relative : taken)
-                if (!ready((run / relative).parent_path()) || !move(work / "old" / relative, run / relative)) return false;
-            if (!DeleteFileW(paths::extended(work / "list").c_str())) return false;
-        }
-        remove_tree(work);
-        return !paths::inspect(work, true).present;
+        if (look(work) == found::nothing) return true;
+        const run_lock lock(run);
+        return lock && undo(run, work);
     }
 
     std::string put_back(const fs::path& store, const fs::path& run, const fs::path& work, const std::string& line,
@@ -481,7 +500,7 @@ namespace show26_progress
     {
         const run_lock lock(run);
         if (!lock) return "playing";
-        if (!recover(run, work)) return "failed";
+        if (!undo(run, work)) return "failed";
         const auto all = copies(store);
         const auto wanted = std::ranges::find(all, id, &copy::id);
         if (wanted == all.end()) return "missing";
@@ -501,7 +520,7 @@ namespace show26_progress
 
         const auto fail = [&]
         {
-            recover(run, work);
+            undo(run, work);
             return "failed";
         };
         if (!ready(work / "new") || !ready(work / "old")) return fail();
