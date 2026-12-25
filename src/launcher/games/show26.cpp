@@ -345,144 +345,39 @@ namespace show26
                 CompareFileTime(&written, &finished) <= 0;
         }
 
-        bool local_manifest_failure(std::string_view game, const fs::path& run)
+        // The engine gives up at the start because its own list in _PipelineCache can't be read, wholly or in part:
+        // nothing else is missing and nothing failed to compile. Only the first form says "ignoring", so that line
+        // isn't needed. The package's own list was checked before the start (packaged_preflight).
+        bool local_manifest_failure(std::string_view game)
         {
-            using namespace std::string_view_literals;
-            constexpr auto manifest = "Pipeline manifest: "sv;
-            const auto shipped = log_path(run / "assets" / "pipelines" / pipeline_manifest);
-            const auto rejected = std::string(manifest) + "ignoring _PipelineCache/" + pipeline_manifest + " (another format)";
-            const auto load_suffix = " in " + shipped + " (loaded in ";
-            static const std::regex counts("[1-9][0-9]{0,9} modules, [1-9][0-9]{0,9} pipelines");
-            static const std::regex load_time("[0-9]{1,10}\\.[0-9] ms\\)");
-            static const std::regex release(
-                "\\[kyty-startup\\] manifest_release monotonic_ns=[0-9]{1,20} result=partial elapsed_s="
-                "[0-9]{1,10}\\.[0-9]{2} jobs_finished=([1-9][0-9]{0,9}) jobs_total=\\1");
-            static const std::regex startup_pipelines(
-                "Pipeline manifest: startup modules [0-9]{1,10} built, [0-9]{1,10} cached, 0 failed; "
-                "graphics pipelines [0-9]{1,10} built, [0-9]{1,10} known, 0 failed; "
-                "compute pipelines [0-9]{1,10} built, [0-9]{1,10} cached, 0 failed");
-            static const std::regex idle(
-                "Pipeline manifest: idle at [0-9]{1,10}\\.[0-9] s: [0-9]{1,10} modules compiled \\([0-9]{1,10} ms\\), "
-                "[0-9]{1,10} compiled already, 0 failed, 0 waiting for their shaders; [0-9]{1,10} pipelines and "
-                "[0-9]{1,10} compute pipelines created \\([0-9]{1,10} ms\\), [0-9]{1,10} created already, 0 failed; "
-                "0 compute failed; 0 records dropped after a fatal error");
-            enum class marker { release, unresolved, totals, partial, failure, done };
-            auto expected = marker::release;
-            bool shipped_loaded{}, local_rejected{};
-            std::string jobs;
+            static const std::regex unreadable(
+                "\\[kyty-startup\\] unresolved modules=0 graphics_dependencies=0 unsupported=0 unreadable=[1-9][0-9]{0,9}");
+            static const std::regex failed("(^|[^0-9])[1-9][0-9]* failed");
+            enum class marker { unreadable, partial, failure, done };
+            auto expected = marker::unreadable;
             while (!game.empty())
             {
                 const auto line = next_log_line(game);
-                if (line.starts_with(manifest) && line.find(" pipelines in ") != line.npos)
+                if (line.starts_with("Pipeline manifest: ignoring packaged")) return false;
+                if (line.starts_with("Pipeline manifest: startup modules"))
                 {
-                    auto normalized = std::string(line.substr(manifest.size()));
-                    std::replace(normalized.begin(), normalized.end(), '\\', '/');
-                    const auto load = normalized.find(load_suffix);
-                    if (expected != marker::release || shipped_loaded || load == normalized.npos ||
-                        !std::regex_match(normalized.begin(), normalized.begin() + load, counts) ||
-                        !std::regex_match(normalized.begin() + load + load_suffix.size(), normalized.end(), load_time))
-                        return false;
-                    shipped_loaded = true;
-                }
-                else if (line.starts_with("Pipeline manifest: ignoring"))
-                {
-                    auto normalized = std::string(line);
-                    std::replace(normalized.begin(), normalized.end(), '\\', '/');
-                    if (expected != marker::release || local_rejected || normalized != rejected) return false;
-                    local_rejected = true;
-                }
-                else if (line.starts_with("[kyty-startup] manifest_release"))
-                {
-                    std::match_results<std::string_view::const_iterator> match;
-                    if (expected != marker::release || !shipped_loaded || !local_rejected ||
-                        !std::regex_match(line.begin(), line.end(), match, release))
-                        return false;
-                    jobs = match[1].str();
-                    expected = marker::unresolved;
+                    if (std::regex_search(line.begin(), line.end(), failed)) return false;
                 }
                 else if (line.starts_with("[kyty-startup] unresolved"))
                 {
-                    if (expected != marker::unresolved ||
-                        line != "[kyty-startup] unresolved modules=0 graphics_dependencies=0 unsupported=0 unreadable=1")
-                        return false;
-                    expected = marker::totals;
-                }
-                else if (line.starts_with("Pipeline manifest: startup modules"))
-                {
-                    if (expected != marker::totals || !std::regex_match(line.begin(), line.end(), startup_pipelines))
-                        return false;
-                    expected = marker::partial;
+                    if (!std::regex_match(line.begin(), line.end(), unreadable)) return false;
+                    if (expected == marker::unreadable) expected = marker::partial;
                 }
                 else if (line.starts_with("[kyty-startup] preparation_failed"))
                 {
-                    if (expected != marker::partial || line != "[kyty-startup] preparation_failed reason=partial jobs_finished=" +
-                        jobs + " jobs_total=" + jobs) return false;
-                    expected = marker::failure;
+                    if (!line.starts_with("[kyty-startup] preparation_failed reason=partial ")) return false;
+                    if (expected == marker::partial) expected = marker::failure;
                 }
-                else if (line.find("Shader preparation incomplete. Verify the game files and retry.") != line.npos)
-                {
-                    if (expected != marker::failure) return false;
+                else if (expected == marker::failure && line.find("Shader preparation incomplete.") != line.npos)
                     expected = marker::done;
-                }
-                else if (line.starts_with("Pipeline manifest: idle at"))
-                {
-                    if (!std::regex_match(line.begin(), line.end(), idle)) return false;
-                }
-                else if (line.starts_with("Pipeline manifest: stopped at") ||
-                    line.starts_with("Pipeline manifest: left out") || line.starts_with("Pipeline manifest: dropping") ||
-                    (line.starts_with(manifest) && line.find(" failed:") != line.npos) ||
-                    line.find("draw or dispatch skipped") != line.npos ||
-                    line.find("skipped while") != line.npos || line.find("compile dropped") != line.npos ||
-                    line.find("compile ahead dropped") != line.npos ||
-                    line.find("pipeline manifest record dropped") != line.npos || line.find("Shader preparation ") != line.npos)
-                    return false;
             }
             return expected == marker::done;
         }
-    }
-
-    std::string task_log_footer(std::string_view task, unsigned exit_code, bool cancelled, bool closing)
-    {
-        const auto status = cancelled ? (closing ? "stopped: the launcher closed" : "cancelled by the player") :
-            exit_code ? std::format("failed (exit code {})", exit_code) : "finished";
-        return std::format("{}{}: {}\n", task_log_prefix, task, status);
-    }
-
-    std::string_view last_task_log_line(std::string_view text, bool complete_first_line)
-    {
-        while (!text.empty())
-        {
-            if (text.ends_with('\n')) text.remove_suffix(1);
-            if (text.ends_with('\r')) text.remove_suffix(1);
-            const auto end = text.rfind('\n');
-            const auto line = end == text.npos ? text : text.substr(end + 1);
-            if (!line.starts_with(task_log_prefix))
-                return end == text.npos && !complete_first_line ? std::string_view{} : line;
-            if (end == text.npos) return {};
-            text = text.substr(0, end);
-        }
-        return {};
-    }
-
-    wrapper_diagnostic read_wrapper_diagnostic(std::string_view log, bool preparing, bool details)
-    {
-        wrapper_diagnostic result;
-        const std::string_view prefix = preparing ? "Prepare failed:" : "Play failed:";
-        while (!log.empty())
-        {
-            const auto line = next_log_line(log);
-            if (line.starts_with(task_log_prefix)) continue;
-            if (line.starts_with(prefix)) result.message = line;
-            else if (preparing && line.starts_with("accepted: ")) result.metadata_acceptances.emplace_back(line);
-            else if (details && (line.find(": expected SHA-256 ") != line.npos ||
-                line.ends_with(": unexpected file for this version") ||
-                line.starts_with("sce_sys/param.json: ") || line.starts_with("sce_sys/playgo-chunk.dat: ")))
-            {
-                if (!result.prepare_details.empty()) result.prepare_details += '\n';
-                result.prepare_details += line;
-            }
-        }
-        return result;
     }
 
     play_file_failure describe_play_file_failure(std::string_view line, bool complete)
@@ -623,14 +518,12 @@ namespace show26
                 !fresh(game.pins[game.pins.size() - 2].get(), started, finished) ||
                 !fresh(game.pins.back().get(), started, finished)) return play_diagnostic::none;
             const auto cache = paths::inspect(run / "_PipelineCache" / pipeline_manifest);
-            if (cache.error != paths::path_error::none || cache.directory || cache.links != 1 ||
-                !unchanged_since_launch(cache.pins.back().get(), started))
-                return play_diagnostic::none;
+            if (cache.error != paths::path_error::none || cache.directory) return play_diagnostic::none;
             const auto stamp = paths::inspect(run / "preview26.json", false, true);
             if (stamp.error != paths::path_error::none || stamp.directory || stamp.links != 1 ||
                 !packaged_preflight(stamp.pins.back().get(), started)) return play_diagnostic::none;
             const auto log = bounded_play_log(game.pins.back().get(), 2 * 1024 * 1024);
-            if (local_manifest_failure(log, run)) return play_diagnostic::local_pipeline_manifest_unreadable;
+            if (local_manifest_failure(log)) return play_diagnostic::local_pipeline_manifest_unreadable;
         }
         catch (const std::exception&) {} // The original Play outcome remains available.
         return play_diagnostic::none;

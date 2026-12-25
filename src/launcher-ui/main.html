@@ -158,6 +158,9 @@
                         <p class="status-line" id="show26-card-use-notice" role="status" hidden></p>
                         <section id="play-result" class="panel" aria-live="polite" hidden>
                             <p id="play-result-text"></p>
+                            <div class="actions" id="play-result-cache" hidden>
+                                <button type="button" class="btn btn-primary" id="show26-cache-now" data-i18n="show26Cache.button">Rebuild the graphics cache</button>
+                            </div>
                             <pre id="play-result-log" class="log" hidden></pre>
                         </section>
                         <p class="status-line" id="player-name-warning" role="status" hidden></p>
@@ -531,6 +534,14 @@
                                     <button type="button" class="toggle-btn" id="show26-spread-lighting-choice-on" role="radio" aria-checked="false" tabindex="-1" data-choice="on"><span data-i18n="show26Shadows.on">On</span></button>
                                     <button type="button" class="toggle-btn on" id="show26-spread-lighting-choice-off" role="radio" aria-checked="true" tabindex="0" data-choice="off"><span data-i18n="show26Shadows.off">Off</span></button>
                                 </div>
+                            </div>
+                            <div class="set-row" id="show26-cache-row" hidden>
+                                <div>
+                                    <span class="set-name" data-i18n="show26Cache.label">Graphics cache</span>
+                                    <p class="set-help" id="show26-cache-help" data-i18n="show26Cache.help">Use this if MLB The Show 26 closes with an error while it starts. Your saves, cards and settings stay as they are. The next start takes a little longer.</p>
+                                    <p class="set-help" id="show26-cache-result" role="status" hidden></p>
+                                </div>
+                                <button type="button" class="btn btn-secondary" id="show26-cache-rebuild" data-i18n="show26Cache.button" aria-describedby="show26-cache-help show26-cache-result">Rebuild the graphics cache</button>
                             </div>
                             <div class="set-row" id="show26-progress-row" hidden>
                                 <div>

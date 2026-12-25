@@ -437,6 +437,15 @@
                 "autoChecking": "Auto: checking the graphics card…",
                 "failed": "Could not save this setting."
             },
+            "show26Cache": {
+                "label": "Graphics cache",
+                "help": "Use this if MLB The Show 26 closes with an error while it starts. Your saves, cards and settings stay as they are. The next start takes a little longer.",
+                "button": "Rebuild the graphics cache",
+                "done": "Done. Press Play: the game makes a new graphics cache, so this start takes a little longer.",
+                "none": "There is no graphics cache to rebuild. The game makes one when it starts.",
+                "playing": "Close MLB The Show 26 first, then try again.",
+                "failed": "The graphics cache could not be moved. Nothing was changed. Restart your PC, then try again."
+            },
             "show26Progress": {
                 "title": "Your Show 26 progress",
                 "offer": "Progress from {{date}} was found on this PC. Put it back?",
@@ -600,7 +609,7 @@
                 "busyRuntime": "The game engine and server are being checked or changed. Press Play again when that has finished.",
                 "busyChannel": "A game engine and server download is in progress. Press Play again when it has finished.",
                 "busyMods": "Wait for the mod import to finish, then press Play again.",
-                "localPipelineManifestUnreadable": "Show 26 could not read a local shader cache file. Close the game. In the launcher’s data folder, open {{folder}}. Move only {{file}} to a backup folder, then press Play again. Leave all other cache files, game files and saves in place.",
+                "localPipelineManifestUnreadable": "The graphics cache of MLB The Show 26 is damaged, so the game can’t start. Rebuild it, then press Play again. Your saves, cards and settings stay as they are.",
                 "show26GameFiles": "Some Show 26 game files are missing, unreadable, or the wrong size. Check that the drive is connected, restore your complete PS5 app0 folder to its original location, then press Play again.",
                 "busyImport": "Wait for the import from show23-pc to finish, then press Play again.",
                 "busyPlay": "A game session is still running or stopping. Press Play again when it has stopped.",
@@ -1943,6 +1952,15 @@
                 "autoChecking": "Auto : détection de la carte graphique…",
                 "failed": "Impossible d’enregistrer ce réglage."
             },
+            "show26Cache": {
+                "label": "Cache graphique",
+                "help": "À utiliser si MLB The Show 26 se ferme avec une erreur au démarrage. Vos sauvegardes, cartes et paramètres ne changent pas. Le prochain démarrage prend un peu plus de temps.",
+                "button": "Recréer le cache graphique",
+                "done": "C’est fait. Appuyez sur Jouer : le jeu crée un nouveau cache graphique, ce démarrage prend donc un peu plus de temps.",
+                "none": "Il n’y a pas de cache graphique à recréer. Le jeu en crée un au démarrage.",
+                "playing": "Fermez d’abord MLB The Show 26, puis réessayez.",
+                "failed": "Le cache graphique n’a pas pu être déplacé. Rien n’a été modifié. Redémarrez votre PC, puis réessayez."
+            },
             "show26Progress": {
                 "title": "Votre progression dans Show 26",
                 "offer": "Une progression du {{date}} a été trouvée sur ce PC. La remettre en place ?",
@@ -2106,7 +2124,7 @@
                 "busyRuntime": "Le moteur de jeu et le serveur sont en cours de vérification ou de modification. Appuyez de nouveau sur Jouer une fois terminé.",
                 "busyChannel": "Un téléchargement du moteur de jeu et du serveur est en cours. Appuyez de nouveau sur Jouer une fois terminé.",
                 "busyMods": "Attendez la fin de l’importation du mod, puis appuyez de nouveau sur Jouer.",
-                "localPipelineManifestUnreadable": "Le jeu n’a pas pu lire un fichier du cache local des shaders. Fermez le jeu. Dans le dossier de données du lanceur, ouvrez {{folder}}. Déplacez uniquement {{file}} vers un dossier de sauvegarde, puis appuyez de nouveau sur Jouer. Laissez en place les autres fichiers de cache, les fichiers du jeu et les sauvegardes.",
+                "localPipelineManifestUnreadable": "Le cache graphique de MLB The Show 26 est endommagé et le jeu ne peut pas démarrer. Recréez-le, puis appuyez de nouveau sur Jouer. Vos sauvegardes, cartes et paramètres ne changent pas.",
                 "show26GameFiles": "Certains fichiers de Show 26 sont manquants, illisibles ou de taille incorrecte. Vérifiez que le disque est connecté, restaurez votre dossier PS5 app0 complet à son emplacement d’origine, puis appuyez de nouveau sur Jouer.",
                 "busyImport": "Attendez la fin de l’importation depuis show23-pc, puis appuyez de nouveau sur Jouer.",
                 "busyPlay": "Une partie est encore en cours ou en train de s’arrêter. Appuyez de nouveau sur Jouer une fois arrêtée.",
@@ -3449,6 +3467,15 @@
                 "autoChecking": "Auto: detectando la tarjeta gráfica…",
                 "failed": "No se pudo guardar este ajuste."
             },
+            "show26Cache": {
+                "label": "Caché gráfica",
+                "help": "Úsalo si MLB The Show 26 se cierra con un error al iniciarse. Tus partidas guardadas, cartas y ajustes no cambian. El próximo inicio tarda un poco más.",
+                "button": "Volver a crear la caché gráfica",
+                "done": "Listo. Pulsa Jugar: el juego crea una caché gráfica nueva, así que este inicio tarda un poco más.",
+                "none": "No hay ninguna caché gráfica que volver a crear. El juego crea una al iniciarse.",
+                "playing": "Primero cierra MLB The Show 26 y vuelve a intentarlo.",
+                "failed": "No se pudo mover la caché gráfica. No se cambió nada. Reinicia tu PC y vuelve a intentarlo."
+            },
             "show26Progress": {
                 "title": "Tu progreso en Show 26",
                 "offer": "Se encontró en este PC tu progreso del {{date}}. ¿Quieres recuperarlo?",
@@ -3612,7 +3639,7 @@
                 "busyRuntime": "Se están comprobando o cambiando el motor del juego y el servidor. Vuelve a pulsar Jugar cuando termine.",
                 "busyChannel": "Hay una descarga del motor del juego y del servidor en curso. Vuelve a pulsar Jugar cuando termine.",
                 "busyMods": "Espera a que termine la importación del mod y vuelve a pulsar Jugar.",
-                "localPipelineManifestUnreadable": "Show 26 no pudo leer un archivo de la caché local de sombreadores. Cierra el juego. En la carpeta de datos del iniciador, abre {{folder}}. Mueve solo {{file}} a una carpeta de respaldo y vuelve a pulsar Jugar. Deja en su sitio los demás archivos de caché, los archivos del juego y las partidas guardadas.",
+                "localPipelineManifestUnreadable": "La caché gráfica de MLB The Show 26 está dañada y el juego no puede iniciarse. Vuelve a crearla y pulsa Jugar otra vez. Tus partidas guardadas, cartas y ajustes no cambian.",
                 "show26GameFiles": "Faltan algunos archivos de Show 26, no se pueden leer o tienen un tamaño incorrecto. Comprueba que la unidad esté conectada, restaura tu carpeta PS5 app0 completa en su ubicación original y vuelve a pulsar Jugar.",
                 "busyImport": "Espera a que termine la importación desde show23-pc y vuelve a pulsar Jugar.",
                 "busyPlay": "Una partida sigue en curso o deteniéndose. Vuelve a pulsar Jugar cuando se haya detenido.",
@@ -4955,6 +4982,15 @@
                 "autoChecking": "Авто: определяем видеокарту…",
                 "failed": "Не удалось сохранить настройку."
             },
+            "show26Cache": {
+                "label": "Графический кэш",
+                "help": "Используйте, если MLB The Show 26 закрывается с ошибкой при запуске. Сохранения, карточки и настройки не изменятся. Следующий запуск займёт немного больше времени.",
+                "button": "Создать графический кэш заново",
+                "done": "Готово. Нажмите «Играть»: игра создаст новый графический кэш, поэтому этот запуск займёт немного больше времени.",
+                "none": "Графического кэша пока нет. Игра создаст его при запуске.",
+                "playing": "Сначала закройте MLB The Show 26, затем попробуйте снова.",
+                "failed": "Не удалось переместить графический кэш. Ничего не изменено. Перезагрузите компьютер и попробуйте снова."
+            },
             "show26Progress": {
                 "title": "Ваш прогресс в Show 26",
                 "offer": "На этом компьютере найден прогресс: {{date}}. Вернуть его?",
@@ -5118,7 +5154,7 @@
                 "busyRuntime": "Игровой движок и сервер проверяются или изменяются. Снова нажмите «Играть», когда это закончится.",
                 "busyChannel": "Идёт загрузка игрового движка и сервера. Снова нажмите «Играть», когда она закончится.",
                 "busyMods": "Дождитесь завершения импорта мода и снова нажмите «Играть».",
-                "localPipelineManifestUnreadable": "Show 26 не удалось прочитать файл локального кэша шейдеров. Закройте игру. В папке данных лаунчера откройте {{folder}}. Переместите только {{file}} в папку для резервной копии, затем снова нажмите «Играть». Оставьте на месте остальные файлы кэша, файлы игры и сохранения.",
+                "localPipelineManifestUnreadable": "Графический кэш MLB The Show 26 повреждён, поэтому игра не запускается. Создайте его заново и снова нажмите «Играть». Сохранения, карточки и настройки не изменятся.",
                 "show26GameFiles": "Некоторые файлы Show 26 отсутствуют, не читаются или имеют неверный размер. Проверьте, подключён ли диск, восстановите свою полную папку PS5 app0 в исходном расположении и снова нажмите «Играть».",
                 "busyImport": "Дождитесь окончания импорта из show23-pc и снова нажмите «Играть».",
                 "busyPlay": "Игра ещё идёт или завершается. Снова нажмите «Играть», когда она остановится.",

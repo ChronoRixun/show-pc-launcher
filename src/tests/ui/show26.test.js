@@ -338,11 +338,11 @@ test('show26 Play displays localized pipeline advice alongside the original fail
     const log = 'D:\\Launcher Data\\logs\\show26\\request.log';
     const typed = 'localPipelineManifestUnreadable';
     const ready = { ready: true, setUp: true, version: '01.018.000', runtimeVersion: '0.1.9' };
-    for (const [language, close, moveOnly, play] of [
-        ['en', 'Close the game', 'Move only', 'press Play again'],
-        ['fr', 'Fermez le jeu', 'Déplacez uniquement', 'appuyez de nouveau sur Jouer'],
-        ['es', 'Cierra el juego', 'Mueve solo', 'vuelve a pulsar Jugar'],
-        ['ru', 'Закройте игру', 'Переместите только', 'снова нажмите «Играть»']
+    for (const [language, advice, label] of [
+        ['en', 'The graphics cache of MLB The Show 26 is damaged', 'Rebuild the graphics cache'],
+        ['fr', 'Le cache graphique de MLB The Show 26 est endommagé', 'Recréer le cache graphique'],
+        ['es', 'La caché gráfica de MLB The Show 26 está dañada', 'Volver a crear la caché gráfica'],
+        ['ru', 'Графический кэш MLB The Show 26 повреждён', 'Создать графический кэш заново']
     ]) {
         for (const [button, mode] of [['play', 'online'], ['show26-play-offline', 'offline']]) {
             const view = open(ready, {
@@ -354,10 +354,9 @@ test('show26 Play displays localized pipeline advice alongside the original fail
             view.id(button).click();
             await view.clock.advance(0);
             const text = view.id('play-result-text').textContent;
-            assert.ok(text.includes(close), language);
-            assert.ok(text.includes(moveOnly + ' PPSA30630_01.018.000.kpm'), language);
-            assert.ok(text.includes('data\\games\\show26\\run\\_PipelineCache'), language);
-            assert.ok(text.includes(play), language);
+            assert.ok(text.startsWith(advice), language);
+            assert.equal(view.id('play-result-cache').hidden, false, language);
+            assert.equal(view.id('show26-cache-now').textContent, label);
             assert.ok(text.endsWith(message), language);
             assert.equal(view.id('play-result-log').textContent, log);
             assert.deepEqual(view.requests.filter(({ command }) => command === 'play-show26')
@@ -373,6 +372,40 @@ test('show26 Play displays localized pipeline advice alongside the original fail
     await view.clock.advance(0);
     assert.equal(view.id('play-result-text').textContent, message);
     assert.equal(view.id('play-result-log').textContent, log);
+    assert.equal(view.id('play-result-cache').hidden, true);
+});
+
+test('Show 26 rebuilds the graphics cache after a failed start and from Settings', async () => {
+    const ready = { ready: true, setUp: true, version: '01.018.000', runtimeVersion: '0.1.18-beta.5' };
+    let answer = '';
+    let calls = 0;
+    const view = open(ready, {
+        'play-show26': true,
+        'get-show26-play': { phase: 'idle', result: 'localPipelineManifestUnreadable', message: 'Play failed: side a exited with code 1.', log: 'x' },
+        'rebuild-show26-cache': () => { calls = 0; return true; },
+        'get-show26-cache': () => ({ busy: ++calls < 3, result: calls < 3 ? '' : answer })
+    });
+    const settle = async () => { for (let i = 0; i < 6; i++) await view.clock.advance(100); };
+    await settle();
+    view.id('play').click();
+    await settle();
+    assert.equal(view.id('play-result').hidden, false);
+    view.id('show26-cache-now').click();
+    assert.equal(view.id('show26-cache-now').disabled, true);
+    await settle();
+    assert.equal(view.id('play-result').hidden, true);
+    assert.equal(view.id('show26-cache-now').disabled, false);
+    view.id('game-settings-open').click();
+    await settle();
+    assert.equal(view.id('show26-cache-row').hidden, false);
+    for (const [code, text] of [['', /^Done\. Press Play/], ['none', /no graphics cache to rebuild/], ['playing', /^Close MLB The Show 26 first/],
+        ['failed', /Nothing was changed/], ['something', /Nothing was changed/]]) {
+        answer = code;
+        view.id('show26-cache-rebuild').click();
+        await settle();
+        assert.match(view.id('show26-cache-result').textContent, text);
+    }
+    assert.equal(view.requests.filter(({ command }) => command === 'rebuild-show26-cache').length, 6);
 });
 
 test('show26 Play localizes the file warning alongside the original failure and support log', async () => {

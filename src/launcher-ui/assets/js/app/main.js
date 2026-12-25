@@ -2150,6 +2150,38 @@
         return state.show26Progress;
     }
 
+    // The game makes a new cache at the next start. Asked for after a start that failed because of it, or in Settings.
+    async function rebuildGraphicsCache(tile) {
+        if (state.rebuildingCache) return;
+        state.rebuildingCache = true;
+        paintGraphicsCache();
+        let info;
+        try {
+            if (await run('rebuild-show26-cache')) {
+                do {
+                    await sleep(100);
+                    info = await run('get-show26-cache');
+                } while (info?.busy);
+            }
+        } finally {
+            state.rebuildingCache = false;
+        }
+        const problem = !info ? 'playing' : ['none', 'playing', 'failed'].includes(info.result) ? info.result : info.result ? 'failed' : '';
+        const text = t('show26Cache.' + (problem || 'done'));
+        status('show26-cache-result', text);
+        window.showToast(text, problem && problem !== 'none' ? 'error' : 'success');
+        // The message about the damaged cache has done its work.
+        if (!problem || problem === 'none') {
+            tile.play = {};
+            if (isCurrent(tile)) renderPlayResult();
+        }
+        paintGraphicsCache();
+    }
+
+    function paintGraphicsCache() {
+        $('show26-cache-now').disabled = $('show26-cache-rebuild').disabled = !!state.rebuildingCache;
+    }
+
     // True when the copy is in place. The launcher itself refuses while there is progress.
     async function putProgressBack(tile, copy) {
         if (state.puttingBack) return false;
@@ -2683,6 +2715,7 @@
         $('show26-shadows-row').hidden = true;
         $('show26-spread-lighting-row').hidden = true;
         $('show26-progress-row').hidden = true;
+        $('show26-cache-row').hidden = !preview;
         if (preview) {
             state.refreshRenderSize = true;
             state.show26Render = null;
@@ -2692,6 +2725,7 @@
             state.spreadLightingFailed = false;
             paintRenderSize();
             status('show26-progress-result', '');
+            status('show26-cache-result', '');
             refreshProgress().catch(console.error);
             await followRenderSize();
         } else {
@@ -2825,6 +2859,8 @@
         bind('setup-back', 'click', () => returnHome(cur().setupOpener || 'setup-open'));
         bind('setup-cancel', 'click', () => returnHome(cur().setupOpener || 'setup-open'));
         bind('setup-edit', 'click', () => cur().desc.features.preview ? paintPreviewSetup(cur(), true) : showPicker('base-choose'));
+        bind('show26-cache-now', 'click', () => rebuildGraphicsCache(cur()));
+        bind('show26-cache-rebuild', 'click', () => rebuildGraphicsCache(cur()));
         bind('show26-progress-folder', 'click', async () => {
             if (!await run('open-show26-progress')) window.showToast(t('startOver.folderUnavailable'), 'error');
         });
@@ -3555,15 +3591,13 @@
             current.result && !localManifestFailure ? t('play.' + current.result,
                 { code: current.code, port: current.code, reserved: current.code }) : '');
         const pipelineAdvice = tile.desc.key === 'show26' && !windowsOnly(tile) && !current.busy &&
-            localManifestFailure && t('play.localPipelineManifestUnreadable', {
-                folder: String.raw`data\games\show26\run\_PipelineCache`,
-                file: 'PPSA30630_01.018.000.kpm'
-            });
+            localManifestFailure && t('play.localPipelineManifestUnreadable');
         // After the stop wait the server had to be stopped: say so plainly.
         const message = [pipelineAdvice, result, current.serverStopTimedOut && t('play.serverStopTimedOut')].filter(Boolean).join(' ');
         status('play-result-text', message);
         status('play-result-log', editionRefusal ? [...editionRefusal].slice(0, 300).join('') : current.log);
         $('play-result').hidden = !message;
+        $('play-result-cache').hidden = !pipelineAdvice;
         status('play-edition-menus', current.editionMenus ?
             t(current.editionMenus === 1 ? 'mods.editionMenusOne' : 'mods.editionMenus', { count: current.editionMenus }) : '');
         // Show 24's face import is skipped whole with a code the page translates; a pack with folder

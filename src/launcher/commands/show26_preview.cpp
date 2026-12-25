@@ -11,6 +11,7 @@
 #include "games/show26_card_progress.hpp"
 #include "games/show26_install.hpp"
 #include "games/show26_progress.hpp"
+#include "games/show26_cache.hpp"
 #include "mod_commands.hpp"
 #include "mods/game_mods.hpp"
 #include "show23/child_process.hpp"
@@ -64,7 +65,7 @@ namespace commands::show26_preview
         constexpr auto server_ignored_prefix = L"PYTHON";
 
         enum class task { none, setup, verify, cards, play, download, update, restore, cleanup,
-            render_probe, render, check_cards, verify_cards, repair_cards, reset, put_back, count };
+            render_probe, render, check_cards, verify_cards, repair_cards, reset, put_back, rebuild_cache, count };
         enum class step { check, download, verify, prepare, carry, finish };
         struct outcome
         {
@@ -1703,6 +1704,14 @@ namespace commands::show26_preview
                 if (operation == task::play || operation == task::setup || operation == task::update ||
                     operation == task::restore || operation == task::reset) keep_progress(place, {});
             }
+            if (operation == task::rebuild_cache)
+            {
+                const auto place = progress_at(state, selected);
+                outcome result;
+                result.code = place.run.empty() ? "none" : play_unsure ? "playing" : show26_cache::set_aside(place.run);
+                utils::logger::write("Show 26 graphics cache: {}", result.code.empty() ? "moved aside" : result.code);
+                return result;
+            }
             if (operation == task::reset)
             {
                 const auto run = state.selected() ? install / "run" : selected.run();
@@ -3099,6 +3108,21 @@ namespace commands::show26_preview
             std::lock_guard lock(mutex);
             const auto id = field(request, "id");
             response.SetBool(!id.empty() && begin(task::put_back, {}, {}, {}, false, id));
+        });
+        ui.add_command("rebuild-show26-cache", [](const auto&, auto& response)
+        {
+            std::lock_guard lock(mutex);
+            response.SetBool(begin(task::rebuild_cache));
+        });
+        ui.add_command("get-show26-cache", [](const auto&, auto& response)
+        {
+            std::lock_guard lock(mutex);
+            const auto& report = results[static_cast<std::size_t>(task::rebuild_cache)];
+            response.SetObject();
+            auto& a = response.GetAllocator();
+            response.AddMember("busy", active == task::rebuild_cache, a);
+            // A thrown error or a refusal has only a message.
+            add_text(response, "result", report.message.empty() ? std::string_view(report.code) : "failed", a);
         });
         ui.add_command("open-show26-progress", [](const auto&, auto& response)
         {

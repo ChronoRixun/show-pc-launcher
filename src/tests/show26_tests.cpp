@@ -3,6 +3,7 @@
 
 #include <fstream>
 
+#include "games/show26_cache.hpp"
 #include "games/show26.hpp"
 #include "games/show26_install.hpp"
 #include "games/show26_card_progress.hpp"
@@ -293,29 +294,98 @@ TEST(show26_managed_play_refuses_other_shader_failures_or_incomplete_evidence)
         result.replace(result.find(from), from.size(), to);
         return result;
     };
-    for (const auto& invalid : {game.substr(0, game.size() - 1), game.substr(game.find('\n') + 1),
-        game + game, changed("another format", "truncated"),
-        changed(".kpm (another format)", ".shared.kpm (another format)"),
-        changed("_PipelineCache", "peer/_PipelineCache"),
-        changed("01.018.000.kpm (another format)", "01.019.000.kpm (another format)"),
-        changed("loaded in 0.3 ms", "loaded in 0.3 ms, 1 records left out"),
-        changed("result=partial", "result=skipped"), changed("reason=partial", "reason=timeout"),
-        changed("jobs_finished=3", "jobs_finished=2"), changed("unreadable=1", "unreadable=2"),
-        changed("modules=0", "modules=1"), changed("graphics_dependencies=0", "graphics_dependencies=1"),
-        changed("unsupported=0", "unsupported=1"), changed("1 cached, 0 failed", "1 cached, 1 failed"),
-        changed("1 built, 0 known, 0 failed", "1 built, 0 known, 1 failed"),
-        changed("0 cached, 0 failed\n", "0 cached, 1 failed\n"),
-        changed("assets/pipelines", "assets/other"),
-        changed("Pipeline manifest: startup modules", "Unrelated startup modules"),
-        changed("Shader preparation incomplete.", "Another error occurred."),
-        "Pipeline manifest: ignoring packaged wrong-version.kpm (expected exact title and APP_VER)\n" + game,
-        game + "Pipeline manifest: dropping compute pipeline: synthetic compile failure\n",
+    // The forms seen with a list of zeros, and with one that is cut off: that one has no "ignoring" line, and the
+    // number of unreadable shaders can be higher. Newer packages end the sentence differently.
+    const auto without_ignoring = changed("Pipeline manifest: ignoring _PipelineCache\\PPSA30630_01.018.000.kpm (another format)\n", "");
+    for (const auto& damaged : {game, without_ignoring, changed("unreadable=1", "unreadable=212"),
+        changed("loaded in 0.3 ms)", "loaded in 0.3 ms), 12 records left out"),
+        changed("Verify the game files and retry.", "In the launcher, choose Set up again for this game, then start it again."),
+        changed("Error: Shader", "[kyty-startup] preparing pipelines failed: Shader"),
         game + "Pipeline manifest: left out 1 pipelines of synthetic.kpm\n",
-        game + "Shader preparation timed out.\n"})
+        game + "Error: Shader preparation incomplete. Verify the game files and retry.\n"})
     {
-        fixture.put(fixture.log, invalid);
+        fixture.put(fixture.log, damaged);
+        CHECK(fixture.diagnose() == show26::play_diagnostic::local_pipeline_manifest_unreadable);
+    }
+    for (const auto& other : {changed("unreadable=1", "unreadable=0"), changed("modules=0", "modules=1"),
+        changed("graphics_dependencies=0", "graphics_dependencies=1"), changed("unsupported=0", "unsupported=1"),
+        changed("reason=partial", "reason=timeout"), changed("1 cached, 0 failed", "1 cached, 1 failed"),
+        changed("1 built, 0 known, 0 failed", "1 built, 0 known, 10 failed"),
+        changed("Shader preparation incomplete.", "Another error occurred."),
+        changed("[kyty-startup] unresolved", "[kyty-startup] resolved"),
+        "Pipeline manifest: ignoring packaged wrong-version.kpm (expected exact title and APP_VER)\n" + game})
+    {
+        fixture.put(fixture.log, other);
         CHECK(fixture.diagnose() == show26::play_diagnostic::none);
     }
+    fixture.put(fixture.log, game);
+    std::filesystem::remove(fixture.local); // without a cache of its own there is nothing to rebuild
+    CHECK(fixture.diagnose() == show26::play_diagnostic::none);
+}
+
+namespace
+{
+    struct cache_fixture
+    {
+        std::filesystem::path root = std::filesystem::temp_directory_path() / (L"show26 caf\u00e9 cache " + utils::string::convert(versions::request_id()));
+        std::filesystem::path run = root / "run", cache = run / "_PipelineCache", aside = show26_cache::aside_folder(run);
+
+        cache_fixture() { std::filesystem::create_directories(run); put(run / "dd-state.json", "progress"); }
+        ~cache_fixture() { std::error_code ignored; std::filesystem::remove_all(root, ignored); }
+
+        static void put(const std::filesystem::path& file, std::string_view bytes)
+        {
+            std::filesystem::create_directories(file.parent_path());
+            std::ofstream(file, std::ios::binary) << bytes;
+        }
+        std::size_t entries() const
+        {
+            return static_cast<std::size_t>(std::distance(std::filesystem::directory_iterator(root), std::filesystem::directory_iterator{}));
+        }
+    };
+}
+
+TEST(show26_graphics_cache_moves_aside_and_only_the_last_one_is_kept)
+{
+    cache_fixture at;
+    CHECK(show26_cache::set_aside(at.run) == "none" && at.entries() == 1);
+    for (const auto* text : {"first", "second", "third"})
+    {
+        at.put(at.cache / "PPSA30630_01.018.000.kpm", text);
+        at.put(at.cache / "sub" / "PPSA30630.bin", text);
+        CHECK(show26_cache::set_aside(at.run).empty());
+        CHECK(!std::filesystem::exists(at.cache) && at.entries() == 2);
+        CHECK(versions::read_record(at.aside / "PPSA30630_01.018.000.kpm") == text && versions::read_record(at.aside / "sub" / "PPSA30630.bin") == text);
+        CHECK(versions::read_record(at.run / "dd-state.json") == "progress");
+    }
+    CHECK(show26_cache::set_aside(at.run) == "none" && versions::read_record(at.aside / "PPSA30630_01.018.000.kpm") == "third");
+}
+
+TEST(show26_graphics_cache_stays_where_it_is_while_it_is_in_use)
+{
+    cache_fixture at;
+    at.put(at.cache / "PPSA30630_01.018.000.kpm", "old");
+    CHECK(show26_cache::set_aside(at.run).empty());
+    at.put(at.cache / "PPSA30630_01.018.000.kpm", "new");
+    const auto unchanged = [&]
+    {
+        return versions::read_record(at.cache / "PPSA30630_01.018.000.kpm") == "new" &&
+            versions::read_record(at.aside / "PPSA30630_01.018.000.kpm") == "old" && at.entries() == 2;
+    };
+    {
+        const show23::input_paths::handle game(CreateFileW((at.run / ".play26.lock").c_str(), GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr));
+        CHECK(LockFile(game.get(), 0, 0, 1, 0));
+        CHECK(show26_cache::set_aside(at.run) == "playing" && unchanged());
+    }
+    {
+        // A program without the lock has one of the files open.
+        const show23::input_paths::handle scanner(CreateFileW((at.cache / "PPSA30630_01.018.000.kpm").c_str(), GENERIC_READ,
+            FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+        CHECK(show26_cache::set_aside(at.run) == "failed" && unchanged());
+    }
+    CHECK(show26_cache::set_aside(at.root / "missing") == "failed");
+    CHECK(show26_cache::set_aside(at.run).empty() && at.entries() == 2);
 }
 
 TEST(show26_play_reads_the_game_pid_only_from_a_complete_launch_line)

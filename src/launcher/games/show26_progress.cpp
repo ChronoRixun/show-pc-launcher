@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "show26_progress.hpp"
+#include "show26_run_lock.hpp"
 
 #include "show23/input_paths.hpp"
 #include "tools/archive.hpp"
@@ -24,6 +25,8 @@ namespace show26_progress
     namespace
     {
         namespace paths = show23::input_paths;
+        using show26::byte_lock;
+        using show26::run_lock;
 
         // Names in lower case; carry26.py has the same lists.
         constexpr std::array save_folders{"_sd", "_sd_mem", "_sd_backup", "_trophy"};
@@ -57,36 +60,6 @@ namespace show26_progress
             return !value.empty() && value.size() <= 64 && value.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyz-") == value.npos;
         }
 
-        // The first byte of a file, locked against every other process, also in another Windows session.
-        class byte_lock
-        {
-        public:
-            explicit byte_lock(const fs::path& path, const unsigned tries = 1)
-                : file_(CreateFileW(paths::extended(path).c_str(), GENERIC_READ | GENERIC_WRITE,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
-                    FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr))
-            {
-                for (unsigned i = 0; file_ && !locked_ && i < tries; ++i)
-                {
-                    if (i) Sleep(100);
-                    locked_ = LockFile(file_.get(), 0, 0, 1, 0) != FALSE;
-                }
-            }
-            ~byte_lock()
-            {
-                if (locked_) UnlockFile(file_.get(), 0, 0, 1, 0);
-            }
-            byte_lock(const byte_lock&) = delete;
-            byte_lock& operator=(const byte_lock&) = delete;
-            explicit operator bool() const { return locked_; }
-
-        private:
-            paths::handle file_;
-            bool locked_{};
-        };
-
-        // play26.py and carry26.py lock this for as long as they use the run.
-        fs::path run_lock(const fs::path& run) { return run / ".play26.lock"; }
         fs::path store_lock(const fs::path& store) { return store / ".lock"; }
         constexpr unsigned store_tries = 200; // 20 seconds: another launcher's copy is done long before
 
