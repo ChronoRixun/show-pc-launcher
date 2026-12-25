@@ -31,7 +31,7 @@ namespace
         return result;
     }
 
-    outside::shortfall compare(const std::vector<std::string>& needs, const outside::machine& pc)
+    outside::shortfall lacking(const std::vector<std::string>& needs, const outside::machine& pc)
     {
         return outside::compare(needs, pc);
     }
@@ -90,15 +90,15 @@ TEST(outside_machine_stops_only_what_is_certainly_missing)
 {
     const outside::machine good{has::yes, has::yes, has::yes}, bad{has::no, has::no, has::no};
     const std::vector<std::string> all{"avx2", "fma", "directx12"};
-    CHECK((compare(all, good) == outside::shortfall{}));
-    CHECK(compare(all, bad) == (outside::shortfall{all, {}}));
-    CHECK(compare(all, {}) == (outside::shortfall{{}, all}));
-    CHECK((compare({}, bad) == outside::shortfall{}));
+    CHECK((lacking(all, good) == outside::shortfall{}));
+    CHECK(lacking(all, bad) == (outside::shortfall{all, {}}));
+    CHECK(lacking(all, {}) == (outside::shortfall{{}, all}));
+    CHECK((lacking({}, bad) == outside::shortfall{}));
     // Only what the version needs counts.
-    CHECK((compare({"directx12"}, {has::no, has::no, has::yes}) == outside::shortfall{}));
-    CHECK(compare({"directx12", "avx2"}, {has::no, has::no, has::yes}) == (outside::shortfall{{"avx2"}, {}}));
+    CHECK((lacking({"directx12"}, {has::no, has::no, has::yes}) == outside::shortfall{}));
+    CHECK(lacking({"directx12", "avx2"}, {has::no, has::no, has::yes}) == (outside::shortfall{{"avx2"}, {}}));
     // A word from a later list: the launcher can't judge it, so it doesn't stop anybody.
-    CHECK(compare({"avx512", "fma"}, good) == (outside::shortfall{{}, {"avx512"}}));
+    CHECK(lacking({"avx512", "fma"}, good) == (outside::shortfall{{}, {"avx512"}}));
 }
 
 TEST(outside_machine_this_pc_can_run_the_games)
