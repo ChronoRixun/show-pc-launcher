@@ -11,7 +11,7 @@ namespace
 {
     using outside::has;
 
-    constexpr std::uint32_t fma = 1u << 12, xsave_on = 1u << 27, avx = 1u << 28, avx2 = 1u << 5;
+    constexpr std::uint32_t bit_fma = 1u << 12, bit_xsave = 1u << 27, bit_avx = 1u << 28, bit_avx2 = 1u << 5;
 
     outside::machine processor(const std::uint32_t highest, const std::uint32_t features, const std::uint32_t extended,
                                const std::uint64_t saved = 0x7, bool* asked = nullptr)
@@ -40,19 +40,19 @@ namespace
 TEST(outside_machine_knows_made_up_processors)
 {
     // A present one, one that can do more, and an old one with AVX but neither of the two.
-    const auto now = processor(0xd, fma | xsave_on | avx, avx2);
+    const auto now = processor(0xd, bit_fma | bit_xsave | bit_avx, bit_avx2);
     CHECK(now.avx2 == has::yes && now.fma == has::yes && now.directx12 == has::unknown);
     const auto more = processor(0x20, 0xffffffff, 0xffffffff, 0xe7);
     CHECK(more.avx2 == has::yes && more.fma == has::yes);
-    const auto old = processor(0xd, xsave_on | avx, 0);
+    const auto old = processor(0xd, bit_xsave | bit_avx, 0);
     CHECK(old.avx2 == has::no && old.fma == has::no);
     // Each one alone: some processors have FMA without AVX2.
-    const auto only_fma = processor(0xd, fma | xsave_on | avx, 0);
+    const auto only_fma = processor(0xd, bit_fma | bit_xsave | bit_avx, 0);
     CHECK(only_fma.avx2 == has::no && only_fma.fma == has::yes);
-    const auto only_avx2 = processor(0xd, xsave_on | avx, avx2);
+    const auto only_avx2 = processor(0xd, bit_xsave | bit_avx, bit_avx2);
     CHECK(only_avx2.avx2 == has::yes && only_avx2.fma == has::no);
     // Too old to be asked about AVX2 at all.
-    const auto short_list = processor(0x6, fma | xsave_on | avx, avx2);
+    const auto short_list = processor(0x6, bit_fma | bit_xsave | bit_avx, bit_avx2);
     CHECK(short_list.avx2 == has::no && short_list.fma == has::yes);
 }
 
@@ -60,13 +60,13 @@ TEST(outside_machine_needs_windows_to_save_the_wide_registers)
 {
     // Windows didn't switch them on: asking for the saved registers would end the launcher itself.
     bool asked{};
-    const auto off = processor(0xd, fma | avx, avx2, 0x7, &asked);
+    const auto off = processor(0xd, bit_fma | bit_avx, bit_avx2, 0x7, &asked);
     CHECK(off.avx2 == has::no && off.fma == has::no && !asked);
     // Switched on, but only the narrow half is saved.
-    const auto narrow = processor(0xd, fma | xsave_on | avx, avx2, 0x3, &asked);
+    const auto narrow = processor(0xd, bit_fma | bit_xsave | bit_avx, bit_avx2, 0x3, &asked);
     CHECK(narrow.avx2 == has::no && narrow.fma == has::no && asked);
     // No answer at all.
-    CHECK(processor(0, 0, 0) == outside::machine{});
+    CHECK((processor(0, 0, 0) == outside::machine{}));
 }
 
 TEST(outside_machine_knows_made_up_cards)
@@ -90,12 +90,12 @@ TEST(outside_machine_stops_only_what_is_certainly_missing)
 {
     const outside::machine good{has::yes, has::yes, has::yes}, bad{has::no, has::no, has::no};
     const std::vector<std::string> all{"avx2", "fma", "directx12"};
-    CHECK(compare(all, good) == outside::shortfall{});
+    CHECK((compare(all, good) == outside::shortfall{}));
     CHECK(compare(all, bad) == (outside::shortfall{all, {}}));
     CHECK(compare(all, {}) == (outside::shortfall{{}, all}));
-    CHECK(compare({}, bad) == outside::shortfall{});
+    CHECK((compare({}, bad) == outside::shortfall{}));
     // Only what the version needs counts.
-    CHECK(compare({"directx12"}, {has::no, has::no, has::yes}) == outside::shortfall{});
+    CHECK((compare({"directx12"}, {has::no, has::no, has::yes}) == outside::shortfall{}));
     CHECK(compare({"directx12", "avx2"}, {has::no, has::no, has::yes}) == (outside::shortfall{{"avx2"}, {}}));
     // A word from a later list: the launcher can't judge it, so it doesn't stop anybody.
     CHECK(compare({"avx512", "fma"}, good) == (outside::shortfall{{}, {"avx512"}}));
