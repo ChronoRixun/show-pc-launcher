@@ -2,7 +2,11 @@
 #include "save_quiet.hpp"
 #include "show23/input_paths.hpp"
 
+#include <atomic>
+#include <condition_variable>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <thread>
 
 namespace saves
@@ -13,7 +17,7 @@ namespace saves
         namespace paths = show23::input_paths;
         using clock = std::chrono::steady_clock;
 
-        constexpr std::size_t entry_limit = 20'000;
+        constexpr std::size_t entry_limit = 5'000;
 
         struct seen
         {
@@ -21,10 +25,12 @@ namespace saves
             bool operator==(const seen&) const = default;
         };
 
-        // The size and time of the file itself: what a folder listing says about an open file can be old.
-        std::map<std::wstring, seen> look(const std::vector<fs::path>& folders)
+        // The size and time of the file itself: what a folder listing says about an open file can be old. Windows
+        // may still report the time of an open file late; the games empty or delete a file before they write it.
+        std::map<std::wstring, seen> look(const std::vector<fs::path>& folders, const std::function<bool()>& ended)
         {
             std::map<std::wstring, seen> result;
+            std::size_t visited{};
             const auto add = [&](const fs::path& path)
             {
                 const paths::handle file(CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
@@ -43,7 +49,7 @@ namespace saves
                 if (!fs::is_directory(folder, error)) continue;
                 add(folder);
                 for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, error), end;
-                    !error && it != end && result.size() < entry_limit; it.increment(error)) add(it->path());
+                    !error && it != end && ++visited < entry_limit && !ended(); it.increment(error)) add(it->path());
             }
             return result;
         }
@@ -65,24 +71,46 @@ namespace saves
     {
         const auto start = clock::now();
         const auto waited = [&] { return std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - start); };
+        // A drive that hangs must not hang Stop: another thread looks, and nobody waits for it beyond the limit.
+        struct shared
+        {
+            std::mutex mutex;
+            std::condition_variable changed;
+            bool done{};
+            std::atomic_bool ended{};
+        };
+        const auto state = std::make_shared<shared>();
         try
         {
-            auto last = look(folders);
-            if (!fresh(last, times.quiet)) return waited();
-            auto changed = start;
-            while (waited() < times.limit && !(cut && cut()))
+            std::thread([state, folders, times]
             {
-                std::this_thread::sleep_for(times.poll);
-                auto now = look(folders);
-                if (now != last)
+                try
                 {
-                    last = std::move(now);
-                    changed = clock::now();
+                    const auto ended = [&] { return state->ended.load(); };
+                    auto last = look(folders, ended);
+                    if (fresh(last, times.quiet))
+                    {
+                        auto changed = clock::now();
+                        while (!ended() && clock::now() - changed < times.quiet)
+                        {
+                            std::this_thread::sleep_for(times.poll);
+                            auto now = look(folders, ended);
+                            if (now == last) continue;
+                            last = std::move(now);
+                            changed = clock::now();
+                        }
+                    }
                 }
-                else if (clock::now() - changed >= times.quiet) break;
-            }
+                catch (const std::exception&) {} // Stop always works.
+                std::lock_guard lock(state->mutex);
+                state->done = true;
+                state->changed.notify_all();
+            }).detach();
+            std::unique_lock lock(state->mutex);
+            while (!state->done && waited() < times.limit && !(cut && cut())) state->changed.wait_for(lock, times.poll);
         }
-        catch (const std::exception&) {} // Stop always works.
+        catch (const std::exception&) {}
+        state->ended = true;
         return waited();
     }
 }

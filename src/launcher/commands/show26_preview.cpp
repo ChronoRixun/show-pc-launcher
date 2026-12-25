@@ -834,7 +834,8 @@ namespace commands::show26_preview
             std::span<const std::wstring> args, std::stop_token stop_token, task operation = task::none,
             bool keep_log = false, const std::function<void()>& started = {}, bool confirming = false,
             const fs::path& mod_manifest = {}, const fs::path& managed_run = {},
-            const std::optional<online_card_log>& card_log = std::nullopt, bool spread_lighting_offered = false)
+            const std::optional<online_card_log>& card_log = std::nullopt, bool spread_lighting_offered = false,
+            const fs::path& save_run = {})
         {
             if (stop_token.stop_requested()) return {};
             const auto logs = paths::ensure_directory(data_root() / "logs" / "show26");
@@ -1045,9 +1046,9 @@ namespace commands::show26_preview
             if (stop_token.stop_requested())
             {
                 cancelled = true;
-                const auto play_run = !managed_run.empty() ? managed_run : card_log ? card_log->run : fs::path{};
-                if (operation == task::play && !play_run.empty())
-                    if (const auto waited = saves::wait_until_quiet({play_run / "_sd", play_run / "_sd_mem", play_run / "download0"}); waited >= 500ms)
+                if (operation == task::play && !save_run.empty())
+                    if (const auto waited = saves::wait_until_quiet({save_run / "_sd", save_run / "_sd_mem", save_run / "download0"},
+                        [&] { return !child.running(); }); waited >= 500ms)
                         utils::logger::write("Show 26: Stop waited {} ms for a save", waited.count());
                 child_stopped = child.stop();
                 if (progress) follow_cards(true);
@@ -1579,7 +1580,7 @@ namespace commands::show26_preview
             const auto result = invoke(runtime, runtime.play, args, stop, operation, false, confirm,
                 state.trial && eligible, mods.manifest, run,
                 mode == L"online" ? std::optional{online_card_log{run, {root, state.dump}}} : std::nullopt,
-                support.spread_lighting);
+                support.spread_lighting, run);
             // Play has released the install lock. Retry any earlier incomplete cleanup after an ordinary game.
             if (state.current && !state.trial)
             {
@@ -1995,7 +1996,7 @@ namespace commands::show26_preview
             }
             return invoke(runtime, runtime.play, args, stop_token, task::play, false, {}, false, mods.manifest, {},
                 mode == L"online" ? std::optional{online_card_log{run, {selected.runtime, selected.dump}}} : std::nullopt,
-                support.spread_lighting);
+                support.spread_lighting, run);
         }
 
         outcome apply_render_size(const std::string& size, const std::stop_token stop)
@@ -2437,7 +2438,17 @@ namespace commands::show26_preview
             {
                 return set_up && release_channel::compare(value.version, place.version) <= 0;
             };
-            const auto lost = show26_progress::with_lost_saves(store, all, place.line);
+            // The page asks often, and this reads the copies: only when they are other ones than last time.
+            static std::mutex lost_mutex;
+            static std::pair<std::string, std::set<std::string>> last_lost;
+            std::set<std::string> lost;
+            {
+                auto which = place.line;
+                for (const auto& value : all) which += ' ' + value.id;
+                std::lock_guard lock(lost_mutex);
+                if (last_lost.first != which) last_lost = {which, show26_progress::with_lost_saves(store, all, place.line)};
+                lost = last_lost.second;
+            }
             rapidjson::Value list(rapidjson::kArrayType);
             for (const auto& value : all)
             {

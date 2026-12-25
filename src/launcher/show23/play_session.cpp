@@ -720,7 +720,7 @@ namespace show23
         phase(play_phase::stopping);
         if (engine_running)
             if (const auto waited = saves::wait_until_quiet({user.path / "savedata", user.path / "download0", user.path / "download1"},
-                options.stop_now, options.save_quiet); waited >= std::chrono::milliseconds(500))
+                [&] { return !engine.running() || (options.stop_now && options.stop_now()); }, options.save_quiet); waited >= std::chrono::milliseconds(500))
                 utils::logger::write("{}: Stop waited {} ms for a save", game.key, waited.count());
         stop_processes();
         if (stopped()) return {"stopped"};

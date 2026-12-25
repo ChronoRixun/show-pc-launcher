@@ -98,5 +98,5 @@ TEST(stop_never_waits_longer_than_its_limit_and_can_be_cut_short)
     const auto waited = at.wait();
     CHECK(waited >= 1500ms && waited < 2500ms);
     const auto start = std::chrono::steady_clock::now();
-    CHECK(at.wait([&] { return std::chrono::steady_clock::now() - start > 200ms; }) < 1000ms);
+    CHECK(at.wait([&] { return std::chrono::steady_clock::now() - start > 200ms; }) < 700ms);
 }
