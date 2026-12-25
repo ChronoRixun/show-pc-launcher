@@ -437,6 +437,27 @@
                 "autoChecking": "Auto: checking the graphics card…",
                 "failed": "Could not save this setting."
             },
+            "show26Progress": {
+                "title": "Your Show 26 progress",
+                "offer": "Progress from {{date}} was found on this PC. Put it back?",
+                "putBack": "Put it back",
+                "label": "Copies of your progress",
+                "help": "After each session, the launcher keeps a copy of your progress on this PC, the newest ten. To delete the copies, delete this folder: {{folder}}",
+                "none": "There are no copies yet. The launcher makes one after each session.",
+                "open": "Open folder",
+                "crashed": "after a crash",
+                "replaced": "before another copy was put back",
+                "replace": "Replace your progress with the copy from {{date}}? Your current progress is kept as a copy too.",
+                "working": "Putting your progress back…",
+                "done": "Your progress from {{date}} is back.",
+                "playing": "Close MLB The Show 26 first, then try again.",
+                "missing": "This copy is no longer there. Choose another one.",
+                "damaged": "This copy is damaged. Nothing was changed. Choose another one.",
+                "newer": "This copy was made with Show 26 version {{version}}. Update Show 26 first, then try again.",
+                "keep": "Your current progress could not be copied, so nothing was changed.",
+                "space": "There is not enough free space. Nothing was changed.",
+                "failed": "Your progress could not be put back. Your current progress was kept."
+            },
             "show26SpreadLighting": {
                 "label": "Shorter pause before pitches (experimental)",
                 "help": "The stadium lighting can change up to a few minutes of game time late. Applies the next time you Play."
@@ -1919,6 +1940,27 @@
                 "autoUndetected": "Auto : désactivé (carte graphique non détectée)",
                 "autoChecking": "Auto : détection de la carte graphique…",
                 "failed": "Impossible d’enregistrer ce réglage."
+            },
+            "show26Progress": {
+                "title": "Votre progression dans Show 26",
+                "offer": "Une progression du {{date}} a été trouvée sur ce PC. La remettre en place ?",
+                "putBack": "Remettre en place",
+                "label": "Copies de votre progression",
+                "help": "Après chaque session, le lanceur garde une copie de votre progression sur ce PC, les dix plus récentes. Pour supprimer les copies, supprimez ce dossier : {{folder}}",
+                "none": "Il n’y a pas encore de copie. Le lanceur en fait une après chaque session.",
+                "open": "Ouvrir le dossier",
+                "crashed": "après un plantage",
+                "replaced": "avant la remise en place d’une autre copie",
+                "replace": "Remplacer votre progression par la copie du {{date}} ? Votre progression actuelle est aussi conservée en copie.",
+                "working": "Remise en place de votre progression…",
+                "done": "Votre progression du {{date}} est de retour.",
+                "playing": "Fermez d’abord MLB The Show 26, puis réessayez.",
+                "missing": "Cette copie n’existe plus. Choisissez-en une autre.",
+                "damaged": "Cette copie est endommagée. Rien n’a été modifié. Choisissez-en une autre.",
+                "newer": "Cette copie a été faite avec la version {{version}} de Show 26. Mettez d’abord Show 26 à jour, puis réessayez.",
+                "keep": "Votre progression actuelle n’a pas pu être copiée. Rien n’a été modifié.",
+                "space": "L’espace libre est insuffisant. Rien n’a été modifié.",
+                "failed": "Votre progression n’a pas pu être remise en place. Votre progression actuelle a été conservée."
             },
             "show26SpreadLighting": {
                 "label": "Pause plus courte avant les lancers (expérimental)",
@@ -3403,6 +3445,27 @@
                 "autoChecking": "Auto: detectando la tarjeta gráfica…",
                 "failed": "No se pudo guardar este ajuste."
             },
+            "show26Progress": {
+                "title": "Tu progreso en Show 26",
+                "offer": "Se encontró en este PC tu progreso del {{date}}. ¿Quieres recuperarlo?",
+                "putBack": "Recuperarlo",
+                "label": "Copias de tu progreso",
+                "help": "Después de cada sesión, el launcher guarda una copia de tu progreso en este PC, las diez más recientes. Para borrar las copias, borra esta carpeta: {{folder}}",
+                "none": "Todavía no hay copias. El launcher hace una después de cada sesión.",
+                "open": "Abrir carpeta",
+                "crashed": "después de un cierre inesperado",
+                "replaced": "antes de recuperar otra copia",
+                "replace": "¿Reemplazar tu progreso con la copia del {{date}}? Tu progreso actual también se guarda como copia.",
+                "working": "Recuperando tu progreso…",
+                "done": "Tu progreso del {{date}} está de vuelta.",
+                "playing": "Primero cierra MLB The Show 26 y vuelve a intentarlo.",
+                "missing": "Esta copia ya no está. Elige otra.",
+                "damaged": "Esta copia está dañada. No se cambió nada. Elige otra.",
+                "newer": "Esta copia se hizo con la versión {{version}} de Show 26. Primero actualiza Show 26 y vuelve a intentarlo.",
+                "keep": "No se pudo copiar tu progreso actual, así que no se cambió nada.",
+                "space": "No hay suficiente espacio libre. No se cambió nada.",
+                "failed": "No se pudo recuperar tu progreso. Se conservó tu progreso actual."
+            },
             "show26SpreadLighting": {
                 "label": "Pausa más corta antes de los lanzamientos (experimental)",
                 "help": "La iluminación del estadio puede cambiar con unos minutos de retraso en el tiempo del partido. Se aplica la próxima vez que pulses Jugar."
@@ -4885,6 +4948,27 @@
                 "autoUndetected": "Авто: выкл. (видеокарта не обнаружена)",
                 "autoChecking": "Авто: определяем видеокарту…",
                 "failed": "Не удалось сохранить настройку."
+            },
+            "show26Progress": {
+                "title": "Ваш прогресс в Show 26",
+                "offer": "На этом компьютере найден прогресс: {{date}}. Вернуть его?",
+                "putBack": "Вернуть",
+                "label": "Копии вашего прогресса",
+                "help": "После каждой игры лаунчер сохраняет копию вашего прогресса на этом компьютере. Хранятся десять последних. Чтобы удалить копии, удалите эту папку: {{folder}}",
+                "none": "Копий пока нет. Лаунчер делает копию после каждой игры.",
+                "open": "Открыть папку",
+                "crashed": "после сбоя",
+                "replaced": "перед возвратом другой копии",
+                "replace": "Заменить ваш прогресс копией ({{date}})? Текущий прогресс тоже сохранится как копия.",
+                "working": "Возвращаем ваш прогресс…",
+                "done": "Ваш прогресс возвращён ({{date}}).",
+                "playing": "Сначала закройте MLB The Show 26, затем попробуйте снова.",
+                "missing": "Этой копии больше нет. Выберите другую.",
+                "damaged": "Эта копия повреждена. Ничего не изменено. Выберите другую.",
+                "newer": "Эта копия сделана в версии Show 26 {{version}}. Сначала обновите Show 26, затем попробуйте снова.",
+                "keep": "Не удалось скопировать текущий прогресс, поэтому ничего не изменено.",
+                "space": "Недостаточно свободного места. Ничего не изменено.",
+                "failed": "Не удалось вернуть прогресс. Текущий прогресс сохранён."
             },
             "show26SpreadLighting": {
                 "label": "Пауза перед подачами короче (экспериментально)",

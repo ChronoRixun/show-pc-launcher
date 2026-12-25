@@ -65,3 +65,12 @@ The launcher keeps the newest fetched package, the active one, and every package
 
 - Generate with `generate.bat --update-fixture` and build Release x64. Run `show-pc-tests.exe`, `node src/tests/ui/run.js`, and `python -B src/tests/package_golden.py`.
 - Run `python -B tools/dev/check_features.py --show26-fixtures <Show 26 fixture-017 folder>`. The checks serve a scratch copy over loopback and verify the initial download and the server-only update. A runnable stand-in adds coverage for preparation, readiness, card retention, migration and restore.
+
+## Progress copies
+
+After each session, once the game and its server have ended, the launcher copies the player's progress to `%LOCALAPPDATA%\show-pc-progress\show26`. That folder is outside the launcher's folder and its data folder, so deleting either one leaves the copies. The game's own run lock is held meanwhile. A copy is written completely or not at all: every file is read back, compared by hash, and the run is checked again before the copy's record is written. Nothing is copied when nothing changed.
+
+- What is copied: the progress and save files that `carry26.py` also carries over. Downloads and caches that the game or server makes again are left out. A file that several copies have is stored once.
+- How many: the newest ten after a session that ended properly, for each install. A copy after a crash, or with a file that looks cut off, is kept separately (the newest three), and a damaged copy doesn't count as one of the ten. Sessions the launcher didn't see end are caught up before the next Play, Set up, update or Start over.
+- Putting back: after Set up on an install without progress, the launcher asks once whether to put back the newest usable copy. **Settings > MLB The Show 26 > Copies of your progress** lists all of them. Existing progress is replaced only after a question and is copied first. Files are checked before and after, a put-back that was cut off is undone before the next use, and a copy from a newer package is refused.
+- Deleting: delete the folder. Settings shows it and opens it. Each Windows account has its own.

@@ -10,6 +10,7 @@
 #include "games/start_over.hpp"
 #include "games/show26_card_progress.hpp"
 #include "games/show26_install.hpp"
+#include "games/show26_progress.hpp"
 #include "mod_commands.hpp"
 #include "mods/game_mods.hpp"
 #include "show23/child_process.hpp"
@@ -63,7 +64,7 @@ namespace commands::show26_preview
         constexpr auto server_ignored_prefix = L"PYTHON";
 
         enum class task { none, setup, verify, cards, play, download, update, restore, cleanup,
-            render_probe, render, check_cards, verify_cards, repair_cards, reset, count };
+            render_probe, render, check_cards, verify_cards, repair_cards, reset, put_back, count };
         enum class step { check, download, verify, prepare, carry, finish };
         struct outcome
         {
@@ -122,6 +123,8 @@ namespace commands::show26_preview
         bool checked_cleanup{}, retry_cleanup{};
         std::optional<bool> archived_saves;
         constexpr auto cleanup_notice = "show26-cleanup-removed";
+        constexpr auto progress_line = "show26-progress-line";
+        constexpr auto progress_refused = "show26-progress-refused";
         persistent::selection_error channel_error;
         // The newest release needs a newer launcher: its version and min_launcher.
         std::string needs_version, needs_launcher;
@@ -1582,6 +1585,63 @@ namespace commands::show26_preview
             return result;
         }
 
+        // Outside the launcher's folder and its data folder, so that deleting either leaves the copies.
+        fs::path progress_store()
+        {
+            const auto base = utils::test_instance::active() ? data_root().parent_path().parent_path() :
+                utils::properties::get_local_root().parent_path();
+            return base / (std::string(brand::appdata_folder) + "-progress" + utils::test_instance::suffix()) / "show26";
+        }
+
+        // The run with the player's progress, its package version, and this install's own line of copies.
+        struct progress_place
+        {
+            fs::path run, work;
+            std::string version, line;
+        };
+
+        progress_place progress_at(const persistent::selection& state, const selection& selected)
+        {
+            progress_place place;
+            if (!state.valid || (!state.selected() && selected.run_id.empty())) return place;
+            place.run = state.selected() ? install_root() / "run" : selected.run();
+            place.work = place.run;
+            place.work += ".progress";
+            place.version = state.selected() ? state.selected().version : selected.version;
+            auto id = utils::properties::load(progress_line).value_or("");
+            if (id.empty())
+            {
+                id = versions::request_id();
+                utils::properties::store(progress_line, id);
+            }
+            place.line = show26_progress::line_of(id, place.run);
+            return place;
+        }
+
+        std::int64_t unix_now()
+        {
+            return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        }
+
+        // `end` is empty before an operation: what is there then was left by a session whose end this launcher
+        // didn't see, unless it has no copies yet. A copy that can't be made never stops the player.
+        void keep_progress(const progress_place& place, std::optional<show26_progress::ending> end)
+        {
+            if (place.run.empty()) return;
+            try
+            {
+                const auto store = progress_store();
+                if (!end) end = std::ranges::any_of(show26_progress::copies(store), [&](const auto& value) { return value.line == place.line; }) ?
+                    show26_progress::ending::crashed : show26_progress::ending::closed;
+                const auto result = show26_progress::keep(store, place.run, place.line, place.version, *end, unix_now());
+                using enum show26_progress::kept;
+                if (result == made) utils::logger::write("Show 26 progress: copied after the session");
+                else if (result == busy || result == failed)
+                    utils::logger::write("Show 26 progress: not copied ({})", result == busy ? "in use or half written" : "could not write the copy");
+            }
+            catch (const std::exception&) { utils::logger::write("Show 26 progress: not copied (error)"); }
+        }
+
         outcome perform(task operation, const fs::path& requested_dump, const fs::path& requested_runtime,
             const std::wstring& mode, bool fresh_run, const std::string& version, const std::string& consent,
             std::stop_token stop_token, const std::string& download_version, const std::vector<fs::path>& files,
@@ -1615,6 +1675,25 @@ namespace commands::show26_preview
             auto selected = read_selection();
             const auto install = install_root();
             const auto state = persistent::read(install);
+            if (operation == task::play || operation == task::setup || operation == task::update ||
+                operation == task::restore || operation == task::reset || operation == task::put_back)
+            {
+                const auto place = progress_at(state, selected);
+                if (operation == task::put_back)
+                {
+                    outcome result;
+                    result.code = place.run.empty() ? "missing" : show26_progress::put_back(progress_store(), place.run, place.work,
+                        place.line, version, place.version, unix_now());
+                    utils::logger::write("Show 26 progress: put back, {}", result.code.empty() ? "done" : result.code);
+                    return result;
+                }
+                if (!place.run.empty() && !show26_progress::recover(place.run, place.work))
+                {
+                    if (operation == task::reset) return {.reset = {"busy"}};
+                    return {"The Show 26 progress is still being put back. Close other programs that use its folder and try again."};
+                }
+                keep_progress(place, {});
+            }
             if (operation == task::reset)
             {
                 const auto run = state.selected() ? install / "run" : selected.run();
@@ -1999,6 +2078,11 @@ namespace commands::show26_preview
                         stop_token, download_version, files, operation == task::setup ? &setup_checks : nullptr);
                 }
                 catch (const std::exception&) { completed.message = "Could not complete the Show 26 preview operation."; }
+                if (operation == task::play)
+                    keep_progress(progress_at(persistent::read(install_root()), read_selection()),
+                        play_stop.stop_requested() ? show26_progress::ending::stopped :
+                        completed.message.empty() && completed.code.empty() ? show26_progress::ending::closed :
+                        show26_progress::ending::crashed);
 
                 std::unique_lock lock(mutex);
                 if (operation == task::play && play_stop.stop_requested())
@@ -2302,6 +2386,44 @@ namespace commands::show26_preview
             response.AddMember("startOverBusy", reset_busy(), a);
             if (ready_marker && !ready)
                 add_text(response, "runtimeError", runtime.error.empty() ? "Run Verify Files or Set up again." : runtime.error, a);
+        }
+
+        // The copies of the player's progress, and the one to offer: only while the game is set up and has none.
+        void progress_status(rapidjson::Document& response)
+        {
+            response.SetObject();
+            auto& a = response.GetAllocator();
+            const auto store = progress_store();
+            const auto place = progress_at(persistent::read(install_root()), read_selection());
+            const bool set_up = !place.run.empty() && regular(place.run / "preview26.json");
+            const bool progress = set_up && show26_progress::has_progress(place.run);
+            const auto all = show26_progress::copies(store);
+            const auto usable = [&](const show26_progress::copy& value)
+            {
+                return set_up && release_channel::compare(value.version, place.version) <= 0;
+            };
+            rapidjson::Value list(rapidjson::kArrayType);
+            for (const auto& value : all)
+            {
+                rapidjson::Value item(rapidjson::kObjectType);
+                add_text(item, "id", value.id, a);
+                item.AddMember("made", value.made, a);
+                add_text(item, "version", value.version, a);
+                add_text(item, "kind", value.end == show26_progress::ending::replaced ? "replaced" : value.good() ? "" : "crashed", a);
+                list.PushBack(item, a);
+            }
+            response.AddMember("copies", list, a);
+            response.AddMember("setUp", set_up, a);
+            response.AddMember("progress", progress, a);
+            response.AddMember("busy", active == task::put_back, a);
+            response.AddMember("blocked", active != task::none, a);
+            add_text(response, "result", results[static_cast<std::size_t>(task::put_back)].code, a);
+            add_text(response, "message", results[static_cast<std::size_t>(task::put_back)].message, a);
+            add_text(response, "folder", path_to_utf8(store), a);
+            if (!set_up || progress || active != task::none) return;
+            auto offered = std::ranges::find_if(all, [&](const auto& value) { return value.good() && usable(value); });
+            if (offered == all.end()) offered = std::ranges::find_if(all, usable);
+            if (offered != all.end() && utils::properties::load(progress_refused) != offered->id) add_text(response, "offer", offered->id, a);
         }
 
         std::string selected_render_fingerprint()
@@ -2943,6 +3065,32 @@ namespace commands::show26_preview
         ui.add_command("open-show26-archive", [](const auto&, auto& response)
         {
             const auto folder = paths::inspect(install_root() / "archive");
+            response.SetBool(folder.error == paths::path_error::none && folder.directory);
+            if (!response.GetBool() || utils::test_instance::active()) return;
+            const auto path = (folder.path / "").wstring();
+            response.SetBool(reinterpret_cast<INT_PTR>(
+                ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32);
+        });
+
+        ui.add_command("get-show26-progress", [](const auto&, auto& response)
+        {
+            std::lock_guard lock(mutex);
+            progress_status(response);
+        });
+        ui.add_command("put-back-show26-progress", [](const auto& request, auto& response)
+        {
+            std::lock_guard lock(mutex);
+            const auto id = field(request, "id");
+            response.SetBool(!id.empty() && begin(task::put_back, {}, {}, {}, false, id));
+        });
+        ui.add_command("refuse-show26-progress", [](const auto& request, auto& response)
+        {
+            const auto id = field(request, "id");
+            response.SetBool(!id.empty() && id.size() <= 64 && utils::properties::store(progress_refused, id));
+        });
+        ui.add_command("open-show26-progress", [](const auto&, auto& response)
+        {
+            const auto folder = paths::inspect(progress_store());
             response.SetBool(folder.error == paths::path_error::none && folder.directory);
             if (!response.GetBool() || utils::test_instance::active()) return;
             const auto path = (folder.path / "").wstring();

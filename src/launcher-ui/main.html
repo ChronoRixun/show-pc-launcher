@@ -523,6 +523,21 @@
                                     <button type="button" class="toggle-btn on" id="show26-spread-lighting-choice-off" role="radio" aria-checked="true" tabindex="0" data-choice="off"><span data-i18n="show26Shadows.off">Off</span></button>
                                 </div>
                             </div>
+                            <div class="set-row" id="show26-progress-row" hidden>
+                                <div>
+                                    <label for="show26-progress-copy" data-i18n="show26Progress.label">Copies of your progress</label>
+                                    <p class="set-help" id="show26-progress-help"></p>
+                                    <p class="set-help" id="show26-progress-result" role="status" hidden></p>
+                                </div>
+                                <div class="select-wrap" id="show26-progress-select">
+                                    <select id="show26-progress-copy" aria-describedby="show26-progress-help show26-progress-result"></select>
+                                    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron"></use></svg>
+                                </div>
+                                <div class="actions">
+                                    <button type="button" class="btn btn-secondary" id="show26-progress-put-back" data-i18n="show26Progress.putBack">Put it back</button>
+                                    <button type="button" class="btn btn-secondary" id="show26-progress-folder" data-i18n="show26Progress.open">Open folder</button>
+                                </div>
+                            </div>
                         </section>
                         <section class="panel" id="game-settings-updates">
                             <h2 class="section-h" tabindex="-1" data-i18n="settings.updates">Updates</h2>

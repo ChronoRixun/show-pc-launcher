@@ -883,6 +883,7 @@
         tile.mods = null;
         if (tile.desc.features.preview) applyShow26Mods(tile);
         paintHome();
+        offerProgress(tile).catch(console.error);
         const checking = () => tile.game.checkingRuntime || (tile.game.originals?.busy && !phaseActive(tile));
         if (checking() && !tile.followingRuntime) {
             tile.followingRuntime = true;
@@ -2108,6 +2109,89 @@
         if ($('show26-spread-lighting-result').textContent !== failed) status('show26-spread-lighting-result', failed);
     }
 
+    function progressDate(copy, time = false) {
+        const locale = window.LauncherI18n.getLanguage();
+        return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, { day: 'numeric', month: 'long',
+            ...(time ? { year: 'numeric', hour: '2-digit', minute: '2-digit' } : {}) }).format(new Date(copy.made * 1000));
+    }
+
+    function paintProgress() {
+        const info = state.show26Progress;
+        const row = $('show26-progress-row');
+        row.hidden = !info || cur()?.desc.key !== 'show26';
+        if (row.hidden) return;
+        const copies = info.copies || [];
+        const select = $('show26-progress-copy');
+        const signature = window.LauncherI18n.getLanguage() + copies.map(copy => copy.id).join();
+        if (select.dataset.copies !== signature) {
+            const chosen = select.value;
+            select.textContent = '';
+            for (const copy of copies) {
+                const option = make('option', '', progressDate(copy, true) +
+                    (copy.kind ? ' · ' + t('show26Progress.' + copy.kind) : ''));
+                option.value = copy.id;
+                select.appendChild(option);
+            }
+            select.dataset.copies = signature;
+            select.value = copies.some(copy => copy.id === chosen) ? chosen : copies[0]?.id || '';
+        }
+        $('show26-progress-help').textContent = copies.length ?
+            t('show26Progress.help', { folder: info.folder }) : t('show26Progress.none');
+        $('show26-progress-select').hidden = $('show26-progress-folder').hidden = !copies.length;
+        const button = $('show26-progress-put-back');
+        button.hidden = !copies.length || !info.setUp;
+        button.disabled = !!info.blocked || !!state.puttingBack;
+    }
+
+    async function refreshProgress() {
+        state.show26Progress = await run('get-show26-progress');
+        paintProgress();
+        return state.show26Progress;
+    }
+
+    async function putProgressBack(tile, copy) {
+        if (state.puttingBack) return;
+        state.puttingBack = true;
+        let info;
+        try {
+            status('show26-progress-result', t('show26Progress.working'));
+            if (await run('put-back-show26-progress', { id: copy.id })) {
+                paintHome();
+                do {
+                    await sleep(250);
+                    info = await run('get-show26-progress');
+                } while (info?.busy);
+            }
+        } finally {
+            state.puttingBack = false;
+        }
+        const known = ['playing', 'missing', 'damaged', 'newer', 'keep', 'space', 'failed'];
+        const problem = !info ? 'playing' : known.includes(info.result) ? info.result : info.result || info.message ? 'failed' : '';
+        const text = t('show26Progress.' + (problem || 'done'), { date: progressDate(copy), version: copy.version });
+        status('show26-progress-result', text);
+        window.showToast(text, problem ? 'error' : 'success');
+        await refreshProgress();
+        await gameState(tile);
+    }
+
+    // After a new Set up on a PC that still has copies: asked once, before the first Play makes new progress.
+    async function offerProgress(tile) {
+        if (tile.desc.key !== 'show26' || !tile.game.setUp || state.page !== 'game' || !isCurrent(tile) ||
+            tile.askingProgress || state.puttingBack || phaseActive(tile)) return;
+        tile.askingProgress = true;
+        try {
+            const info = await run('get-show26-progress');
+            const copy = info?.offer && info.copies.find(entry => entry.id === info.offer);
+            if (!copy) return;
+            const choice = await window.showMessageBox(t('show26Progress.title'), t('show26Progress.offer', { date: progressDate(copy) }),
+                [{ label: t('launcherUpdate.notNow'), cancel: true }, t('show26Progress.putBack')]);
+            if (choice === 1) await putProgressBack(tile, copy);
+            else await run('refuse-show26-progress', { id: copy.id });
+        } finally {
+            tile.askingProgress = false;
+        }
+    }
+
     async function followRenderSize() {
         if (state.followingRenderSize || !state.tiles.show26) return;
         state.followingRenderSize = true;
@@ -2576,6 +2660,7 @@
         $('show26-render-row').hidden = !preview;
         $('show26-shadows-row').hidden = true;
         $('show26-spread-lighting-row').hidden = true;
+        $('show26-progress-row').hidden = true;
         if (preview) {
             state.refreshRenderSize = true;
             state.show26Render = null;
@@ -2584,6 +2669,8 @@
             state.shadowsFailed = false;
             state.spreadLightingFailed = false;
             paintRenderSize();
+            status('show26-progress-result', '');
+            refreshProgress().catch(console.error);
             await followRenderSize();
         } else {
             $('resolution').disabled = true;
@@ -2716,6 +2803,17 @@
         bind('setup-back', 'click', () => returnHome(cur().setupOpener || 'setup-open'));
         bind('setup-cancel', 'click', () => returnHome(cur().setupOpener || 'setup-open'));
         bind('setup-edit', 'click', () => cur().desc.features.preview ? paintPreviewSetup(cur(), true) : showPicker('base-choose'));
+        bind('show26-progress-folder', 'click', async () => {
+            if (!await run('open-show26-progress')) window.showToast(t('startOver.folderUnavailable'), 'error');
+        });
+        bind('show26-progress-put-back', 'click', async () => {
+            const copy = state.show26Progress?.copies.find(entry => entry.id === $('show26-progress-copy').value);
+            if (!copy || state.puttingBack) return;
+            const date = progressDate(copy, true);
+            if (state.show26Progress.progress && await window.showMessageBox(t('show26Progress.title'), t('show26Progress.replace', { date }),
+                [{ label: t('common.cancel'), cancel: true }, t('show26Progress.putBack')]) !== 1) return;
+            await putProgressBack(cur(), copy);
+        });
         bind('setup-done', 'click', () => returnHome('setup-open'));
         bind('setup-save-logs', 'click', () => openSupport(cur().desc.key));
         bind('setup-retry', 'click', () => cur().desc.features.preview ? preparePreview() : submitSetup());
