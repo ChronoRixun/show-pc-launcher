@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.16-beta.6 (Beta)
+
+- **MLB The Show 26, your progress:** after every session the launcher keeps a copy of your Show 26 progress on your PC, outside its own folder, the newest ten. After a new **Set up** the game's page offers to put it back, before you play for the first time. **MLB The Show 26 > Settings** lists the copies.
+- **MLB The Show 26, graphics cache:** a damaged graphics cache can stop the game at every start. The launcher recognises it and offers **Rebuild the graphics cache**, also in **MLB The Show 26 > Settings**. Saves, cards and settings stay as they are.
+- **Mods:** files of up to 8 GiB (before: 4 GiB), progress while a large mod is installed, and the free space it needs is checked first.
+- **Special cards:** if only some pictures are missing, the launcher says so instead of showing a failed connection, and offers to download them.
+
 ## 1.9.16-beta.5 (Beta)
 
 - **MLB The Show 26, Korean translation:** **Add mod (.zip)** takes the Korean PS5 community's own ZIP (통합 한글패치 066) and makes the mod on your PC from it and your own, unpatched game folder. The game folder isn't changed and the ZIP's scripts aren't run. Needs a Show 26 package that carries the tool (0.1.18-beta.4 does).
