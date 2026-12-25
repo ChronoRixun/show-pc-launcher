@@ -140,6 +140,8 @@ namespace commands::show26_preview
         std::stop_source play_stop;
         // The last Play and everything it started are known to have ended.
         std::atomic_bool play_ended{};
+        // The opposite: something of it may still run and write. Until a later Play ends properly, no copies.
+        std::atomic_bool play_unsure{};
         cef::cef_ui* play_ui{};
         // Discord presence's elapsed timer starts when the player pressed Play.
         std::int64_t play_started_at{};
@@ -912,7 +914,11 @@ namespace commands::show26_preview
                 {
                     // The original output handle still identifies the same file. Wait for every child writer.
                     const bool ended = child_stopped ? *child_stopped : child.stop();
-                    if (operation == task::play) play_ended = ended;
+                    if (operation == task::play)
+                    {
+                        play_ended = ended;
+                        play_unsure = !ended;
+                    }
                     if (!output || !ended) return;
                     LARGE_INTEGER size{};
                     if (!SetFilePointerEx(output.get(), {}, &size, FILE_END)) return;
@@ -1629,7 +1635,7 @@ namespace commands::show26_preview
         // didn't see, unless it has no copies yet. A copy that can't be made never stops the player.
         void keep_progress(const progress_place& place, std::optional<show26_progress::ending> end)
         {
-            if (place.run.empty()) return;
+            if (place.run.empty() || play_unsure) return;
             try
             {
                 const auto store = progress_store();
@@ -1684,15 +1690,22 @@ namespace commands::show26_preview
                 if (operation == task::put_back)
                 {
                     outcome result;
-                    result.code = place.run.empty() ? "missing" : show26_progress::put_back(progress_store(), place.run,
-                        place.line, version, place.version, fresh_run, unix_now());
+                    if (place.run.empty()) result.code = "missing";
+                    else if (play_unsure) result.code = "playing";
+                    else
+                    {
+                        auto answer = show26_progress::put_back(progress_store(), place.run, place.line, version, place.version,
+                            consent, unix_now());
+                        result.code = std::move(answer.code);
+                        result.path = std::move(answer.token);
+                    }
                     utils::logger::write("Show 26 progress: put back, {}", result.code.empty() ? "done" : result.code);
                     return result;
                 }
                 if (!place.run.empty() && !show26_progress::recover(place.run))
                 {
                     if (operation == task::reset) return {.reset = {"busy"}};
-                    return {"The Show 26 progress is still being put back. Close other programs that use its folder and try again."};
+                    return {"Putting the Show 26 progress back was cut off and can't be undone yet. Close other programs that use its folder and try again. If this stays, save the logs for support. The copies of your progress are safe."};
                 }
                 keep_progress(place, {});
             }
@@ -2405,6 +2418,7 @@ namespace commands::show26_preview
                 response.AddMember("blocked", !idle, a);
                 add_text(response, "result", report.code, a);
                 add_text(response, "message", report.message, a);
+                add_text(response, "token", report.path, a);
                 if (active == task::put_back) return;
             }
             const auto store = progress_store();
@@ -2432,9 +2446,9 @@ namespace commands::show26_preview
             response.AddMember("progress", progress, a);
             add_text(response, "folder", path_to_utf8(store), a);
             if (!set_up || progress || !idle) return;
-            auto offered = std::ranges::find_if(all, [&](const auto& value) { return value.good() && usable(value) && show26_progress::intact(store, value); });
+            auto offered = std::ranges::find_if(all, [&](const auto& value) { return value.good() && usable(value) && show26_progress::present(store, value); });
             if (offered == all.end())
-                offered = std::ranges::find_if(all, [&](const auto& value) { return !value.good() && usable(value) && show26_progress::intact(store, value); });
+                offered = std::ranges::find_if(all, [&](const auto& value) { return !value.good() && usable(value) && show26_progress::present(store, value); });
             if (offered != all.end() && utils::properties::load(progress_refused) != offered->id) add_text(response, "offer", offered->id, a);
         }
 
@@ -3092,9 +3106,7 @@ namespace commands::show26_preview
         {
             std::lock_guard lock(mutex);
             const auto id = field(request, "id");
-            const auto replace = request.IsObject() ? request.FindMember("replace") : rapidjson::Value::ConstMemberIterator{};
-            const bool allowed = request.IsObject() && replace != request.MemberEnd() && replace->value.IsTrue();
-            response.SetBool(!id.empty() && begin(task::put_back, {}, {}, {}, allowed, id));
+            response.SetBool(!id.empty() && begin(task::put_back, {}, {}, {}, false, id, field(request, "replace")));
         });
         ui.add_command("refuse-show26-progress", [](const auto& request, auto& response)
         {

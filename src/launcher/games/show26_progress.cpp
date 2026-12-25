@@ -24,6 +24,8 @@ namespace show26_progress
     {
         namespace paths = show23::input_paths;
 
+        // Names in lower case; carry26.py has the same lists.
+        constexpr std::array save_folders{"_sd", "_sd_mem", "_sd_backup", "_trophy"};
         constexpr std::size_t record_limit = 4 * 1024 * 1024;
         constexpr std::size_t file_limit = 20'000;
         constexpr std::uint64_t reserve_bytes = 1024ull * 1024 * 1024;
@@ -255,7 +257,9 @@ namespace show26_progress
                 for (const auto& before : earlier.front().files)
                 {
                     const auto lower = utils::string::to_lower(before.path);
-                    if (!before.size || (lower != "dd-state.json" && !lower.starts_with("_sd/"))) continue;
+                    const bool save = lower == "dd-state.json" || std::ranges::any_of(save_folders,
+                        [&](const std::string_view folder) { return lower.starts_with(std::string(folder) + "/"); });
+                    if (!before.size || !save) continue;
                     const auto now = std::ranges::find(files, before.path, &file::path);
                     if (now == files.end() || !now->size) return false;
                 }
@@ -293,8 +297,6 @@ namespace show26_progress
                 });
             };
             std::map<std::string, std::size_t> good, crashed, replaced;
-            std::set<std::string> used;
-            bool complete = true;
             for (const auto& value : all)
             {
                 bool stays{};
@@ -311,9 +313,7 @@ namespace show26_progress
                     stays = count++ < kept_other;
                 }
                 stays |= wanted.contains(value.id);
-                if (!stays && DeleteFileW(paths::extended(store / "copies" / value.line / (value.id + ".json")).c_str())) continue;
-                complete &= stays;
-                for (const auto& item : value.files) used.insert(item.sha256);
+                if (!stays) DeleteFileW(paths::extended(store / "copies" / value.line / (value.id + ".json")).c_str());
             }
             // A copy this launcher can't read may still need its files.
             std::error_code error;
@@ -321,7 +321,9 @@ namespace show26_progress
             for (fs::recursive_directory_iterator it(paths::extended(store / "copies"), error), end; !error && it != end; it.increment(error))
                 records += it->path().extension() == L".json";
             const auto left = copies(store);
-            if (error || !complete || records != left.size()) return;
+            if (error || records != left.size()) return;
+            std::set<std::string> used;
+            for (const auto& value : left) for (const auto& item : value.files) used.insert(item.sha256);
             for (fs::directory_iterator it(paths::extended(store / "files"), error), end; !error && it != end; it.increment(error))
             {
                 const auto leaf = text_of(it->path().filename());
@@ -334,7 +336,7 @@ namespace show26_progress
                          const std::int64_t now, const std::string& wanted = {})
         {
             // Half put back: neither the old progress nor the new.
-            if (look(work_folder(run) / "list") != found::nothing) return kept::busy;
+            if (look(work_folder(run)) != found::nothing) return kept::busy;
             const auto files = player_files(run);
             if (!files) return kept::busy;
             if (files->empty() || (end != ending::replaced && !has_progress(run))) return kept::nothing;
@@ -360,27 +362,43 @@ namespace show26_progress
             return kept::made;
         }
 
-        // While a copy is put in place, <work>/list names its files, with their number as the last line. All of
-        // them are in <work>/new before the list is written, and what the run had goes to <work>/old. Every move
-        // is written through, so none of them can be on the drive without the list. Renaming the list to "done"
-        // completes the change.
-        bool undo(const fs::path& run, const fs::path& work)
+        // Leftovers beside the run, named after the work folder: staged files, and what a finished change replaced.
+        void tidy(const fs::path& run)
         {
-            const auto there = look(work), list = look(work / "list"), done = look(work / "done");
-            if (there == found::nothing) return true;
-            if (there != found::folder || list == found::unclear || done == found::unclear) return false;
+            const auto prefix = work_folder(run).filename().wstring() + L"-";
+            std::vector<fs::path> leftovers;
             std::error_code error;
-            std::vector<fs::path> taken;
-            for (fs::recursive_directory_iterator it(work / "old", error), end; !error && it != end; it.increment(error))
-                if (it->is_regular_file()) taken.push_back(it->path().lexically_relative(work / "old"));
-            if (error && error != std::errc::no_such_file_or_directory) return false;
-            if (list == found::file)
+            for (fs::directory_iterator it(run.parent_path(), error), end; !error && it != end; it.increment(error))
+                if (it->path().filename().wstring().starts_with(prefix)) leftovers.push_back(it->path());
+            for (const auto& path : leftovers) remove_tree(path);
+        }
+
+        fs::path leftover(const fs::path& run)
+        {
+            auto path = work_folder(run);
+            path += "-" + versions::request_id();
+            return path;
+        }
+
+        // The work folder appears complete, by one rename: "new" with every file of the copy, an empty "old" for
+        // what the run had, and "list" with the copy's names. While it exists the run is neither one nor the
+        // other. Another rename takes it away, after everything is in place or everything is back.
+        bool undo(const fs::path& run)
+        {
+            const auto work = work_folder(run);
+            const auto there = look(work);
+            if (there == found::folder)
             {
                 std::istringstream text(versions::read_record(work / "list", record_limit));
                 std::vector<std::string> names;
                 for (std::string name; std::getline(text, name);) names.push_back(std::move(name));
                 if (names.size() < 2 || names.back() != std::format("*{}", names.size() - 1)) return false; // not readable now
                 names.pop_back();
+                std::error_code error;
+                std::vector<fs::path> taken;
+                for (fs::recursive_directory_iterator it(work / "old", error), end; !error && it != end; it.increment(error))
+                    if (it->is_regular_file()) taken.push_back(it->path().lexically_relative(work / "old"));
+                if (error) return false;
                 // First what was put in goes out again, then what was taken out comes back. Each step can be repeated.
                 for (const auto& name : names)
                 {
@@ -394,16 +412,21 @@ namespace show26_progress
                 }
                 for (const auto& relative : taken)
                     if (!ready((run / relative).parent_path()) || !move(work / "old" / relative, run / relative)) return false;
-                if (!move(work / "list", work / "done")) return false;
+                if (!move(work, leftover(run))) return false;
             }
-            else if (done != found::file && !taken.empty()) return false; // never seen; the player's files are in there
-            // "done" goes last: until then it says that nothing in here is needed. What can't be deleted now
-            // doesn't matter to the run.
-            remove_tree(work / "old");
-            remove_tree(work / "new");
-            if (look(work / "old") == found::nothing && look(work / "new") == found::nothing) remove_tree(work);
+            else if (there != found::nothing) return false;
+            tidy(run);
             return true;
         }
+    }
+
+    bool present(const fs::path& store, const copy& value)
+    {
+        return std::ranges::all_of(value.files, [&](const file& item)
+        {
+            const auto there = paths::inspect(blob(store, item.sha256), true);
+            return there.error == paths::path_error::none && there.present && !there.directory && there.length == item.size;
+        });
     }
 
     std::uint64_t copy::bytes() const
@@ -415,9 +438,7 @@ namespace show26_progress
 
     std::optional<std::vector<file>> player_files(const fs::path& run)
     {
-        // Names in lower case; carry26.py has the same lists.
         constexpr std::array folders{"_sd", "_sd_mem", "_sd_backup", "_trophy", "download0", "data", "user"};
-        constexpr std::array saves{"_sd", "_sd_mem", "_sd_backup", "_trophy"};
         constexpr std::array half_written{"_sd_backup_tmp", "_sd_backup_old", "_sd_restore_tmp", "_sd_restore_old"};
         constexpr std::array made_again{"ui_download", "player_default_rosters.zip", "player_live_rosters.zip", "texture_cache.xml", "debug"};
         const auto one_of = [](const auto& list, const std::string_view value) { return std::ranges::find(list, value) != list.end(); };
@@ -463,7 +484,7 @@ namespace show26_progress
                 }
                 if (attributes & FILE_ATTRIBUTE_DIRECTORY) continue;
                 // name.tmp.<number>.<number>, or a trophy file's .txt.tmp: a save that was cut off.
-                if (one_of(saves, lower) && (leaf.find(".tmp.") != leaf.npos || leaf.ends_with(".txt.tmp"))) return std::nullopt;
+                if (one_of(save_folders, lower) && (leaf.find(".tmp.") != leaf.npos || leaf.ends_with(".txt.tmp"))) return std::nullopt;
                 if (!add(entry->path())) return std::nullopt;
             }
             if (error) return std::nullopt;
@@ -534,47 +555,53 @@ namespace show26_progress
     {
         if (look(work_folder(run)) == found::nothing) return true;
         const byte_lock lock(run_lock(run));
-        return lock && undo(run, work_folder(run));
+        return lock && undo(run);
     }
 
-    std::string put_back(const fs::path& store, const fs::path& run, const std::string& line, const std::string& id,
-                         const std::string& version, const bool replace, const std::int64_t now)
+    answer put_back(const fs::path& store, const fs::path& run, const std::string& line, const std::string& id,
+                    const std::string& version, const std::string& replace, const std::int64_t now)
     {
-        const auto work = work_folder(run);
         const byte_lock lock(run_lock(run));
-        if (!lock) return "playing";
-        if (!undo(run, work) || look(work) != found::nothing) return "failed";
-        if (!paths::inspect(store, true).directory) return "missing";
+        if (!lock) return {"playing"};
+        if (!undo(run)) return {"failed"};
+        if (!paths::inspect(store, true).directory) return {"missing"};
         const byte_lock ours(store_lock(store), store_tries);
-        if (!ours) return "failed";
+        if (!ours) return {"failed"};
         const auto all = copies(store);
         const auto wanted = std::ranges::find(all, id, &copy::id);
-        if (wanted == all.end()) return "missing";
-        if (!intact(store, *wanted)) return "damaged";
+        if (wanted == all.end()) return {"missing"};
+        if (!intact(store, *wanted)) return {"damaged"};
         // An older server may not read what a newer one wrote.
-        if (!versions::valid_version(version) || release_channel::compare(wanted->version, version) > 0) return "newer";
+        if (!versions::valid_version(version) || release_channel::compare(wanted->version, version) > 0) return {"newer"};
         const auto current = player_files(run);
-        if (!current) return "keep";
+        if (!current) return {"keep"};
         if (*current == wanted->files) return {};
         // The setting alone is nobody's progress.
-        if (!replace && std::ranges::any_of(*current, [](const file& item) { return item.path != "unlock-all-cards.json"; })) return "ask";
+        if (std::ranges::any_of(*current, [](const file& item) { return item.path != "unlock-all-cards.json"; }))
+        {
+            auto text = text_of(run) + '\n';
+            for (const auto& item : *current) text += item.sha256 + ' ' + item.path + '\n';
+            const auto token = versions::sha256(text);
+            if (replace != token) return {"ask", token};
+        }
         if (!current->empty())
         {
             const auto result = keep_locked(store, run, line, version, ending::replaced, now, id);
-            if (result != kept::made && result != kept::unchanged) return "keep";
+            if (result != kept::made && result != kept::unchanged) return {"keep"};
             // It is the only place that still has what goes now.
             const auto safe = of_line(copies(store), line);
-            if (safe.empty() || safe.front().files != *current || !intact(store, safe.front()) || !intact(store, *wanted)) return "keep";
+            if (safe.empty() || safe.front().files != *current || !intact(store, safe.front()) || !intact(store, *wanted)) return {"keep"};
         }
         const auto space = paths::free_space(run);
-        if (!space || *space < wanted->bytes() + reserve_bytes) return "space";
+        if (!space || *space < wanted->bytes() + reserve_bytes) return {"space"};
 
+        const auto staging = leftover(run), work = work_folder(run);
         const auto stage = [&](const file& item)
         {
             const auto relative = path_of(item.path);
             const auto input = paths::inspect(blob(store, item.sha256), false, true);
-            if (input.error != paths::path_error::none || !copy_file(input, work / "new", relative)) return false;
-            const auto written = paths::inspect(work / "new" / relative, false, true);
+            if (input.error != paths::path_error::none || !copy_file(input, staging / "new", relative)) return false;
+            const auto written = paths::inspect(staging / "new" / relative, false, true);
             return written.error == paths::path_error::none && written.length == item.size && paths::sha256(written) == item.sha256;
         };
         const auto write_list = [&]
@@ -582,18 +609,19 @@ namespace show26_progress
             std::string names;
             for (const auto& item : wanted->files) names += item.path + '\n';
             names += std::format("*{}\n", wanted->files.size());
-            return names.size() <= record_limit && paths::atomically_write(paths::inspect(work), "list", names);
+            return names.size() <= record_limit && paths::atomically_write(paths::inspect(staging), "list", names);
         };
         const auto step = [&](const fs::path& from, const fs::path& to, const std::string& path)
         {
             const auto relative = path_of(path);
             return ready((to / relative).parent_path()) && move(from / relative, to / relative);
         };
-        const bool placed = ready(work / "new") && ready(work / "old") && std::ranges::all_of(wanted->files, stage) && write_list() &&
+        const bool placed = ready(staging / "new") && ready(staging / "old") && std::ranges::all_of(wanted->files, stage) &&
+            write_list() && move(staging, work) &&
             std::ranges::all_of(*current, [&](const file& item) { return step(run, work / "old", item.path); }) &&
             std::ranges::all_of(wanted->files, [&](const file& item) { return step(work / "new", run, item.path); }) &&
-            player_files(run) == wanted->files && move(work / "list", work / "done");
-        undo(run, work); // takes everything back, or after "done" only tidies up
-        return placed ? "" : "failed";
+            player_files(run) == wanted->files && move(work, leftover(run));
+        undo(run); // takes everything back, or only tidies up
+        return {placed ? "" : "failed"};
     }
 }

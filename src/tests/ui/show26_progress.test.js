@@ -31,7 +31,7 @@ function open(progress, replies = {}) {
 }
 
 const info = extra => ({ copies: [copy], setUp: true, progress: false, busy: false, blocked: false, result: '', message: '',
-    folder: 'Q:\\progress', ...extra });
+    folder: 'Q:\\progress', token: 'now', ...extra });
 
 test('Show 26 asks once whether to put back the progress it found, and remembers a no', async () => {
     let refused = false;
@@ -85,11 +85,11 @@ test('Show 26 settings list the copies, say where they are and ask before replac
     };
     await press();
     assert.match(view.boxes[0].text, /Your current progress is kept as a copy too/);
-    assert.deepEqual(view.sent('put-back-show26-progress').map(({ payload }) => payload.id + payload.replace), ['onefalse']);
+    assert.deepEqual(view.sent('put-back-show26-progress').map(({ payload }) => payload.id + payload.replace), ['one']);
     view.answer(1);
     await press();
     assert.deepEqual(view.sent('put-back-show26-progress').slice(1).map(({ payload }) => payload.id + payload.replace),
-        ['onefalse', 'onetrue']);
+        ['one', 'onenow']);
     assert.match(view.id('show26-progress-result').textContent, /made with Show 26 version 0\.1\.18/);
     assert.equal(view.sent('open-show26-progress').length, 1);
 });

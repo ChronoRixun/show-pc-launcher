@@ -45,9 +45,19 @@ namespace
         {
             return show26_progress::keep(store, run, line, version, end, ++now);
         }
-        std::string put(const std::string& id, const std::string& version = "0.1.18", const bool replace = true)
+        show26_progress::answer ask(const std::string& id, const std::string& replace = {}, const std::string& version = "0.1.18")
         {
             return show26_progress::put_back(store, run, "aaaa", id, version, replace, ++now);
+        }
+        // With the player's yes.
+        std::string put(const std::string& id, const std::string& version = "0.1.18")
+        {
+            const auto first = ask(id, {}, version);
+            return first.code == "ask" ? ask(id, first.token, version).code : first.code;
+        }
+        bool leftovers() const
+        {
+            return std::ranges::any_of(fs::directory_iterator(run.parent_path()), [&](const auto& entry) { return entry.path() != run; });
         }
         std::vector<show26_progress::copy> all() const { return show26_progress::copies(store); }
         std::string state() const { return read(run / "dd-state.json"); }
@@ -230,12 +240,14 @@ TEST(show26_progress_put_back_that_was_cut_off_is_undone)
         place at; // a list that can't be read, is cut short or is gone: nothing may be called undone, and nothing is lost
         write(at.run / "_sd" / "z.bin", "after"); // already put in, and new there
         write(at.work / "new" / "_sd" / "a.bin", "after");
+        fs::create_directories(at.work / "old");
+        CHECK(!show26_progress::recover(at.run)); // into an empty run: "old" has nothing
         write(at.work / "old" / "_sd" / "a.bin", "before");
         const auto untouched = [&]
         {
             return read(at.run / "_sd" / "z.bin") == "after" && read(at.work / "old" / "_sd" / "a.bin") == "before" && !fs::exists(at.run / "_sd" / "a.bin");
         };
-        CHECK(!show26_progress::recover(at.run) && untouched());
+        CHECK(!show26_progress::recover(at.run) && untouched() && at.keep() == kept::busy);
         write(at.work / "list", "_sd/a.bin\n");
         CHECK(!show26_progress::recover(at.run) && untouched());
         write(at.work / "list", "_sd/a.bin\n_sd/z.bin\n*2\n");
@@ -245,18 +257,17 @@ TEST(show26_progress_put_back_that_was_cut_off_is_undone)
             CHECK(!show26_progress::recover(at.run) && untouched() && fs::exists(at.work / "list"));
         }
         CHECK(show26_progress::recover(at.run) && read(at.run / "_sd" / "a.bin") == "before" && !fs::exists(at.run / "_sd" / "z.bin"));
+        CHECK(!at.leftovers());
     }
-    {
-        place at; // finished, only the tidying up is missing: the new progress stays
-        at.play("new");
-        write(at.work / "old" / "dd-state.json", "old");
-        write(at.work / "done", "dd-state.json\n*1\n");
-        CHECK(show26_progress::recover(at.run) && at.state() == "{\"state\":\"new\"}" && !fs::exists(at.work));
-    }
-    place at; // cut off before the list was written: nothing had moved
+    place at; // cut off while staging, or while tidying up after the end: the run is whole, the rest goes the next time
     at.play("one");
-    write(at.work / "new" / "dd-state.json", "half");
-    CHECK(show26_progress::recover(at.run) && at.state() == "{\"state\":\"one\"}" && !fs::exists(at.work));
+    CHECK(at.keep() == kept::made);
+    const auto one = at.all()[0].id;
+    at.play("two");
+    write(fs::path(at.work) += "-staged/new/dd-state.json", "half");
+    write(fs::path(at.work) += "-finished/old/dd-state.json", "gone");
+    CHECK(show26_progress::recover(at.run) && at.state() == "{\"state\":\"two\"}");
+    CHECK(at.put(one).empty() && at.state() == "{\"state\":\"one\"}" && !at.leftovers());
 }
 
 TEST(show26_progress_the_copy_of_what_is_replaced_is_never_the_one_that_goes)
@@ -284,10 +295,14 @@ TEST(show26_progress_never_replaces_progress_without_being_told_to)
     CHECK(at.keep() == kept::made);
     const auto old = at.all()[0].id;
     at.play("new");
-    CHECK(at.put(old, "0.1.18", false) == "ask" && at.state() == "{\"state\":\"new\"}" && at.all().size() == 1);
+    const auto question = at.ask(old);
+    CHECK(question.code == "ask" && at.state() == "{\"state\":\"new\"}" && at.all().size() == 1);
+    CHECK(at.ask(old, "yes").code == "ask");
+    at.play("newer"); // since the question, by another launcher
+    CHECK(at.ask(old, question.token).code == "ask" && at.state() == "{\"state\":\"newer\"}" && at.all().size() == 1);
     for (const auto* name : {"dd-state.json", "_sd", "download0"}) fs::remove_all(at.run / name);
     write(at.run / "unlock-all-cards.json", "{}"); // a setting
-    CHECK(at.put(old, "0.1.18", false).empty() && at.state() == "{\"state\":\"old\"}");
+    CHECK(at.ask(old).code.empty() && at.state() == "{\"state\":\"old\"}");
 }
 
 TEST(show26_progress_with_a_missing_save_is_not_a_good_copy_and_the_next_one_is)

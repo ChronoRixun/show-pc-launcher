@@ -2149,8 +2149,8 @@
         return state.show26Progress;
     }
 
-    // `replace`: the player has agreed that progress which is there now goes. Without it the launcher asks back.
-    async function putProgressBack(tile, copy, replace = false) {
+    // `replace`: the launcher's token for the progress that is there now, once the player has agreed that it goes.
+    async function putProgressBack(tile, copy, replace = '') {
         if (state.puttingBack) return;
         state.puttingBack = true;
         let info;
@@ -2166,11 +2166,11 @@
         } finally {
             state.puttingBack = false;
         }
-        if (info?.result === 'ask' && !replace) {
+        if (info?.result === 'ask') {
             status('show26-progress-result', '');
             const date = progressDate(copy, true);
             if (await window.showMessageBox(t('show26Progress.title'), t('show26Progress.replace', { date }),
-                [{ label: t('common.cancel'), cancel: true }, t('show26Progress.putBack')]) === 1) return putProgressBack(tile, copy, true);
+                [{ label: t('common.cancel'), cancel: true }, t('show26Progress.putBack')]) === 1) return putProgressBack(tile, copy, info.token);
             await refreshProgress();
             return;
         }
@@ -2192,8 +2192,10 @@
             const info = await run('get-show26-progress');
             const copy = info?.offer && info.copies.find(entry => entry.id === info.offer);
             // The answer can come after the player went on: then they are asked the next time.
-            if (!copy || tile.askedProgress === copy.id || state.page !== 'game' || !isCurrent(tile) || phaseActive(tile) || tile.setupBusy) return;
-            tile.askedProgress = copy.id;
+            tile.askedProgress ||= new Set();
+            if (!copy || tile.askedProgress.has(copy.id) || state.page !== 'game' || !isCurrent(tile) || phaseActive(tile) ||
+                tile.startingPlay || tile.setupBusy) return;
+            tile.askedProgress.add(copy.id);
             const choice = await window.showMessageBox(t('show26Progress.title'), t('show26Progress.offer', { date: progressDate(copy) }),
                 [{ label: t('launcherUpdate.notNow'), cancel: true }, t('show26Progress.putBack')]);
             if (choice === 1) await putProgressBack(tile, copy);
