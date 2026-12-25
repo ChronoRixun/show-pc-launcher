@@ -292,6 +292,37 @@ test('game updates: the start-up check asks each set-up game in turn, only when 
     assert.deepEqual(notReady.sent('check-game-channel').map(item => item.payload.game), ['show23']);
 });
 
+test('game updates: the start-up check waits for the clean-up that reading the status starts, but not for ever', async () => {
+    const started = cleaning => {
+        const model = channelModel('show26', { notice: '', due: true });
+        let reads = 0;
+        const asked = [];
+        const blocked = () => reads <= cleaning;
+        const view = open({ games: [show26], channels: { show26: model }, launcher: { enabled: true, state: 'up-to-date' },
+            replies: {
+                'check-launcher-update': { enabled: true, state: 'up-to-date' },
+                'get-game-channel': () => { ++reads; return { ...model.info(), blocked: blocked() }; },
+                'check-game-channel': () => {
+                    asked.push(blocked());
+                    if (blocked()) return false;
+                    Object.assign(model, { due: false, live: true, notice: 'available' });
+                    return true;
+                }
+            } });
+        return { view, asked };
+    };
+    const short = started(6);
+    await short.view.clock.advance(10000);
+    assert.equal(short.asked.at(-1), false);
+    assert.ok(short.asked.filter(Boolean).length, 'the first question came while the clean-up ran');
+    assert.equal(short.view.id('game-update-badge-text').textContent, 'Update available · 0.2.10');
+
+    const long = started(Infinity);
+    await long.view.clock.advance(120000);
+    assert.equal(long.asked.length, 51);
+    assert.equal(long.view.id('game-update-badge').hidden, true);
+});
+
 test('game updates: Play this version plays now and keeps the badge; Cancel and Esc do nothing', async () => {
     const view = open({ channels: { show23: channelModel('show23') }, choices: ['Play this version'] });
     await view.clock.advance(0);

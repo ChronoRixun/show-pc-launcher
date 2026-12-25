@@ -6,6 +6,7 @@
 - **MLB The Show 26, graphics cache:** a damaged graphics cache can stop the game at every start. The launcher recognises it and offers **Rebuild the graphics cache**, also in **MLB The Show 26 > Settings**. Saves, cards and settings stay as they are.
 - **Mods:** files of up to 8 GiB (before: 4 GiB), progress while a large mod is installed, and the free space it needs is checked first.
 - **Special cards:** if only some pictures are missing, the launcher says so instead of showing a failed connection, and offers to download them.
+- **MLB The Show 26, updates:** right after an update the launcher could miss the next new version until you opened it again. Now it looks again by itself.
 
 ## 1.9.16-beta.5 (Beta)
 

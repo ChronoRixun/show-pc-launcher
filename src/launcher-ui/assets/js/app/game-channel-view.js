@@ -425,9 +425,15 @@
     async function backgroundCheck(key) {
         await refresh(key);
         render();
-        if (!state.channels[key]?.update?.due) return state.channels[key];
-        if (!await run('check-game-channel', { game: key, background: true })) return state.channels[key];
-        return followGame(key);
+        // Reading Show 26's status starts a short clean-up of old packages, and no check starts while it runs.
+        for (let tries = 0; state.channels[key]?.update?.due; ++tries) {
+            const { blocked } = state.channels[key];
+            if (await run('check-game-channel', { game: key, background: true })) return followGame(key);
+            if (!blocked || tries >= 50) break;
+            await sleep(POLL_MS);
+            await refresh(key);
+        }
+        return state.channels[key];
     }
 
     async function useDownloadedFile(game, files, info) {
