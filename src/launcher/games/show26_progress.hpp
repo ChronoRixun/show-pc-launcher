@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -61,12 +62,15 @@ namespace show26_progress
     // Copies the run's progress unless the newest copy of the line already has it. Holds the game's own lock
     // meanwhile, so no session can start or be running, and the store's, for a second launcher. All or nothing:
     // the files are read back, and compared with the run once more, before the copy exists. Then the oldest
-    // copies go; one that is damaged never counts as one of the ten.
+    // copies go; one that is damaged never counts as one of the ten, and the last one with a save that the
+    // newest copy lacks stays until that save is back.
     kept keep(const fs::path& store, const fs::path& run, const std::string& line, const std::string& version, ending end,
               std::int64_t now);
 
     // Every readable copy, newest first.
     std::vector<copy> copies(const fs::path& store);
+    // The copies of a line that stay only because of a save that has disappeared since.
+    std::set<std::string> with_lost_saves(const fs::path& store, const std::vector<copy>& all, const std::string& line);
     // All its files are there with their hashes, or, quicker, with their sizes.
     bool intact(const fs::path& store, const copy& value);
     bool present(const fs::path& store, const copy& value);

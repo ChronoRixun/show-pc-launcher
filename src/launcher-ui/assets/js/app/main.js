@@ -2123,13 +2123,14 @@
         if (row.hidden) return;
         const copies = info.copies || [];
         const select = $('show26-progress-copy');
-        const signature = window.LauncherI18n.getLanguage() + copies.map(copy => copy.id).join();
+        const signature = window.LauncherI18n.getLanguage() + copies.map(copy => copy.id + (copy.lostSave ? '!' : '')).join();
         if (select.dataset.copies !== signature) {
             const chosen = select.value;
             select.textContent = '';
             for (const copy of copies) {
                 const option = make('option', '', progressDate(copy, true) +
-                    (copy.kind ? ' · ' + t('show26Progress.' + copy.kind) : ''));
+                    (copy.kind ? ' · ' + t('show26Progress.' + copy.kind) : '') +
+                    (copy.lostSave ? ' · ' + t('show26Progress.lostSave') : ''));
                 option.value = copy.id;
                 select.appendChild(option);
             }

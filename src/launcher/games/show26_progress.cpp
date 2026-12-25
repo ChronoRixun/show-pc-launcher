@@ -50,6 +50,10 @@ namespace show26_progress
             return lower.starts_with("dd-state.") && lower.ends_with(".json");
         }
 
+        // The game's own save keeper has the last complete version of each save in there. It belongs to the game:
+        // not progress of its own, never copied, never touched.
+        constexpr std::string_view keeper = "_sd/kept/";
+
         bool digest(const std::string_view value)
         {
             return value.size() == 64 && value.find_first_not_of("0123456789abcdef") == value.npos;
@@ -233,7 +237,7 @@ namespace show26_progress
                     const auto lower = utils::string::to_lower(before.path);
                     const bool save = lower == "dd-state.json" || std::ranges::any_of(save_folders,
                         [&](const std::string_view folder) { return lower.starts_with(std::string(folder) + "/"); });
-                    if (!before.size || !save) continue;
+                    if (!before.size || !save || lower.starts_with(keeper)) continue;
                     const auto now = std::ranges::find(files, before.path, &file::path);
                     if (now == files.end() || !now->size) return false;
                 }
@@ -248,6 +252,45 @@ namespace show26_progress
                 }
             }
             return true;
+        }
+
+        // The saves in a copy, each by its folder below _sd/savedata: careers, franchises, sliders. Not the
+        // player's name and the settings, which every start makes. And the Diamond Dynasty progress.
+        std::set<std::string> saves_of(const copy& value)
+        {
+            constexpr std::string_view root = "_sd/savedata/";
+            std::set<std::string> result;
+            for (const auto& item : value.files)
+            {
+                const auto lower = utils::string::to_lower(item.path);
+                // Start over sets the progress aside under another name: that is not a loss.
+                if (item.size && progress_state(lower)) result.insert("dd-state");
+                if (!item.size || !lower.starts_with(root)) continue;
+                const auto rest = std::string_view(lower).substr(root.size());
+                const auto slash = rest.find('/');
+                if (slash == rest.npos || rest.starts_with("plya") || rest.starts_with("sett") ||
+                    !rest.substr(slash + 1).starts_with("save_")) continue;
+                result.emplace(rest.substr(0, slash));
+            }
+            return result;
+        }
+
+        // For every save that the newest copy of a line lacks: the newest whole copy that still has it.
+        template <typename Whole>
+        std::set<std::string> last_of_lost(const std::vector<copy>& line, const Whole& whole)
+        {
+            std::set<std::string> result;
+            if (line.empty()) return result;
+            auto found = saves_of(line.front());
+            for (const auto& value : line | std::views::drop(1))
+            {
+                auto more = saves_of(value);
+                std::erase_if(more, [&](const std::string& save) { return found.contains(save); });
+                if (more.empty() || !whole(value)) continue;
+                result.insert(value.id);
+                found.merge(more);
+            }
+            return result;
         }
 
         std::vector<copy> of_line(const std::vector<copy>& all, const std::string& line)
@@ -306,6 +349,9 @@ namespace show26_progress
                 });
             };
             std::map<std::string, std::size_t> good, other;
+            std::map<std::string, std::set<std::string>> lost;
+            for (const auto& value : all)
+                if (!lost.contains(value.line)) lost.emplace(value.line, last_of_lost(of_line(all, value.line), whole));
             for (const auto& value : all)
             {
                 bool stays{};
@@ -318,7 +364,8 @@ namespace show26_progress
                 }
                 else
                     stays = other[value.line]++ < kept_other;
-                stays |= value.id == made;
+                // The last copy with a save that has disappeared since stays until the save is back.
+                stays |= value.id == made || lost[value.line].contains(value.id);
                 if (!stays) DeleteFileW(paths::extended(store / "copies" / value.line / (value.id + ".json")).c_str());
             }
             // A copy this launcher can't read may still need its files.
@@ -516,7 +563,11 @@ namespace show26_progress
                     entry.disable_recursion_pending();
                     continue;
                 }
-                if (attributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+                if (attributes & FILE_ATTRIBUTE_DIRECTORY)
+                {
+                    if (entry.depth() == 0 && relative + "/" == keeper) entry.disable_recursion_pending();
+                    continue;
+                }
                 // name.tmp.<number>.<number>, or a trophy file's .txt.tmp: a save that was cut off.
                 if (one_of(save_folders, lower) && (leaf.find(".tmp.") != leaf.npos || leaf.ends_with(".txt.tmp"))) return std::nullopt;
                 if (!add(entry->path())) return std::nullopt;
@@ -545,7 +596,7 @@ namespace show26_progress
                 // <kind><number>/...: PLYA is the player's name and SETT the settings. A career or a franchise
                 // has a kind of its own.
                 const auto name = utils::string::to_lower(text_of(it->path().lexically_relative(run)));
-                if (name != "_sd/savedata.blocks" && name != "_sd/savedata.param" && !name.starts_with("_sd/savedata/plya") &&
+                if (!name.starts_with(keeper) && name != "_sd/savedata.blocks" && name != "_sd/savedata.param" && !name.starts_with("_sd/savedata/plya") &&
                     !name.starts_with("_sd/savedata/sett")) return true;
             }
             if (error) return true;
@@ -572,6 +623,11 @@ namespace show26_progress
     std::vector<copy> copies(const fs::path& store)
     {
         return inventory(store).value_or(std::vector<copy>{});
+    }
+
+    std::set<std::string> with_lost_saves(const fs::path& store, const std::vector<copy>& all, const std::string& line)
+    {
+        return last_of_lost(of_line(all, line), [&](const copy& value) { return present(store, value); });
     }
 
     bool intact(const fs::path& store, const copy& value)
@@ -603,8 +659,11 @@ namespace show26_progress
         const byte_lock ours(store_lock(store), store_tries);
         if (!ours) return "failed";
         const auto all = copies(store);
-        const auto wanted = std::ranges::find(all, id, &copy::id);
-        if (wanted == all.end()) return "missing";
+        const auto chosen = std::ranges::find(all, id, &copy::id);
+        if (chosen == all.end()) return "missing";
+        // An earlier launcher copied the keeper's folder as well. What is there now stays.
+        std::optional wanted(*chosen);
+        std::erase_if(wanted->files, [](const file& item) { return utils::string::to_lower(item.path).starts_with(keeper); });
         if (!intact(store, *wanted)) return "damaged";
         // An older server may not read what a newer one wrote.
         if (!versions::valid_version(version) || release_channel::compare(wanted->version, version) > 0) return "newer";

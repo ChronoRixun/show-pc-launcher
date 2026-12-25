@@ -299,6 +299,91 @@ TEST(show26_progress_with_a_missing_save_is_not_a_good_copy_and_the_next_one_is)
     CHECK(at.keep() != kept::made || !at.all()[0].good());
 }
 
+TEST(show26_progress_keeps_the_last_copy_with_a_save_that_disappeared)
+{
+    place at;
+    const auto save = [&](const std::string& name, const std::string& text)
+    {
+        for (const auto* leaf : {"TITLE", "META", "SAVE_000"}) write(at.run / "_sd" / "savedata" / name / leaf, leaf + (" " + text));
+    };
+    const auto has = [&](const std::string& id) { return std::ranges::count(show26_progress::copies(at.store), id, &show26_progress::copy::id) == 1; };
+    const auto lost = [&] { return show26_progress::with_lost_saves(at.store, show26_progress::copies(at.store), "aaaa"); };
+    const auto sessions = [&](const int count, const std::string& text)
+    {
+        for (int i = 0; i < count; ++i) { at.play(text + std::to_string(i)); CHECK(at.keep() == kept::made); }
+    };
+    save("CARR0001", "career"); save("FRAN0002", "franchise"); save("PLYA0003", "name");
+    at.play("first");
+    CHECK(at.keep() == kept::made && lost().empty());
+    const auto both = show26_progress::copies(at.store).front().id;
+
+    // The career goes, then the franchise: two copies stay, one for each, however many sessions follow.
+    fs::remove_all(at.run / "_sd/savedata/CARR0001");
+    at.play("second");
+    CHECK(at.keep() == kept::made);
+    const auto franchise = show26_progress::copies(at.store).front().id;
+    CHECK(lost() == std::set<std::string>{both});
+    fs::remove_all(at.run / "_sd/savedata/FRAN0002");
+    fs::remove_all(at.run / "_sd/savedata/PLYA0003");
+    sessions(15, "later");
+    CHECK(has(both) && has(franchise) && show26_progress::copies(at.store).size() == show26_progress::kept_good + 3); // and the one in which it was gone
+    CHECK(lost() == (std::set<std::string>{both, franchise}));
+
+    // Back again, whoever brought it: nothing holds the old copy any more.
+    save("CARR0001", "career, back");
+    sessions(1, "back");
+    CHECK(!has(both) && has(franchise) && lost() == std::set<std::string>{franchise});
+
+    // An emptied save counts as gone. A damaged copy is no last copy: the one before it stays as well.
+    const auto career = show26_progress::copies(at.store).front();
+    save("CARR0001", "career, newer");
+    sessions(1, "newer");
+    const auto newer = show26_progress::copies(at.store).front();
+    write(at.run / "_sd/savedata/CARR0001/SAVE_000", "");
+    const auto blob = std::ranges::find(newer.files, "_sd/savedata/CARR0001/SAVE_000", &show26_progress::file::path)->sha256;
+    write(at.store / "files" / blob, "SAVE_000 career, NEWER"); // the same size
+    sessions(12, "empty");
+    CHECK(has(career.id) && has(franchise));
+}
+
+TEST(show26_progress_start_over_is_no_lost_save)
+{
+    place at;
+    at.play("team");
+    CHECK(at.keep() == kept::made);
+    fs::rename(at.run / "dd-state.json", at.run / "dd-state.before-reset-20261225.json");
+    CHECK(at.keep() == kept::made);
+    CHECK(show26_progress::with_lost_saves(at.store, show26_progress::copies(at.store), "aaaa").empty());
+}
+
+TEST(show26_progress_leaves_the_games_own_save_keeper_alone)
+{
+    place at;
+    // A start to the title: the keeper has a version of the player's name. That is no progress.
+    at.start_only();
+    write(at.run / "_sd/kept/PLYA00000000A8C35ADF/SAVE_000", "kept name");
+    write(at.run / "_sd/kept/notices.jsonl", "{}\n");
+    write(at.run / "_sd/kept/keeper.lock", "");
+    CHECK(!show26_progress::has_progress(at.run) && at.keep() == kept::nothing);
+
+    write(at.run / "_sd/savedata/CARR0001/SAVE_000", "career");
+    write(at.run / "_sd/kept/CARR0001/SAVE_000", "career before");
+    write(at.run / "_sd/kept/CARR0001.deleted.20261225T120000Z/SAVE_000", "old");
+    CHECK(show26_progress::has_progress(at.run) && at.keep() == kept::made);
+    auto made = show26_progress::copies(at.store).front();
+    CHECK(made.good() && std::ranges::none_of(made.files, [](const auto& item) { return item.path.starts_with("_sd/kept"); }));
+    // Something goes in there: nothing changed for us, and no save is missing.
+    fs::remove_all(at.run / "_sd/kept/CARR0001.deleted.20261225T120000Z");
+    CHECK(at.keep() == kept::unchanged);
+
+    // Put back into a new setup that was started once: the keeper's folder there stays as it is.
+    at.set_up_again();
+    at.start_only();
+    write(at.run / "_sd/kept/PLYA00000000A8C35ADF/SAVE_000", "new kept name");
+    CHECK(at.put(made.id).empty());
+    CHECK(read(at.run / "_sd/savedata/CARR0001/SAVE_000") == "career" && read(at.run / "_sd/kept/PLYA00000000A8C35ADF/SAVE_000") == "new kept name");
+}
+
 TEST(show26_progress_waits_for_another_launcher_in_the_same_store)
 {
     place at;

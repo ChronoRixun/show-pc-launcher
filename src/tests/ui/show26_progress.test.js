@@ -113,7 +113,7 @@ test('Show 26 asks before the first Play while the offer is open', async () => {
 
 test('Show 26 settings list the copies and say where they are; with progress nothing can be put back', async () => {
     let progress = true;
-    const view = open(() => info({ progress, copies: [{ ...copy, id: 'two', kind: 'crashed' }, copy], result: 'newer' }),
+    const view = open(() => info({ progress, copies: [{ ...copy, id: 'two', kind: 'crashed' }, { ...copy, lostSave: true }], result: 'newer' }),
         { 'put-back-show26-progress': true, 'open-show26-progress': true });
     await settle(view);
     assert.equal(view.id('show26-progress-offer').hidden, true);
@@ -124,6 +124,7 @@ test('Show 26 settings list the copies and say where they are; with progress not
     const options = [...view.id('show26-progress-copy').options].map(option => option.textContent);
     assert.equal(options.length, 2);
     assert.match(options[0], /24 December 2026.* · after a crash$/);
+    assert.match(options[1], /24 December 2026.* · has a save that is missing now$/);
     assert.equal(view.id('show26-progress-put-back').hidden, true);
     view.id('show26-progress-folder').click();
     await settle(view);
