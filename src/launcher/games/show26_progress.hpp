@@ -9,7 +9,8 @@
 
 // Copies of the player's MLB The Show 26 progress outside the launcher's folder, made after each session
 // (docs/show26.md#progress-copies). Whoever deletes that folder, or uninstalls the launcher in another
-// program, can put the progress back after the next Set up.
+// program, can put the progress back after the next Set up, before the first Play. A copy never goes over
+// progress that is there.
 //
 //   <store>/files/<sha256>             every file once, however many copies have it
 //   <store>/copies/<line>/<id>.json    one copy: when, which package, how the session ended, its files
@@ -21,10 +22,10 @@ namespace show26_progress
     namespace fs = std::filesystem;
 
     inline constexpr std::size_t kept_good = 10;  // sessions that ended properly, per line
-    inline constexpr std::size_t kept_other = 3;  // after a crash, and the same again for progress that was replaced
+    inline constexpr std::size_t kept_other = 3;  // after a crash
 
-    // How the session before the copy ended. `replaced`: the progress that "Put it back" took away.
-    enum class ending { closed, stopped, crashed, replaced };
+    // How the session before the copy ended.
+    enum class ending { closed, stopped, crashed };
 
     struct file
     {
@@ -49,7 +50,8 @@ namespace show26_progress
     // The player's files below a run folder, by the lists of the package's carry26.py, and the progress files
     // that Start over set aside. nullopt when they can't be read or a save is only half written.
     std::optional<std::vector<file>> player_files(const fs::path& run);
-    // Whether a session has left progress there. A prepared run that was never played has none.
+    // Whether there is progress. Every start leaves a player name and the settings in _sd, a trophy file and
+    // caches, also when nobody plays: those don't count. Anything that isn't known to be one of them does.
     bool has_progress(const fs::path& run);
 
     std::string line_of(std::string_view launcher_id, const fs::path& install);
@@ -68,16 +70,9 @@ namespace show26_progress
     // All its files are there with their hashes, or, quicker, with their sizes.
     bool intact(const fs::path& store, const copy& value);
     bool present(const fs::path& store, const copy& value);
-    // Puts a copy into the run. What is there now is kept as a copy first; without that nothing is changed.
-    // The code is "" on success, else one for the page: ask, playing, missing, damaged, newer, keep, space, failed.
-    // "ask": the run has player files. `replace` has to be the token of that answer, which stands for this run
-    // with these files; when either has changed since, the player is asked again.
-    struct answer
-    {
-        std::string code, token;
-    };
-    answer put_back(const fs::path& store, const fs::path& run, const std::string& line, const std::string& id,
-                    const std::string& version, const std::string& replace, std::int64_t now);
+    // Puts a copy into a run without progress. "" on success, else a code for the page: progress, playing,
+    // missing, damaged, newer, space, failed. Nothing is changed then.
+    std::string put_back(const fs::path& store, const fs::path& run, const std::string& id, const std::string& version);
     // The folder beside the run that exists only while a copy is being put in place.
     fs::path work_folder(const fs::path& run);
     // Undoes a put_back that was cut off. Call before anything else uses the run. False: try again later.

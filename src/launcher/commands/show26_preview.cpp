@@ -124,7 +124,6 @@ namespace commands::show26_preview
         std::optional<bool> archived_saves;
         constexpr auto cleanup_notice = "show26-cleanup-removed";
         constexpr auto progress_line = "show26-progress-line";
-        constexpr auto progress_refused = "show26-progress-refused";
         persistent::selection_error channel_error;
         // The newest release needs a newer launcher: its version and min_launcher.
         std::string needs_version, needs_launcher;
@@ -1692,13 +1691,7 @@ namespace commands::show26_preview
                     outcome result;
                     if (place.run.empty()) result.code = "missing";
                     else if (play_unsure) result.code = "playing";
-                    else
-                    {
-                        auto answer = show26_progress::put_back(progress_store(), place.run, place.line, version, place.version,
-                            consent, unix_now());
-                        result.code = std::move(answer.code);
-                        result.path = std::move(answer.token);
-                    }
+                    else result.code = show26_progress::put_back(progress_store(), place.run, version, place.version);
                     utils::logger::write("Show 26 progress: put back, {}", result.code.empty() ? "done" : result.code);
                     return result;
                 }
@@ -2419,7 +2412,6 @@ namespace commands::show26_preview
                 response.AddMember("blocked", !idle, a);
                 add_text(response, "result", report.code, a);
                 add_text(response, "message", report.message, a);
-                add_text(response, "token", report.path, a);
                 if (active == task::put_back) return;
             }
             const auto store = progress_store();
@@ -2438,8 +2430,7 @@ namespace commands::show26_preview
                 add_text(item, "id", value.id, a);
                 item.AddMember("made", value.made, a);
                 add_text(item, "version", value.version, a);
-                add_text(item, "kind", value.end == show26_progress::ending::replaced ? "replaced" :
-                    value.end == show26_progress::ending::crashed ? "crashed" : value.sound ? "" : "incomplete", a);
+                add_text(item, "kind", value.end == show26_progress::ending::crashed ? "crashed" : value.sound ? "" : "incomplete", a);
                 list.PushBack(item, a);
             }
             response.AddMember("copies", list, a);
@@ -2450,7 +2441,7 @@ namespace commands::show26_preview
             auto offered = std::ranges::find_if(all, [&](const auto& value) { return value.good() && usable(value) && show26_progress::present(store, value); });
             if (offered == all.end())
                 offered = std::ranges::find_if(all, [&](const auto& value) { return !value.good() && usable(value) && show26_progress::present(store, value); });
-            if (offered != all.end() && utils::properties::load(progress_refused) != offered->id) add_text(response, "offer", offered->id, a);
+            if (offered != all.end()) add_text(response, "offer", offered->id, a);
         }
 
         std::string selected_render_fingerprint()
@@ -3107,12 +3098,7 @@ namespace commands::show26_preview
         {
             std::lock_guard lock(mutex);
             const auto id = field(request, "id");
-            response.SetBool(!id.empty() && begin(task::put_back, {}, {}, {}, false, id, field(request, "replace")));
-        });
-        ui.add_command("refuse-show26-progress", [](const auto& request, auto& response)
-        {
-            const auto id = field(request, "id");
-            response.SetBool(!id.empty() && id.size() <= 64 && utils::properties::store(progress_refused, id));
+            response.SetBool(!id.empty() && begin(task::put_back, {}, {}, {}, false, id));
         });
         ui.add_command("open-show26-progress", [](const auto&, auto& response)
         {

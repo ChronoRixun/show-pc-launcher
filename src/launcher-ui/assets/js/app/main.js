@@ -534,6 +534,7 @@
         $('setup-again').hidden = setupUnavailable || !setUp;
         const more = $('game-more');
         paintStartOver(tile);
+        paintProgressOffer(tile);
         more.parentElement.hidden = $('setup-again').hidden && $('remove-game-copy').hidden && $('start-over').hidden;
         if (more.parentElement.hidden) setGameMore(false);
         $('home-before').hidden = preview || setUp || missing;
@@ -883,7 +884,7 @@
         tile.mods = null;
         if (tile.desc.features.preview) applyShow26Mods(tile);
         paintHome();
-        offerProgress(tile).catch(console.error);
+        findProgress(tile).catch(console.error);
         const checking = () => tile.game.checkingRuntime || (tile.game.originals?.busy && !phaseActive(tile));
         if (checking() && !tile.followingRuntime) {
             tile.followingRuntime = true;
@@ -2136,10 +2137,10 @@
             select.value = copies.some(copy => copy.id === chosen) ? chosen : copies[0]?.id || '';
         }
         $('show26-progress-help').textContent = copies.length ?
-            t('show26Progress.help', { folder: info.folder }) : t('show26Progress.none');
+            [t('show26Progress.help', { folder: info.folder }), t('show26Progress.onlyBefore')].join(' ') : t('show26Progress.none');
         $('show26-progress-select').hidden = $('show26-progress-folder').hidden = !copies.length;
         const button = $('show26-progress-put-back');
-        button.hidden = !copies.length || !info.setUp;
+        button.hidden = !copies.length || !info.setUp || !!info.progress;
         button.disabled = !!info.blocked || !!state.puttingBack;
     }
 
@@ -2149,15 +2150,16 @@
         return state.show26Progress;
     }
 
-    // `replace`: the launcher's token for the progress that is there now, once the player has agreed that it goes.
-    async function putProgressBack(tile, copy, replace = '') {
-        if (state.puttingBack) return;
+    // True when the copy is in place. The launcher itself refuses while there is progress.
+    async function putProgressBack(tile, copy) {
+        if (state.puttingBack) return false;
         state.puttingBack = true;
         let info;
         try {
-            status('show26-progress-result', t('show26Progress.working'));
-            if (await run('put-back-show26-progress', { id: copy.id, replace })) {
-                paintHome();
+            tile.progressNote = t('show26Progress.working');
+            status('show26-progress-result', tile.progressNote);
+            paintProgressOffer(tile);
+            if (await run('put-back-show26-progress', { id: copy.id })) {
                 do {
                     await sleep(250);
                     info = await run('get-show26-progress');
@@ -2166,43 +2168,50 @@
         } finally {
             state.puttingBack = false;
         }
-        if (info?.result === 'ask') {
-            status('show26-progress-result', '');
-            const date = progressDate(copy, true);
-            if (await window.showMessageBox(t('show26Progress.title'), t('show26Progress.replace', { date }),
-                [{ label: t('common.cancel'), cancel: true }, t('show26Progress.putBack')]) === 1) return putProgressBack(tile, copy, info.token);
-            await refreshProgress();
-            return;
-        }
-        const known = ['playing', 'missing', 'damaged', 'newer', 'keep', 'space', 'failed'];
+        const known = ['progress', 'playing', 'missing', 'damaged', 'newer', 'space', 'failed'];
         const problem = !info ? 'playing' : known.includes(info.result) ? info.result : info.result || info.message ? 'failed' : '';
         const text = t('show26Progress.' + (problem || 'done'), { date: progressDate(copy), version: copy.version });
+        tile.progressNote = problem ? text : '';
         status('show26-progress-result', text);
         window.showToast(text, problem ? 'error' : 'success');
         await refreshProgress();
         await gameState(tile);
+        return !problem;
     }
 
-    // After a new Set up on a PC that still has copies: asked once, before the first Play makes new progress.
-    async function offerProgress(tile) {
-        if (tile.desc.key !== 'show26' || !tile.game.setUp || state.page !== 'game' || !isCurrent(tile) ||
-            tile.askingProgress || state.puttingBack || phaseActive(tile)) return;
-        tile.askingProgress = true;
-        try {
-            const info = await run('get-show26-progress');
-            const copy = info?.offer && info.copies.find(entry => entry.id === info.offer);
-            // The answer can come after the player went on: then they are asked the next time.
-            tile.askedProgress ||= new Set();
-            if (!copy || tile.askedProgress.has(copy.id) || state.page !== 'game' || !isCurrent(tile) || phaseActive(tile) ||
-                tile.startingPlay || tile.setupBusy) return;
-            tile.askedProgress.add(copy.id);
-            const choice = await window.showMessageBox(t('show26Progress.title'), t('show26Progress.offer', { date: progressDate(copy) }),
-                [{ label: t('launcherUpdate.notNow'), cancel: true }, t('show26Progress.putBack')]);
-            if (choice === 1) await putProgressBack(tile, copy);
-            else await run('refuse-show26-progress', { id: copy.id });
-        } finally {
-            tile.askingProgress = false;
-        }
+    function offeredProgress(tile) {
+        const info = tile.progressInfo;
+        return info?.offer && info.copies.find(copy => copy.id === info.offer);
+    }
+
+    // After a new Set up on a PC that still has copies. It stays on the game's page until the player answers;
+    // "Not now" lasts until the launcher is opened again.
+    function paintProgressOffer(tile) {
+        if (!isCurrent(tile)) return;
+        const copy = tile.desc.key === 'show26' && !tile.progressLater && !phaseActive(tile) && offeredProgress(tile);
+        $('show26-progress-offer').hidden = !copy;
+        if (!copy) return;
+        const text = tile.progressNote || t('show26Progress.offer', { date: progressDate(copy) });
+        if ($('show26-progress-offer-text').textContent !== text) $('show26-progress-offer-text').textContent = text;
+        $('show26-progress-offer-yes').disabled = $('show26-progress-offer-later').disabled = !!state.puttingBack || !!tile.startingPlay;
+    }
+
+    async function findProgress(tile) {
+        if (tile.desc.key !== 'show26') return;
+        tile.progressInfo = tile.game.setUp ? await run('get-show26-progress') : null;
+        paintProgressOffer(tile);
+    }
+
+    // Before a Play: the first one makes new progress, and then it's too late to put the old one back.
+    async function settleProgress(tile) {
+        if (tile.desc.key !== 'show26' || tile.progressLater) return true;
+        await findProgress(tile);
+        const copy = offeredProgress(tile);
+        if (!copy) return true;
+        const choice = await window.showMessageBox(t('show26Progress.title'),
+            [t('show26Progress.offer', { date: progressDate(copy) }), t('show26Progress.onlyBefore')].join(' '),
+            [t('show26Progress.putBack'), { label: t('show26Progress.playWithout'), secondary: true }, { label: t('common.cancel'), cancel: true }]);
+        return choice === 0 ? putProgressBack(tile, copy) : choice === 1;
     }
 
     async function followRenderSize() {
@@ -2818,6 +2827,16 @@
         bind('setup-edit', 'click', () => cur().desc.features.preview ? paintPreviewSetup(cur(), true) : showPicker('base-choose'));
         bind('show26-progress-folder', 'click', async () => {
             if (!await run('open-show26-progress')) window.showToast(t('startOver.folderUnavailable'), 'error');
+        });
+        bind('show26-progress-offer-yes', 'click', async () => {
+            const tile = cur();
+            const copy = offeredProgress(tile);
+            if (copy) await putProgressBack(tile, copy);
+        });
+        bind('show26-progress-offer-later', 'click', () => {
+            cur().progressLater = true;
+            paintProgressOffer(cur());
+            $('play').focus({ preventScroll: true });
         });
         bind('show26-progress-put-back', 'click', async () => {
             const copy = state.show26Progress?.copies.find(entry => entry.id === $('show26-progress-copy').value);
@@ -3691,6 +3710,7 @@
         paintHome();
         try {
             if (await offerUpdate(tile, mode !== 'offline') !== 'play') return;
+            if (!await settleProgress(tile)) return;
             tile.nameSaveFailed = false;
             let name = state.settings.playerName;
             if (!tile.desc.features.preview && !name) {

@@ -14,7 +14,7 @@ function open(progress, replies = {}) {
             if (command in replies) return typeof replies[command] === 'function' ? replies[command](payload) : replies[command];
             return ({
                 'get-games': [{ key: 'show26', displayName: 'MLB The Show 26', state: 'setUp',
-                    features: { preview: true, runtimeChannel: true }, commands: { status: 'get-show26', playStatus: 'get-show26-play' } }],
+                    features: { preview: true, runtimeChannel: true }, commands: { status: 'get-show26', play: 'play-show26', playStatus: 'get-show26-play' } }],
                 'get-settings': { language: 'en', playerName: 'Player' },
                 'get-show26': { ready: true, setUp: true },
                 'get-show26-play': { phase: 'idle' },
@@ -31,90 +31,121 @@ function open(progress, replies = {}) {
 }
 
 const info = extra => ({ copies: [copy], setUp: true, progress: false, busy: false, blocked: false, result: '', message: '',
-    folder: 'Q:\\progress', token: 'now', ...extra });
+    folder: 'Q:\\progress', ...extra });
+const offer = 'Progress from 24 December was found on this PC. Put it back?';
+const settle = async (view, ticks = 6) => { for (let i = 0; i < ticks; i++) await view.clock.advance(250); };
 
-test('Show 26 asks once whether to put back the progress it found, and remembers a no', async () => {
-    let refused = false;
-    const view = open(() => info(refused ? {} : { offer: 'one' }), { 'refuse-show26-progress': () => (refused = true) });
-    await view.clock.advance(0);
-    assert.equal(view.boxes.length, 1);
-    assert.equal(view.boxes[0].text, 'Progress from 24 December was found on this PC. Put it back?');
-    assert.deepEqual(view.sent('refuse-show26-progress').map(({ payload }) => payload.id), ['one']);
-    assert.equal(view.sent('put-back-show26-progress').length, 0);
+test('Show 26 offers the found progress on the game page until the player answers', async () => {
+    const view = open(() => info({ offer: 'one' }));
+    await settle(view);
+    const panel = view.id('show26-progress-offer');
+    assert.equal(panel.hidden, false);
+    assert.equal(view.id('show26-progress-offer-text').textContent, offer);
+    assert.match(panel.textContent, /You can only put it back before you play for the first time\./);
     view.id('game-settings-open').click();
-    await view.clock.advance(0);
+    await settle(view);
     view.id('game-settings-back').click();
-    await view.clock.advance(400);
-    assert.equal(view.boxes.length, 1);
+    await settle(view);
+    assert.equal(panel.hidden, false);
+    view.id('show26-progress-offer-later').click();
+    assert.equal(panel.hidden, true);
+    view.id('game-settings-open').click();
+    await settle(view);
+    assert.equal(view.id('show26-progress-put-back').hidden, false); // Settings still can
+    view.id('game-settings-back').click();
+    await settle(view);
+    assert.equal(panel.hidden, true);
+    assert.equal(view.boxes.length, 0);
+    assert.equal(view.sent('put-back-show26-progress').length, 0);
+
+    const next = open(() => info({ offer: 'one' })); // "Not now" isn't "never"
+    await settle(next);
+    assert.equal(next.id('show26-progress-offer').hidden, false);
 });
 
 test('Show 26 puts the offered progress back on a yes', async () => {
     let calls = 0, started = false;
     const view = open(() => started ? info({ busy: ++calls < 3, progress: calls >= 3 }) : info({ offer: 'one' }),
         { 'put-back-show26-progress': () => (started = true) });
-    view.answer(1);
-    await view.clock.advance(0);
-    await view.clock.advance(250);
-    await view.clock.advance(250);
-    await view.clock.advance(250);
+    await settle(view);
+    view.id('show26-progress-offer-yes').click();
+    await settle(view);
     assert.deepEqual(view.sent('put-back-show26-progress').map(({ payload }) => payload.id), ['one']);
-    assert.equal(view.sent('refuse-show26-progress').length, 0);
-    assert.equal(view.boxes.length, 1);
+    assert.equal(view.id('show26-progress-offer').hidden, true);
     assert.equal(view.id('show26-progress-result').textContent, 'Your progress from 24 December is back.');
 });
 
-test('Show 26 settings list the copies, say where they are and ask before replacing progress', async () => {
-    let result = '';
-    const answers = ['ask', 'ask', 'newer'];
-    const view = open(() => info({ progress: true, result, copies: [{ ...copy, id: 'two', kind: 'crashed' }, copy] }),
-        { 'put-back-show26-progress': () => { result = answers.shift(); return true; }, 'open-show26-progress': true });
-    await view.clock.advance(0);
-    assert.equal(view.boxes.length, 0);
+test('Show 26 keeps the offer and says why when the progress could not be put back', async () => {
+    const view = open(() => info({ offer: 'one', result: 'space' }), { 'put-back-show26-progress': true });
+    await settle(view);
+    view.id('show26-progress-offer-yes').click();
+    await settle(view);
+    assert.equal(view.id('show26-progress-offer').hidden, false);
+    assert.match(view.id('show26-progress-offer-text').textContent, /not enough free space\. Nothing was changed/);
+    assert.equal(view.id('show26-progress-offer-yes').disabled, false);
+});
+
+test('Show 26 asks before the first Play while the offer is open', async () => {
+    let back = false;
+    const view = open(() => info(back ? { progress: true } : { offer: 'one' }),
+        { 'put-back-show26-progress': () => (back = true), 'play-show26': true });
+    await settle(view);
+    view.answer(2); // Cancel
+    view.id('play').click();
+    await settle(view);
+    assert.equal(view.boxes.length, 1);
+    assert.equal(view.boxes[0].text, offer + ' You can only put it back before you play for the first time.');
+    assert.equal(view.sent('play-show26').length, 0);
+    view.answer(0); // Put it back, then play
+    view.id('play').click();
+    await settle(view);
+    assert.equal(view.sent('put-back-show26-progress').length, 1);
+    assert.equal(view.sent('play-show26').length, 1);
+
+    const without = open(() => info({ offer: 'one' }), { 'play-show26': true });
+    await settle(without);
+    without.answer(1);
+    without.id('play').click();
+    await settle(without);
+    assert.equal(without.sent('put-back-show26-progress').length, 0);
+    assert.equal(without.sent('play-show26').length, 1);
+});
+
+test('Show 26 settings list the copies and say where they are; with progress nothing can be put back', async () => {
+    let progress = true;
+    const view = open(() => info({ progress, copies: [{ ...copy, id: 'two', kind: 'crashed' }, copy], result: 'newer' }),
+        { 'put-back-show26-progress': true, 'open-show26-progress': true });
+    await settle(view);
+    assert.equal(view.id('show26-progress-offer').hidden, true);
     view.id('game-settings-open').click();
-    await view.clock.advance(0);
+    await settle(view);
     assert.equal(view.id('show26-progress-row').hidden, false);
-    assert.match(view.id('show26-progress-help').textContent, /delete this folder: Q:\\progress/);
+    assert.match(view.id('show26-progress-help').textContent, /delete this folder: Q:\\progress You can only put it back before you play for the first time\.$/);
     const options = [...view.id('show26-progress-copy').options].map(option => option.textContent);
     assert.equal(options.length, 2);
     assert.match(options[0], /24 December 2026.* · after a crash$/);
+    assert.equal(view.id('show26-progress-put-back').hidden, true);
     view.id('show26-progress-folder').click();
-    view.id('show26-progress-copy').value = 'one';
-    const press = async () => {
-        view.id('show26-progress-put-back').click();
-        for (let i = 0; i < 4; i++) await view.clock.advance(250);
-    };
-    await press();
-    assert.match(view.boxes[0].text, /Your current progress is kept as a copy too/);
-    assert.deepEqual(view.sent('put-back-show26-progress').map(({ payload }) => payload.id + payload.replace), ['one']);
-    view.answer(1);
-    await press();
-    assert.deepEqual(view.sent('put-back-show26-progress').slice(1).map(({ payload }) => payload.id + payload.replace),
-        ['one', 'onenow']);
-    assert.match(view.id('show26-progress-result').textContent, /made with Show 26 version 0\.1\.18/);
+    await settle(view);
     assert.equal(view.sent('open-show26-progress').length, 1);
-});
 
-test('Show 26 does not ask on another page, and not again after a yes that failed', async () => {
-    let release;
-    const late = open(() => new Promise(resolve => { release = () => resolve(info({ offer: 'one' })); }));
-    await late.clock.advance(0);
-    late.id('settings').click();
-    release();
-    await late.clock.advance(0);
-    assert.equal(late.boxes.length, 0);
-
-    const view = open(() => info({ offer: 'one', result: 'space' }), { 'put-back-show26-progress': true });
-    view.answer(1);
-    for (let i = 0; i < 8; i++) await view.clock.advance(250);
-    assert.equal(view.boxes.length, 1);
-    assert.equal(view.sent('put-back-show26-progress').length, 1);
+    progress = false;
+    view.id('game-settings-back').click();
+    await settle(view);
+    view.id('game-settings-open').click();
+    await settle(view);
+    view.id('show26-progress-copy').value = 'one';
+    view.id('show26-progress-put-back').click();
+    await settle(view);
+    assert.deepEqual(view.sent('put-back-show26-progress').map(({ payload }) => payload.id), ['one']);
+    assert.match(view.id('show26-progress-result').textContent, /made with Show 26 version 0\.1\.18/);
 });
 
 test('Show 26 settings without a copy explain when one is made', async () => {
     const view = open(() => info({ copies: [], progress: true }));
-    await view.clock.advance(0);
+    await settle(view);
     view.id('game-settings-open').click();
-    await view.clock.advance(0);
+    await settle(view);
     assert.equal(view.id('show26-progress-help').textContent, 'There are no copies yet. The launcher makes one after each session.');
     for (const name of ['select', 'folder', 'put-back']) assert.equal(view.id('show26-progress-' + name).hidden, true);
 });
