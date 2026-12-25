@@ -359,6 +359,12 @@ TEST(show26_graphics_cache_moves_aside_and_only_the_last_one_is_kept)
         CHECK(versions::read_record(at.run / "dd-state.json") == "progress");
     }
     CHECK(show26_cache::set_aside(at.run) == "none" && versions::read_record(at.aside / "PPSA30630_01.018.000.kpm") == "third");
+    // Cut off between the two moves: the next one tidies up.
+    auto last = at.aside;
+    last += "-last";
+    at.put(last / "PPSA30630_01.018.000.kpm", "second");
+    at.put(at.cache / "PPSA30630_01.018.000.kpm", "fourth");
+    CHECK(show26_cache::set_aside(at.run).empty() && at.entries() == 2 && versions::read_record(at.aside / "PPSA30630_01.018.000.kpm") == "fourth");
 }
 
 TEST(show26_graphics_cache_stays_where_it_is_while_it_is_in_use)

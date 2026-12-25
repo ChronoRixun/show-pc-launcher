@@ -2,8 +2,6 @@
 #include "show26_cache.hpp"
 #include "show26_run_lock.hpp"
 
-#include <versions/records.hpp>
-
 namespace show26_cache
 {
     namespace
@@ -41,7 +39,9 @@ namespace show26_cache
         if (!there || !earlier) return "failed";
         if (!*there) return "none";
         auto last = aside;
-        last += "-" + versions::request_id();
+        last += "-last";
+        std::error_code ignored;
+        fs::remove_all(paths::extended(last), ignored); // left by a rebuild that was cut off
         if (*earlier && !move(aside, last)) return "failed";
         if (!move(cache, aside))
         {
@@ -49,7 +49,6 @@ namespace show26_cache
             return "failed";
         }
         // The one before. What can't be deleted now doesn't matter to the game.
-        std::error_code ignored;
         if (*earlier) fs::remove_all(paths::extended(last), ignored);
         return {};
     }

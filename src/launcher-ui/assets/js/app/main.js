@@ -2165,6 +2165,7 @@
             }
         } finally {
             state.rebuildingCache = false;
+            paintGraphicsCache();
         }
         const problem = !info ? 'playing' : ['none', 'playing', 'failed'].includes(info.result) ? info.result : info.result ? 'failed' : '';
         const text = t('show26Cache.' + (problem || 'done'));
@@ -2175,7 +2176,8 @@
             tile.play = {};
             if (isCurrent(tile)) renderPlayResult();
         }
-        paintGraphicsCache();
+        // A page that was opened meanwhile read "busy" and keeps Play disabled until it asks again.
+        await gameState(tile);
     }
 
     function paintGraphicsCache() {

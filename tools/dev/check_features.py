@@ -1838,7 +1838,8 @@ def show26_play_diagnostic(work, exe, env, name):
             launcher.wait_command("get-show26-play", lambda _: launcher.evaluate(
                 text_script).endswith(reply["message"]) and launcher.evaluate(warning_script) == warned)
             text = launcher.evaluate(text_script)
-            expect("Move only " + cache.name in text, bool(code))
+            expect(launcher.evaluate("!document.getElementById('play-result-cache').hidden"), bool(code))
+            assert text.startswith("The graphics cache of MLB The Show 26 is damaged") == bool(code), text
             expect(launcher.evaluate("document.getElementById('play-result-log').textContent"), reply["log"])
             if warned:
                 warning_text = launcher.evaluate("document.getElementById('play-file-warning').textContent")
@@ -1865,6 +1866,14 @@ def show26_play_diagnostic(work, exe, env, name):
             launcher.wait_command("get-show26-play", lambda _: launcher.evaluate(warning_script) == (warned and not stopped))
             expect(launcher.evaluate(text_script), "")
             results["files-stopped" if stopped else behavior] = reply
+        # The button on the message: the cache goes beside the run, and the message with it.
+        start("cache-rejected")
+        launcher.wait_command("get-show26-play", lambda s: s["phase"] == "idle" and launcher.evaluate(
+            "!document.getElementById('play-result-cache').hidden"), timeout=60)
+        launcher.evaluate("document.getElementById('show26-cache-now').click()")
+        launcher.wait_command("get-show26-cache", lambda s: not s["busy"] and not cache.exists() and launcher.evaluate(
+            "document.getElementById('play-result').hidden && !document.getElementById('play').disabled"))
+        expect((cache.parent.parent.with_name("run.old-graphics-cache") / cache.name).read_bytes(), b"synthetic unreadable manifest")
         assert not visible_windows(launcher.pid)
     return results
 
