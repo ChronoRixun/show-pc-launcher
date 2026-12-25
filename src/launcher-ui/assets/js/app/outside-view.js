@@ -103,6 +103,8 @@
         $('outside-progress').setAttribute('aria-valuenow', String(percent));
         $('outside-progress-fill').style.width = percent + '%';
 
+        $('outside-discord-notice').hidden = !status.discordNotice;
+
         const download = $('outside-download');
         download.hidden = !status.latest || busy;
         download.textContent = t(!status.installed ? 'outside.download' : status.damaged ? 'outside.repair' : status.withdrawn ? 'outside.switch' : 'outside.updateNow', { version: status.latest });
@@ -260,6 +262,10 @@
         }));
         bind('outside-play', play);
         bind('outside-stop', stop);
+        bind('outside-discord-dismiss', async () => {
+            await run('save-setting', { key: 'discordPresenceNotice', value: 'dismissed' });
+            await refresh();
+        });
         bind('outside-saves', () => run('open-outside-saves', { game: view.key }));
         bind('outside-logs', saveLogs);
         for (const select of document.querySelectorAll('[data-outside-setting]')) {

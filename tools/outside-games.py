@@ -234,6 +234,19 @@ def key_values(stream, size=16 * 1024 ** 2):
         base, data = base + cut, data[cut:]
 
 
+def mentions(archive, entry, word, size=16 * 1024 ** 2):
+    """Whether a file has `word` (lower case) as plain or as wide text, in any case."""
+    wide = b"\0".join(bytes([value]) for value in word)
+    kept = b""
+    with archive.open(entry) as stream:
+        while block := stream.read(size):
+            data = (kept + block).lower()
+            if word in data or wide in data:
+                return True
+            kept = data[-2 * len(word):]
+    return False
+
+
 def safe_part(part):
     """input_paths.cpp, safe_component."""
     return bool(part) and len(part.encode("utf-16-le")) <= 510 and part[-1] not in ". " and \
@@ -277,6 +290,8 @@ def check_archive(path, program):
                 raise Failure(f"{name} looks like a part of a game or a key")
             with archive.open(entry) as stream:
                 found, controllers = key_values(stream)
+            if name == program and mentions(archive, entry, b"discord"):
+                look.append(f"{name}: mentions Discord, which already shows the game through the launcher")
             if found > controllers:
                 look.append(f"{name}: has a value shaped like a disc key")
             if name.lower().endswith((".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".scr", ".com")) and name != program:

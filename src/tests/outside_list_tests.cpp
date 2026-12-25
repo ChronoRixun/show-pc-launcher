@@ -3,6 +3,7 @@
 
 #include "outside/games.hpp"
 #include "outside/list_source.hpp"
+#include "presence/presence.hpp"
 
 #include <array>
 #include <map>
@@ -177,6 +178,9 @@ TEST(outside_known_games_have_distinct_keys_and_valid_repositories)
         CHECK(outside::known_game(entry.game) == &entry);
         // In one list with ours, so the number stands in the same place.
         CHECK(std::string_view(entry.name).starts_with("MLB The Show ") && std::string_view(entry.name) != entry.original);
+        // Discord shows the tile's title, and a picture of its own key.
+        const auto shown = presence::game_of(entry.game);
+        CHECK(shown && presence::title_of(*shown) == entry.name && presence::image_of(*shown) == entry.game);
     }
     CHECK(!outside::known_game("show23"));
 }

@@ -459,3 +459,18 @@ test('outside games: the long copying at the first start is announced, shown and
         assert.equal(quiet.id('outside-first-start').hidden, true);
     }
 });
+
+test('outside games: the one-time Discord notice shows after Play until it is dismissed', async () => {
+    const view = open({ status: ready, after: { 'save-setting': { discordNotice: false } } });
+    await show(view);
+    assert.equal(view.id('outside-discord-notice').hidden, true);
+    view.set({ work: 'playing', discordNotice: true });
+    view.id('outside-play').click();
+    await view.clock.advance(50);
+    assert.equal(view.id('outside-discord-notice').hidden, false);
+    assert.match(view.id('outside-discord-notice').textContent, /Turn it off in Settings/);
+    view.id('outside-discord-dismiss').click();
+    await view.clock.advance(50);
+    assert.deepEqual({ ...view.sent('save-setting').at(-1).payload }, { key: 'discordPresenceNotice', value: 'dismissed' });
+    assert.equal(view.id('outside-discord-notice').hidden, true);
+});

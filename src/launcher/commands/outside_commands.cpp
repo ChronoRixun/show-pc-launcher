@@ -7,12 +7,15 @@
 #include "outside/launch.hpp"
 #include "outside/package.hpp"
 #include "outside/ps3_copy.hpp"
+#include "presence/presence.hpp"
 #include "tools/checked_download.hpp"
 #include "updater/launcher_update.hpp"
 #include "versioned_start.hpp"
 
+#include <utils/finally.hpp>
 #include <utils/logger.hpp>
 #include <utils/properties.hpp>
+#include <utils/property_keys.hpp>
 #include <utils/string.hpp>
 #include <utils/test_instance.hpp>
 
@@ -37,6 +40,7 @@ namespace commands::outside_commands
             outside::withdrawal_news news;
             // Before the last start the list was due to be asked again, and couldn't be.
             bool unchecked{};
+            bool played{}; // the program was started this run
             // What went wrong last: list, download, space, install or restore. The details are in the log.
             std::string error;
             // The saved copy as the last check saw it, and a chosen one that didn't fit. A failed choice
@@ -152,6 +156,7 @@ namespace commands::outside_commands
         {
             std::string withdrawn, folder, eboot;
             outside::play_settings settings;
+            bool discord_notice{}; // the status is on, and its one-time notice wasn't dismissed yet
         };
 
         // Everything the page shows, with one look at the settings file: while something runs, it asks more than twice a second.
@@ -161,11 +166,15 @@ namespace commands::outside_commands
             const auto choices = outside::choices(saved.settings);
             std::vector<std::string> names{property(entry, "withdrawn"), property(entry, "folder"), property(entry, "eboot")};
             for (const auto& [name, value] : choices) names.push_back(property(entry, name.c_str()));
+            names.emplace_back(property_keys::DISCORD_PRESENCE);
+            names.emplace_back(property_keys::DISCORD_PRESENCE_NOTICE);
             const auto values = utils::properties::load_list(names);
             saved.withdrawn = values[0].value_or("");
             saved.folder = values[1].value_or("");
             saved.eboot = values[2].value_or("");
             for (std::size_t i = 0; i < choices.size(); ++i) outside::set_choice(saved.settings, choices[i].first, values[i + 3].value_or(""));
+            const auto at = choices.size() + 3;
+            saved.discord_notice = presence::notice_pending(presence::enabled_from(values[at]), values[at + 1]);
             return saved;
         }
 
@@ -350,6 +359,9 @@ namespace commands::outside_commands
             add(response, "playFound", entry.play_found, a);
             response.AddMember("damaged", entry.damaged, a);
             response.AddMember("unchecked", entry.unchecked, a);
+            // As with our games, after the first Play. A test instance shows nothing on Discord.
+            response.AddMember("discordNotice", entry.played && saved.discord_notice &&
+                !presence::pipe_base_for(utils::test_instance::active()).empty(), a);
             response.AddMember("exitCode", entry.exit_code, a);
             rapidjson::Value settings(rapidjson::kObjectType);
             for (const auto& [name, value] : outside::choices(saved.settings))
@@ -369,7 +381,7 @@ namespace commands::outside_commands
         }
 
         // `accepted` is the withdrawn version the player chose to start anyway, else empty.
-        std::string play(session& entry, const std::string& accepted)
+        std::string play(session& entry, const std::string& accepted, const std::int64_t play_start)
         {
             const auto finish = [&entry](const char* end, const std::uint32_t code = 0)
             {
@@ -463,11 +475,17 @@ namespace commands::outside_commands
             // Last of all, so that a file added during the other checks is noticed too.
             if (const auto extra = outside::extra_file(*installed); !extra.empty()) return damaged("extra", extra);
             intact(entry, version);
+            // While the program runs, Discord shows the game as it shows ours, from the click on Play. Only this
+            // launcher tells it so: nothing is read from the program or told to it.
+            const auto shown = presence::game_of(entry.game->game);
+            const auto clear_status = utils::finally([&] { if (shown) presence::shared().ended(*shown); });
             const auto result = outside::play({installed->folder / std::string(entry.game->program), game, eboot, saves, root / "cache",
-                root / "logs", load_settings(entry), entry.game->frame_limit_option}, {.stop = stopped, .started = [&entry]
+                root / "logs", load_settings(entry), entry.game->frame_limit_option}, {.stop = stopped, .started = [&]
             {
+                if (shown) presence::shared().started({.which = *shown, .start_unix = play_start, .author = entry.game->author});
                 std::lock_guard lock(entry.mutex);
                 entry.active = work::playing;
+                entry.played = true;
             }});
             utils::logger::write("outside games: {}: {} ended: {}, code {}", entry.game->game, installed->version, outside::name(result.end), result.code);
             if (result.end == outside::play_end::library || result.end == outside::play_end::savesBusy)
@@ -590,7 +608,7 @@ namespace commands::outside_commands
             if (entry->active != work::none) return;
             entry->play_end.clear();
             entry->play_found.clear();
-            response.SetBool(start(*entry, work::starting, [entry, accepted = string(value, "accepted")] { return play(*entry, accepted); }));
+            response.SetBool(start(*entry, work::starting, [entry, accepted = string(value, "accepted"), now = presence::now_unix()] { return play(*entry, accepted, now); }));
         });
         ui.add_command("stop-outside", [](const rapidjson::Value& value, rapidjson::Document& response)
         {

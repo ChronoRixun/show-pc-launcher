@@ -181,6 +181,15 @@ class OutsideGames(unittest.TestCase):
         large = io.BytesIO(b"\0" * (33 * 1024 ** 2) + value)
         self.assertEqual(tool.key_values(large), (1, 0))
 
+    def test_a_program_with_its_own_discord_status_is_named(self):
+        file = self.temp / "example.zip"
+        for text, expected in ((b"\\\\?\\pipe\\Discord-ipc-0", True), ("DISCORD".encode("utf-16-le"), True), (b"disco record", False)):
+            with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("Example.exe", b"\0" * 4093 + text + b"\0" * 99)
+            with zipfile.ZipFile(file) as archive:
+                for size in (4096, 1 << 20):
+                    self.assertEqual(tool.mentions(archive, archive.infolist()[0], b"discord", size), expected, (text, size))
+
     def test_the_known_programs_come_from_the_launcher(self):
         programs = tool.known_programs()
         self.assertEqual({key: entry[1] for key, entry in programs.items()}, {"show15": "MLB15Recomp.exe", "show16": "MLB16Recomp.exe"})
