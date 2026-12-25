@@ -138,6 +138,8 @@ namespace commands::show26_preview
         std::optional<show26::render_size> pending_render;
         bool render_waiting_for_play{};
         std::stop_source play_stop;
+        // The last Play and everything it started are known to have ended.
+        std::atomic_bool play_ended{};
         cef::cef_ui* play_ui{};
         // Discord presence's elapsed timer starts when the player pressed Play.
         std::int64_t play_started_at{};
@@ -909,7 +911,9 @@ namespace commands::show26_preview
                 try
                 {
                     // The original output handle still identifies the same file. Wait for every child writer.
-                    if (!output || !(child_stopped ? *child_stopped : child.stop())) return;
+                    const bool ended = child_stopped ? *child_stopped : child.stop();
+                    if (operation == task::play) play_ended = ended;
+                    if (!output || !ended) return;
                     LARGE_INTEGER size{};
                     if (!SetFilePointerEx(output.get(), {}, &size, FILE_END)) return;
                     auto footer = show26::task_log_footer(log_task(operation, script == runtime.prepare),
@@ -1596,7 +1600,7 @@ namespace commands::show26_preview
         // The run with the player's progress, its package version, and this install's own line of copies.
         struct progress_place
         {
-            fs::path run, work;
+            fs::path run;
             std::string version, line;
         };
 
@@ -1605,8 +1609,6 @@ namespace commands::show26_preview
             progress_place place;
             if (!state.valid || (!state.selected() && selected.run_id.empty())) return place;
             place.run = state.selected() ? install_root() / "run" : selected.run();
-            place.work = place.run;
-            place.work += ".progress";
             place.version = state.selected() ? state.selected().version : selected.version;
             auto id = utils::properties::load(progress_line).value_or("");
             if (id.empty())
@@ -1682,12 +1684,12 @@ namespace commands::show26_preview
                 if (operation == task::put_back)
                 {
                     outcome result;
-                    result.code = place.run.empty() ? "missing" : show26_progress::put_back(progress_store(), place.run, place.work,
-                        place.line, version, place.version, unix_now());
+                    result.code = place.run.empty() ? "missing" : show26_progress::put_back(progress_store(), place.run,
+                        place.line, version, place.version, fresh_run, unix_now());
                     utils::logger::write("Show 26 progress: put back, {}", result.code.empty() ? "done" : result.code);
                     return result;
                 }
-                if (!place.run.empty() && !show26_progress::recover(place.run, place.work))
+                if (!place.run.empty() && !show26_progress::recover(place.run))
                 {
                     if (operation == task::reset) return {.reset = {"busy"}};
                     return {"The Show 26 progress is still being put back. Close other programs that use its folder and try again."};
@@ -2078,7 +2080,7 @@ namespace commands::show26_preview
                         stop_token, download_version, files, operation == task::setup ? &setup_checks : nullptr);
                 }
                 catch (const std::exception&) { completed.message = "Could not complete the Show 26 preview operation."; }
-                if (operation == task::play)
+                if (operation == task::play && play_ended.exchange(false))
                     keep_progress(progress_at(persistent::read(install_root()), read_selection()),
                         play_stop.stop_requested() ? show26_progress::ending::stopped :
                         completed.message.empty() && completed.code.empty() ? show26_progress::ending::closed :
@@ -2389,10 +2391,22 @@ namespace commands::show26_preview
         }
 
         // The copies of the player's progress, and the one to offer: only while the game is set up and has none.
+        // Reads files, so it doesn't hold the mutex for that.
         void progress_status(rapidjson::Document& response)
         {
             response.SetObject();
             auto& a = response.GetAllocator();
+            bool idle{};
+            {
+                std::lock_guard lock(mutex);
+                idle = active == task::none;
+                const auto& report = results[static_cast<std::size_t>(task::put_back)];
+                response.AddMember("busy", active == task::put_back, a);
+                response.AddMember("blocked", !idle, a);
+                add_text(response, "result", report.code, a);
+                add_text(response, "message", report.message, a);
+                if (active == task::put_back) return;
+            }
             const auto store = progress_store();
             const auto place = progress_at(persistent::read(install_root()), read_selection());
             const bool set_up = !place.run.empty() && regular(place.run / "preview26.json");
@@ -2409,20 +2423,18 @@ namespace commands::show26_preview
                 add_text(item, "id", value.id, a);
                 item.AddMember("made", value.made, a);
                 add_text(item, "version", value.version, a);
-                add_text(item, "kind", value.end == show26_progress::ending::replaced ? "replaced" : value.good() ? "" : "crashed", a);
+                add_text(item, "kind", value.end == show26_progress::ending::replaced ? "replaced" :
+                    value.end == show26_progress::ending::crashed ? "crashed" : value.sound ? "" : "incomplete", a);
                 list.PushBack(item, a);
             }
             response.AddMember("copies", list, a);
             response.AddMember("setUp", set_up, a);
             response.AddMember("progress", progress, a);
-            response.AddMember("busy", active == task::put_back, a);
-            response.AddMember("blocked", active != task::none, a);
-            add_text(response, "result", results[static_cast<std::size_t>(task::put_back)].code, a);
-            add_text(response, "message", results[static_cast<std::size_t>(task::put_back)].message, a);
             add_text(response, "folder", path_to_utf8(store), a);
-            if (!set_up || progress || active != task::none) return;
-            auto offered = std::ranges::find_if(all, [&](const auto& value) { return value.good() && usable(value); });
-            if (offered == all.end()) offered = std::ranges::find_if(all, usable);
+            if (!set_up || progress || !idle) return;
+            auto offered = std::ranges::find_if(all, [&](const auto& value) { return value.good() && usable(value) && show26_progress::intact(store, value); });
+            if (offered == all.end())
+                offered = std::ranges::find_if(all, [&](const auto& value) { return !value.good() && usable(value) && show26_progress::intact(store, value); });
             if (offered != all.end() && utils::properties::load(progress_refused) != offered->id) add_text(response, "offer", offered->id, a);
         }
 
@@ -3074,14 +3086,15 @@ namespace commands::show26_preview
 
         ui.add_command("get-show26-progress", [](const auto&, auto& response)
         {
-            std::lock_guard lock(mutex);
             progress_status(response);
         });
         ui.add_command("put-back-show26-progress", [](const auto& request, auto& response)
         {
             std::lock_guard lock(mutex);
             const auto id = field(request, "id");
-            response.SetBool(!id.empty() && begin(task::put_back, {}, {}, {}, false, id));
+            const auto replace = request.IsObject() ? request.FindMember("replace") : rapidjson::Value::ConstMemberIterator{};
+            const bool allowed = request.IsObject() && replace != request.MemberEnd() && replace->value.IsTrue();
+            response.SetBool(!id.empty() && begin(task::put_back, {}, {}, {}, allowed, id));
         });
         ui.add_command("refuse-show26-progress", [](const auto& request, auto& response)
         {

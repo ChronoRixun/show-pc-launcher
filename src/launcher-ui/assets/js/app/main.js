@@ -2149,13 +2149,14 @@
         return state.show26Progress;
     }
 
-    async function putProgressBack(tile, copy) {
+    // `replace`: the player has agreed that progress which is there now goes. Without it the launcher asks back.
+    async function putProgressBack(tile, copy, replace = false) {
         if (state.puttingBack) return;
         state.puttingBack = true;
         let info;
         try {
             status('show26-progress-result', t('show26Progress.working'));
-            if (await run('put-back-show26-progress', { id: copy.id })) {
+            if (await run('put-back-show26-progress', { id: copy.id, replace })) {
                 paintHome();
                 do {
                     await sleep(250);
@@ -2164,6 +2165,14 @@
             }
         } finally {
             state.puttingBack = false;
+        }
+        if (info?.result === 'ask' && !replace) {
+            status('show26-progress-result', '');
+            const date = progressDate(copy, true);
+            if (await window.showMessageBox(t('show26Progress.title'), t('show26Progress.replace', { date }),
+                [{ label: t('common.cancel'), cancel: true }, t('show26Progress.putBack')]) === 1) return putProgressBack(tile, copy, true);
+            await refreshProgress();
+            return;
         }
         const known = ['playing', 'missing', 'damaged', 'newer', 'keep', 'space', 'failed'];
         const problem = !info ? 'playing' : known.includes(info.result) ? info.result : info.result || info.message ? 'failed' : '';
@@ -2182,7 +2191,9 @@
         try {
             const info = await run('get-show26-progress');
             const copy = info?.offer && info.copies.find(entry => entry.id === info.offer);
-            if (!copy) return;
+            // The answer can come after the player went on: then they are asked the next time.
+            if (!copy || tile.askedProgress === copy.id || state.page !== 'game' || !isCurrent(tile) || phaseActive(tile) || tile.setupBusy) return;
+            tile.askedProgress = copy.id;
             const choice = await window.showMessageBox(t('show26Progress.title'), t('show26Progress.offer', { date: progressDate(copy) }),
                 [{ label: t('launcherUpdate.notNow'), cancel: true }, t('show26Progress.putBack')]);
             if (choice === 1) await putProgressBack(tile, copy);
@@ -2808,11 +2819,7 @@
         });
         bind('show26-progress-put-back', 'click', async () => {
             const copy = state.show26Progress?.copies.find(entry => entry.id === $('show26-progress-copy').value);
-            if (!copy || state.puttingBack) return;
-            const date = progressDate(copy, true);
-            if (state.show26Progress.progress && await window.showMessageBox(t('show26Progress.title'), t('show26Progress.replace', { date }),
-                [{ label: t('common.cancel'), cancel: true }, t('show26Progress.putBack')]) !== 1) return;
-            await putProgressBack(cur(), copy);
+            if (copy) await putProgressBack(cur(), copy);
         });
         bind('setup-done', 'click', () => returnHome('setup-open'));
         bind('setup-save-logs', 'click', () => openSupport(cur().desc.key));

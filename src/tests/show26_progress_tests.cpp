@@ -3,8 +3,8 @@
 #include "games/show26_progress.hpp"
 #include "show23/input_paths.hpp"
 
-#include <utils/finally.hpp>
-#include <versions/records.hpp>
+#include <fstream>
+#include <thread>
 
 namespace
 {
@@ -45,9 +45,9 @@ namespace
         {
             return show26_progress::keep(store, run, line, version, end, ++now);
         }
-        std::string put(const std::string& id, const std::string& version = "0.1.18")
+        std::string put(const std::string& id, const std::string& version = "0.1.18", const bool replace = true)
         {
-            return show26_progress::put_back(store, run, work, "aaaa", id, version, ++now);
+            return show26_progress::put_back(store, run, "aaaa", id, version, replace, ++now);
         }
         std::vector<show26_progress::copy> all() const { return show26_progress::copies(store); }
         std::string state() const { return read(run / "dd-state.json"); }
@@ -66,7 +66,7 @@ TEST(show26_progress_copies_only_what_the_player_made_and_only_when_it_changed)
     CHECK(at.keep() == kept::nothing); // set up, never played
     at.play("one");
     write(at.run / "download0" / "UI_DOWNLOAD" / "big.bin", "again");
-    write(at.run / "download0" / "NAME_LIVE_ROSTERS.ZIP", "again");
+    write(at.run / "download0" / "PLAYER_LIVE_ROSTERS.ZIP", "again");
     write(at.run / "app0" / "eboot.bin", "game");
     write(at.run / "logs" / "a.log", "log");
     CHECK(at.keep() == kept::made);
@@ -103,6 +103,13 @@ TEST(show26_progress_is_never_copied_while_the_game_has_the_run_or_a_save_is_hal
     fs::create_directories(at.run / "_sd_backup_tmp");
     CHECK(at.keep() == kept::busy);
     fs::remove(at.run / "_sd_backup_tmp");
+    write(at.work / "list", "dd-state.json\n*1\n"); // a put-back that isn't undone yet
+    CHECK(at.keep() == kept::busy);
+    fs::remove_all(at.work);
+    fs::remove(at.run / "dd-state.json");
+    write(at.run / ".dd-state-x", "{}"); // the server's temporary file and nothing else
+    CHECK(at.keep() == kept::busy);
+    at.play("one");
     CHECK(at.all().empty());
     CHECK(at.keep() == kept::made);
 }
@@ -201,7 +208,7 @@ TEST(show26_progress_put_back_that_was_cut_off_is_undone)
             for (const auto& name : before) write(at.run / "_sd" / name, "before");
             for (const auto& name : after) write(at.work / "new" / "_sd" / name, "after");
             fs::create_directories(at.work / "old" / "_sd");
-            write(at.work / "list", "_sd/both.bin\n_sd/z.bin\n");
+            write(at.work / "list", "_sd/both.bin\n_sd/z.bin\n*2\n");
             for (std::size_t i = 0; i < steps; ++i)
             {
                 if (i < before.size()) fs::rename(at.run / "_sd" / before[i], at.work / "old" / "_sd" / before[i]);
@@ -212,30 +219,102 @@ TEST(show26_progress_put_back_that_was_cut_off_is_undone)
                 // Something holds one of the files, so the first attempt can't finish either.
                 const auto held = steps > before.size() ? at.run / "_sd" / after[steps - before.size() - 1] : at.work / "old" / "_sd" / before[steps - 1];
                 const show23::input_paths::handle other(CreateFileW(held.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
-                CHECK(!show26_progress::recover(at.run, at.work));
+                CHECK(!show26_progress::recover(at.run));
             }
-            CHECK(show26_progress::recover(at.run, at.work));
+            CHECK(show26_progress::recover(at.run));
             CHECK(read(at.run / "_sd" / "a.bin") == "before" && read(at.run / "_sd" / "both.bin") == "before");
             CHECK(!fs::exists(at.run / "_sd" / "z.bin") && !fs::exists(at.work));
         }
     }
     {
-        place at; // the list can't be read: nothing may be called undone
+        place at; // a list that can't be read, is cut short or is gone: nothing may be called undone, and nothing is lost
+        write(at.run / "_sd" / "z.bin", "after"); // already put in, and new there
         write(at.work / "new" / "_sd" / "a.bin", "after");
         write(at.work / "old" / "_sd" / "a.bin", "before");
-        write(at.work / "list", "_sd/a.bin\n");
+        const auto untouched = [&]
         {
-            const show23::input_paths::handle other(CreateFileW((at.work / "list").c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+            return read(at.run / "_sd" / "z.bin") == "after" && read(at.work / "old" / "_sd" / "a.bin") == "before" && !fs::exists(at.run / "_sd" / "a.bin");
+        };
+        CHECK(!show26_progress::recover(at.run) && untouched());
+        write(at.work / "list", "_sd/a.bin\n");
+        CHECK(!show26_progress::recover(at.run) && untouched());
+        write(at.work / "list", "_sd/a.bin\n_sd/z.bin\n*2\n");
+        {
+            const show23::input_paths::handle other(CreateFileW((at.work / "list").c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_DELETE,
                 nullptr, OPEN_EXISTING, 0, nullptr));
-            CHECK(!show26_progress::recover(at.run, at.work));
-            CHECK(!fs::exists(at.run / "_sd" / "a.bin"));
+            CHECK(!show26_progress::recover(at.run) && untouched() && fs::exists(at.work / "list"));
         }
-        CHECK(show26_progress::recover(at.run, at.work) && read(at.run / "_sd" / "a.bin") == "before");
+        CHECK(show26_progress::recover(at.run) && read(at.run / "_sd" / "a.bin") == "before" && !fs::exists(at.run / "_sd" / "z.bin"));
+    }
+    {
+        place at; // finished, only the tidying up is missing: the new progress stays
+        at.play("new");
+        write(at.work / "old" / "dd-state.json", "old");
+        write(at.work / "done", "dd-state.json\n*1\n");
+        CHECK(show26_progress::recover(at.run) && at.state() == "{\"state\":\"new\"}" && !fs::exists(at.work));
     }
     place at; // cut off before the list was written: nothing had moved
     at.play("one");
     write(at.work / "new" / "dd-state.json", "half");
-    CHECK(show26_progress::recover(at.run, at.work) && at.state() == "{\"state\":\"one\"}" && !fs::exists(at.work));
+    CHECK(show26_progress::recover(at.run) && at.state() == "{\"state\":\"one\"}" && !fs::exists(at.work));
+}
+
+TEST(show26_progress_the_copy_of_what_is_replaced_is_never_the_one_that_goes)
+{
+    place at;
+    at.play("first");
+    CHECK(at.keep() == kept::made);
+    const auto first = at.all()[0].id;
+    for (int i = 0; i < 6; ++i)
+    {
+        at.now = 1'000'000 - i; // the PC's clock was set back
+        at.play("mine " + std::to_string(i));
+        CHECK(at.put(first).empty() && at.state() == "{\"state\":\"first\"}");
+        const auto newest = at.all()[0];
+        CHECK(newest.end == ending::replaced && show26_progress::intact(at.store, newest));
+        CHECK(at.put(newest.id).empty() && at.state() == "{\"state\":\"mine " + std::to_string(i) + "\"}");
+    }
+    CHECK(std::ranges::count(at.all(), ending::replaced, &show26_progress::copy::end) == 3);
+}
+
+TEST(show26_progress_never_replaces_progress_without_being_told_to)
+{
+    place at;
+    at.play("old");
+    CHECK(at.keep() == kept::made);
+    const auto old = at.all()[0].id;
+    at.play("new");
+    CHECK(at.put(old, "0.1.18", false) == "ask" && at.state() == "{\"state\":\"new\"}" && at.all().size() == 1);
+    for (const auto* name : {"dd-state.json", "_sd", "download0"}) fs::remove_all(at.run / name);
+    write(at.run / "unlock-all-cards.json", "{}"); // a setting
+    CHECK(at.put(old, "0.1.18", false).empty() && at.state() == "{\"state\":\"old\"}");
+}
+
+TEST(show26_progress_with_a_missing_save_is_not_a_good_copy_and_the_next_one_is)
+{
+    place at;
+    at.play("one");
+    CHECK(at.keep() == kept::made && at.all()[0].good());
+    fs::remove_all(at.run / "_sd");
+    CHECK(at.keep(ending::crashed) == kept::made);
+    CHECK(at.keep() == kept::unchanged && !at.all()[0].good()); // the same files don't become good by a quiet session
+    write(at.run / "dd-state.json", "{\"state\":\"two\"}");
+    CHECK(at.keep() == kept::made && at.all()[0].good());
+    write(at.run / "dd-state.json", "");
+    CHECK(at.keep() != kept::made || !at.all()[0].good());
+}
+
+TEST(show26_progress_waits_for_another_launcher_in_the_same_store)
+{
+    place at;
+    at.play("one");
+    fs::create_directories(at.store);
+    show23::input_paths::handle other(CreateFileW((at.store / ".lock").c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_ALWAYS, 0, nullptr));
+    CHECK(LockFile(other.get(), 0, 0, 1, 0));
+    std::jthread later([&] { Sleep(400); other = {}; });
+    const auto started = GetTickCount64();
+    CHECK(at.keep() == kept::made && GetTickCount64() - started >= 300);
 }
 
 TEST(show26_progress_put_back_changes_nothing_when_a_file_is_in_use)

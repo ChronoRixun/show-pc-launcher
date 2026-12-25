@@ -36,17 +36,18 @@ namespace show26_progress
     struct copy
     {
         std::string line, id, version;
-        std::int64_t made{}; // Unix seconds
+        std::int64_t made{}; // Unix seconds, for the player
+        std::uint64_t number{}; // The order in the store. The PC's clock can be set back.
         ending end{};
-        bool sound{true}; // false: something in it looked cut off when it was made
+        bool sound{true}; // false: a save in it looked cut off or was missing when it was made
         std::vector<file> files;
 
         bool good() const { return sound && (end == ending::closed || end == ending::stopped); }
         std::uint64_t bytes() const;
     };
 
-    // The player's files below a run folder, as the package's carry26.py counts them, without what the game
-    // or the server makes again. nullopt when they can't be read or a save is only half written.
+    // The player's files below a run folder, by the lists of the package's carry26.py, and the progress files
+    // that Start over set aside. nullopt when they can't be read or a save is only half written.
     std::optional<std::vector<file>> player_files(const fs::path& run);
     // Whether a session has left progress there. A prepared run that was never played has none.
     bool has_progress(const fs::path& run);
@@ -56,9 +57,9 @@ namespace show26_progress
     enum class kept { made, unchanged, nothing, busy, failed };
 
     // Copies the run's progress unless the newest copy of the line already has it. Holds the game's own lock
-    // meanwhile, so no session can start or be running. All or nothing: the files are read back, and compared
-    // with the run once more, before the copy exists. Then the oldest copies go; one that is damaged never
-    // counts as one of the ten.
+    // meanwhile, so no session can start or be running, and the store's, for a second launcher. All or nothing:
+    // the files are read back, and compared with the run once more, before the copy exists. Then the oldest
+    // copies go; one that is damaged never counts as one of the ten.
     kept keep(const fs::path& store, const fs::path& run, const std::string& line, const std::string& version, ending end,
               std::int64_t now);
 
@@ -67,10 +68,12 @@ namespace show26_progress
     // All its files are there with their hashes.
     bool intact(const fs::path& store, const copy& value);
     // Puts a copy into the run. What is there now is kept as a copy first; without that nothing is changed.
-    // `work` is a folder on the run's drive that doesn't exist. "" on success, else a code for the page:
-    // playing, missing, damaged, newer, keep, space, failed.
-    std::string put_back(const fs::path& store, const fs::path& run, const fs::path& work, const std::string& line,
-                         const std::string& id, const std::string& version, std::int64_t now);
+    // "" on success, else a code for the page: ask (the run has player files and `replace` is false), playing,
+    // missing, damaged, newer, keep, space, failed.
+    std::string put_back(const fs::path& store, const fs::path& run, const std::string& line, const std::string& id,
+                         const std::string& version, bool replace, std::int64_t now);
+    // The folder beside the run that put_back works in.
+    fs::path work_folder(const fs::path& run);
     // Undoes a put_back that was cut off. Call before anything else uses the run. False: try again later.
-    bool recover(const fs::path& run, const fs::path& work);
+    bool recover(const fs::path& run);
 }

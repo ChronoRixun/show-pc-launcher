@@ -65,8 +65,9 @@ test('Show 26 puts the offered progress back on a yes', async () => {
 
 test('Show 26 settings list the copies, say where they are and ask before replacing progress', async () => {
     let result = '';
+    const answers = ['ask', 'ask', 'newer'];
     const view = open(() => info({ progress: true, result, copies: [{ ...copy, id: 'two', kind: 'crashed' }, copy] }),
-        { 'put-back-show26-progress': () => { result = 'newer'; return true; }, 'open-show26-progress': true });
+        { 'put-back-show26-progress': () => { result = answers.shift(); return true; }, 'open-show26-progress': true });
     await view.clock.advance(0);
     assert.equal(view.boxes.length, 0);
     view.id('game-settings-open').click();
@@ -78,17 +79,35 @@ test('Show 26 settings list the copies, say where they are and ask before replac
     assert.match(options[0], /24 December 2026.* · after a crash$/);
     view.id('show26-progress-folder').click();
     view.id('show26-progress-copy').value = 'one';
-    view.id('show26-progress-put-back').click();
-    await view.clock.advance(0);
+    const press = async () => {
+        view.id('show26-progress-put-back').click();
+        for (let i = 0; i < 4; i++) await view.clock.advance(250);
+    };
+    await press();
     assert.match(view.boxes[0].text, /Your current progress is kept as a copy too/);
-    assert.equal(view.sent('put-back-show26-progress').length, 0);
+    assert.deepEqual(view.sent('put-back-show26-progress').map(({ payload }) => payload.id + payload.replace), ['onefalse']);
     view.answer(1);
-    view.id('show26-progress-put-back').click();
-    await view.clock.advance(0);
-    await view.clock.advance(250);
-    assert.deepEqual(view.sent('put-back-show26-progress').map(({ payload }) => payload.id), ['one']);
+    await press();
+    assert.deepEqual(view.sent('put-back-show26-progress').slice(1).map(({ payload }) => payload.id + payload.replace),
+        ['onefalse', 'onetrue']);
     assert.match(view.id('show26-progress-result').textContent, /made with Show 26 version 0\.1\.18/);
     assert.equal(view.sent('open-show26-progress').length, 1);
+});
+
+test('Show 26 does not ask on another page, and not again after a yes that failed', async () => {
+    let release;
+    const late = open(() => new Promise(resolve => { release = () => resolve(info({ offer: 'one' })); }));
+    await late.clock.advance(0);
+    late.id('settings').click();
+    release();
+    await late.clock.advance(0);
+    assert.equal(late.boxes.length, 0);
+
+    const view = open(() => info({ offer: 'one', result: 'space' }), { 'put-back-show26-progress': true });
+    view.answer(1);
+    for (let i = 0; i < 8; i++) await view.clock.advance(250);
+    assert.equal(view.boxes.length, 1);
+    assert.equal(view.sent('put-back-show26-progress').length, 1);
 });
 
 test('Show 26 settings without a copy explain when one is made', async () => {
