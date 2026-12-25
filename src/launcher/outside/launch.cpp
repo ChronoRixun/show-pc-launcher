@@ -174,6 +174,17 @@ namespace outside
         return result;
     }
 
+    bool will_add_files(const fs::path& game)
+    {
+        const auto there = [&](const char* name)
+        {
+            const auto attributes = GetFileAttributesW(paths::extended(game / "PS3_GAME" / "USRDIR" / name).c_str());
+            return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+        };
+        return (there("SPECIALWAD.SDAT") && !there("SPECIALWAD.SDAT.dec")) ||
+            (there("SPECIALWADHDR.SDAT") && !there("SPECIALWADHDR.SDAT.dec"));
+    }
+
     play_end classify(const std::uint32_t code, const bool error_line)
     {
         if (!code) return play_end::finished;

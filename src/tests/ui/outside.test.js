@@ -474,3 +474,23 @@ test('outside games: the one-time Discord notice shows after Play until it is di
     assert.deepEqual({ ...view.sent('save-setting').at(-1).payload }, { key: 'discordPresenceNotice', value: 'dismissed' });
     assert.equal(view.id('outside-discord-notice').hidden, true);
 });
+
+test('outside games: before the first start the page says what the program adds to the game folder', async () => {
+    const ready = { installed: '0.5.2', list: 'upToDate', setUp: true, folder: 'Q:\\Game', eboot: '' };
+    const view = open({ status: { ...ready, addsFiles: true } });
+    await show(view);
+    assert.match(view.id('outside-adds-files').textContent, /adds two small files \(11 MB\) and three empty folders to your game folder\. Nothing that is there changes\./);
+    assert.equal(view.id('outside-adds-files').hidden, false);
+    // Not while it runs, not without a copy that fits, and not once the files are there.
+    for (const status of [{ ...ready, addsFiles: true, work: 'playing' }, { ...ready, addsFiles: true, setUp: false }, { ...ready, addsFiles: false },
+        { ...ready, addsFiles: true, installed: '' }]) {
+        const quiet = open({ status });
+        await show(quiet);
+        assert.equal(quiet.id('outside-adds-files').hidden, true);
+    }
+    // In every language the numbers are the same.
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        view.window.LauncherI18n.setLanguage(language);
+        assert.match(view.window.LauncherI18n.t('outside.addsFiles'), /11/);
+    }
+});

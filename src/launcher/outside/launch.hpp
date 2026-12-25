@@ -81,6 +81,10 @@ namespace outside
     // `game` is the checked folder with PS3_GAME, `saves` the folder the program gets as --data.
     game_data look_at_game_data(const fs::path& game, const fs::path& saves, std::string_view title_id);
 
+    // The programs (0.8.2 and 0.5.2) unpack two small archives of the game right beside them, in the player's
+    // own game folder, and create three empty folders there. The page says so until both files are there.
+    bool will_add_files(const fs::path& game);
+
     struct play_result
     {
         play_end end{};

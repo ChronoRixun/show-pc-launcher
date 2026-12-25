@@ -2,10 +2,11 @@
     const translations = {
         "en": {
             "outside": {
+                "addsFiles": "On its first start the program adds two small files (11 MB) and three empty folders to your game folder. Nothing that is there changes.",
                 "firstStart": "The first start copies {{size}} of the game's data and can take several minutes. The game's window doesn't show that and keeps repeating its first picture. You see the progress here.",
                 "copyingData": "The game is copying its data: {{done}} of {{total}}. Its window keeps repeating the first picture until that's done.",
                 "stopCopyTitle": "Stop while the game copies its data?",
-                "stopCopy": "The game isn't finished copying. If you stop now, it copies unfinished files again at the next start. Your copy of the game stays as it is.",
+                "stopCopy": "The game isn't finished copying. If you stop now, it copies unfinished files again at the next start. The files of your copy of the game stay as they are.",
                 "keepCopying": "Keep copying",
                 "original": "Original title: {{title}}",
                 "playingUnchecked": "The game is running. We couldn't check just now whether this version is still recommended.",
@@ -1602,10 +1603,11 @@
         },
         "fr": {
             "outside": {
+                "addsFiles": "Au premier lancement, le programme ajoute deux petits fichiers (11 Mo) et trois dossiers vides à votre dossier du jeu. Rien de ce qui s’y trouve n’est modifié.",
                 "firstStart": "Le premier lancement copie {{size}} de données du jeu et peut prendre plusieurs minutes. La fenêtre du jeu ne l’indique pas et répète sa première image. La progression s’affiche ici.",
                 "copyingData": "Le jeu copie ses données : {{done}} sur {{total}}. Sa fenêtre répète la première image jusqu’à la fin.",
                 "stopCopyTitle": "Arrêter pendant que le jeu copie ses données ?",
-                "stopCopy": "Le jeu n’a pas fini de copier. Si vous arrêtez maintenant, il recopiera les fichiers inachevés au prochain lancement. Votre copie du jeu reste intacte.",
+                "stopCopy": "Le jeu n’a pas fini de copier. Si vous arrêtez maintenant, il recopiera les fichiers inachevés au prochain lancement. Les fichiers de votre copie du jeu restent intacts.",
                 "keepCopying": "Continuer la copie",
                 "original": "Titre d’origine : {{title}}",
                 "playingUnchecked": "Le jeu est en cours. Nous n’avons pas pu vérifier à l’instant si cette version est toujours recommandée.",
@@ -3202,10 +3204,11 @@
         },
         "es": {
             "outside": {
+                "addsFiles": "En el primer inicio, el programa añade dos archivos pequeños (11 MB) y tres carpetas vacías a la carpeta de tu juego. No cambia nada de lo que ya hay en ella.",
                 "firstStart": "El primer inicio copia {{size}} de datos del juego y puede tardar varios minutos. La ventana del juego no lo indica y repite su primera imagen. Aquí ves el progreso.",
                 "copyingData": "El juego está copiando sus datos: {{done}} de {{total}}. Su ventana repite la primera imagen hasta que termine.",
                 "stopCopyTitle": "¿Detener mientras el juego copia sus datos?",
-                "stopCopy": "El juego no ha terminado de copiar. Si lo detienes ahora, volverá a copiar los archivos sin terminar en el próximo inicio. Tu copia del juego queda como está.",
+                "stopCopy": "El juego no ha terminado de copiar. Si lo detienes ahora, volverá a copiar los archivos sin terminar en el próximo inicio. Los archivos de tu copia del juego quedan como están.",
                 "keepCopying": "Seguir copiando",
                 "original": "Título original: {{title}}",
                 "playingUnchecked": "El juego está en marcha. Ahora mismo no pudimos comprobar si esta versión sigue siendo recomendable.",
@@ -4802,10 +4805,11 @@
         },
         "ru": {
             "outside": {
+                "addsFiles": "При первом запуске программа добавит в папку с вашей игрой два небольших файла (11 МБ) и три пустые папки. Всё, что там уже есть, останется без изменений.",
                 "firstStart": "При первом запуске игра копирует {{size}} своих данных, это может занять несколько минут. Окно игры этого не показывает и повторяет первую картинку. Ход копирования виден здесь.",
                 "copyingData": "Игра копирует свои данные: {{done}} из {{total}}. До конца копирования её окно повторяет первую картинку.",
                 "stopCopyTitle": "Остановить, пока игра копирует данные?",
-                "stopCopy": "Игра ещё не закончила копирование. Если остановить сейчас, при следующем запуске она скопирует незаконченные файлы заново. Ваша копия игры не изменится.",
+                "stopCopy": "Игра ещё не закончила копирование. Если остановить сейчас, при следующем запуске она скопирует незаконченные файлы заново. Файлы вашей копии игры не изменятся.",
                 "keepCopying": "Продолжить копирование",
                 "original": "Оригинальное название: {{title}}",
                 "playingUnchecked": "Игра запущена. Сейчас не удалось проверить, рекомендуется ли ещё эта версия.",

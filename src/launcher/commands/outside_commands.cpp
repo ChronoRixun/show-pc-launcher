@@ -350,6 +350,7 @@ namespace commands::outside_commands
             response.AddMember("dataTotal", data.total, a);
             response.AddMember("dataDone", data.done, a);
             response.AddMember("dataCopying", data.copying, a);
+            response.AddMember("addsFiles", entry.copy && entry.copy->problem.empty() && outside::will_add_files(entry.copy->folder), a);
             add(response, "folder", folder, a);
             add(response, "eboot", saved.eboot, a);
             const auto& shown = entry.refused ? entry.refused : entry.copy;

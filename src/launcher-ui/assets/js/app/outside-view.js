@@ -100,6 +100,8 @@
         const missing = (status.dataTotal || 0) - (status.dataDone || 0);
         setText('outside-first-start', status.installed && status.setUp && missing > 0 && !copying ?
             t('outside.firstStart', { size: gigabytes(missing) }) : '');
+        // Said before the first start: the program itself, not the launcher, puts files into the player's folder.
+        setText('outside-adds-files', status.installed && status.setUp && status.addsFiles && !running(status) ? t('outside.addsFiles') : '');
         $('outside-progress').setAttribute('aria-valuenow', String(percent));
         $('outside-progress-fill').style.width = percent + '%';
 

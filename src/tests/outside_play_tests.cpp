@@ -253,6 +253,21 @@ TEST(outside_play_sees_how_far_the_first_start_has_copied)
     CHECK(look().missing() == 0 && look().needed() == 0);
 }
 
+TEST(outside_play_knows_whether_the_program_will_add_files_to_the_game_folder)
+{
+    const stage game("exit 0");
+    const auto folder = game.root / L"game with \u00fcnicode", source = folder / "PS3_GAME" / "USRDIR";
+    CHECK(!outside::will_add_files(folder)); // nothing there that it would unpack
+    fs::create_directories(source);
+    write(source / "SPECIALWAD.SDAT", "archive");
+    write(source / "SPECIALWADHDR.SDAT", "table");
+    CHECK(outside::will_add_files(folder));
+    write(source / "SPECIALWAD.SDAT.dec", "unpacked");
+    CHECK(outside::will_add_files(folder)); // one is still missing
+    write(source / "SPECIALWADHDR.SDAT.dec", "unpacked");
+    CHECK(!outside::will_add_files(folder));
+}
+
 TEST(outside_play_starts_nothing_with_a_library_in_the_saves_folder)
 {
     using outside::play_end;
