@@ -275,12 +275,17 @@ namespace show26_progress
                 auto result = condition::whole;
                 for (const auto& item : value.files)
                 {
-                    const auto [entry, added] = known_.try_emplace({item.sha256, item.size});
-                    if (added) entry->second = blob_condition(store_, item);
-                    if (entry->second == condition::damaged) return condition::damaged;
-                    if (entry->second == condition::unclear) result = condition::unclear;
+                    const auto now = (*this)(item);
+                    if (now == condition::damaged) return now;
+                    if (now == condition::unclear) result = now;
                 }
                 return result;
+            }
+            condition operator()(const file& item)
+            {
+                const auto [entry, added] = known_.try_emplace({item.sha256, item.size});
+                if (added) entry->second = blob_condition(store_, item);
+                return entry->second;
             }
 
         private:
@@ -294,18 +299,30 @@ namespace show26_progress
         // something. `likely`, for the page: like proven, but if nothing in the copy fits, the name and the settings
         // neither, a game update has changed the check, and having a save is enough.
         enum class having { present, likely, proven };
-        std::set<std::string> saves_of(const fs::path& store, const copy& value, const having how)
+        struct found_saves
+        {
+            std::set<std::string> names;
+            bool unclear{}; // something that would prove a save can't be read right now
+        };
+        found_saves saves_of(const fs::path& store, const copy& value, const having how, conditions& check)
         {
             constexpr std::string_view root = "_sd/savedata/";
-            struct parts { const file* save{}; const file* meta{}; };
+            struct parts { const file* save{}; const file* meta{}; bool other{}; };
             std::map<std::string, parts> folders;
-            std::set<std::string> result;
+            found_saves result;
+            const auto readable = [&](const file& item)
+            {
+                const auto now = check(item);
+                result.unclear |= now == condition::unclear;
+                return now == condition::whole;
+            };
             for (const auto& item : value.files)
             {
                 const auto lower = utils::string::to_lower(item.path);
                 // An incomplete copy can still have the whole team.
                 if (item.size && lower == "dd-state.json" &&
-                    (how == having::present || value.sound || json_object(blob(store, item.sha256)))) result.insert("dd-state");
+                    (how == having::present || value.sound || (readable(item) && json_object(blob(store, item.sha256)))))
+                    result.names.insert("dd-state");
                 if (!item.size || !lower.starts_with(root)) continue;
                 const auto rest = std::string_view(lower).substr(root.size());
                 const auto slash = rest.find('/');
@@ -313,13 +330,14 @@ namespace show26_progress
                 const auto leaf = rest.substr(slash + 1);
                 if (leaf == "save_000") folders[std::string(rest.substr(0, slash))].save = &item;
                 else if (leaf == "meta") folders[std::string(rest.substr(0, slash))].meta = &item;
+                else if (leaf.starts_with("save_")) folders[std::string(rest.substr(0, slash))].other = true;
             }
             const auto fits = [&](const parts& found)
             {
-                if (!found.save || !found.meta || found.meta->size != 32) return false;
+                if (!found.save || !found.meta || found.meta->size != 32 || !readable(*found.meta)) return false;
                 std::array<unsigned char, 32> bytes{};
                 std::ifstream input(paths::extended(blob(store, found.meta->sha256)), std::ios::binary);
-                if (!input.read(reinterpret_cast<char*>(bytes.data()), bytes.size())) return false;
+                if (!input.read(reinterpret_cast<char*>(bytes.data()), bytes.size())) return !(result.unclear = true);
                 std::string text;
                 for (const auto byte : bytes) text += std::format("{:02x}", byte);
                 return text == found.save->sha256;
@@ -327,7 +345,8 @@ namespace show26_progress
             const bool any = how == having::present ||
                 (how == having::likely && std::ranges::none_of(folders, [&](const auto& folder) { return fits(folder.second); }));
             for (const auto& [name, found] : folders)
-                if (found.save && !name.starts_with("plya") && !name.starts_with("sett") && (any || fits(found))) result.insert(name);
+                if (!name.starts_with("plya") && !name.starts_with("sett") &&
+                    ((found.save && (any || fits(found))) || (found.other && how == having::present))) result.names.insert(name);
             return result;
         }
 
@@ -345,7 +364,7 @@ namespace show26_progress
             std::set<std::string> there, aside;
             if (trusted)
             {
-                there = saves_of(store, line.front(), how);
+                there = saves_of(store, line.front(), how, check).names;
                 // Start over sets the progress aside under another name: that is no loss.
                 for (const auto& item : line.front().files)
                     if (const auto lower = utils::string::to_lower(item.path); progress_state(lower) && lower.find(".before-reset-") != lower.npos)
@@ -353,7 +372,8 @@ namespace show26_progress
             }
             for (const auto& value : line | std::views::drop(1))
             {
-                auto more = saves_of(store, value, how);
+                auto [more, unclear] = saves_of(store, value, how, check);
+                if (unclear) result.unclear.insert(value.id);
                 std::erase_if(more, [&](const std::string& save) { return there.contains(save); });
                 const auto state = std::ranges::find(value.files, "dd-state.json", &file::path);
                 if (state != value.files.end() && aside.contains(state->sha256)) more.erase("dd-state");

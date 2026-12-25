@@ -459,6 +459,38 @@ TEST(show26_progress_keeps_a_last_copy_that_cannot_be_read_right_now)
     CHECK(show26_progress::with_lost_saves(at.store, show26_progress::copies(at.store), "aaaa") == std::set<std::string>{last.id});
 }
 
+TEST(show26_progress_keeps_a_last_copy_whose_check_cannot_be_read_right_now)
+{
+    place at;
+    const auto career = at.run / "_sd/savedata/CARR0001";
+    complete_save(career, "career");
+    write(at.run / "_sd/savedata/SLID0002/SAVE_001", "another file name");
+    at.play("first");
+    CHECK(at.keep() == kept::made);
+    const auto last = show26_progress::copies(at.store).front();
+    const auto name = std::ranges::find(last.files, "_sd/savedata/CARR0001/META", &show26_progress::file::path)->sha256;
+    // A cut-off one in its place, while another program holds the proof of the whole one.
+    write(career / "SAVE_000", "car");
+    fs::remove(career / "META");
+    const auto has = [&] { return std::ranges::count(show26_progress::copies(at.store), last.id, &show26_progress::copy::id) == 1; };
+    {
+        show23::input_paths::handle other(CreateFileW((at.store / "files" / name).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr));
+        for (int i = 0; i < 12; ++i) { at.play("a" + std::to_string(i)); CHECK(at.keep() == kept::made); }
+        CHECK(has());
+    }
+    at.play("b");
+    CHECK(at.keep() == kept::made && has());
+    // Whole again. Now only the save with the other file name holds the copy, once that one is gone.
+    complete_save(career, "a new career");
+    fs::remove_all(at.run / "_sd/savedata/SLID0002");
+    for (int i = 0; i < 12; ++i) { at.play("c" + std::to_string(i)); CHECK(at.keep() == kept::made); }
+    const auto all = show26_progress::copies(at.store);
+    CHECK(std::ranges::any_of(all, [](const auto& copy)
+    {
+        return std::ranges::find(copy.files, "_sd/savedata/SLID0002/SAVE_001", &show26_progress::file::path) != copy.files.end();
+    }));
+}
+
 TEST(show26_progress_does_not_call_saves_lost_when_a_game_update_changes_their_check)
 {
     place at;
