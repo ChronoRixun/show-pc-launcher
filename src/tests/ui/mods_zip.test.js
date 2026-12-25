@@ -205,3 +205,41 @@ test('mods zip: limit and folder errors carry their numbers in every language', 
     }
     for (const key of Object.keys(english)) assert.equal(texts[key].size, 4, key);
 });
+
+test('mods zip: a large pack shows how far it is, a small one only its name', async () => {
+    const large = { en: / 1\.2 GB of 4\.8 GB \(25%\)$/, fr: / 1\.2 GB sur 4\.8 GB \(25 %\)$/, es: / 1\.2 GB de 4\.8 GB \(25 %\)$/,
+        ru: / 1\.2 GB из 4\.8 GB \(25 %\)$/ };
+    const shown = async (language, done, total) => {
+        const job = { active: true, finished: false, done, total };
+        const view = open([job]);
+        view.window.LauncherI18n.setLanguage(language);
+        await addZip(view);
+        await view.clock.advance(0);
+        const text = view.status().textContent;
+        Object.assign(job, { active: false, finished: true, name: 'Big' });
+        await view.clock.advance(400);
+        assert.equal(view.status().textContent, '', language);
+        return text;
+    };
+    for (const [language, text] of Object.entries(large)) {
+        const said = await shown(language, 1288490189, 5153960755);
+        assert.match(said, text);
+        assert.match(said, /Traducción en español 1\.01\.zip/);
+    }
+    assert.equal(await shown('en', 900, 1000), 'Installing Traducción en español 1.01.zip…');
+});
+
+test('mods zip: too little space names what the pack needs, and the size limit is 8 GiB', async () => {
+    for (const [language, text] of Object.entries({ en: /This mod needs 5\.8 GB on the drive with this game’s mods, including 1 GB/, fr: /besoin de 5\.8 GB.*1 Go/,
+        es: /necesita 5\.8 GB.*1 GB/, ru: /нужно 5\.8 GB.*1 ГБ/ })) {
+        const view = open([{ error: 'English backend text', errorCode: 'diskSpace', errorValues: { bytes: '6227702579' } }]);
+        view.window.LauncherI18n.setLanguage(language);
+        await addZip(view);
+        assert.match(view.status().textContent, text, language);
+        for (const code of ['fileTooLarge', 'packTooLarge']) {
+            const limit = view.window.LauncherI18n.t('mods.errors.' + code);
+            assert.match(limit, /8 (GiB|Gio|ГиБ)/, language + ' ' + code);
+            assert.doesNotMatch(limit, /4 (GiB|Gio|ГиБ)/, language + ' ' + code);
+        }
+    }
+});

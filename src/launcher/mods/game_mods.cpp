@@ -90,7 +90,7 @@ namespace game_mods
             detail = {std::move(code), std::move(named)};
         }
 
-        constexpr archive::zip_limits pack_limits{};
+        constexpr archive::zip_limits pack_limits{.file_bytes = pack_file_bytes, .total_bytes = pack_total_bytes};
         constexpr std::uint64_t pack_json_limit = 4ull * 1024 * 1024;
         constexpr std::size_t path_limit = 480;
         constexpr std::size_t entry_limit = 4096;
@@ -266,7 +266,7 @@ namespace game_mods
                 if (ec) break;
                 if (size > pack_limits.file_bytes || size > pack_limits.total_bytes - info.size)
                 {
-                    set_error(error, detail, "packTooLarge", "A pack may contain up to 16 GiB, with at most 4 GiB per file.");
+                    set_error(error, detail, "packTooLarge", "A pack may contain up to 16 GiB, with at most 8 GiB per file.");
                     return false;
                 }
                 ++info.files;
@@ -905,9 +905,30 @@ namespace game_mods
         return true;
     }
 
+    namespace
+    {
+        struct copy_state
+        {
+            const std::function<void(std::uint64_t, std::uint64_t)>& progress;
+            std::uint64_t before, total, reported{};
+        };
+
+        DWORD CALLBACK copied(LARGE_INTEGER, const LARGE_INTEGER done, LARGE_INTEGER, LARGE_INTEGER, DWORD, DWORD, HANDLE, HANDLE, void* opaque)
+        {
+            auto& state = *static_cast<copy_state*>(opaque);
+            const auto now = state.before + static_cast<std::uint64_t>(done.QuadPart);
+            if (state.progress && now <= state.total && (now == state.total || now - state.reported >= 8ull * 1024 * 1024))
+            {
+                state.reported = now;
+                state.progress(now, state.total);
+            }
+            return PROGRESS_CONTINUE;
+        }
+    }
+
     std::optional<std::string> import(const std::filesystem::path& game_dir, const std::filesystem::path& source, const bool is_zip, std::string& error,
                                       const std::filesystem::path& base, const archive::secret* password, error_detail* detail,
-                                      const bool folder_files, const std::string_view game)
+                                      const bool folder_files, const std::string_view game, const import_extras& extras)
     {
         namespace paths = show23::input_paths;
         error_detail ignored_detail;
@@ -937,11 +958,14 @@ namespace game_mods
         {
             // Player archives: legacy names are decoded and WinZip AES entries accepted.
             archive::zip_failure failure;
-            const archive::extract_options options{{.player_names = true, .allow_aes = true}, password};
-            error = archive::extract_zip(source, staging, {}, "mod ZIP", {}, options, &failure);
+            const archive::extract_options options{{.player_names = true, .allow_aes = true}, password, extras.progress};
+            auto limits = pack_limits;
+            limits.reserve_bytes = extras.reserve_bytes;
+            error = archive::extract_zip(source, staging, limits, "mod ZIP", {}, options, &failure);
             if (!error.empty())
             {
                 code = {failure.code, {}};
+                if (failure.code == "diskSpace") code.values.emplace_back("bytes", std::to_string(failure.needed));
                 if (!failure.name.empty()) code.values.emplace_back("name", failure.name);
                 return std::nullopt;
             }
@@ -961,6 +985,16 @@ namespace game_mods
             }
             mod_info checked;
             if (!inspect_pack_files(source, checked, error, code)) return std::nullopt;
+            const auto needed = checked.size > UINT64_MAX - extras.reserve_bytes ? UINT64_MAX : checked.size + extras.reserve_bytes;
+            const auto no_space = [&]
+            {
+                set_error(error, code, "diskSpace", "There is not enough free disk space to copy the pack and keep the disk reserve.",
+                    {{"bytes", std::to_string(needed)}});
+                return std::nullopt;
+            };
+            const auto free = paths::free_space(destination.existing);
+            if (!free || *free < needed) return no_space();
+            copy_state state{extras.progress, 0, checked.size};
             try
             {
                 // Keep the folder's own name as the wrapper, as a zip of it would have.
@@ -983,7 +1017,19 @@ namespace game_mods
                     }
                     const auto dst = wrapper / entry.path().lexically_relative(source);
                     if (entry.is_directory()) std::filesystem::create_directory(dst);
-                    else if (entry.is_regular_file()) std::filesystem::copy_file(entry.path(), dst);
+                    else if (entry.is_regular_file())
+                    {
+                        const auto size = entry.file_size();
+                        if (!CopyFileExW(paths::extended(entry.path()).c_str(), paths::extended(dst).c_str(), copied, &state, nullptr,
+                                         COPY_FILE_FAIL_IF_EXISTS))
+                        {
+                            const auto reason = GetLastError();
+                            if (reason == ERROR_DISK_FULL || reason == ERROR_HANDLE_DISK_FULL) return no_space();
+                            set_error(error, code, "copyFolder", "The folder could not be copied.");
+                            return std::nullopt;
+                        }
+                        state.before += size;
+                    }
                 }
             }
             catch (const std::exception&)

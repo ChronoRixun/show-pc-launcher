@@ -51,6 +51,7 @@ namespace commands::mod_commands
             std::string error;
             game_mods::error_detail detail;
             std::optional<unsigned> korean; // making the Korean translation: percent done
+            std::uint64_t done{}, total{}; // bytes unpacked or copied so far, and of the whole pack
         };
 
         std::mutex jobs_mutex_;
@@ -463,7 +464,13 @@ namespace commands::mod_commands
                         detail = {"koreanVersion", {}};
                     }
                     else name = game_mods::import(target.install, source, is_zip, error, target.base,
-                        password.empty() ? nullptr : &password, &detail, target.folder_files, game);
+                        password.empty() ? nullptr : &password, &detail, target.folder_files, game,
+                        {.progress = [&](const std::uint64_t done, const std::uint64_t total)
+                        {
+                            std::lock_guard lock(jobs_mutex_);
+                            jobs_[game].done = done;
+                            jobs_[game].total = total;
+                        }});
                 }
                 catch (const std::exception& e)
                 {
@@ -483,7 +490,7 @@ namespace commands::mod_commands
             set_result(response, true);
         });
 
-        // { active, finished, name, error, koreanPercent? }
+        // { active, finished, name, error, koreanPercent?, done?, total? }
         cef_ui.add_command("get-mod-import", [&ctx](const rapidjson::Value& value, rapidjson::Document& response)
         {
             response.SetObject();
@@ -503,6 +510,11 @@ namespace commands::mod_commands
             response.AddMember("name", make_string(job.name, allocator), allocator);
             response.AddMember("error", make_string(job.error, allocator), allocator);
             if (job.korean) response.AddMember("koreanPercent", *job.korean, allocator);
+            if (job.active && job.total)
+            {
+                response.AddMember("done", job.done, allocator);
+                response.AddMember("total", job.total, allocator);
+            }
             add_detail(response, job.detail, allocator);
         });
 

@@ -1,5 +1,6 @@
 #include "test.hpp"
 #include "mods/game_mods.hpp"
+#include "tools/archive.hpp"
 #include "show23/input_paths.hpp"
 
 #include <miniz.h>
@@ -509,4 +510,212 @@ TEST(international_classic_overlay_reserves_its_built_records_and_excludes_menus
     files.built.emplace_back("PS4/last.bin");
     const auto over = game_mods::build_overlay(fixture.install, fixture.base, error, nullptr, "show24intl", &files, "0.1.3");
     CHECK(over && over->edition_limit && over->manifest.empty());
+}
+
+namespace
+{
+    constexpr std::uint64_t gib = 1024ull * 1024 * 1024;
+
+    // A file of any size that takes no room on the drive.
+    void sparse(const fs::path& path, const std::uint64_t size)
+    {
+        fs::create_directories(path.parent_path());
+        const show23::input_paths::handle file(CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr));
+        DWORD count{};
+        LARGE_INTEGER end;
+        end.QuadPart = static_cast<LONGLONG>(size);
+        if (!file || !DeviceIoControl(file.get(), FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &count, nullptr) ||
+            !SetFilePointerEx(file.get(), end, nullptr, FILE_BEGIN) || !SetEndOfFile(file.get()))
+            throw std::runtime_error("Could not make a sparse file.");
+    }
+
+    // A ZIP whose entries hold three bytes each and claim any size, in ZIP64 fields where it needs them.
+    void claiming_zip(const fs::path& path, const std::vector<std::pair<std::string, std::uint64_t>>& entries)
+    {
+        const std::string packed{"\x4b\x4c\x4a\x06\x00", 5}; // "abc", deflated
+        const auto put = [](std::string& out, const std::uint64_t value, const int bytes)
+        {
+            for (int i = 0; i < bytes; ++i) out += static_cast<char>(value >> (8 * i));
+        };
+        const auto crc = static_cast<std::uint32_t>(mz_crc32(MZ_CRC32_INIT, reinterpret_cast<const unsigned char*>("abc"), 3));
+        std::string body, directory;
+        for (const auto& [name, size] : entries)
+        {
+            const bool large = size >= UINT32_MAX;
+            const auto offset = body.size();
+            const auto common = [&](std::string& out)
+            {
+                put(out, 45, 2); put(out, 0, 2); put(out, 8, 2); put(out, 0, 4); put(out, crc, 4);
+                put(out, large ? UINT32_MAX : packed.size(), 4); put(out, large ? UINT32_MAX : size, 4);
+                put(out, name.size(), 2); put(out, large ? 20 : 0, 2);
+            };
+            const auto extra = [&](std::string& out)
+            {
+                if (!large) return;
+                put(out, 1, 2); put(out, 16, 2); put(out, size, 8); put(out, packed.size(), 8);
+            };
+            put(body, 0x04034b50, 4); common(body); body += name; extra(body); body += packed;
+            put(directory, 0x02014b50, 4); put(directory, 45, 2); common(directory);
+            put(directory, 0, 2); put(directory, 0, 2); put(directory, 0, 2); put(directory, 0, 4); put(directory, offset, 4);
+            directory += name; extra(directory);
+        }
+        const auto start = body.size();
+        body += directory;
+        put(body, 0x06054b50, 4); put(body, 0, 4); put(body, entries.size(), 2); put(body, entries.size(), 2);
+        put(body, directory.size(), 4); put(body, start, 4); put(body, 0, 2);
+        std::ofstream file(path, std::ios::binary);
+        file << body;
+        if (!file) throw std::runtime_error("Could not write the claiming ZIP.");
+    }
+
+    // Nothing of a refused import stays, not even its hidden folder.
+    bool nothing_left(const mods_fixture& fixture)
+    {
+        std::error_code error;
+        return !fs::exists(fixture.mods, error) || fs::is_empty(fixture.mods, error);
+    }
+
+    std::string value_of(const game_mods::error_detail& detail, std::string_view name)
+    {
+        for (const auto& [key, value] : detail.values) if (key == name) return value;
+        return {};
+    }
+}
+
+TEST(mod_pack_limits_are_8_gib_a_file_and_16_in_all_and_only_for_packs)
+{
+    CHECK(game_mods::pack_file_bytes == 8 * gib && game_mods::pack_total_bytes == 16 * gib);
+    // Roster ZIPs, updates and editions keep theirs.
+    CHECK(archive::zip_limits{}.file_bytes == 4 * gib && archive::zip_limits{}.total_bytes == 16 * gib);
+
+    const auto json = mods_fixture::pack("show26", entry("files", "data/big.dat", "one.dat"));
+    // With more to keep free than any drive has, a pack of an allowed size stops at the space check.
+    const game_mods::import_extras no_room{.reserve_bytes = UINT64_MAX / 2};
+    const std::vector<std::pair<std::vector<std::uint64_t>, std::string>> folders{
+        {{8 * gib}, "diskSpace"}, {{8 * gib + 1}, "packTooLarge"}, {{8 * gib, 8 * gib - 4096}, "diskSpace"}, {{8 * gib, 8 * gib}, "packTooLarge"}};
+    for (const auto& [sizes, expected] : folders)
+    {
+        mods_fixture fixture;
+        fixture.source_pack("Big", json);
+        for (std::size_t i = 0; i < sizes.size(); ++i) sparse(fixture.source("Big") / (i ? "two.dat" : "one.dat"), sizes[i]);
+        std::string error;
+        game_mods::error_detail detail;
+        CHECK(!game_mods::import(fixture.install, fixture.source("Big"), false, error, fixture.base, nullptr, &detail, false, "show26", no_room));
+        CHECK(detail.code == expected && nothing_left(fixture));
+        std::uint64_t total = json.size();
+        for (const auto size : sizes) total += size;
+        if (expected == "diskSpace") CHECK(value_of(detail, "bytes") == std::to_string(total + no_room.reserve_bytes));
+    }
+
+    const std::vector<std::pair<std::vector<std::uint64_t>, std::string>> zips{
+        {{8 * gib}, "diskSpace"}, {{8 * gib + 1}, "fileTooLarge"}, {{8 * gib, 8 * gib}, "diskSpace"}, {{8 * gib, 8 * gib, 1}, "tooMuchData"}};
+    for (const auto& [sizes, expected] : zips)
+    {
+        mods_fixture fixture;
+        std::vector<std::pair<std::string, std::uint64_t>> entries;
+        std::uint64_t total{};
+        for (std::size_t i = 0; i < sizes.size(); ++i)
+        {
+            entries.emplace_back(std::format("Big/{}.dat", i), sizes[i]);
+            total += sizes[i];
+        }
+        claiming_zip(fixture.root / "Big.zip", entries);
+        std::string error;
+        game_mods::error_detail detail;
+        CHECK(!game_mods::import(fixture.install, fixture.root / "Big.zip", true, error, fixture.base, nullptr, &detail, false, "show26", no_room));
+        CHECK(detail.code == expected && nothing_left(fixture));
+        if (expected == "diskSpace") CHECK(value_of(detail, "bytes") == std::to_string(total + no_room.reserve_bytes));
+    }
+}
+
+TEST(mod_pack_zip_with_false_sizes_leaves_nothing)
+{
+    // 5 GiB claimed but three bytes there, and the other way round.
+    for (const std::uint64_t claimed : {5 * gib, std::uint64_t{4}, std::uint64_t{2}})
+    {
+        mods_fixture fixture;
+        claiming_zip(fixture.root / "Big.zip", {{"Big/one.dat", claimed}});
+        std::string error;
+        game_mods::error_detail detail;
+        CHECK(!game_mods::import(fixture.install, fixture.root / "Big.zip", true, error, fixture.base, nullptr, &detail, false, "show26"));
+        // A test PC without 6 GiB of room already stops before unpacking.
+        CHECK((detail.code == "unpack" || (claimed > gib && detail.code == "diskSpace")) && nothing_left(fixture));
+    }
+}
+
+TEST(mod_pack_import_reports_how_far_it_is)
+{
+    const std::string large(20 * 1024 * 1024, 'x');
+    const auto json = mods_fixture::pack("show26", entry("files", "data/big.dat", "one.dat"));
+    for (const bool zip : {false, true})
+    {
+        mods_fixture fixture;
+        fixture.write("base/data/big.dat", "stock");
+        fixture.source_pack("Big", json);
+        fixture.write("source/Big/one.dat", large);
+        auto source = fixture.source("Big");
+        if (zip)
+        {
+            source = fixture.root / "Big.zip";
+            FILE* file{};
+            CHECK(_wfopen_s(&file, source.c_str(), L"wb") == 0);
+            if (!file) return;
+            mz_zip_archive writer{};
+            CHECK(mz_zip_writer_init_cfile(&writer, file, 0));
+            CHECK(mz_zip_writer_add_mem(&writer, "Big/pack.json", json.data(), json.size(), 0));
+            CHECK(mz_zip_writer_add_mem(&writer, "Big/one.dat", large.data(), large.size(), MZ_BEST_SPEED));
+            CHECK(mz_zip_writer_finalize_archive(&writer) && mz_zip_writer_end(&writer));
+            std::fclose(file);
+        }
+        std::vector<std::uint64_t> seen;
+        const auto total = large.size() + json.size();
+        std::string error;
+        const auto name = game_mods::import(fixture.install, source, zip, error, fixture.base, nullptr, nullptr, false, "show26",
+            {.progress = [&](const std::uint64_t done, const std::uint64_t whole)
+            {
+                CHECK(whole == total && done <= whole);
+                seen.push_back(done);
+            }});
+        CHECK(name == "Big" && seen.size() >= 3 && seen.size() < 8 && std::ranges::is_sorted(seen) && seen.back() == total);
+        CHECK(fs::file_size(fixture.mods / "Big" / "one.dat") == large.size());
+    }
+}
+
+// Real files over 4 GiB, made by tools/dev/big_pack.py; too large for every test run. The folder it names
+// holds "Big" (a pack folder) and any number of ZIPs of it, made by different programs.
+TEST(mod_pack_real_files_over_4_gib)
+{
+    wchar_t text[MAX_PATH]{};
+    if (!GetEnvironmentVariableW(L"LAUNCHER_TEST_BIG_PACKS", text, MAX_PATH)) return;
+    const fs::path folder(text);
+    namespace input = show23::input_paths;
+    const auto wanted = input::sha256(input::inspect(folder / "Big" / "one.dat", false, true));
+    CHECK(wanted && fs::file_size(folder / "Big" / "one.dat") > 4 * gib);
+    std::vector<fs::path> sources{folder / "Big"};
+    for (const auto& item : fs::directory_iterator(folder)) if (item.path().extension() == ".zip") sources.push_back(item.path());
+    CHECK(sources.size() >= 3);
+    for (const auto& source : sources)
+    {
+        mods_fixture fixture;
+        fixture.write("base/data/big.dat", "stock");
+        const auto install = folder / ("install-" + versions::request_id());
+        std::string error;
+        game_mods::error_detail detail;
+        std::uint64_t last{}, calls{};
+        const auto started = GetTickCount64();
+        const auto name = game_mods::import(install, source, source.extension() == ".zip", error, fixture.base, nullptr, &detail, false, "show26",
+            {.progress = [&](const std::uint64_t done, std::uint64_t) { last = done; ++calls; }});
+        std::printf("  %s: %s %s, %.1f s, %llu reports\n", source.filename().string().c_str(), name ? "installed" : detail.code.c_str(),
+            error.c_str(), (GetTickCount64() - started) / 1000.0, calls);
+        CHECK(name.has_value());
+        if (name)
+        {
+            const auto file = game_mods::mods_folder(install) / fs::path(*name) / "one.dat";
+            CHECK(input::sha256(input::inspect(file, false, true)) == wanted && last > 4 * gib && calls > 100);
+            const auto listed = game_mods::list(install, fixture.base, "show26");
+            CHECK(listed.size() == 1 && listed.front().error.empty());
+        }
+        std::error_code ignored;
+        fs::remove_all(install, ignored);
+    }
 }

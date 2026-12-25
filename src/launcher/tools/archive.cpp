@@ -213,6 +213,7 @@ namespace archive
             std::uint64_t& total_remaining;
             std::uint64_t reserve;
             const std::function<bool()>& cancelled;
+            const std::function<void(std::uint64_t remaining)>& written;
             bool disk_full{};
         };
 
@@ -228,6 +229,7 @@ namespace archive
             if (!sink.output.write(bytes, size)) return 0;
             sink.remaining -= size;
             sink.total_remaining -= size;
+            if (sink.written) sink.written(sink.total_remaining);
             return size;
         }
 
@@ -778,9 +780,10 @@ namespace archive
                             const std::string_view label, const std::function<bool()>& cancelled,
                             const extract_options& options, zip_failure* failure)
     {
-        const auto fail = [failure](std::string code, std::string text, std::string name = {})
+        std::uint64_t needed{};
+        const auto fail = [failure, &needed](std::string code, std::string text, std::string name = {})
         {
-            if (failure) *failure = {std::move(code), std::move(name)};
+            if (failure) *failure = {std::move(code), std::move(name), needed};
             return text;
         };
         const auto explain = [label](std::string_view reason) { return std::format("The {} {}.", label, reason); };
@@ -928,6 +931,7 @@ namespace archive
             return fail("staging", std::format("The {} staging folder is unsafe or already exists.", label));
         const auto reserve = (std::max)(limits.reserve_bytes,
             expanded / 100 * limits.reserve_percent + (expanded % 100 * limits.reserve_percent + 99) / 100);
+        needed = expanded > UINT64_MAX - reserve ? UINT64_MAX : expanded + reserve;
         if (!space_for(destination.existing, expanded, reserve))
             return fail("diskSpace", std::format("There is not enough free disk space to unpack the {} and keep the disk reserve.", label));
         const auto parent = paths::ensure_directory(destination.path.parent_path());
@@ -946,6 +950,15 @@ namespace archive
             return fail("staging", std::format("The {} staging folder is unsafe.", label));
 
         auto remaining = expanded;
+        std::uint64_t reported{};
+        const std::function<void(std::uint64_t)> written = !options.progress ? std::function<void(std::uint64_t)>{} :
+            [&](const std::uint64_t left)
+            {
+                const auto done = expanded - left;
+                if (left && done - reported < 8ull * 1024 * 1024) return;
+                reported = done;
+                options.progress(done, expanded);
+            };
         auto key = keys.begin();
         for (mz_uint index = 0; index < count; ++index)
         {
@@ -963,7 +976,7 @@ namespace archive
             }
             const auto output = create_output(root.path, entry.relative);
             if (!output.file) return fail("create", std::format("Could not create {} while unpacking the {}.", quoted(name), label), name);
-            zip_sink sink{output, entry.size, remaining, reserve, cancelled};
+            zip_sink sink{output, entry.size, remaining, reserve, cancelled, written};
             const aes_key* entry_key = entry.aes ? &*key++ : nullptr;
             if (!zip.extract(index, write_to_file, &sink, cancelled, entry_key, options.entries) || sink.remaining != 0)
             {

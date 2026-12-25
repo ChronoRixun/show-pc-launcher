@@ -88,9 +88,12 @@ be readable, including files inside folder entries.
 
 A folder entry may not contain, or be contained in, another entry of the same
 pack. A pack may contain up to 32,768 files
-and folders, 16 GiB in total and 4 GiB per file. `pack.json` is limited to 4 MiB
+and folders, 16 GiB in total and 8 GiB per file (4 GiB per file in launchers up to
+1.9.16-beta.5, which refuse a larger one). `pack.json` is limited to 4 MiB
 and the combined enabled overlay to 4,096 entries; a folder entry counts as one
-entry. ZIP import reserves 1 GiB of space beyond the expanded contents. The Mods
+entry. An import needs room for the unpacked pack plus 1 GiB on the drive with the
+mods folder; that is checked before anything is written, and the ZIP or folder it
+comes from stays where it is. The page shows how far a large pack is. The Mods
 page reports validation errors, including sources missing from the selected game's
 playable base.
 
@@ -411,7 +414,7 @@ below the destination (a file at `heads/team/face.bin` has the game path
 `PS4/CHARACTERS/HEADS/team/face.bin`), and stock files fill in the rest. When
 two records cover the same file, the later record wins, so a later pack
 overrides an earlier one. A folder entry counts as one overlay entry, but the
-pack's own limits of 32,768 files, 16 GiB in total and 4 GiB per file still
+pack's own limits of 32,768 files, 16 GiB in total and 8 GiB per file still
 apply to every file it holds. Every file inside the folder needs a safe game
 path of at most 480 UTF-8 bytes, and a folder entry may not contain, or be
 contained in, another entry of the same pack. Two different packs may overlap;

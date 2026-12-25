@@ -102,15 +102,30 @@ namespace game_mods
     // `names` is the complete new order, lowest priority first.
     bool set_order(const std::filesystem::path& game_dir, const std::vector<std::string>& names, std::string& error);
 
+    // The largest file and the largest pack. A single file of Show 26 has 4.8 GiB, so packs may be larger
+    // than archive::zip_limits, which the launcher's other archives keep.
+    inline constexpr std::uint64_t pack_file_bytes = 8ull * 1024 * 1024 * 1024;
+    inline constexpr std::uint64_t pack_total_bytes = 16ull * 1024 * 1024 * 1024;
+
+    struct import_extras
+    {
+        // Bytes unpacked or copied so far, and of the whole pack.
+        std::function<void(std::uint64_t done, std::uint64_t total)> progress{};
+        // What must stay free on the drive. Only the tests use another number.
+        std::uint64_t reserve_bytes = 1024ull * 1024 * 1024;
+    };
+
     // Imports one pack from a folder or ZIP with pack.json at the root or inside one wrapper. A ZIP
     // with WinZip AES entries needs the password; detail.code is "passwordRequired" without one
     // and "wrongPassword" for a wrong one. A pack with folder entries is refused with
     // "folderNeedsUpdate" unless the runtime reads them (folder_files). A pack whose "game" names
     // another game is refused with "gameMismatch". Show 26 and International Classic refuse a
-    // missing game key with "gameRequired".
+    // missing game key with "gameRequired". Too little space is "diskSpace" with the "bytes" it needs, before
+    // anything is written.
     std::optional<std::string> import(const std::filesystem::path& game_dir, const std::filesystem::path& source, bool is_zip, std::string& error,
                                       const std::filesystem::path& base = {}, const archive::secret* password = nullptr,
-                                      error_detail* detail = nullptr, bool folder_files = false, std::string_view game = {});
+                                      error_detail* detail = nullptr, bool folder_files = false, std::string_view game = {},
+                                      const import_extras& extras = {});
 
     // Removes the hidden folders of imports that never ended, for example because the launcher was closed.
     // The caller makes sure that no import runs for this game.

@@ -147,12 +147,15 @@ namespace archive
     {
         std::string code;
         std::string name;
+        std::uint64_t needed{}; // with "diskSpace": the free space the whole archive needs, reserve included
     };
 
     struct extract_options
     {
         entry_options entries{};
         const secret* password{};
+        // How far the unpacking is, in bytes; called every few megabytes and at the end.
+        std::function<void(std::uint64_t done, std::uint64_t total)> progress{};
     };
 
     // Creates a fresh staging directory for an archive and removes it on failure.

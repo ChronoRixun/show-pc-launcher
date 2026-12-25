@@ -477,7 +477,7 @@
             });
             body.addEventListener('change', event => onListChange(gameId, event));
         }
-        if (s.importing) showStatus(gameId, t('mods.installing', { name: s.importing }));
+        if (s.importing) showStatus(gameId, installingText(s));
         return load(gameId);
     }
 
@@ -667,8 +667,10 @@
         const code = source && source.errorCode;
         if (code) {
             const key = 'mods.errors.' + code;
-            const text = t(key, source.errorValues || {});
-            if (text !== key) return withKorean(text, code, source.errorValues);
+            const values = { ...source.errorValues };
+            if (values.bytes) values.size = formatSize(Number(values.bytes));
+            const text = t(key, values);
+            if (text !== key) return withKorean(text, code, values);
         }
         return (source && source.error) || t('mods.installFailed');
     }
@@ -766,6 +768,7 @@
             }
 
             s.importing = label;
+            s.imported = null;
             showStatus(gameId, t('mods.installing', { name: label }));
             const job = await waitForImport(gameId);
             const korean = job && Number.isInteger(job.koreanPercent);
@@ -787,6 +790,16 @@
         }
     }
 
+    // Small packs are done before anybody can read a number.
+    const COUNTED_FROM = 64 * 1024 * 1024;
+
+    function installingText(s) {
+        const { done, total } = s.imported || {};
+        if (!(total >= COUNTED_FROM)) return t('mods.installing', { name: s.importing });
+        return t('mods.installingSize', { name: s.importing, done: formatSize(done), total: formatSize(total),
+            percent: Math.floor(done * 100 / total) });
+    }
+
     async function waitForImport(gameId) {
         for (;;) {
             let job = null;
@@ -799,6 +812,10 @@
             if (Number.isInteger(job.koreanPercent)) {
                 const values = { percent: job.koreanPercent };
                 showStatus(gameId, withKorean(t('mods.koreanMaking', values), 'making', values));
+            } else if (job.total) {
+                const s = getState(gameId);
+                s.imported = { done: job.done, total: job.total };
+                showStatus(gameId, installingText(s));
             }
             await new Promise(resolve => setTimeout(resolve, 300));
         }
