@@ -707,7 +707,14 @@ TEST(mod_pack_real_files_over_4_gib)
             {.progress = [&](const std::uint64_t done, std::uint64_t) { last = done; ++calls; }});
         std::printf("  %s: %s %s, %.1f s, %llu reports\n", source.filename().string().c_str(), name ? "installed" : detail.code.c_str(),
             error.c_str(), (GetTickCount64() - started) / 1000.0, calls);
-        CHECK(name.has_value());
+        // The bundled ZIP library can't open a ZIP of 2 to 4 GiB written by Python whose last files start after 2 GiB
+        // (docs/mods.md). It has to say so and leave nothing.
+        if (source.filename() == "python-deflated.zip")
+        {
+            CHECK(!name && detail.code == "openLarge" && game_mods::list(install, fixture.base, "show26").empty());
+            CHECK(!fs::exists(game_mods::mods_folder(install)) || fs::is_empty(game_mods::mods_folder(install)));
+        }
+        else CHECK(name.has_value());
         if (name)
         {
             const auto file = game_mods::mods_folder(install) / fs::path(*name) / "one.dat";

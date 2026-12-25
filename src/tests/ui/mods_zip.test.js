@@ -141,7 +141,7 @@ test('mods zip: the password dialog and every import error exist in every langua
     const view = open([]);
     const { t, setLanguage } = view.window.LauncherI18n;
     const codes = ['unsafeEntry', 'duplicateEntry', 'zipCrypto', 'unsupportedEntry', 'encrypted', 'passwordRequired',
-        'wrongPassword', 'damaged', 'tooManyEntries', 'metadataLimit', 'open', 'fileTooLarge', 'tooMuchData', 'staging',
+        'wrongPassword', 'damaged', 'tooManyEntries', 'metadataLimit', 'open', 'openLarge', 'fileTooLarge', 'tooMuchData', 'staging',
         'diskSpace', 'create', 'unpack', 'cancelled', 'modsFolderUnsafe', 'folderMissing', 'folderInsideMods',
         'packFolderUnsafe', 'tooManyFiles', 'linkedFiles', 'packTooLarge', 'readFolder', 'copyFolder', 'noPack',
         'packJson', 'packJsonMissing', 'packJsonRead', 'packJsonInvalid', 'baseFolders', 'autoPath', 'autoLimit', 'notArray',

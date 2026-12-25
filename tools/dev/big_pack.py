@@ -1,7 +1,7 @@
 """Make a mod pack with one file over 4 GiB, as a folder and as ZIPs from different programs.
 
     python tools/dev/big_pack.py FOLDER [--bytes N]
-    set LAUNCHER_TEST_BIG_PACKS=FOLDER, then run show-pc-tests.exe mod_pack_real_files_over_4_gib
+    set LAUNCHER_TEST_BIG_PACKS=FOLDER, then run show-pc-tests.exe --filter mod_pack_real_files_over_4_gib
 
 FOLDER must not exist yet and needs about 25 GB; the test needs another 6 GB there. Everything is made up.
 The default size is the one of Show 26's largest sound file.

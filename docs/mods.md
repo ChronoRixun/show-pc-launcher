@@ -93,7 +93,9 @@ and folders, 16 GiB in total and 8 GiB per file (4 GiB per file in launchers up 
 and the combined enabled overlay to 4,096 entries; a folder entry counts as one
 entry. An import needs room for the unpacked pack plus 1 GiB on the drive with the
 mods folder; that is checked before anything is written, and the ZIP or folder it
-comes from stays where it is. The page shows how far a large pack is. The Mods
+comes from stays where it is. The page shows how far a large pack is. Make a ZIP
+larger than 2 GiB with 7-Zip or Windows, or add the folder: the launcher can't open
+most compressed ZIPs between 2 and 4 GiB that Python wrote. The Mods
 page reports validation errors, including sources missing from the selected game's
 playable base.
 

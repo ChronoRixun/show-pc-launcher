@@ -793,7 +793,15 @@ namespace archive
         if (opened == zip_open::too_many_entries) return fail("tooManyEntries", explain("contains too many entries"));
         if (opened == zip_open::metadata_limit)
             return fail("metadataLimit", std::format("The {} central directory is too large.", label));
-        if (opened != zip_open::success) return fail("open", std::format("Could not open the {}.", label));
+        if (opened != zip_open::success)
+        {
+            // The ZIP library also refuses some sound ones of this size (docs/mods.md).
+            std::error_code ignored;
+            const auto size = fs::file_size(source, ignored);
+            if (!ignored && size > 2ull * 1024 * 1024 * 1024)
+                return fail("openLarge", std::format("Could not open the large {}. Unpack it and add the folder instead.", label));
+            return fail("open", std::format("Could not open the {}.", label));
+        }
         const auto count = zip.count();
         if (count > limits.entries) return fail("tooManyEntries", explain("contains too many entries"));
 
