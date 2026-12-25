@@ -9,6 +9,8 @@
 #include <mutex>
 #include <thread>
 
+#include <utils/finally.hpp>
+
 namespace saves
 {
     namespace
@@ -72,6 +74,9 @@ namespace saves
         const auto start = clock::now();
         const auto waited = [&] { return std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - start); };
         // A drive that hangs must not hang Stop: another thread looks, and nobody waits for it beyond the limit.
+        // If some of them still hang, there is no point in one more.
+        static std::atomic_int looking{};
+        if (looking.load() >= 4) return {};
         struct shared
         {
             std::mutex mutex;
@@ -79,11 +84,14 @@ namespace saves
             bool done{};
             std::atomic_bool ended{};
         };
-        const auto state = std::make_shared<shared>();
+        std::shared_ptr<shared> state;
         try
         {
+            state = std::make_shared<shared>();
             std::thread([state, folders, times]
             {
+                ++looking;
+                const auto gone = utils::finally([] { --looking; });
                 try
                 {
                     const auto ended = [&] { return state->ended.load(); };
@@ -110,7 +118,7 @@ namespace saves
             while (!state->done && waited() < times.limit && !(cut && cut())) state->changed.wait_for(lock, times.poll);
         }
         catch (const std::exception&) {}
-        state->ended = true;
+        if (state) state->ended = true;
         return waited();
     }
 }

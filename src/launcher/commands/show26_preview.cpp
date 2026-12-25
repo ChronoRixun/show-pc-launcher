@@ -2438,15 +2438,22 @@ namespace commands::show26_preview
             {
                 return set_up && release_channel::compare(value.version, place.version) <= 0;
             };
-            // The page asks often, and this reads the copies: only when they are other ones than last time.
+            // The page asks often, and this reads the copies: only when they are other ones than last time, or after
+            // a minute, in case one couldn't be read just then.
             static std::mutex lost_mutex;
             static std::pair<std::string, std::set<std::string>> last_lost;
+            static std::chrono::steady_clock::time_point lost_read;
             std::set<std::string> lost;
             {
                 auto which = place.line;
                 for (const auto& value : all) which += ' ' + value.id;
                 std::lock_guard lock(lost_mutex);
-                if (last_lost.first != which) last_lost = {which, show26_progress::with_lost_saves(store, all, place.line)};
+                const auto now = std::chrono::steady_clock::now();
+                if (last_lost.first != which || now - lost_read > std::chrono::minutes(1))
+                {
+                    last_lost = {which, show26_progress::with_lost_saves(store, all, place.line)};
+                    lost_read = now;
+                }
                 lost = last_lost.second;
             }
             rapidjson::Value list(rapidjson::kArrayType);

@@ -391,6 +391,74 @@ TEST(show26_progress_a_save_that_was_cut_off_does_not_replace_the_last_whole_one
     CHECK(std::ranges::count(show26_progress::copies(at.store), last, &show26_progress::copy::id) == 0);
 }
 
+TEST(show26_progress_keeps_the_last_proven_save_when_nothing_in_the_newest_copy_can_be_checked)
+{
+    place at;
+    const auto career = at.run / "_sd/savedata/CARR0001";
+    const auto has = [&](const std::string& id) { return std::ranges::count(show26_progress::copies(at.store), id, &show26_progress::copy::id) == 1; };
+    const auto sessions = [&](const std::string& text) { for (int i = 0; i < 12; ++i) { at.play(text + std::to_string(i)); CHECK(at.keep() == kept::made); } };
+    complete_save(career, "the whole career");
+    at.play("first");
+    CHECK(at.keep() == kept::made);
+    const auto last = show26_progress::copies(at.store).front().id;
+    write(career / "SAVE_000", "the wh"); // cut off, and no other save says that META still means something
+    sessions("a");
+    CHECK(has(last));
+    // The other way round: the name fits, the career doesn't, and is gone later.
+    complete_save(at.run / "_sd/savedata/PLYA0002", "name");
+    write(career / "SAVE_000", "a career of a new kind");
+    at.play("new kind");
+    CHECK(at.keep() == kept::made);
+    const auto kind = show26_progress::copies(at.store).front().id;
+    fs::remove_all(career);
+    sessions("b");
+    CHECK(has(last) && has(kind));
+}
+
+TEST(show26_progress_keeps_the_last_team_even_from_an_incomplete_copy)
+{
+    place at;
+    const auto career = at.run / "_sd/savedata/CARR0001";
+    complete_save(career, "career");
+    CHECK(at.keep() == kept::made);
+    fs::remove_all(career); // the copy with the first team is an incomplete one
+    at.play("the team");
+    CHECK(at.keep() == kept::made && !at.all()[0].good());
+    const auto team = show26_progress::copies(at.store).front().id;
+    fs::remove(at.run / "dd-state.json");
+    for (int i = 0; i < 6; ++i)
+    {
+        complete_save(at.run / "_sd/savedata/FRAN0002", "franchise " + std::to_string(i));
+        CHECK(at.keep(ending::crashed) == kept::made);
+    }
+    for (int i = 0; i < 12; ++i)
+    {
+        complete_save(at.run / "_sd/savedata/FRAN0002", "later " + std::to_string(i));
+        CHECK(at.keep() == kept::made);
+    }
+    CHECK(std::ranges::count(show26_progress::copies(at.store), team, &show26_progress::copy::id) == 1);
+    CHECK(show26_progress::with_lost_saves(at.store, show26_progress::copies(at.store), "aaaa").contains(team));
+}
+
+TEST(show26_progress_keeps_a_last_copy_that_cannot_be_read_right_now)
+{
+    place at;
+    const auto career = at.run / "_sd/savedata/CARR0001";
+    complete_save(career, "career");
+    at.play("first");
+    CHECK(at.keep() == kept::made);
+    const auto last = show26_progress::copies(at.store).front();
+    fs::remove_all(career);
+    const auto name = std::ranges::find(last.files, "_sd/savedata/CARR0001/SAVE_000", &show26_progress::file::path)->sha256;
+    {
+        // Another program holds it.
+        show23::input_paths::handle other(CreateFileW((at.store / "files" / name).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr));
+        for (int i = 0; i < 12; ++i) { at.play("a" + std::to_string(i)); CHECK(at.keep() == kept::made); }
+    }
+    CHECK(std::ranges::count(show26_progress::copies(at.store), last.id, &show26_progress::copy::id) == 1);
+    CHECK(show26_progress::with_lost_saves(at.store, show26_progress::copies(at.store), "aaaa") == std::set<std::string>{last.id});
+}
+
 TEST(show26_progress_does_not_call_saves_lost_when_a_game_update_changes_their_check)
 {
     place at;

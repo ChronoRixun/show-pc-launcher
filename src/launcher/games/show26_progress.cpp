@@ -86,11 +86,19 @@ namespace show26_progress
             return store / "files" / sha256;
         }
 
-        bool blob_intact(const fs::path& store, const file& value)
+        enum class condition { whole, damaged, unclear }; // unclear: can't be read right now
+        condition blob_condition(const fs::path& store, const file& value)
         {
             const auto there = paths::inspect(blob(store, value.sha256), true, true);
-            return there.error == paths::path_error::none && there.present && !there.directory && there.links == 1 &&
-                there.length == value.size && paths::sha256(there) == value.sha256;
+            if (there.error != paths::path_error::none) return condition::unclear;
+            if (!there.present || there.directory || there.links != 1 || there.length != value.size) return condition::damaged;
+            const auto hash = paths::sha256(there);
+            return !hash ? condition::unclear : *hash == value.sha256 ? condition::whole : condition::damaged;
+        }
+
+        bool blob_intact(const fs::path& store, const file& value)
+        {
+            return blob_condition(store, value) == condition::whole;
         }
 
         bool copy_file(const paths::location& input, const fs::path& folder, const fs::path& relative)
@@ -228,6 +236,14 @@ namespace show26_progress
             return result;
         }
 
+        bool json_object(const fs::path& path)
+        {
+            const auto json = versions::read_record(path, 64 * 1024 * 1024);
+            rapidjson::Document doc;
+            doc.Parse<rapidjson::kParseIterativeFlag>(json.data(), json.size());
+            return !doc.HasParseError() && doc.IsObject() && !doc.ObjectEmpty();
+        }
+
         // The Diamond Dynasty progress has to be one whole JSON object, and no save that held something in the
         // copy before may be empty or gone: that happens when a program is ended while it writes. A player can
         // delete a save, too, so this is compared with the newest copy only and the one after it is good again.
@@ -243,38 +259,42 @@ namespace show26_progress
                     const auto now = std::ranges::find(files, before.path, &file::path);
                     if (now == files.end() || !now->size) return false;
                 }
-            for (const auto& item : files)
+            return std::ranges::all_of(files, [&](const file& item)
             {
-                if (progress_state(utils::string::to_lower(item.path)))
-                {
-                    const auto json = versions::read_record(run / path_of(item.path), 64 * 1024 * 1024);
-                    rapidjson::Document doc;
-                    doc.Parse<rapidjson::kParseIterativeFlag>(json.data(), json.size());
-                    if (doc.HasParseError() || !doc.IsObject() || doc.ObjectEmpty()) return false;
-                }
-            }
-            return true;
+                return !progress_state(utils::string::to_lower(item.path)) || json_object(run / path_of(item.path));
+            });
         }
 
         // Whether every file of a copy is there with its hash. Each one is read once, however many copies have it.
-        auto whole_in(const fs::path& store)
+        class conditions
         {
-            return [&store, known = std::map<std::pair<std::string, std::uint64_t>, bool>{}](const copy& value) mutable
+        public:
+            explicit conditions(const fs::path& store) : store_(store) {}
+            condition operator()(const copy& value)
             {
-                return std::ranges::all_of(value.files, [&](const file& item)
+                auto result = condition::whole;
+                for (const auto& item : value.files)
                 {
-                    const auto [entry, added] = known.try_emplace({item.sha256, item.size});
-                    if (added) entry->second = blob_intact(store, item);
-                    return entry->second;
-                });
-            };
-        }
+                    const auto [entry, added] = known_.try_emplace({item.sha256, item.size});
+                    if (added) entry->second = blob_condition(store_, item);
+                    if (entry->second == condition::damaged) return condition::damaged;
+                    if (entry->second == condition::unclear) result = condition::unclear;
+                }
+                return result;
+            }
+
+        private:
+            const fs::path& store_;
+            std::map<std::pair<std::string, std::uint64_t>, condition> known_;
+        };
 
         // The saves in a copy, each by its folder below _sd/savedata: careers, franchises, sliders. Not the
         // player's name and the settings, which every start makes. And the Diamond Dynasty progress.
-        // A save that was cut off doesn't count: META holds the SHA-256 of SAVE_000. Should a game update change
-        // that, no save of the copy fits any more, the name and the settings neither: then having one is enough.
-        std::set<std::string> saves_of(const fs::path& store, const copy& value)
+        // `proven`: META holds the SHA-256 of SAVE_000, the progress is a whole JSON object. `present`: there is
+        // something. `likely`, for the page: like proven, but if nothing in the copy fits, the name and the settings
+        // neither, a game update has changed the check, and having a save is enough.
+        enum class having { present, likely, proven };
+        std::set<std::string> saves_of(const fs::path& store, const copy& value, const having how)
         {
             constexpr std::string_view root = "_sd/savedata/";
             struct parts { const file* save{}; const file* meta{}; };
@@ -283,7 +303,9 @@ namespace show26_progress
             for (const auto& item : value.files)
             {
                 const auto lower = utils::string::to_lower(item.path);
-                if (item.size && value.sound && lower == "dd-state.json") result.insert("dd-state");
+                // An incomplete copy can still have the whole team.
+                if (item.size && lower == "dd-state.json" &&
+                    (how == having::present || value.sound || json_object(blob(store, item.sha256)))) result.insert("dd-state");
                 if (!item.size || !lower.starts_with(root)) continue;
                 const auto rest = std::string_view(lower).substr(root.size());
                 const auto slash = rest.find('/');
@@ -302,29 +324,44 @@ namespace show26_progress
                 for (const auto byte : bytes) text += std::format("{:02x}", byte);
                 return text == found.save->sha256;
             };
-            const bool rule = std::ranges::any_of(folders, [&](const auto& folder) { return fits(folder.second); });
+            const bool any = how == having::present ||
+                (how == having::likely && std::ranges::none_of(folders, [&](const auto& folder) { return fits(folder.second); }));
             for (const auto& [name, found] : folders)
-                if (found.save && !name.starts_with("plya") && !name.starts_with("sett") && (!rule || fits(found))) result.insert(name);
+                if (found.save && !name.starts_with("plya") && !name.starts_with("sett") && (any || fits(found))) result.insert(name);
             return result;
         }
 
-        // For every save that is not in `there`: the newest whole copy of the line that still has it.
-        template <typename Whole>
-        std::set<std::string> last_of_lost(const fs::path& store, const std::vector<copy>& line, std::set<std::string> there, Whole& whole)
+        struct last_copies
         {
-            std::set<std::string> result, aside;
+            std::set<std::string> whole;   // for every save that the newest copy lacks: the newest whole copy that has it
+            std::set<std::string> unclear; // could be one, but can't be read right now
+        };
+
+        // `trusted`: the newest copy can be put back itself, so what it has is still there.
+        last_copies last_of_lost(const fs::path& store, const std::vector<copy>& line, const having how, const bool trusted, conditions& check)
+        {
+            last_copies result;
             if (line.empty()) return result;
-            // Start over sets the progress aside under another name: that is no loss.
-            for (const auto& item : line.front().files)
-                if (progress_state(utils::string::to_lower(item.path))) aside.insert(item.sha256);
+            std::set<std::string> there, aside;
+            if (trusted)
+            {
+                there = saves_of(store, line.front(), how);
+                // Start over sets the progress aside under another name: that is no loss.
+                for (const auto& item : line.front().files)
+                    if (const auto lower = utils::string::to_lower(item.path); progress_state(lower) && lower.find(".before-reset-") != lower.npos)
+                        aside.insert(item.sha256);
+            }
             for (const auto& value : line | std::views::drop(1))
             {
-                auto more = saves_of(store, value);
+                auto more = saves_of(store, value, how);
                 std::erase_if(more, [&](const std::string& save) { return there.contains(save); });
                 const auto state = std::ranges::find(value.files, "dd-state.json", &file::path);
                 if (state != value.files.end() && aside.contains(state->sha256)) more.erase("dd-state");
-                if (more.empty() || !whole(value)) continue;
-                result.insert(value.id);
+                if (more.empty()) continue;
+                const auto now = check(value);
+                if (now == condition::unclear) result.unclear.insert(value.id);
+                if (now != condition::whole) continue;
+                result.whole.insert(value.id);
                 there.merge(more);
             }
             return result;
@@ -375,15 +412,23 @@ namespace show26_progress
             const auto known_copies = inventory(store);
             if (!known_copies) return;
             const auto& all = *known_copies;
-            auto whole = whole_in(store);
+            conditions check(store);
             std::map<std::string, std::size_t> good, other;
             std::map<std::string, std::set<std::string>> lost;
             for (const auto& value : all)
             {
                 if (lost.contains(value.line)) continue;
                 const auto line = of_line(all, value.line);
-                // The newest copy proves that a save is still there only if it could be put back itself.
-                lost.emplace(value.line, last_of_lost(store, line, whole(value) ? saves_of(store, value) : std::set<std::string>{}, whole));
+                // Only a proven save lets go of the last proven one before it. Beside that, the last copy with one
+                // that can't be proven stays when the save is gone altogether. So the page's guess decides nothing here.
+                const bool trusted = check(value) == condition::whole;
+                auto& stay = lost[value.line];
+                for (const auto how : {having::present, having::likely, having::proven})
+                {
+                    auto last = last_of_lost(store, line, how, trusted, check);
+                    stay.merge(last.whole);
+                    stay.merge(last.unclear);
+                }
             }
             for (const auto& value : all)
             {
@@ -393,7 +438,7 @@ namespace show26_progress
                     auto& count = good[value.line];
                     stays = count < kept_good;
                     // A damaged one stays as long as there is room, but the ten behind it are ten whole ones.
-                    if (stays && whole(value)) ++count;
+                    if (stays && check(value) == condition::whole) ++count;
                 }
                 else
                     stays = other[value.line]++ < kept_other;
@@ -662,8 +707,8 @@ namespace show26_progress
     {
         const auto mine = of_line(all, line);
         if (mine.size() < 2) return {};
-        auto whole = whole_in(store);
-        return last_of_lost(store, mine, saves_of(store, mine.front()), whole);
+        conditions check(store);
+        return last_of_lost(store, mine, having::likely, true, check).whole;
     }
 
     bool intact(const fs::path& store, const copy& value)
