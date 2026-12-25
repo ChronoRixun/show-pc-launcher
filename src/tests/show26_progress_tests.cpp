@@ -26,6 +26,17 @@ namespace
         return {std::istreambuf_iterator<char>(file), {}};
     }
 
+    // As the game writes it: META is the SHA-256 of SAVE_000.
+    void complete_save(const fs::path& folder, const std::string_view text)
+    {
+        write(folder / "TITLE", "title");
+        write(folder / "SAVE_000", text);
+        const auto hash = show23::input_paths::sha256(show23::input_paths::inspect(folder / "SAVE_000", false, true)).value();
+        std::string bytes;
+        for (std::size_t i = 0; i < hash.size(); i += 2) bytes += static_cast<char>(std::stoi(hash.substr(i, 2), nullptr, 16));
+        write(folder / "META", bytes);
+    }
+
     // A made-up run folder and a store beside it.
     struct place
     {
@@ -304,7 +315,7 @@ TEST(show26_progress_keeps_the_last_copy_with_a_save_that_disappeared)
     place at;
     const auto save = [&](const std::string& name, const std::string& text)
     {
-        for (const auto* leaf : {"TITLE", "META", "SAVE_000"}) write(at.run / "_sd" / "savedata" / name / leaf, leaf + (" " + text));
+        complete_save(at.run / "_sd" / "savedata" / name, text);
     };
     const auto has = [&](const std::string& id) { return std::ranges::count(show26_progress::copies(at.store), id, &show26_progress::copy::id) == 1; };
     const auto lost = [&] { return show26_progress::with_lost_saves(at.store, show26_progress::copies(at.store), "aaaa"); };
@@ -341,9 +352,59 @@ TEST(show26_progress_keeps_the_last_copy_with_a_save_that_disappeared)
     const auto newer = show26_progress::copies(at.store).front();
     write(at.run / "_sd/savedata/CARR0001/SAVE_000", "");
     const auto blob = std::ranges::find(newer.files, "_sd/savedata/CARR0001/SAVE_000", &show26_progress::file::path)->sha256;
-    write(at.store / "files" / blob, "SAVE_000 career, NEWER"); // the same size
+    write(at.store / "files" / blob, "career, NEWER"); // the same size
     sessions(12, "empty");
     CHECK(has(career.id) && has(franchise));
+    // Settings names the copy that helps, not the damaged one, and it can be put back.
+    CHECK(lost() == (std::set<std::string>{career.id, franchise}));
+    at.set_up_again();
+    CHECK(at.put(career.id).empty() && read(at.run / "_sd/savedata/CARR0001/SAVE_000") == "career, back");
+}
+
+TEST(show26_progress_a_save_that_was_cut_off_does_not_replace_the_last_whole_one)
+{
+    place at;
+    const auto career = at.run / "_sd/savedata/CARR0001";
+    complete_save(career, "the whole career");
+    complete_save(at.run / "_sd/savedata/PLYA0002", "name");
+    at.play("first");
+    CHECK(at.keep() == kept::made);
+    const auto last = show26_progress::copies(at.store).front().id;
+    fs::remove_all(career);
+    at.play("without it");
+    CHECK(at.keep() == kept::made);
+    // A crash in the middle of the next save: half a file, and no META or an old one. Then many good sessions.
+    for (const bool old_meta : {false, true})
+    {
+        fs::remove_all(career);
+        if (old_meta) complete_save(career, "another career");
+        write(career / "SAVE_000", "the wh");
+        at.play(old_meta ? "crash 2" : "crash");
+        CHECK(at.keep(ending::crashed) == kept::made);
+        for (int i = 0; i < 12; ++i) { at.play((old_meta ? "b" : "a") + std::to_string(i)); CHECK(at.keep() == kept::made); }
+        CHECK(std::ranges::count(show26_progress::copies(at.store), last, &show26_progress::copy::id) == 1);
+        CHECK(show26_progress::with_lost_saves(at.store, show26_progress::copies(at.store), "aaaa").contains(last));
+    }
+    // Whole again: it goes.
+    complete_save(career, "a new career");
+    for (int i = 0; i < 12; ++i) { at.play("c" + std::to_string(i)); CHECK(at.keep() == kept::made); }
+    CHECK(std::ranges::count(show26_progress::copies(at.store), last, &show26_progress::copy::id) == 0);
+}
+
+TEST(show26_progress_does_not_call_saves_lost_when_a_game_update_changes_their_check)
+{
+    place at;
+    for (const auto* name : {"CARR0001", "PLYA0002"}) complete_save(at.run / "_sd/savedata" / name, "old");
+    at.play("before the update");
+    CHECK(at.keep() == kept::made);
+    for (const auto* name : {"CARR0001", "PLYA0002"})
+    {
+        write(at.run / "_sd/savedata" / name / "SAVE_000", "new");
+        write(at.run / "_sd/savedata" / name / "META", std::string(32, 'n'));
+    }
+    at.play("after it");
+    CHECK(at.keep() == kept::made);
+    CHECK(show26_progress::with_lost_saves(at.store, show26_progress::copies(at.store), "aaaa").empty());
 }
 
 TEST(show26_progress_start_over_is_no_lost_save)
@@ -351,9 +412,16 @@ TEST(show26_progress_start_over_is_no_lost_save)
     place at;
     at.play("team");
     CHECK(at.keep() == kept::made);
+    const auto lost = [&] { return show26_progress::with_lost_saves(at.store, show26_progress::copies(at.store), "aaaa"); };
     fs::rename(at.run / "dd-state.json", at.run / "dd-state.before-reset-20261225.json");
-    CHECK(at.keep() == kept::made);
-    CHECK(show26_progress::with_lost_saves(at.store, show26_progress::copies(at.store), "aaaa").empty());
+    CHECK(at.keep() == kept::made && lost().empty());
+    at.play("a new team");
+    CHECK(at.keep() == kept::made && lost().empty());
+    // But progress that disappears later is one, whatever was set aside once.
+    const auto last = show26_progress::copies(at.store).front().id;
+    fs::remove(at.run / "dd-state.json");
+    write(at.run / "_sd/savedata/CARR0001/SAVE_000", "career");
+    CHECK(at.keep() == kept::made && lost() == std::set<std::string>{last});
 }
 
 TEST(show26_progress_leaves_the_games_own_save_keeper_alone)
