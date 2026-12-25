@@ -1,5 +1,6 @@
 #pragma once
 
+#include "games/save_quiet.hpp"
 #include "resolution.hpp"
 #include "child_process.hpp"
 #include "games/game.hpp"
@@ -81,6 +82,8 @@ namespace show23
         // How long Play waits for the game's activity lock (an import or runtime change that is finishing).
         std::chrono::milliseconds activity_wait{std::chrono::seconds(5)};
         std::function<bool()> stop;
+        // How long Stop lets the game finish a save that it is writing.
+        saves::quiet_times save_quiet;
         std::function<void(play_phase)> phase;
         std::function<void(const child_process&)> engine_started;
         // The owning launcher session's match cache and worker, used only for online Show 24.

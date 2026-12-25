@@ -12,6 +12,7 @@
 #include "games/show26_install.hpp"
 #include "games/show26_progress.hpp"
 #include "games/show26_cache.hpp"
+#include "games/save_quiet.hpp"
 #include "mod_commands.hpp"
 #include "mods/game_mods.hpp"
 #include "show23/child_process.hpp"
@@ -1044,6 +1045,10 @@ namespace commands::show26_preview
             if (stop_token.stop_requested())
             {
                 cancelled = true;
+                const auto play_run = !managed_run.empty() ? managed_run : card_log ? card_log->run : fs::path{};
+                if (operation == task::play && !play_run.empty())
+                    if (const auto waited = saves::wait_until_quiet({play_run / "_sd", play_run / "_sd_mem", play_run / "download0"}); waited >= 500ms)
+                        utils::logger::write("Show 26: Stop waited {} ms for a save", waited.count());
                 child_stopped = child.stop();
                 if (progress) follow_cards(true);
                 follow_card_notice(true);
@@ -2432,11 +2437,13 @@ namespace commands::show26_preview
             {
                 return set_up && release_channel::compare(value.version, place.version) <= 0;
             };
+            const auto lost = show26_progress::with_lost_saves(store, all, place.line);
             rapidjson::Value list(rapidjson::kArrayType);
             for (const auto& value : all)
             {
                 rapidjson::Value item(rapidjson::kObjectType);
                 add_text(item, "id", value.id, a);
+                if (lost.contains(value.id)) item.AddMember("lostSave", true, a);
                 item.AddMember("made", value.made, a);
                 add_text(item, "version", value.version, a);
                 add_text(item, "kind", value.end == show26_progress::ending::crashed ? "crashed" : value.sound ? "" : "incomplete", a);

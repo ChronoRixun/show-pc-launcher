@@ -285,7 +285,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/games/show24.cpp", "./src/launcher/games/show24/show24.cpp", "./src/launcher/games/show24/online.cpp", "./src/launcher/games/show24/faces.cpp", "./src/launcher/test_hooks/test_env.cpp", "./src/launcher/games/show26.cpp", "./src/launcher/games/start_over.cpp",
        "./src/launcher/games/show26_card_progress.cpp",
        "./src/launcher/games/show26_install.cpp",
-       "./src/launcher/games/show26_progress.cpp", "./src/launcher/games/show26_cache.cpp",
+       "./src/launcher/games/show26_progress.cpp", "./src/launcher/games/show26_cache.cpp", "./src/launcher/games/save_quiet.cpp",
        "./src/launcher/games/show21.cpp", "./src/launcher/games/show22.cpp",
        "./src/launcher/games/show24/edition.cpp", "./src/launcher/games/show24/originals.cpp",
        "./src/launcher/games/show20.cpp", "./src/launcher/games/show20/show20.cpp",

@@ -208,6 +208,7 @@ namespace
             static unsigned serial{};
             root = fs::current_path() / "build" / ("play fixture " + std::to_string(GetCurrentProcessId()) +
                 " " + std::to_string(GetTickCount64()) + " " + std::to_string(++serial));
+            options.save_quiet = {.quiet = std::chrono::milliseconds(0)}; // only the test of that wait has one
             request.install = root / "install path";
             request.server_version = "0.2.1";
             request.base = root / "base path";
@@ -673,6 +674,45 @@ TEST(play_includes_only_the_last_twenty_log_lines_for_a_fast_failure)
     CHECK(result.log.find("diagnostic line 07") != std::string::npos);
     CHECK(result.log.find("diagnostic line 06") == std::string::npos);
     CHECK(f.terminated("server-pid"));
+}
+
+TEST(play_stop_lets_the_game_finish_a_save_and_never_waits_for_one_that_hangs)
+{
+    using namespace std::chrono_literals;
+    for (const bool endless : {false, true})
+    {
+        play_fixture f;
+        f.modes("listen", "hang");
+        f.options.save_quiet = {.quiet = 400ms, .limit = 1200ms, .poll = 20ms};
+        const auto save = f.profile() / "engine/user/savedata/1/CUSA00000/CARR0001/SAVE_000";
+        const auto limit = GetTickCount64() + 5000;
+        std::atomic_bool saving{};
+        // The game begins to save, and Stop comes in the middle of it.
+        std::jthread game;
+        f.options.engine_started = [&](const child_process&)
+        {
+            game = std::jthread([&, endless](const std::stop_token stop)
+            {
+                for (int i = 0; (endless || i < 10) && !stop.stop_requested(); ++i)
+                {
+                    write(save, std::string(static_cast<std::size_t>(i + 1), 'x'));
+                    saving = true;
+                    std::this_thread::sleep_for(50ms);
+                }
+            });
+        };
+        f.options.stop = [&] { return saving || GetTickCount64() >= limit; };
+        std::chrono::steady_clock::time_point stopping;
+        std::size_t size{};
+        f.options.phase = [&](const auto phase) { if (phase == play_phase::stopping) stopping = std::chrono::steady_clock::now(); };
+        f.options.server_ended = [&](auto) { size = fs::file_size(save); };
+        const auto result = run_play(f.request, f.options);
+        const auto waited = std::chrono::steady_clock::now() - stopping;
+        CHECK(result.message == std::string_view("stopped"));
+        CHECK(f.terminated("engine-pid") && f.terminated("server-pid"));
+        if (endless) CHECK(waited >= 1200ms && waited < 4s);
+        else CHECK(size == 10 && waited >= 700ms && waited < 4s);
+    }
 }
 
 TEST(play_stop_ends_both_live_processes)

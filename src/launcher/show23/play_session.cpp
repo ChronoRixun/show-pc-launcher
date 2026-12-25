@@ -718,6 +718,10 @@ namespace show23
         const auto code = engine.exit_code();
         const auto server_code = server.exit_code().value_or(0);
         phase(play_phase::stopping);
+        if (engine_running)
+            if (const auto waited = saves::wait_until_quiet({user.path / "savedata", user.path / "download0", user.path / "download1"},
+                options.stop_now, options.save_quiet); waited >= std::chrono::milliseconds(500))
+                utils::logger::write("{}: Stop waited {} ms for a save", game.key, waited.count());
         stop_processes();
         if (stopped()) return {"stopped"};
         if (use_server && engine_running && !code) return {"serverExit", server_code, tail(server_log)};
