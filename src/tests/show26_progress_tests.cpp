@@ -3,6 +3,8 @@
 #include "games/show26_progress.hpp"
 #include "show23/input_paths.hpp"
 
+#include <versions/records.hpp>
+
 #include <fstream>
 #include <thread>
 
@@ -264,10 +266,56 @@ TEST(show26_progress_put_back_that_was_cut_off_is_undone)
     CHECK(at.keep() == kept::made);
     const auto one = at.all()[0].id;
     at.play("two");
-    write(fs::path(at.work) += "-staged/new/dd-state.json", "half");
-    write(fs::path(at.work) += "-finished/old/dd-state.json", "gone");
+    write(fs::path(at.work) += "-" + versions::request_id() + "/new/dd-state.json", "half");
+    write(fs::path(at.work) += "-" + versions::request_id() + "/old/dd-state.json", "gone");
+    const auto mine = fs::path(at.work) += "-backup";
+    write(mine / "dd-state.json", "the player's own");
     CHECK(show26_progress::recover(at.run) && at.state() == "{\"state\":\"two\"}");
-    CHECK(at.put(one).empty() && at.state() == "{\"state\":\"one\"}" && !at.leftovers());
+    CHECK(at.put(one).empty() && at.state() == "{\"state\":\"one\"}" && fs::exists(mine / "dd-state.json"));
+    fs::remove_all(mine);
+    CHECK(!at.leftovers());
+}
+
+TEST(show26_progress_puts_back_a_file_where_a_folder_is_and_the_other_way_round)
+{
+    place at;
+    at.play("one");
+    write(at.run / "_sd" / "slot", "a file");
+    write(at.run / "_sd" / "other" / "deep" / "save.bin", "in folders");
+    CHECK(at.keep() == kept::made);
+    const auto one = at.all()[0].id;
+    fs::remove_all(at.run / "_sd");
+    write(at.run / "_sd" / "slot" / "save.bin", "in a folder");
+    write(at.run / "_sd" / "other", "a file");
+    CHECK(at.put(one).empty() && read(at.run / "_sd" / "slot") == "a file" && read(at.run / "_sd" / "other" / "deep" / "save.bin") == "in folders");
+    CHECK(at.put(at.all()[0].id).empty() && read(at.run / "_sd" / "slot" / "save.bin") == "in a folder" && read(at.run / "_sd" / "other") == "a file");
+
+    // Cut off when the file is out and only the new folder is there.
+    write(at.work / "new" / "_sd" / "other" / "deep" / "save.bin", "in folders");
+    fs::create_directories(at.work / "old" / "_sd");
+    write(at.work / "list", "_sd/other/deep/save.bin\n*1\n");
+    fs::rename(at.run / "_sd" / "other", at.work / "old" / "_sd" / "other");
+    fs::create_directories(at.run / "_sd" / "other" / "deep");
+    CHECK(show26_progress::recover(at.run) && read(at.run / "_sd" / "other") == "a file" && !at.leftovers());
+}
+
+TEST(show26_progress_makes_and_deletes_nothing_while_a_record_cannot_be_read)
+{
+    place at;
+    for (int i = 0; i < 10; ++i)
+    {
+        at.play(std::to_string(i));
+        CHECK(at.keep() == kept::made);
+    }
+    const auto all = at.all();
+    at.play("next");
+    {
+        const show23::input_paths::handle scanner(CreateFileW((at.store / "copies" / "aaaa" / (all[0].id + ".json")).c_str(), GENERIC_READ, 0,
+            nullptr, OPEN_EXISTING, 0, nullptr));
+        CHECK(at.keep() == kept::failed);
+    }
+    CHECK(at.all().size() == 10 && at.all().back().id == all.back().id && show26_progress::intact(at.store, all.back()));
+    CHECK(at.keep() == kept::made && at.all().size() == 10);
 }
 
 TEST(show26_progress_the_copy_of_what_is_replaced_is_never_the_one_that_goes)

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <ranges>
 #include <set>
 #include <sstream>
 
@@ -283,9 +284,41 @@ namespace show26_progress
             return result;
         }
 
+        // Every readable copy, newest first. nullopt when a record or a folder can't be read right now: then
+        // nobody can say which copy is the newest or which files are needed. A record that can be read but
+        // isn't one of ours is left alone.
+        std::optional<std::vector<copy>> inventory(const fs::path& store)
+        {
+            std::vector<copy> result;
+            const auto root = look(store / "copies");
+            if (root == found::nothing) return result;
+            if (root != found::folder) return std::nullopt;
+            std::error_code error;
+            for (fs::directory_iterator line(store / "copies", error), end; !error && line != end; line.increment(error))
+            {
+                const auto kind = look(line->path());
+                if (kind == found::unclear) return std::nullopt;
+                if (kind != found::folder) continue;
+                std::error_code inner;
+                for (fs::directory_iterator it(line->path(), inner), stop; !inner && it != stop; it.increment(inner))
+                {
+                    if (it->path().extension() != L".json") continue;
+                    const auto pinned = paths::inspect(it->path(), false, true); // nobody can lock it while it is read
+                    if (pinned.error != paths::path_error::none) return std::nullopt;
+                    if (auto value = read(it->path())) result.push_back(std::move(*value));
+                }
+                if (inner) return std::nullopt;
+            }
+            if (error) return std::nullopt;
+            std::ranges::sort(result, [](const copy& a, const copy& b) { return std::tie(a.number, a.id) > std::tie(b.number, b.id); });
+            return result;
+        }
+
         void prune(const fs::path& store, const std::set<std::string>& wanted)
         {
-            const auto all = copies(store);
+            const auto known_copies = inventory(store);
+            if (!known_copies) return;
+            const auto& all = *known_copies;
             std::map<std::string, bool> known; // every file is hashed once, however many copies have it
             const auto whole = [&](const copy& value)
             {
@@ -320,10 +353,10 @@ namespace show26_progress
             std::size_t records{};
             for (fs::recursive_directory_iterator it(paths::extended(store / "copies"), error), end; !error && it != end; it.increment(error))
                 records += it->path().extension() == L".json";
-            const auto left = copies(store);
-            if (error || records != left.size()) return;
+            const auto left = inventory(store);
+            if (error || !left || records != left->size()) return;
             std::set<std::string> used;
-            for (const auto& value : left) for (const auto& item : value.files) used.insert(item.sha256);
+            for (const auto& value : *left) for (const auto& item : value.files) used.insert(item.sha256);
             for (fs::directory_iterator it(paths::extended(store / "files"), error), end; !error && it != end; it.increment(error))
             {
                 const auto leaf = text_of(it->path().filename());
@@ -340,7 +373,9 @@ namespace show26_progress
             const auto files = player_files(run);
             if (!files) return kept::busy;
             if (files->empty() || (end != ending::replaced && !has_progress(run))) return kept::nothing;
-            const auto all = copies(store);
+            const auto known_copies = inventory(store);
+            if (!known_copies) return kept::failed;
+            const auto& all = *known_copies;
             const auto earlier = of_line(all, line);
             if (!earlier.empty() && earlier.front().files == *files && intact(store, earlier.front())) return kept::unchanged;
             if (!plain_id(line) || !versions::valid_version(version) || !ready(store / "files") || !ready(store / "copies" / line)) return kept::failed;
@@ -362,15 +397,38 @@ namespace show26_progress
             return kept::made;
         }
 
-        // Leftovers beside the run, named after the work folder: staged files, and what a finished change replaced.
+        // Leftovers beside the run: staged files, and what a finished change replaced. Only names that leftover()
+        // makes; a player's own "run.progress-backup" stays.
         void tidy(const fs::path& run)
         {
             const auto prefix = work_folder(run).filename().wstring() + L"-";
             std::vector<fs::path> leftovers;
             std::error_code error;
             for (fs::directory_iterator it(run.parent_path(), error), end; !error && it != end; it.increment(error))
-                if (it->path().filename().wstring().starts_with(prefix)) leftovers.push_back(it->path());
+            {
+                const auto name = it->path().filename().wstring();
+                if (name.starts_with(prefix) && name.size() == prefix.size() + 16 &&
+                    name.find_first_not_of(L"0123456789abcdef", prefix.size()) == name.npos) leftovers.push_back(it->path());
+            }
             for (const auto& path : leftovers) remove_tree(path);
+        }
+
+        // A file goes where a folder was, and that folder is empty by now. One with a file in it stays, and the move fails.
+        bool move_into(const fs::path& from, const fs::path& root, const fs::path& relative)
+        {
+            const auto target = root / relative;
+            if (look(target) == found::folder)
+            {
+                std::vector<fs::path> folders{target};
+                std::error_code error;
+                for (fs::recursive_directory_iterator it(target, error), end; !error && it != end; it.increment(error))
+                    if (it->is_directory()) folders.push_back(it->path());
+                    else return false;
+                if (error) return false;
+                for (const auto& folder : folders | std::views::reverse)
+                    if (!RemoveDirectoryW(paths::extended(folder).c_str())) return false;
+            }
+            return ready(target.parent_path()) && move(from, target);
         }
 
         fs::path leftover(const fs::path& run)
@@ -408,10 +466,10 @@ namespace show26_progress
                     const auto staged = look(work / "new" / relative), placed = look(*target);
                     if (staged == found::unclear || placed == found::unclear) return false;
                     if (staged == found::nothing && placed == found::file &&
-                        (!ready((work / "new" / relative).parent_path()) || !move(*target, work / "new" / relative))) return false;
+                        !move_into(*target, work / "new", relative)) return false;
                 }
                 for (const auto& relative : taken)
-                    if (!ready((run / relative).parent_path()) || !move(work / "old" / relative, run / relative)) return false;
+                    if (!move_into(work / "old" / relative, run, relative)) return false;
                 if (!move(work, leftover(run))) return false;
             }
             else if (there != found::nothing) return false;
@@ -525,18 +583,7 @@ namespace show26_progress
 
     std::vector<copy> copies(const fs::path& store)
     {
-        std::vector<copy> result;
-        std::error_code error;
-        for (fs::directory_iterator line(store / "copies", error), end; !error && line != end; line.increment(error))
-        {
-            if (paths::inspect(line->path()).directory == false) continue;
-            std::error_code inner;
-            for (fs::directory_iterator it(line->path(), inner), stop; !inner && it != stop; it.increment(inner))
-                if (it->path().extension() == L".json")
-                    if (auto value = read(it->path())) result.push_back(std::move(*value));
-        }
-        std::ranges::sort(result, [](const copy& a, const copy& b) { return std::tie(a.number, a.id) > std::tie(b.number, b.id); });
-        return result;
+        return inventory(store).value_or(std::vector<copy>{});
     }
 
     bool intact(const fs::path& store, const copy& value)
@@ -614,7 +661,7 @@ namespace show26_progress
         const auto step = [&](const fs::path& from, const fs::path& to, const std::string& path)
         {
             const auto relative = path_of(path);
-            return ready((to / relative).parent_path()) && move(from / relative, to / relative);
+            return move_into(from / relative, to, relative);
         };
         const bool placed = ready(staging / "new") && ready(staging / "old") && std::ranges::all_of(wanted->files, stage) &&
             write_list() && move(staging, work) &&

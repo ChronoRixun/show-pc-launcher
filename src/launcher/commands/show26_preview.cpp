@@ -1683,8 +1683,8 @@ namespace commands::show26_preview
             auto selected = read_selection();
             const auto install = install_root();
             const auto state = persistent::read(install);
-            if (operation == task::play || operation == task::setup || operation == task::update ||
-                operation == task::restore || operation == task::reset || operation == task::put_back)
+            // Everything that uses the run or carries it over finds it whole.
+            if (operation != task::render_probe && operation != task::download && operation != task::cleanup)
             {
                 const auto place = progress_at(state, selected);
                 if (operation == task::put_back)
@@ -1707,7 +1707,8 @@ namespace commands::show26_preview
                     if (operation == task::reset) return {.reset = {"busy"}};
                     return {"Putting the Show 26 progress back was cut off and can't be undone yet. Close other programs that use its folder and try again. If this stays, save the logs for support. The copies of your progress are safe."};
                 }
-                keep_progress(place, {});
+                if (operation == task::play || operation == task::setup || operation == task::update ||
+                    operation == task::restore || operation == task::reset) keep_progress(place, {});
             }
             if (operation == task::reset)
             {
