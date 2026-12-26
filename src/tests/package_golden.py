@@ -208,6 +208,53 @@ def check_offline_text(release, game, title, assets):
     assert lines.count(base) == 1
 
 
+def refuse(action, text, *args, **options):
+    try:
+        action(*args, **options)
+    except ValueError as error:
+        assert text in str(error), error
+    else:
+        raise AssertionError(f"Accepted what should be refused with {text!r}: {args} {options}")
+
+
+def check_show21_service(staging, engine, stage):
+    """Show 21's server that runs beside the game: its own file list, and card-import-v1 instead of offline-only-v1."""
+    build = runpy.run_path(str(REPO / "tools/package-runtime.py"))["build"]
+    server = staging / "show21-service"
+    modules = ("olserver.py", "card_import.py", "card_link.py", "manual_mode.py", "progress_file.py", "pvp_match.py",
+               "roster_decode.py", "python/python.exe", "README.md", "LICENSE.txt",
+               "content/CUSA25016/r1/manifest.json", "replies/fixture.xml", "tables/ol-messages-21.csv")
+    for name in modules:
+        write(server, name, b"fixture\n")
+    tag = "0.2.0-beta.1"
+    release = staging / "show21-service-staged"
+    stage(release, tag, engine, server, game="show21", min_launcher="1.9.17")
+    listed = json.loads((release / f"manifests/{tag}/server.json").read_bytes())
+    assert {row["path"] for row in listed["files"]} == set(modules), listed
+    assets = build(release, tag, "show21", "1.9.17", capabilities=["card-import-v1"])
+    manifest = json.loads(assets["set.json"])
+    assert (manifest["channel"], manifest["capabilities"]) == ("beta", ["card-import-v1"]), manifest
+    refuse(build, "exactly one", release, tag, "show21", "1.9.17")
+    refuse(build, "exactly one", release, tag, "show21", "1.9.17", capabilities=["offline-only-v1", "card-import-v1"])
+    refuse(build, "server.py", release, tag, "show21", "1.9.17", capabilities=["offline-only-v1"])
+    refuse(build, "applies to Show 21", release, tag, "show20", "1.9.17", capabilities=["card-import-v1"])
+    for index, name in enumerate(modules):
+        if name == "olserver.py":
+            continue
+        partial = staging / f"show21-service-partial-{index}"
+        shutil.copytree(server, partial)
+        (partial / name).unlink()
+        refuse(stage, "staged server", staging / f"show21-service-refused-{index}", tag, engine, partial, game="show21")
+    for index, name in enumerate(("server.py", "pvp.json", "vendor/Crypto/__init__.py", "start_over.py")):
+        extra = staging / f"show21-service-extra-{index}"
+        shutil.copytree(server, extra)
+        write(extra, name, b"fixture\n")
+        refuse(stage, "Unexpected file", staging / f"show21-service-extra-refused-{index}", tag, engine, extra, game="show21")
+    # Show 22 has no list for such a server yet.
+    refuse(stage, "Unexpected file", staging / "show22-service-refused", tag, engine, server, game="show22")
+    print("Show 21 stages and packages its card import server with its own file list")
+
+
 def check_offline_wrappers(staging, engine, server, stage):
     # Pin the 1.00 references independently of the packaging code.
     expected = {
@@ -243,6 +290,8 @@ def check_offline_wrappers(staging, engine, server, stage):
             assert "offline-only-v1" in str(error)
         else:
             raise AssertionError(f"{game} packaged without offline-only-v1")
+        for capabilities in (["card-import-v1"], ["offline-only-v1", "card-import-v1"]):
+            refuse(build, "card-import-v1", release, "0.1.0", game, "1.9.17", capabilities=capabilities)
         print(f"{game} stages the three-part offline demo")
     assert actual == expected, actual
     print("Show 21 and Show 22 wrappers, source notices and staged text match their games")
@@ -259,6 +308,7 @@ def check_show20_card_manifest(staging, stage):
                  "LICENSE.txt", "vendor/Crypto/__init__.py"):
         write(server, name, b"fixture\n")
     check_offline_wrappers(staging, engine, server, stage)
+    check_show21_service(staging, engine, stage)
     old, new = staging / "old-show20", staging / "new-show20"
     stage(old, "0.1.0", engine, server, game="show20")
     assert (old / "runtime/0.1.0/emulator/prepare.py").read_bytes() == wrapper

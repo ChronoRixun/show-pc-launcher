@@ -28,6 +28,9 @@ PARTS = {"emulator": "emulator", "server": "server", "profile": "tools/profile"}
 VERSION = re.compile(r"(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-[0-9a-z]+(?:\.[0-9a-z]+)*)?", re.ASCII)
 CAPABILITY = re.compile(r"[a-z0-9-]{1,64}", re.ASCII)
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
+# Show 21 and Show 22 have two server parts: the launcher picks one by the capability, so a set names exactly
+# one, and its server part has that one's entry file.
+SERVER_SHAPES = {"offline-only-v1": "server.py", "card-import-v1": "olserver.py"}
 
 
 def digest(data):
@@ -98,13 +101,16 @@ def build(runtime, version, game, min_launcher, previous=None, *, mod_overlay=Fa
     check_version(version)
     check_version(min_launcher)
     capabilities = [*capabilities, "mod-overlay-v1"] if mod_overlay else list(capabilities)
-    if game in ("show21", "show22") and "offline-only-v1" not in capabilities:
-        raise ValueError(f"{game} needs --capability offline-only-v1.")
+    shape = [name for name in SERVER_SHAPES if name in capabilities] if game in ("show21", "show22") else []
+    if game in ("show21", "show22") and len(shape) != 1:
+        raise ValueError(f"{game} needs exactly one of --capability offline-only-v1 and --capability card-import-v1.")
     if capabilities:
         if any(not CAPABILITY.fullmatch(name) for name in capabilities) or len(set(capabilities)) != len(capabilities):
             raise ValueError("Capabilities must be unique lowercase identifiers of 1 to 64 letters, digits or hyphens.")
         if "mod-overlay-v1" in capabilities and game not in ("show23", "show24", "show24intl"):
             raise ValueError("mod-overlay-v1 applies to Show 23 and Show 24.")
+        if "card-import-v1" in capabilities and game not in ("show21", "show22"):
+            raise ValueError("card-import-v1 applies to Show 21 and Show 22.")
         for name in ("mod-folder-files-v1", "face-import-v1"):
             if name in capabilities and game != "show24":
                 raise ValueError(f"{name} applies to Show 24.")
@@ -124,6 +130,10 @@ def build(runtime, version, game, min_launcher, previous=None, *, mod_overlay=Fa
     for part, files in read_runtime(runtime).items():
         if part == "profile" and (game == "show24intl") != bool(dict(files).get("edition/build_overlay.py")):
             raise ValueError("Only show24intl requires the edition builder in its profile.")
+        if part == "server" and shape:
+            entry_files = [name for name in SERVER_SHAPES.values() if name in dict(files)]
+            if entry_files != [SERVER_SHAPES[shape[0]]]:
+                raise ValueError(f"A {game} set with {shape[0]} needs {SERVER_SHAPES[shape[0]]} as its only server entry file.")
         data = part_zip(files)
         sha = digest(data)
         kept = earlier.get(part)

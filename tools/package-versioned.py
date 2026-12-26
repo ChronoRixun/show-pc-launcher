@@ -138,6 +138,13 @@ GAMES["show21"] = {**GAMES["show20"], "base": (
     "CUSA25016", 35_551_414, "9ffac9b25df0cf0674fcbfa5ef7aacc82efef252d4efd0561be21c1eb0bd7661")}
 GAMES["show22"] = {**GAMES["show20"], "base": (
     "CUSA29733", 38_000_697, "e12d9c755385948776b5c7af88852a9b9fdd356a94a461c7b8332258be3ffeae")}
+# Show 21's other server part (a set with card-import-v1): a server that runs beside the game. It replaces the
+# entries above when the staged server has olserver.py.
+GAMES["show21"]["service"] = {
+    "server": {"olserver.py", "card_import.py", "card_link.py", "manual_mode.py", PROGRESS_MODULE, "pvp_match.py",
+               "roster_decode.py", "python/python.exe", "README.md", "LICENSE.txt"},
+    "server_folders": ("content/CUSA25016/", "replies/", "tables/"), "server_extra": frozenset(),
+    "server_roots": {"python", "content", "replies", "tables"}}
 # The International Classic carries a published Show 24 server part unchanged, face import included.
 GAMES["show24intl"] = {**GAMES["show24"], "server_extra": GAMES["show24"]["server_extra"] | {"face_import.py"}}
 
@@ -226,8 +233,12 @@ def copy_engine(package_root, target, notices, kept=frozenset(), *, replacements
 
 def copy_server(source, target, manual_mode, game="show23", *, require_card_importer=False):
     files = tree(source)
+    layout = GAMES[game]
     roots = {"python", "vendor"} if game in ("show20", "show21", "show22") else {"python", "vendor", "tables", "replies", "content"}
-    required = GAMES[game]["server"]
+    if "service" in layout and "olserver.py" in files:
+        layout = {**layout, **layout["service"]}
+        roots = layout["server_roots"]
+    required = layout["server"]
     if require_card_importer and "card_import.py" not in files:
         raise ValueError("Show 20 server 0.1.1 and newer need card_import.py.")
     if PROGRESS_MODULE not in files:
@@ -236,7 +247,7 @@ def copy_server(source, target, manual_mode, game="show23", *, require_card_impo
         if users:
             raise ValueError(f"{users[0]} needs {PROGRESS_MODULE}, which the staged server does not have.")
     for name, path in files.items():
-        allowed = required | GAMES[game]["server_extra"] | {PROGRESS_MODULE}
+        allowed = required | layout["server_extra"] | {PROGRESS_MODULE}
         if "launcher_server.py" in required:
             allowed |= {START_OVER_MODULE}
         if name not in allowed and name.split("/")[0] not in roots:
@@ -245,9 +256,9 @@ def copy_server(source, target, manual_mode, game="show23", *, require_card_impo
             raise ValueError(f"Unexpected generated or private server file: {name}")
         copy_file(path, target / name)
     if not required.issubset(files) or not all(any(name.startswith(folder) for name in files)
-                                               for folder in GAMES[game]["server_folders"]):
+                                               for folder in layout["server_folders"]):
         raise ValueError("Supply a staged server with its embedded Python, tables and protocol replies.")
-    if not GAMES[game]["manual"]:
+    if not layout["manual"]:
         if manual_mode is not None:
             raise ValueError(f"The {game} server has no manual commands: leave out --manual-mode.")
         return
