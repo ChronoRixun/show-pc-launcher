@@ -76,6 +76,7 @@ namespace
             write(game / "USRDIR" / "SPECIALWAD.SDAT", "x");
             write(game / "USRDIR" / "SPECIALWADHDR.SDAT", "x");
             write(game / "USRDIR" / "EBOOT.ELF", elf(reference.executable));
+            write(root / "EBOOT.ELF", elf(reference.executable)); // beside the images
         }
         ~copy() { std::error_code error; fs::remove_all(root, error); }
 
@@ -93,6 +94,76 @@ namespace
         }
 
         outside::copy_result check(const fs::path& eboot = {}) const { return outside::check_copy(root, eboot, reference); }
+    };
+
+    // A made-up disc image with the structure of a PS3 disc and no content of one: short names, long names
+    // (Joliet) unless switched off, and the first large file in two parts.
+    struct made_image
+    {
+        std::vector<std::pair<std::string, std::string>> fields{{"APP_VER", "01.00"}, {"TITLE_ID", "TEST00016"}, {"VERSION", "01.00"}};
+        std::vector<std::string> left_out;
+        bool long_names{true}, lower_case{};
+
+        static constexpr std::size_t sector = 2048;
+
+        std::string build() const
+        {
+            struct file { std::string name; std::string text; std::size_t at{}; bool more{}; };
+            std::vector<file> top{{"PARAM.SFO", sfo(fields)}};
+            std::vector<file> inner{{"SPECIALWAD.SDAT", "archive"}, {"SPECIALWADHDR.SDAT", "table"}, {"MLBPS3_GD.WAD", std::string(3 * sector, 'g'), 0, true},
+                                    {"MLBPS3_GD.WAD", std::string(700, 'G')}, {"MLBPS3_EXT.WAD", std::string(5000, 'e')}};
+            for (auto* list : {&top, &inner})
+                std::erase_if(*list, [&](const file& entry) { return std::ranges::find(left_out, entry.name) != left_out.end(); });
+            std::string disc(40 * sector, '\0');
+            for (auto* list : {&top, &inner})
+                for (auto& entry : *list)
+                {
+                    entry.at = disc.size() / sector;
+                    disc += entry.text;
+                    disc.resize((disc.size() + sector - 1) / sector * sector, '\0');
+                }
+            const auto both = [](const std::uint64_t value) { return number(value, 4, false) + number(value, 4, true); };
+            const auto record = [&](std::string name, const std::size_t at, const std::size_t size, const int flags, const bool wide)
+            {
+                if (lower_case) for (auto& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (name.size() > 1 && !(flags & 2)) name += ";1";
+                if (wide && name.size() > 1)
+                {
+                    std::string text;
+                    for (const auto c : name) text += std::string(1, '\0') + c;
+                    name = text;
+                }
+                std::string text = std::string(1, '\0') + both(at) + both(size) + std::string(7, '\0') + static_cast<char>(flags) + std::string(2, '\0') +
+                    number(1, 2, false) + number(1, 2, true) + static_cast<char>(name.size()) + name;
+                if (text.size() % 2 == 0) text += '\0';
+                return static_cast<char>(text.size() + 1) + text;
+            };
+            const auto put = [&](const std::size_t at, const std::string& text) { disc.replace(at * sector, text.size(), text); };
+            // The folders with short names are at 20 to 22, the ones with long names at 24 to 26.
+            for (const bool wide : {false, true})
+            {
+                const std::size_t root = wide ? 24 : 20, game = root + 1, data = root + 2;
+                const auto dots = [&](const std::size_t self, const std::size_t parent)
+                {
+                    return record(std::string(1, '\0'), self, sector, 2, wide) + record("\1", parent, sector, 2, wide);
+                };
+                std::string listing = dots(game, root);
+                for (const auto& entry : top) listing += record(entry.name, entry.at, entry.text.size(), 0, wide);
+                put(root, dots(root, root) + record("PS3_GAME", game, sector, 2, wide));
+                put(game, listing + record("USRDIR", data, sector, 2, wide));
+                listing = dots(data, game);
+                for (const auto& entry : inner) listing += record(entry.name, entry.at, entry.text.size(), entry.more ? 0x80 : 0, wide);
+                put(data, listing);
+                if (wide && !long_names) break;
+                std::string volume = std::string(1, wide ? '\2' : '\1') + "CD001\1";
+                volume.resize(88, '\0');
+                if (wide) volume += "%/E";
+                volume.resize(156, '\0');
+                put(wide ? 17 : 16, volume + record(std::string(1, '\0'), root, sector, 2, false));
+            }
+            put(long_names ? 18 : 17, "\xff" "CD001\1");
+            return disc;
+        }
     };
 }
 
@@ -149,13 +220,96 @@ TEST(outside_copy_names_what_is_missing)
     CHECK(player.check().problem == "noGame");
 }
 
-TEST(outside_copy_tells_disc_images_apart_and_takes_none)
+TEST(outside_copy_accepts_a_plain_disc_image_and_changes_nothing)
 {
     const copy player;
-    copy::write(player.root / "plain.iso", std::string(4096, '\0'));
-    copy::write(player.root / "locked.iso", number(3, 4, true) + std::string(4092, '\0'));
-    CHECK(outside::check_copy(player.root / "plain.iso", {}, reference).problem == "image");
-    CHECK(outside::check_copy(player.root / "locked.iso", {}, reference).problem == "encryptedImage");
+    const auto file = player.root / "Example Game (USA).iso";
+    for (const bool long_names : {true, false})
+        for (const bool lower_case : {false, true})
+        {
+            copy::write(file, made_image{.long_names = long_names, .lower_case = lower_case}.build());
+            const auto before = player.contents();
+            const auto found = outside::check_copy(file, {}, reference);
+            CHECK(found.problem.empty() && found.image && fs::equivalent(found.folder, file) && fs::equivalent(found.eboot, player.root / "EBOOT.ELF"));
+            CHECK(outside::check_copy(file, player.game / "USRDIR" / "EBOOT.ELF", reference).problem.empty());
+            CHECK(player.contents() == before);
+        }
+    CHECK(!player.check().image);
+    // The executable stays a file of its own; without it the image alone isn't enough.
+    fs::remove(player.root / "EBOOT.ELF");
+    CHECK(outside::check_copy(file, {}, reference).problem == "eboot");
+}
+
+TEST(outside_copy_names_what_is_wrong_with_a_disc_image)
+{
+    const copy player;
+    const auto file = player.root / "example.iso";
+    const auto check = [&](const made_image& image)
+    {
+        copy::write(file, image.build());
+        const auto found = outside::check_copy(file, {}, reference);
+        return found.problem + "|" + found.found;
+    };
+    CHECK(check({}) == "|");
+    CHECK(check({.fields = {{"TITLE_ID", "TEST00015"}, {"VERSION", "01.00"}}}) == "otherGame|TEST00015");
+    CHECK(check({.fields = {{"APP_VER", "01.10"}, {"TITLE_ID", "TEST00016"}, {"VERSION", "01.00"}}}) == "otherVersion|01.10");
+    CHECK(check({.fields = {{"TITLE_ID", "TEST00016"}}}) == "damaged|");
+    CHECK(check({.left_out = {"PARAM.SFO"}}) == "noGame|");
+    for (const auto* name : {"SPECIALWAD.SDAT", "SPECIALWADHDR.SDAT", "MLBPS3_GD.WAD", "MLBPS3_EXT.WAD"})
+        CHECK(check({.left_out = {name}}) == std::string("incomplete|") + name);
+}
+
+TEST(outside_copy_refuses_images_it_cannot_use_with_one_answer)
+{
+    const copy player;
+    const auto file = player.root / "example.iso";
+    const auto problem = [&](const std::string& bytes)
+    {
+        copy::write(file, bytes);
+        return outside::check_copy(file, {}, reference).problem;
+    };
+    const auto good = made_image{}.build();
+    CHECK(problem(good).empty());
+    CHECK(problem(number(3, 4, true) + good.substr(4)) == "image"); // encrypted
+    CHECK(problem("") == "image" && problem(std::string(4096, '\0')) == "image" && problem(std::string(200'000, '\0')) == "image");
+    CHECK(problem("PK\3\4" + std::string(100'000, 'x')) == "image");
+    // Cut off anywhere: the last file isn't whole any more. (The last sector is only filled up with zeros.)
+    for (const std::size_t kept : {good.size() - 3 * 2048, good.size() / 2, std::size_t{60'000}, std::size_t{36'000}, std::size_t{34'816}})
+        CHECK(problem(good.substr(0, kept)) == "image");
+    // Folders that point at themselves or far outside.
+    auto circle = good;
+    for (const std::size_t folder : {21u, 25u}) circle.replace(folder * 2048, 2048, good.substr((folder - 1) * 2048, 2048));
+    CHECK(problem(circle) == "noGame");
+    auto outside_of_it = good;
+    for (const std::size_t volume : {16u, 17u}) outside_of_it.replace(volume * 2048 + 156 + 2, 4, "\xff\xff\xff\xff");
+    CHECK(problem(outside_of_it) == "image");
+    auto huge = good;
+    for (const std::size_t volume : {16u, 17u}) huge.replace(volume * 2048 + 156 + 10, 4, "\xff\xff\xff\x7f");
+    CHECK(problem(huge) == "image");
+}
+
+TEST(outside_copy_survives_any_damage_to_a_disc_image)
+{
+    // Every byte of the volume descriptors and folders gets other values. Whatever comes out, it has to come
+    // back with one of the known answers and never read outside its buffers.
+    const copy player;
+    const auto file = player.root / "example.iso";
+    const auto good = made_image{}.build();
+    const std::set<std::string> known{"", "image", "noGame", "damaged", "otherGame", "otherVersion", "incomplete"};
+    unsigned random = 20261226;
+    const auto next = [&] { return random = random * 1664525u + 1013904223u, random >> 8; };
+    for (int round = 0; round < 1500; ++round)
+    {
+        auto bytes = good;
+        for (int change = 0; change < 1 + round % 6; ++change)
+        {
+            const std::size_t sectors[]{16, 17, 18, 20, 21, 22, 24, 25, 26};
+            const auto at = sectors[next() % std::size(sectors)] * 2048 + next() % (round % 2 ? 420 : 2048);
+            bytes[at] = static_cast<char>(round % 3 ? next() : 0xff);
+        }
+        copy::write(file, bytes);
+        CHECK(known.contains(outside::check_copy(file, {}, reference).problem));
+    }
 }
 
 TEST(outside_copy_checks_the_executable)

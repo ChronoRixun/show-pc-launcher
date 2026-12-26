@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "ps3_copy.hpp"
+#include "ps3_image.hpp"
 
 #include "show23/input_bytes.hpp"
 #include "show23/input_paths.hpp"
@@ -51,12 +52,45 @@ namespace outside
             return loaded == result.segments.size() ? std::optional(result) : std::nullopt;
         }
 
-        // An image is encrypted unless its first sector starts with four zero bytes: otherwise the list of
-        // its unencrypted areas is there.
-        const char* image_problem(const paths::location& file)
+        // What PARAM.SFO says about the game, against what the program was made for: the problem, and what was found.
+        std::pair<const char*, std::string> wrong_game(const std::string& info, const copy_reference& expected)
         {
-            const auto start = read_start(file, 4);
-            return start == std::string(4, '\0') ? "image" : "encryptedImage";
+            const auto title = show23::sfo_text(info, "TITLE_ID");
+            if (!title) return {"damaged", {}};
+            if (*title != expected.title_id) return {"otherGame", *title};
+            // Discs name their version in VERSION and in APP_VER. Each one that is there has to fit.
+            bool named{};
+            for (const auto* field : {"VERSION", "APP_VER"})
+            {
+                const auto version = show23::sfo_text(info, field);
+                if (!version) return {"damaged", {}};
+                if (version->empty()) continue;
+                if (*version != expected.version) return {"otherVersion", *version};
+                named = true;
+            }
+            return {named ? "" : "damaged", {}};
+        }
+
+        // The same questions as for a folder, answered from inside the image. It also has to hold the two large
+        // archives completely: the program reads them in there while the game runs.
+        std::pair<const char*, std::string> look_into(const paths::location& file, const copy_reference& expected)
+        {
+            const auto image = disc_image::open(file);
+            if (!image) return {"image", {}};
+            bool damaged{};
+            const auto info = image->find("PS3_GAME/PARAM.SFO", damaged);
+            if (damaged) return {"image", {}};
+            if (!info || info->directory) return {"noGame", {}};
+            const auto text = image->read(*info, show23::sfo_limit);
+            if (text.empty()) return {"damaged", {}};
+            if (auto wrong = wrong_game(text, expected); *wrong.first) return wrong;
+            for (const auto* name : {"SPECIALWAD.SDAT", "SPECIALWADHDR.SDAT", "MLBPS3_GD.WAD", "MLBPS3_EXT.WAD"})
+            {
+                const auto found = image->find(std::string("PS3_GAME/USRDIR/") + name, damaged);
+                if (damaged) return {"image", {}};
+                if (!found || found->directory || !found->size) return {"incomplete", name};
+            }
+            return {"", {}};
         }
     }
 
@@ -103,38 +137,35 @@ namespace outside
             return result;
         };
         const auto chosen = paths::inspect(folder, true, true);
-        if (usable(chosen, false)) return fail(image_problem(chosen));
-        if (!usable(chosen, true)) return fail("folder");
+        result.image = usable(chosen, false);
+        if (!result.image && !usable(chosen, true)) return fail("folder");
         result.folder = chosen.path;
-        if (CompareStringOrdinal(result.folder.filename().c_str(), -1, L"PS3_GAME", -1, TRUE) == CSTR_EQUAL)
-            result.folder = result.folder.parent_path();
-
-        const auto game = result.folder / "PS3_GAME";
-        if (!usable(paths::inspect(game, true), true)) return fail("noGame");
-        const auto info = paths::inspect(game / "PARAM.SFO", true, true);
-        if (!usable(info, false)) return fail("noGame");
-        if (info.length > show23::sfo_limit) return fail("damaged");
-        const auto bytes = read_start(info, show23::sfo_limit);
-        const auto title = show23::sfo_text(bytes, "TITLE_ID");
-        if (!title) return fail("damaged");
-        if (*title != expected.title_id) return fail("otherGame", *title);
-        // Discs name their version in VERSION and in APP_VER. Each one that is there has to fit.
-        bool named{};
-        for (const auto* field : {"VERSION", "APP_VER"})
+        fs::path beside;
+        if (result.image)
         {
-            const auto version = show23::sfo_text(bytes, field);
-            if (!version) return fail("damaged");
-            if (version->empty()) continue;
-            if (*version != expected.version) return fail("otherVersion", *version);
-            named = true;
+            if (auto wrong = look_into(chosen, expected); *wrong.first) return fail(wrong.first, std::move(wrong.second));
+            beside = result.folder.parent_path() / "EBOOT.ELF";
         }
-        if (!named) return fail("damaged");
-        if (!usable(paths::inspect(game / "USRDIR", true), true)) return fail("incomplete", "USRDIR");
-        for (const auto* name : {"SPECIALWAD.SDAT", "SPECIALWADHDR.SDAT"})
-            if (!usable(paths::inspect(game / "USRDIR" / name, true), false)) return fail("incomplete", name);
+        else
+        {
+            if (CompareStringOrdinal(result.folder.filename().c_str(), -1, L"PS3_GAME", -1, TRUE) == CSTR_EQUAL)
+                result.folder = result.folder.parent_path();
+
+            const auto game = result.folder / "PS3_GAME";
+            if (!usable(paths::inspect(game, true), true)) return fail("noGame");
+            const auto info = paths::inspect(game / "PARAM.SFO", true, true);
+            if (!usable(info, false)) return fail("noGame");
+            if (info.length > show23::sfo_limit) return fail("damaged");
+            const auto bytes = read_start(info, show23::sfo_limit);
+            if (auto wrong = wrong_game(bytes, expected); *wrong.first) return fail(wrong.first, std::move(wrong.second));
+            if (!usable(paths::inspect(game / "USRDIR", true), true)) return fail("incomplete", "USRDIR");
+            for (const auto* name : {"SPECIALWAD.SDAT", "SPECIALWADHDR.SDAT"})
+                if (!usable(paths::inspect(game / "USRDIR" / name, true), false)) return fail("incomplete", name);
+            beside = game / "USRDIR" / "EBOOT.ELF";
+        }
         if (!passable_path(result.folder)) return fail("path");
 
-        const auto file = paths::inspect(eboot.empty() ? game / "USRDIR" / "EBOOT.ELF" : eboot, true, true);
+        const auto file = paths::inspect(eboot.empty() ? beside : eboot, true, true);
         if (!usable(file, false)) return fail("eboot");
         result.eboot = file.path;
         if (read_start(file, 4) == std::string_view("SCE\0", 4)) return fail("ebootEncrypted");

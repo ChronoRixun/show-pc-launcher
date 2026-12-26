@@ -40,6 +40,7 @@ namespace outside
         fs::path logs;
         play_settings settings;
         bool has_frame_limit{}; // the program knows --unlock-fps
+        bool image{};           // `game` is a disc image
     };
 
     std::vector<std::wstring> arguments(const play_request& request);

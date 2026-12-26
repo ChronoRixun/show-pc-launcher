@@ -190,9 +190,9 @@ test('outside games: every problem with a copy has its own text in every languag
     await settle();
     for (const language of ['en', 'fr', 'es', 'ru']) {
         view.window.LauncherI18n.setLanguage(language);
-        const texts = ['folder', 'encryptedImage', 'image', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete', 'path', 'eboot',
+        const texts = ['folder', 'image', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete', 'path', 'eboot',
             'ebootEncrypted', 'ebootFormat', 'ebootOther'].map(code => view.window.LauncherI18n.t('outside.copy.' + code));
-        assert.equal(new Set(texts).size, 13);
+        assert.equal(new Set(texts).size, 12);
         assert.equal(texts.some(text => text.startsWith('outside.')), false);
     }
 });
@@ -535,5 +535,47 @@ test('outside games: a PC that lacks something is told what, instead of a downlo
         view.window.OutsideView.render();
         const text = view.id('outside-status').textContent;
         assert.ok(['0.5.2', 'AVX2', 'DirectX 12'].every(part => text.includes(part)) && !/[{}]|can't/.test(text), text);
+    }
+});
+
+test('outside games: one field takes a folder or an .iso, each with its own button', async () => {
+    const view = open({ status: { installed: '0.8.2', list: 'upToDate', folder: '', eboot: '' } });
+    await show(view);
+    assert.equal(view.document.querySelectorAll('#outside-setup input').length, 2, 'one field for the copy, one for EBOOT.ELF');
+    const picked = [];
+    const run = view.window.executeCommand;
+    view.window.executeCommand = async (command, payload) => {
+        if (!command.startsWith('browse')) return run(command, payload);
+        picked.push({ command, payload });
+        return command === 'browse-folder' ? 'Q:\\Game' : 'Q:\\Example.iso';
+    };
+    view.id('outside-folder-pick').click();
+    await settle();
+    assert.equal(view.id('outside-folder').value, 'Q:\\Game');
+    view.id('outside-image-pick').click();
+    await settle();
+    assert.equal(view.id('outside-folder').value, 'Q:\\Example.iso');
+    assert.deepEqual(picked.map(item => item.command), ['browse-folder', 'browse-file']);
+    assert.equal(picked[1].payload.filters[0].pattern, '*.iso');
+    view.id('outside-setup-start').click();
+    await settle();
+    assert.equal(view.sent('setup-outside').at(-1).payload.folder, 'Q:\\Example.iso');
+});
+
+test('outside games: an .iso says whether it fits, and an unusable one points to the folder', async () => {
+    const base = { installed: '0.8.2', list: 'upToDate', folder: 'Q:\\Example.iso', eboot: 'Q:\\EBOOT.ELF' };
+    const said = async status => {
+        const view = open({ status: { ...base, ...status } });
+        await show(view);
+        return view.id('outside-copy-status').textContent;
+    };
+    assert.equal(await said({ setUp: true, image: true }), 'This disc image fits. We only read it; nothing in it was changed.');
+    assert.match(await said({ setUp: true, image: false }), /^This copy fits/);
+    assert.equal(await said({ copyProblem: 'image' }), "This disc image can't be used here, but the unpacked folder of the same game works.");
+    // Never a reason, in no language: neither what kind of image it is nor what would open it.
+    const { window } = open();
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        window.LauncherI18n.setLanguage(language);
+        assert.doesNotMatch(window.LauncherI18n.t('outside.copy.image'), /encrypt|decrypt|key|chiffr|clé|cifrad|clave|шифр|ключ/i);
     }
 });

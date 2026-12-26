@@ -362,6 +362,7 @@ namespace commands::outside_commands
             response.AddMember("setUp", !folder.empty() && entry.copy && entry.copy->problem.empty(), a);
             const auto data = entry.copy && entry.copy->problem.empty() ?
                 outside::look_at_game_data(entry.copy->folder, saves_of(entry), entry.game->copy.title_id) : outside::game_data{};
+            response.AddMember("image", !folder.empty() && entry.copy && entry.copy->image, a);
             response.AddMember("dataTotal", data.total, a);
             response.AddMember("dataDone", data.done, a);
             response.AddMember("dataCopying", data.copying, a);
@@ -472,6 +473,7 @@ namespace commands::outside_commands
             auto copy = check_saved_copy(entry);
             const bool fits = copy.problem.empty();
             const auto game = copy.folder, eboot = copy.eboot;
+            const bool image = copy.image;
             {
                 std::lock_guard lock(entry.mutex);
                 entry.copy = std::move(copy);
@@ -500,7 +502,7 @@ namespace commands::outside_commands
             const auto shown = presence::game_of(entry.game->game);
             const auto clear_status = utils::finally([&] { if (shown) presence::shared().ended(*shown); });
             const auto result = outside::play({installed->folder / std::string(entry.game->program), game, eboot, saves, root / "cache",
-                root / "logs", load_settings(entry), entry.game->frame_limit_option}, {.stop = stopped, .started = [&]
+                root / "logs", load_settings(entry), entry.game->frame_limit_option, image}, {.stop = stopped, .started = [&]
             {
                 if (shown) presence::shared().started({.which = *shown, .start_unix = play_start, .author = entry.game->author});
                 std::lock_guard lock(entry.mutex);

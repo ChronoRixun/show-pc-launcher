@@ -133,7 +133,12 @@ namespace outside
 
     std::vector<show23::environment_entry> environment(const play_request& request)
     {
-        return {{L"RSX_SHADER_CACHE_DIR", (request.cache / "shaders").native()}, {L"RSX_PSO_CACHE_DIR", (request.cache / "pipelines").native()}};
+        std::vector<show23::environment_entry> result{{L"RSX_SHADER_CACHE_DIR", (request.cache / "shaders").native()},
+                                                      {L"RSX_PSO_CACHE_DIR", (request.cache / "pipelines").native()}};
+        // With an image the program would create its empty folders three levels above EBOOT.ELF. This is its own
+        // name for a folder "vfs" in the working folder, and that is the saves folder.
+        if (request.image) result.push_back({L"PS3_VFS_ROOT", L"vfs"});
+        return result;
     }
 
     const std::vector<std::wstring>& ignored_prefixes()

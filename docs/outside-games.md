@@ -82,21 +82,22 @@ The launcher downloads the one ZIP the player was shown, from the author's relea
 
 ## The player's copy
 
-The two known programs were made from the US discs of the PS3 games, version 01.00. Set up takes the unpacked game folder and the decrypted `EBOOT.ELF`, checks them and remembers where they are. It reads only: nothing is copied, moved or changed.
+The two known programs were made from the US discs of the PS3 games, version 01.00. Set up takes the unpacked game folder or a plain disc image (`.iso`), and the decrypted `EBOOT.ELF`, checks them and remembers where they are. It reads only: nothing is copied, moved or changed.
 
 | Check | Rule |
 | --- | --- |
 | Folder | Holds `PS3_GAME`, or is `PS3_GAME` itself, on a local drive |
 | `PS3_GAME/PARAM.SFO` | `TITLE_ID` is the program's; `VERSION` and `APP_VER`, each where present, are its version |
 | `PS3_GAME/USRDIR` | Has the two `SPECIALWAD` files |
-| `EBOOT.ELF` | A complete 64-bit big-endian PowerPC executable whose entry and loaded parts have the layout of the one build the program was made from. Another version of the game has another layout |
+| Disc image | Plain, with the same `PARAM.SFO` and `SPECIALWAD` files inside, and the two large archives completely in it. Read by `ps3_image.cpp` with the rules of the authors' own reader: ISO 9660, long names (Joliet), files in several parts. Any other image gets one answer, `image`, without a reason |
+| `EBOOT.ELF` | A file of its own: in `PS3_GAME/USRDIR`, beside the image, or chosen. A complete 64-bit big-endian PowerPC executable whose entry and loaded parts have the layout of the one build the program was made from. Another version of the game has another layout |
 | Paths | Reach the program unchanged: it reads its arguments in the system's code page and into short buffers. The launcher itself runs with UTF-8, so it asks Windows for the system's code page and converts there and back |
 
 The layout numbers in `games.hpp` are the ones the authors publish with their projects. They describe the file; they aren't part of it. A SHA-256 can be added once an author names it.
 
 **No instructions.** The page says that the program needs the decrypted `EBOOT.ELF` from the player's own copy. A player who doesn't have the right one gets one plain sentence and a button to the author's project page. No text names a tool, a key or a step, and a page test checks that in every language.
 
-**Keys play no part.** The launcher never asks for a disc key, looks for one, reads, stores or logs one. A disc image isn't accepted yet. The check only tells an encrypted image from a plain one and names it, and an encrypted executable is refused as such.
+**Keys play no part.** The launcher never asks for a disc key, looks for one, reads, stores or logs one. An encrypted disc image is refused with the same sentence as any other image that can't be used, and an encrypted executable is refused as such.
 
 ## Play
 
@@ -114,6 +115,7 @@ After damage found by 2, or after 3, the page offers **Repair**, which downloads
 - **Environment:** inherited variables that would change what the program does are removed, by prefix (`launch.cpp`). That includes the one for a disc key. Two variables put its graphics caches into `outside\<game>\cache`.
 - **Saves:** `outside-saves\<game>` in the launcher's data folder, beside the installed versions. No download, update, Go back or repair touches it. When the player changes where the launcher keeps its data, the saves move along and are read back; the programs don't, they can be downloaded again. Other saves of the same game at the new place are never overwritten or mixed: they are kept beside it as `<game>.kept-<date>-<time>`, and when that isn't possible, nothing moves. That change, like a restart, waits for a running game or download. It is the program's working folder as well, so a file it writes "beside itself" isn't lost either. The program copies some of the game's own files there, so the folder is never part of a support ZIP.
 - **What the program adds to the player's folder:** the versions 0.8.2 and 0.5.2 unpack two small archives of the game beside the originals (`SPECIALWAD.SDAT.dec`, `SPECIALWADHDR.SDAT.dec`, 11 MB together) and create three empty folders there. They change nothing that is there. Until both files exist, the page says so. The launcher itself writes nothing into the game folder.
+- **With a disc image** the program reads the large files inside it, so nothing is copied, and the two points above and below don't apply. By its source it would create three empty folders three levels above `EBOOT.ELF`; the launcher sets the program's own `PS3_VFS_ROOT=vfs`, which puts them into the saves folder.
 - **The first start** copies two of the game's large files (`MLBPS3_GD.WAD`, `MLBPS3_EXT.WAD`, about 10 GB together) beside the saves. The program's window doesn't show that. The page says so beforehand, and while it runs it shows how far the copying is, from the sizes of the files: nothing depends on what the program writes into its log. Without enough free space for what is still missing and 1 GB more, nothing starts. Stopping meanwhile needs an answer first; from its source, the program deletes a file of another size at the next start and copies it again.
 - **Stop** asks the program to close its window and ends it after ten seconds. Closing the launcher asks first, as for our games.
 - **Exit codes:** 0 is a normal end. 1 (memory), 2 (`EBOOT.ELF`) and 3 (the copy) are named only when the program also wrote a line that starts with `ERROR:`, because the game itself can end with these numbers later on. Everything else is an unexpected end, shown with its code and the author's name.

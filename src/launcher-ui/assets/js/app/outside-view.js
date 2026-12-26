@@ -6,7 +6,7 @@
     const POLL_MS = 400;
     const ERRORS = new Set(['list', 'changed', 'inUse', 'download', 'space', 'install', 'restore', 'restoreWithdrawn', 'failed']);
 
-    const COPY_PROBLEMS = new Set(['folder', 'encryptedImage', 'image', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete',
+    const COPY_PROBLEMS = new Set(['folder', 'image', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete',
         'path', 'eboot', 'ebootEncrypted', 'ebootFormat', 'ebootOther']);
 
     const PLAY_ENDS = new Set(['inUse', 'library', 'savesBusy', 'unreadable', 'program', 'extra', 'withdrawn', 'savesPath', 'room', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']);
@@ -152,7 +152,7 @@
         const aboutEboot = problem.startsWith('eboot');
         $('outside-copy-project').hidden = !aboutEboot || !!status.offline;
         setText('outside-copy-status', problem ? t('outside.copy.' + problem, { found: status.copyFound, id: desc.titleId,
-            version: desc.playableVersion }) + (aboutEboot ? ' ' + t('outside.copy.askAuthor', { author }) : '') + (status.setUp ? ' ' + t('outside.copy.kept') : '') : status.setUp ? t('outside.copy.fits') : '');
+            version: desc.playableVersion }) + (aboutEboot ? ' ' + t('outside.copy.askAuthor', { author }) : '') + (status.setUp ? ' ' + t('outside.copy.kept') : '') : status.setUp ? t(status.image ? 'outside.copy.imageFits' : 'outside.copy.fits') : '');
         $('outside-copy-status').classList.toggle('outside-error', !!problem);
         // The saved places are shown once; after that the fields are the player's.
         if (view.filled !== desc.key && status.folder !== undefined) {
@@ -160,7 +160,7 @@
             $('outside-folder').value = status.folder;
             $('outside-eboot').value = status.eboot;
         }
-        for (const id of ['outside-setup-start', 'outside-folder-pick', 'outside-eboot-pick']) $(id).disabled = busy;
+        for (const id of ['outside-setup-start', 'outside-folder-pick', 'outside-image-pick', 'outside-eboot-pick']) $(id).disabled = busy;
         $('outside-project').hidden = $('outside-help').hidden = !!status.offline;
     }
 
@@ -270,6 +270,9 @@
         bind('outside-cancel', () => run('cancel-outside', { game: view.key }));
         bind('outside-restore', () => act('restore-outside'));
         bind('outside-folder-pick', () => pick('outside-folder', 'browse-folder'));
+        bind('outside-image-pick', () => pick('outside-folder', 'browse-file', {
+            title: t('outside.chooseImage'), filters: [{ name: '.iso', pattern: '*.iso' }]
+        }));
         bind('outside-eboot-pick', () => pick('outside-eboot', 'browse-file', {
             title: t('outside.eboot'), filters: [{ name: 'EBOOT.ELF', pattern: '*.elf' }]
         }));

@@ -565,14 +565,14 @@
                             <p id="outside-copy"></p>
                             <p class="outside-original" id="outside-original" hidden></p>
                             <div class="field">
-                                <label class="field-label" for="outside-folder" data-i18n="outside.folder">Game folder</label>
-                                <div class="row"><input id="outside-folder" class="path grow" type="text" autocomplete="off" spellcheck="false" aria-describedby="outside-folder-help"><button type="button" class="btn btn-secondary" id="outside-folder-pick" data-i18n="outside.browse">Browse</button></div>
-                                <p class="hint" id="outside-folder-help" data-i18n="outside.folderHelp">The unpacked folder that contains PS3_GAME.</p>
+                                <label class="field-label" for="outside-folder" data-i18n="outside.folder">Game folder or disc image (.iso)</label>
+                                <div class="row"><input id="outside-folder" class="path grow" type="text" autocomplete="off" spellcheck="false" aria-describedby="outside-folder-help"><button type="button" class="btn btn-secondary" id="outside-folder-pick" data-i18n="outside.chooseFolder">Choose folder</button><button type="button" class="btn btn-secondary" id="outside-image-pick" data-i18n="outside.chooseImage">Choose .iso</button></div>
+                                <p class="hint" id="outside-folder-help" data-i18n="outside.folderHelp">The unpacked folder that contains PS3_GAME, or an .iso of your disc.</p>
                             </div>
                             <div class="field">
                                 <label class="field-label" for="outside-eboot" data-i18n="outside.eboot">Decrypted EBOOT.ELF</label>
                                 <div class="row"><input id="outside-eboot" class="path grow" type="text" autocomplete="off" spellcheck="false" aria-describedby="outside-eboot-help"><button type="button" class="btn btn-secondary" id="outside-eboot-pick" data-i18n="outside.browse">Browse</button></div>
-                                <p class="hint" id="outside-eboot-help" data-i18n="outside.ebootHelp">From your own copy of the game. Leave this empty if the file is in PS3_GAME\USRDIR.</p>
+                                <p class="hint" id="outside-eboot-help" data-i18n="outside.ebootHelp">From your own copy of the game. Leave this empty if the file is in PS3_GAME\USRDIR or beside your .iso.</p>
                             </div>
                             <p class="status-line" id="outside-copy-status" role="status" hidden></p>
                             <div class="actions"><button type="button" class="btn btn-secondary" id="outside-setup-start" data-i18n="outside.setUp">Check and use this copy</button><button type="button" class="btn btn-ghost" id="outside-copy-project" data-i18n="outside.project" hidden>Open the project page</button></div>

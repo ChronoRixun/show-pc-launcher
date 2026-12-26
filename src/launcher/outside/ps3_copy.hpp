@@ -7,9 +7,9 @@
 #include <string_view>
 
 // Checks the player's own copy of a PS3 game for an outside game's program
-// (docs/outside-games.md#the-players-copy): an unpacked game folder and the decrypted EBOOT.ELF.
-// Read only: nothing is written, moved or renamed. Keys play no part: an encrypted executable or
-// disc image is named as such and refused, and no key file is looked for.
+// (docs/outside-games.md#the-players-copy): an unpacked game folder or a plain disc image, and the
+// decrypted EBOOT.ELF. Read only: nothing is written, moved or renamed. Keys play no part: an encrypted
+// executable or disc image is refused, and no key file is looked for.
 namespace outside
 {
     namespace fs = std::filesystem;
@@ -37,18 +37,19 @@ namespace outside
         elf_layout executable;
     };
 
-    // `problem` is empty when the copy fits, else one of: folder, encryptedImage, image, noGame, damaged,
+    // `problem` is empty when the copy fits, else one of: folder, image, noGame, damaged,
     // otherGame, otherVersion, incomplete, path, eboot, ebootEncrypted, ebootFormat, ebootOther.
     // `found` is what was there instead (a title ID, a version or a file name).
     struct copy_result
     {
         std::string problem, found;
-        fs::path folder; // the folder that holds PS3_GAME
+        fs::path folder; // the folder that holds PS3_GAME, or the disc image
         fs::path eboot;
+        bool image{};    // `folder` is a disc image
     };
 
-    // `folder` holds PS3_GAME, or is PS3_GAME itself. An empty `eboot` means
-    // PS3_GAME/USRDIR/EBOOT.ELF in that folder.
+    // `folder` holds PS3_GAME, is PS3_GAME itself, or is a disc image. An empty `eboot` means
+    // PS3_GAME/USRDIR/EBOOT.ELF in that folder, or EBOOT.ELF beside the image.
     copy_result check_copy(const fs::path& folder, const fs::path& eboot, const copy_reference& expected);
 
     // The code page Windows gives to programs that don't choose one. This launcher chose UTF-8 for itself

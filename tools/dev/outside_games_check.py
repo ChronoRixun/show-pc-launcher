@@ -33,6 +33,7 @@ from launcher_cdp import LOOPBACK, session
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import launcher_brand as brand  # noqa: E402
+from ps3_image import write_image  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASE = ROOT / "build/bin/x64/Release"
@@ -308,6 +309,34 @@ def check(work, exe, env, name, screenshots=None):
         click("outside-setup-start")
         status(lambda state: state["setUp"] and not state["copyProblem"])
         shown("outside-copy-status", "This copy fits")
+
+        # The same made-up game as one disc image. The program gets the image's path, and nothing appears beside it.
+        disc = work / "Games" / "Example Disc" / "Example Game (USA).iso"
+        disc.parent.mkdir(parents=True)
+        write_image(right, disc)
+        shutil.copyfile(right / "PS3_GAME/USRDIR/EBOOT.ELF", disc.parent / "EBOOT.ELF")
+        with disc.open("rb") as start:
+            locked = b"\0\0\0\3" + start.read()[4:]
+        (work / "Games" / "locked.iso").write_bytes(locked)
+        assert launcher.command("setup-outside", {**game, "folder": str(work / "Games" / "locked.iso"), "eboot": ""}) is True
+        state = status(lambda state: state["copyProblem"] == "image")
+        assert state["setUp"] and state["folder"] == str(right), state  # the copy from before stays in use
+        launcher.evaluate("window.OutsideView.refresh().then(() => true)")
+        shown("outside-copy-status", "This disc image can't be used here, but the unpacked folder of the same game works.")
+        before = contents(disc.parent)
+        launcher.evaluate(f"document.getElementById('outside-folder').value = {json.dumps(str(disc))}; document.getElementById('outside-eboot').value = ''")
+        click("outside-setup-start")
+        state = status(lambda state: state["image"] and not state["copyProblem"])
+        assert not state["addsFiles"] and not state["dataTotal"], state
+        shown("outside-copy-status", "This disc image fits")
+        shot("2-image")
+        play("value 0")
+        status(lambda state: state["playEnd"] == "finished")
+        assert f"--game={disc}" in (saves / "arguments.txt").read_text(encoding="utf-8").splitlines()
+        assert contents(disc.parent) == before, "something changed beside the image"
+        launcher.evaluate(f"document.getElementById('outside-folder').value = {json.dumps(str(right))}; document.getElementById('outside-eboot').value = ''")
+        click("outside-setup-start")
+        status(lambda state: not state["image"] and state["setUp"] and not state["copyProblem"])
         shot("2-ready")
         launcher.evaluate("document.getElementById('outside-help').scrollIntoView({ block: 'end' })")
         shot("2-settings")

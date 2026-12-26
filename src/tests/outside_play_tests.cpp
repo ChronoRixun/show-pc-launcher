@@ -253,6 +253,22 @@ TEST(outside_play_sees_how_far_the_first_start_has_copied)
     CHECK(look().missing() == 0 && look().needed() == 0);
 }
 
+TEST(outside_play_keeps_the_programs_folders_in_the_saves_with_a_disc_image)
+{
+    stage game("exit 0");
+    const auto root = [&]() -> std::wstring
+    {
+        for (const auto& [name, value] : outside::environment(game.request)) if (name == L"PS3_VFS_ROOT") return value;
+        return L"none";
+    };
+    CHECK(root() == L"none");
+    game.request.image = true;
+    CHECK(root() == L"vfs"); // the working folder is the saves folder
+    // None of the looks into a game folder finds anything beside or in an image.
+    write(game.root / "example.iso", "image");
+    CHECK(!outside::will_add_files(game.root / "example.iso") && outside::look_at_game_data(game.root / "example.iso", game.request.saves, "TEST00016").needed() == 0);
+}
+
 TEST(outside_play_knows_whether_the_program_will_add_files_to_the_game_folder)
 {
     const stage game("exit 0");
