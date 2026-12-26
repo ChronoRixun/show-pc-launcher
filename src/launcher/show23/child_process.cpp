@@ -21,6 +21,21 @@ namespace show23
             }
         };
 
+        // prefixes: one or more, separated by semicolons.
+        bool has_prefix(std::wstring_view name, std::wstring_view prefixes)
+        {
+            while (!prefixes.empty())
+            {
+                const auto end = prefixes.find(L';');
+                const auto prefix = prefixes.substr(0, end);
+                prefixes = end == prefixes.npos ? std::wstring_view{} : prefixes.substr(end + 1);
+                const auto count = static_cast<int>(prefix.size());
+                if (count && name.size() >= prefix.size() &&
+                    CompareStringOrdinal(name.data(), count, prefix.data(), count, TRUE) == CSTR_EQUAL) return true;
+            }
+            return false;
+        }
+
         std::wstring process_environment(std::span<const environment_entry> overrides, std::wstring_view ignored_prefix,
                                          std::wstring_view ignored_name)
         {
@@ -36,10 +51,7 @@ namespace show23
                 const auto equals = entry.find(L'=', 1);
                 if (equals == entry.npos) continue;
                 const auto name = entry.substr(0, equals);
-                const auto count = static_cast<int>(ignored_prefix.size());
-                if (count && name.size() >= ignored_prefix.size() &&
-                    CompareStringOrdinal(name.data(), count, ignored_prefix.data(), count, TRUE) == CSTR_EQUAL)
-                    continue;
+                if (has_prefix(name, ignored_prefix)) continue;
                 entries.emplace(name, entry.substr(equals + 1));
             }
             if (!ignored_name.empty()) entries.erase(std::wstring(ignored_name));

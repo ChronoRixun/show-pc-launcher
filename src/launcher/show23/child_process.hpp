@@ -14,6 +14,7 @@ namespace show23
     {
     public:
         // Filters apply to inherited variables before overrides, without changing the parent's environment.
+        // ignored_prefix may hold several prefixes, separated by semicolons.
         bool start(const fs::path& executable, const fs::path& directory, std::span<const std::wstring> arguments,
                    HANDLE input, HANDLE output, bool console_hidden,
                    std::span<const environment_entry> overrides = {}, std::wstring_view ignored_prefix = {},

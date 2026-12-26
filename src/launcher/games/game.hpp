@@ -105,7 +105,8 @@ namespace games
         // The loopback address the game's engine resolves its online services to (each title has its
         // own, so two games' servers can listen on the same ports).
         const char* server_host;
-        // Set for the server; inherited variables starting with server_ignored_prefix are dropped.
+        // Set for the server; inherited variables starting with server_ignored_prefix are dropped
+        // (several prefixes are separated by semicolons).
         std::span<const server_variable> server_environment;
         const wchar_t* server_ignored_prefix;
 
