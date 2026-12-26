@@ -804,7 +804,6 @@ TEST(show26_progress_prefers_known_saves_then_unknown_ones)
         }
     }
     const auto known = at.all()[1].id;
-    CHECK(preferred() == known);
     CHECK(preferred() == known && show26_progress::has_progress(at.run));
     CHECK(at.put(known) == "progress");
     for (const auto* name : {"CARR0123456789ABCDE", "CTEAM0123456789ABCDEF0"})
@@ -821,8 +820,9 @@ TEST(show26_progress_prefers_known_saves_then_unknown_ones)
     write(at.run / "dd-state.json", R"({"state":2})");
     CHECK(at.keep(ending::crashed) == kept::made && preferred() == team.id);
     write(at.blob(team, "dd-state.json"), R"({"state":3})");
-    CHECK(preferred() == at.all().front().id);
+    CHECK(preferred() == known);
     const auto newest = at.all().front();
+    CHECK(show26_progress::for_page(at.store, {newest, team}, "aaaa", "0.1.18").preferred == newest.id);
     show23::input_paths::handle held(CreateFileW(at.blob(newest, "dd-state.json").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr));
     CHECK(preferred() == known);
     const auto all = at.all();
@@ -842,12 +842,8 @@ TEST(show26_progress_empty_copies_do_not_use_a_slot_on_either_line)
             write(at.run / "_sd/savedata/SETT0001/SAVE_000", "settings");
             write(at.run / "dd-state.json", std::string(R"({"state":)") + std::to_string(i) + "}");
             CHECK(at.keep(ending::closed, line) == kept::made);
-            write(at.run / "dd-state.json", std::string(R"({"state":)") + std::to_string(i + 100) + "}");
+            write(at.run / "dd-state.json", std::string(R"({"version":)") + std::to_string(i + 100) + "}");
             CHECK(at.keep(ending::closed, line) == kept::made);
-            const auto path = at.store / "copies" / line / (at.all().front().id + ".json");
-            auto record = read(path);
-            record.replace(record.find("dd-state.json"), 13, "download0/old.dat");
-            write(path, record);
         }
     }
     const auto all = at.all();
@@ -903,7 +899,9 @@ TEST(show26_progress_set_aside_team_survives_welcome_only_copies)
         CHECK(at.keep() == kept::made);
     }
     const auto page = show26_progress::for_page(at.store, at.all(), "aaaa", "0.1.18");
-    CHECK(!page.empty.contains(reset.id) && page.preferred == reset.id);
+    CHECK(!page.empty.contains(reset.id));
+    CHECK(std::ranges::count(at.all(), reset.id, &show26_progress::copy::id) == 1);
+    CHECK(show26_progress::for_page(at.store, {reset}, "aaaa", "0.1.18").preferred == reset.id);
     at.set_up_again();
     CHECK(at.put(reset.id).empty() && read(aside) == R"({"team":1})");
 }
@@ -924,4 +922,29 @@ TEST(show26_progress_damaged_team_cannot_be_mistaken_for_welcome_state)
     write(blob, R"({"team":1234})");
     at.set_up_again();
     CHECK(at.put(original.id).empty() && at.state() == R"({"team":1234})");
+}
+
+TEST(show26_progress_blob_changes_invalidate_the_page_check)
+{
+    place at;
+    write(at.run / "dd-state.json", R"({"team":1234})");
+    CHECK(at.keep() == kept::made);
+    const auto value = at.all().front();
+    const auto blob = at.blob(value, "dd-state.json");
+    const auto initial = fs::last_write_time(blob);
+    const auto offered = [&] { return show26_progress::for_page(at.store, at.all(), "aaaa", "0.1.18").preferred; };
+    CHECK(offered() == value.id);
+    write(blob, R"({"team":4321})");
+    fs::last_write_time(blob, initial);
+    CHECK(offered() == value.id);
+    at.set_up_again();
+    CHECK(at.put(value.id) == "damaged");
+    fs::last_write_time(blob, initial + std::chrono::seconds(10));
+    CHECK(offered().empty());
+    write(blob, R"({"team":1234})");
+    fs::last_write_time(blob, initial + std::chrono::seconds(20));
+    CHECK(offered() == value.id);
+    write(blob, "short");
+    fs::last_write_time(blob, initial + std::chrono::seconds(20));
+    CHECK(offered().empty());
 }

@@ -18,6 +18,7 @@
 #include <format>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <ranges>
 #include <set>
 #include <sstream>
@@ -88,13 +89,36 @@ namespace show26_progress
         }
 
         enum class condition { whole, damaged, unclear }; // unclear: can't be read right now
-        condition blob_condition(const fs::path& store, const file& value)
+        condition blob_condition(const fs::path& store, const file& value, const bool remember = false)
         {
-            const auto there = paths::inspect(blob(store, value.sha256), true, true);
+            const auto path = blob(store, value.sha256);
+            const auto there = paths::inspect(path, true, true);
             if (there.error != paths::path_error::none) return condition::unclear;
             if (!there.present || there.directory || there.links != 1 || there.length != value.size) return condition::damaged;
-            const auto hash = paths::sha256(there);
-            return !hash ? condition::unclear : *hash == value.sha256 ? condition::whole : condition::damaged;
+            const auto verify = [&] {
+                const auto hash = paths::sha256(there);
+                return !hash ? condition::unclear : *hash == value.sha256 ? condition::whole : condition::damaged;
+            };
+            if (!remember) return verify();
+
+            // The page and retention share checks across polls. Restoring always reads the bytes again.
+            struct checked_blob
+            {
+                std::uint64_t size;
+                FILETIME written;
+                condition state;
+            };
+            static std::mutex mutex;
+            static std::map<fs::path, checked_blob> cache;
+            BY_HANDLE_FILE_INFORMATION info{};
+            if (!GetFileInformationByHandle(there.pins.back().get(), &info)) return condition::unclear;
+            std::lock_guard lock(mutex);
+            const auto found = cache.find(path);
+            if (found != cache.end() && found->second.size == there.length &&
+                CompareFileTime(&found->second.written, &info.ftLastWriteTime) == 0) return found->second.state;
+            const auto state = verify();
+            if (state != condition::unclear) cache.insert_or_assign(path, checked_blob{there.length, info.ftLastWriteTime, state});
+            return state;
         }
 
         bool blob_intact(const fs::path& store, const file& value)
@@ -285,8 +309,10 @@ namespace show26_progress
             condition operator()(const file& item)
             {
                 const auto [entry, added] = known_.try_emplace({item.sha256, item.size});
-                if (added) entry->second = blob_condition(store_, item);
-                return entry->second;
+                if (added) entry->second = blob_condition(store_, item, true);
+                const auto state = entry->second;
+                if (state == condition::unclear) known_.erase(entry);
+                return state;
             }
 
         private:
@@ -338,7 +364,7 @@ namespace show26_progress
             return contents::nothing;
         }
 
-        // Check names first. Only a candidate for the page needs its saves and hashes checked.
+        // Check names first, then verify empty records and candidates for the page.
         contents names_in(const fs::path& store, const copy& value, conditions& check)
         {
             auto result = contents::nothing;
