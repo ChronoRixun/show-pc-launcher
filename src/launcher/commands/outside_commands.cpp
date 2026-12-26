@@ -54,6 +54,8 @@ namespace commands::outside_commands
             std::uint32_t exit_code{};
             // Play found the installed version damaged, or a foreign file in it: the page offers a repair.
             bool damaged{};
+            // Where files that weren't from the program went, when its folder was replaced or removed this run.
+            std::string kept;
             // Only the worker of this game uses it.
             outside::reading_trouble trouble;
             std::uint64_t done{}, total{};
@@ -320,7 +322,16 @@ namespace commands::outside_commands
                 std::lock_guard lock(entry.mutex);
                 entry.active = work::installing;
             }
-            if (auto error = outside::install(root, found, file, entry.game->program, stopped); !error.empty())
+            std::vector<fs::path> kept;
+            auto error = outside::install(root, found, file, entry.game->program, stopped, {}, &kept);
+            for (const auto& folder : kept)
+            {
+                const auto place = utils::string::path_to_utf8(folder);
+                utils::logger::write("outside games: {}: other files in the program's folder, kept in {}", entry.game->game, place);
+                std::lock_guard lock(entry.mutex);
+                entry.kept = place;
+            }
+            if (!error.empty())
                 return log(entry, error == "space" ? "space" : "install", error);
             fs::remove(file, failed);
             checked_download::forget_resume(file);
@@ -374,6 +385,7 @@ namespace commands::outside_commands
             add(response, "copyFound", shown ? shown->found : std::string{}, a);
             add(response, "playEnd", entry.play_end, a);
             add(response, "playFound", entry.play_found, a);
+            add(response, "kept", entry.kept, a);
             response.AddMember("damaged", entry.damaged, a);
             response.AddMember("unchecked", entry.unchecked, a);
             // As with our games, after the first Play. A test instance shows nothing on Discord.

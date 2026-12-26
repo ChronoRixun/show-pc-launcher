@@ -69,8 +69,11 @@ namespace outside
     // Call with the folder locked. Checks `zip` against the listed size and SHA-256, unpacks it beside the installed versions and
     // selects it. `program` must be a file at the top of the ZIP. Until the last step the version
     // selected before stays as it was. Empty on success, "cancelled", else an error for the log.
+    // Only what came from here is ever removed: a version's folder with other files in it, such as the saves
+    // of a player who started the program by hand, is renamed instead, and its new place goes into `kept`.
     std::string install(const fs::path& root, const release& listed, const fs::path& zip, std::string_view program,
-                        const cancel_check& cancelled = {}, const package_limits& allowed = {});
+                        const cancel_check& cancelled = {}, const package_limits& allowed = {},
+                        std::vector<fs::path>* kept = nullptr);
 
     // Every recorded file is there with its size and SHA-256. Files that aren't recorded are not looked at:
     // extra_file() does that. With `held`, every file stays locked against writing, replacing and deleting

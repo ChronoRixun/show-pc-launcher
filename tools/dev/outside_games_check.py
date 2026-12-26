@@ -416,6 +416,10 @@ def check(work, exe, env, name, screenshots=None):
         click("outside-download")
         status(lambda state: not state["damaged"] and state["list"] == "upToDate")
         assert not (folder / "version.dll").exists()
+        # Nothing that isn't ours is deleted: it went aside, and the page says where.
+        kept = list((data / "outside" / GAME / "versions").glob("0.5.0.kept-*"))
+        assert len(kept) == 1 and (kept[0] / "program/version.dll").read_bytes() == b"foreign", kept
+        shown("outside-kept", str(kept[0]))
         (saves / "version.dll").write_bytes(b"from a pack of saves")
         play("exit 0")
         state = status(lambda state: state["playEnd"] == "library")

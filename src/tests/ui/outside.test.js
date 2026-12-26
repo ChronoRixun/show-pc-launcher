@@ -582,3 +582,13 @@ test('outside games: an .iso says whether it fits, and an unusable one points to
             assert.doesNotMatch(window.LauncherI18n.t('outside.copy.' + name), /decrypt|\bkey|déchiffr|\bclé|descifr|clave|расшифр|ключ/i);
     }
 });
+
+test('outside games: other files from the program\'s folder are kept, and the page says where', async () => {
+    const view = open({ status: { ...ready, damaged: true, latest: '0.5.0', playEnd: 'extra', playFound: 'vfs/season.sav' } });
+    await show(view);
+    assert.match(view.id('outside-error').textContent, /vfs\/season\.sav.*Your other files there are kept\./);
+    assert.equal(view.id('outside-kept').hidden, true);
+    view.set({ damaged: false, latest: '', playEnd: '', kept: 'D:\\Data\\0.5.0.kept-20261226' });
+    await view.window.OutsideView.refresh();
+    assert.equal(view.id('outside-kept').textContent, "There were other files in the program's folder. Nothing was deleted: you find them in D:\\Data\\0.5.0.kept-20261226.");
+});

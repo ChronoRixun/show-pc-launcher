@@ -11,6 +11,8 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <optional>
+#include <thread>
 
 #include <utils/cryptography.hpp>
 #include <utils/finally.hpp>
@@ -363,6 +365,80 @@ TEST(outside_package_finds_a_foreign_file_and_a_new_install_removes_it)
     fs::remove_all(installed->folder / "data" / "deep");
     fs::rename(installed->folder / "README.md", installed->folder / "readme.MD");
     CHECK(outside::extra_file(*installed).empty());
+}
+
+TEST(outside_package_never_deletes_what_a_player_has_in_a_programs_folder)
+{
+    const auto kept_in = [](const folder& temp)
+    {
+        std::vector<fs::path> found;
+        for (const auto& entry : fs::directory_iterator(temp.root / "versions"))
+            if (entry.path().filename().native().find(L".kept-") != std::wstring::npos) found.push_back(entry.path());
+        return found;
+    };
+    const auto save = fs::path("vfs") / "dev_hdd0" / "home" / "season.sav";
+    {
+        // Repair: somebody started the program by hand once, and the saves of that game lie beside it.
+        const folder temp;
+        CHECK(install(temp, "0.5.0", program("five")).empty());
+        const auto at = temp.root / "versions" / "0.5.0";
+        fs::create_directories((at / "program" / save).parent_path());
+        write(at / "program" / save, "a whole season");
+        write(at / "program" / "Example.exe", "damaged");
+        const auto zip = temp.path / "again.zip";
+        const auto listed = make_zip(zip, "0.5.0", program("five"));
+        std::vector<fs::path> kept;
+        CHECK(outside::install(temp.root, listed, zip, "Example.exe", {}, {}, &kept).empty());
+        CHECK(kept.size() == 1 && kept == kept_in(temp) && read(kept.front() / "program" / save) == "a whole season");
+        const auto repaired = outside::read_package(temp.root, "0.5.0");
+        CHECK(repaired && outside::verify(*repaired).empty() && outside::extra_file(*repaired).empty());
+        // Once more, also in the same second: nothing kept is overwritten, and nothing of it is removed later.
+        write(at / "program" / "note.txt", "mine");
+        CHECK(outside::install(temp.root, listed, zip, "Example.exe", {}, {}, &kept).empty() && kept.size() == 2 && kept_in(temp).size() == 2);
+        CHECK(install(temp, "0.6.0", program("six")).empty() && install(temp, "0.7.0", program("seven")).empty() && install(temp, "0.8.0", program("eight")).empty());
+        CHECK(kept_in(temp).size() == 2 && read(kept.front() / "program" / save) == "a whole season" && !fs::exists(at));
+    }
+    {
+        // Two updates later the old version goes. A file beside "program" counts as well.
+        const folder temp;
+        CHECK(install(temp, "0.5.0", program("five")).empty());
+        write(temp.root / "versions" / "0.5.0" / "season.sav", "a whole season");
+        CHECK(install(temp, "0.6.0", program("six")).empty() && install(temp, "0.7.0", program("seven")).empty());
+        CHECK(!fs::exists(temp.root / "versions" / "0.5.0") && kept_in(temp).size() == 1 && read(kept_in(temp).front() / "season.sav") == "a whole season");
+        CHECK(install(temp, "0.8.0", program("eight")).empty() && !fs::exists(temp.root / "versions" / "0.6.0") && kept_in(temp).size() == 1);
+    }
+    {
+        // Without a readable record nobody can tell whose files these are.
+        const folder temp;
+        CHECK(install(temp, "0.5.0", program("five")).empty());
+        write(temp.root / "versions" / "0.5.0" / "package.json", "damaged");
+        CHECK(install(temp, "0.5.0", program("five")).empty() && kept_in(temp).size() == 1);
+    }
+}
+
+TEST(outside_package_a_repair_that_cannot_finish_leaves_the_old_copy)
+{
+    const folder temp;
+    CHECK(install(temp, "0.5.0", program("five")).empty());
+    const auto at = temp.root / "versions" / "0.5.0" / "program";
+    write(at / "README.md", "damaged");
+    const auto open = [&]
+    {
+        return show23::input_paths::handle(CreateFileW((at / "Example.exe").c_str(), GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr));
+    };
+    {
+        const auto busy = open(); // as a virus scanner has it
+        CHECK(busy && !install(temp, "0.5.0", program("five")).empty());
+        CHECK(read(at / "Example.exe") == "five" && read(at / "README.md") == "damaged");
+    }
+    // It lets go after a moment: then the repair goes through.
+    std::optional<show23::input_paths::handle> busy(open());
+    std::jthread scanner([&] { Sleep(500); busy.reset(); });
+    CHECK(install(temp, "0.5.0", program("five")).empty() && read(at / "README.md") == "read me");
+    std::size_t folders{};
+    for (const auto& entry : fs::directory_iterator(temp.root / "versions")) folders += entry.is_directory();
+    CHECK(folders == 1); // nothing left over
 }
 
 TEST(outside_package_keeps_checked_files_locked_while_they_are_held)

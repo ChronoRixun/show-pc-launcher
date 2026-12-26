@@ -106,6 +106,8 @@
         $('outside-status').classList.toggle('outside-error', lacks && !working(status));
         setText('outside-error', ERRORS.has(status.error) ? t('outside.error.' + status.error) : '');
 
+        setText('outside-kept', status.kept ? t('outside.kept', { folder: status.kept }) : '');
+
         const loading = status.work === 'downloading';
         const copying = copyingData(status);
         $('outside-progress').hidden = !loading && !copying;

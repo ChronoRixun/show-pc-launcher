@@ -2,6 +2,7 @@
     const translations = {
         "en": {
             "outside": {
+                "kept": "There were other files in the program's folder. Nothing was deleted: you find them in {{folder}}.",
                 "chooseFolder": "Choose folder",
                 "chooseImage": "Choose .iso",
                 "lacks": "Version {{version}} can't run on this PC, because it needs {{what}}.",
@@ -28,7 +29,7 @@
                     "unreadable": "A file of the program can't be read right now ({{found}}), so nothing was started. Another program, such as an antivirus program, may be using it. Wait a minute and try again. If it still can't be read then, you can repair the program here.",
                     "library": "There's a program file in the saves folder ({{found}}). Windows could run it together with the game, so nothing was started. Open the saves folder, remove that file and try again.",
                     "inUse": "This game's folder is in use by another launcher, perhaps of another Windows user on this PC. Close it and try again.",
-                    "extra": "There's a file beside the program that doesn't belong to it ({{found}}), so nothing was started. Repair puts the program back as we checked it.",
+                    "extra": "There's a file beside the program that doesn't belong to it ({{found}}), so nothing was started. Repair puts the program back as we checked it. Your other files there are kept.",
                     "withdrawn": "This version was withdrawn and wasn't started.",
                     "program": "The program's files are damaged or missing, so nothing was started. Repair downloads them again.",
                     "savesPath": "The launcher keeps the saves in a folder whose name the program can't read. Put the launcher into a folder such as D:\\Games\\Launcher and set Data location to Portable under Settings.",
@@ -1609,6 +1610,7 @@
         },
         "fr": {
             "outside": {
+                "kept": "Le dossier du programme contenait d’autres fichiers. Rien n’a été supprimé : vous les trouverez dans {{folder}}.",
                 "chooseFolder": "Choisir un dossier",
                 "chooseImage": "Choisir un .iso",
                 "lacks": "La version {{version}} ne peut pas fonctionner sur ce PC, car il lui faut {{what}}.",
@@ -1635,7 +1637,7 @@
                     "unreadable": "Un fichier du programme ne peut pas être lu pour le moment ({{found}}) ; rien n’a donc été lancé. Un autre programme, par exemple un antivirus, l’utilise peut-être. Attendez une minute et réessayez. S’il reste illisible, vous pourrez réparer le programme ici.",
                     "library": "Un fichier de programme se trouve dans le dossier des sauvegardes ({{found}}). Windows pourrait l’exécuter avec le jeu ; rien n’a donc été lancé. Ouvrez le dossier des sauvegardes, retirez ce fichier et réessayez.",
                     "inUse": "Le dossier de ce jeu est utilisé par un autre lanceur, peut-être celui d’un autre utilisateur Windows de ce PC. Fermez-le et réessayez.",
-                    "extra": "Un fichier étranger se trouve à côté du programme ({{found}}) ; rien n’a donc été lancé. La réparation remet le programme dans l’état vérifié.",
+                    "extra": "Un fichier étranger se trouve à côté du programme ({{found}}) ; rien n’a donc été lancé. La réparation remet le programme dans l’état vérifié. Vos autres fichiers sont conservés.",
                     "withdrawn": "Cette version a été retirée et n’a pas été lancée.",
                     "program": "Les fichiers du programme sont endommagés ou absents ; rien n’a donc été lancé. La réparation les télécharge de nouveau.",
                     "savesPath": "Le lanceur garde les sauvegardes dans un dossier dont le programme ne peut pas lire le nom. Placez le lanceur dans un dossier comme D:\\Games\\Launcher et choisissez Portable comme emplacement des données dans les paramètres.",
@@ -3216,6 +3218,7 @@
         },
         "es": {
             "outside": {
+                "kept": "En la carpeta del programa había otros archivos. No se borró nada: los encuentras en {{folder}}.",
                 "chooseFolder": "Elegir carpeta",
                 "chooseImage": "Elegir .iso",
                 "lacks": "La versión {{version}} no puede funcionar en este PC, porque necesita {{what}}.",
@@ -3242,7 +3245,7 @@
                     "unreadable": "Ahora mismo no se puede leer un archivo del programa ({{found}}), así que no se inició nada. Quizá lo esté usando otro programa, por ejemplo un antivirus. Espera un minuto e inténtalo de nuevo. Si sigue sin poder leerse, podrás reparar el programa aquí.",
                     "library": "Hay un archivo de programa en la carpeta de partidas guardadas ({{found}}). Windows podría ejecutarlo junto con el juego, así que no se inició nada. Abre la carpeta, quita ese archivo e inténtalo de nuevo.",
                     "inUse": "Otro iniciador está usando la carpeta de este juego, quizá el de otro usuario de Windows en este PC. Ciérralo e inténtalo de nuevo.",
-                    "extra": "Junto al programa hay un archivo que no le pertenece ({{found}}), así que no se inició nada. La reparación deja el programa como lo comprobamos.",
+                    "extra": "Junto al programa hay un archivo que no le pertenece ({{found}}), así que no se inició nada. La reparación deja el programa como lo comprobamos. Tus otros archivos se conservan.",
                     "withdrawn": "Esta versión se retiró y no se inició.",
                     "program": "Los archivos del programa están dañados o faltan, así que no se inició nada. La reparación los descarga de nuevo.",
                     "savesPath": "El iniciador guarda las partidas en una carpeta cuyo nombre el programa no puede leer. Pon el iniciador en una carpeta como D:\\Games\\Launcher y elige Portátil como ubicación de los datos en Ajustes.",
@@ -4823,6 +4826,7 @@
         },
         "ru": {
             "outside": {
+                "kept": "В папке программы были другие файлы. Ничего не удалено: они лежат в {{folder}}.",
                 "chooseFolder": "Выбрать папку",
                 "chooseImage": "Выбрать .iso",
                 "lacks": "Версия {{version}} не сможет работать на этом компьютере. Для неё требуется: {{what}}.",
@@ -4849,7 +4853,7 @@
                     "unreadable": "Сейчас не удаётся прочитать файл программы ({{found}}), поэтому ничего не запущено. Возможно, его использует другая программа, например антивирус. Подождите минуту и попробуйте ещё раз. Если файл так и не прочитается, программу можно будет восстановить здесь.",
                     "library": "В папке сохранений лежит файл программы ({{found}}). Windows может запустить его вместе с игрой, поэтому ничего не запущено. Откройте папку сохранений, удалите этот файл и попробуйте ещё раз.",
                     "inUse": "Папку этой игры использует другой лаунчер, возможно, другого пользователя Windows на этом ПК. Закройте его и попробуйте ещё раз.",
-                    "extra": "Рядом с программой лежит посторонний файл ({{found}}), поэтому ничего не запущено. Восстановление вернёт программу в проверенное состояние.",
+                    "extra": "Рядом с программой лежит посторонний файл ({{found}}), поэтому ничего не запущено. Восстановление вернёт программу в проверенное состояние. Ваши другие файлы сохранятся.",
                     "withdrawn": "Эта версия отозвана и не была запущена.",
                     "program": "Файлы программы повреждены или отсутствуют, поэтому ничего не запущено. Восстановление загрузит их снова.",
                     "savesPath": "Лаунчер хранит сохранения в папке, имя которой программа не может прочитать. Поместите лаунчер в папку вроде D:\\Games\\Launcher и выберите в настройках расположение данных «Переносимый».",

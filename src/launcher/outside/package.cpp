@@ -121,11 +121,53 @@ namespace outside
             });
         }
 
-        // Removes staging folders of an interrupted install and versions that aren't selected.
-        void prune(const fs::path& root)
+        // Windows refuses to move a folder while anything in it is open, and a virus scanner likes to look at
+        // new programs. Such a file is usually free again within a moment.
+        bool move_folder(const fs::path& from, const fs::path& to)
+        {
+            for (int attempt = 0; attempt < 20; ++attempt)
+            {
+                if (MoveFileExW(paths::extended(from).c_str(), paths::extended(to).c_str(), MOVEFILE_WRITE_THROUGH)) return true;
+                if (const auto error = GetLastError(); error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) return false;
+                Sleep(100);
+            }
+            return false;
+        }
+
+        // A name in the folder of the versions that nothing here ever removes.
+        fs::path kept_name(const fs::path& version)
+        {
+            SYSTEMTIME now{};
+            GetLocalTime(&now);
+            const auto name = version.filename().native() + std::format(L".kept-{:04}{:02}{:02}-{:02}{:02}{:02}", now.wYear, now.wMonth, now.wDay,
+                                                                        now.wHour, now.wMinute, now.wSecond);
+            auto result = version.parent_path() / name;
+            std::error_code ignored;
+            for (int number = 2; fs::exists(fs::symlink_status(result, ignored)); ++number)
+                result = version.parent_path() / (name + L"-" + std::to_wstring(number));
+            return result;
+        }
+
+        // Whether everything in a version's folder came from us. A player who started the program by hand has
+        // their game data and saves in there. Without a readable record nobody can tell, so then it doesn't count.
+        bool only_ours(const fs::path& root, const fs::path& version)
+        {
+            const auto name = version.filename().u8string();
+            const auto record = read_package(root, std::string(name.begin(), name.end()));
+            if (!record || !extra_file(*record).empty()) return false;
+            std::error_code error;
+            for (fs::directory_iterator entry(version, error), end; !error && entry != end; entry.increment(error))
+                if (const auto found = entry->path().filename().native(); found != L"program" && found != L"package.json") return false;
+            return !error;
+        }
+
+        // Removes staging folders of an interrupted install and versions that aren't selected. One with other
+        // files in it is only renamed.
+        void prune(const fs::path& root, std::vector<fs::path>* const kept)
         {
             const auto selected = read_selection(root);
             if (selected.current.empty()) return;
+            std::vector<fs::path> old;
             std::error_code error;
             for (fs::directory_iterator entry(versions_folder(root), error), end; !error && entry != end; entry.increment(error))
             {
@@ -133,9 +175,13 @@ namespace outside
                 const bool staging = name.starts_with(L".staging-");
                 std::string version;
                 for (const auto c : name) version += c < 0x80 ? static_cast<char>(c) : '?';
-                if (!staging && (!is_version(version) || version == selected.current || version == selected.previous)) continue;
+                if (staging || (is_version(version) && version != selected.current && version != selected.previous)) old.push_back(entry->path());
+            }
+            for (const auto& folder : old)
+            {
                 std::error_code ignored;
-                remove_tree(entry->path(), ignored);
+                if (folder.filename().native().starts_with(L".staging-") || only_ours(root, folder)) remove_tree(folder, ignored);
+                else if (const auto name = kept_name(folder); move_folder(folder, name) && kept) kept->push_back(name);
             }
         }
     }
@@ -276,7 +322,7 @@ namespace outside
     }
 
     std::string install(const fs::path& root, const release& listed, const fs::path& zip, const std::string_view program,
-                        const cancel_check& cancelled, const package_limits& allowed)
+                        const cancel_check& cancelled, const package_limits& allowed, std::vector<fs::path>* const kept)
     {
         if (!is_version(listed.version) || !digest(listed.sha256)) return "The listed version is invalid.";
         if (!safe_directory(root) || !safe_directory(versions_folder(root))) return "The program folder can't be used.";
@@ -295,7 +341,7 @@ namespace outside
             selection next{listed.version, before.current == listed.version ? before.previous : before.current};
             if (!next.previous.empty() && !read_package(root, next.previous)) next.previous.clear();
             if (!write_selection(root, next)) return "Could not select the new version.";
-            prune(root);
+            prune(root, kept);
             return {};
         };
         if (const auto existing = read_package(root, listed.version); existing && existing->sha256 == listed.sha256)
@@ -332,15 +378,21 @@ namespace outside
         if (!write_text(stage, "package.json", record_json(listed, archive.files()))) return "Could not write the new version's record.";
         if (cancelled && cancelled()) return "cancelled";
 
+        // The copy to replace steps aside first and is only removed when the new one is in place. With other
+        // files in it, it stays under another name.
         std::error_code error;
-        if (fs::exists(fs::symlink_status(target, error)))
+        const bool replaces = fs::exists(fs::symlink_status(target, error));
+        const bool ours = !replaces || only_ours(root, target);
+        const auto aside = ours ? stage.parent_path() / (stage.filename().native() + L"-old") : kept_name(target);
+        if (replaces && !move_folder(target, aside)) return "Could not replace the damaged copy of " + listed.version + ".";
+        if (!move_folder(stage, target))
         {
-            remove_tree(target, error);
-            if (error) return "Could not replace the damaged copy of " + listed.version + ".";
-        }
-        if (!MoveFileExW(paths::extended(stage).c_str(), paths::extended(target).c_str(), MOVEFILE_WRITE_THROUGH))
+            if (replaces) move_folder(aside, target);
             return "Could not put the new version in place.";
+        }
         clean.cancel();
+        if (replaces && ours) remove_tree(aside, error);
+        else if (replaces && kept) kept->push_back(aside);
         return select();
     }
 

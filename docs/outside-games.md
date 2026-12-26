@@ -71,10 +71,13 @@ Each game has its own folder under the launcher's data folder, `outside\<game>`:
 | --- | --- |
 | `versions\<version>\program\` | The ZIP's files |
 | `versions\<version>\package.json` | The ZIP's SHA-256, and the size and SHA-256 of every file |
+| `versions\<version>.kept-<date>\` | A replaced or outdated version's folder that had other files in it. The launcher never removes it |
 | `selection.json` | The version Play starts and the one before it |
 | `downloads\` | The ZIP while it is being downloaded and unpacked |
 
 The launcher downloads the one ZIP the player was shown, from the author's release. Before the download it asks the list again and goes on only when the list still names exactly that file; an answer from earlier in the day isn't enough. Before unpacking it checks size and SHA-256 against the signed list and keeps the file locked until it's unpacked. ZIPs as common tools make them are fine: folder entries, timestamps and other harmless extra fields. Names that would leave the folder, repeat on Windows or aren't plain file names are refused, and so are links and encrypted entries. The new version is unpacked beside the installed ones and selected as the last step, so a failure or Cancel leaves the old one in place. Every new file is written through to the disk before that step. The current version and the one before are kept; leftovers of interrupted downloads and installs go when the next one starts. A lock file in the game's folder (`in-use.lock`) lets only one launcher at a time download, install, go back or play, also when two Windows users share a portable folder.
+
+**Only what came from here is removed.** A repair and the clean-up after an update look at a version's whole folder first. If there is anything the record doesn't have, or no readable record, the folder is renamed and the page says where it is. The usual reason: a player started the author's program by hand once, and it keeps its game data and saves in its own folder then. A repair moves the old folder aside and removes it only when the new one is in place.
 
 **What the PC needs:** when a version is offered, the launcher looks once per run at the processor and the graphics cards (`src/launcher/outside/machine.hpp`). If something the version needs is certainly missing, the page says what, and there is no download. If it can't be found out, the download stays possible and the log says so. An installed version isn't affected.
 
