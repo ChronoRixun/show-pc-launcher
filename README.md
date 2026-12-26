@@ -31,9 +31,13 @@ The launcher offers updates in the bar at the top of its window (**Update**).
 
 PS4 (`CUSA17357`), version 1.00 as an unpacked folder; the 1.08 update folder is optional, and Play uses the 1.00 base. Show 20 has its own engine and server set with updates under **MLB The Show 20 > Settings > Updates**. [Show 20 details](docs/player-guide.md#mlb-the-show-20).
 
-### MLB The Show 21 and 22
+### MLB The Show 21
 
-Each PS4 demo offers offline Exhibition and requires your own unpacked version 1.00 game folder.
+PS4 (`CUSA25016`), version 1.00 as an unpacked folder. This demo offers offline Exhibition. [Show 21 details](https://github.com/ChronoRixun/show21-pc#readme).
+
+### MLB The Show 22
+
+PS4 (`CUSA29733`), version 1.00 as an unpacked folder. This demo offers offline Exhibition. [Show 22 details](https://github.com/ChronoRixun/show22-pc#readme).
 
 ### MLB The Show 23
 
