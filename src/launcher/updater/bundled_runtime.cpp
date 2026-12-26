@@ -523,6 +523,7 @@ namespace parts
                 lhs.pvp_dd_modes == rhs.pvp_dd_modes && lhs.mod_folder_files == rhs.mod_folder_files &&
                 lhs.start_over == rhs.start_over && lhs.face_import == rhs.face_import && lhs.art_overlay_108 == rhs.art_overlay_108 &&
                 lhs.international_classic == rhs.international_classic && lhs.offline_only == rhs.offline_only &&
+                lhs.card_import == rhs.card_import &&
                 std::ranges::is_permutation(lhs.files, rhs.files, [](const auto& left, const auto& right)
                 {
                     return left.path == right.path && left.size == right.size && left.sha256 == right.sha256;
@@ -897,6 +898,7 @@ namespace parts
             supports_face_import(active) == supports_face_import(source) &&
             supports_art_overlay_108(active) == supports_art_overlay_108(source) &&
             matching_edition(active, required) && offline_only(active) == offline_only(source) &&
+            supports_card_import(active) == supports_card_import(source) &&
             verify_play_runtime(active, launcher_version, verification, required.script)) return {};
         if (const auto error = repair_error(install, source, active, release, launcher_version); !error.empty()) return error;
         if (runtime_process_running(active.root)) return "in-use";

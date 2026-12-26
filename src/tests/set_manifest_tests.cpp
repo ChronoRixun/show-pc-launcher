@@ -3,6 +3,9 @@
 #include "updater/set_manifest.hpp"
 #include "updater/part_store.hpp"
 
+#include <initializer_list>
+#include <tuple>
+
 namespace
 {
     std::string package(const std::string& part, const std::string& version = "0.2.9", const std::string& name = {},
@@ -256,4 +259,50 @@ TEST(offline_only_is_carried_by_the_active_server_manifest)
         CHECK(!parts::offline_only(active));
     }
     CHECK(!set_manifest::parse(set_json(), error)->offline_only);
+}
+
+TEST(show21_sets_declare_either_offline_play_or_card_import)
+{
+    using release_channel::channel;
+    const std::vector<parts::file> files{{"fixture.bin", 1, std::string(64, 'a')}};
+    const auto parse = [](const std::string& game, const std::string& capabilities)
+    {
+        std::string error;
+        auto json = set_json("0.2.9", "stable", {}, "\"capabilities\":[" + capabilities + "],");
+        json.replace(json.find("show23"), 6, game);
+        return set_manifest::parse(json, error);
+    };
+    const auto offer = [](const set_manifest::manifest& set)
+    {
+        return set_manifest::offer_error(set, set.game, "0.2.9", false, "1.9.17", channel::stable);
+    };
+    for (const auto& [capabilities, offline, cards] : std::initializer_list<std::tuple<const char*, bool, bool>>{
+        {R"("offline-only-v1")", true, false}, {R"("card-import-v1")", false, true},
+        {R"("offline-only-v1","card-import-v1")", true, true}, {R"("future-v1")", false, false}})
+    {
+        const auto set = parse("show21", capabilities);
+        CHECK(set && set->offline_only == offline && set->card_import == cards);
+        if (!set) continue;
+        CHECK(offer(*set).empty() == (offline != cards));
+        std::string needs;
+        CHECK(!set_manifest::offer_error(*set, "show21", "0.2.9", false, "0.2.8", channel::stable, &needs).empty());
+        CHECK(needs == "0.2.9"); // an older launcher is asked to update, whatever the set declares
+        for (const auto part : set_manifest::runtime_parts)
+        {
+            std::string error;
+            const auto manifest = parts::parse(set_manifest::part_manifest_json(*set, part, files), error);
+            const bool server = part == parts::id::server;
+            CHECK(manifest && manifest->offline_only == (server && offline) && manifest->card_import == (server && cards));
+        }
+    }
+    // The other games neither know the name nor get the new check.
+    for (const auto* game : {"show20", "show22", "show23", "show24", "show24intl"})
+    {
+        const auto set = parse(game, R"("card-import-v1")");
+        CHECK(set && !set->card_import && offer(*set).empty());
+    }
+    std::string error;
+    auto misplaced = set_manifest::part_manifest_json(*parse("show21", R"("offline-only-v1")"), parts::id::emulator, files);
+    misplaced.insert(1, R"("card_import_v1":true,)");
+    CHECK(!parts::parse(misplaced, error));
 }

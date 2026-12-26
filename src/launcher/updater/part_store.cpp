@@ -184,6 +184,12 @@ namespace parts
         return runtime.error.empty() && server && server->offline_only;
     }
 
+    bool supports_card_import(const installed_runtime& runtime)
+    {
+        const auto& server = runtime.manifests[index(id::server)];
+        return runtime.error.empty() && server && server->card_import;
+    }
+
     fs::path component_folder(const installed_runtime& runtime, const id part)
     {
         if (part == id::profile) return runtime.root / "tools" / "profile";

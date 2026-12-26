@@ -48,6 +48,8 @@ namespace parts
         // the player's own 1.08 update while 1.00 runs.
         bool art_overlay_108{};
         bool offline_only{};
+        // card_import_v1 on the server part of a Show 21 set: a server that runs beside the game (olserver.py).
+        bool card_import{};
         bool international_classic{};
     };
 

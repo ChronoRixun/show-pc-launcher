@@ -125,6 +125,7 @@ namespace parts
         const auto art_108 = doc.FindMember("art_overlay_108_v1");
         const auto edition = doc.FindMember("edition");
         const auto offline = doc.FindMember("offline_only_v1");
+        const auto cards = doc.FindMember("card_import_v1");
         std::vector<std::string_view> keys{"schema", "part", "version", "channel", "min_launcher", "files", "compatibility"};
         if (overlay != doc.MemberEnd()) keys.emplace_back("mod_overlay_v1");
         if (ratings != doc.MemberEnd()) keys.emplace_back("ratings_import_v1");
@@ -135,6 +136,7 @@ namespace parts
         if (faces != doc.MemberEnd()) keys.emplace_back("face_import_v1");
         if (art_108 != doc.MemberEnd()) keys.emplace_back("art_overlay_108_v1");
         if (offline != doc.MemberEnd()) keys.emplace_back("offline_only_v1");
+        if (cards != doc.MemberEnd()) keys.emplace_back("card_import_v1");
         if (edition != doc.MemberEnd()) keys.emplace_back("edition");
         const auto known_fields = object_has_keys(doc, keys);
         if (!known_fields ||
@@ -214,6 +216,12 @@ namespace parts
             if (*part != id::server || !offline->value.IsBool())
                 return invalid("Only the server manifest can declare offline-only play.");
             result.offline_only = offline->value.GetBool();
+        }
+        if (cards != doc.MemberEnd())
+        {
+            if (*part != id::server || !cards->value.IsBool())
+                return invalid("Only the server manifest can declare card import support.");
+            result.card_import = cards->value.GetBool();
         }
         const auto& files = doc["files"];
         if (!files.IsArray() || files.Empty() || files.Size() > maximum_files)

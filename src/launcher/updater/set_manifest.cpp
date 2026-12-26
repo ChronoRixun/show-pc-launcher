@@ -106,6 +106,7 @@ namespace set_manifest
                 listed.contains("start-over-v1");
             result.face_import = result.game == "show24" && listed.contains("face-import-v1");
             result.offline_only = listed.contains("offline-only-v1");
+            result.card_import = result.game == "show21" && listed.contains("card-import-v1");
             result.art_overlay_108 = result.game == "show20" && listed.contains("art-overlay-108-v1");
         }
         const auto& packages = doc["parts"];
@@ -150,6 +151,9 @@ namespace set_manifest
             if (needs_launcher) *needs_launcher = set.min_launcher;
             return "This runtime set requires launcher " + set.min_launcher + " or newer.";
         }
+        // Show 21's server part has two shapes (games::game_descriptor::service_shape); a set names one.
+        if (set.game == "show21" && set.offline_only == set.card_import)
+            return "The runtime set must declare either offline-only play or card import.";
         return {};
     }
 
@@ -228,6 +232,11 @@ namespace set_manifest
         if (part == parts::id::server && set.offline_only)
         {
             writer.Key("offline_only_v1");
+            writer.Bool(true);
+        }
+        if (part == parts::id::server && set.card_import)
+        {
+            writer.Key("card_import_v1");
             writer.Bool(true);
         }
         writer.Key("files");

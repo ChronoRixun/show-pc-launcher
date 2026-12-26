@@ -155,7 +155,7 @@ namespace test_kit
         {
             return std::tie(value.mod_overlay, value.ratings_import, value.pvp_online, value.pvp_dd_modes,
                 value.mod_folder_files, value.face_import, value.start_over, value.art_overlay_108, value.offline_only,
-                value.international_classic);
+                value.card_import, value.international_classic);
         };
         return candidate.part == parts::id::server && base.part == parts::id::server &&
                capabilities(candidate) == capabilities(base) &&
