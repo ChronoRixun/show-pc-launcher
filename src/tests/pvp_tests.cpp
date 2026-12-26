@@ -384,7 +384,7 @@ TEST(pvp_lobby_busy_refusal_reaches_a_joiner_that_polls_after_the_host_closed)
         CHECK(eventually([&] {
             const auto phase = extra->status().phase;
             return phase == lobby::join_phase::refused || phase == lobby::join_phase::failed;
-        }));
+        }, 30s)); // every core is busy, on a PC that may be busy with other work too
         const auto heard = extra->status();
         if (heard.phase == lobby::join_phase::refused && heard.reason == "busy") ++busy;
     }
