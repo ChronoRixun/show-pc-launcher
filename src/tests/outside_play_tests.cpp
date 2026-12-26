@@ -217,6 +217,16 @@ TEST(outside_logs_never_show_a_value_shaped_like_a_key)
 {
     const std::string digits(32, 'a');
     CHECK(support::hide_key_values("key=" + digits + "\nnext") == "key=[hidden value]\nnext");
+    CHECK(support::hide_key_values("[launcher] key 0x" + digits + ".") == "[launcher] key [hidden value]." && support::hide_key_values("0X" + digits) == "[hidden value]");
+    for (const char separator : {' ', ':', '-', ','})
+    {
+        std::string bytes;
+        for (int i = 0; i < 16; ++i) bytes += (i ? std::string(1, separator) : std::string{}) + "A" + std::string(1, static_cast<char>('0' + i % 10));
+        CHECK(support::hide_key_values("[launcher] <" + bytes + ">\n") == "[launcher] <[hidden value]>\n" && support::hide_key_values(bytes) == "[hidden value]");
+        // Fifteen of them, a time or a date are something else.
+        CHECK(support::hide_key_values(bytes.substr(3)) == bytes.substr(3));
+    }
+    for (const auto* harmless : {"12:34:56", "2026-12-26 15:20:33", "at 0A", "0x7FF6A0B1C2D3", ""}) CHECK(support::hide_key_values(harmless) == harmless);
     CHECK(support::hide_key_values("\"" + std::string(16, '0') + std::string(16, 'F') + "\"") == "\"[hidden value]\"");
     // Longer hashes, shorter numbers and words stay readable.
     for (const auto& text : {std::string(64, 'a'), std::string(31, 'a'), std::string(33, 'a'), std::string(32, 'g'), std::string("0x0A8A0 frame 12")})
