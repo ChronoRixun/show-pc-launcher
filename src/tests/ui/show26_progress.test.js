@@ -240,3 +240,23 @@ test('Show 26 selects the offered save and lets the player choose a settings-onl
     select.dispatchEvent(new view.window.Event('change'));
     assert.equal(view.id('show26-progress-put-back').disabled, false);
 });
+
+test('Show 26 warns about uninstalling only inside a host folder', async () => {
+    let reply = info({ program: 'Quiver Launcher' });
+    const view = open(() => reply);
+    await settle(view);
+    view.id('game-settings-open').click();
+    await settle(view);
+    const warning = view.id('show26-progress-host');
+    assert.ok(warning && !warning.hidden);
+    assert.equal(warning.textContent, "This launcher is in Quiver Launcher's folder. If you uninstall it there, your MLB The Show 26 saves go too. The copies listed here stay.");
+    reply = info({ program: 'RecompLauncher', copies: [] });
+    view.id('game-settings-open').click();
+    await settle(view);
+    assert.equal(warning.textContent, "This launcher is in RecompLauncher's folder. If you uninstall it there, your MLB The Show 26 saves go too.");
+    reply = info({});
+    view.id('game-settings-open').click();
+    await settle(view);
+    assert.equal(warning.hidden, true);
+    assert.equal(view.boxes.length, 0);
+});

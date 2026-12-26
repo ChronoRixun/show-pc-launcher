@@ -848,3 +848,40 @@ TEST(bootstrap_manual_selection_refuses_bad_current_and_does_not_write_records)
     CHECK(read_record(layout / "pointer.bak") == encode(state));
     CHECK(!fs::exists(layout / "request.txt") && !fs::exists(layout / notice_file));
 }
+
+TEST(versioned_host_marker_is_created_only_beside_the_portable_entry)
+{
+    fixture f;
+    const auto layout = versioned_start::locate(f.root / "show-pc/versions/0.1.3" / launcher_exe);
+    const auto data = f.root / "show-pc";
+    const auto marker = f.root / ".quiver-version";
+    const auto warning = f.root / "portable.txt";
+    f.write("show-pc.exe", "entry");
+    fs::create_directories(data);
+    const auto start = [&](bool portable, bool recomp = false)
+    {
+        return versioned_start::hosting_program(layout, data, portable, recomp);
+    };
+    CHECK(start(true).empty() && !fs::exists(warning));
+    CHECK(start(true, true) == "RecompLauncher" && !fs::exists(warning));
+    fs::create_directory(marker);
+    CHECK(start(true).empty() && !fs::exists(warning));
+    fs::remove(marker);
+    f.write(".quiver-version", "1");
+    CHECK(start(false) == "Quiver Launcher" && !fs::exists(warning));
+    CHECK(versioned_start::hosting_program(layout, f.root / "other", true, false) == "Quiver Launcher");
+    CHECK(!fs::exists(warning));
+    CHECK(start(true, true) == "Quiver Launcher");
+    CHECK(fs::is_regular_file(warning) && fs::file_size(warning) == 0);
+    CHECK(!fs::exists(data / "portable.txt"));
+    f.write("portable.txt", "keep this");
+    CHECK(start(true) == "Quiver Launcher" && read_record(warning) == "keep this");
+    for (const auto* name : {"Quiver Launcher", "RecompLauncher"})
+    {
+        CHECK(versioned_start::host_for(layout, name, data / "data/show26") == name);
+        CHECK(versioned_start::host_for(layout, name, f.root.parent_path() / "elsewhere").empty());
+    }
+    fs::remove(marker);
+    fs::create_hard_link(warning, marker);
+    CHECK(start(true).empty() && read_record(warning) == "keep this");
+}

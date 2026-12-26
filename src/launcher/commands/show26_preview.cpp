@@ -2485,6 +2485,8 @@ namespace commands::show26_preview
             response.AddMember("setUp", set_up, a);
             response.AddMember("progress", progress, a);
             add_text(response, "folder", path_to_utf8(store), a);
+            const auto program = versioned_start::host_for(install_root());
+            if (!program.empty()) add_text(response, "program", program, a);
             add_text(response, "preferred", page.preferred, a);
             if (set_up && !progress && idle && !page.preferred.empty()) add_text(response, "offer", page.preferred, a);
         }

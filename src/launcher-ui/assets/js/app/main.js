@@ -2122,6 +2122,10 @@
         row.hidden = !info || cur()?.desc.key !== 'show26';
         if (row.hidden) return;
         const copies = info.copies || [];
+        const warning = $('show26-progress-host');
+        warning.hidden = !info.program;
+        warning.textContent = info.program ? t('show26Progress.host', { program: info.program }) +
+            (copies.length ? ' ' + t('show26Progress.hostCopies') : '') : '';
         const select = $('show26-progress-copy');
         const signature = window.LauncherI18n.getLanguage() + (info.preferred || '') +
             copies.map(copy => copy.id + (copy.lostSave ? '!' : '') + (copy.empty ? '-' : '')).join();

@@ -600,6 +600,8 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
     {
         const utils::nt::library lib{instance};
         const auto executable = lib.get_path();
+        wchar_t host[2]{};
+        const bool recomp = GetEnvironmentVariableW(L"RECOMPLAUNCHER", host, 2) == 1 && host[0] == L'1';
         const auto test = utils::test_instance::active();
         if (utils::test_instance::current().requested && !test) return 2;
         if (utils::flags::has_flag("dry-run-play")) return games::run_dry_run();
@@ -651,6 +653,7 @@ int CALLBACK WinMain(const HINSTANCE instance, HINSTANCE, LPSTR, int)
         set_working_directory();
         const auto path = utils::properties::get_appdata_path();
         utils::logger::write("launcher: started");
+        if (!test && versioned) versioned_start::check_host(path, utils::properties::is_portable(), recomp);
         enable_dpi_awareness();
 #ifdef LAUNCHER_BUILD_TEST_HOOKS
         // The log opens in the data folder: list the names --test-env merges, never their values.

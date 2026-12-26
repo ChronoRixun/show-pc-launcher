@@ -16,6 +16,11 @@ namespace versioned_start
     paths locate(const std::filesystem::path& executable);
     void initialize(const std::filesystem::path& executable);
     const paths& layout();
+    // One startup check, using the entry executable's folder, not the version slot.
+    std::string_view hosting_program(const paths& layout, const std::filesystem::path& data, bool portable, bool recomp);
+    void check_host(const std::filesystem::path& data, bool portable, bool recomp);
+    std::string_view host_for(const paths& layout, std::string_view program, const std::filesystem::path& install);
+    std::string_view host_for(const std::filesystem::path& install);
     bool accept_parent();
     bool hand_over(bool online = false);
     bool confirm();

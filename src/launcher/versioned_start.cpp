@@ -1,6 +1,8 @@
 #include "versioned_start.hpp"
 #include <brand.hpp>
 #include "show23/child_process.hpp"
+#include "show23/input_paths.hpp"
+#include <utils/logger.hpp>
 
 #include <versions/records.hpp>
 #include <utils/finally.hpp>
@@ -24,6 +26,7 @@ namespace versioned_start
     namespace
     {
         paths resolved;
+        std::string_view program;
         HANDLE confirm_event{};
         std::mutex gate_mutex;
         gate access = gate::open;
@@ -49,6 +52,52 @@ namespace versioned_start
     }
 
     const paths& layout() { return resolved; }
+
+    std::string_view hosting_program(const paths& layout, const std::filesystem::path& data, bool portable, bool recomp)
+    {
+        namespace input = show23::input_paths;
+        if (!layout) return {};
+        const auto top = layout.bootstrap.parent_path();
+        const auto entry = input::inspect(layout.bootstrap);
+        if (entry.error != input::path_error::none || !entry.present || entry.directory) return {};
+        const auto marker = input::inspect(top / ".quiver-version");
+        if (marker.error != input::path_error::none || !marker.present || marker.directory || marker.links != 1)
+            return recomp ? "RecompLauncher" : "";
+        if (portable && data == top / brand::portable_root)
+        {
+            const auto root = input::inspect(data);
+            if (root.error == input::path_error::none && root.directory)
+            {
+                input::handle file(CreateFileW(input::extended(top / "portable.txt").c_str(), GENERIC_WRITE, 0,
+                    nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+                if (file) utils::logger::write("Created portable.txt beside the launcher.");
+                else if (GetLastError() != ERROR_FILE_EXISTS) utils::logger::write("Could not create portable.txt beside the launcher.");
+            }
+        }
+        return "Quiver Launcher";
+    }
+
+    void check_host(const std::filesystem::path& data, bool portable, bool recomp)
+    {
+        try { program = hosting_program(resolved, data, portable, recomp); }
+        catch (...) { utils::logger::write("Could not check the launcher folder for a host."); }
+    }
+
+    std::string_view host_for(const std::filesystem::path& install)
+    {
+        return host_for(resolved, program, install);
+    }
+
+    std::string_view host_for(const paths& layout, std::string_view host, const std::filesystem::path& install)
+    {
+        namespace input = show23::input_paths;
+        if (host.empty() || !layout) return {};
+        const auto top = input::inspect(layout.bootstrap.parent_path());
+        const auto folder = input::inspect(install, true);
+        if (top.error != input::path_error::none || folder.error != input::path_error::none ||
+            !input::contains(top.path, folder.path)) return {};
+        return host;
+    }
 
     bool accept_parent()
     {
