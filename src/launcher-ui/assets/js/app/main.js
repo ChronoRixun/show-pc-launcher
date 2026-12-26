@@ -2123,13 +2123,15 @@
         if (row.hidden) return;
         const copies = info.copies || [];
         const select = $('show26-progress-copy');
-        const signature = window.LauncherI18n.getLanguage() + copies.map(copy => copy.id + (copy.lostSave ? '!' : '')).join();
+        const signature = window.LauncherI18n.getLanguage() + (info.preferred || '') +
+            copies.map(copy => copy.id + (copy.lostSave ? '!' : '') + (copy.empty ? '-' : '')).join();
         if (select.dataset.copies !== signature) {
-            const chosen = select.value;
+            const chosen = select.dataset.chosen;
             select.textContent = '';
             for (const copy of copies) {
                 const option = make('option', '', progressDate(copy, true) +
                     (copy.kind ? ' · ' + t('show26Progress.' + copy.kind) : '') +
+                    (copy.empty ? ' · ' + t('show26Progress.empty') : '') +
                     (copy.lostSave ? ' · ' + t('show26Progress.lostSave') : ''));
                 option.value = copy.id;
                 select.appendChild(option);
@@ -2141,14 +2143,14 @@
                 lost.appendChild(make('p', 'set-help', progressDate(copy, true) + ': ' + t('show26Progress.lostSave')));
             lost.hidden = !copies.some(copy => copy.lostSave);
             select.dataset.copies = signature;
-            select.value = copies.some(copy => copy.id === chosen) ? chosen : copies[0]?.id || '';
+            select.value = copies.some(copy => copy.id === chosen) ? chosen : info.preferred ?? copies.find(copy => !copy.empty)?.id ?? '';
         }
         $('show26-progress-help').textContent = copies.length ?
             [t('show26Progress.help', { folder: info.folder }), t('show26Progress.onlyBefore')].join(' ') : t('show26Progress.none');
         $('show26-progress-select').hidden = $('show26-progress-folder').hidden = !copies.length;
         const button = $('show26-progress-put-back');
         button.hidden = !copies.length || !info.setUp || !!info.progress;
-        button.disabled = !!info.blocked || !!state.puttingBack;
+        button.disabled = !select.value || !!info.blocked || !!state.puttingBack;
     }
 
     async function refreshProgress() {
@@ -2900,6 +2902,11 @@
             cur().progressLater = true;
             paintProgressOffer(cur());
             $('play').focus({ preventScroll: true });
+        });
+        bind('show26-progress-copy', 'change', () => {
+            const select = $('show26-progress-copy');
+            select.dataset.chosen = select.value;
+            paintProgress();
         });
         bind('show26-progress-put-back', 'click', async () => {
             const copy = state.show26Progress?.copies.find(entry => entry.id === $('show26-progress-copy').value);

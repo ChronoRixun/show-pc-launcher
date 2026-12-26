@@ -75,9 +75,14 @@ namespace show26_progress
     std::vector<copy> copies(const fs::path& store);
     // The copies of a line that stay only because of a save that has disappeared since.
     std::set<std::string> with_lost_saves(const fs::path& store, const std::vector<copy>& all, const std::string& line);
-    // All its files are there with their hashes, or, quicker, with their sizes.
+    struct page_info
+    {
+        std::set<std::string> lost, empty;
+        std::string preferred;
+    };
+    page_info for_page(const fs::path& store, const std::vector<copy>& all, const std::string& line, const std::string& version);
+    // All its files are there with their hashes.
     bool intact(const fs::path& store, const copy& value);
-    bool present(const fs::path& store, const copy& value);
     // Puts a copy into a run without progress. "" on success, else a code for the page: progress, playing,
     // missing, damaged, newer, space, failed. Nothing is changed then, and never anything in the save keeper's folder.
     std::string put_back(const fs::path& store, const fs::path& run, const std::string& id, const std::string& version, bool keeper = false);

@@ -759,3 +759,90 @@ TEST(show26_progress_puts_back_a_file_where_a_folder_is_and_the_other_way_round)
         CHECK(show26_progress::recover(at.run) && read(at.run / "_trophy" / "other") == "a file" && !at.leftovers());
     }
 }
+
+TEST(show26_progress_skips_old_copies_with_only_a_name_and_settings)
+{
+    place at;
+    const auto fill = [&](const char* name, const std::size_t size) { write(at.run / name, std::string(size, 'x')); };
+    fill("_sd/savedata.blocks", 6);
+    fill("_sd/savedata.param", 1328);
+    fill("_sd/savedata/PLYA0001/META", 32);
+    fill("_sd/savedata/PLYA0001/SAVE_000", 19);
+    fill("_sd/savedata/PLYA0001/TITLE", 6);
+    fill("download0/ARENALOGOCACHE", 5056);
+    fill("download0/extra.dat", 89);
+    fill("download0/LG.DAT", 45);
+    fill("download0/id.dat", 8);
+    // The older launcher included the keeper lock and counted it as progress.
+    fill("_sd/placeholder", 0);
+    CHECK(at.keep() == kept::made);
+    const auto id = at.all().front().id;
+    const auto path = at.store / "copies/aaaa" / (id + ".json");
+    auto record = read(path);
+    const std::string old = "_sd/placeholder";
+    record.replace(record.find(old), old.size(), "_sd/kept/keeper.lock");
+    write(path, record);
+    const auto page = show26_progress::for_page(at.store, at.all(), "aaaa", "0.1.18");
+    CHECK(page.empty.contains(id) && page.preferred.empty());
+    at.set_up_again();
+    CHECK(at.put(id).empty() && !fs::exists(at.run / "_sd/kept/keeper.lock"));
+}
+
+TEST(show26_progress_prefers_known_saves_then_unknown_ones)
+{
+    place at;
+    const auto preferred = [&] { return show26_progress::for_page(at.store, at.all(), "aaaa", "0.1.18").preferred; };
+    for (const auto* kind : {"CARR", "FRAN", "SLID", "FUTURE"})
+    {
+        at.set_up_again();
+        complete_save(at.run / "_sd/savedata" / (std::string(kind) + "0001"), kind);
+        CHECK(at.keep(ending::closed, "bbbb") == kept::made);
+        if (std::string_view(kind) != "FUTURE") CHECK(preferred() == at.all().front().id);
+    }
+    const auto known = at.all()[1].id;
+    CHECK(preferred() == known && show26_progress::has_progress(at.run));
+    CHECK(at.put(known) == "progress");
+    at.set_up_again();
+    write(at.run / "dd-state.json", R"({"state":1})");
+    CHECK(at.keep() == kept::made);
+    const auto team = at.all().front();
+    CHECK(preferred() == team.id);
+    write(at.run / "dd-state.json", R"({"state":2})");
+    CHECK(at.keep(ending::crashed) == kept::made && preferred() == team.id);
+    write(at.blob(team, "dd-state.json"), R"({"state":3})");
+    CHECK(preferred() == at.all().front().id);
+    const auto newest = at.all().front();
+    show23::input_paths::handle held(CreateFileW(at.blob(newest, "dd-state.json").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr));
+    CHECK(preferred() == known);
+    const auto all = at.all();
+    const std::vector<show26_progress::copy> last{newest, all[2]};
+    CHECK(show26_progress::for_page(at.store, last, "aaaa", "0.1.18").preferred == all[2].id);
+    CHECK(show26_progress::for_page(at.store, {newest}, "aaaa", "0.1.18").preferred == newest.id);
+}
+
+TEST(show26_progress_empty_copies_do_not_use_a_slot_on_either_line)
+{
+    place at;
+    for (const auto* line : {"aaaa", "bbbb"})
+    {
+        for (int i = 0; i < 11; ++i)
+        {
+            at.set_up_again();
+            write(at.run / "_sd/savedata/SETT0001/SAVE_000", "settings");
+            write(at.run / "dd-state.json", std::string(R"({"state":)") + std::to_string(i) + "}");
+            CHECK(at.keep(ending::closed, line) == kept::made);
+            write(at.run / "dd-state.json", std::string(R"({"state":)") + std::to_string(i + 100) + "}");
+            CHECK(at.keep(ending::closed, line) == kept::made);
+            const auto path = at.store / "copies" / line / (at.all().front().id + ".json");
+            auto record = read(path);
+            record.replace(record.find("dd-state.json"), 13, "download0/old.dat");
+            write(path, record);
+        }
+    }
+    const auto all = at.all();
+    const auto page = show26_progress::for_page(at.store, all, "aaaa", "0.1.18");
+    CHECK(page.empty.size() == 2);
+    for (const auto* line : {"aaaa", "bbbb"})
+        CHECK(std::ranges::count_if(all, [&](const auto& value) { return value.line == line && !page.empty.contains(value.id); }) == 10);
+    CHECK(page.preferred == all[1].id);
+}

@@ -21,6 +21,7 @@
 #include <ranges>
 #include <set>
 #include <sstream>
+#include <utility>
 
 namespace show26_progress
 {
@@ -293,6 +294,43 @@ namespace show26_progress
             std::map<std::pair<std::string, std::uint64_t>, condition> known_;
         };
 
+        constexpr std::array save_kinds{"carr", "fran", "slid"};
+        constexpr std::string_view savedata = "_sd/savedata/";
+
+        bool real_kind(const std::string_view name)
+        {
+            const auto digit = name.find_first_of("0123456789");
+            return digit != name.npos && std::ranges::find(save_kinds, name.substr(0, digit)) != save_kinds.end();
+        }
+
+        // Check names first. Only a candidate for the page needs its saves and hashes checked.
+        enum class contents { real, unclear, nothing };
+        contents names_in(const fs::path& store, const copy& value)
+        {
+            auto result = contents::nothing;
+            for (const auto& item : value.files)
+            {
+                const auto path = utils::string::to_lower(item.path);
+                if (path.starts_with(keeper)) continue;
+                if (path == "dd-state.json") return contents::real;
+                if (path.starts_with(savedata))
+                {
+                    const auto name = std::string_view(path).substr(savedata.size());
+                    if (name.starts_with("plya") || name.starts_with("sett")) continue;
+                    if (real_kind(name.substr(0, name.find('/')))) return contents::real;
+                    result = contents::unclear;
+                }
+                else if ((path.starts_with("_sd/") && path != "_sd/savedata.blocks" && path != "_sd/savedata.param") ||
+                    path.starts_with("_sd_mem/") || path.starts_with("_sd_backup/")) result = contents::unclear;
+            }
+            if (result == contents::nothing)
+                for (const auto& item : value.files)
+                    if (!utils::string::to_lower(item.path).starts_with(keeper) &&
+                        paths::inspect(blob(store, item.sha256), true, true).error != paths::path_error::none)
+                        return contents::unclear;
+            return result;
+        }
+
         // The saves in a copy, each by its folder below _sd/savedata: careers, franchises, sliders. Not the
         // player's name and the settings, which every start makes. And the Diamond Dynasty progress.
         // `proven`: META holds the SHA-256 of SAVE_000, the progress is a whole JSON object. `present`: there is
@@ -306,7 +344,6 @@ namespace show26_progress
         };
         found_saves saves_of(const fs::path& store, const copy& value, const having how, conditions& check)
         {
-            constexpr std::string_view root = "_sd/savedata/";
             struct parts { const file* save{}; const file* meta{}; bool other{}; };
             std::map<std::string, parts> folders;
             found_saves result;
@@ -323,8 +360,8 @@ namespace show26_progress
                 if (item.size && lower == "dd-state.json" &&
                     (how == having::present || value.sound || (readable(item) && json_object(blob(store, item.sha256)))))
                     result.names.insert("dd-state");
-                if (!item.size || !lower.starts_with(root)) continue;
-                const auto rest = std::string_view(lower).substr(root.size());
+                if (!item.size || !lower.starts_with(savedata)) continue;
+                const auto rest = std::string_view(lower).substr(savedata.size());
                 const auto slash = rest.find('/');
                 if (slash == rest.npos) continue;
                 const auto leaf = rest.substr(slash + 1);
@@ -434,6 +471,7 @@ namespace show26_progress
             const auto& all = *known_copies;
             conditions check(store);
             std::map<std::string, std::size_t> good, other;
+            std::set<std::string> kept_empty;
             std::map<std::string, std::set<std::string>> lost;
             for (const auto& value : all)
             {
@@ -453,7 +491,9 @@ namespace show26_progress
             for (const auto& value : all)
             {
                 bool stays{};
-                if (value.good())
+                if (names_in(store, value) == contents::nothing)
+                    stays = kept_empty.insert(value.line).second;
+                else if (value.good())
                 {
                     auto& count = good[value.line];
                     stays = count < kept_good;
@@ -597,15 +637,6 @@ namespace show26_progress
             tidy(run);
             return true;
         }
-    }
-
-    bool present(const fs::path& store, const copy& value)
-    {
-        return std::ranges::all_of(value.files, [&](const file& item)
-        {
-            const auto there = paths::inspect(blob(store, item.sha256), true);
-            return there.error == paths::path_error::none && there.present && !there.directory && there.length == item.size;
-        });
     }
 
     std::uint64_t copy::bytes() const
@@ -781,6 +812,52 @@ namespace show26_progress
         if (mine.size() < 2) return {};
         conditions check(store);
         return last_of_lost(store, mine, having::likely, true, check).whole;
+    }
+
+    page_info for_page(const fs::path& store, const std::vector<copy>& all, const std::string& line, const std::string& version)
+    {
+        page_info page;
+        conditions check(store);
+        page.lost = last_of_lost(store, of_line(all, line), having::likely, true, check).whole;
+        std::vector<std::pair<const copy*, contents>> candidates;
+        for (const auto& value : all)
+        {
+            const auto names = names_in(store, value);
+            if (names == contents::nothing) page.empty.insert(value.id);
+            else if (!version.empty() && release_channel::compare(value.version, version) <= 0)
+                candidates.emplace_back(&value, names);
+        }
+
+        // A candidate that can't be read now comes last. A damaged one could never be put back.
+        std::string unreadable;
+        for (const auto kind : {contents::real, contents::unclear})
+            for (const bool good : {true, false})
+                for (auto& [value, names] : candidates)
+                {
+                    if (names != kind || value->good() != good) continue;
+                    auto wanted = *value;
+                    std::erase_if(wanted.files, [](const file& item) { return utils::string::to_lower(item.path).starts_with(keeper); });
+                    const auto state = check(wanted);
+                    if (state == condition::damaged) continue;
+                    if (state == condition::unclear)
+                    {
+                        if (unreadable.empty()) unreadable = value->id;
+                        continue;
+                    }
+                    if (kind == contents::real)
+                    {
+                        const auto saves = saves_of(store, wanted, having::likely, check);
+                        if (!saves.names.contains("dd-state") && !std::ranges::any_of(saves.names, real_kind))
+                        {
+                            names = contents::unclear;
+                            continue;
+                        }
+                    }
+                    page.preferred = value->id;
+                    return page;
+                }
+        page.preferred = unreadable;
+        return page;
     }
 
     bool intact(const fs::path& store, const copy& value)

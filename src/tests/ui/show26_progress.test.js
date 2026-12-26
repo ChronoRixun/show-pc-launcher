@@ -219,3 +219,24 @@ test('Show 26 settings without a copy explain when one is made', async () => {
     assert.equal(view.id('show26-progress-help').textContent, 'There are no copies yet. The launcher makes one after each session.');
     for (const name of ['select', 'folder', 'put-back']) assert.equal(view.id('show26-progress-' + name).hidden, true);
 });
+
+test('Show 26 selects the offered save and lets the player choose a settings-only copy', async () => {
+    const empty = { ...copy, id: 'empty', made: made + 86400, empty: true };
+    let reply = info({ copies: [empty, copy], preferred: 'one', offer: 'one' });
+    const view = open(() => reply);
+    await settle(view);
+    assert.equal(view.id('show26-progress-offer-text').textContent, offer);
+    view.id('game-settings-open').click();
+    await settle(view);
+    const select = view.id('show26-progress-copy');
+    assert.equal(select.value, 'one');
+    assert.match(select.options[0].textContent, / · only name and settings$/);
+    reply = info({ copies: [empty], preferred: '' });
+    view.id('game-settings-open').click();
+    await settle(view);
+    assert.equal(select.value, '');
+    assert.equal(view.id('show26-progress-put-back').disabled, true);
+    select.value = 'empty';
+    select.dispatchEvent(new view.window.Event('change'));
+    assert.equal(view.id('show26-progress-put-back').disabled, false);
+});

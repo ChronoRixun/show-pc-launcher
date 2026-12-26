@@ -2451,34 +2451,31 @@ namespace commands::show26_preview
             const bool progress = own || waits;
             if (waits) add_text(response, "keeper", keeper ? "waits" : "asking", a);
             const auto all = show26_progress::copies(store);
-            const auto usable = [&](const show26_progress::copy& value)
-            {
-                return set_up && release_channel::compare(value.version, place.version) <= 0;
-            };
             // The page asks often, and this reads the copies: only when they are other ones than last time, or after
             // a minute, in case one couldn't be read just then.
             static std::mutex lost_mutex;
-            static std::pair<std::string, std::set<std::string>> last_lost;
+            static std::pair<std::string, show26_progress::page_info> last_page;
             static std::chrono::steady_clock::time_point lost_read;
-            std::set<std::string> lost;
+            show26_progress::page_info page;
             {
-                auto which = place.line;
+                auto which = place.line + " " + (set_up ? place.version : "");
                 for (const auto& value : all) which += ' ' + value.id;
                 std::lock_guard lock(lost_mutex);
                 const auto now = std::chrono::steady_clock::now();
-                if (last_lost.first != which || now - lost_read > std::chrono::minutes(1))
+                if (last_page.first != which || now - lost_read > std::chrono::minutes(1))
                 {
-                    last_lost = {which, show26_progress::with_lost_saves(store, all, place.line)};
+                    last_page = {which, show26_progress::for_page(store, all, place.line, set_up ? place.version : "")};
                     lost_read = now;
                 }
-                lost = last_lost.second;
+                page = last_page.second;
             }
             rapidjson::Value list(rapidjson::kArrayType);
             for (const auto& value : all)
             {
                 rapidjson::Value item(rapidjson::kObjectType);
                 add_text(item, "id", value.id, a);
-                if (lost.contains(value.id)) item.AddMember("lostSave", true, a);
+                if (page.empty.contains(value.id)) item.AddMember("empty", true, a);
+                if (page.lost.contains(value.id)) item.AddMember("lostSave", true, a);
                 item.AddMember("made", value.made, a);
                 add_text(item, "version", value.version, a);
                 add_text(item, "kind", value.end == show26_progress::ending::crashed ? "crashed" : value.sound ? "" : "incomplete", a);
@@ -2488,11 +2485,8 @@ namespace commands::show26_preview
             response.AddMember("setUp", set_up, a);
             response.AddMember("progress", progress, a);
             add_text(response, "folder", path_to_utf8(store), a);
-            if (!set_up || progress || !idle) return;
-            auto offered = std::ranges::find_if(all, [&](const auto& value) { return value.good() && usable(value) && show26_progress::present(store, value); });
-            if (offered == all.end())
-                offered = std::ranges::find_if(all, [&](const auto& value) { return !value.good() && usable(value) && show26_progress::present(store, value); });
-            if (offered != all.end()) add_text(response, "offer", offered->id, a);
+            add_text(response, "preferred", page.preferred, a);
+            if (set_up && !progress && idle && !page.preferred.empty()) add_text(response, "offer", page.preferred, a);
         }
 
         std::string selected_render_fingerprint()
