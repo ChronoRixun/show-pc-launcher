@@ -590,7 +590,7 @@ test('outside games: other files from the program\'s folder are kept, and the pa
     assert.equal(view.id('outside-kept').hidden, true);
     view.set({ damaged: false, latest: '', playEnd: '', kept: 'D:\\Data\\0.5.0.kept-20261226' });
     await view.window.OutsideView.refresh();
-    assert.equal(view.id('outside-kept').textContent, "There were other files in the program's folder. Nothing was deleted: you find them in D:\\Data\\0.5.0.kept-20261226.");
+    assert.equal(view.id('outside-kept').textContent, "There were other files in the program's folder. Nothing was deleted: you'll find them in D:\\Data\\0.5.0.kept-20261226.");
 });
 
 const lines = view => ['outside-status', 'outside-first-start', 'outside-error', 'outside-copy-status']

@@ -4,7 +4,7 @@
             "outside": {
                 "noOther": "There's no other version yet.",
                 "next": "Next, choose your copy of the game below and check it. Then you can play.",
-                "kept": "There were other files in the program's folder. Nothing was deleted: you find them in {{folder}}.",
+                "kept": "There were other files in the program's folder. Nothing was deleted: you'll find them in {{folder}}.",
                 "chooseFolder": "Choose folder",
                 "chooseImage": "Choose .iso",
                 "lacks": "Version {{version}} can't run on this PC, because it needs {{what}}.",
