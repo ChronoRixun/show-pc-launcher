@@ -100,7 +100,7 @@ test('start over: Cancel is focused and Cancel, Escape and closing send no reque
 
 test('start over: uses the warning for the selected game', async () => {
     for (const [game, text] of [['show20', /team, cards, Stubs, packs, level/], ['show23', /online records/],
-        ['show24', /online records/], ['show26', /bats you earned in Diamond Dynasty/]]) {
+        ['show24', /team with its name and uniforms/], ['show26', /bats you earned in Diamond Dynasty/]]) {
         const view = open({ game });
         await prompt(view);
         assert.match(view.id('message-box-content').textContent, text);
@@ -160,7 +160,7 @@ test('start over: distinguishes no progress, a refusal and an unconfirmed result
 test('start over: all four languages have every new string', async () => {
     const view = open();
     await ready(view);
-    const keys = ['menu', 'title', 'warning', 'warning20', 'warning26', 'confirm', 'busy', 'running',
+    const keys = ['menu', 'title', 'warning', 'warning20', 'warning24', 'warning26', 'confirm', 'busy', 'running',
         'done', 'nothingToReset', 'unavailable', 'unconfirmed', 'openFolder', 'openLogs', 'folderUnavailable'];
     const i18n = view.window.LauncherI18n;
     const values = { game: 'Fixture Game' };

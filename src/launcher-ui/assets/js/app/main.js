@@ -386,7 +386,7 @@
         state.confirmingStartOver = true;
         let choice;
         try {
-            const variant = tile.desc.key === 'show20' ? 'warning20' : tile.desc.key === 'show26' ? 'warning26' : 'warning';
+            const variant = { show20: 'warning20', show24: 'warning24', show26: 'warning26' }[tile.desc.key] || 'warning';
             choice = await window.showMessageBox(t('startOver.title'),
                 t('startOver.' + variant, { game: tile.desc.displayName }),
                 [{ label: t('common.cancel'), cancel: true }, { label: t('startOver.confirm'), danger: true }]);
