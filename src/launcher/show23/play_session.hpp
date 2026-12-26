@@ -130,8 +130,9 @@ namespace show23
     bool local_server_ports_available(const games::game_descriptor& game = games::show23);
     const char* phase_name(play_phase phase);
     // How long Play waits for the local server's ports. Under Wine a first start can build the
-    // server's roster cache over a slow drive link (about 90 s measured), so it waits longer there.
-    std::chrono::milliseconds server_ready_timeout(bool wine);
+    // server's roster cache over a slow drive link (about 90 s measured), so it waits longer there,
+    // as it does for a server that builds its cards from the disc at its first start.
+    std::chrono::milliseconds server_ready_timeout(bool slow);
 
     play_result run_play(const play_request& request, const play_options& options);
     // Play for another game's descriptor: its own activity lock is the caller's. A test instance of a

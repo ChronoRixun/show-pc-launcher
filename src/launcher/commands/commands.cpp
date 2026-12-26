@@ -1626,7 +1626,9 @@ namespace commands
                                     const auto supports_mods = descriptor.mods && !edition && parts::supports_mod_overlay(runtime);
                                     show23::play_options options;
                                     options.ports = shape->ports;
-                                    options.ready_timeout = show23::server_ready_timeout(utils::nt::is_wine_environment());
+                                    // Show 21's server builds its cards from the disc at its first start. One that ends is noticed at once.
+                                    options.ready_timeout = show23::server_ready_timeout(utils::nt::is_wine_environment() ||
+                                        shape == descriptor.service_shape);
                                     if (&descriptor == &games::show24) options.online_match = &online_match;
                                     options.server_stop_wait = show24::online::stop_wait;
                                     options.online_timeout = show24::online::runtime_env_timeout;

@@ -60,6 +60,8 @@
     const windowsOnly = tile => tile.desc.key === 'show26' && tile.desc.wine === true;
     const isCurrent = tile => tile === cur();
     const tiles = () => state.games.map(game => state.tiles[game.key]);
+    // Show 21's server builds its cards from the disc at its first start: said when it takes more than ten seconds.
+    const longFirstServerStart = tile => tile.desc.key === 'show21' && tile.serverPolls > 40;
     const phaseActive = tile => !!(tile.play.phase && tile.play.phase !== 'idle');
     const playPhaseKey = phase => phase === 'editionOriginals' ? 'originals.checking' : 'play.' + phase;
     const cardsSupported = tile => tile.cards.supported ?? (tile.desc.key === show23Game.key);
@@ -451,7 +453,7 @@
             game.runtimeFresh ? t(game.runtimeFreshSource === 'channel' ? 'runtimeRepair.freshDownloaded' : 'runtimeRepair.fresh') :
             game.runtimeError ? t('runtimeRepair.problem', { detail: game.runtimeError }) :
             setUp && !ready ? t('inPlace.runtimeMissing') :
-            [game.firstStart && t('play.firstStart'), game.updated && !versionNote && t('play.baseOnly')].filter(Boolean).join(' ');
+            [(game.firstStart || longFirstServerStart(tile)) && t('play.firstStart'), game.updated && !versionNote && t('play.baseOnly')].filter(Boolean).join(' ');
         status('game-source-notice', unsupported ? '' : [sourceMessage, versionNote].filter(Boolean).join(' '));
         const cardNotice = tile.desc.key === 'show26' && !unsupported && game.cardUseNotice;
         let cardNoticeText = '';
@@ -3694,6 +3696,7 @@
         try {
             do {
                 tile.play = await run(tile.desc.commands.playStatus) || {};
+                tile.serverPolls = tile.play.phase === 'server' ? (tile.serverPolls || 0) + 1 : 0;
                 if (tile.desc.key === 'show26' && Object.hasOwn(tile.play, 'cardUseNotice'))
                     tile.game.cardUseNotice = tile.play.cardUseNotice;
                 if (tile.play.phase === 'editionOriginals') tile.game = await run(tile.desc.commands.status) || {};

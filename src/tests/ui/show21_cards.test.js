@@ -5,7 +5,7 @@ const beta = { supported: true };
 const offline = { supported: false, blocked: 'unsupported' };
 const pictureWords = /picture|image|imagen|imágenes|изображени/i;
 
-function open(cardStatus, language = 'en') {
+function open(cardStatus, language = 'en', play = null) {
     const calls = [];
     let cards = cardStatus;
     const view = page({
@@ -15,7 +15,8 @@ function open(cardStatus, language = 'en') {
             return {
                 'get-settings': { language },
                 'get-games': [{ key: 'show21', displayName: 'MLB The Show 21', updateVersion: '',
-                    features: { cardImport: true, setupPackages: false }, commands: { status: 'get-show21' } }],
+                    features: { cardImport: true, setupPackages: false }, commands: { status: 'get-show21', ...(play ? { play: 'play-show21', playStatus: 'get-play', stopPlay: 'stop-play' } : {}) } }],
+                'get-play': play && play(),
                 // The page never offers Start over for Show 21, even if a reply said so.
                 'get-show21': { ready: true, setUp: true, startOver: true },
                 'get-card-import': cards,
@@ -34,6 +35,22 @@ function shownText(view) {
     return ['cards-status', 'cards-note', 'cards-blocked', 'cards-progress-text', 'cards-result', 'import-cards']
         .map(id => view.id(id)).filter(element => !element.hidden).map(element => element.textContent).join(' ');
 }
+
+test('Show 21 says that a long first server start is normal', async () => {
+    let phase = 'server';
+    const view = open(beta, 'en', () => ({ phase }));
+    const notice = () => view.id('game-source-notice').textContent;
+    await view.clock.advance(0);
+    await view.clock.advance(5000);
+    assert.doesNotMatch(notice(), /few minutes/);
+    await view.clock.advance(7000);
+    assert.match(notice(), /The first launch can take a few minutes\./);
+    phase = 'playing';
+    await view.clock.advance(500);
+    assert.doesNotMatch(notice(), /few minutes/);
+    phase = 'idle';
+    await view.clock.advance(500);
+});
 
 test('Show 21 0.1.2 shows no cards at all and keeps its offline note', async () => {
     const view = open(offline);

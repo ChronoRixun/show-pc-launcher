@@ -799,9 +799,9 @@ namespace show23
         return run_game(game, request, options);
     }
 
-    std::chrono::milliseconds server_ready_timeout(const bool wine)
+    std::chrono::milliseconds server_ready_timeout(const bool slow)
     {
-        return wine ? std::chrono::seconds(300) : std::chrono::seconds(60);
+        return slow ? std::chrono::seconds(300) : std::chrono::seconds(60);
     }
 
 #ifdef LAUNCHER_UPDATE_FIXTURE

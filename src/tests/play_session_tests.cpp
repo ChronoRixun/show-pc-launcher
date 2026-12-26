@@ -685,7 +685,7 @@ TEST(play_times_out_and_stops_an_unready_server)
     CHECK(!f.pid("engine-pid"));
 }
 
-TEST(play_server_wait_is_longer_only_under_wine)
+TEST(play_server_wait_is_longer_only_when_asked)
 {
     CHECK(show23::server_ready_timeout(false) == std::chrono::seconds(60));
     CHECK(show23::server_ready_timeout(true) == std::chrono::seconds(300));
