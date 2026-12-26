@@ -250,6 +250,20 @@ TEST(support_redact_masks_account_numbers_in_every_form)
         CHECK(support::redact(kept, {}) == kept);
 }
 
+TEST(support_redact_masks_the_account_in_the_games_own_file_names)
+{
+    support::redactor log({});
+    CHECK(log.apply("Runtime: open(/download0/CBP13_81985529216486895.DAT) -> not found") ==
+        "Runtime: open(/download0/CBP13_demo-account.DAT) -> not found");
+    CHECK(log.apply("Runtime: open(/download0/US96_1234567890123456789.DAT)") == "Runtime: open(/download0/US96_account-1.DAT)");
+    CHECK(log.apply("/download0/AUDIOUNLOCKABLES_1234567890123456789.DAT accountId=1234567890123456789") ==
+        "/download0/AUDIOUNLOCKABLES_account-1.DAT accountId=account-1");
+    CHECK(log.apply("open(/download0/13_1234567890123456789_0/1)") == "open(/download0/13_account-1_0/1)");
+    for (const std::string kept : {"open(/download0/CBP13_0.DAT)", "open(/download0/0_0_0/1)", "open(/download0/US96_0.DAT)",
+        "Runtime: first start signed in: 10 kinds of player files taken over from offline play"})
+        CHECK(support::redact(kept, {}) == kept);
+}
+
 TEST(support_hide_folders_keeps_drive_own_subfolders_and_file_name)
 {
     const std::pair<std::string, std::string> samples[]{

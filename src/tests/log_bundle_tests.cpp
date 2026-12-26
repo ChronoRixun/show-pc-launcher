@@ -415,6 +415,29 @@ TEST(log_bundle_reports_system_and_show26_settings_with_fake_values)
     CHECK(!has_name(zip_names(result.path), "settings/mods.txt"));
 }
 
+TEST(log_bundle_takes_show21s_card_import_log_without_personal_folders)
+{
+    bundle_fixture fixture;
+    const auto name = std::string("card-import-4242-1000000-1.log");
+    // Python prints a path in an error with doubled backslashes.
+    std::string folder;
+    for (const char c : guest + "\\Show 21\\data\\import-cache") folder.append(c == '\\' ? 2 : 1, c);
+    bundle_fixture::write(fixture.logs() / name,
+        "import: page 1/125\r\nimport: page 2/125\r\nimport: network error: timed out\r\n"
+        "import: [WinError 5] Access is denied: '" + folder + "'\r\n"
+        "import: cards done 3115 cards\r\nimport: done 3115 cards\r\n");
+    // The downloaded card list is no log and stays on the player's PC.
+    bundle_fixture::write(fixture.root / "import-cache/2026-12-26/items-mlb_card.json", "[]");
+
+    const auto result = support::create_bundle(options_for(fixture));
+    CHECK(result.success);
+    CHECK(zip_names(result.path) == std::vector<std::string>({"README.txt", "logs/" + name}));
+    const auto entry = zip_entry(result.path, "logs/" + name);
+    CHECK(has(entry, "import: page 2/125\r\nimport: network error: timed out\r\n"));
+    CHECK(has(entry, "import: cards done 3115 cards\r\nimport: done 3115 cards\r\n"));
+    CHECK(!has(lower_copy(entry), lower_copy("FixtureUser")));
+}
+
 TEST(log_bundle_names_every_progress_copy_the_servers_write)
 {
     bundle_fixture fixture;

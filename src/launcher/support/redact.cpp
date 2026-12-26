@@ -400,6 +400,12 @@ namespace support
                 static const std::regex signed_in(R"(\] signed in as [^()]* \((0x[\da-fA-F]+)\))");
                 ids.capture(signed_in);
             }
+            if (line.find("download0") != line.npos)
+            {
+                // Signed in, the games keep small files under the account: US96_<account>.DAT, 0_<account>_0/1.
+                static const std::regex file(R"(\bdownload0[\\/]+\w*?_(\d{15,20})(?=[_.\\/]))");
+                ids.capture(file);
+            }
             // Whatever the line says around it, a whole number this long is an account. Memory addresses are
             // as long but start with a zero.
             for (std::size_t at = 0; at < line.size();)
