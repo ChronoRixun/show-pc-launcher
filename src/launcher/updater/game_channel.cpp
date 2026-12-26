@@ -185,14 +185,14 @@ namespace game_channel
                                  const fs::path& install, std::string_view launcher_version)
     {
         const auto newest = select_bundle(game, launcher_bundle);
-        auto status = parts::inspect_bundled_runtime(newest, install, launcher_version, {game.server_files, game.server_script});
+        auto status = parts::inspect_bundled_runtime(newest, install, launcher_version, game);
         if (status.ready || status.fresh || status.repairable) return status;
         const auto kit = kit_source(install, game.key);
-        if (!kit.empty()) return parts::inspect_bundled_runtime(kit, install, launcher_version, {game.server_files, game.server_script});
+        if (!kit.empty()) return parts::inspect_bundled_runtime(kit, install, launcher_version, game);
         const auto active = release_of(install);
         const auto matching = active.empty() ? fs::path{} : select_bundle(packages_root(), game.key, launcher_bundle, active);
         if (matching.empty() || matching == newest) return status;
-        auto repair = parts::inspect_bundled_runtime(matching, install, launcher_version, {game.server_files, game.server_script});
+        auto repair = parts::inspect_bundled_runtime(matching, install, launcher_version, game);
         return repair.repairable ? repair : status;
     }
 
@@ -494,7 +494,7 @@ namespace game_channel
                             std::string_view launcher_version, const cancel_check& cancelled)
     {
         namespace paths = show23::input_paths;
-        const parts::server_layout layout{game.server_files, game.server_script};
+        const parts::server_layout layout(game);
         if (kit.info.game != game.key || install.empty()) return "This test kit belongs to another game.";
         if (const auto error = parts::kit_base_error(install, kit.info.base, launcher_version, layout); !error.empty())
             return error;

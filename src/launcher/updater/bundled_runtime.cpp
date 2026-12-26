@@ -117,8 +117,9 @@ namespace parts
 
         bool complete_layout(const installed_runtime& runtime, const server_layout required)
         {
-            return matching_edition(runtime, required) && play_layout_error(runtime, required.script).empty() &&
-                lists_server_files(runtime, required.files);
+            const auto layout = runtime_layout(runtime, required);
+            return layout && matching_edition(runtime, required) && play_layout_error(runtime, layout->script).empty() &&
+                lists_server_files(runtime, layout->files);
         }
 
         bool copy_file_checked(const fs::path& source, const fs::path& target)
@@ -428,7 +429,8 @@ namespace parts
         }
 
         std::string publish_inactive_slot(const fs::path& bundle, const fs::path& install, const installed_runtime& source,
-                                          const std::string& release, std::string_view launcher_version, std::string_view script)
+                                          const std::string& release, std::string_view launcher_version,
+                                          const server_layout& required)
         {
             const slot_paths target(install, release), expected(bundle, release);
             const auto manifests = directory_at(target.manifests);
@@ -460,7 +462,7 @@ namespace parts
             const auto installed = read_runtime(install, release);
             std::string verification;
             if (!exact_manifests(target.manifests, expected.manifests) || !exact_runtime_files(installed) ||
-                !verify_play_runtime(installed, launcher_version, verification, script))
+                !verify_play_runtime(installed, launcher_version, verification, required))
                 return verification.empty() ? "The staged runtime did not match the bundle." : verification;
             return {};
         }
@@ -692,7 +694,7 @@ namespace parts
         const auto active = read_runtime(install);
         std::string verification;
         if (!matching_edition(active, required)) verification = "The active runtime belongs to another edition.";
-        else if (verify_play_runtime(active, launcher_version, verification, required.script))
+        else if (verify_play_runtime(active, launcher_version, verification, required))
         {
             runtime_check status{true, false, false, {}};
             const auto source = read_runtime(bundle);
@@ -737,7 +739,7 @@ namespace parts
         const auto ready = [&]
         {
             const auto active = read_runtime(install);
-            return matching_edition(active, required) && verify_play_runtime(active, launcher_version, verification, required.script);
+            return matching_edition(active, required) && verify_play_runtime(active, launcher_version, verification, required);
         };
         if (ready()) return true;
         if (!runtime_selection_missing(install) || !separate_roots(bundle, install)) return false;
@@ -852,7 +854,7 @@ namespace parts
 
         if (updating)
         {
-            if (const auto error = publish_inactive_slot(bundle, install, target, selection, launcher_version, required.script); !error.empty())
+            if (const auto error = publish_inactive_slot(bundle, install, target, selection, launcher_version, required); !error.empty())
                 return error;
             const auto history = ensure_directory(history_folder(install));
             if (!atomically_write(history, selection + ".txt", current + '\n'))
@@ -899,7 +901,7 @@ namespace parts
             supports_art_overlay_108(active) == supports_art_overlay_108(source) &&
             matching_edition(active, required) && offline_only(active) == offline_only(source) &&
             supports_card_import(active) == supports_card_import(source) &&
-            verify_play_runtime(active, launcher_version, verification, required.script)) return {};
+            verify_play_runtime(active, launcher_version, verification, required)) return {};
         if (const auto error = repair_error(install, source, active, release, launcher_version); !error.empty()) return error;
         if (runtime_process_running(active.root)) return "in-use";
 
@@ -933,6 +935,6 @@ namespace parts
             if (const auto error = repair_file(bundle, from, live.manifests / filename, bytes->size(), digest, replacement);
                 !error.empty()) return error;
         }
-        return verify_play_runtime(read_runtime(install), launcher_version, verification, required.script) ? std::string{} : verification;
+        return verify_play_runtime(read_runtime(install), launcher_version, verification, required) ? std::string{} : verification;
     }
 }

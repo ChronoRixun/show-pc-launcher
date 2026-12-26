@@ -130,6 +130,10 @@ namespace games
         std::vector<std::wstring> (*build_server_arguments)(const show23::play_request&,
             const std::filesystem::path&, std::uint16_t, bool) = nullptr;
         std::optional<roster_save_layout> roster_saves{};
+        // A game whose sets come with either of two server parts: this descriptor is the game with the
+        // offline-only-v1 part, service_shape the same game with the card-import-v1 part, whose server runs
+        // beside the game. parts::server_shape picks one by the installed server part.
+        const game_descriptor* service_shape = nullptr;
     };
 
     extern const game_descriptor show23;
@@ -140,6 +144,7 @@ namespace games
     extern const game_descriptor show20;
     bool show20_listed();
     extern const game_descriptor show21;
+    extern const game_descriptor show21_service; // show21's service_shape, not a game of its own
     bool show21_listed();
     extern const game_descriptor show22;
     bool show22_listed();

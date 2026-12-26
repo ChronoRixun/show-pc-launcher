@@ -1035,6 +1035,178 @@ TEST(show24_runtime_needs_each_file_its_server_reads)
     CHECK(!parts::stage_bundled_runtime(current.bundle, current.install, "0.1.1", show24));
 }
 
+namespace
+{
+    constexpr auto offline_flag = R"("offline_only_v1":true,)";
+    constexpr auto cards_flag = R"("card_import_v1":true,)";
+    // Newer than every made-up set here.
+    constexpr auto two_shape_launcher = "1.9.17-beta.1";
+
+    // A Show 21 server part: the offline one (Show 20's server, never started) or the one that runs beside
+    // the game, with the manifest flags its set declares.
+    void show21_server(fixture& f, bool service, std::string_view flags, std::string_view drop = {})
+    {
+        fs::remove_all(f.bundle / "runtime" / f.version / "server");
+        std::vector<const char*> files{"python/python.exe"};
+        if (service)
+            for (const auto* file : {"olserver.py", "card_import.py", "card_link.py", "manual_mode.py", "progress_file.py",
+                                     "pvp_match.py", "roster_decode.py", "content/CUSA25016/r1/manifest.json",
+                                     "replies/policy.view.xml", "tables/ol-messages-21.csv", "README.md", "LICENSE.txt"})
+                files.push_back(file);
+        else
+        {
+            files.push_back("server.py");
+            for (const auto* file : games::show21.server_files.files)
+                files.push_back(std::string_view(file) == "vendor/Crypto/" ? "vendor/Crypto/__init__.py" : file);
+        }
+        std::erase_if(files, [&](const char* file) { return file == drop; });
+        f.part("server", "server", files);
+        const auto manifest = f.bundle / "manifests" / f.version / "server.json";
+        write(manifest, read(manifest).insert(1, flags));
+    }
+}
+
+TEST(show21_moves_between_its_offline_and_card_import_server_parts)
+{
+    const auto& game = games::show21;
+    fixture old("0.1.2"), next("0.2.0-beta.1");
+    show21_server(old, false, offline_flag);
+    show21_server(next, true, cards_flag);
+    const auto& install = old.install;
+    const auto shape = [&] { return parts::server_shape(parts::read_runtime(install), game); };
+    const auto inspect = [&](const fixture& f) { return parts::inspect_bundled_runtime(f.bundle, install, two_shape_launcher, game); };
+    const auto change = [&](parts::runtime_change action)
+    {
+        return parts::change_runtime(next.bundle, install, two_shape_launcher, game, action);
+    };
+    const auto verified = [&]
+    {
+        std::string details;
+        return parts::verify_play_runtime(parts::read_runtime(install), two_shape_launcher, details, game);
+    };
+    const auto repairs = [&](const fixture& f, const char* file)
+    {
+        write(install / "runtime" / f.version / "server" / file, "bad");
+        CHECK(!verified() && inspect(f).repairable);
+        CHECK(parts::repair_bundled_runtime(f.bundle, install, two_shape_launcher, game).empty());
+        CHECK(verified() && inspect(f).ready);
+    };
+
+    // Set up with either one.
+    CHECK(parts::inspect_bundled_runtime(next.bundle, next.install, two_shape_launcher, game).fresh);
+    CHECK(parts::stage_bundled_runtime(next.bundle, next.install, two_shape_launcher, game));
+    CHECK(parts::server_shape(parts::read_runtime(next.install), game) == &games::show21_service);
+    CHECK(inspect(old).fresh);
+    CHECK(parts::stage_bundled_runtime(old.bundle, install, two_shape_launcher, game));
+    CHECK(shape() == &games::show21 && verified());
+    repairs(old, "server.py");
+
+    // Update, and back before the new server has run.
+    CHECK(inspect(next).ready && inspect(next).update_version == next.version);
+    CHECK(change(parts::runtime_change::update).empty());
+    CHECK(shape() == &games::show21_service && verified());
+    CHECK(read(install / "manifests/server-state-version.txt") == "0.1.2\n");
+    repairs(next, "card_link.py");
+    CHECK(inspect(next).rollback_version == old.version && !inspect(next).rollback_blocked);
+    CHECK(change(parts::runtime_change::rollback).empty());
+    CHECK(read(install / "manifests/runtime.txt") == "0.1.2\n");
+    CHECK(shape() == &games::show21 && verified());
+
+    // Forward again; once Play has recorded the running server, the way back is closed.
+    CHECK(change(parts::runtime_change::update).empty());
+    CHECK(parts::remember_server_state_version(install, next.version));
+    CHECK(inspect(next).ready && inspect(next).rollback_version.empty() && inspect(next).rollback_blocked);
+    CHECK(!change(parts::runtime_change::rollback).empty());
+    CHECK(read(install / "manifests/runtime.txt") == "0.2.0-beta.1\n" && verified());
+}
+
+TEST(show21_refuses_a_server_part_of_neither_or_both_shapes)
+{
+    const auto& game = games::show21;
+    const auto both = std::string(offline_flag) + cards_flag;
+    for (const bool service : {false, true})
+        for (const auto& flags : {std::string{}, both, std::string(service ? offline_flag : cards_flag)})
+        {
+            fixture old("0.1.2"), next("0.2.0-beta.1");
+            show21_server(next, service, flags);
+            CHECK(!parts::inspect_bundled_runtime(next.bundle, next.install, two_shape_launcher, game).fresh);
+            CHECK(!parts::stage_bundled_runtime(next.bundle, next.install, two_shape_launcher, game));
+            CHECK(!fs::exists(next.install / "manifests/runtime.txt"));
+            // As an update it is neither offered nor taken, and the installed runtime stays.
+            show21_server(old, false, offline_flag);
+            CHECK(parts::stage_bundled_runtime(old.bundle, old.install, two_shape_launcher, game));
+            const auto status = parts::inspect_bundled_runtime(next.bundle, old.install, two_shape_launcher, game);
+            CHECK(status.ready && status.update_version.empty());
+            CHECK(!parts::change_runtime(next.bundle, old.install, two_shape_launcher, game, parts::runtime_change::update).empty());
+            CHECK(read(old.install / "manifests/runtime.txt") == "0.1.2\n");
+        }
+
+    // An installed server manifest that lost its flag does not play, says why, and can be repaired.
+    fixture f("0.1.2");
+    show21_server(f, false, offline_flag);
+    CHECK(parts::stage_bundled_runtime(f.bundle, f.install, two_shape_launcher, game));
+    const auto manifest = f.install / "manifests/0.1.2/server.json";
+    auto text = read(manifest);
+    text.erase(text.find(offline_flag), std::string_view(offline_flag).size());
+    write(manifest, text);
+    CHECK(!parts::server_shape(parts::read_runtime(f.install), game));
+    const auto damaged = parts::inspect_bundled_runtime(f.bundle, f.install, two_shape_launcher, game);
+    CHECK(!damaged.ready && damaged.repairable);
+    CHECK(damaged.message == "The server manifest must declare either offline-only play or card import.");
+    CHECK(parts::repair_bundled_runtime(f.bundle, f.install, two_shape_launcher, game).empty());
+    CHECK(parts::server_shape(parts::read_runtime(f.install), game) == &game);
+    // Without any runtime the message is the usual one.
+    std::string details;
+    CHECK(!parts::verify_play_runtime({}, two_shape_launcher, details, game) && details == "No active runtime to verify.");
+}
+
+TEST(show21_card_import_server_needs_each_file_it_reads)
+{
+    for (const auto* missing : {"olserver.py", "card_import.py", "card_link.py", "manual_mode.py", "progress_file.py",
+                                "pvp_match.py", "roster_decode.py", "content/CUSA25016/r1/manifest.json",
+                                "replies/policy.view.xml", "tables/ol-messages-21.csv", "python/python.exe"})
+    {
+        fixture f("0.2.0-beta.1");
+        show21_server(f, true, cards_flag, missing);
+        CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, two_shape_launcher, games::show21));
+        CHECK(!fs::exists(f.install / "manifests/runtime.txt"));
+    }
+}
+
+TEST(show21_cards_need_the_card_import_server_part)
+{
+    const auto& game = games::show21;
+    fixture offline("0.1.2"), service("0.2.0-beta.1");
+    show21_server(offline, false, offline_flag);
+    show21_server(service, true, cards_flag);
+    std::string message;
+    // The offline part also lists a card_import.py: Show 20's, which this game never runs.
+    CHECK(!parts::card_server_supported(parts::read_runtime(offline.bundle), game));
+    CHECK(!parts::verify_card_import_runtime(parts::read_runtime(offline.bundle), two_shape_launcher, message, game));
+    CHECK(parts::card_server_supported(parts::read_runtime(service.bundle), game));
+    CHECK(parts::verify_card_import_runtime(parts::read_runtime(service.bundle), two_shape_launcher, message, game));
+    CHECK(!parts::card_server_supported({}, game));
+}
+
+TEST(only_show21_has_a_second_server_shape)
+{
+    for (const auto* game : {&games::show20, &games::show22, &games::show23, &games::show24, &games::show24intl,
+                             &games::show21_service})
+    {
+        CHECK(!game->service_shape);
+        CHECK(parts::server_shape({}, *game) == game);
+    }
+    CHECK(games::show21.service_shape == &games::show21_service);
+    // Show 22 installs its set as before, whatever the server part declares.
+    for (const auto* flags : {"", offline_flag})
+    {
+        fixture f("0.1.2");
+        show21_server(f, false, flags);
+        CHECK(parts::stage_bundled_runtime(f.bundle, f.install, two_shape_launcher, games::show22));
+        CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, two_shape_launcher, games::show22).ready);
+    }
+}
+
 TEST(bundled_part_badge_requires_manifest_and_regular_listed_files)
 {
     fixture f;

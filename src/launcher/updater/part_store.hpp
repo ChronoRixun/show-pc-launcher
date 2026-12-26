@@ -86,9 +86,18 @@ namespace parts
     {
         server_files files;
         std::string_view script;
+        // Set for a game with two server shapes: each runtime is then held to the shape of its own server part.
+        const games::game_descriptor* game{};
 
         server_layout(server_files required, std::string_view entry = "olserver.py") : files(required), script(entry) {}
+        server_layout(const games::game_descriptor& descriptor) : files(descriptor.server_files),
+            script(descriptor.server_script), game(descriptor.service_shape ? &descriptor : nullptr) {}
     };
+    // The game as this runtime's server part makes it: `game` itself, or its service_shape. Null when the
+    // game has two shapes and the server part declares neither of them, or both.
+    const games::game_descriptor* server_shape(const installed_runtime& runtime, const games::game_descriptor& game);
+    // The files and script this runtime's server part must have; empty when server_shape is null.
+    std::optional<server_layout> runtime_layout(const installed_runtime& runtime, const server_layout& required);
     bool lists_server_files(const installed_runtime& runtime, server_files required);
     runtime_check inspect_bundled_runtime(const std::filesystem::path& bundle, const std::filesystem::path& install,
                                           std::string_view launcher_version, server_layout required);
@@ -106,6 +115,8 @@ namespace parts
                                        std::string_view launcher_version, server_layout required);
     bool has_bundled_part(const installed_runtime& bundle, id part);
     bool card_server_supported(const installed_runtime& runtime, server_files required);
+    // As above for a game; one with two server shapes imports cards only with its service_shape installed.
+    bool card_server_supported(const installed_runtime& runtime, const games::game_descriptor& game);
     bool verify_card_import_runtime(const installed_runtime& runtime, std::string_view launcher_version,
                                     std::string& message, const games::game_descriptor& game = games::show23,
                                     const std::function<bool()>& cancel = {});
@@ -114,12 +125,13 @@ namespace parts
     std::string play_layout_error(const installed_runtime& runtime, std::string_view script = "olserver.py");
     bool verify_play_runtime(const installed_runtime& runtime, std::string_view launcher_version, std::string& message,
                              std::string_view script = "olserver.py", const std::function<bool()>& cancel = {});
+    bool verify_play_runtime(const installed_runtime& runtime, std::string_view launcher_version, std::string& message,
+                             const server_layout& required, const std::function<bool()>& cancel = {});
     std::string server_state_error(const std::filesystem::path& install, std::string_view server_version);
     // Caller holds the exclusive lease, or a shared lease and the Play activity lock.
     bool remember_server_state_version(const std::filesystem::path& install, std::string_view server_version);
 
     bool ready(const installed_runtime& runtime);
     bool runtime_ready(const installed_runtime& runtime);
-    // script: the entry file of the game's own server.
-    std::string verify_files(const installed_runtime& runtime, std::string_view script, const std::function<bool()>& cancel = {});
+    std::string verify_files(const installed_runtime& runtime, const server_layout& required, const std::function<bool()>& cancel = {});
 }

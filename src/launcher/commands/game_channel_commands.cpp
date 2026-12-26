@@ -253,8 +253,7 @@ namespace commands::game_channel_commands
             if (!canceled && result.error.empty() && !first_install.empty() &&
                 (!state.hooks.idle() || install_of(state) != first_install ||
                     game.inspect(first_install).state != show23::record_state::ready ||
-                    !parts::stage_bundled_runtime(result.bundle, first_install, launcher_update::running_version(),
-                        {game.server_files, game.server_script})))
+                    !parts::stage_bundled_runtime(result.bundle, first_install, launcher_update::running_version(), game)))
                 result.error = "install-failed";
             {
                 std::lock_guard lock(state.mutex);
@@ -466,7 +465,7 @@ namespace commands::game_channel_commands
                         else if (kind == test_kit::package::kind::refused) error = std::move(kit->error);
                         else
                         {
-                            error = parts::kit_base_error(install, kit->info.base, launcher, {game.server_files, game.server_script});
+                            error = parts::kit_base_error(install, kit->info.base, launcher, game);
                             if (error.empty()) phase = "confirm";
                         }
                     }

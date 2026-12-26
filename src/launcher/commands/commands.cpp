@@ -534,7 +534,7 @@ namespace commands
         bool prepare_runtime(const std::filesystem::path& install, const games::game_descriptor& game)
         {
             if (!versioned_start::unlocked()) return false;
-            return parts::stage_bundled_runtime(bundle_root(game), install, launcher_update::running_version(), {game.server_files, game.server_script});
+            return parts::stage_bundled_runtime(bundle_root(game), install, launcher_update::running_version(), game);
         }
 
         parts::runtime_check inspect_play_runtime(const show23::fs::path& install, const games::game_descriptor& game)
@@ -998,8 +998,8 @@ namespace commands
                         const auto version = launcher_update::running_version();
                         const auto bundle = action ? bundle_root(descriptor) :
                             game_channel::repair_bundle(descriptor, launcher_bundle(descriptor), install);
-                        error = action ? parts::change_runtime(bundle, install, version, {descriptor.server_files, descriptor.server_script}, *action, target) :
-                            parts::repair_bundled_runtime(bundle, install, version, {descriptor.server_files, descriptor.server_script});
+                        error = action ? parts::change_runtime(bundle, install, version, descriptor, *action, target) :
+                            parts::repair_bundled_runtime(bundle, install, version, descriptor);
                         checked = inspect_play_runtime(install, descriptor);
                         if (action && error.empty())
                         {
@@ -1417,9 +1417,9 @@ namespace commands
                             if (!canceled())
                             {
                                 if (&descriptor == &games::show23)
-                                    outcome = parts::verify_files(parts::installed(), descriptor.server_script, canceled);
+                                    outcome = parts::verify_files(parts::installed(), descriptor, canceled);
                                 else if (const auto install = descriptor.install_folder())
-                                    outcome = parts::verify_files(parts::read_runtime(*install), descriptor.server_script, canceled);
+                                    outcome = parts::verify_files(parts::read_runtime(*install), descriptor, canceled);
                             }
                         }
                         catch (...) { outcome = "Could not verify the runtime files."; }

@@ -22,6 +22,9 @@ namespace games
             {10'759'439, "c507e17ef32dbaf66820c5cbf793f912be468850a992e8bed953f452abcccd84"},
             54'255, 89'466'126'814
         }};
+        // The modules, content, replies and message tables of the server that runs beside the game.
+        constexpr std::array service_files{"card_import.py", "card_link.py", "manual_mode.py", "progress_file.py",
+            "pvp_match.py", "roster_decode.py", "content/", "replies/", "tables/"};
     }
 
     bool show21_listed()
@@ -80,5 +83,15 @@ namespace games
         .verify = callbacks::verify,
         .play = callbacks::play,
         .build_launch_plan = callbacks::build_launch_plan,
+        .service_shape = &show21_service,
     };
+
+    constexpr game_descriptor show21_service = []
+    {
+        auto game = show21;
+        game.service_shape = nullptr;
+        game.server_script = "olserver.py";
+        game.server_files = server_requirements(service_files);
+        return game;
+    }();
 }

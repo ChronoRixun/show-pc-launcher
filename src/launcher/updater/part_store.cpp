@@ -190,6 +190,22 @@ namespace parts
         return runtime.error.empty() && server && server->card_import;
     }
 
+    const games::game_descriptor* server_shape(const installed_runtime& runtime, const games::game_descriptor& game)
+    {
+        if (!game.service_shape) return &game;
+        const auto cards = supports_card_import(runtime);
+        if (cards == offline_only(runtime)) return nullptr;
+        return cards ? game.service_shape : &game;
+    }
+
+    std::optional<server_layout> runtime_layout(const installed_runtime& runtime, const server_layout& required)
+    {
+        if (!required.game) return required;
+        const auto* shape = server_shape(runtime, *required.game);
+        if (!shape) return std::nullopt;
+        return server_layout(shape->server_files, shape->server_script);
+    }
+
     fs::path component_folder(const installed_runtime& runtime, const id part)
     {
         if (part == id::profile) return runtime.root / "tools" / "profile";
@@ -221,11 +237,19 @@ namespace parts
         return script.error == show23::input_paths::path_error::none && script.present && !script.directory;
     }
 
+    bool card_server_supported(const installed_runtime& runtime, const games::game_descriptor& game)
+    {
+        const auto* shape = server_shape(runtime, game);
+        return shape && (!game.service_shape || shape == game.service_shape) &&
+            card_server_supported(runtime, shape->server_files);
+    }
+
     bool verify_card_import_runtime(const installed_runtime& runtime, const std::string_view launcher_version,
                                     std::string& message, const games::game_descriptor& game, const std::function<bool()>& cancel)
     {
         if (!verify_runtime(runtime, launcher_version, message, cancel)) return false;
-        if (!card_server_supported(runtime, game.server_files))
+        const auto* shape = server_shape(runtime, game);
+        if (!shape || !card_server_supported(runtime, game))
         {
             message = "The installed server does not support the card importer.";
             return false;
@@ -234,7 +258,7 @@ namespace parts
         message = server_state_error(runtime.root.parent_path().parent_path(), server.version);
         if (!message.empty()) return false;
         const auto& files = server.files;
-        for (const auto* required : {game.server_python, game.server_script, "card_import.py"})
+        for (const auto* required : {shape->server_python, shape->server_script, "card_import.py"})
         {
             if (std::ranges::any_of(files, [&](const auto& file) { return file.path == required; })) continue;
             message = "The server manifest does not cover the card importer.";
@@ -304,5 +328,16 @@ namespace parts
         if (message.empty())
             message = server_state_error(runtime.root.parent_path().parent_path(), runtime.manifests[index(id::server)]->version);
         return message.empty() && verify_runtime(runtime, launcher_version, message, cancel);
+    }
+
+    bool verify_play_runtime(const installed_runtime& runtime, const std::string_view launcher_version, std::string& message,
+                             const server_layout& required, const std::function<bool()>& cancel)
+    {
+        if (const auto layout = runtime_layout(runtime, required))
+            return verify_play_runtime(runtime, launcher_version, message, layout->script, cancel);
+        if (!runtime.error.empty()) message = runtime.error;
+        else if (runtime.root.empty()) message = "No active runtime to verify.";
+        else message = "The server manifest must declare either offline-only play or card import.";
+        return false;
     }
 }
