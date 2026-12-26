@@ -238,6 +238,9 @@ def check(work, exe, env, name, screenshots=None):
         state = status(lambda state: state["lacks"] == ["avx2"])
         shown("outside-status", "Version 0.5.0 can't run on this PC, because it needs a processor with AVX2.")
         assert launcher.evaluate("document.getElementById('outside-download').hidden"), "the download is still offered"
+        color = "getComputedStyle(document.getElementById('%s')).color"
+        assert launcher.evaluate(color % "outside-status") == launcher.evaluate(color % "outside-error") != launcher.evaluate(
+            color % "outside-copy-status"), "the sentence isn't in the warning colour"
         assert launcher.command("download-outside", {**game, "version": "0.5.0"}) is False, "a download that can't work was started"
         shot("1-lacks")
         # The list changes after the page was shown: the click asks again and stops.
