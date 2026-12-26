@@ -324,9 +324,7 @@ namespace show23
 
     bool cards_available(const parts::installed_runtime& runtime, const games::game_descriptor& game)
     {
-        // Show 21's offline server part lists a card_import.py too, but has no cards to use it for.
-        return parts::card_server_supported(runtime, game.server_files) &&
-            (&game != &games::show21 || !parts::offline_only(runtime));
+        return parts::card_server_supported(runtime, game);
     }
 
     std::optional<card_status> read_card_status(const fs::path& install, const games::game_descriptor& game)

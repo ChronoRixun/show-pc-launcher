@@ -981,8 +981,13 @@ TEST(show21_cards_need_the_server_with_diamond_dynasty)
     fixture beta("0.2.0-beta.1");
     fs::remove_all(beta.bundle / "runtime" / beta.version / "server");
     beta.part("server", "server", {"python/python.exe", "olserver.py", "card_import.py", "card_link.py"});
-    const auto current = parts::read_runtime(beta.bundle);
+    auto current = parts::read_runtime(beta.bundle);
     CHECK(current.error.empty());
+    auto& new_server = current.manifests[parts::index(parts::id::server)];
+    CHECK(new_server);
+    if (!new_server) return;
+    CHECK(!show23::cards_available(current, game)); // it doesn't say which of the two servers it is
+    new_server->card_import = true;
     CHECK(show23::cards_available(current, game));
     // A listed importer that is gone from the disk is not offered.
     CHECK(fs::remove(current.root / "server/card_import.py"));

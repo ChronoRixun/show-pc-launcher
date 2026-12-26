@@ -461,7 +461,7 @@ namespace commands
                                 {
                                     std::lock_guard lock(verify.mutex);
                                     (step == cards ? card_progress : ratings_progress) = next;
-                                }, descriptor, step);
+                                }, *parts::server_shape(runtime, descriptor), step); // never null: verified above
                                 if (step == ratings || !has_ratings || std::string_view(outcome.status) != "complete") break;
                                 std::lock_guard lock(verify.mutex);
                                 if (!card_request.wanted()) break;
