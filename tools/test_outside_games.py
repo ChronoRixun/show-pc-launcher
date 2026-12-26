@@ -184,6 +184,21 @@ class OutsideGames(unittest.TestCase):
         self.assertEqual(found, ["Play.bat: has a value shaped like a disc key", "Play.bat: a second program or script"])
         self.assertNotIn(value.decode(), " ".join(found))
 
+    def test_names_have_to_be_stored_as_utf8(self):
+        file = self.temp / "example.zip"
+        with zipfile.ZipFile(file, "w") as archive:
+            archive.writestr("Example.exe", b"program")
+            archive.writestr("L\u00e9eme.txt", b"read me")
+        self.assertEqual(tool.check_archive(file, "Example.exe")[0:0], [])
+        data = file.read_bytes()
+        name = "L\u00e9eme.txt".encode()
+        # As an old packer writes it: without the UTF-8 flag and in the DOS code page, one byte shorter.
+        self.assertIn(name, data)
+        old = made_up_zip([("Example.exe", b"program"), ("LXeme.txt", b"read me")]).replace(b"LXeme.txt", b"L\x82eme.txt")
+        file.write_bytes(old)
+        with self.assertRaisesRegex(tool.Failure, "isn't stored as UTF-8"):
+            tool.check_archive(file, "Example.exe")
+
     def test_key_shaped_values_are_counted_in_files_of_any_size(self):
         value, longer = b"a1" * 16, b"c" * 64
         controller = b"03000000" + b"5" * 24 + b",Example Pad,a:b0,b:b1,platform:Windows,"
@@ -292,9 +307,10 @@ class Upload(unittest.TestCase):
         path.with_name(path.name + ".sig").write_bytes(base64.b64encode(mirror["ed25519_sign"](seed, tool.DOMAIN + path.read_bytes())) + b"\n")
         return path
 
-    def upload(self, path, publish=None, fetch=None, wait=20, base=None, pub=None):
+    def upload(self, path, publish=None, fetch=None, wait=20, base=None, pub=None, unwithdraw=None):
         lines = []
-        args = SimpleNamespace(list=str(path), site=str(self.site), publish=publish, wait=wait, base_url=base or self.BASE, pub=pub or self.keys)
+        args = SimpleNamespace(list=str(path), site=str(self.site), publish=publish, wait=wait, base_url=base or self.BASE, pub=pub or self.keys,
+                               unwithdraw=unwithdraw)
         done = tool.upload(args, fetch=fetch or self.fetch, assets=lambda repo, tag: self.on_github.get((repo, tag), {}),
                            sleep=lambda _: None, log=lines.append)
         return done, "\n".join(lines)
@@ -431,7 +447,9 @@ class Upload(unittest.TestCase):
         self.assertIn("from sequence 4 to the content of sequence 2", text)
         games = {game["game"]: game for game in document["games"]}
         self.assertEqual([release["version"] for release in games["show16"]["releases"]], ["0.5.1"])
-        self.assertEqual(games["show16"]["withdrawn"], ["0.5.0"], "what turned out bad since then stays bad")
+        self.assertEqual(games["show16"]["withdrawn"], ["0.5.0", "0.5.2"], "what turned out bad since then stays bad, and so does the reason to go back")
+        self.assertIn("0.5.2 counts as withdrawn now", text)
+        self.assertIn("change the approved file the same way", text)
         self.assertEqual((games["show15"]["offered"], games["show15"]["withdrawn"]), (False, ["0.8.1"]))
         self.assertIn("LIVE and read back: sequence 5", self.publish(self.sign(path)))
 
@@ -439,7 +457,49 @@ class Upload(unittest.TestCase):
         self.publish(self.make([self.version("0.5.1")]))
         self.publish(self.make([self.version("0.5.2")], withdrawn=["0.5.1"]))
         game = self.restore()[1]["games"][0]
-        self.assertEqual((game["releases"], game["withdrawn"]), ([], ["0.5.1"]))
+        self.assertEqual((game["releases"], game["withdrawn"]), ([], ["0.5.1", "0.5.2"]))
+
+    def test_the_way_back_isnt_undone_by_the_next_routine_build(self):
+        good, bad = self.version("0.5.1"), self.version("0.5.2")
+        self.publish(self.make([good]))
+        self.publish(self.make([bad, good]))
+        self.publish(self.sign(self.restore()[0]))
+        # Nobody changed the approved file: the weekly build would offer the bad version again.
+        routine = self.make([bad, good])
+        self.refused("show16: 0.5.2 is withdrawn in the live list and not in this one", routine, hashlib.sha256(routine.read_bytes()).hexdigest())
+        self.refused("0.5.2 is withdrawn in the live list", routine, unwithdraw=["0.5.1"])
+        self.assertIn("LIVE", self.publish(self.make([good], withdrawn=["0.5.2"])))
+        # On purpose it is possible, by name. And going back twice doesn't bring the bad one again.
+        self.assertIn("DRY RUN", self.upload(self.make([bad, good]), unwithdraw=["0.5.2"])[1])
+        self.assertNotIn("0.5.2", [release["version"] for release in self.restore()[1]["games"][0]["releases"]])
+
+    def test_a_number_never_gets_another_file(self):
+        self.publish(self.make([self.version("0.5.2")]))
+        changed = {**self.version("0.5.2"), "sha256": "b" * 64}
+        self.on_github["kelvin-quida/mlb-16-recomp", "0.5.2"][changed["name"]] = (1000, "b" * 64)
+        self.refused("live with another SHA-256", self.make([changed]))
+
+    def test_other_line_ends_in_the_checkout_dont_lock_the_tool(self):
+        self.git(self.site, "config", "--local", "core.autocrlf", "true")
+        self.publish(self.make([self.version("0.5.1")]))
+        listed = self.site / "v1/outside-games.json"
+        listed.unlink()
+        self.git(self.site, "checkout", "--", "v1/outside-games.json")
+        self.assertIn(b"\r\n", listed.read_bytes())
+        self.assertIn("LIVE", self.publish(self.make([self.version("0.5.2"), self.version("0.5.1")])))
+
+    def test_the_way_back_passes_over_lists_signed_with_an_old_key(self):
+        self.publish(self.make([self.version("0.5.0")]))
+        both = self.keys + [base64.b64encode(mirror["ed25519_public_key"](self.OTHER)).decode()]
+        self.keys = both
+        self.publish(self.make([self.version("0.5.1"), self.version("0.5.0")], seed=self.OTHER))
+        self.publish(self.make([self.version("0.5.2"), self.version("0.5.1"), self.version("0.5.0")], seed=self.OTHER))
+        self.keys = both[1:]  # the first key isn't used any more
+        path, document, text = self.restore()
+        self.assertEqual([release["version"] for release in document["games"][0]["releases"]], ["0.5.1", "0.5.0"])
+        self.publish(self.sign(path, self.OTHER))
+        self.publish(self.make([self.version("0.5.3")], withdrawn=["0.5.2"], seed=self.OTHER))
+        self.assertIn("LIVE", self.publish(self.sign(self.restore("--off")[0], self.OTHER)))
 
     def test_switching_everything_off(self):
         with self.assertRaisesRegex(tool.Failure, "no list is live"):

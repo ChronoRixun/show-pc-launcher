@@ -295,6 +295,12 @@ def check_archive(path, program):
             parts = (name[:-1] if folder else name).split("/")
             if not all(safe_part(part) for part in parts):
                 raise Failure(f"unsafe name {name!r}")
+            if not entry.flag_bits & 0x800:
+                # Python reads such a name in the old DOS code page. The launcher takes it only when it is UTF-8.
+                try:
+                    name.encode("cp437").decode("utf-8")
+                except UnicodeError:
+                    raise Failure(f"{name}: the name isn't stored as UTF-8, so the launcher can't unpack this ZIP") from None
             if entry.flag_bits & 1:
                 raise Failure(f"{name} is encrypted")
             if entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
@@ -434,6 +440,20 @@ def upload(args, fetch=None, assets=None, sleep=None, log=print):
         return False
     if live and document["sequence"] <= live["sequence"]:
         raise Failure(f"sequence {document['sequence']} isn't higher than the live list's {live['sequence']}; build it with --previous")
+    # What players were told must not be taken back by accident, for instance by building from an approved file
+    # that nobody changed after a withdrawal.
+    now_listed = {game["game"]: game for game in document["games"]}
+    for game in live["games"] if live else []:
+        new = now_listed.get(game["game"], {"withdrawn": [], "releases": []})
+        lost = [version for version in game["withdrawn"] if version not in new["withdrawn"]]
+        if lost and lost != (args.unwithdraw or []):
+            raise Failure(f"{game['game']}: {', '.join(lost)} is withdrawn in the live list and not in this one. Correct the approved "
+                          f"file, or say it with --unwithdraw {' --unwithdraw '.join(lost)}")
+        files = {release["version"]: release["sha256"] for release in game["releases"]}
+        for release in new["releases"]:
+            if files.get(release["version"], release["sha256"]) != release["sha256"]:
+                raise Failure(f"{game['game']} {release['version']} is live with another SHA-256. Who has it would never get the new file, "
+                              "because launchers go by the number: the author has to give it a new one")
     for game in document["games"]:
         for release in game["releases"] if game["offered"] else []:
             found = assets(game["repo"], release["tag"]).get(release["name"])
@@ -466,7 +486,8 @@ def upload(args, fetch=None, assets=None, sleep=None, log=print):
     if git(site, "rev-list", "--count", "@{upstream}..HEAD", capture=True).strip() != "0":
         raise Failure(f"{site} has commits that were never pushed; look at them first")
     target = site / folder / FILE_NAME
-    if (target.read_bytes() if target.is_file() else None) != (live_files[0] if live_files else None):
+    # The committed bytes: in the working folder Git may have changed the line ends.
+    if file_at(site, "HEAD", names[0]) != (live_files[0] if live_files else None):
         raise Failure("the site's checkout and the live list differ; somebody may just be publishing. Nothing was changed")
     before = git(site, "rev-parse", "HEAD", capture=True).strip()
     try:
@@ -526,22 +547,33 @@ def restore(args, fetch=None):
             body, signature = file_at(site, commit, name), file_at(site, commit, name + ".sig")
             if body is None or signature is None:
                 continue
-            earlier = check_list(body, signature, keys, now=0)
+            try:
+                earlier = check_list(body, signature, keys, now=0)
+            except Failure as error:
+                print(f"skipped {commit[:8]}: {error}")  # signed with a key that isn't used any more, for instance
+                continue
             if earlier["games"] != live["games"]:  # signing the same content again every week is no change
                 before = earlier
                 break
         if not before:
             raise Failure("no earlier list with another content was ever live. --off switches the games off instead")
-        withdrawn = {game["game"]: game["withdrawn"] for game in live["games"]}
+        # What is live now and wasn't listed then is the reason for going back: who has it has to hear about it.
+        later = {game["game"]: game for game in live["games"]}
         games = []
         for game in before["games"]:
-            bad = list(dict.fromkeys(game["withdrawn"] + withdrawn.pop(game["game"], [])))
+            now_live = later.pop(game["game"], {"withdrawn": [], "releases": []})
+            listed = [release["version"] for release in game["releases"]]
+            dropped = [release["version"] for release in now_live["releases"] if release["version"] not in listed]
+            bad = list(dict.fromkeys(game["withdrawn"] + now_live["withdrawn"] + dropped))
+            if dropped:
+                print(f"{game['game']}: {', '.join(dropped)} counts as withdrawn now")
             games.append({**game, "withdrawn": bad, "releases": [release for release in game["releases"] if release["version"] not in bad]})
         # A game that came later is switched off, not forgotten: who has it still hears about bad versions.
-        games += [{**game, "offered": False} for game in live["games"] if game["game"] in withdrawn]
+        games += [{**game, "offered": False} for game in later.values()]
         print(f"going back from sequence {live['sequence']} to the content of sequence {before['sequence']}")
     write_list(args.out, games, live["sequence"] + 1, now, 14)
     print("not signed yet: sign it, then upload it (the dry run shows the difference)")
+    print("change the approved file the same way, or the next build from it undoes this")
 
 
 def main(argv=None):
@@ -577,6 +609,7 @@ def main(argv=None):
     command = commands.add_parser("upload")
     command.add_argument("--site", required=True)
     command.add_argument("--publish", metavar="SHA256")
+    command.add_argument("--unwithdraw", action="append", metavar="VERSION")
     command.add_argument("--wait", type=int, default=300)
     command.add_argument("--base-url", default=MIRROR["BASE_URL"], help=argparse.SUPPRESS)  # tests
     command.add_argument("--pub", action="append", help=argparse.SUPPRESS)  # tests
