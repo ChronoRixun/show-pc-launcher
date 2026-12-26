@@ -73,6 +73,7 @@ namespace games
         .server_environment = {},
         .server_ignored_prefix = nullptr,
         .card_import = true,
+        .card_script = "card_import.py",
         .unlock_all_cards = false,
         .mods = false,
         .manual_commands = false,

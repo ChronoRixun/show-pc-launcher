@@ -141,6 +141,22 @@ TEST(card_import_follows_the_logs_of_old_and_new_importers)
     CHECK(seen[5].done && seen[5].counted && seen[5].pictures == 2);
 }
 
+TEST(card_import_commands_are_unchanged_for_shows_20_23_and_24)
+{
+    const fs::path script = L"Q:/Server/importer.py", install = L"Q:/Install folder";
+    for (const auto* game : {&games::show20, &games::show23, &games::show24})
+    {
+        CHECK(game->card_import && game->card_pictures);
+        CHECK(card_import_arguments(script, install, *game) == std::vector<std::wstring>({L"-u", script.native(),
+            L"import-cards", L"--install", install.native(), L"--pictures"}));
+    }
+    CHECK(card_import_arguments(script, install, games::show20, card_step::ratings) == std::vector<std::wstring>({
+        L"-u", script.native(), L"import-ratings", L"--install", install.native()}));
+    // Show 20 has a script of its own; the servers of Shows 23 and 24 take the command themselves.
+    CHECK(games::show20.card_script && std::string_view(games::show20.card_script) == "card_import.py");
+    CHECK(!games::show23.card_script && !games::show24.card_script);
+}
+
 TEST(card_import_tells_missing_pictures_from_a_failed_connection)
 {
     card_progress_lines lines;

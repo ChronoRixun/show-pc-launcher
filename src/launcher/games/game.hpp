@@ -111,6 +111,10 @@ namespace games
         const wchar_t* server_ignored_prefix;
 
         bool card_import;
+        // The card importer's script in the server part (null: server_script), and whether it also
+        // downloads card pictures.
+        const char* card_script = nullptr;
+        bool card_pictures = true;
         bool unlock_all_cards;
         bool mods;
         bool manual_commands;

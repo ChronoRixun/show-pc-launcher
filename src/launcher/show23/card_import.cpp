@@ -3,7 +3,6 @@
 #include "card_import.hpp"
 #include "child_process.hpp"
 #include "play_session.hpp"
-#include "server_paths.hpp"
 
 #include <utils/named_mutex.hpp>
 #include <utils/string.hpp>
@@ -339,6 +338,18 @@ namespace show23
         return progress.pictures_missing && status && status->missing_pictures ? "picturesMissing" : "network";
     }
 
+    std::vector<std::wstring> card_import_arguments(const fs::path& script, const fs::path& install,
+        const games::game_descriptor& game, const card_step step)
+    {
+        const bool ratings = step == card_step::ratings;
+        std::vector<std::wstring> args{L"-u", script.native(), ratings ? L"import-ratings" : L"import-cards",
+            L"--install", install.native()};
+        // Show 21's server documents its command with -B; the other games' commands stay as they were.
+        if (std::string_view(game.key) == "show21") args.insert(args.begin(), L"-B");
+        if (!ratings && game.card_pictures) args.emplace_back(L"--pictures");
+        return args;
+    }
+
     card_import_result import_cards(const fs::path& install, const fs::path& server_folder,
         const std::function<bool()>& cancel, const std::function<void(const card_progress&)>& report,
         const games::game_descriptor& game, card_step step)
@@ -349,10 +360,8 @@ namespace show23
         if (!local_server_ports_available(game)) return {"serverRunning"};
         const auto requested_cancel = [&] { return cancel && cancel(); };
         if (requested_cancel()) return {"canceled"};
-        const auto paths = server_paths(server_folder, game);
-        const auto python = inspect(paths.python, false, true);
-        // Show 20 publishes a standalone entry point. The Show 23 and 24 servers dispatch import-cards.
-        const auto script = inspect(&game == &games::show20 ? server_folder / "card_import.py" : paths.script, false, true);
+        const auto python = inspect(server_folder / game.server_python, false, true);
+        const auto script = inspect(server_folder / (game.card_script ? game.card_script : game.server_script), false, true);
         const auto target = inspect(install);
         if (python.error != path_error::none || python.directory || script.error != path_error::none ||
             script.directory || target.error != path_error::none || !target.directory) return {"runtime"};
@@ -371,9 +380,7 @@ namespace show23
         handle reader(read), writer(write);
         const handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
             &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-        std::vector<std::wstring> args{L"-u", script.path.native(), ratings ? L"import-ratings" : L"import-cards",
-            L"--install", target.path.native()};
-        if (!ratings) args.emplace_back(L"--pictures");
+        const auto args = card_import_arguments(script.path, target.path, game, step);
         child_process child;
         std::vector<environment_entry> environment;
         for (const auto& [name, value] : game.server_environment) environment.emplace_back(name, value);

@@ -7,7 +7,9 @@
 
 #include <chrono>
 #include <functional>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace show23
 {
@@ -91,6 +93,10 @@ namespace show23
     // otherwise the connection failed before the cards were ("network"). The same for every game's importer.
     const char* card_exit_status(std::optional<unsigned long> code, const card_progress& progress,
                                  const std::optional<card_status>& status);
+
+    // The importer's arguments after Python itself.
+    std::vector<std::wstring> card_import_arguments(const fs::path& script, const fs::path& install,
+        const games::game_descriptor& game, card_step step = card_step::cards);
 
     struct card_import_result
     {
