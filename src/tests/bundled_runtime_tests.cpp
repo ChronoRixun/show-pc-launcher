@@ -1269,6 +1269,131 @@ TEST(show21_beta_keeps_working_on_stable_and_stays_away_after_restore)
     repairs("card_link.py");
 }
 
+TEST(show21_update_cut_off_at_any_stage_never_mixes_its_server_parts)
+{
+    const auto& game = games::show21;
+    // How far the update came: 0 nothing, 1 half a copy, 2 the whole copy, 3 its manifests in place,
+    // 4 its files in place, 5 the way back recorded, 6 selected.
+    for (const unsigned reached : {0u, 1u, 2u, 3u, 4u, 5u, 6u})
+    {
+        fixture old("0.1.2"), next("0.2.0-beta.1");
+        show21_server(old, false, offline_flag);
+        show21_server(next, true, cards_flag);
+        const auto& install = old.install;
+        CHECK(parts::stage_bundled_runtime(old.bundle, install, two_shape_launcher, game));
+        const auto marker = install / "manifests/runtime.txt";
+        const auto manifests = install / "manifests" / next.version;
+        const auto files = install / "runtime" / next.version;
+        const auto staging = install / "runtime/.bundled-123-456-7";
+        const auto new_manifests = next.bundle / "manifests" / next.version;
+        const auto new_files = next.bundle / "runtime" / next.version;
+        const auto recursive = fs::copy_options::recursive;
+        if (reached >= 1 && reached <= 4)
+        {
+            write(staging / ".fresh-stage", "show23-fresh-runtime-v1\n0.2.0-beta.1\n");
+            fs::create_directories(staging / "manifests");
+            fs::create_directories(staging / "runtime");
+        }
+        if (reached == 1) write(staging / "runtime" / next.version / "server/olserver.py", "partial copy");
+        if (reached == 2) fs::copy(new_manifests, staging / "manifests" / next.version, recursive);
+        if (reached == 2 || reached == 3) fs::copy(new_files, staging / "runtime" / next.version, recursive);
+        if (reached >= 3) fs::copy(new_manifests, manifests, recursive);
+        if (reached >= 4) fs::copy(new_files, files, recursive);
+        if (reached >= 5) write(install / "manifests/runtime-history/0.2.0-beta.1.txt", "0.1.2\n");
+        if (reached >= 6) write(marker, "0.2.0-beta.1\n");
+
+        const auto update = [&]
+        {
+            return parts::change_runtime(next.bundle, install, two_shape_launcher, game, parts::runtime_change::update);
+        };
+        // One whole version is active: its own server, the matching shape, and nothing of the other.
+        const auto plays = [&](const bool service)
+        {
+            const auto active = parts::read_runtime(install);
+            const auto server = parts::component_folder(active, parts::id::server);
+            std::string details;
+            CHECK(active.root.filename() == (service ? next.version : old.version));
+            CHECK(parts::server_shape(active, game) == (service ? &games::show21_service : &games::show21));
+            CHECK(parts::verify_play_runtime(active, two_shape_launcher, details, game));
+            CHECK(fs::exists(server / "olserver.py") == service && fs::exists(server / "server.py") != service);
+            CHECK(show23::cards_available(active, game) == service);
+        };
+
+        const bool finished = reached == 6;
+        plays(finished);
+        const auto status = parts::inspect_bundled_runtime(next.bundle, install, two_shape_launcher, game);
+        CHECK(status.ready && status.update_version == (finished ? std::string{} : next.version));
+        CHECK(status.rollback_version == (finished ? old.version : std::string{}));
+        if (!finished)
+        {
+            if (reached >= 3)
+            {
+                // Manifests of the new files with the offline flag are not taken over.
+                const auto manifest = manifests / "server.json";
+                const auto original = read(manifest);
+                auto mixed = original;
+                const auto flag = mixed.find(cards_flag);
+                CHECK(flag != std::string::npos);
+                if (flag == std::string::npos) return;
+                mixed.replace(flag, std::string_view(cards_flag).size(), offline_flag);
+                write(manifest, mixed);
+                CHECK(!update().empty());
+                CHECK(read(marker) == "0.1.2\n");
+                plays(false);
+                write(manifest, original);
+            }
+            if (reached >= 4)
+            {
+                // Neither is a server folder that holds both servers.
+                write(files / "server/server.py", "abc");
+                CHECK(!update().empty());
+                CHECK(read(marker) == "0.1.2\n");
+                plays(false);
+                CHECK(fs::remove(files / "server/server.py"));
+            }
+            CHECK(update().empty());
+            CHECK(!fs::exists(staging));
+            plays(true);
+        }
+        // The way back is complete whichever stage it was cut at.
+        CHECK(parts::change_runtime({}, install, two_shape_launcher, game, parts::runtime_change::rollback, old.version).empty());
+        plays(false);
+    }
+}
+
+TEST(show21_update_that_cannot_be_selected_leaves_the_offline_server_part)
+{
+    const auto& game = games::show21;
+    fixture old("0.1.2"), next("0.2.0-beta.1");
+    show21_server(old, false, offline_flag);
+    show21_server(next, true, cards_flag);
+    const auto& install = old.install;
+    const auto marker = install / "manifests/runtime.txt";
+    CHECK(parts::stage_bundled_runtime(old.bundle, install, two_shape_launcher, game));
+    const auto update = [&]
+    {
+        return parts::change_runtime(next.bundle, install, two_shape_launcher, game, parts::runtime_change::update);
+    };
+    const auto shape = [&]
+    {
+        std::string details;
+        const auto active = parts::read_runtime(install);
+        return parts::verify_play_runtime(active, two_shape_launcher, details, game) ? parts::server_shape(active, game) : nullptr;
+    };
+    {
+        const show23::input_paths::handle lock(CreateFileW(marker.c_str(), GENERIC_READ, FILE_SHARE_READ,
+            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        CHECK(lock);
+        if (!lock) return;
+        // Every new file is in place; only the switch itself fails.
+        CHECK(!update().empty());
+        CHECK(fs::exists(install / "runtime/0.2.0-beta.1/server/olserver.py"));
+        CHECK(read(marker) == "0.1.2\n" && shape() == &game);
+    }
+    CHECK(update().empty());
+    CHECK(read(marker) == "0.2.0-beta.1\n" && shape() == &games::show21_service);
+}
+
 TEST(show21_refuses_a_server_part_of_neither_or_both_shapes)
 {
     const auto& game = games::show21;
