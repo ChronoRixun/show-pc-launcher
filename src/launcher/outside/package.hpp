@@ -36,6 +36,8 @@ namespace outside
         std::string version, tag, sha256; // of the ZIP
         std::vector<package_file> files;
         fs::path folder; // .../program
+        std::optional<local_server> server; // as the list described it when this version was installed
+        bool copies_data = true;            // also from the list
     };
 
     struct selection

@@ -51,6 +51,11 @@ namespace commands::outside_commands
             std::optional<outside::copy_result> copy, refused;
             // How the last Play ended ("" before the first one), and the program's exit code.
             std::string play_end, play_found;
+            // Whether the installed version copies the game's large files, and which version that was read for.
+            std::string data_version;
+            bool copies_data = true;
+            // The server beside the last started program: "" when it has none, "ready", "needsFolder" or "failed".
+            std::string server;
             std::uint32_t exit_code{};
             // Play found the installed version damaged, or a foreign file in it: the page offers a repair.
             bool damaged{};
@@ -353,6 +358,19 @@ namespace commands::outside_commands
                 rapidjson::Value(value.data(), static_cast<rapidjson::SizeType>(value.size()), a), a);
         }
 
+        // What a start of the installed version still has to copy from the player's folder. Call with the entry locked.
+        outside::game_data data_of(session& entry, const std::string& version)
+        {
+            if (entry.data_version != version)
+            {
+                const auto installed = outside::read_package(root_of(entry), version);
+                entry.copies_data = !installed || installed->copies_data;
+                entry.data_version = installed ? version : std::string{};
+            }
+            return entry.copies_data && entry.copy && entry.copy->problem.empty() ?
+                outside::look_at_game_data(entry.copy->folder, saves_of(entry), entry.game->copy.title_id) : outside::game_data{};
+        }
+
         // The player's copy is there again, or another one was chosen: what the last Play said about it is over.
         void copy_fits_again(session& entry)
         {
@@ -386,8 +404,7 @@ namespace commands::outside_commands
                 if (entry.copy->problem.empty()) copy_fits_again(entry);
             }
             response.AddMember("setUp", !folder.empty() && entry.copy && entry.copy->problem.empty(), a);
-            const auto data = entry.copy && entry.copy->problem.empty() ?
-                outside::look_at_game_data(entry.copy->folder, saves_of(entry), entry.game->copy.title_id) : outside::game_data{};
+            const auto data = data_of(entry, selected.current);
             response.AddMember("image", !folder.empty() && entry.copy && entry.copy->image, a);
             response.AddMember("dataTotal", data.total, a);
             response.AddMember("dataDone", data.done, a);
@@ -401,6 +418,7 @@ namespace commands::outside_commands
             add(response, "playEnd", entry.play_end, a);
             add(response, "playFound", entry.play_found, a);
             add(response, "kept", entry.kept, a);
+            add(response, "server", entry.server, a);
             response.AddMember("damaged", entry.damaged, a);
             response.AddMember("unchecked", entry.unchecked, a);
             // As with our games, after the first Play. A test instance shows nothing on Discord.
@@ -437,8 +455,8 @@ namespace commands::outside_commands
                 auto& other = item.second;
                 if (&other == &entry) continue;
                 std::lock_guard lock(other.mutex);
-                if ((other.active == work::starting || other.active == work::playing) && other.copy && other.copy->problem.empty())
-                    bytes += outside::look_at_game_data(other.copy->folder, saves_of(other), other.game->copy.title_id).missing();
+                if (other.active == work::starting || other.active == work::playing)
+                    bytes += data_of(other, outside::read_selection(root_of(other)).current).missing();
             }
             return bytes;
         }
@@ -478,6 +496,10 @@ namespace commands::outside_commands
             };
             const auto stopped = [&entry] { return entry.cancel.load() || shutting_down.load(); };
             const auto root = root_of(entry);
+            {
+                std::lock_guard lock(entry.mutex);
+                entry.server.clear();
+            }
             std::string locked;
             auto lock_file = outside::lock_folder(root, &locked);
             if (!lock_file)
@@ -530,7 +552,7 @@ namespace commands::outside_commands
             if (!outside::passable_path(saves)) return finish("savesPath");
             // The first start copies about 10 GB beside the saves; without room it would fail in the middle. What
             // another of these games is still copying isn't free any more either.
-            const auto data = outside::look_at_game_data(game, saves, entry.game->copy.title_id);
+            const auto data = installed->copies_data ? outside::look_at_game_data(game, saves, entry.game->copy.title_id) : outside::game_data{};
             const auto needed = data.needed() + still_copying(entry);
             if (const auto room = show23::input_paths::free_space(utils::properties::get_appdata_path()); room && *room < needed)
             {
@@ -548,12 +570,18 @@ namespace commands::outside_commands
             const auto shown = presence::game_of(entry.game->game);
             const auto clear_status = utils::finally([&] { if (shown) presence::shared().ended(*shown); });
             const auto result = outside::play({installed->folder / std::string(entry.game->program), game, eboot, saves, root / "cache",
-                root / "logs", load_settings(entry), entry.game->frame_limit_option, image}, {.stop = stopped, .started = [&]
+                root / "logs", load_settings(entry), entry.game->frame_limit_option, image, installed->server, installed->version}, {.stop = stopped, .started = [&]
             {
                 if (shown) presence::shared().started({.which = *shown, .start_unix = play_start, .author = entry.game->author});
                 std::lock_guard lock(entry.mutex);
                 entry.active = work::playing;
                 entry.played = true;
+            }, .served = [&](const std::string& problem, const bool kept)
+            {
+                if (!kept) log(entry, "server", "the progress has no new copy");
+                if (!problem.empty()) log(entry, "server", problem);
+                std::lock_guard lock(entry.mutex);
+                entry.server = problem.empty() ? "ready" : problem == outside::needs_folder ? "needsFolder" : "failed";
             }});
             utils::logger::write("outside games: {}: {} ended: {}, code {}", entry.game->game, installed->version, outside::name(result.end), result.code);
             if (result.end == outside::play_end::library || result.end == outside::play_end::savesBusy)

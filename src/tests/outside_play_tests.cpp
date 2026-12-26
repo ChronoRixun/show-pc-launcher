@@ -1,4 +1,5 @@
 #include "std_include.hpp"
+#include <WinSock2.h>
 #include "test.hpp"
 #include "outside_play_tests.hpp"
 
@@ -9,6 +10,7 @@
 
 #include <cstdio>
 #include <fstream>
+#include <map>
 #include <set>
 
 #include <utils/string.hpp>
@@ -113,6 +115,241 @@ int outside_program(const int argc, wchar_t** argv)
     }
     std::fflush(nullptr);
     return code;
+}
+
+int outside_server_program(const int argc, wchar_t** argv)
+{
+    std::map<std::wstring, fs::path> given;
+    std::string all;
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::wstring argument(argv[i]);
+        all += utils::string::convert(argument) + "\n";
+        if (const auto equals = argument.find(L'='); equals != argument.npos) given[argument.substr(0, equals)] = argument.substr(equals + 1);
+    }
+    std::puts("=== made-up server ===");
+    std::fflush(nullptr);
+    if (given[L"--outside-server"] == L"read")
+    {
+        const auto mode = read(given[L"--game"] / "reader.txt");
+        write(given[L"--content"] / "items.xml", "items");
+        if (mode == "stops") return 7;
+        if (mode == "waits") Sleep(30'000);
+        if (mode != "half") write(given[L"--content"] / "players.zip", "players");
+        return 0;
+    }
+    const auto progress = given[L"--progress"];
+    write(progress / "seen.txt", all + "PYTHONHOME " + (GetEnvironmentVariableW(L"PYTHONHOME", nullptr, 0) ? "there" : "not there") + "\n");
+    const auto mode = read(progress / "server.txt");
+    if (mode == "ends") return 3;
+    WSADATA data{};
+    if (WSAStartup(MAKEWORD(2, 2), &data)) return 90;
+    const auto listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(mode == "everywhere" ? INADDR_ANY : INADDR_LOOPBACK);
+    address.sin_port = htons(static_cast<u_short>(std::stoi(given[L"--port"].wstring())));
+    if (bind(listener, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) || listen(listener, 8)) return 91;
+    const std::string answer = mode == "error" ? "HTTP/1.1 500 No\r\n\r\n" : "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+    for (;;)
+    {
+        const auto client = accept(listener, nullptr, nullptr);
+        if (client == INVALID_SOCKET) return 92;
+        char request[512];
+        const auto size = recv(client, request, sizeof(request), 0);
+        if (size > 0) write(progress / "request.txt", std::string(request, size));
+        send(client, answer.data(), static_cast<int>(answer.size()), 0);
+        closesocket(client);
+    }
+}
+
+namespace
+{
+    // A stage whose program brings a server along: this test executable once more.
+    struct served_stage : stage
+    {
+        fs::path data = request.saves / "local-server", progress = data / "progress", content = data / "content-0.9.0";
+        std::string problem = "never asked";
+        bool kept{};
+        outside::play_options options;
+
+        explicit served_stage(const std::string& behaviour) : stage(behaviour)
+        {
+            const auto self = utils::string::path_to_utf8(request.program.filename());
+            request.version = "0.9.0";
+            request.server = outside::local_server{self, {"--outside-server=run", "--port={port}", "--second={port2}", "--progress={progress}", "--content={content}"},
+                "/health", {"--online", "--server-port={port}"}, {"items.xml", "players.zip"}, {"--outside-server=read", "--game={game}", "--content={content}"}, {}};
+            fs::create_directories(request.game);
+            fs::create_directories(progress);
+            options.served = [this](const std::string& found, const bool copied) { problem = found; kept = copied; };
+        }
+
+        outside::play_result play()
+        {
+            problem = "never asked";
+            std::error_code error;
+            fs::remove(progress / "seen.txt", error);
+            return outside::play(request, options);
+        }
+
+        // The port the game got, or 0 when it started without a server.
+        int port() const
+        {
+            for (const auto& line : lines("arguments.txt")) if (line.starts_with("--server-port=")) return std::stoi(line.substr(14));
+            return 0;
+        }
+    };
+
+    bool still_open(const int port)
+    {
+        WSADATA data{};
+        if (WSAStartup(MAKEWORD(2, 2), &data)) return true;
+        const auto s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = htons(static_cast<u_short>(port));
+        const bool open = connect(s, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0;
+        closesocket(s);
+        WSACleanup();
+        return open;
+    }
+}
+
+TEST(outside_server_words_are_filled_in_once)
+{
+    const std::vector<std::pair<std::string_view, std::wstring>> values{{"game", L"D:\\{port} games"}, {"port", L"5"}};
+    CHECK(outside::fill_in("--a={game}/x:{port}", values) == L"--a=D:\\{port} games/x:5");
+    CHECK(outside::fill_in("plain", values) == L"plain");
+    for (const auto* wrong : {"{later}", "{", "a}", "{game", "{{game}}", "{}"}) CHECK(!outside::fill_in(wrong, values));
+}
+
+TEST(outside_play_runs_the_server_only_beside_the_game)
+{
+    SetEnvironmentVariableW(L"PYTHONHOME", L"C:\\somewhere");
+    served_stage game("exit 0");
+    CHECK(game.play().end == outside::play_end::finished);
+    SetEnvironmentVariableW(L"PYTHONHOME", nullptr);
+    CHECK(game.problem.empty() && game.kept);
+    const auto port = game.port();
+    CHECK(port > 0 && !still_open(port));
+    const auto seen = read(game.progress / "seen.txt");
+    CHECK(seen.find("--port=" + std::to_string(port) + "\n") != seen.npos && seen.find("PYTHONHOME not there") != seen.npos);
+    CHECK(read(game.progress / "request.txt").starts_with("GET /health HTTP/1.1\r\n"));
+    CHECK(game.lines("arguments.txt").contains("--online"));
+    CHECK(read(game.content / "items.xml") == "items" && read(game.content / "players.zip") == "players");
+    std::size_t logs{};
+    for (const auto& entry : fs::directory_iterator(game.request.logs)) logs += entry.path().filename().native().starts_with(L"server-");
+    CHECK(logs == 1);
+
+    // What was read from the player's copy is read once per version.
+    write(game.content / "items.xml", "still the first one");
+    CHECK(game.play().end == outside::play_end::finished && game.problem.empty() && read(game.content / "items.xml") == "still the first one");
+    // A game without one gets nothing of it.
+    game.request.server.reset();
+    CHECK(game.play().end == outside::play_end::finished && game.problem == "never asked" && !game.lines("arguments.txt").contains("--online"));
+}
+
+TEST(outside_play_starts_the_game_without_a_server_that_fails)
+{
+    served_stage game("exit 0");
+    const auto fails = [&](const char* expected)
+    {
+        const auto result = game.play();
+        CHECK(result.end == outside::play_end::finished && game.problem.find(expected) != game.problem.npos);
+        CHECK(!game.lines("arguments.txt").contains("--online"));
+    };
+    // Reading the player's copy: a wrong end, half of the files. Nothing half done stays.
+    write(game.request.game / "reader.txt", "stops");
+    fails("ended with code 7");
+    CHECK(!fs::exists(game.content / "items.xml"));
+    write(game.request.game / "reader.txt", "half");
+    fails("gave no players.zip");
+    for (const auto& entry : fs::directory_iterator(game.data)) CHECK(!entry.path().filename().native().starts_with(L".new"));
+    write(game.request.game / "reader.txt", "");
+    // From a disc image, when the list has no way for it.
+    fs::remove_all(game.content);
+    game.request.image = true;
+    fails(outside::needs_folder.data());
+    game.request.image = false;
+
+    write(game.progress / "server.txt", "ends");
+    fails("ended by itself");
+    CHECK(read(game.progress / "server.txt") == "ends");
+    write(game.progress / "server.txt", "");
+    auto& arguments = game.request.server->arguments;
+    arguments.push_back("{later}");
+    fails("doesn't know");
+    arguments.pop_back();
+    game.request.server->program = "not-there.exe";
+    fails("isn't in the package");
+}
+
+TEST(outside_server_has_to_answer_from_this_pc_only)
+{
+    served_stage game("exit 0");
+    outside::server_request request{*game.request.server, "0.9.0", game.request.program.parent_path(), game.request.game, false, game.data, game.root / "server.log"};
+    request.start_wait = std::chrono::milliseconds(1500);
+    for (const auto* mode : {"everywhere", "error"})
+    {
+        write(game.progress / "server.txt", mode);
+        outside::running_server server;
+        CHECK(server.start(request, {}) == "it didn't answer in time" && server.game_arguments().empty());
+    }
+    write(game.progress / "server.txt", "");
+    int port{};
+    {
+        outside::running_server server;
+        CHECK(server.start(request, {}).empty() && server.game_arguments().size() == 2);
+        port = std::stoi(server.game_arguments()[1].substr(14));
+        CHECK(still_open(port));
+    }
+    CHECK(!still_open(port)); // gone with its object
+}
+
+TEST(outside_play_stops_while_the_server_is_prepared)
+{
+    served_stage game("exit 0");
+    write(game.request.game / "reader.txt", "waits");
+    const auto start = std::chrono::steady_clock::now();
+    game.options.stop = [&] { return std::chrono::steady_clock::now() - start > std::chrono::milliseconds(700); };
+    CHECK(game.play().end == outside::play_end::stopped && game.problem == "never asked");
+    CHECK(!fs::exists(game.request.saves / "arguments.txt") && std::chrono::steady_clock::now() - start < std::chrono::seconds(15));
+}
+
+TEST(outside_server_progress_is_copied_and_never_changed)
+{
+    const stage game("exit 0");
+    const auto progress = game.root / L"progress \u00fc", copies = game.root / "copies";
+    const auto made = [&]
+    {
+        std::vector<fs::path> result;
+        for (const auto& entry : fs::directory_iterator(copies)) result.push_back(entry.path());
+        std::ranges::sort(result);
+        return result;
+    };
+    fs::create_directories(progress / "deeper");
+    CHECK(outside::keep_progress(progress, copies) && !fs::exists(copies)); // nothing there yet
+    write(progress / "player.json", "one");
+    write(progress / "deeper" / "logo.bin", std::string("\0\1", 2));
+    CHECK(outside::keep_progress(progress, copies) && made().size() == 1);
+    CHECK(read(made()[0] / "player.json") == "one" && read(made()[0] / "deeper" / "logo.bin") == std::string("\0\1", 2));
+    CHECK(outside::keep_progress(progress, copies) && made().size() == 1); // nothing new
+    for (int i = 0; i < 6; ++i)
+    {
+        write(progress / "player.json", "number " + std::to_string(i));
+        Sleep(5);
+        CHECK(outside::keep_progress(progress, copies));
+    }
+    CHECK(made().size() == 5 && read(made().back() / "player.json") == "number 5" && read(made().front() / "player.json") == "number 1");
+    // Something else in the folder of the copies stays, and a file that can't be read makes no copy.
+    write(copies / "notes.txt", "mine");
+    write(progress / "player.json", "seven");
+    {
+        const show23::input_paths::handle other(CreateFileW((progress / "player.json").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr));
+        CHECK(other && !outside::keep_progress(progress, copies));
+    }
+    CHECK(made().size() == 6 && read(copies / "notes.txt") == "mine" && read(progress / "player.json") == "seven");
 }
 
 TEST(outside_play_passes_exact_paths_and_keeps_other_variables_out)

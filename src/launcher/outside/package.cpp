@@ -80,6 +80,17 @@ namespace outside
             string("version", listed.version);
             string("tag", listed.tag);
             string("sha256", listed.sha256);
+            if (listed.server)
+            {
+                const auto server = to_json(*listed.server);
+                writer.Key("server");
+                writer.RawValue(server.data(), server.size(), rapidjson::kObjectType);
+            }
+            if (!listed.copies_data)
+            {
+                writer.Key("copies_data");
+                writer.Bool(false);
+            }
             writer.Key("files");
             writer.StartArray();
             for (const auto& file : files)
@@ -257,7 +268,7 @@ namespace outside
         doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(json.data(), json.size());
         if (doc.HasParseError() || !doc.IsObject()) return std::nullopt;
         const auto files = doc.FindMember("files");
-        package result{std::string(text(doc, "version")), std::string(text(doc, "tag")), std::string(text(doc, "sha256")), {}, folder / "program"};
+        package result{std::string(text(doc, "version")), std::string(text(doc, "tag")), std::string(text(doc, "sha256")), {}, folder / "program", {}};
         if (result.version != version || !digest(result.sha256) || files == doc.MemberEnd() || !files->value.IsArray() ||
             files->value.Empty() || files->value.Size() > max_files) return std::nullopt;
         for (const auto& entry : files->value.GetArray())
@@ -269,6 +280,8 @@ namespace outside
             file.size = size->value.GetUint64();
             result.files.push_back(std::move(file));
         }
+        if (const auto server = doc.FindMember("server"); server != doc.MemberEnd() && !(result.server = parse_server(server->value))) return std::nullopt;
+        if (const auto copies = doc.FindMember("copies_data"); copies != doc.MemberEnd() && copies->value.IsBool()) result.copies_data = copies->value.GetBool();
         return result;
     }
 

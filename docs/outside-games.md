@@ -38,10 +38,12 @@ Outside games are made, published and supported by other authors. The launcher l
 }
 ~~~
 
-- Every object has exactly the fields shown, each once. Only `needs` may be left out. At most 64 KiB, 32 games, 10 releases and 100 withdrawn versions per game.
+- Every object has exactly the fields shown, each once. Only `needs`, `server` and `copies_data` may be left out. At most 64 KiB, 32 games, 10 releases and 100 withdrawn versions per game.
 - `game` and `repo` must both match the compiled-in pair, or the game isn't offered. A game this launcher doesn't know is ignored.
 - `version` has three plain numbers, and `tag` is the version, with or without a `v`. `name` is one plain ZIP name. The launcher makes the address from these and the compiled-in repository, so the list has no addresses.
 - `needs` names what the author's notes for this version ask of the PC: `avx2` and `fma` of the processor, `directx12` for a graphics card and driver with DirectX 12 (feature level 11_0). It stands with each version, so a newer one can ask for something else without a launcher release. At most 8 words; the tool only lets known ones through, and the launcher ignores and logs any other.
+- `copies_data: false` says that this version reads the two large files where they are, also from a folder. Then the page doesn't announce the long first start and no room is asked for it. Left out, it is `true`.
+- `server` describes a server that comes with this version and runs beside the game, see [Local server](#local-server).
 - `offered: false` switches a game off without a launcher release.
 - `withdrawn` names versions that turned out to be broken. A player who has one is told, and is offered the newest listed version even when it's older. A version can't be listed and withdrawn at once.
 
@@ -104,7 +106,7 @@ The layout numbers in `games.hpp` are the ones the authors publish with their pr
 
 ## Play
 
-Play checks everything again, then starts the program, and nothing else: no engine, local server, profile or shell.
+Play checks everything again, then starts the program, and nothing else: no engine, profile or shell. Only a version whose entry in the list has a `server` gets that beside it.
 
 1. **Withdrawn?** When the last answer of the list is an hour old, Play asks again, with a limit of a few seconds. If the list can't be reached, the game starts and the page says that it couldn't check. A withdrawn version starts only after a question, every time. The command needs the player's answer for exactly that version.
 2. **The program's files:** each one has the recorded size and SHA-256. From its check until the game has ended it stays locked against writing, replacing and deleting. A file that another program has open right now isn't a damaged one: the page names it and asks for another try. Only when files stay unreadable for a minute is a repair offered.
@@ -120,7 +122,7 @@ After damage found by 2, or after 3, the page offers **Repair**, which downloads
 - **Saves:** `outside-saves\<game>` in the launcher's data folder, beside the installed versions. No download, update, Go back or repair touches it. When the player changes where the launcher keeps its data, the saves move along and are read back; the programs don't, they can be downloaded again, and neither do the two large files from the player's copy, which the program copies again. Without room for everything nothing is begun. Other saves of the same game at the new place are never overwritten or mixed: they are kept beside it as `<game>.kept-<date>-<time>`, and when that isn't possible, nothing moves. That change, like a restart, waits for a running game or download. It is the program's working folder as well, so a file it writes "beside itself" isn't lost either. The program copies some of the game's own files there, so the folder is never part of a support ZIP.
 - **What the program adds to the player's folder:** the versions 0.8.2 and 0.5.2 unpack two small archives of the game beside the originals (`SPECIALWAD.SDAT.dec`, `SPECIALWADHDR.SDAT.dec`, 11 MB together) and create three empty folders there. They change nothing that is there. Until both files exist, the page says so. The launcher itself writes nothing into the game folder.
 - **With a disc image** the program reads the large files inside it, so nothing is copied, and the two points above and below don't apply. By its source it would create three empty folders three levels above `EBOOT.ELF`; the launcher sets the program's own `PS3_VFS_ROOT=vfs`, which puts them into the saves folder.
-- **The first start** copies two of the game's large files (`MLBPS3_GD.WAD`, `MLBPS3_EXT.WAD`, about 10 GB together) beside the saves. The program's window doesn't show that. The page says so beforehand, and while it runs it shows how far the copying is, from the sizes of the files: nothing depends on what the program writes into its log. Without enough free space for what is still missing (also by another of these games that is just copying) and 1 GB more, nothing starts. The 1 GB is always asked for, also with a disc image: on a full drive a save that is being written can be lost. Stopping meanwhile needs an answer first; from its source, the program deletes a file of another size at the next start and copies it again.
+- **The first start** of a version without `copies_data: false` copies two of the game's large files (`MLBPS3_GD.WAD`, `MLBPS3_EXT.WAD`, about 10 GB together) beside the saves. The program's window doesn't show that. The page says so beforehand, and while it runs it shows how far the copying is, from the sizes of the files: nothing depends on what the program writes into its log. Without enough free space for what is still missing (also by another of these games that is just copying) and 1 GB more, nothing starts. The 1 GB is always asked for, also with a disc image: on a full drive a save that is being written can be lost. Stopping meanwhile needs an answer first; from its source, the program deletes a file of another size at the next start and copies it again.
 - **Stop** asks the program to close its window and ends it after ten seconds. Closing the launcher asks first, as for our games.
 - **Exit codes:** 0 is a normal end. 1 (memory), 2 (`EBOOT.ELF`) and 3 (the copy) are named only when the program also wrote a line that starts with `ERROR:`, because the game itself can end with these numbers later on. Everything else is an unexpected end, shown with its code and the author's name.
 - **Discord:** with the launcher's setting on, Discord shows the game as it shows our own, plus the author in the picture's hover text: title and time since Play, no mode, no score. The launcher does that by itself; the program isn't asked or changed. `check-zip` names a program that mentions Discord, because then there would be two.
@@ -129,6 +131,29 @@ After damage found by 2, or after 3, the page offers **Repair**, which downloads
 **Save logs for support** on the game's page takes those logs and the launcher's own log through the usual redaction. Any value of exactly 32 hexadecimal digits, the shape of a disc key, is hidden as well. The program's folder, its `.ini` files, the saves and the player's copy are never read.
 
 `tools/dev/outside_games_check.py` runs the whole way off screen with a made-up list, program and copy.
+
+## Local server
+
+Some games have a mode that once needed the publisher's servers. A program can bring a small server for it along. How it is started stands in the signed list, with each version (`server`), and in the record of the installed version, so a changed server needs no new launcher (`src/launcher/outside/local_server.hpp`):
+
+~~~json
+"server": {
+ "program": "server/python/python.exe",
+ "arguments": ["-B", "{program}/server/server.py", "--port", "{port}", "--profile-dir", "{progress}", "--roster-source", "{content}"],
+ "ready": "/health",
+ "game_arguments": ["--online", "--server-port={port}"],
+ "content": ["items.xml"],
+ "from_folder": ["-B", "{program}/server/read.py", "--dump", "{game}", "--out", "{content}"],
+ "from_image": []
+}
+~~~
+
+- **Words in braces** are filled in at the start: the program's folder, the player's game, the folders for content and progress, and two free ports (`{port}`, `{port2}`). Nothing from the player or the page gets in. The program has to be a file of the checked version. A field the launcher doesn't know is ignored; with a word it doesn't know, the game starts without the server.
+- **Content:** what the server needs from the player's own copy is read once per version by its own program (`from_folder` or `from_image`), into `content-<version>`. An empty `from_image` means that this doesn't work from a disc image; the page then says that this mode needs the unpacked folder.
+- **Progress** lies with the saves, in `outside-saves\<game>\local-server\progress`, never in the program's folder. So no update, Go back or repair touches it, and it moves along with the launcher's data. Before each start the launcher copies it to `progress-copies`, compares the copy byte for byte, and keeps the newest five that differ.
+- **Start:** the game starts when the server answers its `ready` address with 200, from its own process, and only listens on `127.0.0.1`. Whatever goes wrong before that, the game starts without it, the page says so while the game runs, and the reason is in the log.
+- **End:** with the game. The server runs in a job of its own, so the launcher ends exactly what it started, and Windows ends it if the launcher crashes.
+- **Logs:** `server-<date>.log` beside the game's log, also the newest five.
 
 ## The tile
 

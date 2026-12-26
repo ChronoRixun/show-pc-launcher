@@ -593,6 +593,20 @@ test('outside games: other files from the program\'s folder are kept, and the pa
     assert.equal(view.id('outside-kept').textContent, "There were other files in the program's folder. Nothing was deleted: you'll find them in D:\\Data\\0.5.0.kept-20261226.");
 });
 
+test('outside games: a game that runs without its local server says so, only while it runs', async () => {
+    const view = open({ status: { ...ready, work: 'playing', server: 'failed' } });
+    await show(view);
+    assert.match(view.id('outside-server').textContent, /^Diamond Dynasty couldn't be started this time\. The rest of the game works\./);
+    view.set({ server: 'needsFolder' });
+    await view.window.OutsideView.refresh();
+    assert.equal(view.id('outside-server').textContent, 'Diamond Dynasty only works with the unpacked folder of your game, not with an .iso. The rest of the game works.');
+    for (const change of [{ server: 'ready' }, { server: '' }, { server: 'failed', work: 'idle' }]) {
+        view.set({ work: 'playing', ...change });
+        await view.window.OutsideView.refresh();
+        assert.equal(view.id('outside-server').hidden, true, JSON.stringify(change));
+    }
+});
+
 const lines = view => ['outside-status', 'outside-first-start', 'outside-error', 'outside-copy-status']
     .map(name => view.id(name)).filter(element => !element.hidden).map(element => element.textContent).join(' | ');
 const shown = async status => {

@@ -139,6 +139,51 @@ class OutsideGames(unittest.TestCase):
             with self.assertRaises(tool.Failure, msg=repr(wrong)):
                 tool.check_games(change(wrong))
 
+    SERVER = {"program": "server/python/python.exe", "arguments": ["-B", "{program}/server/server.py", "--port", "{port}", "--profile-dir", "{progress}"],
+              "ready": "/health", "game_arguments": ["--online", "--server-port={port}"], "content": ["items.xml"],
+              "from_folder": ["{program}/server/read.py", "--dump", "{game}", "--out", "{content}"], "from_image": []}
+
+    def test_a_server_follows_the_launchers_rules(self):
+        def change(**values):
+            games = copy.deepcopy(self.games)
+            games[0]["releases"][0]["server"] = {**self.SERVER, **values}
+            return games
+        tool.check_games(change())
+        tool.check_games(change(content=[], from_folder=[]))
+        for wrong in ({"program": "../python.exe"}, {"program": "server/start.bat"}, {"program": "/python.exe"}, {"ready": "health"},
+                      {"arguments": "-B"}, {"arguments": ["{progress}", "{later}"]}, {"arguments": ["{progress}", 'a"b']}, {"arguments": ["{progress}", ""]},
+                      {"arguments": ["--port", "{port}"]}, {"from_folder": ["{port}"]}, {"content": ["../items.xml"]}, {"from_folder": []},
+                      {"game_arguments": ["{"]}, {"later": 1}):
+            with self.assertRaises(tool.Failure, msg=repr(wrong)):
+                tool.check_games(change(**wrong))
+        without = change()
+        del without[0]["releases"][0]["server"]["ready"]
+        with self.assertRaises(tool.Failure):
+            tool.check_games(without)
+
+    def test_copies_data_is_true_or_false(self):
+        for value, right in ((True, True), (False, True), (0, False), ("no", False), (None, False)):
+            games = copy.deepcopy(self.games)
+            games[0]["releases"][0]["copies_data"] = value
+            if right:
+                tool.check_games(games)
+            else:
+                self.assertRaises(tool.Failure, tool.check_games, games)
+
+    def test_check_zip_looks_for_the_servers_files(self):
+        package = self.temp / "with-server.zip"
+        names = ["Example.exe", "server/python/python.exe", "server/server.py", "server/read.py"]
+        def write(files):
+            with zipfile.ZipFile(package, "w") as archive:
+                for name in files:
+                    archive.writestr(name, "x")
+        write(names)
+        tool.check_server_files(package, self.SERVER)
+        for missing in names[1:]:
+            write([name for name in names if name != missing])
+            with self.assertRaisesRegex(tool.Failure, missing):
+                tool.check_server_files(package, self.SERVER)
+
     def test_check_zip_compares_name_size_and_hash(self):
         package = self.temp / "Example-0.5.0-win64.zip"
         check = lambda: run("check-zip", "--approved", self.approved, "--game", "fixture1", "--version", "0.5.0",

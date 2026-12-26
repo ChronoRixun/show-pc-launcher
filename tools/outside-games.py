@@ -58,6 +58,11 @@ Failure = MIRROR["Failure"]
 DOMAIN = b"show-pc-outside-games-v1\n"
 # What a version can ask of the PC (src/launcher/outside/machine.hpp).
 NEEDS = ("avx2", "fma", "directx12")
+# The server some programs bring along (src/launcher/outside/local_server.hpp): its fields, and the words filled in.
+SERVER_FIELDS = ("program", "arguments", "ready", "game_arguments", "content", "from_folder", "from_image")
+SERVER_WORDS = {"arguments": {"program", "game", "content", "progress", "port", "port2"}, "from_folder": {"program", "game", "content"}}
+SERVER_WORDS["game_arguments"], SERVER_WORDS["from_image"] = SERVER_WORDS["arguments"], SERVER_WORDS["from_folder"]
+PLAIN_NAME = re.compile(r"(?![.])[A-Za-z0-9._-]{1,64}(?<![.])")
 FILE_NAME = "outside-games.json"
 MAX_LIST = 64 * 1024
 MAX_GAMES = 32
@@ -81,6 +86,34 @@ CONTROLLER = re.compile(rb",[^,\0]{1,120},[a-z+-]+:")
 
 def _text(value, pattern):
     return isinstance(value, str) and pattern.fullmatch(value) is not None
+
+
+def check_server(server, where):
+    """The launcher's rules for a local server, and that every word in braces is known where it stands."""
+    MIRROR["_exact"](server, SERVER_FIELDS, where)
+    program, ready = server["program"], server["ready"]
+    if not isinstance(program, str) or not program.endswith(".exe") or not all(PLAIN_NAME.fullmatch(part) for part in program.split("/")):
+        raise Failure(f"{where}: program must be an .exe in the ZIP")
+    if not _text(ready, re.compile(r"/[A-Za-z0-9/_-]{0,63}")):
+        raise Failure(f"{where}: ready must be a plain address like /health")
+    for field in SERVER_FIELDS:
+        if field in ("program", "ready"):
+            continue
+        values = server[field]
+        if not isinstance(values, list) or len(values) > 32:
+            raise Failure(f"{where}: {field} must be a list of at most 32")
+        for value in values:
+            if field == "content":
+                if not _text(value, PLAIN_NAME):
+                    raise Failure(f"{where}: content may only have plain file names, not {value!r}")
+            elif not _text(value, re.compile(r"[ !#-~]{1,200}")):
+                raise Failure(f"{where}: {field} has a text the launcher refuses: {value!r}")
+            elif re.search(r"[{}]", re.sub(r"\{(" + "|".join(sorted(SERVER_WORDS[field])) + r")\}", "", value)):
+                raise Failure(f"{where}: {field} has a word in braces the launcher doesn't know there: {value!r}")
+    if not any("{progress}" in value for value in server["arguments"]):
+        raise Failure(f"{where}: without {{progress}} the player's progress would lie in the program's folder")
+    if server["content"] and not server["from_folder"] and not server["from_image"]:
+        raise Failure(f"{where}: content is needed, but nothing says how to read it")
 
 
 def check_games(games):
@@ -110,7 +143,7 @@ def check_games(games):
             versions.add(version)
         for release in game["releases"]:
             fields = ("tag", "version", "name", "size", "sha256", "min_launcher")
-            exact(release, fields + (("needs",) if isinstance(release, dict) and "needs" in release else ()), f"{key}: a release")
+            exact(release, fields + tuple(name for name in ("needs", "server", "copies_data") if isinstance(release, dict) and name in release), f"{key}: a release")
             version = release["version"]
             if not _text(version, VERSION):
                 raise Failure(f"{key}: version {version!r} is not three plain numbers")
@@ -131,6 +164,10 @@ def check_games(games):
             if (not isinstance(needs, list) or not all(isinstance(need, str) and need in NEEDS for need in needs)
                     or len(set(needs)) != len(needs)):
                 raise Failure(f"{key} {version}: needs may only name {', '.join(NEEDS)}, each once")
+            if type(release.get("copies_data", True)) is not bool:
+                raise Failure(f"{key} {version}: copies_data must be true or false")
+            if "server" in release:
+                check_server(release["server"], f"{key} {version}: server")
 
 
 def load(data, where):
@@ -356,11 +393,25 @@ def check_zip(args):
         raise Failure(f"the launcher doesn't know {args.game}")
     try:
         look = check_archive(path, programs[args.game][1])
+        if "server" in entry:
+            check_server_files(path, entry["server"])
     except (zipfile.BadZipFile, NotImplementedError, RuntimeError, UnicodeError) as error:
         raise Failure(f"{path.name} can't be read: {error}") from None
     print("OK: the launcher can install it")
     for line in look:
         print(f"LOOK AT {line}")
+
+
+def check_server_files(path, server):
+    """The server's program, and everything its arguments name in the program's folder, is in the ZIP."""
+    with zipfile.ZipFile(path) as archive:
+        there = {name for name in archive.namelist() if not name.endswith("/")}
+    named = [server["program"]] + [value.removeprefix("{program}/") for field in ("arguments", "from_folder", "from_image")
+                                   for value in server[field] if value.startswith("{program}/")]
+    missing = sorted(set(named) - there)
+    if missing:
+        raise Failure(f"the server needs {', '.join(missing)}, which isn't in the ZIP")
+    print(f"OK: the server's {len(set(named))} files are in the ZIP")
 
 
 def upload_keys(args):

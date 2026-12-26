@@ -292,7 +292,7 @@ namespace commands::support_commands
             target.outside = true;
             target.install = utils::properties::get_appdata_path() / "outside" / std::string(game.game);
             target.folder = target.install / "logs";
-            target.prefixes = {"play"};
+            target.prefixes = {"play", "server"};
             target.runtime = outside::read_selection(target.install).current;
             target.runtime_channel = "stable";
             const auto copy = utils::properties::load("outside-" + target.key + "-folder").value_or("");

@@ -357,6 +357,59 @@ TEST(outside_list_says_what_a_version_needs)
     CHECK(!outside::still_offers(answer, seen));
 }
 
+TEST(outside_list_says_whether_a_version_copies_the_large_files)
+{
+    std::string error;
+    const auto copies = [&](const std::string& more) -> std::optional<bool>
+    {
+        const auto parsed = outside::parse(list({game({replaced(release("0.5.0"), "\"min_launcher\":\"1.9.16\"", "\"min_launcher\":\"1.9.16\"" + more)})}), error);
+        return parsed ? std::optional(parsed->games.front().releases.front().copies_data) : std::nullopt;
+    };
+    CHECK(copies("") == true && copies(",\"copies_data\":true") == true && copies(",\"copies_data\":false") == false);
+    CHECK(copies(",\"copies_data\":false,\"needs\":[\"avx2\"]") == false);
+    for (const auto* wrong : {",\"copies_data\":0", ",\"copies_data\":\"no\"", ",\"copies_data\":true,\"copies_data\":true", ",\"later\":1"}) CHECK(!copies(wrong));
+}
+
+TEST(outside_list_describes_the_server_beside_a_game)
+{
+    std::string error;
+    const std::string good = R"({"program":"server/python/python.exe","arguments":["-B","{program}/server/server.py","--port","{port}"],"ready":"/health",)"
+        R"("game_arguments":["--online"],"content":["items.xml"],"from_folder":["--dump","{game}"],"from_image":[]})";
+    const auto server = [&](const std::string& value) -> std::optional<outside::local_server>
+    {
+        const auto body = list({game({replaced(release("0.5.0"), "\"min_launcher\":\"1.9.16\"", "\"min_launcher\":\"1.9.16\",\"server\":" + value)})});
+        const auto parsed = outside::parse(body, error);
+        return parsed ? parsed->games.front().releases.front().server : std::nullopt;
+    };
+    const auto found = server(good);
+    CHECK(found && found->program == "server/python/python.exe" && found->arguments.size() == 4 && found->arguments[3] == "{port}");
+    CHECK(found && found->ready == "/health" && found->game_arguments == std::vector<std::string>{"--online"} && found->from_image.empty());
+    // As it is written into an installed version's record, and back.
+    rapidjson::Document again;
+    again.Parse(outside::to_json(*found).c_str());
+    CHECK(outside::parse_server(again) == found);
+    // A field or a word of a later launcher doesn't take the whole list away; the word only counts at the start.
+    CHECK(server(replaced(good, "{\"program\"", "{\"later\":1,\"program\"")) == found);
+    CHECK(server(replaced(good, "{port}", "{later}")).has_value());
+
+    for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
+        {"server/python/python.exe", "../python.exe"}, {"server/python/python.exe", "C:/python.exe"}, {"server/python/python.exe", "server//python.exe"},
+        {"server/python/python.exe", "server/python"}, {"server/python/python.exe", ""}, {"server/python/python.exe", "/python.exe"},
+        {"/health", "health"}, {"/health", "/he alth"}, {"/health", "/x\\r\\nHost"}, {"items.xml", "../items.xml"}, {"items.xml", ""},
+        {"\"-B\"", "7"}, {"\"-B\"", "\"a\\\"b\""}, {"\"-B\"", "\"\\u00e9\""}, {"\"-B\"", "\"\""}, {"[\"--online\"]", "\"--online\""},
+        {"\"from_image\":[]", "\"from_image\":[],\"from_image\":[]"}, {",\"from_image\":[]", ""}})
+        CHECK(!server(replaced(good, from, to)) && !error.empty());
+    CHECK(!server("null") && !server("[]"));
+
+    // Another server is another offer.
+    outside::offer answer{outside::status::available};
+    answer.found = outside::release{"0.5.0", "0.5.0", "Example-0.5.0-win64.zip", std::string(64, 'a'), "1.9.16", 10, {}, found};
+    auto seen = *answer.found;
+    CHECK(outside::still_offers(answer, seen));
+    seen.server->arguments.pop_back();
+    CHECK(!outside::still_offers(answer, seen));
+}
+
 TEST(outside_versions_have_three_plain_numbers)
 {
     for (const auto* good : {"0.5.0", "10.20.30", "0.0.0"}) CHECK(outside::is_version(good));

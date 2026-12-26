@@ -1,6 +1,9 @@
 #include "std_include.hpp"
 #include "list.hpp"
 
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+
 #include <initializer_list>
 #include <limits>
 #include <set>
@@ -9,16 +12,21 @@ namespace outside
 {
     namespace
     {
-        bool has_fields(const rapidjson::Value& object, const std::initializer_list<std::string_view> names)
+        // Every one of `names`, any of `optional`, each once, and nothing else.
+        bool has_fields(const rapidjson::Value& object, const std::initializer_list<std::string_view> names,
+                        const std::initializer_list<std::string_view> optional = {})
         {
-            if (!object.IsObject() || object.MemberCount() != names.size()) return false;
+            if (!object.IsObject()) return false;
             std::set<std::string_view> seen;
+            std::size_t found{};
             for (auto member = object.MemberBegin(); member != object.MemberEnd(); ++member)
             {
                 const std::string_view name(member->name.GetString(), member->name.GetStringLength());
-                if (std::ranges::find(names, name) == names.end() || !seen.insert(name).second) return false;
+                const bool required = std::ranges::find(names, name) != names.end();
+                if ((!required && std::ranges::find(optional, name) == optional.end()) || !seen.insert(name).second) return false;
+                found += required;
             }
-            return true;
+            return found == names.size();
         }
 
         std::string_view text(const rapidjson::Value& object, const char* name)
@@ -50,19 +58,16 @@ namespace outside
 
         std::optional<release> parse_release(const rapidjson::Value& value)
         {
-            // "needs" is the only field that may be left out.
-            const bool needs = value.IsObject() && value.HasMember("needs");
-            if (!(needs ? has_fields(value, {"tag", "version", "name", "size", "sha256", "min_launcher", "needs"}) :
-                          has_fields(value, {"tag", "version", "name", "size", "sha256", "min_launcher"})) || !value["size"].IsUint64())
-                return std::nullopt;
+            if (!has_fields(value, {"tag", "version", "name", "size", "sha256", "min_launcher"}, {"needs", "server", "copies_data"}) ||
+                !value["size"].IsUint64()) return std::nullopt;
             release result{std::string(text(value, "tag")), std::string(text(value, "version")), std::string(text(value, "name")),
-                           std::string(text(value, "sha256")), std::string(text(value, "min_launcher")), value["size"].GetUint64(), {}};
+                           std::string(text(value, "sha256")), std::string(text(value, "min_launcher")), value["size"].GetUint64(), {}, {}};
             // The tag is part of the address: the version itself, or "v" and the version.
             if (!is_version(result.version) || (result.tag != result.version && result.tag != "v" + result.version) ||
                 !zip_name(result.name) || !digest(result.sha256) || !release_channel::is_version(result.min_launcher) ||
                 !result.size || result.size > max_package_bytes)
                 return std::nullopt;
-            if (needs)
+            if (value.HasMember("needs"))
             {
                 if (!value["needs"].IsArray() || value["needs"].Size() > max_needs) return std::nullopt;
                 for (const auto& entry : value["needs"].GetArray())
@@ -71,6 +76,12 @@ namespace outside
                     if (!game_key(need) || std::ranges::find(result.needs, need) != result.needs.end()) return std::nullopt;
                     result.needs.push_back(need);
                 }
+            }
+            if (value.HasMember("server") && !(result.server = parse_server(value["server"]))) return std::nullopt;
+            if (value.HasMember("copies_data"))
+            {
+                if (!value["copies_data"].IsBool()) return std::nullopt;
+                result.copies_data = value["copies_data"].GetBool();
             }
             return result;
         }
@@ -100,6 +111,75 @@ namespace outside
             return result;
         }
 
+    }
+
+    std::optional<local_server> parse_server(const rapidjson::Value& value)
+    {
+        if (!value.IsObject()) return std::nullopt;
+        std::set<std::string_view> seen;
+        for (auto member = value.MemberBegin(); member != value.MemberEnd(); ++member)
+            if (!seen.emplace(member->name.GetString(), member->name.GetStringLength()).second) return std::nullopt;
+        for (const auto* field : {"program", "arguments", "ready", "game_arguments", "content", "from_folder", "from_image"})
+            if (!seen.contains(field)) return std::nullopt;
+
+        constexpr std::string_view file_characters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-";
+        const auto plain_name = [&](const std::string_view name) { return only(name, file_characters, 64) && name.front() != '.' && name.back() != '.'; };
+        local_server result;
+        const auto list = [&](const char* field, std::vector<std::string>& into, const auto& right)
+        {
+            if (!value[field].IsArray() || value[field].Size() > 32) return false;
+            for (const auto& entry : value[field].GetArray())
+            {
+                if (!entry.IsString()) return false;
+                into.emplace_back(entry.GetString(), entry.GetStringLength());
+                if (!right(into.back())) return false;
+            }
+            return true;
+        };
+        const auto argument = [](const std::string& text)
+        {
+            return !text.empty() && text.size() <= 200 && std::ranges::all_of(text, [](const char c) { return c >= ' ' && c <= '~' && c != '"'; });
+        };
+        result.program = text(value, "program");
+        result.ready = text(value, "ready");
+        for (std::size_t start = 0; start <= result.program.size();)
+        {
+            const auto end = (std::min)(result.program.find('/', start), result.program.size());
+            if (!plain_name(std::string_view(result.program).substr(start, end - start))) return std::nullopt;
+            start = end + 1;
+        }
+        if (!result.program.ends_with(".exe") || !result.ready.starts_with('/') ||
+            !only(result.ready, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_-", 64) ||
+            !list("arguments", result.arguments, argument) || !list("game_arguments", result.game_arguments, argument) ||
+            !list("from_folder", result.from_folder, argument) || !list("from_image", result.from_image, argument) ||
+            !list("content", result.content, plain_name)) return std::nullopt;
+        return result;
+    }
+
+    std::string to_json(const local_server& value)
+    {
+        rapidjson::StringBuffer buffer;
+        rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+        const auto string = [&](const std::string& text) { writer.String(text.data(), static_cast<rapidjson::SizeType>(text.size())); };
+        const auto list = [&](const char* name, const std::vector<std::string>& texts)
+        {
+            writer.Key(name);
+            writer.StartArray();
+            for (const auto& text : texts) string(text);
+            writer.EndArray();
+        };
+        writer.StartObject();
+        writer.Key("program");
+        string(value.program);
+        list("arguments", value.arguments);
+        writer.Key("ready");
+        string(value.ready);
+        list("game_arguments", value.game_arguments);
+        list("content", value.content);
+        list("from_folder", value.from_folder);
+        list("from_image", value.from_image);
+        writer.EndObject();
+        return {buffer.GetString(), buffer.GetSize()};
     }
 
     const listing* document::find(const source& game) const

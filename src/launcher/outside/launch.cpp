@@ -45,15 +45,18 @@ namespace outside
         // the same second apart; support/log_bundle.hpp groups runs by this ending.
         fs::path next_log(const fs::path& folder)
         {
-            std::vector<fs::path> old;
-            std::error_code error;
-            for (fs::directory_iterator entry(folder, error), end; !error && entry != end; entry.increment(error))
+            for (const auto* kind : {L"play-", L"server-"})
             {
-                const auto file = entry->path().filename().native();
-                if (file.starts_with(L"play-") && file.ends_with(L".log") && entry->is_regular_file(error)) old.push_back(entry->path());
+                std::vector<fs::path> old;
+                std::error_code error;
+                for (fs::directory_iterator entry(folder, error), end; !error && entry != end; entry.increment(error))
+                {
+                    const auto file = entry->path().filename().native();
+                    if (file.starts_with(kind) && file.ends_with(L".log") && entry->is_regular_file(error)) old.push_back(entry->path());
+                }
+                std::ranges::sort(old);
+                for (std::size_t i = 0; i + kept_logs - 1 < old.size(); ++i) fs::remove(old[i], error);
             }
-            std::ranges::sort(old);
-            for (std::size_t i = 0; i + kept_logs - 1 < old.size(); ++i) fs::remove(old[i], error);
             static std::atomic_uint serial{};
             SYSTEMTIME now{};
             GetSystemTime(&now);
@@ -251,12 +254,26 @@ namespace outside
         if (program.error != paths::path_error::none || program.directory) return {play_end::files};
         if (stopped()) return {play_end::stopped, 0, log};
 
+        // Whatever is wrong with the server, the rest of the game works without it. It ends when this function does.
+        running_server server;
+        auto given = arguments(request);
+        if (request.server)
+        {
+            const auto data = request.saves / "local-server";
+            const bool kept = keep_progress(data / "progress", data / "progress-copies");
+            const auto problem = server.start({*request.server, request.version, request.program.parent_path(), request.game, request.image, data,
+                                               request.logs / (L"server-" + log.filename().native().substr(5))}, options.stop);
+            if (problem == "cancelled") return {play_end::stopped, 0, log};
+            if (options.served) options.served(problem, kept);
+            given.insert(given.end(), server.game_arguments().begin(), server.game_arguments().end());
+        }
+
         // As late as possible, right before the start.
         if (auto saves = check_saves(request.saves); saves.end != play_end::finished) return {saves.end, 0, log, std::move(saves.found)};
         show23::child_process child;
         const auto variables = environment(request);
         // The working folder is the saves folder: whatever the program writes beside itself survives an update.
-        if (!child.start_filtered(program.path, request.saves, arguments(request), input.get(), output.get(), true, variables, ignored_prefixes()))
+        if (!child.start_filtered(program.path, request.saves, given, input.get(), output.get(), true, variables, ignored_prefixes()))
             return {play_end::launch, GetLastError(), log};
         if (options.started) options.started();
         while (child.running() && !stopped()) Sleep(50);

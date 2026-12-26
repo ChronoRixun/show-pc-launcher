@@ -3,6 +3,8 @@
 #include "updater/release_index.hpp"
 #include "updater/seen_sequences.hpp"
 
+#include <rapidjson/document.h>
+
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -43,12 +45,32 @@ namespace outside
         std::string_view repo; // "owner/name"
     };
 
+    // A server that runs beside the game, from the same ZIP (local_server.hpp). The words in braces are filled in
+    // at the start. Fields this launcher doesn't know are ignored, so that a later one can add some.
+    struct local_server
+    {
+        std::string program;                     // in the ZIP: "server/python/python.exe"
+        std::vector<std::string> arguments;      // of the server
+        std::string ready;                       // the address that answers when it can be used: "/health"
+        std::vector<std::string> game_arguments; // what the game gets in addition
+        // The files it needs from the player's copy, and how the same program reads them from a folder or a
+        // disc image. Without a way to read them the game starts without the server.
+        std::vector<std::string> content, from_folder, from_image;
+        bool operator==(const local_server&) const = default;
+    };
+    // nullopt when it breaks a rule. As JSON it is a part of the list and of an installed version's record.
+    std::optional<local_server> parse_server(const rapidjson::Value& value);
+    std::string to_json(const local_server& value);
+
     // One checked version: exactly one ZIP of the author's release.
     struct release
     {
         std::string tag, version, name, sha256, min_launcher;
         std::uint64_t size{};
         std::vector<std::string> needs; // what the PC must have (machine.hpp); also words this launcher doesn't know
+        std::optional<local_server> server;
+        // Whether its first start copies the game's two large files from a folder beside the saves (launch.hpp).
+        bool copies_data = true;
         bool operator==(const release&) const = default;
     };
 

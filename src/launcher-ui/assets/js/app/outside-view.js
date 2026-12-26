@@ -117,6 +117,9 @@
         setText('outside-error', ERRORS.has(status.error) ? t('outside.error.' + status.error) : '');
 
         setText('outside-kept', status.kept ? t('outside.kept', { folder: status.kept }) : '');
+        // The game itself runs without its local server; only the mode that needs it doesn't.
+        setText('outside-server', status.work !== 'playing' ? '' : status.server === 'needsFolder' ? t('outside.serverNeedsFolder') :
+            status.server === 'failed' ? t('outside.serverFailed') : '');
 
         const loading = status.work === 'downloading';
         const copying = copyingData(status);

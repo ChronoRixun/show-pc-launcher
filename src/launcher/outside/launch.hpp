@@ -1,5 +1,6 @@
 #pragma once
 
+#include "local_server.hpp"
 #include "show23/child_process.hpp"
 
 #include <filesystem>
@@ -41,6 +42,8 @@ namespace outside
         play_settings settings;
         bool has_frame_limit{}; // the program knows --unlock-fps
         bool image{};           // `game` is a disc image
+        std::optional<local_server> server{}; // runs beside the game
+        std::string version{};                // of the program; only used with `server`
     };
 
     std::vector<std::wstring> arguments(const play_request& request);
@@ -113,6 +116,9 @@ namespace outside
         // How long the program may take to close its window after Stop before it is ended.
         std::chrono::milliseconds close_wait{std::chrono::seconds(10)};
         std::function<void()> started;
+        // Only with a server, before the game starts: `problem` is empty when it is ready, else why the game starts
+        // without it. `kept` says whether the player's progress there has a copy.
+        std::function<void(const std::string& problem, bool kept)> served;
     };
 
     play_result play(const play_request& request, const play_options& options);

@@ -98,6 +98,22 @@ namespace
     }
 }
 
+TEST(outside_package_remembers_how_its_server_is_started)
+{
+    const folder temp;
+    const auto zip = temp.path / "with.zip";
+    auto listed = make_zip(zip, "0.5.0", program("five"));
+    listed.server = outside::local_server{"data/server.exe", {"--port", "{port}"}, "/health", {"--online"}, {"items.xml"}, {"--dump", "{game}"}, {}};
+    listed.copies_data = false;
+    CHECK(outside::install(temp.root, listed, zip, "Example.exe").empty());
+    const auto record = outside::read_package(temp.root, "0.5.0");
+    CHECK(record && record->server == listed.server && !record->copies_data && record->files.size() == 4);
+    // A version without one, and records from before, have none.
+    CHECK(install(temp, "0.6.0", program("six")).empty());
+    const auto without = outside::read_package(temp.root, "0.6.0");
+    CHECK(without && !without->server && without->copies_data);
+}
+
 TEST(outside_package_installs_updates_and_goes_back)
 {
     const folder temp;
