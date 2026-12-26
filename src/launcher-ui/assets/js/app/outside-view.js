@@ -16,7 +16,7 @@
     const run = (command, data) => window.executeCommand(command, data);
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-    const view = { games: [], key: '', latest: {}, asked: new Set(), polling: false, acting: false, filled: '' };
+    const view = { games: [], key: '', latest: {}, asked: new Set(), polling: false, acting: false, filled: '', typed: {} };
 
     const game = () => view.games.find(entry => entry.key === view.key);
     const shown = () => !!$('outside-page') && !$('outside-page').hidden;
@@ -28,8 +28,9 @@
         if (!game()) view.key = '';
     }
 
+    // Only what changed is written: a screen reader reads a status line again each time it is written.
     function setText(id, text) {
-        $(id).textContent = text || '';
+        if ($(id).textContent !== (text || '')) $(id).textContent = text || '';
         $(id).hidden = !text;
     }
 
@@ -48,6 +49,8 @@
     const running = status => status.work === 'starting' || status.work === 'playing';
     // The game's first start copies its large files beside the saves, and its own window doesn't show that.
     const copyingData = status => running(status) && !!status.dataCopying;
+    // Between two large files nothing is being copied for a moment, but stopping then has the same effect.
+    const halfCopied = status => running(status) && status.dataDone > 0 && status.dataDone < status.dataTotal;
 
     // What the offered version needs and this PC doesn't have, in one sentence; "" when nothing is missing.
     function lackText(status) {
@@ -68,12 +71,19 @@
         if (copyingData(status)) return t('outside.copyingData', { done: gigabytes(status.dataDone), total: gigabytes(status.dataTotal) });
         if (status.work === 'playing') return t(status.unchecked ? 'outside.playingUnchecked' : 'outside.playing');
         if (status.work === 'settingUp') return t('outside.checkingCopy');
+        // The list is asked once more before the first byte comes.
+        if (status.work === 'downloading' && !status.total) return t('outside.checking');
         if (status.work === 'downloading') return t('outside.downloading', { done: megabytes(status.done), total: megabytes(status.total) });
         const lacks = lackText(status);
-        if (lacks) return (status.withdrawn ? t('outside.withdrawn', { version: status.installed }) + ' ' : '') + lacks;
-        if (status.withdrawn) return t(status.latest ? 'outside.withdrawnOther' : 'outside.withdrawn',
-            { version: status.installed, latest: status.latest });
-        if (status.list === 'needsLauncher') return t('outside.needsLauncher', { version: status.needsVersion, launcher: status.needsLauncher });
+        if (status.withdrawn && status.latest && !lacks) return t('outside.withdrawnOther', { version: status.installed, latest: status.latest });
+        // Whatever else there is to say about a way out follows the bad news. "No other version" is only said when
+        // the list was read and really has none, and there is none to go back to.
+        const withdrawn = status.withdrawn ? t('outside.withdrawn', { version: status.installed }) + ' ' : '';
+        if (lacks) return withdrawn + lacks;
+        if (status.list === 'needsLauncher') return withdrawn + t('outside.needsLauncher', { version: status.needsVersion, launcher: status.needsLauncher });
+        if (withdrawn) return (withdrawn + (status.list === 'notOffered' && !status.previous && !status.offline ? t('outside.noOther') : '')).trim();
+        // With damaged files nothing "still works"; what to do is said below.
+        if (status.damaged && !status.latest) return '';
         if (status.latest) return t(status.installed ? 'outside.update' : 'outside.first', { version: status.latest, size: megabytes(status.size), game: name });
         if (status.offline) return t(status.installed ? 'outside.offlineInstalled' : 'outside.offline');
         if (status.list === 'notOffered') return t(status.installed ? 'outside.notOfferedInstalled' : 'outside.notOffered');
@@ -114,8 +124,9 @@
         const percent = loading && status.total ? Math.floor(status.done * 100 / status.total) :
             copying ? Math.floor(status.dataDone * 100 / status.dataTotal) : 0;
         const missing = (status.dataTotal || 0) - (status.dataDone || 0);
-        setText('outside-first-start', status.installed && status.setUp && missing > 0 && !copying ?
-            t('outside.firstStart', { size: gigabytes(missing) }) : '');
+        // Right after the first download the page also says what comes next.
+        setText('outside-first-start', status.installed && !status.setUp && !status.copyProblem && !working(status) ? t('outside.next') :
+            status.installed && status.setUp && missing > 0 && !copying ? t('outside.firstStart', { size: gigabytes(missing) }) : '');
         // Said before the first start: the program itself, not the launcher, puts files into the player's folder.
         setText('outside-adds-files', status.installed && status.setUp && status.addsFiles && !running(status) ? t('outside.addsFiles') : '');
         $('outside-progress').setAttribute('aria-valuenow', String(percent));
@@ -133,14 +144,16 @@
         $('outside-restore').textContent = t('outside.restore', { version: status.previous });
         const playing = status.work === 'starting' || status.work === 'playing';
         $('outside-play').hidden = !status.installed || playing;
-        $('outside-play').disabled = busy || !status.setUp || (!!status.damaged && !!status.latest);
+        $('outside-play').disabled = busy || !status.setUp || (!!status.damaged && !!status.latest && !lacks);
         $('outside-stop').hidden = !playing;
         // With a playable version, Play is the main button and the download steps back.
         download.classList.toggle('btn-lg', !status.installed);
         const wanted = !status.installed || !!status.withdrawn || !!status.damaged;
         download.classList.toggle('btn-primary', wanted);
         download.classList.toggle('btn-secondary', !wanted);
-        const end = PLAY_ENDS.has(status.playEnd) && !busy ? status.playEnd : '';
+        // An action clears the last error, so one that is there is always newer than the last Play.
+        let end = PLAY_ENDS.has(status.playEnd) && !busy && !status.error ? status.playEnd : '';
+        if ((end === 'program' || end === 'extra') && download.hidden) end += 'Later'; // there is no Repair button to point to
         if (end) setText('outside-error', t('outside.end.' + end, { author, code: status.exitCode, found: status.playFound }));
         for (const select of document.querySelectorAll('[data-outside-setting]')) {
             const value = (status.settings || {})[select.dataset.outsideSetting];
@@ -156,18 +169,20 @@
         setText('outside-copy-status', problem ? t('outside.copy.' + problem, { found: status.copyFound, id: desc.titleId,
             version: desc.playableVersion }) + (aboutEboot ? ' ' + t('outside.copy.askAuthor', { author }) : '') + (status.setUp ? ' ' + t('outside.copy.kept') : '') : status.setUp ? t(status.image ? 'outside.copy.imageFits' : 'outside.copy.fits') : '');
         $('outside-copy-status').classList.toggle('outside-error', !!problem);
-        // The saved places are shown once; after that the fields are the player's.
+        // The saved places are shown once; after that the fields are the player's, also when they come back
+        // from another game.
         if (view.filled !== desc.key && status.folder !== undefined) {
+            if (view.filled) view.typed[view.filled] = [$('outside-folder').value, $('outside-eboot').value];
             view.filled = desc.key;
-            $('outside-folder').value = status.folder;
-            $('outside-eboot').value = status.eboot;
+            [$('outside-folder').value, $('outside-eboot').value] = view.typed[desc.key] || [status.folder, status.eboot];
         }
         for (const id of ['outside-setup-start', 'outside-folder-pick', 'outside-image-pick', 'outside-eboot-pick']) $(id).disabled = busy;
         $('outside-project').hidden = $('outside-help').hidden = !!status.offline;
     }
 
-    async function refresh(key = view.key) {
-        const answer = await run('get-outside', { game: key });
+    // With `again`, a copy that couldn't be used is looked at once more: its drive may be connected now.
+    async function refresh(key = view.key, again = false) {
+        const answer = await run('get-outside', { game: key, again });
         if (answer) view.latest[key] = answer;
         if (key === view.key) render();
         return view.latest[key] || {};
@@ -214,8 +229,10 @@
     // A withdrawn version starts only after a question, each time. The launcher may learn of the withdrawal
     // only now, when it asks the list again: then nothing was started yet, and the question follows.
     async function play() {
+        const key = view.key;
         if (!state().withdrawn) {
             await act('play-outside');
+            if (view.key !== key) return; // the player looks at another game by now
             if (state().playEnd !== 'withdrawn' || !state().withdrawn) return;
         }
         const status = state();
@@ -226,7 +243,7 @@
 
     async function stop() {
         const status = await refresh();
-        if (copyingData(status)) {
+        if (copyingData(status) || halfCopied(status)) {
             const choice = await window.showMessageBox(t('outside.stopCopyTitle'), t('outside.stopCopy'),
                 [{ label: t('outside.keepCopying'), cancel: true }, { label: t('play.stop'), danger: true }]);
             if (choice !== 1) return;
@@ -236,7 +253,7 @@
 
     async function open(key) {
         view.key = key;
-        const status = await refresh(key);
+        const status = await refresh(key, true);
         // Ask our list once per run without being told to; after that only on request. A damaged program is
         // looked at again each time, because the cause may be gone.
         if ((!view.asked.has(key) || status.damaged) && !status.offline && !working(status)) {
@@ -268,7 +285,10 @@
     function start() {
         if (!$('outside-page')) return;
         bind('outside-download', download);
-        bind('outside-check', () => act('check-outside'));
+        bind('outside-check', async () => {
+            await refresh(view.key, true);
+            await act('check-outside');
+        });
         bind('outside-cancel', () => run('cancel-outside', { game: view.key }));
         bind('outside-restore', () => act('restore-outside'));
         bind('outside-folder-pick', () => pick('outside-folder', 'browse-folder'));

@@ -2,6 +2,8 @@
     const translations = {
         "en": {
             "outside": {
+                "noOther": "There's no other version yet.",
+                "next": "Next, choose your copy of the game below and check it. Then you can play.",
                 "kept": "There were other files in the program's folder. Nothing was deleted: you find them in {{folder}}.",
                 "chooseFolder": "Choose folder",
                 "chooseImage": "Choose .iso",
@@ -24,6 +26,8 @@
                 "playing": "The game is running.",
                 "openSaves": "Open the saves folder",
                 "end": {
+                    "programLater": "The program's files are damaged or missing, so nothing was started. An antivirus program may have removed them. They can't be repaired right now; try Check for updates later.",
+                    "extraLater": "There's a file beside the program that doesn't belong to it ({{found}}), so nothing was started. Move it somewhere else, then choose Check for updates.",
                     "noAccess": "The launcher can't write to its folder for this game. The launcher has to be on a drive of this PC, in a place where you may save files.",
                     "room": "There isn't enough free space on the drive with your saves. The first start needs about {{found}} GB there. Free some space and try again.",
                     "savesBusy": "A file in the saves folder can't be read right now ({{found}}), so nothing was started. Something else may be using it, such as a cloud sync or an antivirus program. Wait a moment and try again.",
@@ -32,7 +36,7 @@
                     "inUse": "This game's folder is in use by another launcher, perhaps of another Windows user on this PC. Close it and try again.",
                     "extra": "There's a file beside the program that doesn't belong to it ({{found}}), so nothing was started. Repair puts the program back as we checked it. Your other files there are kept.",
                     "withdrawn": "This version was withdrawn and wasn't started.",
-                    "program": "The program's files are damaged or missing, so nothing was started. Repair downloads them again.",
+                    "program": "The program's files are damaged or missing, so nothing was started. An antivirus program may have removed them. Repair downloads them again.",
                     "savesPath": "The launcher keeps the saves in a folder whose name the program can't read. Put the launcher into a folder such as D:\\Games\\Launcher and set Data location to Portable under Settings.",
                     "memory": "The game couldn't get the memory it needs. Close other programs and try again.",
                     "eboot": "The program couldn't read your EBOOT.ELF. Check your copy of the game below.",
@@ -73,7 +77,7 @@
                     "askAuthor": "What the program needs is described on {{author}}'s project page.",
                     "kept": "The copy you set up before stays in use.",
                     "fits": "This copy fits. We only read it; nothing in it was changed.",
-                    "folder": "This folder can't be opened. Choose a folder on a drive of this PC.",
+                    "folder": "This folder or .iso can't be opened. If it's on another drive, connect that drive and check again. Network drives don't work.",
                     "image": "This disc image can't be used here, but the unpacked folder of the same game works.",
                     "noGame": "There's no PS3_GAME folder with PARAM.SFO here. Choose the folder that contains PS3_GAME.",
                     "damaged": "The game's PARAM.SFO is damaged or incomplete.",
@@ -110,9 +114,9 @@
                 "upToDate": "You have the newest version we've checked.",
                 "notOffered": "There's no version to download at the moment.",
                 "notOfferedInstalled": "There's no new version at the moment. Your installed version still works.",
-                "offline": "You're offline. Connect to the internet to download this game's PC version.",
-                "offlineInstalled": "You're offline. Your installed version still works.",
-                "withdrawn": "Version {{version}} turned out to have a problem. There's no other version yet.",
+                "offline": "Offline mode is on. Turn it off in Settings to download this game's PC version.",
+                "offlineInstalled": "Offline mode is on. Your installed version still works.",
+                "withdrawn": "Version {{version}} turned out to have a problem.",
                 "withdrawnOther": "Version {{version}} turned out to have a problem. We recommend {{latest}} instead.",
                 "needsLauncher": "Version {{version}} needs launcher {{launcher}} or newer. Update the launcher first.",
                 "confirmTitle": "Download {{game}}?",
@@ -125,10 +129,10 @@
                     "restoreWithdrawn": "The version before turned out to have a problem, so we don't go back to it.",
                     "list": "We couldn't read our list of checked versions, so there's nothing new to offer. Try again later. An installed version still works.",
                     "download": "The download didn't finish, or the file wasn't the one we listed. Try again.",
-                    "space": "There isn't enough free space on this drive.",
-                    "install": "The download couldn't be installed. Try again, or save the logs on the Support page.",
-                    "restore": "The version before couldn't be used. Download the current one again.",
-                    "failed": "Something went wrong. Save the logs on the Support page."
+                    "space": "There isn't enough free space on the drive where the launcher keeps its data.",
+                    "install": "The download couldn't be installed. Try again, or save the logs with the button at the bottom of this page.",
+                    "restore": "The version before couldn't be used, so nothing was changed. Your current version stays.",
+                    "failed": "Something went wrong. Save the logs with the button at the bottom of this page."
                 }
             },
             "startOver": {
@@ -1612,6 +1616,8 @@
         },
         "fr": {
             "outside": {
+                "noOther": "Il n’y a pas encore d’autre version.",
+                "next": "Choisissez maintenant votre exemplaire du jeu ci-dessous et vérifiez-le. Vous pourrez ensuite jouer.",
                 "kept": "Le dossier du programme contenait d’autres fichiers. Rien n’a été supprimé : vous les trouverez dans {{folder}}.",
                 "chooseFolder": "Choisir un dossier",
                 "chooseImage": "Choisir un .iso",
@@ -1634,6 +1640,8 @@
                 "playing": "Le jeu est en cours.",
                 "openSaves": "Ouvrir le dossier des sauvegardes",
                 "end": {
+                    "programLater": "Les fichiers du programme sont endommagés ou absents ; rien n’a donc été lancé. Un antivirus les a peut-être supprimés. La réparation est impossible pour le moment ; essayez plus tard Rechercher des mises à jour.",
+                    "extraLater": "Un fichier étranger se trouve à côté du programme ({{found}}) ; rien n’a donc été lancé. Déplacez-le ailleurs, puis choisissez Rechercher des mises à jour.",
                     "noAccess": "Le lanceur ne peut pas écrire dans son dossier pour ce jeu. Il doit se trouver sur un lecteur de ce PC, à un endroit où vous pouvez enregistrer des fichiers.",
                     "room": "Il n’y a pas assez d’espace libre sur le disque des sauvegardes. Le premier lancement y a besoin d’environ {{found}} Go. Libérez de l’espace et réessayez.",
                     "savesBusy": "Un fichier du dossier des sauvegardes ne peut pas être lu pour le moment ({{found}}) ; rien n’a donc été lancé. Une synchronisation cloud ou un antivirus l’utilise peut-être. Attendez un instant et réessayez.",
@@ -1642,7 +1650,7 @@
                     "inUse": "Le dossier de ce jeu est utilisé par un autre lanceur, peut-être celui d’un autre utilisateur Windows de ce PC. Fermez-le et réessayez.",
                     "extra": "Un fichier étranger se trouve à côté du programme ({{found}}) ; rien n’a donc été lancé. La réparation remet le programme dans l’état vérifié. Vos autres fichiers sont conservés.",
                     "withdrawn": "Cette version a été retirée et n’a pas été lancée.",
-                    "program": "Les fichiers du programme sont endommagés ou absents ; rien n’a donc été lancé. La réparation les télécharge de nouveau.",
+                    "program": "Les fichiers du programme sont endommagés ou absents ; rien n’a donc été lancé. Un antivirus les a peut-être supprimés. La réparation les télécharge de nouveau.",
                     "savesPath": "Le lanceur garde les sauvegardes dans un dossier dont le programme ne peut pas lire le nom. Placez le lanceur dans un dossier comme D:\\Games\\Launcher et choisissez Portable comme emplacement des données dans les paramètres.",
                     "memory": "Le jeu n’a pas obtenu la mémoire nécessaire. Fermez d’autres programmes et réessayez.",
                     "eboot": "Le programme n’a pas pu lire votre EBOOT.ELF. Vérifiez votre exemplaire du jeu ci-dessous.",
@@ -1683,7 +1691,7 @@
                     "askAuthor": "La page du projet de {{author}} décrit ce dont le programme a besoin.",
                     "kept": "L’exemplaire configuré auparavant reste utilisé.",
                     "fits": "Cet exemplaire convient. Nous l’avons seulement lu, rien n’a été modifié.",
-                    "folder": "Impossible d’ouvrir ce dossier. Choisissez un dossier sur un lecteur de ce PC.",
+                    "folder": "Ce dossier ou ce .iso ne peut pas être ouvert. S’il se trouve sur un autre lecteur, connectez-le et vérifiez de nouveau. Les lecteurs réseau ne fonctionnent pas.",
                     "image": "Cette image disque n’est pas utilisable ici, mais le dossier décompressé du même jeu fonctionne.",
                     "noGame": "Aucun dossier PS3_GAME avec PARAM.SFO ici. Choisissez le dossier qui contient PS3_GAME.",
                     "damaged": "Le fichier PARAM.SFO du jeu est endommagé ou incomplet.",
@@ -1720,9 +1728,9 @@
                 "upToDate": "Vous avez la version la plus récente que nous avons vérifiée.",
                 "notOffered": "Aucune version n’est disponible au téléchargement pour le moment.",
                 "notOfferedInstalled": "Aucune nouvelle version pour le moment. Votre version installée fonctionne toujours.",
-                "offline": "Vous êtes hors ligne. Connectez-vous à Internet pour télécharger la version PC de ce jeu.",
-                "offlineInstalled": "Vous êtes hors ligne. Votre version installée fonctionne toujours.",
-                "withdrawn": "La version {{version}} présente un problème. Il n’y a pas encore d’autre version.",
+                "offline": "Le mode hors ligne est activé. Désactivez-le dans les Paramètres pour télécharger la version PC de ce jeu.",
+                "offlineInstalled": "Le mode hors ligne est activé. Votre version installée fonctionne toujours.",
+                "withdrawn": "La version {{version}} présente un problème.",
                 "withdrawnOther": "La version {{version}} présente un problème. Nous recommandons plutôt la version {{latest}}.",
                 "needsLauncher": "La version {{version}} nécessite le lanceur {{launcher}} ou une version plus récente. Mettez d’abord le lanceur à jour.",
                 "confirmTitle": "Télécharger {{game}} ?",
@@ -1735,10 +1743,10 @@
                     "restoreWithdrawn": "La version précédente présente un problème ; nous n’y revenons donc pas.",
                     "list": "Impossible de lire notre liste de versions vérifiées : aucune nouveauté à proposer. Réessayez plus tard. Une version installée fonctionne toujours.",
                     "download": "Le téléchargement ne s’est pas terminé, ou le fichier n’était pas celui de notre liste. Réessayez.",
-                    "space": "Il n’y a pas assez d’espace libre sur ce lecteur.",
-                    "install": "Le téléchargement n’a pas pu être installé. Réessayez, ou enregistrez les journaux sur la page Assistance.",
-                    "restore": "La version précédente n’a pas pu être utilisée. Téléchargez de nouveau la version actuelle.",
-                    "failed": "Une erreur s’est produite. Enregistrez les journaux sur la page Assistance."
+                    "space": "Il n’y a pas assez d’espace libre sur le lecteur où le lanceur garde ses données.",
+                    "install": "Le téléchargement n’a pas pu être installé. Réessayez, ou enregistrez les journaux avec le bouton en bas de cette page.",
+                    "restore": "La version précédente n’a pas pu être utilisée ; rien n’a été modifié. Votre version actuelle reste en place.",
+                    "failed": "Une erreur s’est produite. Enregistrez les journaux avec le bouton en bas de cette page."
                 }
             },
             "startOver": {
@@ -3222,6 +3230,8 @@
         },
         "es": {
             "outside": {
+                "noOther": "Todavía no hay otra versión.",
+                "next": "Ahora elige tu copia del juego más abajo y compruébala. Después podrás jugar.",
                 "kept": "En la carpeta del programa había otros archivos. No se borró nada: los encuentras en {{folder}}.",
                 "chooseFolder": "Elegir carpeta",
                 "chooseImage": "Elegir .iso",
@@ -3244,6 +3254,8 @@
                 "playing": "El juego está en marcha.",
                 "openSaves": "Abrir la carpeta de partidas guardadas",
                 "end": {
+                    "programLater": "Los archivos del programa están dañados o faltan, así que no se inició nada. Puede que un antivirus los haya eliminado. Ahora mismo no se pueden reparar; prueba Buscar actualizaciones más tarde.",
+                    "extraLater": "Junto al programa hay un archivo que no le pertenece ({{found}}), así que no se inició nada. Muévelo a otro lugar y elige Buscar actualizaciones.",
                     "noAccess": "El iniciador no puede escribir en su carpeta para este juego. Tiene que estar en una unidad de este PC, en un lugar donde puedas guardar archivos.",
                     "room": "No hay suficiente espacio libre en la unidad de tus partidas guardadas. El primer inicio necesita allí unos {{found}} GB. Libera espacio e inténtalo de nuevo.",
                     "savesBusy": "Ahora mismo no se puede leer un archivo de la carpeta de partidas guardadas ({{found}}), así que no se inició nada. Quizá lo esté usando una sincronización en la nube o un antivirus. Espera un momento e inténtalo de nuevo.",
@@ -3252,7 +3264,7 @@
                     "inUse": "Otro iniciador está usando la carpeta de este juego, quizá el de otro usuario de Windows en este PC. Ciérralo e inténtalo de nuevo.",
                     "extra": "Junto al programa hay un archivo que no le pertenece ({{found}}), así que no se inició nada. La reparación deja el programa como lo comprobamos. Tus otros archivos se conservan.",
                     "withdrawn": "Esta versión se retiró y no se inició.",
-                    "program": "Los archivos del programa están dañados o faltan, así que no se inició nada. La reparación los descarga de nuevo.",
+                    "program": "Los archivos del programa están dañados o faltan, así que no se inició nada. Puede que un antivirus los haya eliminado. La reparación los descarga de nuevo.",
                     "savesPath": "El iniciador guarda las partidas en una carpeta cuyo nombre el programa no puede leer. Pon el iniciador en una carpeta como D:\\Games\\Launcher y elige Portátil como ubicación de los datos en Ajustes.",
                     "memory": "El juego no obtuvo la memoria que necesita. Cierra otros programas e inténtalo de nuevo.",
                     "eboot": "El programa no pudo leer tu EBOOT.ELF. Comprueba tu copia del juego más abajo.",
@@ -3293,7 +3305,7 @@
                     "askAuthor": "La página del proyecto de {{author}} describe lo que necesita el programa.",
                     "kept": "La copia que ya tenías configurada sigue en uso.",
                     "fits": "Esta copia es correcta. Solo la hemos leído; no se ha cambiado nada.",
-                    "folder": "No se puede abrir esta carpeta. Elige una carpeta en una unidad de este PC.",
+                    "folder": "No se puede abrir esta carpeta o este .iso. Si está en otra unidad, conéctala y vuelve a comprobar. Las unidades de red no funcionan.",
                     "image": "Esta imagen de disco no se puede usar aquí, pero la carpeta descomprimida del mismo juego sí funciona.",
                     "noGame": "Aquí no hay una carpeta PS3_GAME con PARAM.SFO. Elige la carpeta que contiene PS3_GAME.",
                     "damaged": "El archivo PARAM.SFO del juego está dañado o incompleto.",
@@ -3330,9 +3342,9 @@
                 "upToDate": "Tienes la versión más reciente que hemos comprobado.",
                 "notOffered": "Ahora mismo no hay ninguna versión para descargar.",
                 "notOfferedInstalled": "Ahora mismo no hay ninguna versión nueva. Tu versión instalada sigue funcionando.",
-                "offline": "No tienes conexión. Conéctate a internet para descargar la versión para PC de este juego.",
-                "offlineInstalled": "No tienes conexión. Tu versión instalada sigue funcionando.",
-                "withdrawn": "La versión {{version}} tiene un problema. Todavía no hay otra versión.",
+                "offline": "El modo sin conexión está activado. Desactívalo en Ajustes para descargar la versión para PC de este juego.",
+                "offlineInstalled": "El modo sin conexión está activado. Tu versión instalada sigue funcionando.",
+                "withdrawn": "La versión {{version}} tiene un problema.",
                 "withdrawnOther": "La versión {{version}} tiene un problema. Recomendamos la {{latest}} en su lugar.",
                 "needsLauncher": "La versión {{version}} necesita el iniciador {{launcher}} o uno más reciente. Actualiza primero el iniciador.",
                 "confirmTitle": "¿Descargar {{game}}?",
@@ -3345,10 +3357,10 @@
                     "restoreWithdrawn": "La versión anterior tiene un problema, así que no volvemos a ella.",
                     "list": "No pudimos leer nuestra lista de versiones comprobadas, así que no hay nada nuevo que ofrecer. Inténtalo más tarde. La versión instalada sigue funcionando.",
                     "download": "La descarga no terminó o el archivo no era el de nuestra lista. Inténtalo de nuevo.",
-                    "space": "No hay suficiente espacio libre en esta unidad.",
-                    "install": "No se pudo instalar la descarga. Inténtalo de nuevo o guarda los registros en la página Soporte.",
-                    "restore": "No se pudo usar la versión anterior. Descarga de nuevo la actual.",
-                    "failed": "Algo salió mal. Guarda los registros en la página Soporte."
+                    "space": "No hay suficiente espacio libre en la unidad donde el iniciador guarda sus datos.",
+                    "install": "No se pudo instalar la descarga. Inténtalo de nuevo o guarda los registros con el botón que está al final de esta página.",
+                    "restore": "No se pudo usar la versión anterior, así que no se cambió nada. Sigues con la versión actual.",
+                    "failed": "Algo salió mal. Guarda los registros con el botón que está al final de esta página."
                 }
             },
             "startOver": {
@@ -4832,6 +4844,8 @@
         },
         "ru": {
             "outside": {
+                "noOther": "Другой версии пока нет.",
+                "next": "Теперь выберите ниже свою копию игры и проверьте её. После этого можно играть.",
                 "kept": "В папке программы были другие файлы. Ничего не удалено: они лежат в {{folder}}.",
                 "chooseFolder": "Выбрать папку",
                 "chooseImage": "Выбрать .iso",
@@ -4854,6 +4868,8 @@
                 "playing": "Игра запущена.",
                 "openSaves": "Открыть папку сохранений",
                 "end": {
+                    "programLater": "Файлы программы повреждены или отсутствуют, поэтому ничего не запущено. Возможно, их удалил антивирус. Сейчас восстановить их нельзя; попробуйте позже проверить обновления.",
+                    "extraLater": "Рядом с программой лежит посторонний файл ({{found}}), поэтому ничего не запущено. Переместите его в другое место и проверьте обновления.",
                     "noAccess": "Лаунчер не может записывать в свою папку для этой игры. Он должен находиться на диске этого компьютера, там, где вам разрешено сохранять файлы.",
                     "room": "На диске с сохранениями недостаточно места. Для первого запуска там нужно около {{found}} ГБ. Освободите место и попробуйте ещё раз.",
                     "savesBusy": "Сейчас не удаётся прочитать файл в папке сохранений ({{found}}), поэтому ничего не запущено. Возможно, его использует облачная синхронизация или антивирус. Подождите немного и попробуйте ещё раз.",
@@ -4862,7 +4878,7 @@
                     "inUse": "Папку этой игры использует другой лаунчер, возможно, другого пользователя Windows на этом ПК. Закройте его и попробуйте ещё раз.",
                     "extra": "Рядом с программой лежит посторонний файл ({{found}}), поэтому ничего не запущено. Восстановление вернёт программу в проверенное состояние. Ваши другие файлы сохранятся.",
                     "withdrawn": "Эта версия отозвана и не была запущена.",
-                    "program": "Файлы программы повреждены или отсутствуют, поэтому ничего не запущено. Восстановление загрузит их снова.",
+                    "program": "Файлы программы повреждены или отсутствуют, поэтому ничего не запущено. Возможно, их удалил антивирус. Восстановление загрузит их снова.",
                     "savesPath": "Лаунчер хранит сохранения в папке, имя которой программа не может прочитать. Поместите лаунчер в папку вроде D:\\Games\\Launcher и выберите в настройках расположение данных «Переносимый».",
                     "memory": "Игре не хватило памяти. Закройте другие программы и попробуйте ещё раз.",
                     "eboot": "Программа не смогла прочитать ваш EBOOT.ELF. Проверьте вашу копию игры ниже.",
@@ -4903,7 +4919,7 @@
                     "askAuthor": "Что нужно программе, описано на странице проекта (автор: {{author}}).",
                     "kept": "Ранее настроенная копия по-прежнему используется.",
                     "fits": "Эта копия подходит. Мы только прочитали её и ничего не изменили.",
-                    "folder": "Не удаётся открыть эту папку. Выберите папку на диске этого ПК.",
+                    "folder": "Не удаётся открыть эту папку или этот .iso. Если они на другом диске, подключите его и проверьте снова. Сетевые диски не подходят.",
                     "image": "Этот образ диска здесь использовать нельзя, но распакованная папка той же игры подойдёт.",
                     "noGame": "Здесь нет папки PS3_GAME с файлом PARAM.SFO. Выберите папку, в которой есть PS3_GAME.",
                     "damaged": "Файл PARAM.SFO игры повреждён или неполон.",
@@ -4940,9 +4956,9 @@
                 "upToDate": "У вас самая новая из проверенных нами версий.",
                 "notOffered": "Сейчас нет версии для загрузки.",
                 "notOfferedInstalled": "Сейчас нет новой версии. Установленная версия по-прежнему работает.",
-                "offline": "Нет подключения. Подключитесь к интернету, чтобы загрузить версию этой игры для ПК.",
-                "offlineInstalled": "Нет подключения. Установленная версия по-прежнему работает.",
-                "withdrawn": "В версии {{version}} обнаружена проблема. Другой версии пока нет.",
+                "offline": "Включён автономный режим. Отключите его в настройках, чтобы загрузить версию этой игры для ПК.",
+                "offlineInstalled": "Включён автономный режим. Установленная версия по-прежнему работает.",
+                "withdrawn": "В версии {{version}} обнаружена проблема.",
                 "withdrawnOther": "В версии {{version}} обнаружена проблема. Рекомендуем вместо неё версию {{latest}}.",
                 "needsLauncher": "Для версии {{version}} нужен лаунчер {{launcher}} или новее. Сначала обновите лаунчер.",
                 "confirmTitle": "Загрузить {{game}}?",
@@ -4955,10 +4971,10 @@
                     "restoreWithdrawn": "В предыдущей версии обнаружена проблема, поэтому мы к ней не возвращаемся.",
                     "list": "Не удалось прочитать наш список проверенных версий, поэтому предложить нечего. Попробуйте позже. Установленная версия по-прежнему работает.",
                     "download": "Загрузка не завершилась, или файл оказался не из нашего списка. Попробуйте ещё раз.",
-                    "space": "На этом диске недостаточно свободного места.",
-                    "install": "Не удалось установить загрузку. Попробуйте ещё раз или сохраните журналы на странице поддержки.",
-                    "restore": "Не удалось использовать предыдущую версию. Загрузите текущую ещё раз.",
-                    "failed": "Что-то пошло не так. Сохраните журналы на странице поддержки."
+                    "space": "На диске, где лаунчер хранит свои данные, недостаточно свободного места.",
+                    "install": "Не удалось установить загрузку. Попробуйте ещё раз или сохраните журналы кнопкой внизу этой страницы.",
+                    "restore": "Не удалось использовать предыдущую версию, поэтому ничего не изменено. Остаётся текущая версия.",
+                    "failed": "Что-то пошло не так. Сохраните журналы кнопкой внизу этой страницы."
                 }
             },
             "startOver": {

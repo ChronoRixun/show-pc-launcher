@@ -592,3 +592,112 @@ test('outside games: other files from the program\'s folder are kept, and the pa
     await view.window.OutsideView.refresh();
     assert.equal(view.id('outside-kept').textContent, "There were other files in the program's folder. Nothing was deleted: you find them in D:\\Data\\0.5.0.kept-20261226.");
 });
+
+const lines = view => ['outside-status', 'outside-first-start', 'outside-error', 'outside-copy-status']
+    .map(name => view.id(name)).filter(element => !element.hidden).map(element => element.textContent).join(' | ');
+const shown = async status => {
+    const view = open({ status });
+    await show(view);
+    return { view, text: lines(view) };
+};
+
+test('outside games: a newer problem is never hidden behind how the last Play ended', async () => {
+    const crashed = { ...ready, playEnd: 'unexpected', exitCode: 5 };
+    assert.match((await shown(crashed)).text, /closed unexpectedly \(code 5\)/);
+    const failed = await shown({ ...crashed, error: 'download' });
+    assert.match(failed.text, /The download didn't finish/);
+    assert.doesNotMatch(failed.text, /closed unexpectedly/);
+    // Repair that didn't work says so, instead of looking like a button that does nothing.
+    const repair = await shown({ ...ready, damaged: true, latest: '0.5.0', playEnd: 'program', error: 'space' });
+    assert.match(repair.text, /enough free space on the drive where the launcher keeps its data/);
+});
+
+test('outside games: a withdrawn version is followed by the real way out', async () => {
+    const bad = { ...ready, withdrawn: true };
+    const says = async more => (await shown({ ...bad, ...more })).view.id('outside-status').textContent;
+    const problem = 'Version 0.5.0 turned out to have a problem.';
+    assert.equal(await says({ latest: '0.5.1' }), problem + ' We recommend 0.5.1 instead.');
+    assert.match(await says({ list: 'needsLauncher', needsVersion: '0.5.1', needsLauncher: '1.9.20' }), /^Version 0\.5\.0 turned out to have a problem\. Version 0\.5\.1 needs launcher 1\.9\.20/);
+    assert.equal(await says({ list: 'notOffered' }), problem + " There's no other version yet.");
+    // Not when there is one to go back to, or when nobody could look.
+    for (const more of [{ list: 'notOffered', previous: '0.4.9' }, { list: 'unavailable' }, { list: 'notAsked', offline: true }])
+        assert.equal(await says(more), problem);
+});
+
+test('outside games: Offline mode is called by its name', async () => {
+    for (const status of [{ offline: true }, { ...ready, list: 'notAsked', offline: true }]) {
+        const { text } = await shown(status);
+        assert.match(text, /^Offline mode is on\./);
+        assert.doesNotMatch(text, /You're offline|[Cc]onnect to the internet/);
+    }
+});
+
+test('outside games: after the first download the page says what comes next', async () => {
+    const fresh = { installed: '0.5.0', list: 'upToDate', folder: '', eboot: '' };
+    assert.match((await shown(fresh)).text, /Next, choose your copy of the game below and check it\. Then you can play\./);
+    for (const more of [{ setUp: true, folder: 'Q:\\Game' }, { copyProblem: 'noGame' }, { installed: '' }])
+        assert.doesNotMatch((await shown({ ...fresh, ...more })).text, /Next, choose/);
+});
+
+test('outside games: Repair is only promised with its button', async () => {
+    const broken = { ...ready, damaged: true, playEnd: 'program' };
+    const possible = await shown({ ...broken, list: 'available', latest: '0.5.0' });
+    assert.match(possible.text, /Repair downloads them again/);
+    assert.equal(possible.view.id('outside-download').hidden, false);
+    for (const more of [{ list: 'notOffered' }, { list: 'unavailable', error: '' }, { offline: true, list: 'notAsked' }]) {
+        const { view, text } = await shown({ ...broken, ...more });
+        assert.equal(view.id('outside-download').hidden, true);
+        assert.match(text, /can't be repaired right now/);
+        assert.doesNotMatch(text, /Repair downloads|still works/);
+    }
+    assert.match((await shown({ ...broken, playEnd: 'extra', playFound: 'x.dll', list: 'notOffered' })).text, /\(x\.dll\).*Move it somewhere else/);
+    // Something the PC lacks stands in the way of the repair, but not of another try.
+    const lacks = await shown({ ...broken, list: 'available', latest: '0.5.2', lacks: ['fma'] });
+    assert.equal(lacks.view.id('outside-play').disabled, false);
+});
+
+test('outside games: before the first byte the page says that it checks', async () => {
+    assert.match((await shown({ work: 'downloading', done: 0, total: 0 })).text, /^Checking for a new version/);
+    assert.match((await shown({ work: 'downloading', done: 5e6, total: 84e6 })).text, /^Downloading: 5 MB of 84 MB/);
+});
+
+test('outside games: opening the page looks again at a copy that had a problem', async () => {
+    const view = open({ status: { ...ready, setUp: false, copyProblem: 'folder', list: 'upToDate' } });
+    await show(view);
+    assert.match(view.id('outside-copy-status').textContent, /can't be opened\. If it's on another drive, connect that drive/);
+    const asked = () => view.sent('get-outside').filter(item => item.payload.again).length;
+    assert.equal(asked(), 1);
+    view.set({ setUp: true, copyProblem: '' }); // the drive is connected now
+    view.id('outside-check').click();
+    await settle();
+    assert.equal(asked(), 2);
+    assert.match(view.id('outside-copy-status').textContent, /This copy fits/);
+    assert.equal(view.id('outside-play').disabled, false);
+});
+
+test('outside games: Stop also asks between the two large files', async () => {
+    const between = { ...ready, work: 'playing', dataCopying: false, dataDone: 5e9, dataTotal: 10e9 };
+    const { view } = await shown(between);
+    view.id('outside-stop').click();
+    await settle();
+    assert.equal(view.questions.length, 1);
+    for (const more of [{ dataDone: 10e9 }, { dataDone: 0 }, { dataTotal: 0, dataDone: 0 }]) {
+        const other = await shown({ ...between, ...more });
+        other.view.id('outside-stop').click();
+        await settle();
+        assert.equal(other.view.questions.length, 0);
+    }
+});
+
+test('outside games: what the player typed for one game is still there after a look at another', async () => {
+    const second = { ...outside, key: 'fixture15', displayName: 'Fixture Baseball 15' };
+    const view = open({ games: [show23, outside, second], status: { ...ready, folder: 'Q:\\Saved', eboot: 'Q:\\Saved.ELF' } });
+    await show(view);
+    view.id('outside-folder').value = 'Q:\\Typed.iso';
+    view.id('fixture15').click();
+    await settle();
+    assert.equal(view.id('outside-folder').value, 'Q:\\Saved');
+    view.id('fixture16').click();
+    await settle();
+    assert.equal(view.id('outside-folder').value, 'Q:\\Typed.iso');
+});

@@ -353,7 +353,16 @@ namespace commands::outside_commands
                 rapidjson::Value(value.data(), static_cast<rapidjson::SizeType>(value.size()), a), a);
         }
 
-        void write_status(session& entry, rapidjson::Document& response)
+        // The player's copy is there again, or another one was chosen: what the last Play said about it is over.
+        void copy_fits_again(session& entry)
+        {
+            if (entry.play_end != "copy" && entry.play_end != "eboot") return;
+            entry.play_end.clear();
+            entry.play_found.clear();
+        }
+
+        // With `again`, a saved copy that had a problem is looked at once more.
+        void write_status(session& entry, rapidjson::Document& response, const bool again = false)
         {
             const auto selected = outside::read_selection(root_of(entry));
             const auto saved = load_saved(entry);
@@ -370,8 +379,12 @@ namespace commands::outside_commands
             response.AddMember("previousWithdrawn", contains(withdrawn, selected.previous), a);
             add(response, "work", name(entry.active), a);
             add(response, "error", entry.error, a);
-            // The saved copy is looked at once per start and after every Set up.
-            if (!entry.copy && !folder.empty() && entry.active == work::none) entry.copy = check_saved_copy(entry);
+            // The saved copy is looked at once per start and after every Set up, and when the page is opened with a problem.
+            if ((!entry.copy || (again && !entry.copy->problem.empty())) && !folder.empty() && entry.active == work::none)
+            {
+                entry.copy = check_saved_copy(entry);
+                if (entry.copy->problem.empty()) copy_fits_again(entry);
+            }
             response.AddMember("setUp", !folder.empty() && entry.copy && entry.copy->problem.empty(), a);
             const auto data = entry.copy && entry.copy->problem.empty() ?
                 outside::look_at_game_data(entry.copy->folder, saves_of(entry), entry.game->copy.title_id) : outside::game_data{};
@@ -551,6 +564,7 @@ namespace commands::outside_commands
             std::lock_guard lock(entry.mutex);
             entry.refused.reset();
             (fits ? entry.copy : entry.refused) = std::move(found);
+            if (fits) copy_fits_again(entry);
             return {};
         }
 
@@ -568,7 +582,8 @@ namespace commands::outside_commands
 
         ui.add_command("get-outside", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
-            if (auto* entry = find(value)) write_status(*entry, response);
+            const bool again = value.IsObject() && value.HasMember("again") && value["again"].IsTrue();
+            if (auto* entry = find(value)) write_status(*entry, response, again);
         });
         ui.add_command("check-outside", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
