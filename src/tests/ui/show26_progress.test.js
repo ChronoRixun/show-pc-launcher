@@ -141,6 +141,38 @@ test('Show 26 offers no old copy while the game brings a newer save back itself'
     assert.equal(without.id('show26-progress-offer-text').textContent, offer);
 });
 
+test('Show 26 waits for a slow answer about its save keeper, on the page, in Settings and before Play', async () => {
+    let reply = () => info({ progress: true, keeper: 'asking' });
+    const view = open(() => reply(), { 'play-show26': true });
+    await settle(view);
+    view.id('game-settings-open').click();
+    await settle(view);
+    assert.equal(view.id('show26-progress-put-back').hidden, true);
+    reply = () => { throw new Error('busy'); }; // one failed request ends nothing
+    await settle(view);
+    reply = () => info({ progress: true, keeper: 'asking' });
+    for (let i = 0; i < 30; i++) await view.clock.advance(1000);
+    reply = () => info({ offer: 'one' });
+    for (let i = 0; i < 6; i++) await view.clock.advance(1000);
+    await settle(view);
+    assert.equal(view.id('show26-progress-put-back').hidden, false);
+    view.id('game-settings-back').click();
+    await settle(view);
+    assert.equal(view.id('show26-progress-offer').hidden, false);
+
+    // Play pressed before the answer: it waits for it and then asks.
+    let early = { progress: true, keeper: 'asking' };
+    const play = open(() => info(early), { 'play-show26': true });
+    await settle(play, 2);
+    play.id('play').click();
+    await settle(play, 2);
+    assert.equal(play.sent('play-show26').length, 0);
+    early = { offer: 'one' };
+    await settle(play);
+    assert.equal(play.boxes.length, 1);
+    assert.match(play.boxes[0].text, /^Progress from 24 December was found/);
+});
+
 test('Show 26 settings list the copies and say where they are; with progress nothing can be put back', async () => {
     let progress = true;
     let lostSave = true;

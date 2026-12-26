@@ -2245,21 +2245,26 @@
         if (tile.desc.key !== 'show26') return;
         tile.progressInfo = tile.game.setUp ? await run('get-show26-progress') : null;
         paintProgressOffer(tile);
-        // The package hasn't answered yet whether it brings saves back.
+        // The package hasn't answered yet whether it brings saves back: ask until it has, less often after a while.
         if (tile.progressInfo?.keeper !== 'asking' || tile.askingKeeper) return;
-        tile.askingKeeper = true;
-        void (async () => {
-            for (let i = 0; i < 40 && tile.progressInfo?.keeper === 'asking'; i++) {
-                await sleep(500);
-                tile.progressInfo = await run('get-show26-progress');
+        tile.askingKeeper = (async () => {
+            for (let i = 0; tile.progressInfo?.keeper === 'asking'; i++) {
+                await sleep(i < 40 ? 500 : 5000);
+                try {
+                    tile.progressInfo = await run('get-show26-progress') || tile.progressInfo;
+                } catch (error) { console.error(error); } // asked again
             }
-        })().catch(console.error).finally(() => { tile.askingKeeper = false; paintProgressOffer(tile); });
+            tile.askingKeeper = null;
+            paintProgressOffer(tile);
+            if (state.show26Progress) await refreshProgress(); // Settings show the same
+        })().catch(console.error);
     }
 
     // Before a Play: the first one makes new progress, and then it's too late to put the old one back.
     async function settleProgress(tile) {
         if (tile.desc.key !== 'show26' || tile.progressLater) return true;
         await findProgress(tile);
+        if (tile.askingKeeper) await Promise.race([tile.askingKeeper, sleep(10000)]);
         const copy = offeredProgress(tile);
         if (!copy) return true;
         const choice = await window.showMessageBox(t('show26Progress.title'),

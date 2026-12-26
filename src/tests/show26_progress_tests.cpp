@@ -595,6 +595,13 @@ TEST(show26_progress_offers_no_old_copy_while_the_keeper_brings_a_save_back)
     fs::remove_all(keeper / "CARR0001");
     fs::rename(keeper / "CARR0001.old", keeper / "CARR0001");
 
+    // Another program holds one of its files: it can be whole, so no older copy gets in.
+    for (const auto* name : {"META", "SAVE_000"})
+    {
+        show23::input_paths::handle other(CreateFileW((keeper / "CARR0001" / name).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr));
+        CHECK(has_progress(at.run, true) && put(true) == "progress" && !fs::exists(career / "SAVE_000"));
+    }
+
     // What doesn't come back: cut off, with an unknown file, deleted by the player, only the player's name.
     write(keeper / "CARR0001/other", "x");
     CHECK(!has_progress(at.run, true));

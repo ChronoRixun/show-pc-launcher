@@ -1174,7 +1174,8 @@ namespace commands::show26_preview
                 (output.find("unrecognized arguments: --capabilities") != output.npos ||
                  output.find("the following arguments are required: mode") != output.npos);
             const auto support = show26::read_render_support(runtime.version, result.message.empty() ? output : "", rejected);
-            if (!log.empty() && (support.recognized() || support.card_checks || support.start_over))
+            const bool answered = support.recognized() || support.card_checks || support.start_over || support.save_keeper;
+            if (!log.empty() && answered)
             {
                 std::error_code ignored;
                 fs::remove(log, ignored);
@@ -1182,7 +1183,7 @@ namespace commands::show26_preview
             if (!stop.stop_requested())
             {
                 std::lock_guard lock(mutex);
-                if (support.recognized() || support.card_checks || support.start_over)
+                if (answered)
                 {
                     render_fingerprint = runtime.fingerprint;
                     render_capabilities = support;

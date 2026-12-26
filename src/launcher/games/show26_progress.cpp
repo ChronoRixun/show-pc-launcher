@@ -680,20 +680,27 @@ namespace show26_progress
 
     namespace
     {
-        // TITLE, META and SAVE_000, nothing else, and META is the SHA-256 of SAVE_000.
-        bool whole_save(const fs::path& folder)
+        // TITLE, META and SAVE_000, nothing else, and META is the SHA-256 of SAVE_000. What another program holds
+        // right now can be whole, so it counts: only a save that is read and doesn't fit is none.
+        bool may_be_whole(const fs::path& folder)
         {
+            const auto kind = look(folder);
+            if (kind != found::folder) return kind == found::unclear;
             std::set<std::string> names;
             std::error_code error;
             for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error))
                 names.insert(utils::string::to_lower(text_of(it->path().filename())));
-            if (error || names != std::set<std::string>{"meta", "save_000", "title"}) return false;
-            const auto meta = versions::read_record(folder / "META", 32);
-            const auto save = paths::inspect(folder / "SAVE_000", false, true);
-            if (meta.size() != 32 || save.error != paths::path_error::none || save.directory) return false;
+            if (error) return true;
+            if (names != std::set<std::string>{"meta", "save_000", "title"}) return false;
+            const auto meta = paths::inspect(folder / "META", false, true), save = paths::inspect(folder / "SAVE_000", false, true);
+            if (meta.error != paths::path_error::none || save.error != paths::path_error::none) return true;
+            if (meta.directory || save.directory || meta.length != 32) return false;
+            std::string bytes(32, '\0');
+            if (!paths::read_at(meta.pins.back().get(), 0, bytes)) return true;
             std::string text;
-            for (const auto byte : meta) text += std::format("{:02x}", static_cast<unsigned char>(byte));
-            return paths::sha256(save) == text;
+            for (const auto byte : bytes) text += std::format("{:02x}", static_cast<unsigned char>(byte));
+            const auto hash = paths::sha256(save);
+            return !hash || *hash == text;
         }
     }
 
@@ -717,8 +724,8 @@ namespace show26_progress
         return std::ranges::any_of(names, [&](const std::string& name)
         {
             const auto last = root / path_of(name), fresh = root / path_of(name + ".new"), old = root / path_of(name + ".old");
-            return whole_save(last) || whole_save(fresh) ||
-                (look(last) == found::nothing && look(fresh) == found::nothing && whole_save(old));
+            return may_be_whole(last) || may_be_whole(fresh) ||
+                (look(last) == found::nothing && look(fresh) == found::nothing && may_be_whole(old));
         });
     }
 
