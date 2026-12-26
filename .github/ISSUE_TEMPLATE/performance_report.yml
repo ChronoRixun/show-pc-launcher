@@ -24,8 +24,8 @@ body:
   id: versions
   attributes:
     label: Game version, launcher, and engine/server version
-    description: Copy the installed launcher and engine/server (or runtime set) versions from Settings
-      > Updates. Include Stable or Beta and your game version, or say you ran from source.
+    description: Copy the launcher version from its Settings and the engine/server version from Manage updates
+      on the game's page. Include Stable or Beta and your game version, or say you ran from source.
   validations:
     required: true
 - type: input

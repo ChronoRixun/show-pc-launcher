@@ -8,7 +8,7 @@ This guide has the details behind the short [README](../README.md): what each ga
 
 The launcher lists games by year and opens on the last game you selected or played. If that game is no longer listed or you haven't selected one yet, it opens on the first game you've set up, or on MLB The Show 23 if none are set up.
 
-- The **MLB The Show 20** tile uses its own engine and server set, with updates under **MLB The Show 20 > Settings > Updates** and install folder ([MLB The Show 20](#mlb-the-show-20)).
+- The **MLB The Show 20** tile uses its own engine and server set and install folder. **Manage updates** on its page shows the updates ([MLB The Show 20](#mlb-the-show-20)).
 - The **MLB The Show 21** and **MLB The Show 22** tiles offer offline Exhibition demos. Each needs your own unpacked 1.00 game folder.
 - The **MLB The Show 23** tile includes Setup, Play, Diamond Dynasty against the local server and optional special-card import. Its engine and server come with the launcher.
 - The **MLB The Show 24** tile includes Setup and Play with Diamond Dynasty against the local server. Its engine and server are not in the launcher download: the launcher downloads them from the [show24-pc releases](https://github.com/ChronoRixun/show24-pc/releases) when you ask it to ([MLB The Show 24](#mlb-the-show-24)).
@@ -63,7 +63,7 @@ With a supported install of MLB The Show 20, 23, 24 or 26, open the game tile’
 ## Mods
 
 1. Set up MLB The Show 23, 24 or 26 and install a version with mod support.
-2. Close the game, open its **Mods** page, then choose **Add ZIP** or **Add folder**.
+2. Close the game, open its **Mods** page, then choose **Add mod (.zip)** or **Add mod folder**.
 3. Turn packs on or off with their switches. Use the arrows to set the order.
    Packs lower in the list win when they replace the same path. Press **Play** to apply changes.
 
@@ -107,7 +107,7 @@ The Show 23 **Cards** panel also has **Unlock all cards**. With a Show 23 profil
 
 ### Show 23 head-to-head beta
 
-**Head-to-head beta.** Both players switch to the **Beta** channel in **MLB The Show 23 > Settings > Updates** and install the engine and server from `set-v0.3.0-beta.7`. Choose **Play** and find a match from the game's own menus. Matches go through a relay, with no ports to open. Testing so far used PCs on the same home network; play between different networks is still being confirmed. [MLB The Show 23 head-to-head beta release](https://github.com/ChronoRixun/show23-pc/releases/tag/set-v0.3.0-beta.7)
+**Head-to-head beta.** Both players choose **Manage updates** on the MLB The Show 23 page, set the game to **Beta** and install the newest version. Both need the same one. Choose **Play** and find a match from the game's own menus. Matches go through a relay, with no ports to open. Testing so far used PCs on the same home network; play between different networks is still being confirmed. [MLB The Show 23 releases](https://github.com/ChronoRixun/show23-pc/releases)
 
 ### Head-to-head test page (developers)
 
@@ -126,7 +126,7 @@ The portable release includes `manual/README.txt`. From the extracted folder, ru
 The MLB The Show 24 tile works like the MLB The Show 23 one, with these differences:
 
 - **Set up** takes your unpacked 1.00 base folder, and optionally the unpacked 1.21 update folder. Package files are not offered for this game yet. The folders are used where they are and are not copied.
-- **Engine and server:** the launcher download does not carry them. After Set up, open **MLB The Show 24 > Settings > Updates**, press **Check for updates** and then **Download** (about 41 MB). The launcher fetches them from the [show24-pc releases](https://github.com/ChronoRixun/show24-pc/releases) (`set-v<version>`) and checks every file; the next Play installs them in the game's install folder. Until the download, Home says that the engine and server are not downloaded yet and Play stays off. Later versions arrive the same way.
+- **Engine and server:** the launcher download does not carry them. After Set up, choose **Download engine and server** on the game's page (about 41 MB). The launcher fetches them from the [show24-pc releases](https://github.com/ChronoRixun/show24-pc/releases) (`set-v<version>`) and checks every file; the next Play installs them in the game's install folder. Until the download, Home says that the engine and server are not downloaded yet and Play stays off. Later versions arrive the same way.
 - **Play** starts version 1.00, also when the 1.21 update is set up. The first start prepares the game and compiles shaders, so it takes a couple of minutes to reach the title screen and the first menus stutter for a while. A new profile first goes through the game's own first-start questions.
 - **Diamond Dynasty** runs against its own local server on `127.0.0.24` and includes packs, Conquest, Mini Seasons, Programs, Team Affinity, Showdown and Moments.
 - **Cards** offers **Download special cards** and **Unlock all cards** with Show 24 server part 0.1.1 or newer. Install the engine and server update to enable both controls. The download imports the catalogue and missing pictures from `mlb24.theshow.com` and is disabled in Offline mode. Stop Play before changing the unlock switch. It applies on the next Play, and turning it off restores your regular lineup.
@@ -159,7 +159,7 @@ International Classic tiene su propia página **Mods** y su propio orden de carg
 
 Choose **Set up**, select your PS5 app0 folder, and choose **Continue**. The launcher downloads, verifies and prepares the package in its data folder. In offline mode, setup can use a package already prepared for setup by the launcher. You can also open **Use a package folder you already have** and choose an extracted package you trust.
 
-Under **MLB The Show 26 > Settings > Updates**, the launcher shows the installed package and lets you choose Stable, Beta, or follow the launcher. With Show 26 package 0.1.7 and launcher 1.4.0, download the missing parts, then choose **Update**. Saves and imported cards stay in the same install. Start the game to confirm the update and use **Restore previous** if you need the earlier version. Full-ZIP releases still use **Set up again**. [Show 26 setup and package details](show26.md)
+**Manage updates** on the MLB The Show 26 page shows the installed package and lets you choose Stable, Beta, or follow the launcher. With Show 26 package 0.1.7 and launcher 1.4.0, download the missing parts, then choose **Update**. Saves and imported cards stay in the same install. Start the game to confirm the update and use **Restore previous package** if you need the earlier version. Full-ZIP releases still use **Set up again**. [Show 26 setup and package details](show26.md)
 
 **Copies of your progress.** After each session the launcher keeps a copy of your Show 26 progress outside its own folder, the newest ten. If you deleted the launcher’s folder, set the game up again: its page then offers to put the progress back. That only works before you play for the first time. **MLB The Show 26 > Settings** lists the copies and shows their folder. [Details](show26.md#progress-copies)
 

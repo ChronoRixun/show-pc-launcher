@@ -14,13 +14,13 @@ MLB The Show 26 (PS5, PPSA30630, 01.018.000): the unpacked app0 folder and the e
 
 Set up
 Extract the entire zip and run show-pc.exe. For MLB The Show 23 or 24, choose its tile, select Set up, choose your game and optional update, and pick a fresh install folder. The launcher checks your files and, for MLB The Show 23, copies the bundled engine and server into that install. For MLB The Show 26, select Set up and choose the app0 folder and extracted package. The launcher uses unpacked game folders in place.
-MLB The Show 24's engine and server are not in this download. After Set up, open Settings > Updates, press Check for updates and then Download in the MLB The Show 24 row (about 41 MB, from https://github.com/ChronoRixun/show24-pc/releases). Play is off until then.
+MLB The Show 24's engine and server are not in this download. After Set up, choose Download engine and server on the game's page (about 41 MB, from https://github.com/ChronoRixun/show24-pc/releases). Play is off until then.
 
-Use ⋯ > Set up again on a configured tile. Verify Files checks the current game and runtime. Manage updates opens Settings > Updates.
+Use ⋯ > Set up again on a configured tile. Verify Files checks the current game and runtime. Manage updates on the game's page shows its updates.
 
 Play
 For MLB The Show 23 and 24, select Play. Choose a local player name: 3 to 16 letters (A-Z), digits, hyphens or underscores. The game shows any other character, a space included, as X, so a name saved earlier with a space gets an underscore instead (Home tells you). The first launch prepares files and can take a few minutes. A fresh save shows the game's first-launch tutorial. Closing the game stops the local server. Play always starts game version 1.00, even when the 1.21 update is set up (the update is used for card pictures).
-Settings > Game has Fullscreen and Resolution for Show 20, Show 23 and Show 24. The default is 1080p (1920x1080). Choose 720p (1280x720) if you prefer. The new window size applies the next time you press Play. Fullscreen uses the desktop dimensions. Show 26 uses its own render size setting.
+Fullscreen is in Settings > All games. For Shows 20 to 24 and International Classic, Resolution is on the game's page under Settings > Graphics. The default is 1080p (1920x1080). Choose 720p (1280x720) if you prefer. The new window size applies the next time you press Play. Fullscreen uses the desktop dimensions. Show 26 uses its own render size setting.
 In MLB The Show 23's Diamond Dynasty you start with a 26-player squad of Common cards from the game's roster and 5,000 Stubs. Packs, exchanges, programs, Showdown, Mini Seasons and Conquest work. The Community Market and buying Stubs are off, and there is no play against other people.
 MLB The Show 24 plays version 1.00 with its own local server: a team from your game's rosters, packs, Conquest, Mini Seasons, programs, Team Affinity, Showdown and Moments. Its first start prepares the game and compiles shaders, which takes a couple of minutes. Download special cards and Unlock all cards are available with an updated local server.
 
@@ -30,7 +30,7 @@ To set up or play from a Windows command prompt, follow manual/README.txt.
 
 Mods (MLB The Show 23, 24 and 26)
 With a version that supports mods, close the game and open Mods on its tile.
-Choose Add ZIP or Add folder, turn packs on or off, and use the arrows to order
+Choose Add mod (.zip) or Add mod folder, turn packs on or off, and use the arrows to order
 them. A pack lower in the list wins when two packs replace the same game path.
 Changes apply the next time you press Play. Packs live in that game's data/mods
 folder, and Verify Files continues to check the original game files.

@@ -31,7 +31,7 @@ The launcher offers updates in the bar at the top of its window (**Update**).
 
 ### MLB The Show 20
 
-PS4 (`CUSA17357`), version 1.00 as an unpacked folder; the 1.08 update folder is optional, and Play uses the 1.00 base. Show 20 has its own engine and server set with updates under **MLB The Show 20 > Settings > Updates**. [Show 20 details](docs/player-guide.md#mlb-the-show-20).
+PS4 (`CUSA17357`), version 1.00 as an unpacked folder; the 1.08 update folder is optional, and Play uses the 1.00 base. Show 20 has its own engine and server set. **Manage updates** on its page shows the updates. [Show 20 details](docs/player-guide.md#mlb-the-show-20).
 
 ### MLB The Show 21
 
@@ -47,7 +47,7 @@ PS4 (`CUSA35521`), version 1.00: an unpacked folder, or a package file plus your
 
 ### MLB The Show 24
 
-PS4 (`CUSA43942`), version 1.00 as an unpacked folder; the 1.21 update folder is optional, and package files are not offered yet. Its engine and server are not in the launcher download; get them in **MLB The Show 24 > Settings > Updates** after setup (about 41 MB). [Show 24 details](docs/player-guide.md#mlb-the-show-24).
+PS4 (`CUSA43942`), version 1.00 as an unpacked folder; the 1.21 update folder is optional, and package files are not offered yet. Its engine and server are not in the launcher download; after setup, choose **Download engine and server** on the game's page (about 41 MB). [Show 24 details](docs/player-guide.md#mlb-the-show-24).
 
 ### International Classic (MLB The Show 24)
 
@@ -59,7 +59,7 @@ PS5 (`PPSA30630`), version `01.018.000`: your own app0 folder. The launcher down
 
 ## Mods
 
-Set up MLB The Show 23, 24, International Classic or 26 with a version that supports mods, close the game, open its **Mods** page and choose **Add ZIP** or **Add folder**. Packs lower in the list win when they replace the same path, and changes apply at the next Play. Never include the game's files in a shared pack. See [pack format and examples](docs/mods.md).
+Set up MLB The Show 23, 24, International Classic or 26 with a version that supports mods, close the game, open its **Mods** page and choose **Add mod (.zip)** or **Add mod folder**. Packs lower in the list win when they replace the same path, and changes apply at the next Play. Never include the game's files in a shared pack. See [pack format and examples](docs/mods.md).
 
 ## Help
 
