@@ -831,6 +831,11 @@ TEST(show26_download_keeps_the_index_name_and_filters_cached_updates_by_launcher
     CHECK(package.multipart && show26::verify_package(package).empty());
     const auto installed = show26_sets::cached(f.root, newer.set.version);
     CHECK(installed && installed->min_launcher == "1.9.16-beta.8");
+    CHECK(show26_sets::activation_error(*installed, "1.9.16-beta.7", {}) ==
+        "This Show 26 set requires launcher 1.9.16-beta.8 or newer.");
+    CHECK(!show26_sets::activation_error(*installed, "1.9.16-beta.7", older.set.version).empty());
+    CHECK(show26_sets::activation_error(*installed, "1.9.16-beta.7", installed->version).empty());
+    CHECK(show26_sets::activation_error(*installed, "1.9.16-beta.8", {}).empty());
     const auto before = show26_sets::newest(f.root, channel::beta, "1.9.16-beta.7");
     CHECK(before && before->version == older.set.version);
     const auto after = show26_sets::newest(f.root, channel::beta, "1.9.16-beta.8");

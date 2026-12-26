@@ -183,6 +183,14 @@ namespace show26_sets
         return false;
     }
 
+    std::string activation_error(const manifest& set, const std::string_view launcher, const std::string_view active)
+    {
+        if (set.version == active) return {};
+        if (!versions::valid_version(launcher) || release_channel::compare(launcher, set.min_launcher) < 0)
+            return "This Show 26 set requires launcher " + set.min_launcher + " or newer.";
+        return {};
+    }
+
     std::string offer_error(const manifest& set, const release_channel::release& release,
                             const channel selected, const std::string_view launcher, std::string* const needs_launcher)
     {
@@ -190,10 +198,10 @@ namespace show26_sets
         if (release.tag != "v" + set.version || release.version != set.version ||
             release.prerelease != (set.channel == channel::beta)) return "The Show 26 set does not match its release.";
         if (selected == channel::stable && set.channel != selected) return "Stable does not install pre-releases.";
-        if (!versions::valid_version(launcher) || release_channel::compare(launcher, set.min_launcher) < 0)
+        if (auto error = activation_error(set, launcher, {}); !error.empty())
         {
             if (needs_launcher) *needs_launcher = set.min_launcher;
-            return "This Show 26 set requires launcher " + set.min_launcher + " or newer.";
+            return error;
         }
         for (const auto& part : set.parts)
         {

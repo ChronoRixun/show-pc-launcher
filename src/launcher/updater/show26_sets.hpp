@@ -36,6 +36,7 @@ namespace show26_sets
     inline constexpr auto minimum_launcher = "1.4.0";
     std::optional<manifest> parse(std::string_view json, std::string_view filename = index);
     bool allowed(role kind, std::string_view name);
+    std::string activation_error(const manifest& set, std::string_view launcher, std::string_view active);
     // `needs_launcher` (if given) receives the set's minimum when only the launcher is too old.
     std::string offer_error(const manifest& set, const release_channel::release& release,
                             release_channel::channel selected, std::string_view launcher,

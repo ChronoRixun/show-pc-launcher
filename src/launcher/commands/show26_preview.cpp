@@ -1820,9 +1820,13 @@ namespace commands::show26_preview
             if (stop_token.stop_requested()) return {};
             if (runtime.multipart && (operation == task::setup || operation == task::update))
             {
-                if (!sets::cached(cache_root(), runtime.version) ||
-                    !same_path(runtime.root, sets::folder(cache_root(), runtime.version)))
+                const auto set = sets::cached(cache_root(), runtime.version);
+                if (!set || !same_path(runtime.root, sets::folder(cache_root(), runtime.version)))
                     return {"Use the Show 26 channel to select an assembled multipart set."};
+                const auto& slot = state.selected();
+                const auto already_active = slot && slot.fingerprint == runtime.fingerprint ? slot.version : "";
+                if (auto failure = sets::activation_error(*set, launcher_version(), already_active); !failure.empty())
+                    return {std::move(failure)};
                 return stage_managed(install, state, selected, dump.path, runtime, operation, fresh_run, stop_token);
             }
             if (operation == task::update || (operation == task::setup && state.selected()))
