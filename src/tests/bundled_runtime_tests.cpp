@@ -7,6 +7,8 @@
 #include "updater/update_notice.hpp"
 #include <format>
 #include "games/game.hpp"
+#include "games/dry_run.hpp"
+#include "show23/server_paths.hpp"
 #include <Windows.h>
 
 #include <atomic>
@@ -1392,6 +1394,36 @@ TEST(show21_update_that_cannot_be_selected_leaves_the_offline_server_part)
     }
     CHECK(update().empty());
     CHECK(read(marker) == "0.2.0-beta.1\n" && shape() == &games::show21_service);
+}
+
+TEST(show21_installed_server_part_decides_script_ports_and_engine_plan)
+{
+    const auto& game = games::show21;
+    fixture old("0.1.2"), next("0.2.0-beta.1");
+    show21_server(old, false, offline_flag);
+    show21_server(next, true, cards_flag);
+    const auto& install = old.install;
+    const auto starts = [&](const bool service, const std::array<std::uint16_t, 2>& ports)
+    {
+        const auto runtime = parts::read_runtime(install);
+        const auto* shape = parts::server_shape(runtime, game);
+        CHECK(shape == (service ? game.service_shape : &game));
+        if (!shape) return;
+        const auto server = show23::server_paths(parts::component_folder(runtime, parts::id::server), *shape);
+        CHECK(server.script.filename() == (service ? "olserver.py" : "server.py"));
+        CHECK(fs::is_regular_file(server.script) && fs::is_regular_file(server.python));
+        CHECK(shape->ports == ports);
+        // The plan is asked for Show 21; the installed set alone adds the server's certificate.
+        const auto plan = games::dry_run_plan(game, install, "9.9.9");
+        CHECK(plan.find("\\\\" + (service ? next.version : old.version) + "\\\\emulator\\\\bb-probe.exe") != std::string::npos);
+        CHECK((plan.find("\"--show21-local-ca\"") != std::string::npos) == service);
+    };
+    CHECK(parts::stage_bundled_runtime(old.bundle, install, two_shape_launcher, game));
+    starts(false, {});
+    CHECK(parts::change_runtime(next.bundle, install, two_shape_launcher, game, parts::runtime_change::update).empty());
+    starts(true, {10000, 10080});
+    CHECK(parts::change_runtime({}, install, two_shape_launcher, game, parts::runtime_change::rollback).empty());
+    starts(false, {});
 }
 
 TEST(show21_refuses_a_server_part_of_neither_or_both_shapes)
