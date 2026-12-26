@@ -108,7 +108,7 @@ namespace games
         auto game = show21;
         game.service_shape = nullptr;
         game.server_script = "olserver.py";
-        game.server_files = server_requirements(service_files);
+        game.server_files = server_requirements(service_files, "0.1.1"); // with a minimum, the importer has to be there
         game.ports = {10000, 10080};
         // The test switches of the server and its card importer, and engine settings: none is for a player.
         game.server_ignored_prefix = L"OLSERVER_;SHAD_;SHOW23_;CARD_IMPORT_;BB_";
