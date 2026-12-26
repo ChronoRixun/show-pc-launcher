@@ -294,8 +294,9 @@ namespace commands::outside_commands
                 if (!entry.pc.missing.empty()) return {}; // the page says what is missing
             }
             const auto root = root_of(entry);
-            const auto lock_file = outside::lock_folder(root);
-            if (!lock_file) return "inUse";
+            std::string locked;
+            const auto lock_file = outside::lock_folder(root, &locked);
+            if (!lock_file) return log(entry, locked.c_str(), "the game's folder can't be locked");
             outside::clear_leftovers(root, found.sha256);
             const auto folder = show23::input_paths::ensure_directory(outside::downloads_folder(root));
             if (!folder.directory || folder.error != show23::input_paths::path_error::none)
@@ -306,9 +307,10 @@ namespace commands::outside_commands
 
             const auto url = outside::file_url(*entry.game, found);
             if (!outside::allowed_url(*entry.game, url)) return log(entry, "download", "address refused");
-            const auto space = fs::space(downloads, failed);
-            if (failed || space.available < found.size + found.size / 10) return log(entry, "space", "download");
             const auto file = checked_download::staging_file(downloads, found.sha256);
+            const auto space = fs::space(downloads, failed);
+            // What an interrupted download already has doesn't need room again.
+            if (failed || space.available < checked_download::additional_disk_bytes(file, found.size) + found.size / 10) return log(entry, "space", "download");
             const auto failure = checked_download::download_file(url, file, found.size, found.sha256,
                 [&entry](const std::uint64_t done, const std::uint64_t total, const double speed)
                 {
@@ -448,8 +450,13 @@ namespace commands::outside_commands
             };
             const auto stopped = [&entry] { return entry.cancel.load() || shutting_down.load(); };
             const auto root = root_of(entry);
-            auto lock_file = outside::lock_folder(root);
-            if (!lock_file) return finish("inUse");
+            std::string locked;
+            auto lock_file = outside::lock_folder(root, &locked);
+            if (!lock_file)
+            {
+                log(entry, locked.c_str(), "the game's folder can't be locked");
+                return finish(locked.c_str());
+            }
             // A version can be withdrawn while the launcher stays open. An old answer isn't enough for a start,
             // but a list that can't be reached doesn't keep anybody from playing: the page says so instead.
             bool ask;
@@ -604,8 +611,9 @@ namespace commands::outside_commands
             std::lock_guard lock(entry->mutex);
             response.SetBool(start(*entry, work::restoring, [entry]
             {
-                const auto lock_file = outside::lock_folder(root_of(*entry));
-                if (!lock_file) return std::string("inUse");
+                std::string locked;
+                const auto lock_file = outside::lock_folder(root_of(*entry), &locked);
+                if (!lock_file) return log(*entry, locked.c_str(), "the game's folder can't be locked");
                 const auto failure = outside::restore(root_of(*entry), withdrawn_versions(*entry), [] { return shutting_down.load(); });
                 if (failure == "withdrawn") return log(*entry, "restoreWithdrawn", failure);
                 if (!failure.empty()) return log(*entry, "restore", failure);

@@ -234,9 +234,9 @@ test('outside games: a normal end says nothing, and each problem has its own tex
     assert.equal(view.id('outside-error').hidden, true);
     for (const language of ['en', 'fr', 'es', 'ru']) {
         view.window.LauncherI18n.setLanguage(language);
-        const texts = ['inUse', 'library', 'savesBusy', 'unreadable', 'program', 'extra', 'withdrawn', 'savesPath', 'room', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']
+        const texts = ['inUse', 'noAccess', 'library', 'savesBusy', 'unreadable', 'program', 'extra', 'withdrawn', 'savesPath', 'room', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']
             .map(code => view.window.LauncherI18n.t('outside.end.' + code));
-        assert.equal(new Set(texts).size, 15);
+        assert.equal(new Set(texts).size, 16);
         assert.equal(texts.some(text => text.startsWith('outside.')), false);
     }
 });

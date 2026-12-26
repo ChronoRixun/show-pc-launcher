@@ -24,6 +24,7 @@
                 "playing": "The game is running.",
                 "openSaves": "Open the saves folder",
                 "end": {
+                    "noAccess": "The launcher can't write to its folder for this game. The launcher has to be on a drive of this PC, in a place where you may save files.",
                     "room": "There isn't enough free space on the drive with your saves. The first start needs about {{found}} GB there. Free some space and try again.",
                     "savesBusy": "A file in the saves folder can't be read right now ({{found}}), so nothing was started. Something else may be using it, such as a cloud sync or an antivirus program. Wait a moment and try again.",
                     "unreadable": "A file of the program can't be read right now ({{found}}), so nothing was started. Another program, such as an antivirus program, may be using it. Wait a minute and try again. If it still can't be read then, you can repair the program here.",
@@ -118,6 +119,7 @@
                 "confirm": "This program is made by {{author}}, not by us. It runs on your PC with the same rights as any program you start. We check that you get exactly the file we listed.",
                 "confirmDownload": "Download",
                 "error": {
+                    "noAccess": "The launcher can't write to its folder for this game. The launcher has to be on a drive of this PC, in a place where you may save files.",
                     "inUse": "This game's folder is in use by another launcher, perhaps of another Windows user on this PC. Close it and try again.",
                     "changed": "The offer changed in the meantime, so nothing was downloaded. Look at what's offered now.",
                     "restoreWithdrawn": "The version before turned out to have a problem, so we don't go back to it.",
@@ -1632,6 +1634,7 @@
                 "playing": "Le jeu est en cours.",
                 "openSaves": "Ouvrir le dossier des sauvegardes",
                 "end": {
+                    "noAccess": "Le lanceur ne peut pas écrire dans son dossier pour ce jeu. Il doit se trouver sur un lecteur de ce PC, à un endroit où vous pouvez enregistrer des fichiers.",
                     "room": "Il n’y a pas assez d’espace libre sur le disque des sauvegardes. Le premier lancement y a besoin d’environ {{found}} Go. Libérez de l’espace et réessayez.",
                     "savesBusy": "Un fichier du dossier des sauvegardes ne peut pas être lu pour le moment ({{found}}) ; rien n’a donc été lancé. Une synchronisation cloud ou un antivirus l’utilise peut-être. Attendez un instant et réessayez.",
                     "unreadable": "Un fichier du programme ne peut pas être lu pour le moment ({{found}}) ; rien n’a donc été lancé. Un autre programme, par exemple un antivirus, l’utilise peut-être. Attendez une minute et réessayez. S’il reste illisible, vous pourrez réparer le programme ici.",
@@ -1726,6 +1729,7 @@
                 "confirm": "Ce programme est créé par {{author}}, pas par nous. Il s’exécute sur votre PC avec les mêmes droits que tout programme que vous lancez. Nous vérifions que vous recevez exactement le fichier de notre liste.",
                 "confirmDownload": "Télécharger",
                 "error": {
+                    "noAccess": "Le lanceur ne peut pas écrire dans son dossier pour ce jeu. Il doit se trouver sur un lecteur de ce PC, à un endroit où vous pouvez enregistrer des fichiers.",
                     "inUse": "Le dossier de ce jeu est utilisé par un autre lanceur, peut-être celui d’un autre utilisateur Windows de ce PC. Fermez-le et réessayez.",
                     "changed": "L’offre a changé entre-temps ; rien n’a été téléchargé. Regardez ce qui est proposé maintenant.",
                     "restoreWithdrawn": "La version précédente présente un problème ; nous n’y revenons donc pas.",
@@ -3240,6 +3244,7 @@
                 "playing": "El juego está en marcha.",
                 "openSaves": "Abrir la carpeta de partidas guardadas",
                 "end": {
+                    "noAccess": "El iniciador no puede escribir en su carpeta para este juego. Tiene que estar en una unidad de este PC, en un lugar donde puedas guardar archivos.",
                     "room": "No hay suficiente espacio libre en la unidad de tus partidas guardadas. El primer inicio necesita allí unos {{found}} GB. Libera espacio e inténtalo de nuevo.",
                     "savesBusy": "Ahora mismo no se puede leer un archivo de la carpeta de partidas guardadas ({{found}}), así que no se inició nada. Quizá lo esté usando una sincronización en la nube o un antivirus. Espera un momento e inténtalo de nuevo.",
                     "unreadable": "Ahora mismo no se puede leer un archivo del programa ({{found}}), así que no se inició nada. Quizá lo esté usando otro programa, por ejemplo un antivirus. Espera un minuto e inténtalo de nuevo. Si sigue sin poder leerse, podrás reparar el programa aquí.",
@@ -3334,6 +3339,7 @@
                 "confirm": "Este programa es de {{author}}, no nuestro. Se ejecuta en tu PC con los mismos permisos que cualquier programa que inicies. Comprobamos que recibes exactamente el archivo de nuestra lista.",
                 "confirmDownload": "Descargar",
                 "error": {
+                    "noAccess": "El iniciador no puede escribir en su carpeta para este juego. Tiene que estar en una unidad de este PC, en un lugar donde puedas guardar archivos.",
                     "inUse": "Otro iniciador está usando la carpeta de este juego, quizá el de otro usuario de Windows en este PC. Ciérralo e inténtalo de nuevo.",
                     "changed": "La oferta cambió entretanto, así que no se descargó nada. Mira lo que se ofrece ahora.",
                     "restoreWithdrawn": "La versión anterior tiene un problema, así que no volvemos a ella.",
@@ -4848,6 +4854,7 @@
                 "playing": "Игра запущена.",
                 "openSaves": "Открыть папку сохранений",
                 "end": {
+                    "noAccess": "Лаунчер не может записывать в свою папку для этой игры. Он должен находиться на диске этого компьютера, там, где вам разрешено сохранять файлы.",
                     "room": "На диске с сохранениями недостаточно места. Для первого запуска там нужно около {{found}} ГБ. Освободите место и попробуйте ещё раз.",
                     "savesBusy": "Сейчас не удаётся прочитать файл в папке сохранений ({{found}}), поэтому ничего не запущено. Возможно, его использует облачная синхронизация или антивирус. Подождите немного и попробуйте ещё раз.",
                     "unreadable": "Сейчас не удаётся прочитать файл программы ({{found}}), поэтому ничего не запущено. Возможно, его использует другая программа, например антивирус. Подождите минуту и попробуйте ещё раз. Если файл так и не прочитается, программу можно будет восстановить здесь.",
@@ -4942,6 +4949,7 @@
                 "confirm": "Эту программу создаёт {{author}}, а не мы. Она работает на вашем ПК с теми же правами, что и любая запущенная вами программа. Мы проверяем, что вы получаете именно файл из нашего списка.",
                 "confirmDownload": "Загрузить",
                 "error": {
+                    "noAccess": "Лаунчер не может записывать в свою папку для этой игры. Он должен находиться на диске этого компьютера, там, где вам разрешено сохранять файлы.",
                     "inUse": "Папку этой игры использует другой лаунчер, возможно, другого пользователя Windows на этом ПК. Закройте его и попробуйте ещё раз.",
                     "changed": "Предложение за это время изменилось, поэтому ничего не загружено. Посмотрите, что предлагается сейчас.",
                     "restoreWithdrawn": "В предыдущей версии обнаружена проблема, поэтому мы к ней не возвращаемся.",

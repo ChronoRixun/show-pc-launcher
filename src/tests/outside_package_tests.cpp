@@ -416,6 +416,33 @@ TEST(outside_package_never_deletes_what_a_player_has_in_a_programs_folder)
     }
 }
 
+TEST(outside_package_a_busy_selection_costs_nothing)
+{
+    const folder temp;
+    CHECK(install(temp, "0.4.0", program("four")).empty() && install(temp, "0.5.0", program("five")).empty());
+    const auto open = [&](const DWORD sharing)
+    {
+        return show23::input_paths::handle(CreateFileW((temp.root / "selection.json").c_str(), GENERIC_READ, sharing, nullptr, OPEN_EXISTING, 0, nullptr));
+    };
+    {
+        // Nobody can read it for longer: nothing is installed, and above all the version before stays.
+        const auto busy = open(0);
+        CHECK(busy && !install(temp, "0.6.0", program("six")).empty());
+        CHECK(fs::exists(temp.root / "versions" / "0.4.0") && fs::exists(temp.root / "versions" / "0.5.0"));
+    }
+    CHECK(outside::read_selection(temp.root).current == "0.5.0" && outside::read_selection(temp.root).previous == "0.4.0");
+    // Somebody reads it for a moment, as the page does: selecting waits until that's over.
+    std::optional<show23::input_paths::handle> reader(open(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE));
+    {
+        std::jthread done([&] { Sleep(150); reader.reset(); });
+        CHECK(outside::restore(temp.root, {}).empty());
+    }
+    CHECK(outside::read_selection(temp.root).current == "0.4.0" && outside::read_selection(temp.root).previous == "0.5.0");
+    // A damaged one isn't a busy one: it is written anew.
+    write(temp.root / "selection.json", "damaged");
+    CHECK(install(temp, "0.6.0", program("six")).empty() && outside::read_selection(temp.root).current == "0.6.0");
+}
+
 TEST(outside_package_a_repair_that_cannot_finish_leaves_the_old_copy)
 {
     const folder temp;
@@ -474,6 +501,11 @@ TEST(outside_package_folder_has_one_user_at_a_time)
     auto first = outside::lock_folder(temp.root);
     CHECK(static_cast<bool>(first));
     CHECK(!outside::lock_folder(temp.root)); // the same rule holds between processes and Windows users
+    std::string problem;
+    CHECK(!outside::lock_folder(temp.root, &problem) && problem == "inUse");
+    write(temp.path / "a file", "not a folder");
+    CHECK(!outside::lock_folder(temp.path / "a file" / "game", &problem) && problem == "noAccess");
+    CHECK(!outside::lock_folder(L"\\\\server\\share\\game", &problem) && problem == "noAccess"); // refused by its form, nothing is asked
     CHECK(static_cast<bool>(outside::lock_folder(temp.path / "another game")));
     first = {};
     CHECK(static_cast<bool>(outside::lock_folder(temp.root)));

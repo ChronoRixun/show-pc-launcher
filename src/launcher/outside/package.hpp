@@ -47,7 +47,9 @@ namespace outside
 
     // Held during a download, an install, a restore and Play. The lock is a file in the game's folder and
     // not a named object, because two signed-in Windows users can share one portable folder.
-    show23::input_paths::handle lock_folder(const fs::path& root);
+    // Without a lock, `problem` says why: "inUse" when somebody else has it, "noAccess" when the folder can't be
+    // written to or used at all.
+    show23::input_paths::handle lock_folder(const fs::path& root, std::string* problem = nullptr);
 
     // Call with the folder locked. Removes what an interrupted or refused download and install left behind,
     // except the partial file of `wanted` (a SHA-256), which can go on.

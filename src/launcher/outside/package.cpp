@@ -96,10 +96,30 @@ namespace outside
             return std::string(buffer.GetString(), buffer.GetSize()) + "\n";
         }
 
+        // The page itself reads this file several times a second, and Windows doesn't replace a file somebody
+        // is reading. So a failed try is repeated for a moment.
         bool write_selection(const fs::path& root, const selection& value)
         {
-            return write_text(root, "selection.json",
-                std::format("{{\"schema\":1,\"current\":\"{}\",\"previous\":\"{}\"}}\n", value.current, value.previous));
+            const auto json = std::format("{{\"schema\":1,\"current\":\"{}\",\"previous\":\"{}\"}}\n", value.current, value.previous);
+            for (int attempt = 0; attempt < 20; ++attempt)
+            {
+                if (attempt) Sleep(25);
+                if (write_text(root, "selection.json", json)) return true;
+            }
+            return false;
+        }
+
+        // What is selected, or nullopt when the file is there but can't be read right now. That must not look
+        // like "nothing installed yet": the version before would be removed.
+        std::optional<selection> steady_selection(const fs::path& root)
+        {
+            for (int attempt = 0; attempt < 20; ++attempt)
+            {
+                if (attempt) Sleep(25);
+                auto result = read_selection(root);
+                if (!result.current.empty() || unreadable_record(root, {}).empty()) return result;
+            }
+            return std::nullopt;
         }
 
         // With the long form of the path, so that very long names can be removed too. A link is removed
@@ -191,11 +211,14 @@ namespace outside
         return root / "downloads";
     }
 
-    show23::input_paths::handle lock_folder(const fs::path& root)
+    show23::input_paths::handle lock_folder(const fs::path& root, std::string* const problem)
     {
+        if (problem) *problem = "noAccess";
         if (!safe_directory(root)) return {};
-        return paths::handle(CreateFileW(paths::extended(root / "in-use.lock").c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
-            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+        const auto file = CreateFileW(paths::extended(root / "in-use.lock").c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (problem && file == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION) *problem = "inUse";
+        return paths::handle(file);
     }
 
     void clear_leftovers(const fs::path& root, const std::string_view wanted)
@@ -335,11 +358,13 @@ namespace outside
             return cancelled && cancelled() ? "cancelled" : "The downloaded ZIP does not match the signed list.";
 
         const auto target = versions_folder(root) / listed.version;
-        const auto before = read_selection(root);
+        const auto selected = steady_selection(root);
+        if (!selected) return "The selected version can't be read right now.";
+        const auto before = *selected;
         const auto select = [&]() -> std::string
         {
             selection next{listed.version, before.current == listed.version ? before.previous : before.current};
-            if (!next.previous.empty() && !read_package(root, next.previous)) next.previous.clear();
+            if (!next.previous.empty() && !read_package(root, next.previous) && unreadable_record(root, next.previous).empty()) next.previous.clear();
             if (!write_selection(root, next)) return "Could not select the new version.";
             prune(root, kept);
             return {};
