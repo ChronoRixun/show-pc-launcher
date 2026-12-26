@@ -328,8 +328,8 @@ namespace commands::show26_preview
                     return std::string{};
                 return release_source::file_url(repo, chosen, name);
             };
-            const bool multipart = supports_parts && chosen.find(sets::index);
-            const auto index = multipart ? sets::index : packages::set_file;
+            const std::string index(packages::index_for(chosen, supports_parts));
+            const bool multipart = index != packages::set_file;
             const auto index_url = url_for(index, packages::manifest_limit);
             if (index_url.empty()) return {{}, std::string("The release has no usable ") + index + "."};
             std::string json;
@@ -348,8 +348,8 @@ namespace commands::show26_preview
                 return {{}, std::string("Could not download ") + index + "."};
             if (multipart)
             {
-                auto set = sets::parse(json);
-                if (!set) return {{}, "Expected a schema 2 Show 26 set.json with unique, known fields."};
+                auto set = sets::parse(json, index);
+                if (!set) return {{}, "Invalid Show 26 index: " + index + "."};
                 std::string needs;
                 if (auto error = sets::offer_error(*set, chosen, selected, launcher_version(), &needs); !error.empty())
                     return {{}, std::move(error), false, {}, needs.empty() ? std::string{} : set->version, needs};
@@ -635,7 +635,7 @@ namespace commands::show26_preview
             {
                 const auto set = sets::cached(root, version);
                 if (set && (channel == release_channel::channel::beta || set->channel == channel) &&
-                    release_channel::compare(launcher, sets::minimum_launcher) >= 0)
+                    release_channel::compare(launcher, set->min_launcher) >= 0)
                     return {sets::folder(root, version), {}};
                 const auto cached = packages::cached(root, version);
                 if (!cached || (channel == release_channel::channel::stable && cached->set.channel != channel) ||

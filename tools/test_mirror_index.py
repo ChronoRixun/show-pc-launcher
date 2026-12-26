@@ -184,6 +184,9 @@ class Tool(unittest.TestCase):
                                       ([], "is not an object"),
                                       ({"version": "0.3.1", "parts": [{"version": "0.3.0-beta.7"}]}, None)):
                 with self.subTest(name=name, document=document):
+                    if isinstance(document, dict) and name != "set.json":
+                        schema, minimum = (3, "1.9.16-beta.8") if name == "set-v3.json" else (1, "1.2.1")
+                        document = dict(document, game="show26", schema=schema, min_launcher=minimum)
                     data = json.dumps(document).encode()
                     release = {"tag_name": tag, "draft": False, "prerelease": False, "published_at": "2026-12-08T11:00:00Z",
                                "assets": [self.asset(tag, name, data)]}
@@ -196,6 +199,40 @@ class Tool(unittest.TestCase):
                     file.write_bytes(data)
                     code, output = run("check-version", "--tag", tag, file)
                     self.assertEqual(code, 1 if message else 0, output)
+
+    def test_show26_index_names_and_minimum_launchers(self):
+        for name, game, schema, minimum, valid in (
+            ("set.json", "show26", 2, "1.4.0", True),
+            ("set.json", "show26", 2, "1.9.16-beta.8", False),
+            ("set.json", "show26", 3, "1.4.0", False),
+            ("show26-set.json", "show26", 1, "1.2.1", True),
+            ("show26-set.json", "show26", 1, "1.4.0", False),
+            ("set-v3.json", "show26", 3, "1.9.16-beta.8", True),
+            ("set-v3.json", "show26", 2, "1.4.0", False),
+            ("set-v3.json", "show26", 3, "broken", False),
+            ("set-v3.json", "show26", 3, "1.9", False),
+            ("set-v3.json", "show26", 3, "1.9.16+build", False),
+            ("set.json", "show24intl", 1, "1.9.15", True),
+        ):
+            with self.subTest(name=name, game=game, schema=schema, minimum=minimum):
+                path = self.temp / name
+                path.write_text(json.dumps({"game": game, "version": "0.1.16", "schema": schema,
+                                            "min_launcher": minimum}), encoding="utf-8")
+                code, output = run("check-version", "--tag", "v0.1.16", path)
+                self.assertEqual(code, 0 if valid else 1, output)
+
+    def test_new_index_supplies_part_checksums(self):
+        tag = "v0.1.16"
+        digest = "a" * 64
+        data = json.dumps({"schema": 3, "game": "show26", "version": "0.1.16", "min_launcher": "1.9.16-beta.8",
+                           "parts": [{"name": "part.zip", "sha256": digest}]}).encode()
+        release = {"tag_name": tag, "draft": False, "prerelease": False, "published_at": "2026-12-08T11:00:00Z",
+                   "assets": [self.asset(tag, "set-v3.json", data), self.asset(tag, "part.zip", size=BIG)]}
+        self.releases.write_text(json.dumps([release]), encoding="utf-8")
+        code, output = self.build()
+        self.assertEqual(code, 0, output)
+        assets = self.index()["releases"][0]["assets"]
+        self.assertEqual(next(item for item in assets if item["name"] == "part.zip")["sha256"], digest)
 
     def test_check_version_before_publishing(self):
         for tag in ("v0.1.16", "set-v0.3.1-beta.4"):

@@ -2,6 +2,7 @@
 #include "show26.hpp"
 #include "show23/input_paths.hpp"
 #include "updater/release_channel.hpp"
+#include "updater/show26_sets.hpp"
 
 #include <array>
 #include <charconv>
@@ -745,8 +746,10 @@ namespace show26
         if (python->filename() != L"python.exe" || !prepare || prepare->filename() != L"prepare26.py" ||
             !play || play->filename() != L"play26.py" || !sums || sums->filename() != L"SHA256SUMS.txt") return result;
 
-        const auto index = paths::inspect(result.root / "set.json", true);
-        const bool multipart = index.present && !index.directory && index.error == paths::path_error::none;
+        const auto index = paths::inspect(result.root / show26_sets::index_v3, true);
+        const auto older = paths::inspect(result.root / show26_sets::index, true);
+        const bool multipart = (index.present && !index.directory && index.error == paths::path_error::none) ||
+            (older.present && !older.directory && older.error == paths::path_error::none);
         result.error = "The Show 26 package checksum list is missing or unreadable.";
         std::string checksums, fingerprint;
         if (multipart)
@@ -807,7 +810,7 @@ namespace show26
             if (runtime.multipart)
             {
                 if (lines.eof() || line[65] != ' ' || !line.starts_with(digest) || relative <= previous ||
-                    relative == "set.json" || relative == "SHA256SUMS.txt") return malformed;
+                    relative == show26_sets::index || relative == show26_sets::index_v3 || relative == "SHA256SUMS.txt") return malformed;
                 line += '\n';
                 combined.update(line.data(), line.size());
                 previous = relative;
@@ -839,7 +842,8 @@ namespace show26
                 if (attrs & FILE_ATTRIBUTE_DIRECTORY) continue;
                 const auto name = utils::string::convert(it->path().lexically_relative(
                     paths::extended(runtime.root)).generic_wstring());
-                if (name != "set.json" && name != "SHA256SUMS.txt" && !checked.contains(utils::string::to_lower(name)))
+                if (name != show26_sets::index && name != show26_sets::index_v3 && name != "SHA256SUMS.txt" &&
+                    !checked.contains(utils::string::to_lower(name)))
                     return "The Show 26 set contains an unexpected file: " + name;
             }
             if (error) return "Could not verify the files in the Show 26 set.";

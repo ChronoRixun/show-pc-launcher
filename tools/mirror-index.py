@@ -11,7 +11,7 @@ Commands:
           DIR/<name>.json when it exists. generated = now, expires = now + 14 days. A stale
           DIR/<name>.json.sig is removed.
           sha256 of each asset, in this order: the release's own checksum files (SHA256SUMS.txt,
-          set.json, show26-set.json; those small files are downloaded and hashed themselves), then the
+          set.json, set-v3.json, show26-set.json; those small files are downloaded and hashed themselves), then the
           digest GitHub reports for the asset, then the asset itself when it is 64 MiB or smaller
           (downloaded and hashed). A larger asset that no checksum file lists gets sha256 null. Sources
           that disagree stop the build. So does a version the launcher cannot install (check-version).
@@ -32,7 +32,7 @@ Commands:
           and checks the signature. --dry-run prints the steps and addresses without running them.
   check-version --tag TAG [SET.json ...]
           Run before publishing: fails when no launcher could install a release with this tag, or when a
-          set file (set.json, show26-set.json) names another version than the tag or one it refuses.
+          set file (set.json, set-v3.json, show26-set.json) names another version than the tag or one it refuses.
           Release tags compare with up to four numbers, but packages need exactly three: a hotfix
           ".1" after 0.1.15 would be offered to players and then refused.
   check-live --repo ChronoRixun/<name> [--base URL] [--pub KEY] [--releases-json FILE]
@@ -83,7 +83,8 @@ MAX_ASSETS = 64
 MAX_LIFETIME = 31 * 24 * 3600
 MAX_SEQUENCE = (1 << 53) - 1
 SMALL_ASSET = 64 * 1024 * 1024
-CHECKSUM_FILES = ("SHA256SUMS.txt", "set.json", "show26-set.json")
+SET_FILES = ("set.json", "set-v3.json", "show26-set.json")
+CHECKSUM_FILES = ("SHA256SUMS.txt", *SET_FILES)
 CHECKSUM_LIMIT = 1024 * 1024
 DEFAULT_DAYS = 14
 USER_AGENT = "show-pc-mirror-index"
@@ -247,9 +248,6 @@ def installable_version(version):
     return len(core) == 3 and all(len(part) == 1 or part[0] != "0" for part in core)
 
 
-SET_FILES = ("set.json", "show26-set.json")
-
-
 def check_set_version(tag, name, data):
     """A set file must name its release's version, and only versions the launcher installs."""
     try:
@@ -260,6 +258,16 @@ def check_set_version(tag, name, data):
         raise Failure(f"{tag}/{name} is not an object")
     if "version" in document and document["version"] != version_of(tag):
         raise Failure(f"{tag}/{name} is for version {document['version']!r}; the launcher refuses a set that differs from its tag")
+    if name in ("show26-set.json", "set-v3.json") or document.get("game") == "show26":
+        schema, required = {"show26-set.json": (1, "1.2.1"), "set.json": (2, "1.4.0"),
+                            "set-v3.json": (3, None)}[name]
+        if document.get("game") != "show26" or not _uint(document.get("schema")) or document["schema"] != schema:
+            raise Failure(f"{tag}/{name} requires Show 26 schema {schema}")
+        minimum = document.get("min_launcher")
+        if required and minimum != required:
+            raise Failure(f"{tag}/{name} requires min_launcher {required}")
+        if not isinstance(minimum, str) or not installable_version(minimum):
+            raise Failure(f"{tag}/{name} has an invalid min_launcher")
     parts = document.get("parts")
     for part in parts if isinstance(parts, list) else []:
         version = part.get("version") if isinstance(part, dict) else None
@@ -1103,7 +1111,7 @@ def main(argv=None):
     command.add_argument("files", nargs="+")
     command = commands.add_parser("check-version", help="fail when no launcher could install a release with this tag")
     command.add_argument("--tag", required=True)
-    command.add_argument("files", nargs="*", help="the release's set.json or show26-set.json")
+    command.add_argument("files", nargs="*", help="the release's set.json, set-v3.json or show26-set.json")
     command = commands.add_parser("check-live", help="fail unless the live index lists the newest GitHub release")
     command.add_argument("--repo", required=True)
     command.add_argument("--base", default=BASE_URL, help=f"the folder that serves the index (default {BASE_URL})")

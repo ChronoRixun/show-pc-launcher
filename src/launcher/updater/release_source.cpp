@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "release_source.hpp"
+#include "show26_packages.hpp"
 #include "versioned_start.hpp"
 #include <versions/records.hpp>
 #include <versions/update_fixture.hpp>
@@ -240,14 +241,7 @@ namespace release_source
             releases = release_channel::parse_releases_json(reply.body, outcome.error);
             if (!outcome.error.empty()) return outcome;
         }
-        for (const auto& candidate : releases)
-        {
-            if (candidate.draft || candidate.tag != "v" + candidate.version ||
-                (selected == channel::stable && (candidate.prerelease || release_channel::is_prerelease(candidate.version))) ||
-                (!candidate.find("show26-set.json") && !(multipart && candidate.find(set_file)))) continue;
-            if (!outcome.chosen || release_channel::compare(candidate.version, outcome.chosen->version) > 0)
-                outcome.chosen = candidate;
-        }
+        outcome.chosen = show26_packages::choose(releases, selected, multipart);
         outcome.unpublished = !outcome.chosen;
         return outcome;
     }

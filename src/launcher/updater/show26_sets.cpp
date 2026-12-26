@@ -2,6 +2,7 @@
 #include "show26_sets.hpp"
 #include "games/show26.hpp"
 #include "runtime_archive.hpp"
+#include "part_manifest.hpp"
 #include "versioned_update_files.hpp"
 
 #include <map>
@@ -90,7 +91,12 @@ namespace show26_sets
 
         bool verified(const fs::path& package, const manifest& set, const std::string_view json)
         {
-            if (versions::read_record(package / index, show26_packages::manifest_limit) != json ||
+            if (set.filename == index)
+            {
+                const auto newer = paths::inspect(package / index_v3, true);
+                if (newer.error != paths::path_error::none || newer.present) return false;
+            }
+            if (versions::read_record(package / set.filename, show26_packages::manifest_limit) != json ||
                 versions::read_record(package / "show26-package.json") != descriptor(set.version)) return false;
             const auto runtime = show26::read_package(package);
             return runtime.version == set.version && show26::verify_package(runtime,
@@ -99,20 +105,28 @@ namespace show26_sets
         }
     }
 
-    std::optional<manifest> parse(const std::string_view json)
+    std::optional<manifest> parse(const std::string_view json, const std::string_view filename)
     {
         if (json.empty() || json.size() > show26_packages::manifest_limit || json.find('\0') != json.npos) return {};
         rapidjson::Document doc;
         doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(json.data(), json.size());
         if (doc.HasParseError() || !keys(doc, {"schema", "game", "version", "channel", "min_launcher", "parts"}) ||
-            !doc["schema"].IsUint() || doc["schema"].GetUint() != 2 || string(doc["game"]) != "show26" ||
-            string(doc["min_launcher"]) != minimum_launcher || !versions::valid_version(string(doc["version"])) ||
+            !doc["schema"].IsUint() || string(doc["game"]) != "show26" ||
+            !versions::valid_version(string(doc["version"])) ||
             !doc["parts"].IsArray() || doc["parts"].Size() < 4 || doc["parts"].Size() > roles.size()) return {};
+        const auto schema = doc["schema"].GetUint();
+        const auto minimum = string(doc["min_launcher"]);
+        if (filename == index)
+        {
+            if (schema != 2 || minimum != minimum_launcher) return {};
+        }
+        else if (filename != index_v3 || schema != 3 || !parts::is_version(minimum)) return {};
         const auto version = string(doc["version"]);
         const auto selected = string(doc["channel"]);
         if ((selected != "stable" && selected != "beta") ||
             (selected == "stable" && release_channel::is_prerelease(version))) return {};
-        manifest result{std::string(version), release_channel::parse_channel(selected), {}};
+        manifest result{std::string(version), release_channel::parse_channel(selected), {},
+            std::string(minimum), std::string(filename)};
         for (const auto& item : doc["parts"].GetArray())
         {
             const auto at = result.parts.size();
@@ -176,16 +190,16 @@ namespace show26_sets
         if (release.tag != "v" + set.version || release.version != set.version ||
             release.prerelease != (set.channel == channel::beta)) return "The Show 26 set does not match its release.";
         if (selected == channel::stable && set.channel != selected) return "Stable does not install pre-releases.";
-        if (!versions::valid_version(launcher) || release_channel::compare(launcher, minimum_launcher) < 0)
+        if (!versions::valid_version(launcher) || release_channel::compare(launcher, set.min_launcher) < 0)
         {
-            if (needs_launcher) *needs_launcher = minimum_launcher;
-            return "This Show 26 set requires launcher 1.4.0 or newer.";
+            if (needs_launcher) *needs_launcher = set.min_launcher;
+            return "This Show 26 set requires launcher " + set.min_launcher + " or newer.";
         }
         for (const auto& part : set.parts)
         {
             const auto* asset = release.find(part.name);
             if (!asset || asset->size != part.size)
-                return "The Show 26 release is missing " + part.name + " or its size differs from set.json.";
+                return "The Show 26 release is missing " + part.name + " or its size differs from " + set.filename + ".";
         }
         return {};
     }
@@ -196,8 +210,11 @@ namespace show26_sets
     {
         if (!versions::valid_version(version)) return {};
         const auto package = folder(packages, version);
-        const auto json = versions::read_record(package / index, show26_packages::manifest_limit);
-        auto set = parse(json);
+        const auto newer = paths::inspect(package / index_v3, true);
+        if (newer.error != paths::path_error::none || newer.directory) return {};
+        const auto filename = newer.present ? index_v3 : index;
+        const auto json = versions::read_record(package / filename, show26_packages::manifest_limit);
+        auto set = parse(json, filename);
         if (!set || set->version != version ||
             versions::read_record(package / "show26-package.json") != descriptor(version)) return {};
         return set;
@@ -205,14 +222,15 @@ namespace show26_sets
 
     std::optional<manifest> newest(const fs::path& packages, const channel selected, const std::string_view launcher)
     {
-        if (release_channel::compare(launcher, minimum_launcher) < 0 || !versions::plain_path(root(packages))) return {};
+        if (!versions::valid_version(launcher) || !versions::plain_path(root(packages))) return {};
         std::optional<manifest> result;
         std::error_code error;
         for (fs::directory_iterator it(root(packages), error), end; !error && it != end; it.increment(error))
         {
             const auto version = utils::string::path_to_utf8(it->path().filename());
             auto set = cached(packages, version);
-            if (set && (selected == channel::beta || set->channel == selected) &&
+            if (set && release_channel::compare(launcher, set->min_launcher) >= 0 &&
+                (selected == channel::beta || set->channel == selected) &&
                 (!result || release_channel::compare(set->version, result->version) > 0)) result = std::move(set);
         }
         return result;
@@ -227,10 +245,10 @@ namespace show26_sets
     }
 
     std::string assemble(const fs::path& packages, const std::string_view json, const std::span<const fs::path> zips,
-                         const checked_download::cancel_check& cancelled)
+                         const checked_download::cancel_check& cancelled, const std::string_view filename)
     {
-        const auto set = parse(json);
-        if (!set || zips.size() != set->parts.size()) return "Invalid schema 2 Show 26 set.";
+        const auto set = parse(json, filename);
+        if (!set || zips.size() != set->parts.size()) return "Invalid Show 26 set.";
         const auto stopped = [&] { return cancelled && cancelled(); };
         const auto install = paths::ensure_directory(root(packages));
         if (!install.directory || install.error != paths::path_error::none)
@@ -315,7 +333,7 @@ namespace show26_sets
                 written += line.size();
             }
         }
-        if (!write("show26-package.json", metadata) || !write(index, json))
+        if (!write("show26-package.json", metadata) || !write(set->filename, json))
             return "Could not write the Show 26 set records.";
         if (stopped()) return "cancelled";
         if (!MoveFileExW(paths::extended(stage).c_str(), paths::extended(target).c_str(), MOVEFILE_WRITE_THROUGH))
@@ -329,7 +347,7 @@ namespace show26_sets
     show26_packages::result fetch(const fs::path& packages, const offer& candidate,
         const show26_packages::progress& report, const show26_packages::download transport)
     {
-        const auto set = parse(candidate.json);
+        const auto set = parse(candidate.json, candidate.set.filename);
         if (!set || set->version != candidate.set.version || set->parts.size() != candidate.urls.size())
             return {{}, "Invalid Show 26 set offer."};
         const auto target = folder(packages, set->version);
@@ -358,7 +376,7 @@ namespace show26_sets
             done += row.size;
         }
         if (report.verifying) report.verifying();
-        if (auto error = assemble(packages, candidate.json, zips, report.cancelled); !error.empty())
+        if (auto error = assemble(packages, candidate.json, zips, report.cancelled, set->filename); !error.empty())
             return {{}, std::move(error)};
         return {target, {}};
     }

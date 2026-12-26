@@ -4,11 +4,18 @@
 #include "downloaded_zip.hpp"
 #include "tools/checked_download.hpp"
 
+#include <vector>
+
 namespace show26_packages
 {
     namespace fs = std::filesystem;
     inline constexpr auto set_file = "show26-set.json";
     inline constexpr auto manifest_limit = 64 * 1024;
+
+    // The first supported index on a release, or an empty name if there is none.
+    std::string_view index_for(const release_channel::release& release, bool multipart);
+    std::optional<release_channel::release> choose(const std::vector<release_channel::release>& releases,
+        release_channel::channel selected, bool multipart);
 
     struct manifest
     {

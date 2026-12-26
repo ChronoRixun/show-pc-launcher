@@ -21,6 +21,7 @@ namespace show26_sets
         std::string version;
         release_channel::channel channel{};
         std::vector<part> parts;
+        std::string min_launcher, filename;
     };
     struct offer
     {
@@ -31,10 +32,11 @@ namespace show26_sets
     };
 
     inline constexpr auto index = "set.json";
+    inline constexpr auto index_v3 = "set-v3.json";
     inline constexpr auto minimum_launcher = "1.4.0";
-    std::optional<manifest> parse(std::string_view json);
+    std::optional<manifest> parse(std::string_view json, std::string_view filename = index);
     bool allowed(role kind, std::string_view name);
-    // `needs_launcher` (if given) receives minimum_launcher when only the launcher is too old.
+    // `needs_launcher` (if given) receives the set's minimum when only the launcher is too old.
     std::string offer_error(const manifest& set, const release_channel::release& release,
                             release_channel::channel selected, std::string_view launcher,
                             std::string* needs_launcher = nullptr);
@@ -47,7 +49,7 @@ namespace show26_sets
     show26_packages::result fetch(const fs::path& packages, const offer& candidate,
         const show26_packages::progress& report, show26_packages::download transport);
     std::string assemble(const fs::path& packages, std::string_view json, std::span<const fs::path> archives,
-                         const checked_download::cancel_check& cancelled = {});
+                         const checked_download::cancel_check& cancelled = {}, std::string_view filename = index);
     bool prune(const fs::path& packages, std::span<const std::string> keep,
                const std::function<bool(const fs::path&)>& discard, std::string_view keep_newer_than = {});
 }

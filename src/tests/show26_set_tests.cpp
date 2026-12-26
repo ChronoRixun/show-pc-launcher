@@ -2,6 +2,8 @@
 #include "test.hpp"
 
 #include "updater/show26_sets.hpp"
+#include "updater/set_manifest.hpp"
+#include "updater/update_notice.hpp"
 #include "games/show26_install.hpp"
 #include "show23/input_paths.hpp"
 #include "tools/archive.hpp"
@@ -725,4 +727,117 @@ TEST(show26_warns_only_when_the_data_root_is_too_deep_for_prepare)
     CHECK(show26_install::path_too_long(synthetic(81)) == 81);
     // The player's failing install: a 105-character data root.
     CHECK(show26_install::path_too_long(synthetic(105)) == 105);
+}
+
+TEST(show26_selects_the_newest_release_and_prefers_the_new_index)
+{
+    using release_channel::channel;
+    const release_channel::release legacy{"v0.1.5", "0.1.5", false, false, {}, {{"show26-set.json", {}, 1}}};
+    const release_channel::release older{"v0.1.6", "0.1.6", false, false, {}, {{"set.json", {}, 1}}};
+    release_channel::release newer{"v0.1.7", "0.1.7", false, false, {}, {{"set-v3.json", {}, 1}}};
+    CHECK(show26_packages::index_for(legacy, true) == "show26-set.json");
+    CHECK(show26_packages::index_for(older, true) == "set.json");
+    CHECK(show26_packages::index_for(newer, true) == "set-v3.json");
+    const auto chosen = show26_packages::choose({newer, older, legacy}, channel::stable, true);
+    CHECK(chosen && chosen->version == newer.version);
+    newer.assets.insert(newer.assets.begin(), release_channel::asset{"set.json", {}, 1});
+    newer.assets.push_back({"show26-set.json", {}, 1});
+    CHECK(show26_packages::index_for(newer, true) == "set-v3.json");
+    CHECK(show26_packages::index_for(newer, false) == "show26-set.json");
+    newer.prerelease = true;
+    const auto stable = show26_packages::choose({older, newer}, channel::stable, true);
+    CHECK(stable && stable->version == older.version);
+    const auto beta = show26_packages::choose({older, newer}, channel::beta, true);
+    CHECK(beta && beta->version == newer.version);
+}
+
+TEST(show26_index_name_controls_schema_and_launcher_requirement)
+{
+    using release_channel::channel;
+    const auto old = index_json();
+    const auto existing = show26_sets::parse(old, "set.json");
+    CHECK(existing && existing->min_launcher == "1.4.0" && existing->parts.size() == 4);
+    const auto full = show26_packages::parse(std::format(
+        R"({{"schema":1,"game":"show26","version":"0.1.6","channel":"stable","min_launcher":"1.2.1",)"
+        R"("package":{{"name":"show26.zip","size":1,"sha256":"{}"}}}})", std::string(64, 'a')));
+    CHECK(full && full->min_launcher == "1.2.1" && full->name == "show26.zip");
+    for (const auto* game : {"show20", "show21", "show22", "show23", "show24", "show24intl"})
+    {
+        std::string rows, error;
+        for (const auto* part : {"emulator", "server", "profile"})
+        {
+            if (!rows.empty()) rows += ',';
+            rows += std::format(R"({{"part":"{}","version":"0.1.6","name":"{}.zip","size":1,"sha256":"{}"}})",
+                part, part, std::string(64, 'a'));
+        }
+        const auto ps4 = set_manifest::parse(std::format(
+            R"({{"schema":1,"game":"{}","version":"0.1.6","channel":"stable","min_launcher":"1.9.15","parts":[{}]}})",
+            game, rows), error);
+        CHECK(ps4 && ps4->game == game && ps4->min_launcher == "1.9.15" && ps4->packages[2].name == "profile.zip");
+    }
+    auto json = old;
+    json.replace(json.find("1.4.0"), 5, "1.9.16-beta.8");
+    CHECK(!show26_sets::parse(json));
+    json.replace(json.find("schema") + 8, 1, "3");
+    CHECK(!show26_sets::parse(json));
+    CHECK(!show26_sets::parse(old, "set-v3.json"));
+    CHECK(!show26_sets::parse(json, "show26-set.json"));
+    const auto set = show26_sets::parse(json, "set-v3.json");
+    CHECK(set && set->min_launcher == "1.9.16-beta.8");
+    release_channel::release release{"v" + set->version, set->version, true};
+    for (const auto& row : set->parts) release.assets.push_back({row.name, {}, row.size});
+    std::string needs;
+    CHECK(!show26_sets::offer_error(*set, release, channel::beta, "1.9.16-beta.7", &needs).empty());
+    CHECK(needs == "1.9.16-beta.8");
+    const update_notice::entry notice{channel::beta, set->version, needs, 0, 1};
+    const auto saved = update_notice::cache_write(notice, false, false);
+    CHECK(saved);
+    const auto restored = update_notice::parse(*saved);
+    CHECK(restored && restored->needs_launcher == needs);
+    for (const auto& entry : {std::optional{notice}, restored})
+    {
+        const auto update = update_notice::classify(entry, {"0.1.6", "0.1.6", "1.9.16-beta.7", ""});
+        CHECK(update.kind == "needsLauncher" && update.min_launcher == needs);
+    }
+    CHECK(show26_sets::offer_error(*set, release, channel::beta, "1.9.16-beta.8", &needs).empty());
+    CHECK(needs.empty());
+    for (const auto* bad : {"invalid", "1.9", "1.9.16+build"})
+    {
+        auto invalid = json;
+        invalid.replace(invalid.find("1.9.16-beta.8"), 13, bad);
+        CHECK(!show26_sets::parse(invalid, "set-v3.json"));
+    }
+}
+
+TEST(show26_download_keeps_the_index_name_and_filters_cached_updates_by_launcher)
+{
+    using release_channel::channel;
+    set_fixture f;
+    f.fill();
+    const auto older = f.offer("0.1.6");
+    CHECK(show26_sets::assemble(f.root, older.json, f.archives).empty());
+    auto newer = f.offer("0.1.7");
+    const auto previous = newer.json;
+    newer.json.replace(newer.json.find("schema") + 8, 1, "3");
+    newer.json.replace(newer.json.find("1.4.0"), 5, "1.9.16-beta.8");
+    const auto parsed = show26_sets::parse(newer.json, "set-v3.json");
+    CHECK(parsed);
+    newer.set = *parsed;
+    const auto fetched = show26_sets::fetch(f.root, newer, {}, copy_download);
+    CHECK(fetched.error.empty());
+    CHECK(!fs::exists(fetched.package / "set.json"));
+    CHECK(versions::read_record(fetched.package / "set-v3.json", 64 * 1024) == newer.json);
+    const auto package = show26::read_package(fetched.package);
+    CHECK(package.multipart && show26::verify_package(package).empty());
+    const auto installed = show26_sets::cached(f.root, newer.set.version);
+    CHECK(installed && installed->min_launcher == "1.9.16-beta.8");
+    const auto before = show26_sets::newest(f.root, channel::beta, "1.9.16-beta.7");
+    CHECK(before && before->version == older.set.version);
+    const auto after = show26_sets::newest(f.root, channel::beta, "1.9.16-beta.8");
+    CHECK(after && after->version == newer.set.version);
+    f.put(fetched.package / "set.json", previous);
+    const auto both = show26_sets::cached(f.root, newer.set.version);
+    CHECK(both && both->filename == "set-v3.json");
+    f.put(fetched.package / "set-v3.json", previous);
+    CHECK(!show26_sets::cached(f.root, newer.set.version));
 }

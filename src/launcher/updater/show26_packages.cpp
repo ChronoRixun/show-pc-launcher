@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "show26_packages.hpp"
+#include "show26_sets.hpp"
 #include "games/show26.hpp"
 #include "tools/archive.hpp"
 #include "versioned_update_files.hpp"
@@ -199,6 +200,27 @@ namespace show26_packages
             return "Could not publish the verified package ZIP.";
         checked_download::forget_resume(partial);
         return {};
+    }
+
+    std::string_view index_for(const release_channel::release& release, const bool multipart)
+    {
+        if (multipart && release.find(show26_sets::index_v3)) return show26_sets::index_v3;
+        if (multipart && release.find(show26_sets::index)) return show26_sets::index;
+        return release.find(set_file) ? set_file : "";
+    }
+
+    std::optional<release_channel::release> choose(const std::vector<release_channel::release>& releases,
+        const channel selected, const bool multipart)
+    {
+        std::optional<release_channel::release> chosen;
+        for (const auto& candidate : releases)
+        {
+            if (candidate.draft || candidate.tag != "v" + candidate.version ||
+                (selected == channel::stable && (candidate.prerelease || release_channel::is_prerelease(candidate.version))) ||
+                index_for(candidate, multipart).empty()) continue;
+            if (!chosen || release_channel::compare(candidate.version, chosen->version) > 0) chosen = candidate;
+        }
+        return chosen;
     }
 
     std::optional<manifest> parse(const std::string_view json)
