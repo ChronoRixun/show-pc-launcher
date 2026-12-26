@@ -75,10 +75,16 @@ SERVER_FILES = {
 }
 SERVER_FILES["show24intl"] = SERVER_FILES["show24"]
 SERVER_FILES["show21"] = SERVER_FILES["show22"] = SERVER_FILES["show20"]
+# Show 21's other server part, which runs beside the game (games::show21_service).
+SERVER_FILES["show21-service"] = ("card_import.py", "card_link.py", "manual_mode.py", "progress_file.py", "pvp_match.py",
+                                  "roster_decode.py", "content/CUSA25016/r1/manifest.json", "replies/fixture.txt",
+                                  "tables/fixture.csv")
 
 
-def stage_bundle(data, version=None, game="show23", *, server_script=None, card_importer=None, flags=None, edition_builder=None):
-    """A synthetic runtime in a data folder; flags adds capability fields to the named part manifests."""
+def stage_bundle(data, version=None, game="show23", *, server_script=None, card_importer=None, flags=None, edition_builder=None,
+                 service=False):
+    """A synthetic runtime in a data folder; flags adds capability fields to the named part manifests.
+    service stages Show 21's server part that runs beside the game instead of the offline one."""
     version = version or (ROOT / "tools/release-version.txt").read_text().strip()
     emulator = {name: b"Synthetic fixture\n" for name in (
         "MANIFEST.tsv", "bbport.ini", "input.ini", "prep/prepare.py",
@@ -86,8 +92,8 @@ def stage_bundle(data, version=None, game="show23", *, server_script=None, card_
     script = (NATIVE / "dummy_server.py").read_bytes()
     emulator.update({"bb-probe.exe": (RELEASE / "dummy-engine.exe").read_bytes(), "prepare.py": script})
     base = Path(sys.base_prefix)
-    server = {name: b"Synthetic fixture\n" for name in SERVER_FILES[game]}
-    server_entry = "server.py" if game in ("show20", "show21", "show22") else "olserver.py"
+    server = {name: b"Synthetic fixture\n" for name in SERVER_FILES[f"{game}-service" if service else game]}
+    server_entry = "server.py" if game in ("show20", "show21", "show22") and not service else "olserver.py"
     server.update({server_entry: script if server_script is None else server_script,
                    "python/python.exe": (base / "python.exe").read_bytes()})
     if card_importer is not None:
@@ -137,6 +143,16 @@ def available_ports():
             sock.bind((LOOPBACK, 0))
             ports.append(sock.getsockname()[1])
         return ports
+
+
+@contextlib.contextmanager
+def held_port(port):
+    """Keep a loopback port taken. A program on this PC that already has it does the same."""
+    with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        with contextlib.suppress(OSError):
+            sock.bind((LOOPBACK, port))
+        yield
 
 
 def visible_windows(pid):
@@ -6322,6 +6338,13 @@ def show24intl_originals(work, exe, env, name):
             "inputTreesUnchanged": 6, "startupMetadataOnly": True, "legacyOverlayIdentical": True, "offscreen": True}
 
 
+def write_offline_base(base):
+    """The files of a Show 21 or 22 game folder that LAUNCHER_FIXTURE_OFFLINE_BASE accepts, without its param.sfo."""
+    for path in ("eboot.bin", "PS4/ffmpeg.prx", "sce_module/libc.prx", "sce_module/libSceFace.prx",
+                 "sce_module/libSceFios2.prx", "sce_module/libSceHand.prx", "sce_module/libSceS3DConversion.prx"):
+        write(base / path, b"abc")
+
+
 def offline_exhibition(work, exe, env, name, year):
     """Set up a synthetic base, prepare it and run only the stand-in engine."""
     game = f"show{year}"
@@ -6336,9 +6359,7 @@ def offline_exhibition(work, exe, env, name, year):
     write(data / "user/properties.json", json.dumps({"launcher-language": "en", f"{game}-runtime-channel": "beta"}).encode())
     content, shown = f"UP9000-{title}_00-MLBTHESHOW{year}SHIP", f"MLB\u00ae The Show\u2122 {year}"
     write(base / "sce_sys/param.sfo", param_sfo(False, title, content, shown, 0x20802002))
-    for path in ("eboot.bin", "PS4/ffmpeg.prx", "sce_module/libc.prx", "sce_module/libSceFace.prx",
-                 "sce_module/libSceFios2.prx", "sce_module/libSceHand.prx", "sce_module/libSceS3DConversion.prx"):
-        write(base / path, b"abc")
+    write_offline_base(base)
     bundle = data / f"{game}-bundle"
     trap = b"import os\nopen(os.environ['LAUNCHER_FIXTURE_SERVER_OUTPUT'], 'w').close()\nraise SystemExit(1)\n"
     stage_bundle(bundle, "0.1.0", game, server_script=trap, flags={"server": {"offline_only_v1": True}})
@@ -6391,6 +6412,224 @@ def offline_exhibition(work, exe, env, name, year):
         assert re.fullmatch(r"Verified [1-9][0-9]* runtime files\.", verified["message"]), verified
         assert not visible_windows(launcher.pid)
     return {"game": game, "version": "0.1.0", "serverStarted": False, "verified": verified["message"]}
+
+
+def show21_diamond_dynasty(work, exe, env, name):
+    """Show 21 from its offline set 0.1.2 to a Diamond Dynasty beta and back, with stand-ins for both servers and
+    the engine. First install: set up 0.1.2 (no Cards panel), update, download the cards (connection lost, then
+    done), and with the game back on Stable verify, repair, Play and Stop. Second install: update, a Play refused
+    for the server's own port, and Restore, which takes the Cards panel away and the beta out of the offers."""
+    title, stable, beta = "CUSA25016", "0.1.2", "0.2.0-beta.1"
+    instance = f"{name}-s21dd"
+    data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
+    root = work / "show21-dd"
+    base, first_install, second_install = root / "base", root / "first install", root / "second install"
+    engine_log, server_log, import_log = root / "engine.json", root / "server.json", root / "import.json"
+    stopped, plan = Path(str(server_log) + ".stopped"), root / "import-plan.json"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", json.dumps(
+        {"launcher-language": "en", "show21-runtime-channel": "beta"}).encode())
+    write_offline_base(base)
+    write(base / "sce_sys/param.sfo", param_sfo(False, title, f"UP9000-{title}_00-MLBTHESHOW21SHIP",
+                                                "MLB\u00ae The Show\u2122 21"))
+    # 0.1.2 is staged beside the launcher; the beta comes from the feed. The offline set's server never starts.
+    bundle, draft = data / "show21-bundle", root / "draft"
+    stage_bundle(bundle, stable, "show21", server_script=b"raise SystemExit('The offline server must not start')\n",
+                 flags={"server": {"offline_only_v1": True}})
+    stage_bundle(draft, beta, "show21", service=True)
+    source = SimpleNamespace(repo="ChronoRixun/show21-pc", tampered={}, sets={
+        stable: RUNTIME_SET["build"](bundle, stable, "show21", "1.9.13", capabilities=["offline-only-v1"]),
+        beta: RUNTIME_SET["build"](draft, beta, "show21", "1.9.13", capabilities=["card-import-v1"])})
+    cdp, first, second = available_ports()
+    game = {"game": "show21"}
+    player = "Cards_Player"
+    env = dict(env, LAUNCHER_FIXTURE_OFFLINE_BASE="1", LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine_log),
+               LAUNCHER_FIXTURE_SERVER_OUTPUT=str(server_log), LAUNCHER_FIXTURE_IMPORT_OUTPUT=str(import_log),
+               LAUNCHER_FIXTURE_IMPORT_PLAN=str(plan), LAUNCHER_FIXTURE_IMPORT_PAGE_SECONDS="0.1",
+               # A tester's settings: neither the server, the importer nor the engine may see one.
+               OLSERVER_CPU_TEST_INNINGS="1", SHAD_SCOUT_CAPTURE_ARM="1", SHOW23_NO_UPDATE_ART="1",
+               CARD_IMPORT_ONCE="1", BB_LOCAL_ACCOUNT_ID="1")
+    cards_shown = "!$('cards-panel').hidden && !$('cards-download').hidden && $('offline-demo').hidden"
+    cards_gone = "$('cards-panel').hidden && !$('offline-demo').hidden"
+
+    def status(launcher, predicate=lambda _: True):
+        return launcher.wait_command("get-show21", lambda state: not state["checkingRuntime"] and predicate(state),
+                                     timeout=40)
+
+    def shown(launcher, expression):
+        return launcher.wait_command("get-games", lambda _: launcher.evaluate(
+            "(() => { const $ = id => document.getElementById(id); return !!(" + expression + "); })()"))
+
+    def open_page(launcher, expression):
+        # Commands sent past the page do not repaint it; choosing the tile does.
+        status(launcher, lambda state: state["ready"])
+        launcher.evaluate("document.getElementById('show21').click()")
+        shown(launcher, "$('hero-title').textContent === 'MLB The Show 21' && " + expression)
+
+    def set_up(launcher, install):
+        expect(launcher.command("setup-show21", {"kind": "folder", "base": str(base), "install": str(install)}),
+               {"busy": True})
+        setup = launcher.wait_command("get-show21-setup", lambda state: not state["busy"], timeout=40)
+        assert setup["stages"]["finish"]["state"] == "done", setup
+        status(launcher, lambda state: state["ready"])
+        expect((install / "manifests/runtime.txt").read_text().strip(), stable)
+
+    def set_channel(launcher, channel):
+        expect(launcher.command("set-game-channel", {**game, "channel": channel}), True)
+        return status(launcher, lambda state: state["ready"])
+
+    def check_channel(launcher):
+        expect(launcher.command("check-game-channel", game), True)
+        return launcher.wait_command("get-game-channel", lambda state: not state["busy"], game)
+
+    def runtime_job(launcher, command, payload=None):
+        expect(launcher.command(command, payload), True)
+        done = launcher.wait_command("get-show21-runtime-repair", lambda state: not state["busy"], timeout=60)
+        assert done["success"], done
+
+    def change(launcher, operation, version, install):
+        offered = {"update": "runtimeUpdateVersion", "rollback": "runtimeRollbackVersion"}[operation]
+        status(launcher, lambda state: state.get(offered) == version)
+        runtime_job(launcher, "change-show21-runtime", {"operation": operation, "version": version})
+        expect((install / "manifests/runtime.txt").read_text().strip(), version)
+
+    def verify(launcher):
+        status(launcher)
+        expect(launcher.command("verify-show21"), True)
+        return launcher.wait_command("get-show21-verify", lambda state: not state["busy"], timeout=40)["message"]
+
+    results = {}
+    with game_feed(source) as (feed, _):
+        env["LAUNCHER_FIXTURE_PORT"] = str(feed)
+        with session(instance, cdp, exe, dict(env, LAUNCHER_FIXTURE_SERVER_PORTS=f"{first},{second}")) as launcher:
+            install = first_install
+            server_part = install / "runtime" / beta / "server"
+            # 0.1.2: no word about cards.
+            set_up(launcher, install)
+            open_page(launcher, cards_gone)
+            expect(launcher.command("get-card-import", game), {"supported": False, "blocked": "unsupported"})
+            expect(launcher.command("start-card-import", game), "unsupported")
+
+            # The update brings the other server part and with it the Cards panel.
+            offered = check_channel(launcher)
+            expect((offered["phase"], offered["latest"]), ("available", beta))
+            expect(launcher.command("download-game-channel", {**game, "version": beta}), True)
+            fetched = launcher.wait_command("get-game-channel", lambda state: not state["busy"], game, timeout=60)
+            assert fetched["phase"] == "ready", fetched
+            change(launcher, "update", beta, install)
+            manifest = json.loads((install / "manifests" / beta / "server.json").read_bytes())
+            assert manifest["card_import_v1"] is True and "offline_only_v1" not in manifest, manifest
+            open_page(launcher, cards_shown + " && !$('import-cards').disabled && $('start-over').hidden")
+
+            # The connection drops: the pages stay, and the next try goes on from them.
+            write(plan, b'{"resumePages": true, "networkError": true}')
+            notice = confirm_card_download(launcher, "import-cards", "about 2 to 3 minutes")
+            assert "continues where it left off" in notice and "picture" not in notice.lower(), notice
+            lost = launcher.wait_command("get-card-import", lambda state: state.get("result") == "network", game)
+            assert lost["wanted"] and "date" not in lost and (lost["page"], lost["total"]) == (3, 3), lost
+            shown(launcher, "!$('import-cards').disabled && /connection failed.*Finished pages are kept/"
+                            ".test($('cards-result').textContent)")
+            write(plan, b'{"resumePages": true}')
+            confirm_card_download(launcher, "import-cards", "about 2 to 3 minutes")
+            done = launcher.wait_command("get-card-import", lambda state: state.get("result") == "complete", game)
+            assert "import: reused 3 pages" in Path(done["log"]).read_text(encoding="utf-8"), done
+            assert (install / "data/import-cache" / done["date"] / "manifest.json").is_file(), done
+            assert not (data / "user/show21-card-download").read_bytes()
+            shown(launcher, "$('cards-status').textContent.includes('4,101') && $('cards-pictures-row').hidden && "
+                            "!$('import-cards').disabled")
+            importer = json.loads(import_log.read_bytes())
+            command = importer["command"]
+            expect((command[:2], command[3:5], len(command)), (["-B", "-u"], ["import-cards", "--install"], 6))
+            assert Path(command[2]).samefile(server_part / "olserver.py") and Path(command[5]).samefile(install), command
+            expect(importer["inherited"], [])
+
+            # Stable again, with the beta active: nothing older is offered, and Verify Files and Repair know it.
+            set_channel(launcher, "stable")
+            on_stable = check_channel(launcher)
+            expect((on_stable["phase"], on_stable["latest"], on_stable["installed"], on_stable["update"]["kind"]),
+                   ("up-to-date", stable, beta, ""))
+            expect(status(launcher)["runtimeUpdateVersion"], "")
+            verified = verify(launcher)
+            assert re.fullmatch(r"Verified [1-9][0-9]* runtime files\.", verified), verified
+            write(server_part / "card_link.py", b"damaged\n")
+            damaged = verify(launcher)
+            assert "failed verification" in damaged and "card_link.py" in damaged, damaged
+            assert not status(launcher, lambda state: state["runtimeRepairable"])["ready"]
+            runtime_job(launcher, "repair-show21-runtime")
+            expect(verify(launcher), verified)
+
+            # Play: certificate, server and engine, all from the installed part.
+            assert not server_log.exists() and not engine_log.exists()
+            status(launcher, lambda state: state["ready"])
+            expect(launcher.command("play-show21", {"playerName": player}), True)
+            playing = launcher.wait_command("get-show21-play", lambda state: "result" in state or (
+                state["phase"] == "playing" and engine_log.exists() and server_log.exists()), timeout=40)
+            assert playing["phase"] == "playing", playing
+            server, engine = json.loads(server_log.read_bytes()), json.loads(engine_log.read_bytes())
+            stop_file = Path(playing["serverStopFile"])
+            expect(stop_file.parent, data / "data/run")
+            assert stop_file.match("show21-server-stop-*-*.txt"), stop_file
+            command = server["command"]
+            expect((command[0], Path(command[1]), command[2:]),
+                   ("-B", server_part / "olserver.py", ["run", "--install", str(install), f"--stop-file={stop_file}"]))
+            expect(server["inherited"], [])
+            certificate = install / "data/profiles/default/server/ca.pem"
+            expect(certificate.read_bytes(), b"Synthetic fixture CA\n")
+            argv = engine["argv"]
+            assert Path(argv[0]).samefile(install / "runtime" / beta / "emulator/bb-probe.exe"), argv
+            assert Path(argv[argv.index("--app0") + 1]).samefile(base), argv
+            assert argv[-2] == "--show21-local-ca" and Path(argv[-1]).samefile(certificate), argv
+            expect(engine["environment"]["BB_USER_NAME"], player)
+            assert "BB_LOCAL_ACCOUNT_ID" not in engine["environment"], engine
+            expect(launcher.command("start-card-import", game), "playing")
+
+            # Stop goes through the file. The server has run, so the way back is closed.
+            expect(launcher.command("stop-show21-play"), True)
+            ended = launcher.wait_command("get-show21-play", lambda state: state["phase"] == "idle", timeout=90)
+            expect((ended["result"], ended["serverExitCode"]), ("stopped", 0))
+            expect(json.loads(stopped.read_bytes()), {"stopFile": str(stop_file)})
+            assert not stop_file.exists() and not running(engine["pid"])
+            after = status(launcher, lambda state: state.get("runtimeRollbackBlocked"))
+            expect((after["ready"], after["runtimeRollbackVersion"], after["runtimeUpdateVersion"]), (True, "", ""))
+            expect((install / "manifests/server-state-version.txt").read_text().strip(), beta)
+            open_page(launcher, cards_shown)
+            assert not visible_windows(launcher.pid)
+            results.update(cards=done["cards"], lost=lost["result"], onStable=on_stable["phase"], verified=verified,
+                           server=server["command"], engine=argv[-2:], stopped=ended["serverExitCode"])
+
+        # Without LAUNCHER_FIXTURE_SERVER_PORTS the ports are the ones the launcher chose for the installed part.
+        server_log.unlink()
+        engine_log.unlink()
+        env.pop("LAUNCHER_FIXTURE_SERVER_PORTS", None)
+        with session(instance, cdp, exe, env) as launcher:
+            install = second_install
+            status(launcher, lambda state: state["ready"])
+            set_up(launcher, install)
+            open_page(launcher, cards_gone)
+            set_channel(launcher, "beta")
+            change(launcher, "update", beta, install)
+            open_page(launcher, cards_shown)
+            with held_port(10000):
+                expect(launcher.command("play-show21", {"playerName": player}), True)
+                refused = launcher.wait_command("get-show21-play", lambda state: state["phase"] == "idle" and
+                                                "result" in state, timeout=40)
+            expect((refused["result"], refused["code"]), ("port", 10000))
+            assert not server_log.exists() and not engine_log.exists()
+
+            # Nothing ran, so Restore is still open. It takes the cards away, and the beta is not offered again.
+            change(launcher, "rollback", stable, install)
+            open_page(launcher, cards_gone)
+            expect(launcher.command("get-card-import", game), {"supported": False, "blocked": "unsupported"})
+            left = check_channel(launcher)["update"]
+            expect((left["kind"], left["declined"]), ("", beta))
+            expect(set_channel(launcher, "stable")["runtimeUpdateVersion"], "")
+            restored = check_channel(launcher)
+            expect((restored["phase"], restored["latest"], restored["installed"], restored["update"]["kind"]),
+                   ("up-to-date", stable, stable, ""))
+            assert not visible_windows(launcher.pid)
+            results.update(portRefused=refused["code"], restored=restored["installed"], declined=left["declined"])
+    return results
 
 
 def show20_fixture_install(root):
@@ -9021,6 +9260,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("runtime-channel-after-update", lambda: runtime_channel_after_update(work, exe, env, name, packager))
     for year in (21, 22):
         report.check(f"show{year}-offline", lambda year=year: offline_exhibition(work, exe, env, name, year))
+    report.check("show21-diamond-dynasty", lambda: show21_diamond_dynasty(work, exe, env, name))
     report.check("show24intl-folder", lambda: show24intl_folder(work, exe, env, name))
     report.check("show24intl-pilot", lambda: show24intl_pilot(work, exe, env, name))
     report.check("show24intl-mods", lambda: show24intl_pilot(work, exe, env, name, with_mods=True))
