@@ -206,6 +206,13 @@ def game_environment():
             if key.upper().startswith(("SHOW23_", "SHOW24_")) or key in keys}
 
 
+def started_with():
+    """The command line after Python itself, and the names of inherited test and engine settings, for the
+    records in LAUNCHER_FIXTURE_SERVER_OUTPUT (run) and LAUNCHER_FIXTURE_IMPORT_OUTPUT (import-cards)."""
+    return {"command": sys.orig_argv[1:], "inherited": sorted(key for key in os.environ if key.upper().startswith(
+        ("OLSERVER_", "SHAD_", "SHOW23_", "CARD_IMPORT_", "BB_")))}
+
+
 def friend_runtime_env(install):
     """What olserver.py friend-runtime-env prints for the switch on. LAUNCHER_FIXTURE_ONLINE_OUTPUT records
     the command line and the game variables; a file named by LAUNCHER_FIXTURE_ONLINE_MODE_FILE that says
@@ -256,6 +263,8 @@ def main():
             (cache / name).write_bytes(b"Synthetic fixture\n")
         args.launcher_result.write_text(key, encoding="ascii")
     elif args.action == "import-cards" and args.install:
+        if os.environ.get("LAUNCHER_FIXTURE_IMPORT_OUTPUT"):
+            Path(os.environ["LAUNCHER_FIXTURE_IMPORT_OUTPUT"]).write_text(json.dumps(started_with()), encoding="utf-8")
         if os.environ.get("LAUNCHER_FIXTURE_IMPORT_TITLE") == "CUSA43942":
             if (not args.pictures or not (args.install / "data/games/CUSA43942/game.json").is_file()
                     or os.environ.get("SHOW24_BUILD") != "0100" or "SHOW24_BASE" in os.environ):
@@ -284,7 +293,7 @@ def main():
         if output:
             # What the launcher passed: the command line and the game variables of the environment.
             record = {"argv": sys.argv[1:], "host": host, "ports": ports,
-                      "environment": game_environment()}
+                      "environment": game_environment(), **started_with()}
             Path(output).write_text(json.dumps(record), encoding="utf-8")
         sys.exit(serve(host, ports, args.stop_file))
     else:
