@@ -62,6 +62,13 @@ TEST(start_over_requires_a_valid_single_reply_and_matching_exit_code)
     CHECK(future.log_line.find("fixture-before-reset.json") == std::string::npos);
 }
 
+TEST(start_over_is_never_offered_for_show21)
+{
+    // Its server has no such command, whatever a set says.
+    CHECK(!start_over::supports_game("show21"));
+    for (const auto* game : {"show20", "show23", "show24"}) CHECK(start_over::supports_game(game));
+}
+
 TEST(start_over_commands_use_each_games_play_profile)
 {
     const fs::path install(L"Q:\\Fixture Space\\\u00e9");

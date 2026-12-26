@@ -3,6 +3,7 @@
 #include "card_import.hpp"
 #include "child_process.hpp"
 #include "play_session.hpp"
+#include "updater/part_store.hpp"
 
 #include <utils/named_mutex.hpp>
 #include <utils/string.hpp>
@@ -319,6 +320,13 @@ namespace show23
         }
         return newest;
     }
+    }
+
+    bool cards_available(const parts::installed_runtime& runtime, const games::game_descriptor& game)
+    {
+        // Show 21's offline server part lists a card_import.py too, but has no cards to use it for.
+        return parts::card_server_supported(runtime, game.server_files) &&
+            (&game != &games::show21 || !parts::offline_only(runtime));
     }
 
     std::optional<card_status> read_card_status(const fs::path& install, const games::game_descriptor& game)

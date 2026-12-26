@@ -959,6 +959,36 @@ TEST(show20_cards_require_server_011_and_a_listed_importer_file)
     CHECK(!parts::card_server_supported(runtime, game.server_files));
 }
 
+TEST(show21_cards_need_the_server_with_diamond_dynasty)
+{
+    const auto& game = games::show21;
+    // An empty minimum would offer cards without looking at the installed server.
+    CHECK(game.card_import && !game.server_files.minimum_card_server.empty());
+    CHECK(!show23::cards_available({}, game));
+
+    // 0.1.2 plays offline. Its server part lists card_import.py, which must not bring the cards up.
+    fixture offline("0.1.2");
+    fs::remove_all(offline.bundle / "runtime" / offline.version / "server");
+    offline.part("server", "server", {"python/python.exe", "server.py", "card_import.py"});
+    auto old = parts::read_runtime(offline.bundle);
+    auto& old_server = old.manifests[parts::index(parts::id::server)];
+    CHECK(old_server);
+    if (!old_server) return;
+    old_server->offline_only = true;
+    CHECK(parts::card_server_supported(old, game.server_files));
+    CHECK(!show23::cards_available(old, game));
+
+    fixture beta("0.2.0-beta.1");
+    fs::remove_all(beta.bundle / "runtime" / beta.version / "server");
+    beta.part("server", "server", {"python/python.exe", "olserver.py", "card_import.py", "card_link.py"});
+    const auto current = parts::read_runtime(beta.bundle);
+    CHECK(current.error.empty());
+    CHECK(show23::cards_available(current, game));
+    // A listed importer that is gone from the disk is not offered.
+    CHECK(fs::remove(current.root / "server/card_import.py"));
+    CHECK(!show23::cards_available(current, game));
+}
+
 TEST(server_file_check_matches_paths_and_folders)
 {
     fixture f;

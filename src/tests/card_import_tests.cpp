@@ -4,10 +4,14 @@
 #include "show23/card_import.hpp"
 #include "show23/input_paths.hpp"
 
+#include <utils/string.hpp>
 #include <utils/test_instance.hpp>
 #include <Windows.h>
 #include <atomic>
+#include <cstdio>
 #include <fstream>
+#include <optional>
+#include <span>
 #include <thread>
 
 using namespace show23;
@@ -414,4 +418,121 @@ TEST(activity_lock_names_its_holder_and_waits_for_one_that_is_finishing)
     other = 3;
     program.join();
     CHECK(activity_lock(activity::cards));
+}
+
+// This executable, copied as a server part's python/python.exe, plays Show 21's importer: four pages, each kept
+// on disk and printed as the real one prints it. mode.txt in the install says how the run goes.
+std::optional<int> fake_card_importer(const std::span<wchar_t*> args)
+{
+    if (fs::path(args.front()).filename() != L"python.exe") return std::nullopt;
+    if (args.size() < 7) return 90;
+    const fs::path install = args[6];
+    {
+        std::ofstream seen(install / "arguments.txt", std::ios::binary);
+        for (const wchar_t* argument : args.subspan(1)) seen << utils::string::convert(std::wstring(argument)) << '\n';
+    }
+    std::string mode;
+    std::ifstream(install / "mode.txt") >> mode;
+    const auto folder = install / "data/import-cache/2026-12-26";
+    fs::create_directories(folder / "raw");
+    for (int page = 1; page <= 4; ++page)
+    {
+        const auto kept = folder / "raw" / (std::to_string(page) + ".json");
+        if (!fs::exists(kept))
+        {
+            if (page == 3 && mode == "network")
+            {
+                std::fputs("import: network error: timed out\n", stderr);
+                return 2;
+            }
+            if (page == 3 && mode == "failed")
+            {
+                std::fputs("import: invalid pagination on page 3\n", stderr);
+                return 1;
+            }
+            std::ofstream(kept) << "{}";
+        }
+        std::printf("import: page %d/4\n", page);
+        std::fflush(stdout);
+        if (page == 2 && mode == "wait") Sleep(60'000);
+    }
+    std::ofstream(folder / "manifest.json") << R"({"complete": true, "cards": 3115, "date": "2026-12-26",)"
+        R"( "finished_utc": "2026-12-26T10:02:31.417116+00:00", "pages": 4, "pictures": {"state": "not asked"}})";
+    std::puts("import: cards done 3115 cards");
+    std::puts("import: done 3115 cards");
+    return 0;
+}
+
+TEST(show21_card_import_runs_without_pictures_and_keeps_finished_pages)
+{
+    const auto root = fs::current_path() / "build" / ("show21 import fixture " + std::to_string(GetCurrentProcessId()) +
+        " " + std::to_string(GetTickCount64()));
+    const auto install = root / "install folder", server = root / "server part";
+    fs::create_directories(install);
+    fs::create_directories(server / "python");
+    std::ofstream(server / "olserver.py") << "fixture";
+    wchar_t image[MAX_PATH]{};
+    CHECK(GetModuleFileNameW(nullptr, image, MAX_PATH));
+    fs::copy_file(image, server / games::show21.server_python);
+    // The real ports belong to whatever runs on this PC.
+    auto game = games::show21;
+    game.ports = {};
+    const auto kept = install / "data/import-cache/2026-12-26/raw";
+
+    std::vector<card_progress> seen;
+    const auto run = [&](const char* mode, const std::function<bool()>& cancel = {})
+    {
+        std::ofstream(install / "mode.txt", std::ios::trunc) << mode;
+        seen.clear();
+        return import_cards(install, server, cancel, [&](const card_progress& next) { seen.push_back(next); }, game);
+    };
+    const auto status = [](const card_import_result& result) { return std::string_view(result.status); };
+
+    // Play holds the same lock, so the importer never runs beside the game.
+    std::atomic_int playing{};
+    std::thread play([&]
+    {
+        const activity_lock held(activity::play, {}, game);
+        playing = held ? 1 : 2;
+        while (playing != 3) Sleep(5);
+    });
+    while (!playing) Sleep(5);
+    CHECK(playing == 1);
+    CHECK(status(run("done")) == "occupied");
+    playing = 3;
+    play.join();
+    CHECK(!fs::exists(install / "arguments.txt"));
+
+    const auto canceled = run("wait", [&] { return !seen.empty() && seen.back().page == 2; });
+    CHECK(status(canceled) == "canceled");
+    CHECK(fs::exists(kept / "2.json") && !fs::exists(kept / "3.json"));
+
+    const auto network = run("network");
+    CHECK(status(network) == "network");
+    CHECK(seen.size() == 2 && seen.back().page == 2 && seen.back().total == 4);
+    CHECK(fs::exists(kept / "2.json") && !read_card_status(install, game));
+    CHECK(network.log.parent_path().filename() == "logs" && fs::file_size(network.log) > 0);
+    CHECK(status(run("failed")) == "failed");
+
+    // Trying again goes on with page 3.
+    CHECK(status(run("done")) == "complete");
+    CHECK(!seen.empty() && seen.back().done && seen.back().cards == 3115 && seen.back().page == 4);
+    CHECK(std::ranges::none_of(seen, [](const auto& step) { return step.counted || step.pictures_missing; }));
+    const auto cards = read_card_status(install, games::show21);
+    CHECK(cards && cards->cards == 3115 && cards->date == "2026-12-26" && !cards->missing_pictures);
+
+    std::vector<std::string> arguments;
+    {
+        std::ifstream file(install / "arguments.txt", std::ios::binary);
+        for (std::string line; std::getline(file, line);) arguments.push_back(line);
+    }
+    CHECK(arguments.size() == 6);
+    if (arguments.size() == 6)
+    {
+        CHECK(arguments[0] == "-B" && arguments[1] == "-u" && arguments[3] == "import-cards" && arguments[4] == "--install");
+        CHECK(fs::path(arguments[2]).filename() == "olserver.py");
+        CHECK(fs::path(arguments[5]).filename() == "install folder");
+    }
+    std::error_code ignored;
+    fs::remove_all(root, ignored);
 }

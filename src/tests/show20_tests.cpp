@@ -123,7 +123,8 @@ TEST(offline_demos_are_isolated_and_launch_without_a_local_service)
         CHECK(std::string_view(game->runtime_repo) == (first ? "ChronoRixun/show21-pc" : "ChronoRixun/show22-pc"));
         CHECK(game->base.folder.required.files == (first ? 54255u : 60545u));
         CHECK(game->base.folder.required.bytes == (first ? 89466126814ull : 48290360373ull));
-        CHECK(!game->setup_packages && !*game->update.version && !game->card_import && !game->mods && !game->versus);
+        CHECK(!game->setup_packages && !*game->update.version && !game->mods && !game->versus);
+        CHECK(game->card_import == first);
         show23::play_request request{};
         // Without the offline flag Show 21 plays with its other server; these empty folders stop it at once.
         CHECK(std::string_view(game->play(request, {}).message) == (first ? "paths" : "offlineRequired"));

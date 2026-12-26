@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+namespace parts { struct installed_runtime; }
+
 namespace show23
 {
     struct card_status
@@ -84,6 +86,8 @@ namespace show23
         card_progress progress_;
     };
 
+    // Whether the installed server part can import special cards, for a game whose first server parts could not.
+    bool cards_available(const parts::installed_runtime& runtime, const games::game_descriptor& game);
     std::optional<card_status> read_card_status(const fs::path& install, const games::game_descriptor& game = games::show23);
     bool valid_card_timestamp(std::string_view utc);
     bool ratings_import_complete(const fs::path& install);

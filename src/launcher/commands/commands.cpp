@@ -262,7 +262,7 @@ namespace commands
         bool game_session::cards_supported(const std::optional<show23::fs::path>& install) const
         {
             return descriptor.server_files.minimum_card_server.empty() ||
-                (install && parts::card_server_supported(parts::read_runtime(*install), descriptor.server_files));
+                (install && show23::cards_available(parts::read_runtime(*install), descriptor));
         }
 
         const char* game_session::card_import_block(const std::optional<show23::fs::path>& install)
@@ -360,7 +360,7 @@ namespace commands
                 response.AddMember("cards", latest->cards, a);
                 response.AddMember("date", json(latest->date, a), a);
                 if (!latest->finished.empty()) response.AddMember("finished", json(latest->finished, a), a);
-                if (latest->missing_pictures) response.AddMember("missingPictures", latest->missing_pictures, a);
+                if (latest->missing_pictures && descriptor.card_pictures) response.AddMember("missingPictures", latest->missing_pictures, a);
             }
             // Without the 1.21 update most card pictures are not in the game files: the first import
             // downloads thousands of them.
