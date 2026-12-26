@@ -6,6 +6,8 @@ The activation machinery is unchanged: `parts::inspect_bundled_runtime`, `stage_
 
 Each of them also takes the game's `server_files` (from its descriptor, `src/launcher/games`): the paths its local server reads besides `python/python.exe` and `olserver.py`, which the bundle's server manifest must list before anything is installed, activated or repaired from it (a path ending in `/` asks for at least one file in that folder). Show 23 (and the fixture game): `roster_decode.py`, `manual_mode.py`, `card_import.py`, `tables/ol-messages.csv`, `replies/`. Show 24: `roster_decode.py`, `showdown_covers.py`, `tables/ol-messages-CUSA43942-0100.csv`, `replies/`, `content/CUSA43942/r21/` (the active content), `content/CUSA43942/r19/` and `content/CUSA43942/r7/` (the earlier Conquest boards saved runs continue on). `tools/package-versioned.py --stage-only --game` refuses a server folder that lacks its game's files.
 
+Show 21 has two server parts, and the installed one decides (`parts::server_shape`, the only place that chooses). A set with `offline-only-v1` carries Show 20's server (`server.py` and its files), which never starts. A set with `card-import-v1` carries `olserver.py`, `card_import.py`, `card_link.py`, `manual_mode.py`, `progress_file.py`, `pvp_match.py`, `roster_decode.py`, `content/`, `replies/` and `tables/`, and its server runs beside the game. The descriptor `games::show21` describes the first, its `service_shape` the second (script, files, ports, start arguments, launch plan). A set that names neither or both is refused before the download, and a server part that carries neither or both flags (`offline_only_v1`, `card_import_v1`) is not installed, activated or played. Another game gets a second server part by naming a `service_shape` and adding its key to the two checks in `set_manifest.cpp`.
+
 Show 24 server parts 0.1.1 and newer also require `card_import.py` in the manifest and enable both Cards controls. The assembler records the set version in each installed part manifest. The launcher reads the installed server manifest version because Show 24 sets from 0.1.1 onward always carry the 0.1.1 server or newer. The 0.1.0 package already contains an older copy of the module.
 
 ## Set release
@@ -78,6 +80,12 @@ Show 20 server parts 0.1.1 and newer ship `card_import.py` next to `server.py` a
 
 To provide a local set offline, put its assembled slot and `set.json` under `packages\show20-<version>\` in the launcher data folder. Keep the three part ZIPs by SHA-256 under `packages\show20-downloads\`. **Set up > Updates** names the cached version. The normal runtime checks verify the set when preparing the install.
 
+## Show 21
+
+With a `card-import-v1` set, Play starts `python/python.exe -B olserver.py run --install <install> --stop-file=<path>` on 127.0.0.1 ports 10000 and 10080, after `gen-certs --install <install>` when `data/profiles/default/server/ca.pem` is missing, and gives the engine `--show21-local-ca <ca.pem>`. Waiting for the ports, stopping through the file and the messages are Show 23's. There is no online play: the launcher sets no pairing variables and no account. Inherited variables that start with `OLSERVER_`, `SHAD_`, `SHOW23_`, `CARD_IMPORT_` or `BB_` never reach the server.
+
+The first Play records the server version in `manifests/server-state-version.txt`, so **Restore previous engine and server** leads back to an offline set only before it. An `offline-only-v1` set plays without a server and records nothing.
+
 ## Show 24
 
 Show 24's channel is `ChronoRixun/show24-pc` with the same `set-v<version>` releases and strict schema-1 `set.json` (`"game": "show24"`). The launcher package carries no Show 24 runtime, so a set-up tile plays only once a set is downloaded from that channel. While the channel has no set, the game’s **Updates** section says so (`unpublished`, or `offline` in offline mode) and the tile cannot play. Schema 1 lists part ZIPs of the one release, so the engine ZIP built from the show24-pc engine and the server ZIP from the Show 24 server must both be uploaded to that release. Taking the engine from a release of another repository needs a schema 2 (a `repo` and `tag` per part, each checked against its own download allow-list); it is not defined yet.
@@ -123,7 +131,7 @@ Build with `python -B tools/package-test-kit.py --folder <set-folder> --base <in
 ## Publishing a set
 
 For Show 20, 21 and 22, `tools/package-versioned.py --stage-only --game <game>` stages `emulator/prepare.py` with the selected game's title ID, `eboot.bin` size and SHA-256. Use the same `--game` when packaging the set.
-For Show 21 and 22, staging also writes `emulator/SOURCE.txt` with the game's own repository, its `set-v<version>` tag and the upstream engine base. The offline sets carry the Show 20 server unchanged and never start it.
+For Show 21 and 22, staging also writes `emulator/SOURCE.txt` with the game's own repository, its `set-v<version>` tag and the upstream engine base. Sets with `offline-only-v1` carry the Show 20 server unchanged and never start it. When the staged Show 21 server has `olserver.py`, its own file list applies instead. A Show 21 or Show 22 set needs exactly one of `--capability offline-only-v1` and `--capability card-import-v1`, and `tools/package-runtime.py` checks that the server part has the matching entry file.
 
 `tools/package-runtime.py --runtime <slot-shaped runtime folder> --version <set version> [--game show24] --out <new folder> [--previous <earlier set.json>]` writes `set.json`, the part ZIPs and `SHA256SUMS.txt`. Output is deterministic: the same inputs give the same bytes. With `--previous`, a part whose ZIP is byte-identical to the earlier set's keeps its earlier part version and asset name. Upload every file of the output folder to the `set-v<version>` release.
 
