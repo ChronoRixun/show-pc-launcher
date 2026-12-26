@@ -111,6 +111,36 @@ test('Show 26 asks before the first Play while the offer is open', async () => {
     assert.equal(without.sent('play-show26').length, 1);
 });
 
+test('Show 26 offers no old copy while the game brings a newer save back itself', async () => {
+    let keeper = 'asking';
+    const view = open(() => info({ progress: true, keeper }), { 'play-show26': true });
+    await settle(view);
+    const panel = view.id('show26-progress-offer');
+    assert.equal(panel.hidden, true); // nobody knows yet: neither the offer nor the sentence
+    keeper = 'waits';
+    await settle(view);
+    assert.equal(panel.hidden, false);
+    assert.equal(view.id('show26-progress-offer-text').textContent,
+        'Start MLB The Show 26 once first. It brings your last good save back by itself.');
+    assert.equal(view.id('show26-progress-offer-choice').hidden, true);
+    // Play asks nothing and puts nothing back.
+    view.id('play').click();
+    await settle(view);
+    assert.equal(view.boxes.length, 0);
+    assert.equal(view.sent('put-back-show26-progress').length, 0);
+    assert.equal(view.sent('play-show26').length, 1);
+
+    // The package answers that it doesn't: the offer as before.
+    let old = { progress: true, keeper: 'asking' };
+    const without = open(() => info(old));
+    await settle(without, 2);
+    old = { offer: 'one' };
+    await settle(without);
+    assert.equal(without.id('show26-progress-offer').hidden, false);
+    assert.equal(without.id('show26-progress-offer-choice').hidden, false);
+    assert.equal(without.id('show26-progress-offer-text').textContent, offer);
+});
+
 test('Show 26 settings list the copies and say where they are; with progress nothing can be put back', async () => {
     let progress = true;
     let lostSave = true;

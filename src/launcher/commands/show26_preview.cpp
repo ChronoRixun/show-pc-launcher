@@ -1632,6 +1632,15 @@ namespace commands::show26_preview
             return place;
         }
 
+        // Whether the installed package brings saves back by itself; empty as long as its answer isn't there.
+        std::optional<bool> save_keeper(const persistent::selection& state, const selection& selected)
+        {
+            const auto fingerprint = state.selected() ? state.selected().fingerprint : selected.fingerprint;
+            std::lock_guard lock(mutex);
+            if (fingerprint.empty() || fingerprint != render_fingerprint) return std::nullopt;
+            return render_capabilities.save_keeper;
+        }
+
         std::int64_t unix_now()
         {
             return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -1698,7 +1707,7 @@ namespace commands::show26_preview
                     outcome result;
                     if (place.run.empty()) result.code = "missing";
                     else if (play_unsure) result.code = "playing";
-                    else result.code = show26_progress::put_back(progress_store(), place.run, version, place.version);
+                    else result.code = show26_progress::put_back(progress_store(), place.run, version, place.version, save_keeper(state, selected).value_or(true));
                     utils::logger::write("Show 26 progress: put back, {}", result.code.empty() ? "done" : result.code);
                     return result;
                 }
@@ -2430,9 +2439,16 @@ namespace commands::show26_preview
                 if (active == task::put_back) return;
             }
             const auto store = progress_store();
-            const auto place = progress_at(persistent::read(install_root()), read_selection());
+            const auto state = persistent::read(install_root());
+            const auto selected = read_selection();
+            const auto place = progress_at(state, selected);
             const bool set_up = !place.run.empty() && regular(place.run / "preview26.json");
-            const bool progress = set_up && show26_progress::has_progress(place.run);
+            const auto keeper = save_keeper(state, selected);
+            const bool own = set_up && show26_progress::has_progress(place.run);
+            // No old copy gets in before a save that the game brings back itself, nor while nobody knows whether it does.
+            const bool waits = set_up && !own && keeper.value_or(true) && show26_progress::keeper_brings_back(place.run);
+            const bool progress = own || waits;
+            if (waits) add_text(response, "keeper", keeper ? "waits" : "asking", a);
             const auto all = show26_progress::copies(store);
             const auto usable = [&](const show26_progress::copy& value)
             {

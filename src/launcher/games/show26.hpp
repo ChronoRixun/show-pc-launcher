@@ -59,6 +59,8 @@ namespace show26
         // a missing key or list means no overlay, whatever the package version.
         bool mod_overlay{};
         bool card_checks{};
+        // "save-keeper-v1": the game keeps the last whole version of each save in _sd/kept and brings a missing one back at its start.
+        bool save_keeper{};
         bool spread_lighting{};
 
         bool supports(render_size size) const { return sizes[static_cast<unsigned>(size)]; }

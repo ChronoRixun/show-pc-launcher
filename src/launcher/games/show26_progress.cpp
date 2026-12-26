@@ -678,7 +678,51 @@ namespace show26_progress
         return result;
     }
 
-    bool has_progress(const fs::path& run)
+    namespace
+    {
+        // TITLE, META and SAVE_000, nothing else, and META is the SHA-256 of SAVE_000.
+        bool whole_save(const fs::path& folder)
+        {
+            std::set<std::string> names;
+            std::error_code error;
+            for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error))
+                names.insert(utils::string::to_lower(text_of(it->path().filename())));
+            if (error || names != std::set<std::string>{"meta", "save_000", "title"}) return false;
+            const auto meta = versions::read_record(folder / "META", 32);
+            const auto save = paths::inspect(folder / "SAVE_000", false, true);
+            if (meta.size() != 32 || save.error != paths::path_error::none || save.directory) return false;
+            std::string text;
+            for (const auto byte : meta) text += std::format("{:02x}", static_cast<unsigned char>(byte));
+            return paths::sha256(save) == text;
+        }
+    }
+
+    // The game deleted a save, or it was cut off, and its save keeper brings the last whole version back at the
+    // next start. A name with a dot is something else (deleted by the player, damaged, ...), but for one that a
+    // power cut has left half renamed.
+    bool keeper_brings_back(const fs::path& run)
+    {
+        const auto root = run / "_sd" / "kept";
+        const auto kind = look(root);
+        if (kind == found::nothing || kind == found::file) return false;
+        std::set<std::string> names;
+        std::error_code error;
+        for (fs::directory_iterator it(root, error), end; !error && it != end; it.increment(error))
+        {
+            auto name = utils::string::to_lower(text_of(it->path().filename()));
+            if (name.ends_with(".new") || name.ends_with(".old")) name.resize(name.size() - 4);
+            if (name.find('.') == name.npos && !name.starts_with("plya") && !name.starts_with("sett")) names.insert(name);
+        }
+        if (error) return true; // can't be read: nothing may be put there
+        return std::ranges::any_of(names, [&](const std::string& name)
+        {
+            const auto last = root / path_of(name), fresh = root / path_of(name + ".new"), old = root / path_of(name + ".old");
+            return whole_save(last) || whole_save(fresh) ||
+                (look(last) == found::nothing && look(fresh) == found::nothing && whole_save(old));
+        });
+    }
+
+    bool has_progress(const fs::path& run, const bool with_keeper)
     {
         std::error_code error;
         for (fs::directory_iterator it(run, error), end; !error && it != end; it.increment(error))
@@ -699,7 +743,8 @@ namespace show26_progress
             }
             if (error) return true;
         }
-        return false;
+        // Nothing in savedata: whatever the keeper has comes back.
+        return with_keeper && keeper_brings_back(run);
     }
 
     std::string line_of(const std::string_view launcher_id, const fs::path& install)
@@ -750,12 +795,12 @@ namespace show26_progress
         return lock && undo(run);
     }
 
-    std::string put_back(const fs::path& store, const fs::path& run, const std::string& id, const std::string& version)
+    std::string put_back(const fs::path& store, const fs::path& run, const std::string& id, const std::string& version, const bool with_keeper)
     {
         const byte_lock lock(run_lock(run));
         if (!lock) return "playing";
         if (!undo(run)) return "failed";
-        if (has_progress(run)) return "progress";
+        if (has_progress(run, with_keeper)) return "progress";
         if (!paths::inspect(store, true).directory) return "missing";
         const byte_lock ours(store_lock(store), store_tries);
         if (!ours) return "failed";

@@ -54,6 +54,7 @@ namespace show26
                 });
         };
         support.start_over = has_capability("start-over-v1");
+        support.save_keeper = has_capability("save-keeper-v1");
         support.card_checks |= has_capability("card-checks-v1");
         if (!doc.HasMember("render_sizes") || !doc["render_sizes"].IsArray() ||
             !doc.HasMember("experimental_render_sizes") || !doc["experimental_render_sizes"].IsArray()) return support;

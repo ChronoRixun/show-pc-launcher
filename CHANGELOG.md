@@ -3,7 +3,7 @@
 ## 1.9.16-beta.7 (Beta)
 
 - **MLB The Show 26, copies of your progress:** if a save disappears, the last copy that still has it stays until the save is back. **MLB The Show 26 > Settings** marks it.
-- **MLB The Show 26:** ready for the save keeper of a coming Show 26 beta; its folder is left alone.
+- **MLB The Show 26:** ready for the save keeper of a coming Show 26 beta. Its folder is left alone, and as long as the game brings a newer save back at its next start, no older copy is offered.
 - **Stop** and closing the launcher during a game: if the game wrote a save within the last second, the launcher waits until it is done, up to three seconds.
 - One message for MLB The Show 21 and 22 named the wrong place for updates.
 

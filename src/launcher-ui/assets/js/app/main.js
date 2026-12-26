@@ -2229,10 +2229,14 @@
     // "Not now" lasts until the launcher is opened again.
     function paintProgressOffer(tile) {
         if (!isCurrent(tile)) return;
-        const copy = tile.desc.key === 'show26' && !tile.progressLater && !phaseActive(tile) && offeredProgress(tile);
-        $('show26-progress-offer').hidden = !copy;
-        if (!copy) return;
-        const text = tile.progressNote || t('show26Progress.offer', { date: progressDate(copy) });
+        const here = tile.desc.key === 'show26' && !phaseActive(tile);
+        // The game brings a newer save back at its next start: an older copy must not get in before it.
+        const waits = here && tile.progressInfo?.keeper === 'waits';
+        const copy = here && !waits && !tile.progressLater && offeredProgress(tile);
+        $('show26-progress-offer').hidden = !copy && !waits;
+        $('show26-progress-offer-choice').hidden = !copy;
+        if (!copy && !waits) return;
+        const text = waits ? t('show26Progress.keeper') : tile.progressNote || t('show26Progress.offer', { date: progressDate(copy) });
         if ($('show26-progress-offer-text').textContent !== text) $('show26-progress-offer-text').textContent = text;
         $('show26-progress-offer-yes').disabled = $('show26-progress-offer-later').disabled = !!state.puttingBack || !!tile.startingPlay;
     }
@@ -2241,6 +2245,15 @@
         if (tile.desc.key !== 'show26') return;
         tile.progressInfo = tile.game.setUp ? await run('get-show26-progress') : null;
         paintProgressOffer(tile);
+        // The package hasn't answered yet whether it brings saves back.
+        if (tile.progressInfo?.keeper !== 'asking' || tile.askingKeeper) return;
+        tile.askingKeeper = true;
+        void (async () => {
+            for (let i = 0; i < 40 && tile.progressInfo?.keeper === 'asking'; i++) {
+                await sleep(500);
+                tile.progressInfo = await run('get-show26-progress');
+            }
+        })().catch(console.error).finally(() => { tile.askingKeeper = false; paintProgressOffer(tile); });
     }
 
     // Before a Play: the first one makes new progress, and then it's too late to put the old one back.

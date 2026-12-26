@@ -53,7 +53,11 @@ namespace show26_progress
     std::optional<std::vector<file>> player_files(const fs::path& run);
     // Whether there is progress. Every start leaves a player name and the settings in _sd, a trophy file and
     // caches, also when nobody plays: those don't count. Anything that isn't known to be one of them does.
-    bool has_progress(const fs::path& run);
+    // `keeper`: the package's save keeper is there. A save that it will bring back at the next start counts, too:
+    // an older copy must not get in before it.
+    bool has_progress(const fs::path& run, bool keeper = false);
+    // Whether the save keeper has a whole version of a save that isn't there. Only with nothing else in savedata.
+    bool keeper_brings_back(const fs::path& run);
 
     std::string line_of(std::string_view launcher_id, const fs::path& install);
 
@@ -75,8 +79,8 @@ namespace show26_progress
     bool intact(const fs::path& store, const copy& value);
     bool present(const fs::path& store, const copy& value);
     // Puts a copy into a run without progress. "" on success, else a code for the page: progress, playing,
-    // missing, damaged, newer, space, failed. Nothing is changed then.
-    std::string put_back(const fs::path& store, const fs::path& run, const std::string& id, const std::string& version);
+    // missing, damaged, newer, space, failed. Nothing is changed then, and never anything in the save keeper's folder.
+    std::string put_back(const fs::path& store, const fs::path& run, const std::string& id, const std::string& version, bool keeper = false);
     // The folder beside the run that exists only while a copy is being put in place.
     fs::path work_folder(const fs::path& run);
     // Undoes a put_back that was cut off. Call before anything else uses the run. False: try again later.

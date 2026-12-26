@@ -552,6 +552,76 @@ TEST(show26_progress_leaves_the_games_own_save_keeper_alone)
     CHECK(read(at.run / "_sd/savedata/CARR0001/SAVE_000") == "career" && read(at.run / "_sd/kept/PLYA00000000A8C35ADF/SAVE_000") == "new kept name");
 }
 
+TEST(show26_progress_offers_no_old_copy_while_the_keeper_brings_a_save_back)
+{
+    using show26_progress::has_progress;
+    place at;
+    const auto career = at.run / "_sd/savedata/CARR0001", keeper = at.run / "_sd/kept";
+    complete_save(career, "an older career");
+    CHECK(at.keep() == kept::made);
+    const auto id = show26_progress::copies(at.store).front().id;
+    const auto put = [&](const bool with_keeper) { return show26_progress::put_back(at.store, at.run, id, "0.1.18", with_keeper); };
+    // The game deleted its only save after a failed one. The keeper has the newest version.
+    complete_save(keeper / "CARR0001", "the newest career");
+    complete_save(keeper / "PLYA0002", "name");
+    write(keeper / "notices.jsonl", "{}\n");
+    fs::remove_all(career);
+    for (const bool empty_folder : {false, true})
+    {
+        if (empty_folder) fs::create_directories(career);
+        CHECK(!has_progress(at.run) && has_progress(at.run, true));
+        CHECK(put(true) == "progress" && read(keeper / "CARR0001/SAVE_000") == "the newest career");
+    }
+    CHECK(at.keep() == kept::nothing); // no copy without the save meanwhile
+    // With other progress there no copy goes in anyway, keeper or not.
+    complete_save(at.run / "_sd/savedata/FRAN0003", "franchise");
+    CHECK(put(true) == "progress" && put(false) == "progress" && read(keeper / "CARR0001/SAVE_000") == "the newest career");
+    fs::remove_all(at.run / "_sd/savedata/FRAN0003");
+    // Neither with a save that a power cut has left half written or empty.
+    for (const auto* half : {"half", ""})
+    {
+        write(career / "SAVE_000", half);
+        CHECK(has_progress(at.run) && put(true) == "progress" && put(false) == "progress");
+        fs::remove_all(career);
+    }
+
+    // Half renamed by a power cut: .new counts, .old only without the other two.
+    fs::rename(keeper / "CARR0001", keeper / "CARR0001.new");
+    CHECK(has_progress(at.run, true));
+    fs::rename(keeper / "CARR0001.new", keeper / "CARR0001.old");
+    CHECK(has_progress(at.run, true));
+    write(keeper / "CARR0001/SAVE_000", "half");
+    CHECK(!has_progress(at.run, true));
+    fs::remove_all(keeper / "CARR0001");
+    fs::rename(keeper / "CARR0001.old", keeper / "CARR0001");
+
+    // What doesn't come back: cut off, with an unknown file, deleted by the player, only the player's name.
+    write(keeper / "CARR0001/other", "x");
+    CHECK(!has_progress(at.run, true));
+    fs::remove(keeper / "CARR0001/other");
+    write(keeper / "CARR0001/META", std::string(32, 'x'));
+    CHECK(!has_progress(at.run, true));
+    complete_save(keeper / "CARR0001", "the newest career");
+    for (const auto* other : {".deleted.20261225192928488", ".damaged", ".unfit", ".gaveup", ".title"})
+    {
+        fs::rename(keeper / "CARR0001", keeper / (std::string("CARR0001") + other));
+        CHECK(!has_progress(at.run, true));
+        fs::rename(keeper / (std::string("CARR0001") + other), keeper / "CARR0001");
+    }
+
+    // Back on a package without the keeper: nobody brings it back, so the copy goes in. What waits stays as it is.
+    const auto waiting = [&]
+    {
+        std::map<std::string, std::string> files;
+        for (const auto& entry : fs::recursive_directory_iterator(keeper))
+            if (entry.is_regular_file()) files[entry.path().lexically_relative(keeper).generic_string()] = read(entry.path());
+        return files;
+    };
+    const auto before = waiting();
+    CHECK(before.size() == 7 && put(false).empty() && read(career / "SAVE_000") == "an older career");
+    CHECK(waiting() == before);
+}
+
 TEST(show26_progress_waits_for_another_launcher_in_the_same_store)
 {
     place at;

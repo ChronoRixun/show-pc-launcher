@@ -130,6 +130,8 @@ TEST(show26_start_over_requires_the_exact_capability)
 {
     const auto support = [](std::string_view text) { return show26::read_render_support("0.1.18-beta.2", text, false); };
     CHECK(support(R"({"schema":1,"capabilities":["unrelated-v1","start-over-v1"]})").start_over);
+    CHECK(support(R"({"schema":1,"capabilities":["save-keeper-v1"]})").save_keeper);
+    CHECK(!support(R"({"schema":1,"capabilities":["start-over-v1"]})").save_keeper);
     CHECK(!support(R"({"schema":1,"capabilities":["unrelated-v1","start-over-v2"]})").start_over);
     CHECK(!support(R"({"schema":1,"capabilities":"start-over-v1"})").start_over);
     CHECK(!support(R"({"schema":1})").start_over);

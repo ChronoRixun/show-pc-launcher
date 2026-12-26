@@ -449,6 +449,7 @@
             "show26Progress": {
                 "title": "Your Show 26 progress",
                 "offer": "Progress from {{date}} was found on this PC. Put it back?",
+                "keeper": "Start MLB The Show 26 once first. It brings your last good save back by itself.",
                 "putBack": "Put it back",
                 "label": "Copies of your progress",
                 "help": "After each session, the launcher keeps a copy of your progress on this PC, the newest ten. To delete the copies, delete this folder: {{folder}}",
@@ -1965,6 +1966,7 @@
             "show26Progress": {
                 "title": "Votre progression dans Show 26",
                 "offer": "Une progression du {{date}} a été trouvée sur ce PC. La remettre en place ?",
+                "keeper": "Lancez d’abord MLB The Show 26 une fois. Le jeu rétablira de lui-même votre dernière sauvegarde réussie.",
                 "putBack": "Remettre en place",
                 "label": "Copies de votre progression",
                 "help": "Après chaque session, le lanceur garde une copie de votre progression sur ce PC, les dix plus récentes. Pour supprimer les copies, supprimez ce dossier : {{folder}}",
@@ -3481,6 +3483,7 @@
             "show26Progress": {
                 "title": "Tu progreso en Show 26",
                 "offer": "Se encontró en este PC tu progreso del {{date}}. ¿Quieres recuperarlo?",
+                "keeper": "Primero inicia MLB The Show 26 una vez. El juego recuperará por sí solo la última partida que se guardó bien.",
                 "putBack": "Recuperarlo",
                 "label": "Copias de tu progreso",
                 "help": "Después de cada sesión, el iniciador guarda una copia de tu progreso en este PC, las diez más recientes. Para borrar las copias, borra esta carpeta: {{folder}}",
@@ -4997,6 +5000,7 @@
             "show26Progress": {
                 "title": "Ваш прогресс в Show 26",
                 "offer": "На этом компьютере найден прогресс: {{date}}. Вернуть его?",
+                "keeper": "Сначала один раз запустите MLB The Show 26. Игра сама вернёт ваше последнее удачное сохранение.",
                 "putBack": "Вернуть",
                 "label": "Копии вашего прогресса",
                 "help": "После каждой игры лаунчер сохраняет копию вашего прогресса на этом компьютере. Хранятся десять последних. Чтобы удалить копии, удалите эту папку: {{folder}}",
