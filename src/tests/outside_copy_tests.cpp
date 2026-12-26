@@ -91,8 +91,10 @@ namespace
         std::map<std::wstring, std::pair<std::uintmax_t, fs::file_time_type>> contents() const
         {
             std::map<std::wstring, std::pair<std::uintmax_t, fs::file_time_type>> found;
+            // The date comes from the file or folder itself. A folder's date in the listing above it can be an old
+            // one: Windows only brings it up to date when somebody opens the folder, and that looked like a change.
             for (const auto& entry : fs::recursive_directory_iterator(root))
-                found[entry.path().native()] = {entry.is_directory() ? 0 : entry.file_size(), entry.last_write_time()};
+                found[entry.path().native()] = {entry.is_directory() ? 0 : entry.file_size(), fs::last_write_time(entry.path())};
             return found;
         }
 
