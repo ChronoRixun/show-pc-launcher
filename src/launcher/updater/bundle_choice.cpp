@@ -51,8 +51,8 @@ namespace game_channel
             }
             if (selected == release_channel::channel::stable)
             {
-                std::string error;
-                const auto set = set_manifest::parse(versions::read_record(entry->path() / "set.json", 64 * 1024), error);
+                std::string parse_error;
+                const auto set = set_manifest::parse(versions::read_record(entry->path() / "set.json", 64 * 1024), parse_error);
                 if (!set || set->game != game || set->version != version || set->channel != selected) continue;
             }
             if (best_version.empty() || release_channel::compare(version, best_version) > 0)

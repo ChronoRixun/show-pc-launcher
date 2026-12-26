@@ -325,14 +325,14 @@ namespace show26_progress
             rapidjson::Document doc;
             doc.Parse<rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag>(text.data(), text.size());
             if (doc.HasParseError() || !doc.IsObject()) return contents::real;
-            for (const auto& member : doc.GetObject())
+            for (auto member = doc.MemberBegin(); member != doc.MemberEnd(); ++member)
             {
-                const std::string_view key(member.name.GetString(), member.name.GetStringLength());
+                const std::string_view key(member->name.GetString(), member->name.GetStringLength());
                 if (std::ranges::find(keys, key) == keys.end()) return contents::real;
                 if (key != "owned_items") continue;
-                if (!member.value.IsObject()) return contents::real;
-                for (const auto& card : member.value.GetObject())
-                    if (std::ranges::find(cards, std::string_view(card.name.GetString(), card.name.GetStringLength())) == cards.end())
+                if (!member->value.IsObject()) return contents::real;
+                for (auto card = member->value.MemberBegin(); card != member->value.MemberEnd(); ++card)
+                    if (std::ranges::find(cards, std::string_view(card->name.GetString(), card->name.GetStringLength())) == cards.end())
                         return contents::real;
             }
             return contents::nothing;
