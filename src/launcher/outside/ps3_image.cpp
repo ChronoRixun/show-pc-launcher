@@ -37,6 +37,25 @@ namespace outside
         {
             return {integer(record, 2, 4) * sector, integer(record, 10, 4)};
         }
+
+        // Calls `use` with each record of a folder and the name in it, until it returns false.
+        void each_record(const std::string_view listing, const auto& use)
+        {
+            for (std::size_t at = 0; at < listing.size();)
+            {
+                const auto length = static_cast<std::size_t>(static_cast<unsigned char>(listing[at]));
+                if (!length)
+                {
+                    at = (at / sector + 1) * sector; // records never cross a sector's end
+                    continue;
+                }
+                if (length < 34 || length > listing.size() - at) return;
+                const auto record = listing.substr(at, length);
+                at += length;
+                const auto name_length = static_cast<std::size_t>(static_cast<unsigned char>(record[32]));
+                if (33 + name_length <= length && !use(record, record.substr(33, name_length))) return;
+            }
+        }
     }
 
     std::optional<disc_image> disc_image::open(const show23::input_paths::location& file)
@@ -141,6 +160,29 @@ namespace outside
         return done == bytes.size() ? bytes : std::string{};
     }
 
+    bool disc_image::complete(const entry& folder) const
+    {
+        constexpr std::size_t max_folders = 2048; // the authors' reader takes no more entries altogether
+        std::vector<entry> folders{folder};
+        std::set<std::uint64_t> seen{folder.parts.front().offset};
+        for (std::size_t i = 0; i < folders.size(); ++i)
+        {
+            const auto listing = read(folders[i], max_directory);
+            bool whole = !listing.empty();
+            each_record(listing, [&](const std::string_view record, const std::string_view name)
+            {
+                if (name.size() == 1 && static_cast<unsigned char>(name[0]) < 2) return true; // the folder itself and the one above
+                const auto place = part_of(record);
+                const entry found{(record[25] & 2) != 0, place.size, {place}};
+                whole = !place.size || inside(found);
+                if (whole && found.directory && place.size && seen.insert(place.offset).second) folders.push_back(found);
+                return whole && folders.size() <= max_folders;
+            });
+            if (!whole || folders.size() > max_folders) return false;
+        }
+        return true;
+    }
+
     std::optional<disc_image::entry> disc_image::find(std::string_view path, bool& damaged) const
     {
         damaged = false;
@@ -157,32 +199,20 @@ namespace outside
                 return std::nullopt;
             }
             entry next;
-            for (std::size_t at = 0; at < listing.size();)
+            each_record(listing, [&](const std::string_view record, const std::string_view name)
             {
-                const auto length = static_cast<std::size_t>(static_cast<unsigned char>(listing[at]));
-                if (!length)
-                {
-                    at = (at / sector + 1) * sector; // records never cross a sector's end
-                    continue;
-                }
-                if (length < 34 || length > listing.size() - at) break;
-                const auto record = std::string_view(listing).substr(at, length);
-                at += length;
-                const auto name_length = static_cast<std::size_t>(static_cast<unsigned char>(record[32]));
-                if (33 + name_length > length || !same_name(plain_name(record.substr(33, name_length), long_names_), wanted)) continue;
+                if (!same_name(plain_name(name, long_names_), wanted)) return true;
                 const bool directory = record[25] & 2;
                 // The same name again is the file's next part. For a folder, or a file with a folder's name, the first one counts.
-                if (!next.parts.empty() && (directory || next.directory)) continue;
-                if (next.parts.size() == max_parts)
-                {
-                    damaged = true;
-                    return std::nullopt;
-                }
+                if (!next.parts.empty() && (directory || next.directory)) return true;
+                damaged = next.parts.size() == max_parts;
+                if (damaged) return false;
                 next.directory = directory;
                 next.parts.push_back(part_of(record));
                 next.size += next.parts.back().size;
-            }
-            if (next.parts.empty()) return std::nullopt;
+                return true;
+            });
+            if (damaged || next.parts.empty()) return std::nullopt;
             if (!inside(next))
             {
                 damaged = true;

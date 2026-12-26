@@ -76,6 +76,8 @@ namespace
             write(game / "PARAM.SFO", sfo({{"APP_VER", "01.00"}, {"TITLE", "Fixture"}, {"TITLE_ID", "TEST00016"}, {"VERSION", "01.00"}}));
             write(game / "USRDIR" / "SPECIALWAD.SDAT", "x");
             write(game / "USRDIR" / "SPECIALWADHDR.SDAT", "x");
+            write(game / "USRDIR" / "MLBPS3_GD.WAD", "x");
+            write(game / "USRDIR" / "MLBPS3_EXT.WAD", "x");
             write(game / "USRDIR" / "EBOOT.ELF", elf(reference.executable));
             write(root / "EBOOT.ELF", elf(reference.executable)); // beside the images
         }
@@ -106,6 +108,8 @@ namespace
         bool long_names{true}, lower_case{};
         // The files' first bytes are the ones real discs have.
         bool real_starts{};
+        // Files behind the ones the check asks for: in the game's folder, and in a folder of its own beside it.
+        std::string last_game_file, update_file;
 
         static constexpr std::size_t sector = 2048;
 
@@ -115,11 +119,13 @@ namespace
             std::vector<file> top{{"PARAM.SFO", sfo(fields)}};
             std::vector<file> inner{{"SPECIALWAD.SDAT", "archive"}, {"SPECIALWADHDR.SDAT", "table"}, {"MLBPS3_GD.WAD", std::string(3 * sector, 'g'), 0, true},
                                     {"MLBPS3_GD.WAD", std::string(700, 'G')}, {"MLBPS3_EXT.WAD", std::string(5000, 'e')}};
+            if (!last_game_file.empty()) inner.push_back({"SOUNDS.BIN", last_game_file});
+            std::vector<file> update{{"PS3UPDAT.PUP", update_file}};
             if (real_starts) inner[0].text = std::string("NPD\0", 4) + "archive";
             for (auto* list : {&top, &inner})
                 std::erase_if(*list, [&](const file& entry) { return std::ranges::find(left_out, entry.name) != left_out.end(); });
             std::string disc(40 * sector, '\0');
-            for (auto* list : {&top, &inner})
+            for (auto* list : {&top, &inner, &update})
                 for (auto& entry : *list)
                 {
                     entry.at = disc.size() / sector;
@@ -153,7 +159,8 @@ namespace
                 };
                 std::string listing = dots(game, root);
                 for (const auto& entry : top) listing += record(entry.name, entry.at, entry.text.size(), 0, wide);
-                put(root, dots(root, root) + record("PS3_GAME", game, sector, 2, wide));
+                put(root, dots(root, root) + record("PS3_GAME", game, sector, 2, wide) +
+                              (update_file.empty() ? "" : record("PS3UPDAT.PUP", update[0].at, update_file.size(), 0, wide)));
                 put(game, listing + record("USRDIR", data, sector, 2, wide));
                 listing = dots(data, game);
                 for (const auto& entry : inner) listing += record(entry.name, entry.at, entry.text.size(), entry.more ? 0x80 : 0, wide);
@@ -218,6 +225,16 @@ TEST(outside_copy_names_what_is_missing)
     fs::remove(player.game / "USRDIR" / "SPECIALWADHDR.SDAT");
     CHECK(player.check().problem == "incomplete" && player.check().found == "SPECIALWADHDR.SDAT");
     copy::write(player.game / "USRDIR" / "SPECIALWADHDR.SDAT", "x");
+    // A copy that stopped early, or a stick that can't hold such large files.
+    for (const auto* name : {"MLBPS3_GD.WAD", "MLBPS3_EXT.WAD"})
+    {
+        copy::write(player.game / "USRDIR" / name, "");
+        CHECK(player.check().problem == "incomplete" && player.check().found == name);
+        fs::remove(player.game / "USRDIR" / name);
+        CHECK(player.check().problem == "incomplete" && player.check().found == name);
+        copy::write(player.game / "USRDIR" / name, "x");
+    }
+    CHECK(player.check().problem.empty());
     fs::remove(player.game / "USRDIR" / "EBOOT.ELF");
     CHECK(player.check().problem == "eboot");
     fs::remove(player.game / "PARAM.SFO");
@@ -290,6 +307,24 @@ TEST(outside_copy_refuses_images_it_cannot_use_with_one_answer)
     auto huge = good;
     for (const std::size_t volume : {16u, 17u}) huge.replace(volume * 2048 + 156 + 10, 4, "\xff\xff\xff\x7f");
     CHECK(problem(huge) == "image");
+}
+
+TEST(outside_copy_notices_an_image_cut_off_behind_the_files_it_asks_for)
+{
+    const copy player;
+    const auto file = player.root / "example.iso";
+    const auto problem = [&](const std::string& bytes)
+    {
+        copy::write(file, bytes);
+        return outside::check_copy(file, {}, reference).problem;
+    };
+    const auto good = made_image{.last_game_file = std::string(9000, 's')}.build();
+    CHECK(problem(good).empty());
+    CHECK(problem(good.substr(0, good.size() - 5 * 2048)) == "image"); // the sounds are gone, everything asked for is there
+    CHECK(problem(good.substr(0, good.size() - 2 * 2048)) == "image");
+    // The console's own update isn't needed by the game, so an image that was shortened there still fits.
+    const auto with_update = made_image{.last_game_file = std::string(9000, 's'), .update_file = std::string(50'000, 'u')}.build();
+    CHECK(problem(with_update).empty() && problem(with_update.substr(0, with_update.size() - 40'000)).empty());
 }
 
 TEST(outside_copy_says_encrypted_only_when_that_is_certain)

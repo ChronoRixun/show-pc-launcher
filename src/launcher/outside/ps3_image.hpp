@@ -41,6 +41,9 @@ namespace outside
         std::optional<entry> find(std::string_view path, bool& damaged) const;
         // The whole file, or "" when it is larger than `limit` or can't be read.
         std::string read(const entry& file, std::size_t limit) const;
+        // Whether every file below `folder` lies completely inside the image. One that was cut off often still
+        // has the files the check asks for.
+        bool complete(const entry& folder) const;
 
     private:
         disc_image(HANDLE file, std::uint64_t length) : file_(file), length_(length) {}

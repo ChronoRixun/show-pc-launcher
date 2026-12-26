@@ -71,6 +71,9 @@ namespace outside
             return {named ? "" : "damaged", {}};
         }
 
+        // The two small archives, and the two large ones the program reads while the game runs or copies first.
+        constexpr std::array archives{"SPECIALWAD.SDAT", "SPECIALWADHDR.SDAT", "MLBPS3_GD.WAD", "MLBPS3_EXT.WAD"};
+
         // The same questions as for a folder, answered from inside the image. It also has to hold the two large
         // archives completely: the program reads them in there while the game runs.
         std::pair<const char*, std::string> look_into(const paths::location& file, const copy_reference& expected)
@@ -84,13 +87,14 @@ namespace outside
             const auto text = image->read(*info, show23::sfo_limit);
             if (text.empty()) return {"damaged", {}};
             if (auto wrong = wrong_game(text, expected); *wrong.first) return wrong;
-            for (const auto* name : {"SPECIALWAD.SDAT", "SPECIALWADHDR.SDAT", "MLBPS3_GD.WAD", "MLBPS3_EXT.WAD"})
+            for (const auto* name : archives)
             {
                 const auto found = image->find(std::string("PS3_GAME/USRDIR/") + name, damaged);
                 if (damaged) return {"image", {}};
                 if (!found || found->directory || !found->size) return {"incomplete", name};
             }
-            return {"", {}};
+            const auto game = image->find("PS3_GAME", damaged);
+            return {game && image->complete(*game) ? "" : "image", {}};
         }
     }
 
@@ -159,8 +163,9 @@ namespace outside
             const auto bytes = read_start(info, show23::sfo_limit);
             if (auto wrong = wrong_game(bytes, expected); *wrong.first) return fail(wrong.first, std::move(wrong.second));
             if (!usable(paths::inspect(game / "USRDIR", true), true)) return fail("incomplete", "USRDIR");
-            for (const auto* name : {"SPECIALWAD.SDAT", "SPECIALWADHDR.SDAT"})
-                if (!usable(paths::inspect(game / "USRDIR" / name, true), false)) return fail("incomplete", name);
+            // The large ones are the first to be missing when a copy stopped early, or a drive can't hold them.
+            for (const auto* name : archives)
+                if (const auto file = paths::inspect(game / "USRDIR" / name, true); !usable(file, false) || !file.length) return fail("incomplete", name);
             beside = game / "USRDIR" / "EBOOT.ELF";
         }
         if (!passable_path(result.folder)) return fail("path");

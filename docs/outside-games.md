@@ -91,8 +91,8 @@ The two known programs were made from the US discs of the PS3 games, version 01.
 | --- | --- |
 | Folder | Holds `PS3_GAME`, or is `PS3_GAME` itself, on a local drive |
 | `PS3_GAME/PARAM.SFO` | `TITLE_ID` is the program's; `VERSION` and `APP_VER`, each where present, are its version |
-| `PS3_GAME/USRDIR` | Has the two `SPECIALWAD` files |
-| Disc image | Plain, with the same `PARAM.SFO` and `SPECIALWAD` files inside, and the two large archives completely in it. Read by `ps3_image.cpp` with the rules of the authors' own reader: ISO 9660, long names (Joliet), files in several parts. Any other image gets one answer, `image`, without a reason |
+| `PS3_GAME/USRDIR` | Has the two `SPECIALWAD` files and the two large archives, none of them empty |
+| Disc image | Plain, with the same `PARAM.SFO` and `SPECIALWAD` files inside, and everything below `PS3_GAME` completely in it. Read by `ps3_image.cpp` with the rules of the authors' own reader: ISO 9660, long names (Joliet), files in several parts. Any other image gets one answer, `image`, without a reason |
 | `EBOOT.ELF` | A file of its own: in `PS3_GAME/USRDIR`, beside the image, or chosen. A complete 64-bit big-endian PowerPC executable whose entry and loaded parts have the layout of the one build the program was made from. Another version of the game has another layout |
 | Paths | Reach the program unchanged: it reads its arguments in the system's code page and into short buffers. The launcher itself runs with UTF-8, so it asks Windows for the system's code page and converts there and back |
 
