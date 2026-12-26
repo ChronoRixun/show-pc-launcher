@@ -237,6 +237,22 @@ TEST(portable_switch_takes_the_saves_of_outside_games_along)
     CHECK(!fs::exists(portable / "portable.marker"));
 }
 
+TEST(portable_switch_leaves_out_what_an_outside_game_copies_again_by_itself)
+{
+    const fixture f;
+    const auto local = f.root / "local", portable = f.root / "portable";
+    const auto data = fs::path("outside-saves") / "fixture1" / "dev_hdd0" / "game" / "TEST00016_R" / "USRDIR";
+    for (const auto* name : {"MLBPS3_GD.WAD", "MLBPS3_GD.WAD.HDR", "MLBPS3_EXT.WAD", "MLBPS3_EXT.WAD.HDR"}) write(local / data / name, "from the player's own copy");
+    write(local / data / "season.sav", "progress");
+    write(local / "outside-saves" / "fixture1" / "MLBPS3_GD.WAD", "only a name"); // anywhere else it may be a save
+    write(portable / data / "MLBPS3_GD.WAD", "there from before");
+    CHECK(!commands::switch_data_root(local, portable, true, true));
+    CHECK(read(portable / data / "season.sav") == "progress" && read(portable / "outside-saves" / "fixture1" / "MLBPS3_GD.WAD") == "only a name");
+    std::size_t large{};
+    for (const auto& entry : fs::recursive_directory_iterator(portable)) large += entry.path().filename() == "MLBPS3_EXT.WAD";
+    CHECK(!large && fs::exists(local / data / "MLBPS3_EXT.WAD"));
+}
+
 TEST(portable_switch_never_overwrites_other_saves_of_outside_games)
 {
     fixture f;

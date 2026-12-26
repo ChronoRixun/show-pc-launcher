@@ -2,6 +2,7 @@
 #include "portable_data.hpp"
 #include "show23/input_paths.hpp"
 
+#include <array>
 #include <brand.hpp>
 #include <utils/finally.hpp>
 #include <utils/properties.hpp>
@@ -34,6 +35,17 @@ namespace commands
             return root.error == paths::path_error::none && (!root.present || root.directory);
         }
 
+        // What an outside game copied out of the player's own copy at its first start, about 10 GB. It does that
+        // again by itself, so moving the saves doesn't carry it along.
+        bool comes_again(const fs::path& relative)
+        {
+            const std::vector<fs::path> parts(relative.begin(), relative.end()); // outside-saves/<game>/dev_hdd0/game/<title>_R/USRDIR/<file>
+            if (parts.size() != 7 || parts[0] != outside_saves || parts[2] != L"dev_hdd0" || parts[3] != L"game" || parts[5] != L"USRDIR" ||
+                !parts[4].native().ends_with(L"_R")) return false;
+            constexpr std::array<const wchar_t*, 4> names{L"MLBPS3_GD.WAD", L"MLBPS3_GD.WAD.HDR", L"MLBPS3_EXT.WAD", L"MLBPS3_EXT.WAD.HDR"};
+            return std::ranges::any_of(names, [&](const wchar_t* const name) { return parts[6] == name; });
+        }
+
         bool walk_tree(const fs::path& root, const fs::path& relative, std::vector<copy_entry>* entries, bool versioned,
                        unsigned depth = 0)
         {
@@ -53,7 +65,7 @@ namespace commands
                     ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) && !utils::nt::is_wine_mount(full.c_str()))) return false;
                 const bool directory = (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
                 const bool skip = name == brand::portable_marker || name == L"data-moved.marker" ||
-                    (name.extension() == L".log" && !paths::contains(outside_saves, child)) || child == fs::path(L"user") / L"cef-data" || child == L"updates";
+                    (name.extension() == L".log" && !paths::contains(outside_saves, child)) || child == fs::path(L"user") / L"cef-data" || child == L"updates" || comes_again(child);
                 if (skip) continue;
                 auto* copy = versioned && !own_data(child) ? nullptr : entries;
                 if (copy) copy->push_back({child, directory});
@@ -139,6 +151,15 @@ namespace commands
         }
         const auto root = paths::ensure_directory(dst.path);
         if (!root.directory || root.error != paths::path_error::none) return "not-writable";
+        // Without room for everything nothing is begun, so that no half copy stays behind.
+        std::uint64_t bytes{};
+        for (const auto& entry : entries)
+        {
+            WIN32_FILE_ATTRIBUTE_DATA info{};
+            if (!entry.directory && GetFileAttributesExW(paths::extended(src.path / entry.relative).c_str(), GetFileExInfoStandard, &info))
+                bytes += (static_cast<std::uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
+        }
+        if (const auto room = paths::free_space(root.path); room && *room < bytes + 64ull * 1024 * 1024) return "copy-failed";
 
         // The new place can have saves of its own, from another launcher or an earlier stay. Unless they are all
         // the same as the ones that move there, they are kept under a dated name beside them, never overwritten

@@ -428,6 +428,20 @@ namespace commands::outside_commands
             add(response, "needsVersion", entry.answer ? entry.answer->needs_version : std::string{}, a);
         }
 
+        // What the first starts of the other games that run right now still have to copy.
+        std::uint64_t still_copying(const session& entry)
+        {
+            std::uint64_t bytes{};
+            for (auto& [key, other] : sessions())
+            {
+                if (&other == &entry) continue;
+                std::lock_guard lock(other.mutex);
+                if ((other.active == work::starting || other.active == work::playing) && other.copy && other.copy->problem.empty())
+                    bytes += outside::look_at_game_data(other.copy->folder, saves_of(other), other.game->copy.title_id).missing();
+            }
+            return bytes;
+        }
+
         // `accepted` is the withdrawn version the player chose to start anyway, else empty.
         std::string play(session& entry, const std::string& accepted, const std::int64_t play_start)
         {
@@ -513,18 +527,17 @@ namespace commands::outside_commands
             if (!fits) return finish("copy");
             const auto saves = saves_of(entry);
             if (!outside::passable_path(saves)) return finish("savesPath");
-            // The first start copies about 10 GB beside the saves; without room it would fail in the middle.
-            if (const auto needed = outside::look_at_game_data(game, saves, entry.game->copy.title_id).needed())
+            // The first start copies about 10 GB beside the saves; without room it would fail in the middle. What
+            // another of these games is still copying isn't free any more either.
+            const auto data = outside::look_at_game_data(game, saves, entry.game->copy.title_id);
+            const auto needed = data.needed() + still_copying(entry);
+            if (const auto room = show23::input_paths::free_space(utils::properties::get_appdata_path()); room && *room < needed)
             {
-                const auto room = show23::input_paths::free_space(utils::properties::get_appdata_path());
-                if (room && *room < needed)
-                {
-                    std::lock_guard lock(entry.mutex);
-                    entry.play_found = std::to_string((needed + 999'999'999) / 1'000'000'000);
-                    entry.play_end = "room";
-                    entry.exit_code = 0;
-                    return {};
-                }
+                std::lock_guard lock(entry.mutex);
+                entry.play_found = std::to_string((needed + 999'999'999) / 1'000'000'000);
+                entry.play_end = data.missing() ? "room" : "roomForSaves";
+                entry.exit_code = 0;
+                return {};
             }
             // Last of all, so that a file added during the other checks is noticed too.
             if (const auto extra = outside::extra_file(*installed); !extra.empty()) return damaged("extra", extra);

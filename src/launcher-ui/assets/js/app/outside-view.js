@@ -9,7 +9,7 @@
     const COPY_PROBLEMS = new Set(['folder', 'image', 'encryptedImage', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete',
         'path', 'eboot', 'ebootEncrypted', 'ebootFormat', 'ebootOther']);
 
-    const PLAY_ENDS = new Set(['inUse', 'noAccess', 'library', 'savesBusy', 'unreadable', 'program', 'extra', 'withdrawn', 'savesPath', 'room', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']);
+    const PLAY_ENDS = new Set(['inUse', 'noAccess', 'library', 'savesBusy', 'unreadable', 'program', 'extra', 'withdrawn', 'savesPath', 'room', 'roomForSaves', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']);
 
     const $ = id => document.getElementById(id);
     const t = (key, values) => window.LauncherI18n ? window.LauncherI18n.t(key, values) : key;

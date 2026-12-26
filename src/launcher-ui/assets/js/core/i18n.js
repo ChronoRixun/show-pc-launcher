@@ -26,6 +26,7 @@
                 "playing": "The game is running.",
                 "openSaves": "Open the saves folder",
                 "end": {
+                    "roomForSaves": "There's hardly any free space left on the drive with your saves, and a save could get lost. Free at least 1 GB there and try again.",
                     "programLater": "The program's files are damaged or missing, so nothing was started. An antivirus program may have removed them. They can't be repaired right now; try Check for updates later.",
                     "extraLater": "There's a file beside the program that doesn't belong to it ({{found}}), so nothing was started. Move it somewhere else, then choose Check for updates.",
                     "noAccess": "The launcher can't write to its folder for this game. The launcher has to be on a drive of this PC, in a place where you may save files.",
@@ -1640,6 +1641,7 @@
                 "playing": "Le jeu est en cours.",
                 "openSaves": "Ouvrir le dossier des sauvegardes",
                 "end": {
+                    "roomForSaves": "Il ne reste presque plus d’espace libre sur le lecteur de vos sauvegardes, et une sauvegarde pourrait être perdue. Libérez-y au moins 1 Go et réessayez.",
                     "programLater": "Les fichiers du programme sont endommagés ou absents ; rien n’a donc été lancé. Un antivirus les a peut-être supprimés. La réparation est impossible pour le moment ; essayez plus tard Rechercher des mises à jour.",
                     "extraLater": "Un fichier étranger se trouve à côté du programme ({{found}}) ; rien n’a donc été lancé. Déplacez-le ailleurs, puis choisissez Rechercher des mises à jour.",
                     "noAccess": "Le lanceur ne peut pas écrire dans son dossier pour ce jeu. Il doit se trouver sur un lecteur de ce PC, à un endroit où vous pouvez enregistrer des fichiers.",
@@ -3254,6 +3256,7 @@
                 "playing": "El juego está en marcha.",
                 "openSaves": "Abrir la carpeta de partidas guardadas",
                 "end": {
+                    "roomForSaves": "Casi no queda espacio libre en la unidad de tus partidas guardadas, y podría perderse una partida. Libera al menos 1 GB allí e inténtalo de nuevo.",
                     "programLater": "Los archivos del programa están dañados o faltan, así que no se inició nada. Puede que un antivirus los haya eliminado. Ahora mismo no se pueden reparar; prueba Buscar actualizaciones más tarde.",
                     "extraLater": "Junto al programa hay un archivo que no le pertenece ({{found}}), así que no se inició nada. Muévelo a otro lugar y elige Buscar actualizaciones.",
                     "noAccess": "El iniciador no puede escribir en su carpeta para este juego. Tiene que estar en una unidad de este PC, en un lugar donde puedas guardar archivos.",
@@ -4868,6 +4871,7 @@
                 "playing": "Игра запущена.",
                 "openSaves": "Открыть папку сохранений",
                 "end": {
+                    "roomForSaves": "На диске с сохранениями почти не осталось свободного места, и сохранение может быть потеряно. Освободите там не менее 1 ГБ и попробуйте снова.",
                     "programLater": "Файлы программы повреждены или отсутствуют, поэтому ничего не запущено. Возможно, их удалил антивирус. Сейчас восстановить их нельзя; попробуйте позже проверить обновления.",
                     "extraLater": "Рядом с программой лежит посторонний файл ({{found}}), поэтому ничего не запущено. Переместите его в другое место и проверьте обновления.",
                     "noAccess": "Лаунчер не может записывать в свою папку для этой игры. Он должен находиться на диске этого компьютера, там, где вам разрешено сохранять файлы.",

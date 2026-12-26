@@ -75,9 +75,9 @@ namespace outside
         bool copying{};                // one of them is there, but still shorter than in the player's copy
 
         std::uint64_t missing() const { return total - done; }
-        // What the drive with the saves needs before a start, with some room for the game's other files; 0 when
-        // everything is there.
-        std::uint64_t needed() const { return missing() ? missing() + (1ull << 30) : 0; }
+        // What the drive with the saves needs before a start. Always with some room for the game's other files:
+        // on a full drive a save that is just being written can be lost.
+        std::uint64_t needed() const { return missing() + (1ull << 30); }
     };
     // `game` is the checked folder with PS3_GAME, `saves` the folder the program gets as --data.
     game_data look_at_game_data(const fs::path& game, const fs::path& saves, std::string_view title_id);
