@@ -6571,8 +6571,8 @@ def show21_diamond_dynasty(work, exe, env, name):
             expect(stop_file.parent, data / "data/run")
             assert stop_file.match("show21-server-stop-*-*.txt"), stop_file
             command = server["command"]
-            expect((command[0], Path(command[1]), command[2:]),
-                   ("-B", server_part / "olserver.py", ["run", "--install", str(install), f"--stop-file={stop_file}"]))
+            expect((command[:4], Path(command[4]), command[5:]),
+                   (["-B", "-X", "utf8", "-u"], server_part / "olserver.py", ["run", "--install", str(install), f"--stop-file={stop_file}"]))
             expect(server["inherited"], [])
             certificate = install / "data/profiles/default/server/ca.pem"
             expect(certificate.read_bytes(), b"Synthetic fixture CA\n")

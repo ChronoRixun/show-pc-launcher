@@ -26,11 +26,12 @@ namespace games
         constexpr std::array service_files{"card_import.py", "card_link.py", "manual_mode.py", "progress_file.py",
             "pvp_match.py", "roster_decode.py", "content/", "replies/", "tables/"};
 
-        // Show 23's arguments, after Python's own -B.
+        // Show 23's arguments, after Python's own. UTF-8: the server prints its folders, and a name outside
+        // the Windows language would end it.
         std::vector<std::wstring> service_arguments(const ::show23::play_request& request, const std::filesystem::path&,
                                                     std::uint16_t, const bool prepare)
         {
-            return {L"-B", request.server.native(), prepare ? L"gen-certs" : L"run", L"--install", request.install.native()};
+            return {L"-B", L"-X", L"utf8", L"-u", request.server.native(), prepare ? L"gen-certs" : L"run", L"--install", request.install.native()};
         }
 
         ::show23::launch_plan service_plan(const ::show23::play_request& request, const ::show23::launch_paths& paths)

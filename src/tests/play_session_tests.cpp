@@ -324,11 +324,11 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> given)
 {
     const auto image = fs::path(given.front());
     const bool python = image.filename() == "fake-server.exe";
-    // Show 21's server is started as "python -B olserver.py gen-certs|run ..."; the rest is as Show 23's.
-    const bool service = python && given.size() > 4 && std::wstring_view(given[1]) == L"-B" &&
-        (std::wstring_view(given[3]) == L"gen-certs" || std::wstring_view(given[3]) == L"run");
+    // Show 21's server is started as "python -B -X utf8 -u olserver.py gen-certs|run ..."; the rest is as Show 23's.
+    const bool service = python && given.size() > 7 && std::wstring_view(given[1]) == L"-B" &&
+        (std::wstring_view(given[6]) == L"gen-certs" || std::wstring_view(given[6]) == L"run");
     std::vector<wchar_t*> plain(given.begin(), given.end());
-    if (service) plain.erase(plain.begin() + 1);
+    if (service) plain.erase(plain.begin() + 1, plain.begin() + 5);
     const std::span<wchar_t*> args(plain);
     const bool engine = image.filename() == "bb-probe.exe";
     if (!python && !engine) return std::nullopt;
@@ -1157,9 +1157,9 @@ TEST(show21_service_play_starts_its_server_with_exact_arguments_and_a_clean_envi
     CHECK(result.message == std::string_view("finished"));
     const auto text = [](const fs::path& path) { return utils::string::convert(path.native()); };
     CHECK(read(f.profile() / "show21-gen-certs") ==
-        "-B\n" + text(f.request.server) + "\ngen-certs\n--install\n" + text(f.request.install) + "\n");
+        "-B\n-X\nutf8\n-u\n" + text(f.request.server) + "\ngen-certs\n--install\n" + text(f.request.install) + "\n");
     CHECK(read(f.profile() / "show21-run") ==
-        "-B\n" + text(f.request.server) + "\nrun\n--install\n" + text(f.request.install) + "\n--stop-file=" +
+        "-B\n-X\nutf8\n-u\n" + text(f.request.server) + "\nrun\n--install\n" + text(f.request.install) + "\n--stop-file=" +
         text(f.request.server_stop_file) + "\n");
     // No online play: no account lookup, no account for the engine.
     CHECK(!f.pid("online-pid"));
