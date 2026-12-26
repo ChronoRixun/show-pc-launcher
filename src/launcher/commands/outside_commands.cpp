@@ -326,9 +326,9 @@ namespace commands::outside_commands
             }
             std::vector<fs::path> kept;
             auto error = outside::install(root, found, file, entry.game->program, stopped, {}, &kept);
-            for (const auto& folder : kept)
+            for (const auto& moved : kept)
             {
-                const auto place = utils::string::path_to_utf8(folder);
+                const auto place = utils::string::path_to_utf8(moved);
                 utils::logger::write("outside games: {}: other files in the program's folder, kept in {}", entry.game->game, place);
                 std::lock_guard lock(entry.mutex);
                 entry.kept = place;
@@ -432,8 +432,9 @@ namespace commands::outside_commands
         std::uint64_t still_copying(const session& entry)
         {
             std::uint64_t bytes{};
-            for (auto& [key, other] : sessions())
+            for (auto& item : sessions())
             {
+                auto& other = item.second;
                 if (&other == &entry) continue;
                 std::lock_guard lock(other.mutex);
                 if ((other.active == work::starting || other.active == work::playing) && other.copy && other.copy->problem.empty())
