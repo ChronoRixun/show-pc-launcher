@@ -1099,6 +1099,24 @@ namespace
         const auto manifest = f.bundle / "manifests" / f.version / "server.json";
         write(manifest, read(manifest).insert(1, flags));
     }
+
+    // The set as a download leaves it in the package cache.
+    fs::path cache_show21_set(const fs::path& packages, const fixture& source, std::string_view capability)
+    {
+        const auto path = packages / ("show21-" + source.version);
+        fs::create_directories(packages);
+        fs::copy(source.bundle, path, fs::copy_options::recursive);
+        std::string listed;
+        for (const auto* name : {"emulator", "server", "profile"})
+        {
+            if (!listed.empty()) listed += ',';
+            listed += std::format(R"({{"part":"{}","version":"{}","name":"{}.zip","size":1,"sha256":"{}"}})",
+                name, source.version, name, digest);
+        }
+        write(path / "set.json", std::format(R"({{"schema":1,"game":"show21","version":"{}","channel":"{}","min_launcher":"1.9.13","parts":[{}],"capabilities":["{}"]}})",
+            source.version, release_channel::is_prerelease(source.version) ? "beta" : "stable", listed, capability));
+        return path;
+    }
 }
 
 TEST(show21_moves_between_its_offline_and_card_import_server_parts)
@@ -1153,6 +1171,102 @@ TEST(show21_moves_between_its_offline_and_card_import_server_parts)
     CHECK(inspect(next).ready && inspect(next).rollback_version.empty() && inspect(next).rollback_blocked);
     CHECK(!change(parts::runtime_change::rollback).empty());
     CHECK(read(install / "manifests/runtime.txt") == "0.2.0-beta.1\n" && verified());
+}
+
+TEST(show21_beta_keeps_working_on_stable_and_stays_away_after_restore)
+{
+    using release_channel::channel;
+    using parts::runtime_change;
+    const auto& game = games::show21;
+    fixture stable("0.1.2"), beta("0.2.0-beta.1");
+    show21_server(stable, false, offline_flag);
+    show21_server(beta, true, cards_flag);
+    const auto packages = stable.root / "packages";
+    const auto& install = stable.install;
+    const auto cached_stable = cache_show21_set(packages, stable, "offline-only-v1");
+    const auto cached_beta = cache_show21_set(packages, beta, "card-import-v1");
+    // The launcher carries no Show 21 set of its own.
+    const auto choose = [&](const channel selected, const std::string& release = {})
+    {
+        return game_channel::select_bundle(packages, game.key, stable.root / "no bundle", release, selected);
+    };
+    // As game_channel::inspect: the channel's newest set, else the one of the active release.
+    const auto inspect = [&](const channel selected)
+    {
+        auto status = parts::inspect_bundled_runtime(choose(selected), install, two_shape_launcher, game);
+        if (status.ready || status.fresh || status.repairable) return status;
+        return parts::inspect_bundled_runtime(choose(selected, game_channel::release_of(install)), install, two_shape_launcher, game);
+    };
+    const auto change = [&](const channel selected, const runtime_change action, const std::string& target)
+    {
+        return parts::change_runtime(choose(selected), install, two_shape_launcher, game, action, target);
+    };
+    const auto shape = [&] { return parts::server_shape(parts::read_runtime(install), game); };
+    // What Play and Verify Files ask.
+    const auto verified = [&]
+    {
+        std::string details;
+        return parts::verify_play_runtime(parts::read_runtime(install), two_shape_launcher, details, game) &&
+            details.starts_with("Verified ");
+    };
+    const auto notice = [&](const channel selected, const std::string& offered, const std::string& declined)
+    {
+        const update_notice::entry feed{selected, offered, "", 0, 1};
+        const auto active = game_channel::release_of(install);
+        const auto newest = game_channel::release_of(choose(selected));
+        return update_notice::classify(feed, {active, newest, two_shape_launcher, declined}).version;
+    };
+    const auto repairs = [&](const char* file)
+    {
+        const auto server = install / "runtime" / beta.version / "server";
+        write(server / file, "bad");
+        CHECK(!verified());
+        // Stable's newest set is the other server part: it can't repair the beta and leaves it alone.
+        CHECK(!parts::inspect_bundled_runtime(cached_stable, install, two_shape_launcher, game).repairable);
+        CHECK(!parts::repair_bundled_runtime(cached_stable, install, two_shape_launcher, game).empty());
+        CHECK(read(server / file) == "bad" && !fs::exists(server / "server.py"));
+        CHECK(inspect(channel::stable).repairable);
+        const auto source = choose(channel::stable, game_channel::release_of(install));
+        CHECK(source == cached_beta);
+        CHECK(parts::repair_bundled_runtime(source, install, two_shape_launcher, game).empty());
+        CHECK(read(server / file) == "abc" && !fs::exists(server / "server.py"));
+        CHECK(shape() == &games::show21_service && verified());
+    };
+
+    CHECK(choose(channel::stable) == cached_stable && choose(channel::beta) == cached_beta);
+    CHECK(parts::stage_bundled_runtime(choose(channel::stable), install, two_shape_launcher, game));
+    CHECK(inspect(channel::stable).ready && inspect(channel::stable).update_version.empty());
+    CHECK(inspect(channel::beta).update_version == beta.version);
+    CHECK(change(channel::beta, runtime_change::update, beta.version).empty());
+
+    // Back on Stable with the beta active: it plays, and 0.1.2 is there to restore but never as an update.
+    CHECK(shape() == &games::show21_service && verified());
+    const auto status = inspect(channel::stable);
+    CHECK(status.ready && status.update_version.empty());
+    CHECK(status.rollback_version == stable.version && !status.rollback_blocked);
+    CHECK(update_notice::channel_phase(stable.version, stable.version, beta.version) == "up-to-date");
+    CHECK(notice(channel::stable, stable.version, "").empty());
+    CHECK(!change(channel::stable, runtime_change::update, {}).empty());
+    CHECK(read(install / "manifests/runtime.txt") == "0.2.0-beta.1\n");
+    repairs("olserver.py");
+
+    // Restore before the first Play. Stable has no beta; Beta leaves the one the player went back from alone.
+    CHECK(change(channel::stable, runtime_change::rollback, stable.version).empty());
+    CHECK(read(install / "manifests/runtime.txt") == "0.1.2\n");
+    CHECK(shape() == &game && verified());
+    CHECK(inspect(channel::stable).ready && inspect(channel::stable).update_version.empty());
+    CHECK(notice(channel::stable, stable.version, "").empty());
+    CHECK(notice(channel::stable, stable.version, beta.version).empty());
+    CHECK(notice(channel::beta, beta.version, "") == beta.version);
+    CHECK(notice(channel::beta, beta.version, beta.version).empty());
+    CHECK(notice(channel::beta, "0.2.0-beta.2", beta.version) == "0.2.0-beta.2");
+
+    // Forward by choice, and played: the way back is closed, Stable still checks and repairs the beta.
+    CHECK(change(channel::beta, runtime_change::update, beta.version).empty());
+    CHECK(parts::remember_server_state_version(install, beta.version));
+    const auto played = inspect(channel::stable);
+    CHECK(played.ready && played.update_version.empty() && played.rollback_version.empty() && played.rollback_blocked);
+    repairs("card_link.py");
 }
 
 TEST(show21_refuses_a_server_part_of_neither_or_both_shapes)
