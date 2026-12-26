@@ -68,7 +68,7 @@ For help and news, join [The Show PC Community on Discord](https://discord.gg/uJ
 - Frame rate: menus run smoothly, but games have small stutters and do not hold a steady 60 frames a second.
 - A small number of MLB The Show 23 special cards are left out of the import because they can't be matched to a player in the game's roster.
 - MLB The Show 24: no Marketplace listings or Storylines. Online play is in beta: see [Show 24 online play](docs/player-guide.md#show-24-online-play-beta). Play runs 1.00 and Set up takes unpacked folders.
-- Linux and Steam Deck, through Proton, are experimental for MLB The Show 20, 21, 22, 23 and 24. So far, one player has reported a few innings of MLB The Show 24 on a Linux PC with an NVIDIA card. There are no player reports yet for the other games, the Steam Deck or AMD cards on Linux. MLB The Show 26 is Windows only.
+- Linux and Steam Deck, through Proton, are experimental for MLB The Show 20, 21, 22, 23 and 24. So far, we have reports from two Linux PCs with NVIDIA cards, both for MLB The Show 24: a few innings of Exhibition on one, and several Road to the Show games on the other, with an occasional freeze. There are no player reports yet for the other games, the Steam Deck or AMD cards on Linux. MLB The Show 26 is Windows only.
 - The game engines target 64-bit Windows. Trophy tracking is off in this release.
 - You need your own legally obtained copy of each game. Nothing here contains game files or card art.
 
