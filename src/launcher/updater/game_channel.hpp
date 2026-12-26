@@ -29,9 +29,9 @@ namespace game_channel
     fs::path download_folder(const fs::path& root, std::string_view game);
 
     // The newest of `launcher_bundle` and the game's assembled sets; a tie keeps `launcher_bundle`.
-    // With `release`, the one holding exactly that runtime release (empty when none does).
+    // Stable requires a readable stable set.json. With `release`, the one holding exactly that runtime release (empty when none does).
     fs::path select_bundle(const fs::path& root, std::string_view game, const fs::path& launcher_bundle,
-                           std::string_view release = {});
+                           std::string_view release = {}, release_channel::channel selected = release_channel::channel::beta);
     fs::path select_bundle(const games::game_descriptor& game, const fs::path& launcher_bundle);
     // The runtime release a bundle or install folder selects ("" when none).
     std::string release_of(const fs::path& folder);
@@ -42,7 +42,7 @@ namespace game_channel
     // release was already in the install folder (for example set up by show23-pc), `install`.
     enum class runtime_source { none, launcher, channel, install };
     runtime_source source_of(const fs::path& root, std::string_view game, const fs::path& launcher_bundle,
-                             const fs::path& install);
+                             const fs::path& install, release_channel::channel selected = release_channel::channel::beta);
     // "launcher", "channel", "install", or "" for none.
     std::string_view source_name(runtime_source source);
 

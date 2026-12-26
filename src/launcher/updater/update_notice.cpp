@@ -134,11 +134,16 @@ namespace update_notice
     }
 
     std::string_view channel_phase(const std::string_view offered, const std::string_view newest,
-                                  const std::string_view active)
+                                  const std::string_view active, std::string* displayed)
     {
         const auto have = held(newest, active);
+        if (displayed) *displayed = offered;
         if (have.empty() || release_channel::compare(offered, have) > 0) return "available";
-        if (!active.empty() && release_channel::compare(newest, active) > 0) return "ready";
+        if (!active.empty() && release_channel::compare(newest, active) > 0)
+        {
+            if (displayed) *displayed = newest;
+            return "ready";
+        }
         return "up-to-date";
     }
 

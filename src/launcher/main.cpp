@@ -279,7 +279,7 @@ namespace
             return result.empty() ? 0 : error(result);
         }
         if (!parts::stage_bundled_runtime(bundle_root, install, version, games::show23.server_files))
-            return error(parts::inspect_bundled_runtime(bundle_root, install, version, games::show23.server_files).message);
+            return error(game_channel::inspect(games::show23, layout.release, install, version).message);
         const parts::runtime_lease lease(install, false);
         if (!lease) return error("The game runtime is in use or its lock cannot be opened.");
         const auto runtime = parts::read_runtime(install);

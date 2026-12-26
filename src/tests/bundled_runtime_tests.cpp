@@ -4,6 +4,8 @@
 #include "show23/card_import.hpp"
 #include "updater/part_store.hpp"
 #include "updater/game_channel.hpp"
+#include "updater/update_notice.hpp"
+#include <format>
 #include "games/game.hpp"
 #include <Windows.h>
 
@@ -111,7 +113,7 @@ namespace
             out.Key("schema"); out.Int(1);
             out.Key("part"); out.String(name.data(), static_cast<rapidjson::SizeType>(name.size()));
             out.Key("version"); out.String(version.c_str());
-            out.Key("channel"); out.String("stable");
+            out.Key("channel"); out.String(release_channel::is_prerelease(version) ? "beta" : "stable");
             out.Key("min_launcher"); out.String(version.c_str());
             out.Key("files"); out.StartArray();
             for (auto file : files)
@@ -1102,4 +1104,82 @@ TEST(versions_rows_name_where_the_active_runtime_came_from)
     CHECK(game_channel::source_name(runtime_source::channel) == "channel");
     CHECK(game_channel::source_name(runtime_source::install) == "install");
     CHECK(game_channel::source_name(runtime_source::none).empty());
+}
+
+TEST(stable_after_restore_skips_cached_beta_but_can_repair_it)
+{
+    using release_channel::channel;
+    fixture stable("0.2.9"), beta("0.2.10-beta.1"), newer("0.2.10");
+    const auto packages = stable.root / "packages";
+    const auto install = stable.install;
+    const auto cache = [&](const fixture& source, const std::string& game)
+    {
+        const auto path = packages / (game + "-" + source.version);
+        fs::create_directories(packages);
+        fs::copy(source.bundle, path, fs::copy_options::recursive);
+        std::string parts;
+        for (const auto* name : {"emulator", "server", "profile"})
+        {
+            if (!parts.empty()) parts += ',';
+            parts += std::format(R"({{"part":"{}","version":"{}","name":"{}.zip","size":1,"sha256":"{}"}})",
+                name, source.version, name, digest);
+        }
+        write(path / "set.json", std::format(R"({{"schema":1,"game":"{}","version":"{}","channel":"{}","min_launcher":"0.1.0","parts":[{}]}})",
+            game, source.version, release_channel::is_prerelease(source.version) ? "beta" : "stable", parts));
+        return path;
+    };
+    const auto cached_beta = cache(beta, "show23");
+    const auto choose = [&](const channel selected, const std::string& release = {})
+    {
+        return game_channel::select_bundle(packages, "show23", stable.bundle, release, selected);
+    };
+    const auto inspect = [&](const channel selected)
+    {
+        return parts::inspect_bundled_runtime(choose(selected), install, newer.version, show23_server);
+    };
+    CHECK(choose(channel::stable) == stable.bundle);
+    CHECK(game_channel::source_of(packages, "show23", stable.bundle, {}, channel::stable) == game_channel::runtime_source::launcher);
+    CHECK(choose(channel::beta) == cached_beta);
+    CHECK(parts::stage_bundled_runtime(choose(channel::stable), install, newer.version, show23_server));
+    CHECK(game_channel::release_of(install) == stable.version);
+    CHECK(parts::change_runtime(choose(channel::beta), install, newer.version, show23_server, parts::runtime_change::update).empty());
+    CHECK(inspect(channel::stable).ready && inspect(channel::stable).update_version.empty());
+    CHECK(update_notice::channel_phase(stable.version, stable.version, beta.version) == "up-to-date");
+    write(cached_beta / "set.json", "{}");
+    const auto repair = choose(channel::stable, game_channel::release_of(install));
+    CHECK(repair == cached_beta);
+    write(install / "runtime" / beta.version / "emulator/bb-probe.exe", "bad");
+    CHECK(parts::repair_bundled_runtime(repair, install, newer.version, show23_server).empty());
+    CHECK(parts::change_runtime(choose(channel::stable), install, newer.version, show23_server, parts::runtime_change::rollback).empty());
+
+    const update_notice::entry feed{channel::stable, stable.version, "", 0, 1};
+    for (const auto& check : {std::optional{feed}, update_notice::parse(update_notice::serialize(feed))})
+    {
+        const auto active = game_channel::release_of(install);
+        const auto newest = game_channel::release_of(choose(channel::stable));
+        CHECK(inspect(channel::stable).update_version.empty());
+        CHECK(update_notice::channel_phase(feed.version, newest, active) == "up-to-date");
+        CHECK(update_notice::classify(check, {active, newest, newer.version, beta.version}).kind.empty());
+        CHECK(inspect(channel::beta).update_version == beta.version);
+        std::string displayed;
+        CHECK(update_notice::channel_phase(feed.version, beta.version, active, &displayed) == "ready");
+        CHECK(displayed == beta.version);
+    }
+    const auto next = cache(newer, "show23");
+    CHECK(inspect(channel::stable).update_version == newer.version);
+    CHECK(game_channel::select_bundle(packages, "show23", {}, {}, channel::stable) == next);
+    CHECK(update_notice::classify(feed, {stable.version, newer.version, newer.version, beta.version}).version == newer.version);
+    auto old = read(next / "set.json");
+    const std::string field = R"("channel":"stable",)";
+    old.erase(old.find(field), field.size());
+    write(next / "set.json", old);
+    CHECK(choose(channel::stable) == stable.bundle);
+    CHECK(choose(channel::stable, newer.version) == next);
+    CHECK(choose(channel::beta) == next);
+    const auto classic = cache(newer, "show24intl");
+    CHECK(game_channel::select_bundle(packages, "show24intl", {}, {}, channel::stable) == classic);
+    CHECK(game_channel::select_bundle(packages, "show24", {}, {}, channel::stable).empty());
+    fixture kit("0.3.0-beta.1.test.1");
+    cache(kit, "show23");
+    CHECK(choose(channel::beta) == next);
 }

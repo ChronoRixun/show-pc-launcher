@@ -4,6 +4,7 @@
 #include "test_kit.hpp"
 
 #include <Windows.h>
+#include <versions/records.hpp>
 #include <utils/wine_mount.hpp>
 
 // Choosing among a game's bundle folders, and naming where its active runtime came from. Kept apart
@@ -27,7 +28,7 @@ namespace game_channel
     }
 
     fs::path select_bundle(const fs::path& root, std::string_view game, const fs::path& launcher_bundle,
-                           std::string_view release)
+                           std::string_view release, release_channel::channel selected)
     {
         auto best = launcher_bundle;
         auto best_version = release_of(launcher_bundle);
@@ -48,6 +49,12 @@ namespace game_channel
                 if (version == release) return entry->path();
                 continue;
             }
+            if (selected == release_channel::channel::stable)
+            {
+                std::string error;
+                const auto set = set_manifest::parse(versions::read_record(entry->path() / "set.json", 64 * 1024), error);
+                if (!set || set->game != game || set->version != version || set->channel != selected) continue;
+            }
             if (best_version.empty() || release_channel::compare(version, best_version) > 0)
             {
                 best = entry->path();
@@ -58,12 +65,12 @@ namespace game_channel
     }
 
     runtime_source source_of(const fs::path& root, std::string_view game, const fs::path& launcher_bundle,
-                             const fs::path& install)
+                             const fs::path& install, release_channel::channel selected)
     {
         const auto active = install.empty() ? std::string{} : release_of(install);
         if (active.empty())
         {
-            const auto chosen = select_bundle(root, game, launcher_bundle);
+            const auto chosen = select_bundle(root, game, launcher_bundle, {}, selected);
             if (chosen.empty() || release_of(chosen).empty()) return runtime_source::none;
             return chosen == launcher_bundle ? runtime_source::launcher : runtime_source::channel;
         }

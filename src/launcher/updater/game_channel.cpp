@@ -178,7 +178,7 @@ namespace game_channel
 
     fs::path select_bundle(const games::game_descriptor& game, const fs::path& launcher_bundle)
     {
-        return select_bundle(packages_root(), game.key, launcher_bundle);
+        return select_bundle(packages_root(), game.key, launcher_bundle, {}, channel_for(game));
     }
 
     parts::runtime_check inspect(const games::game_descriptor& game, const fs::path& launcher_bundle,

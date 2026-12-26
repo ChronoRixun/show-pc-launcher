@@ -162,6 +162,7 @@ namespace commands
             bool runtime_worker_busy{};
             std::optional<show23::fs::path> runtime_target;
             parts::runtime_check runtime_status;
+            release_channel::channel runtime_channel{};
             bool repair_busy{}, repair_success{};
             std::string repair_error;
             std::jthread runtime_worker;
@@ -543,7 +544,10 @@ namespace commands
 
         void game_session::verify_runtime_for(const show23::fs::path& install)
         {
-            if (runtime_worker_busy || runtime_target == install) return;
+            if (runtime_worker_busy) return;
+            const auto channel = game_channel::channel_for(descriptor);
+            if (runtime_target == install && runtime_channel == channel) return;
+            runtime_channel = channel;
             runtime_target = install;
             runtime_status = {};
             runtime_worker_busy = true;
@@ -935,7 +939,8 @@ namespace commands
                 const auto runtime = parts::installed();
                 const auto bundle = parts::read_runtime(bundle_root());
                 const auto source = game_channel::source_name(game_channel::source_of(game_channel::packages_root(),
-                    games::show23.key, launcher_bundle(games::show23), show23::install_folder().value_or(show23::fs::path{})));
+                    games::show23.key, launcher_bundle(games::show23), show23::install_folder().value_or(show23::fs::path{}),
+                    game_channel::channel_for(games::show23)));
                 response.SetObject();
                 auto& a = response.GetAllocator();
                 rapidjson::Value rows(rapidjson::kArrayType);
@@ -1089,7 +1094,7 @@ namespace commands
                     *install / "data/profiles/default/engine/user", true).present;
                 if (status.current && status.current->fresh)
                     status.fresh_source = game_channel::source_name(game_channel::source_of(game_channel::packages_root(),
-                        descriptor.key, launcher_bundle(descriptor), *install));
+                        descriptor.key, launcher_bundle(descriptor), *install, game_channel::channel_for(descriptor)));
                 write_game_status(response, install, game, status, first_start);
                 if (install && game.record && &descriptor == &games::show24intl)
                 {

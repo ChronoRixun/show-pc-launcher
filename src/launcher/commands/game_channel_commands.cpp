@@ -82,12 +82,12 @@ namespace commands::game_channel_commands
         }
 
         // Where an offered set stands against what this PC already has.
-        std::string_view phase_for(const channel_state& state, const std::string& offered)
+        std::string_view phase_for(channel_state& state, const std::string& offered)
         {
             const auto install = install_of(state);
             const auto active = install.empty() ? std::string{} : game_channel::release_of(install);
             const auto newest = game_channel::release_of(game_channel::select_bundle(*state.hooks.game, state.hooks.launcher_bundle()));
-            return update_notice::channel_phase(offered, newest, active);
+            return update_notice::channel_phase(offered, newest, active, &state.latest);
         }
 
         // A game that follows the launcher follows its current channel: when the launcher's channel (or the
@@ -163,7 +163,7 @@ namespace commands::game_channel_commands
             state.done = state.total = 0;
             state.latest = state.offer ? notice.version : "";
             state.missing = notice.size;
-            state.phase = state.offer ? phase_for(state, state.latest) : result.unpublished ? "unpublished" : "error";
+            state.phase = state.offer ? phase_for(state, state.offer->set.version) : result.unpublished ? "unpublished" : "error";
         }
 
         // What the tile says about an update (docs/game-channel.md#update-notice): the last check's
@@ -304,6 +304,8 @@ namespace commands::game_channel_commands
             };
             std::lock_guard lock(state->mutex);
             forget_other_channel(*state);
+            if (!state->working && state->offer && state->phase == "ready" && state->latest == active)
+                state->phase = phase_for(*state, state->offer->set.version);
             response.AddMember("game", rapidjson::StringRef(game.key), a);
             response.AddMember("setting", json(game_channel::channel_setting(game)), a);
             response.AddMember("channel", rapidjson::StringRef(release_channel::channel_name(game_channel::channel_for(game))), a);
@@ -640,9 +642,9 @@ namespace commands::game_channel_commands
         auto& state = found->second;
         std::lock_guard lock(state.mutex);
         // The switch has committed. Keep a newer offer, download, or error as it was.
-        if (state.phase == "ready" || state.phase == "up-to-date")
+        if (state.offer && (state.phase == "ready" || state.phase == "up-to-date"))
         {
-            state.phase = phase_for(state, state.latest);
+            state.phase = phase_for(state, state.offer->set.version);
             if (state.phase == "available" && state.offer)
                 state.missing = game_channel::missing_bytes(game_channel::packages_root(), state.offer->set);
         }

@@ -60,7 +60,9 @@ namespace update_notice
     std::string held(std::string_view newest, std::string_view active);
 
     // Settings' channel phase after a successful check, download or runtime switch.
-    std::string_view channel_phase(std::string_view offered, std::string_view newest, std::string_view active);
+    // A ready message names the bundle that Update would activate, even when the feed is behind.
+    std::string_view channel_phase(std::string_view offered, std::string_view newest, std::string_view active,
+                                   std::string* displayed = nullptr);
 
     struct local
     {
