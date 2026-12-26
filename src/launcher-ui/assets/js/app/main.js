@@ -63,6 +63,8 @@
     const phaseActive = tile => !!(tile.play.phase && tile.play.phase !== 'idle');
     const playPhaseKey = phase => phase === 'editionOriginals' ? 'originals.checking' : 'play.' + phase;
     const cardsSupported = tile => tile.cards.supported ?? (tile.desc.key === show23Game.key);
+    // Show 20's cards never report pictures, and Show 21's importer downloads none.
+    const cardsWithoutPictures = tile => ['show20', 'show21'].includes(tile.desc.key);
     const runtimeActionId = (desc, id) => id + '-' + desc.key;
 
     function make(tag, classes, text) {
@@ -489,9 +491,11 @@
         $('show26-play-offline').disabled = $('play').disabled;
         const previewCards = preview && setUp;
         const supportsCards = cardsSupported(tile);
-        $('cards-panel').hidden = !features.cardImport && !features.unlockAllCards && !previewCards;
+        // Show 21's offline version has no cards at all, so it says nothing about them.
+        const noCards = tile.desc.key === 'show21' && !supportsCards;
+        $('cards-panel').hidden = noCards || (!features.cardImport && !features.unlockAllCards && !previewCards);
         const unavailable = $('cards-unavailable');
-        unavailable.hidden = !(features.cardImport || features.unlockAllCards) || supportsCards;
+        unavailable.hidden = noCards || !(features.cardImport || features.unlockAllCards) || supportsCards;
         const unavailableKey = tile.desc.key === 'show20' ? 'cards.unsupportedShow20' : 'cards.unsupported';
         unavailable.setAttribute('data-i18n', unavailableKey);
         unavailable.textContent = t(unavailableKey);
@@ -539,7 +543,8 @@
         if (more.parentElement.hidden) setGameMore(false);
         $('home-before').hidden = preview || setUp || missing;
         const baseOnly = tile.desc.updateVersion === '';
-        status('offline-demo', baseOnly ? t(tile.desc.key === 'show24intl' ? 'game.intlDemo' : 'game.offlineDemo') : '');
+        // A game with cards is no offline demo any more.
+        status('offline-demo', baseOnly && !supportsCards ? t(tile.desc.key === 'show24intl' ? 'game.intlDemo' : 'game.offlineDemo') : '');
         $('home-update').hidden = baseOnly;
         $('home-install-step').textContent = baseOnly ? '2' : '3';
         $('home-update-label').textContent = baseOnly ? '' : t('game.beforeUpdate', { version: tile.desc.updateVersion });
@@ -957,12 +962,13 @@
         $('cancel-card-import').disabled = !!card.canceling;
         paintCardProgress(tile);
         const note = tile.desc.key === show23Game.key ? cardsNote(card) :
-            tile.desc.key === 'show20' ? 'cards.catalogueNote' : 'cards.downloadNote';
+            tile.desc.key === 'show20' ? 'cards.catalogueNote' :
+            tile.desc.key === 'show21' ? 'cards.noteShow21' : 'cards.downloadNote';
         $('cards-note').setAttribute('data-i18n', note);
         $('cards-note').textContent = t(note);
         const ended = card.result || (missing ? 'picturesMissing' : '');
-        const result = tile.desc.key === 'show20' && ['network', 'canceled', 'serverRunning'].includes(ended) ?
-            ended + 'Show20' : ended;
+        const result = (cardsWithoutPictures(tile) && ['network', 'canceled'].includes(ended)) ||
+            (tile.desc.key === 'show20' && ended === 'serverRunning') ? ended + 'Show20' : ended;
         const values = { path: card.log || '', count: new Intl.NumberFormat(locale).format(missing) };
         let message = result && result !== 'complete' ? t('cards.' + result, values) : '';
         if (card.ratings && card.result) {
@@ -1189,7 +1195,8 @@
             return t('show26Cards.first', {count}) + ' ' + t('cards.canCancel');
         }
         const duration = game === show23Game.key ? cardsNote(tile.cards) :
-            game === 'show20' ? (tile.cards.ratings ? 'cards.firstShow20Ratings' : 'cards.firstShow20') : 'cards.firstLong';
+            game === 'show20' ? (tile.cards.ratings ? 'cards.firstShow20Ratings' : 'cards.firstShow20') :
+            game === 'show21' ? 'cards.noteShow21' : 'cards.firstLong';
         return [t(duration), t('cards.canCancel'), ...(game === 'show26' ? [] : [t('cards.resumes')])].join(' ');
     }
 
@@ -1243,7 +1250,7 @@
         const card = tile.cards;
         const counted = Number.isSafeInteger(card.pictureTotal) && Number.isSafeInteger(card.pictures);
         const pagesDone = card.total > 0 && card.page >= card.total;
-        const shown = tile.desc.key !== 'show20' && !!card.busy &&
+        const shown = !cardsWithoutPictures(tile) && !!card.busy &&
             (counted ? card.pictureTotal > 0 : pagesDone && !Number.isSafeInteger(card.elapsedSeconds));
         $(prefix + 'cards-pictures-row').hidden = !shown;
         const bar = $(prefix + 'cards-pictures');
@@ -1429,7 +1436,8 @@
         $('setup-progress').hidden = true;
         $('setup-title').textContent = t('setup.title', { game: tile.desc.displayName });
         const baseOnly = tile.desc.updateVersion === '';
-        $('setup-lede').textContent = baseOnly ? t('setup.baseOnly') + ' ' + t(tile.desc.key === 'show24intl' ? 'game.intlDemo' : 'game.offlineDemo') : t('setup.intro');
+        $('setup-lede').textContent = !baseOnly ? t('setup.intro') : cardsSupported(tile) ? t('setup.baseOnly') :
+            t('setup.baseOnly') + ' ' + t(tile.desc.key === 'show24intl' ? 'game.intlDemo' : 'game.offlineDemo');
         $('setup-update').hidden = baseOnly;
         $('setup-install-step').textContent = baseOnly ? '2' : '3';
         $('setup-update-label').textContent = baseOnly ? '' : t('setup.update', { version: tile.desc.updateVersion });
