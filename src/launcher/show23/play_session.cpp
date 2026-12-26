@@ -543,7 +543,8 @@ namespace show23
             const auto output = open_log(log, inherit);
             auto args = game.build_server_arguments
                 ? game.build_server_arguments(request, server_data.path, options.ports.front(), prepare)
-                : std::vector<std::wstring>{script.path.native(), prepare ? L"gen-certs" : L"run",
+                // UTF-8: the server prints its folders, and a name outside the Windows language would end it.
+                : std::vector<std::wstring>{L"-X", L"utf8", script.path.native(), prepare ? L"gen-certs" : L"run",
                     L"--install", request.install.native()};
             if (!prepare && !request.server_stop_file.empty())
                 args.push_back(L"--stop-file=" + request.server_stop_file.native());

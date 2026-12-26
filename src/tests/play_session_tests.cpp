@@ -329,6 +329,12 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> given)
         (std::wstring_view(given[6]) == L"gen-certs" || std::wstring_view(given[6]) == L"run");
     std::vector<wchar_t*> plain(given.begin(), given.end());
     if (service) plain.erase(plain.begin() + 1, plain.begin() + 5);
+    // Shows 23 and 24: "python -X utf8 olserver.py gen-certs|run ...". Without UTF-8 it is refused below.
+    else if (python && given.size() > 4 && (std::wstring_view(given[4]) == L"gen-certs" || std::wstring_view(given[4]) == L"run"))
+    {
+        if (std::wstring_view(given[1]) != L"-X" || std::wstring_view(given[2]) != L"utf8") return 94;
+        plain.erase(plain.begin() + 1, plain.begin() + 3);
+    }
     const std::span<wchar_t*> args(plain);
     const bool engine = image.filename() == "bb-probe.exe";
     if (!python && !engine) return std::nullopt;
