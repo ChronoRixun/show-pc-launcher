@@ -11,7 +11,9 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 import zipfile
 
@@ -219,6 +221,236 @@ class OutsideGames(unittest.TestCase):
         # The release index's check must not accept this list, whoever signed it.
         with self.assertRaises(mirror["Failure"]):
             mirror["check_index"](self.list.read_bytes(), (self.out / "outside-games.json.sig").read_bytes(), [der[12:]])
+
+
+class Upload(unittest.TestCase):
+    """The whole way out and back with a local Git folder as the site. Nothing here may reach a real address."""
+    BASE = "https://releases.example/v1"
+    OTHER = bytes([22]) * 32
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="outside-upload-test-", ignore_cleanup_errors=True)
+        self.addCleanup(temp.cleanup)
+        self.temp = Path(temp.name)
+        self.origin, self.site = self.temp / "origin.git", self.temp / "site"
+        self.git(None, "init", "--quiet", "--bare", "-b", "main", self.origin)
+        self.git(None, "clone", "--quiet", self.origin, self.site)
+        for key, value in (("user.name", "Example Publisher"), ("user.email", "publisher@example.com")):
+            self.git(self.site, "config", "--local", key, value)
+        (self.site / "CNAME").write_text("releases.example\n")
+        (self.site / "v1").mkdir()
+        (self.site / "v1/other.json").write_text("{}")
+        self.git(self.site, "add", ".")
+        self.git(self.site, "commit", "--quiet", "-m", "Site")
+        self.git(self.site, "push", "--quiet", "origin", "HEAD:main")
+        self.git(self.site, "branch", "--quiet", "--set-upstream-to=origin/main")
+        self.start = self.head()
+        self.keys = [base64.b64encode(mirror["ed25519_public_key"](SEED)).decode()]
+        self.approved = self.temp / "approved.json"
+        self.on_github = {}
+        # Whoever forgets to pass the local stand-ins gets an error instead of the real place.
+        for name in ("fetch_live",):
+            original = mirror[name]
+            mirror[name] = lambda *_: (_ for _ in ()).throw(AssertionError("a test asked the real address"))
+            self.addCleanup(mirror.__setitem__, name, original)
+        original = tool.github_assets
+        tool.github_assets = lambda *_: (_ for _ in ()).throw(AssertionError("a test asked GitHub"))
+        self.addCleanup(setattr, tool, "github_assets", original)
+
+    def git(self, folder, *arguments):
+        where = ["-C", str(folder)] if folder else []
+        return subprocess.run(["git", *where, "-c", "commit.gpgsign=false", *map(str, arguments)], capture_output=True, check=True).stdout
+
+    def head(self):
+        return self.git(self.origin, "rev-parse", "main").decode().strip()
+
+    def fetch(self, url):
+        """The site: serves what the origin holds, as GitHub Pages does."""
+        self.assertTrue(url.startswith(self.BASE + "/"), url)
+        try:
+            return self.git(self.origin, "show", "main:v1/" + url.rsplit("/", 1)[1])
+        except subprocess.CalledProcessError:
+            raise tool.urllib.error.HTTPError(url, 404, "Not Found", {}, None) from None
+
+    def version(self, number, game="show16", repo="kelvin-quida/mlb-16-recomp", **more):
+        name, digest = f"Example-{number}-win64.zip", hashlib.sha256(number.encode()).hexdigest()
+        self.on_github.setdefault((repo, number), {})[name] = (1000, digest)
+        return {"tag": number, "version": number, "name": name, "size": 1000, "sha256": digest, "min_launcher": "1.9.17", **more}
+
+    def make(self, releases, withdrawn=(), offered=True, seed=SEED, name="next", previous=True, extra=(), days=14):
+        out = self.temp / name
+        games = [{"game": "show16", "repo": "kelvin-quida/mlb-16-recomp", "offered": offered, "releases": releases, "withdrawn": list(withdrawn)}, *extra]
+        self.approved.write_text(json.dumps({"games": games}), encoding="utf-8")
+        live = self.temp / "live.json"
+        with contextlib.suppress(tool.urllib.error.HTTPError):
+            live.write_bytes(self.fetch(self.BASE + "/outside-games.json"))
+        code, text = run("build", "--approved", self.approved, "--out", out, "--days", days, *(["--previous", live] if previous and live.exists() else []))
+        self.assertEqual(code, 0, text)
+        return self.sign(out / "outside-games.json", seed)
+
+    def sign(self, path, seed=SEED):
+        path.with_name(path.name + ".sig").write_bytes(base64.b64encode(mirror["ed25519_sign"](seed, tool.DOMAIN + path.read_bytes())) + b"\n")
+        return path
+
+    def upload(self, path, publish=None, fetch=None, wait=20, base=None, pub=None):
+        lines = []
+        args = SimpleNamespace(list=str(path), site=str(self.site), publish=publish, wait=wait, base_url=base or self.BASE, pub=pub or self.keys)
+        done = tool.upload(args, fetch=fetch or self.fetch, assets=lambda repo, tag: self.on_github.get((repo, tag), {}),
+                           sleep=lambda _: None, log=lines.append)
+        return done, "\n".join(lines)
+
+    def publish(self, path):
+        done, text = self.upload(path, hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertTrue(done, text)
+        return text
+
+    def restore(self, *flags):
+        text = io.StringIO()
+        args = SimpleNamespace(site=str(self.site), out=str(self.temp / "back"), off="--off" in flags, now=None, base_url=self.BASE, pub=self.keys)
+        with contextlib.redirect_stdout(text):
+            tool.restore(args, fetch=self.fetch)
+        path = self.temp / "back/outside-games.json"
+        self.assertFalse(path.with_name(path.name + ".sig").exists(), "never signed by itself")
+        return path, json.loads(path.read_bytes()), text.getvalue()
+
+    def refused(self, pattern, path, *args, **more):
+        before = self.head(), self.git(self.site, "rev-parse", "HEAD"), self.git(self.site, "status", "--porcelain")
+        with self.assertRaisesRegex(tool.Failure, pattern):
+            self.upload(path, *args, **more)
+        self.assertEqual((self.head(), self.git(self.site, "rev-parse", "HEAD"), self.git(self.site, "status", "--porcelain")), before)
+
+    def test_without_the_word_nothing_changes(self):
+        path = self.make([self.version("0.5.2", needs=["avx2"])])
+        done, text = self.upload(path)
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.assertFalse(done)
+        self.assertIn(f"DRY RUN: nothing was changed. This list's SHA-256, which --publish needs: {digest}", text)
+        self.assertIn("would run: git push --quiet origin HEAD", text)
+        self.assertIn("+ show16 (kelvin-quida/mlb-16-recomp): version 0.5.2", text)
+        self.assertIn("needs avx2", text)
+        self.assertEqual((self.head(), self.git(self.site, "status", "--porcelain")), (self.start, b""))
+        self.assertFalse((self.site / "v1/outside-games.json").exists())
+        # Another list's word, a part of it, or just "yes" isn't enough.
+        for word in ("yes", digest[:12], digest.upper(), hashlib.sha256(b"").hexdigest()):
+            self.refused("must be the SHA-256 the dry run printed", path, word)
+
+    def test_publish_reads_back_and_the_second_time_does_nothing(self):
+        path = self.make([self.version("0.5.2")])
+        slow = []
+
+        def fetch(url):  # the site still serves the old state for a while, and the signature comes last
+            slow.append(url)
+            if len(slow) < 4:
+                raise tool.urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+            return self.fetch(url)
+        done, text = self.upload(path, hashlib.sha256(path.read_bytes()).hexdigest(), fetch=fetch)
+        self.assertTrue(done)
+        self.assertIn("LIVE and read back: sequence 1", text)
+        self.assertEqual(self.fetch(self.BASE + "/outside-games.json"), path.read_bytes())
+        files = self.git(self.origin, "show", "--name-only", "--format=%an|%B", "main").decode().split()
+        self.assertEqual(files[-2:], ["v1/outside-games.json", "v1/outside-games.json.sig"])
+        self.assertNotIn("-by:", " ".join(files).lower())
+        after = self.head()
+        self.assertEqual(self.upload(path, "anything")[1].split(":")[0], "already live")
+        self.assertEqual(self.head(), after)
+
+    def test_a_bad_list_never_gets_to_the_site(self):
+        self.publish(self.make([self.version("0.5.1")]))
+        good = [self.version("0.5.2")]
+        self.refused("signature does not verify", self.make(good, seed=self.OTHER))
+        path = self.make(good)
+        path.write_bytes(path.read_bytes().replace(b'"offered": true', b'"offered": false'))
+        self.refused("signature does not verify", path)
+        self.refused("isn't higher than the live list's 1", self.make(good, name="fresh", previous=False))
+        stranger = self.make(good, extra=[{"game": "show99", "repo": "a/b", "offered": True, "releases": [], "withdrawn": []}])
+        self.refused("doesn't know show99", stranger)
+        # GitHub has another file than the one in the list, or none.
+        path = self.make(good)
+        self.on_github["kelvin-quida/mlb-16-recomp", "0.5.2"] = {good[0]["name"]: (1000, "0" * 64)}
+        self.refused("on GitHub", path)
+        self.on_github["kelvin-quida/mlb-16-recomp", "0.5.2"] = {}
+        self.refused("missing", path)
+
+    def test_an_address_in_trouble_is_not_an_empty_one(self):
+        path = self.make([self.version("0.5.2")])
+        word = hashlib.sha256(path.read_bytes()).hexdigest()
+
+        def broken(url):
+            raise tool.urllib.error.HTTPError(url, 503, "Unavailable", {}, None)
+        self.refused("can't be read", path, word, fetch=broken)
+
+        def offline(url):
+            raise tool.urllib.error.URLError("no connection")
+        self.refused("can't be read", path, word, fetch=offline)
+
+    def test_the_real_address_takes_no_other_key(self):
+        path = self.make([self.version("0.5.2")])
+        self.refused("only checked with the launcher's own keys", path, base=mirror["BASE_URL"])
+        # And with the launcher's own keys this test list is refused before anything is asked.
+        with self.assertRaisesRegex(tool.Failure, "signature does not verify"):
+            tool.upload(SimpleNamespace(list=str(path), site=str(self.site), publish=None, wait=0, base_url=mirror["BASE_URL"], pub=None))
+
+    def test_a_push_that_fails_leaves_no_commit_behind(self):
+        path = self.make([self.version("0.5.2")])
+        hook = self.origin / "hooks/pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n", newline="\n")
+        hook.chmod(0o755)
+        self.refused("git push", path, hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertFalse((self.site / "v1/outside-games.json").exists())
+
+    def test_a_site_somebody_works_in_is_left_alone(self):
+        path = self.make([self.version("0.5.2")])
+        word = hashlib.sha256(path.read_bytes()).hexdigest()
+        (self.site / "stray.txt").write_text("x")
+        self.refused("uncommitted changes", path, word)
+        self.git(self.site, "add", "stray.txt")
+        self.git(self.site, "commit", "--quiet", "-m", "Not pushed")
+        self.refused("never pushed", path, word)
+
+    def test_pushed_but_not_served_is_said(self):
+        path = self.make([self.version("0.5.2")])
+
+        def old(url):
+            raise tool.urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        with self.assertRaisesRegex(tool.Failure, "pushed, but the site doesn't serve it after 20 s"):
+            self.upload(path, hashlib.sha256(path.read_bytes()).hexdigest(), fetch=old)
+        self.assertEqual(self.upload(path)[1].split(":")[0], "already live")
+
+    def test_the_way_back_brings_the_last_other_content_with_a_higher_number(self):
+        first = [self.version("0.5.1")]
+        self.publish(self.make(first))
+        self.publish(self.make(first))  # the weekly signing: the same content again
+        self.publish(self.make([self.version("0.5.2"), *first], withdrawn=["0.5.0"],
+                               extra=[{"game": "show15", "repo": "kelvin-quida/mlb-15-recomp", "offered": True, "withdrawn": ["0.8.1"],
+                                       "releases": [self.version("0.8.2", repo="kelvin-quida/mlb-15-recomp")]}]))
+        self.publish(self.make([self.version("0.5.2"), *first], withdrawn=["0.5.0"],
+                               extra=[{"game": "show15", "repo": "kelvin-quida/mlb-15-recomp", "offered": True, "withdrawn": ["0.8.1"],
+                                       "releases": [self.version("0.8.2", repo="kelvin-quida/mlb-15-recomp")]}]))
+        path, document, text = self.restore()
+        self.assertEqual(document["sequence"], 5)
+        self.assertIn("from sequence 4 to the content of sequence 2", text)
+        games = {game["game"]: game for game in document["games"]}
+        self.assertEqual([release["version"] for release in games["show16"]["releases"]], ["0.5.1"])
+        self.assertEqual(games["show16"]["withdrawn"], ["0.5.0"], "what turned out bad since then stays bad")
+        self.assertEqual((games["show15"]["offered"], games["show15"]["withdrawn"]), (False, ["0.8.1"]))
+        self.assertIn("LIVE and read back: sequence 5", self.publish(self.sign(path)))
+
+    def test_the_way_back_never_offers_a_version_withdrawn_since(self):
+        self.publish(self.make([self.version("0.5.1")]))
+        self.publish(self.make([self.version("0.5.2")], withdrawn=["0.5.1"]))
+        game = self.restore()[1]["games"][0]
+        self.assertEqual((game["releases"], game["withdrawn"]), ([], ["0.5.1"]))
+
+    def test_switching_everything_off(self):
+        with self.assertRaisesRegex(tool.Failure, "no list is live"):
+            self.restore("--off")
+        self.publish(self.make([self.version("0.5.2")], withdrawn=["0.5.0"]))
+        with self.assertRaisesRegex(tool.Failure, "no earlier list"):
+            self.restore()
+        path, document, _ = self.restore("--off")
+        self.assertEqual([(game["offered"], game["withdrawn"]) for game in document["games"]], [(False, ["0.5.0"])])
+        self.on_github.clear()  # the reason may be that the files are gone
+        self.publish(self.sign(path))
 
 
 if __name__ == "__main__":

@@ -18,6 +18,18 @@ Commands:
           to its file list, so that no version gets listed which players can't install. Refuses files
           that look like parts of a game or like a disc key, and names every file to look at by hand.
           Reads only: nothing is unpacked to disk or started, and a value is never printed.
+  upload  --site CHECKOUT [--publish SHA256] [--wait SECONDS] DIR/outside-games.json
+          Without --publish it changes nothing and says what it would do. Either way it first checks the
+          signature with the launcher's own keys, that every game is one the launcher knows, that the
+          sequence is higher than the live list's, and that each listed ZIP has the same name, size and
+          SHA-256 on GitHub. --publish needs the list's own SHA-256, which the dry run prints, so exactly
+          the list somebody has looked at goes out. Then it commits and pushes the list with its signature
+          in the release list site's checkout, and reads both back until the site serves these bytes.
+  restore --site CHECKOUT --out DIR [--off]
+          The way back. Writes a new, unsigned list with the content of the last different one that was
+          live. Launchers refuse a lower sequence than they have seen, so the old file itself can't come
+          back. Versions withdrawn since then stay withdrawn. --off instead keeps the live content and
+          switches every game off. Then sign and upload it like any other list.
 
 APPROVED.json: {"games": [{"game", "repo", "offered", "releases": [{"tag", "version", "name", "size",
 "sha256", "min_launcher"}], "withdrawn": ["0.4.9"]}]}
@@ -31,8 +43,13 @@ import json
 from pathlib import Path
 import re
 import runpy
+import shlex
+import shutil
+import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import zipfile
 
 MIRROR = runpy.run_path(str(Path(__file__).with_name("mirror-index.py")))
@@ -178,12 +195,16 @@ def build(args):
     if args.previous and not previous.is_file():
         raise Failure(f"{previous} does not exist")
     sequence = parse_list(previous.read_bytes())["sequence"] + 1 if previous.is_file() else 1
-    now = parse_now(args.now)
+    write_list(out, games, sequence, parse_now(args.now), args.days)
+
+
+def write_list(out, games, sequence, now, days):
     document = {"schema": 1, "kind": "show-pc-outside-games", "sequence": sequence, "generated": MIRROR["utc"](now),
-                "expires": MIRROR["utc"](now + args.days * 24 * 3600), "games": games}
+                "expires": MIRROR["utc"](now + days * 24 * 3600), "games": games}
     body = (json.dumps(document, indent=1, ensure_ascii=True) + "\n").encode("ascii")
     parse_list(body)
-    out.mkdir(parents=True, exist_ok=True)
+    target = Path(out) / FILE_NAME
+    target.parent.mkdir(parents=True, exist_ok=True)
     target.with_name(FILE_NAME + ".sig").unlink(missing_ok=True)
     target.write_bytes(body)
     print(f"wrote {target}: sequence {sequence}, {len(games)} games, expires {document['expires']}")
@@ -336,6 +357,193 @@ def check_zip(args):
         print(f"LOOK AT {line}")
 
 
+def upload_keys(args):
+    """The launcher's own keys. Another key is only for tests, never for the real address."""
+    real = args.base_url.rstrip("/") == MIRROR["BASE_URL"]
+    if args.pub and real:
+        raise Failure("lists for the real address are only checked with the launcher's own keys; leave out --pub")
+    return MIRROR["read_public_keys"](args.pub) if args.pub else MIRROR["launcher_keys"]()
+
+
+def site_checkout(path):
+    site = Path(path)
+    if not (site / ".git").exists() or not (site / "CNAME").is_file():
+        raise Failure(f"--site must be the checkout of the release list site (with CNAME), not {site}")
+    return site
+
+
+def live_list(args, keys, fetch):
+    """The list players get now with its bytes, or (None, None) when there is none yet. An address that can't
+    be read is a failure: it must never look like "no list yet"."""
+    address = f"{args.base_url.rstrip('/')}/{FILE_NAME}"
+    try:
+        body = fetch(address)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None, None
+        raise Failure(f"{address} can't be read: {error}") from None
+    except (urllib.error.URLError, OSError) as error:
+        raise Failure(f"{address} can't be read: {error}") from None
+    try:
+        signature = fetch(address + ".sig")
+    except (urllib.error.URLError, OSError) as error:
+        raise Failure(f"{address}.sig can't be read: {error}") from None
+    return check_list(body, signature, keys, now=0), (body, signature)  # an expired one counts too
+
+
+def github_assets(repo, tag):
+    """What GitHub says about a published release's files: name -> (size, SHA-256)."""
+    result = subprocess.run(["gh", "api", f"repos/{repo}/releases/tags/{tag}"], capture_output=True, text=True, encoding="utf-8", check=False)
+    if result.returncode:
+        raise Failure(f"{repo} {tag}: GitHub doesn't show this release: {result.stderr.strip()[:200]}")
+    release = json.loads(result.stdout)
+    if release.get("draft"):
+        raise Failure(f"{repo} {tag} is still a draft")
+    return {asset["name"]: (asset["size"], (asset.get("digest") or "").removeprefix("sha256:")) for asset in release.get("assets") or []}
+
+
+def content(document):
+    """What a list offers, version by version, as short lines."""
+    lines = []
+    for game in document["games"] if document else []:
+        head = f"{game['game']} ({game['repo']})"
+        lines.append(f"{head}: {'offered' if game['offered'] else 'switched off'}")
+        lines += [f"{head}: version {release['version']}, {release['size']} bytes, {release['sha256']}, launcher {release['min_launcher']}, "
+                  f"needs {', '.join(release.get('needs', [])) or 'nothing'}" for release in game["releases"]]
+        lines += [f"{head}: withdrawn {version}" for version in game["withdrawn"]]
+    return lines
+
+
+def upload(args, fetch=None, assets=None, sleep=None, log=print):
+    fetch, assets, sleep = fetch or MIRROR["fetch_live"], assets or github_assets, sleep or time.sleep
+    path = Path(args.list)
+    if path.name != FILE_NAME:
+        raise Failure(f"the list must be called {FILE_NAME}")
+    keys = upload_keys(args)
+    body, signature = path.read_bytes(), path.with_name(FILE_NAME + ".sig").read_bytes()
+    digest = hashlib.sha256(body).hexdigest()
+    document = check_list(body, signature, keys)
+    known = known_programs()
+    for game in document["games"]:
+        if known.get(game["game"], (None,))[0] != game["repo"]:
+            raise Failure(f"the launcher doesn't know {game['game']} from {game['repo']}")
+    site = site_checkout(args.site)
+    live, live_files = live_list(args, keys, fetch)
+    if live_files == (body, signature):
+        log(f"already live: sequence {document['sequence']}, expires {document['expires']}")
+        return False
+    if live and document["sequence"] <= live["sequence"]:
+        raise Failure(f"sequence {document['sequence']} isn't higher than the live list's {live['sequence']}; build it with --previous")
+    for game in document["games"]:
+        for release in game["releases"] if game["offered"] else []:
+            found = assets(game["repo"], release["tag"]).get(release["name"])
+            if found != (release["size"], release["sha256"]):
+                raise Failure(f"{game['game']} {release['version']}: on GitHub {release['name']} is {found or 'missing'}, "
+                              f"in the list {(release['size'], release['sha256'])}")
+    log(f"checked: signature, games, sequence {live['sequence'] if live else 'none'} -> {document['sequence']}, every offered ZIP as on GitHub")
+    old, new = content(live), content(document)
+    for line in [f"- {line}" for line in old if line not in new] + [f"+ {line}" for line in new if line not in old] or ["the same content as the live list"]:
+        log(f"  {line}")
+    log(f"  valid until {document['expires']}")
+    folder = MIRROR["SITE_FOLDER"]
+    names = [f"{folder}/{FILE_NAME}", f"{folder}/{FILE_NAME}.sig"]
+    commands = [["pull", "--ff-only", "--quiet"], ["add", "--", *names],
+                ["commit", "--quiet", "-m", f"Update the list of outside games ({document['sequence']})", "--", *names],
+                ["push", "--quiet", "origin", "HEAD"]]
+    if not args.publish:
+        for command in commands:
+            log("would run: git " + shlex.join(command))
+        log(f"DRY RUN: nothing was changed. This list's SHA-256, which --publish needs: {digest}")
+        return False
+    if args.publish != digest:
+        raise Failure("--publish must be the SHA-256 the dry run printed for exactly this list; nothing was changed")
+
+    git = MIRROR["git"]
+    identity = MIRROR["publisher"](site)
+    if git(site, "status", "--porcelain", capture=True).strip():
+        raise Failure(f"{site} has uncommitted changes; commit or discard them first")
+    git(site, *commands[0])
+    if git(site, "rev-list", "--count", "@{upstream}..HEAD", capture=True).strip() != "0":
+        raise Failure(f"{site} has commits that were never pushed; look at them first")
+    target = site / folder / FILE_NAME
+    if (target.read_bytes() if target.is_file() else None) != (live_files[0] if live_files else None):
+        raise Failure("the site's checkout and the live list differ; somebody may just be publishing. Nothing was changed")
+    before = git(site, "rev-parse", "HEAD", capture=True).strip()
+    try:
+        target.parent.mkdir(exist_ok=True)
+        shutil.copyfile(path, target)
+        shutil.copyfile(path.with_name(FILE_NAME + ".sig"), target.with_name(FILE_NAME + ".sig"))
+        if (target.read_bytes(), target.with_name(FILE_NAME + ".sig").read_bytes()) != (body, signature):
+            raise Failure("the list changed while it was being published")
+        for command in commands[1:3]:
+            git(site, *command, identity=identity)
+        git(site, *commands[3])
+    except BaseException:
+        # The checkout was clean, so this only takes back what was just added. Otherwise the next upload of
+        # another list would push it along.
+        git(site, "reset", "--hard", "--quiet", before)
+        raise
+    log(f"pushed {git(site, 'rev-parse', '--short', 'HEAD', capture=True).strip()}")
+    waited = 0
+    while True:
+        try:
+            served = live_list(args, keys, fetch)
+        except Failure:
+            served = None, None  # the list and its signature don't always change at the same moment
+        if served[1] == (body, signature):
+            break
+        if waited >= args.wait:
+            raise Failure(f"pushed, but the site doesn't serve it after {args.wait} s. Run the same command again later: it says so once the list is live")
+        sleep(10)
+        waited += 10
+    check_list(*served[1], keys, min_sequence=document["sequence"])
+    log(f"LIVE and read back: sequence {document['sequence']}, valid until {document['expires']}. The way back: restore")
+    return True
+
+
+def file_at(site, commit, name):
+    """The exact bytes of a file in an earlier commit, or None."""
+    result = subprocess.run(["git", "-C", str(site), "show", f"{commit}:{name}"], capture_output=True, check=False)
+    return None if result.returncode else result.stdout
+
+
+def restore(args, fetch=None):
+    keys = upload_keys(args)
+    site = site_checkout(args.site)
+    live, live_files = live_list(args, keys, fetch or MIRROR["fetch_live"])
+    if not live:
+        raise Failure("no list is live, so there is nothing to go back from")
+    now = parse_now(args.now)
+    if args.off:
+        games = [{**game, "offered": False} for game in live["games"]]
+    else:
+        name = f"{MIRROR['SITE_FOLDER']}/{FILE_NAME}"
+        commits = MIRROR["git"](site, "log", "--format=%H", "--", name, capture=True).split()
+        if not commits or file_at(site, commits[0], name) != live_files[0]:
+            raise Failure("the site's checkout isn't at the live list; run git pull --ff-only in it first")
+        before = None
+        for commit in commits[1:]:
+            body, signature = file_at(site, commit, name), file_at(site, commit, name + ".sig")
+            if body is None or signature is None:
+                continue
+            earlier = check_list(body, signature, keys, now=0)
+            if earlier["games"] != live["games"]:  # signing the same content again every week is no change
+                before = earlier
+                break
+        if not before:
+            raise Failure("no earlier list with another content was ever live. --off switches the games off instead")
+        withdrawn = {game["game"]: game["withdrawn"] for game in live["games"]}
+        games = []
+        for game in before["games"]:
+            bad = list(dict.fromkeys(game["withdrawn"] + withdrawn.pop(game["game"], [])))
+            games.append({**game, "withdrawn": bad, "releases": [release for release in game["releases"] if release["version"] not in bad]})
+        # A game that came later is switched off, not forgotten: who has it still hears about bad versions.
+        games += [{**game, "offered": False} for game in live["games"] if game["game"] in withdrawn]
+        print(f"going back from sequence {live['sequence']} to the content of sequence {before['sequence']}")
+    write_list(args.out, games, live["sequence"] + 1, now, 14)
+    print("not signed yet: sign it, then upload it (the dry run shows the difference)")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -366,6 +574,22 @@ def main(argv=None):
     command.add_argument("--program", help=argparse.SUPPRESS)  # tests
     command.add_argument("zip")
     command.set_defaults(run=check_zip)
+    command = commands.add_parser("upload")
+    command.add_argument("--site", required=True)
+    command.add_argument("--publish", metavar="SHA256")
+    command.add_argument("--wait", type=int, default=300)
+    command.add_argument("--base-url", default=MIRROR["BASE_URL"], help=argparse.SUPPRESS)  # tests
+    command.add_argument("--pub", action="append", help=argparse.SUPPRESS)  # tests
+    command.add_argument("list")
+    command.set_defaults(run=upload)
+    command = commands.add_parser("restore")
+    command.add_argument("--site", required=True)
+    command.add_argument("--out", required=True)
+    command.add_argument("--off", action="store_true")
+    command.add_argument("--now", help=argparse.SUPPRESS)
+    command.add_argument("--base-url", default=MIRROR["BASE_URL"], help=argparse.SUPPRESS)  # tests
+    command.add_argument("--pub", action="append", help=argparse.SUPPRESS)  # tests
+    command.set_defaults(run=restore)
     args = parser.parse_args(argv)
     try:
         args.run(args)
