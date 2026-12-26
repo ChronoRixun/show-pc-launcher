@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.16-beta.8 (Beta)
+
+- **MLB The Show 26, copies of your progress:** after a new **Set up** the launcher offers the newest copy that really holds your progress. Copies with only your name and settings are marked and no longer count towards the ten that are kept.
+- **PS4 games:** after you go back to **Stable** with **Restore previous engine and server**, the beta is no longer offered as an update.
+- **Quiver Launcher and RecompLauncher:** **MLB The Show 26 > Settings** says when uninstalling the launcher there would also remove your saves.
+- Coming MLB The Show 26 betas can require a newer launcher.
+
 ## 1.9.16-beta.7 (Beta)
 
 - **MLB The Show 26, copies of your progress:** if a save disappears, the last copy that still has it stays until the save is back. **MLB The Show 26 > Settings** marks it.
