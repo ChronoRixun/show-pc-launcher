@@ -607,6 +607,21 @@ test('outside games: a game that runs without its local server says so, only whi
     }
 });
 
+test('outside games: a version with a local server names its author, and links to the author\'s release', async () => {
+    const view = open({ status: { ...ready, hasServer: true, notes: '0.9.0' } });
+    await show(view);
+    const author = /^PC version by (.+?)\. /.exec(view.id('outside-credit').textContent)[1];
+    assert.equal(view.id('outside-has-server').textContent, `With Diamond Dynasty, played alone on this PC. The local server for it is ${author}'s work too.`);
+    assert.equal(view.id('outside-release').textContent, "What's new in 0.9.0");
+    view.id('outside-release').click();
+    await settle();
+    assert.equal(view.sent('open-outside-page').at(-1).payload.page, 'release');
+    view.set({ hasServer: false, notes: '' });
+    await view.window.OutsideView.refresh();
+    assert.equal(view.id('outside-has-server').hidden, true);
+    assert.equal(view.id('outside-release').hidden, true);
+});
+
 const lines = view => ['outside-status', 'outside-first-start', 'outside-error', 'outside-copy-status']
     .map(name => view.id(name)).filter(element => !element.hidden).map(element => element.textContent).join(' | ');
 const shown = async status => {

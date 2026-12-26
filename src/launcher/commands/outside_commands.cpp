@@ -51,9 +51,9 @@ namespace commands::outside_commands
             std::optional<outside::copy_result> copy, refused;
             // How the last Play ended ("" before the first one), and the program's exit code.
             std::string play_end, play_found;
-            // Whether the installed version copies the game's large files, and which version that was read for.
-            std::string data_version;
-            bool copies_data = true;
+            // What the installed version's record says, and which version that was read for.
+            std::string known_version, tag;
+            bool copies_data = true, has_server{};
             // The server beside the last started program: "" when it has none, "ready", "needsFolder" or "failed".
             std::string server;
             std::uint32_t exit_code{};
@@ -358,15 +358,22 @@ namespace commands::outside_commands
                 rapidjson::Value(value.data(), static_cast<rapidjson::SizeType>(value.size()), a), a);
         }
 
+        // Call with the entry locked.
+        void know_version(session& entry, const std::string& version)
+        {
+            if (entry.known_version == version && !version.empty()) return;
+            const auto installed = outside::read_package(root_of(entry), version);
+            entry.copies_data = !installed || installed->copies_data;
+            entry.has_server = installed && installed->server;
+            // The tag becomes a part of an address.
+            entry.tag = installed && (installed->tag == version || installed->tag == "v" + version) ? installed->tag : std::string{};
+            entry.known_version = installed ? version : std::string{};
+        }
+
         // What a start of the installed version still has to copy from the player's folder. Call with the entry locked.
         outside::game_data data_of(session& entry, const std::string& version)
         {
-            if (entry.data_version != version)
-            {
-                const auto installed = outside::read_package(root_of(entry), version);
-                entry.copies_data = !installed || installed->copies_data;
-                entry.data_version = installed ? version : std::string{};
-            }
+            know_version(entry, version);
             return entry.copies_data && entry.copy && entry.copy->problem.empty() ?
                 outside::look_at_game_data(entry.copy->folder, saves_of(entry), entry.game->copy.title_id) : outside::game_data{};
         }
@@ -438,6 +445,9 @@ namespace commands::outside_commands
             const bool offered = entry.answer && entry.answer->found;
             add(response, "latest", offered ? entry.answer->found->version : std::string{}, a);
             response.AddMember("size", offered ? entry.answer->found->size : 0, a);
+            // The version the page speaks of: the one on offer, else the installed one.
+            response.AddMember("hasServer", offered ? entry.answer->found->server.has_value() : entry.has_server, a);
+            add(response, "notes", offered ? entry.answer->found->version : entry.tag.empty() ? std::string{} : selected.current, a);
             rapidjson::Value lacks(rapidjson::kArrayType);
             if (offered)
                 for (const auto& need : entry.pc.missing) lacks.PushBack(rapidjson::Value(need.c_str(), a), a);
@@ -743,11 +753,18 @@ namespace commands::outside_commands
         ui.add_command("open-outside-page", [](const rapidjson::Value& value, rapidjson::Document& response)
         {
             response.SetBool(false);
-            const auto* entry = find(value);
+            auto* entry = find(value);
             if (!entry || game_channel_commands::offline_mode()) return;
             const auto page = string(value, "page");
             auto address = L"https://github.com/" + utils::string::convert(std::string(entry->game->repo));
             if (page == "help") address += L"/issues";
+            else if (page == "release")
+            {
+                std::lock_guard lock(entry->mutex);
+                const auto& tag = entry->answer && entry->answer->found ? entry->answer->found->tag : entry->tag;
+                if (tag.empty()) return;
+                address += L"/releases/tag/" + utils::string::convert(tag);
+            }
             else if (page != "project") return;
             response.SetBool(open(address));
         });

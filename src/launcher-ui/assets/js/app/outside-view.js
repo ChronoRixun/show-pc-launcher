@@ -107,6 +107,7 @@
         }
         $('outside-art').textContent = 'M' + (/(\d+)/.exec(desc.displayName) || ['', ''])[1];
         $('outside-credit').textContent = t('outside.credit', { author });
+        setText('outside-has-server', status.hasServer ? t('outside.hasServer', { author }) : '');
         $('outside-copy').textContent = t('outside.ownCopy', { id: desc.titleId, version: desc.playableVersion });
         setText('outside-original', desc.outside.original ? t('outside.original', { title: desc.outside.original }) : '');
         $('outside-source').textContent = t('outside.source', { author });
@@ -181,6 +182,8 @@
         }
         for (const id of ['outside-setup-start', 'outside-folder-pick', 'outside-image-pick', 'outside-eboot-pick']) $(id).disabled = busy;
         $('outside-project').hidden = $('outside-help').hidden = !!status.offline;
+        $('outside-release').hidden = !!status.offline || !status.notes;
+        $('outside-release').textContent = t('outside.release', { version: status.notes });
     }
 
     // With `again`, a copy that couldn't be used is looked at once more: its drive may be connected now.
@@ -318,6 +321,7 @@
         }
         bind('outside-project', () => run('open-outside-page', { game: view.key, page: 'project' }));
         bind('outside-copy-project', () => run('open-outside-page', { game: view.key, page: 'project' }));
+        bind('outside-release', () => run('open-outside-page', { game: view.key, page: 'release' }));
         bind('outside-help', () => run('open-outside-page', { game: view.key, page: 'help' }));
     }
 
