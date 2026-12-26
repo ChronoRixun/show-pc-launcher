@@ -17,6 +17,7 @@ namespace games
                              std::string_view bundled_version, show23::resolution resolution)
     {
         const auto runtime = parts::read_runtime(install);
+        const auto* shape = parts::server_shape(runtime, game);
         const auto engine = runtime.error.empty() && !runtime.root.empty()
             ? parts::component_folder(runtime, parts::id::emulator) : install / "runtime" / bundled_version / "emulator";
         const auto presence = game.inspect(install);
@@ -28,7 +29,7 @@ namespace games
         request.offline_only = parts::offline_only(runtime);
         if (&game == &show24intl)
             request.server_version = runtime.root.empty() ? std::string(bundled_version) : runtime.root.filename().string();
-        const auto plan = game.build_launch_plan(request, {
+        const auto plan = (shape ? shape : &game)->build_launch_plan(request, {
             native(engine / game.engine_executable), native(cache / "boot-linked.bin"), native(cache / "content.bin"),
             native(base), native(profile / "engine"), native(profile / "engine" / "user"),
             native(profile / "server" / game.server_credentials), native(install / "data" / "logs")});

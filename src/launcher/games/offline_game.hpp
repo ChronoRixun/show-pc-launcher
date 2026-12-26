@@ -80,11 +80,12 @@ namespace show23
 
         static play_result play(const play_request& request, const play_options& options)
         {
-            if (!request.offline_only) return {"offlineRequired"};
+            const auto* shape = request.offline_only ? &Game : Game.service_shape;
+            if (!shape) return {"offlineRequired"};
             utils::named_mutex activity(Game.activity_mutex);
             if (!activity.try_lock(options.activity_wait)) return {"busyOther"};
             std::unique_lock lock(activity, std::adopt_lock);
-            return run_game_play(Game, request, options);
+            return run_game_play(*shape, request, options);
         }
 
         static launch_plan build_launch_plan(const play_request& given, const launch_paths& paths)

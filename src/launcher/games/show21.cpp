@@ -25,6 +25,20 @@ namespace games
         // The modules, content, replies and message tables of the server that runs beside the game.
         constexpr std::array service_files{"card_import.py", "card_link.py", "manual_mode.py", "progress_file.py",
             "pvp_match.py", "roster_decode.py", "content/", "replies/", "tables/"};
+
+        // Show 23's arguments, after Python's own -B.
+        std::vector<std::wstring> service_arguments(const ::show23::play_request& request, const std::filesystem::path&,
+                                                    std::uint16_t, const bool prepare)
+        {
+            return {L"-B", request.server.native(), prepare ? L"gen-certs" : L"run", L"--install", request.install.native()};
+        }
+
+        ::show23::launch_plan service_plan(const ::show23::play_request& request, const ::show23::launch_paths& paths)
+        {
+            auto plan = callbacks::build_launch_plan(request, paths);
+            plan.arguments.insert(plan.arguments.end(), {L"--show21-local-ca", paths.certificate.native()});
+            return plan;
+        }
     }
 
     bool show21_listed()
@@ -92,6 +106,11 @@ namespace games
         game.service_shape = nullptr;
         game.server_script = "olserver.py";
         game.server_files = server_requirements(service_files);
+        game.ports = {10000, 10080};
+        // The test switches of the server and its card importer, and engine settings: none is for a player.
+        game.server_ignored_prefix = L"OLSERVER_;SHAD_;SHOW23_;CARD_IMPORT_;BB_";
+        game.build_server_arguments = service_arguments;
+        game.build_launch_plan = service_plan;
         return game;
     }();
 }

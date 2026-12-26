@@ -1447,6 +1447,15 @@ namespace commands
             });
         }
 
+        // The server gets a stop file of its own for this Play. False when the folder for it is unusable.
+        bool use_stop_file(const games::game_descriptor& game, show23::play_request& request)
+        {
+            const auto run = show23::input_paths::ensure_directory(utils::properties::get_appdata_path() / "data" / "run");
+            if (run.error != show23::input_paths::path_error::none || !run.directory) return false;
+            request.server_stop_file = run.path / std::format("{}-server-stop-{}-{}.txt", game.key, GetCurrentProcessId(), GetTickCount64());
+            return true;
+        }
+
         // A capable set always stops through a file. Show 23 uses the set's pairing configuration.
         // Show 24 also needs a service and a valid name, or Play continues with an offline notice.
         const char* choose_online(const games::game_descriptor& game, show23::play_request& request,
@@ -1458,9 +1467,7 @@ namespace commands
             const auto enabled = capable && show24::online::enabled(game);
             const auto pick = show24::online::choose(capable, enabled, enabled && connected());
             if (!pick.stop_file) return nullptr;
-            const auto run = show23::input_paths::ensure_directory(utils::properties::get_appdata_path() / "data" / "run");
-            if (run.error != show23::input_paths::path_error::none || !run.directory) return "paths";
-            request.server_stop_file = run.path / std::format("{}-server-stop-{}-{}.txt", game.key, GetCurrentProcessId(), GetTickCount64());
+            if (!use_stop_file(game, request)) return "paths";
             if (!pick.online) return nullptr;
             if (&game == &games::show23)
             {
@@ -1574,8 +1581,9 @@ namespace commands
                                 }
                                 const auto runtime = parts::read_runtime(*install);
                                 std::string details;
+                                const auto* shape = parts::server_shape(runtime, descriptor);
                                 verified = parts::verify_play_runtime(runtime, launcher_update::running_version(), details,
-                                    descriptor.server_script);
+                                    descriptor) && shape;
                                 if (verified && runtime.manifests[parts::index(parts::id::profile)]->international_classic !=
                                     descriptor.server_files.international_classic)
                                 {
@@ -1585,7 +1593,7 @@ namespace commands
                                 if (verified)
                                 {
                                     const auto server_folder = parts::component_folder(runtime, parts::id::server);
-                                    const auto server = show23::server_paths(server_folder, descriptor);
+                                    const auto server = show23::server_paths(server_folder, *shape);
                                     const auto engine = parts::component_folder(runtime, parts::id::emulator);
                                     show23::play_request request{*install, game.record->base.path,
                                         server.python, server.script, engine,
@@ -1606,6 +1614,9 @@ namespace commands
                                     if (!request.offline_only && (&descriptor == &games::show23 || &descriptor == &games::show24))
                                         online_refusal = choose_online(descriptor, request, runtime,
                                             engine / descriptor.engine_executable, online_code);
+                                    // The other server of a two-shape game always stops through a file.
+                                    if (shape == descriptor.service_shape && !use_stop_file(descriptor, request))
+                                        online_refusal = "paths";
                                     if (!online_code.empty())
                                     {
                                         std::lock_guard lock(verify.mutex);
@@ -1614,7 +1625,7 @@ namespace commands
                                     const bool edition = &descriptor == &games::show24intl;
                                     const auto supports_mods = descriptor.mods && !edition && parts::supports_mod_overlay(runtime);
                                     show23::play_options options;
-                                    options.ports = descriptor.ports;
+                                    options.ports = shape->ports;
                                     options.ready_timeout = show23::server_ready_timeout(utils::nt::is_wine_environment());
                                     if (&descriptor == &games::show24) options.online_match = &online_match;
                                     options.server_stop_wait = show24::online::stop_wait;
