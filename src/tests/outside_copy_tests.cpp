@@ -104,6 +104,8 @@ namespace
         std::vector<std::pair<std::string, std::string>> fields{{"APP_VER", "01.00"}, {"TITLE_ID", "TEST00016"}, {"VERSION", "01.00"}};
         std::vector<std::string> left_out;
         bool long_names{true}, lower_case{};
+        // The files' first bytes are the ones real discs have.
+        bool real_starts{};
 
         static constexpr std::size_t sector = 2048;
 
@@ -113,6 +115,7 @@ namespace
             std::vector<file> top{{"PARAM.SFO", sfo(fields)}};
             std::vector<file> inner{{"SPECIALWAD.SDAT", "archive"}, {"SPECIALWADHDR.SDAT", "table"}, {"MLBPS3_GD.WAD", std::string(3 * sector, 'g'), 0, true},
                                     {"MLBPS3_GD.WAD", std::string(700, 'G')}, {"MLBPS3_EXT.WAD", std::string(5000, 'e')}};
+            if (real_starts) inner[0].text = std::string("NPD\0", 4) + "archive";
             for (auto* list : {&top, &inner})
                 std::erase_if(*list, [&](const file& entry) { return std::ranges::find(left_out, entry.name) != left_out.end(); });
             std::string disc(40 * sector, '\0');
@@ -289,6 +292,62 @@ TEST(outside_copy_refuses_images_it_cannot_use_with_one_answer)
     CHECK(problem(huge) == "image");
 }
 
+TEST(outside_copy_says_encrypted_only_when_that_is_certain)
+{
+    const copy player;
+    const auto file = player.root / "example.iso";
+    const auto problem = [&](const std::string& bytes)
+    {
+        copy::write(file, bytes);
+        return outside::check_copy(file, {}, reference).problem;
+    };
+    using areas = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
+    const auto with_list = [](std::string disc, const areas& open)
+    {
+        std::string list = number(open.size(), 4, true) + number(0, 4, true);
+        for (const auto& [first, last] : open) list += number(first, 4, true) + number(last, 4, true);
+        return disc.replace(0, list.size(), list);
+    };
+    const auto closed = [](std::string disc, const areas& open, const auto& byte)
+    {
+        for (std::size_t at = 0; at < disc.size(); ++at)
+            if (std::ranges::none_of(open, [&](const auto& area) { return at / 2048 >= area.first && at / 2048 <= area.second; })) disc[at] = byte(at);
+        return disc;
+    };
+    unsigned random = 7;
+    const auto noise = [&](std::size_t) { return random = random * 1664525u + 1013904223u, static_cast<char>(random >> 16); };
+    for (const bool long_names : {true, false})
+    {
+        const auto good = made_image{.long_names = long_names, .real_starts = true}.build();
+        const auto end = static_cast<std::uint32_t>(good.size() / 2048 - 1);
+        // The folders lie in an open area and the files don't, or the folders don't either.
+        for (const areas& open : {areas{{0, 27}, {end, end}}, areas{{0, 19}, {end, end}}, areas{{0, 27}, {42, 42}, {end, end}}})
+        {
+            CHECK(problem(with_list(closed(good, open, noise), open)) == "encryptedImage");
+            // The same list, but everything can be read: decrypted, and the authors' reader still takes it for encrypted.
+            CHECK(problem(with_list(good, open)) == "image");
+            // The same list over an image that was never written completely, or was filled with something else.
+            CHECK(problem(with_list(closed(good, open, [](std::size_t) { return '\0'; }), open)) == "image");
+            CHECK(problem(with_list(closed(good, open, [](const std::size_t at) { return static_cast<char>('a' + at % 26); }), open)) == "image");
+        }
+        // Not a list at all: one area, areas in the wrong order, one that starts too late, far too many.
+        const areas usual{{0, 27}, {end, end}};
+        const auto unreadable = closed(good, usual, noise);
+        for (const areas& wrong : {areas{{0, end}}, areas{{0, 27}, {20, end}}, areas{{0, 27}, {end, 30}}, areas{{5, 27}, {end, end}}})
+            CHECK(problem(with_list(unreadable, wrong)) == "image");
+        CHECK(problem(number(0x7fffffff, 4, true) + unreadable.substr(4)) == "image");
+        CHECK(problem(std::string("Rar!") + unreadable.substr(4)) == "image");
+        // One readable witness is enough to be uncertain.
+        auto mixed = with_list(unreadable, usual);
+        const auto archive = good.find(std::string("NPD\0", 4));
+        mixed.replace(archive, 2048, good.substr(archive, 2048));
+        CHECK(problem(mixed) == "image");
+    }
+    std::string any(300'000, '\0');
+    for (auto& c : any) c = noise(0);
+    CHECK(problem(any) == "image" && problem(with_list(any, {{0, 27}, {100, 140}})) == "image"); // no disc structure
+}
+
 TEST(outside_copy_survives_any_damage_to_a_disc_image)
 {
     // Every byte of the volume descriptors and folders gets other values. Whatever comes out, it has to come
@@ -296,7 +355,7 @@ TEST(outside_copy_survives_any_damage_to_a_disc_image)
     const copy player;
     const auto file = player.root / "example.iso";
     const auto good = made_image{}.build();
-    const std::set<std::string> known{"", "image", "noGame", "damaged", "otherGame", "otherVersion", "incomplete"};
+    const std::set<std::string> known{"", "image", "encryptedImage", "noGame", "damaged", "otherGame", "otherVersion", "incomplete"};
     unsigned random = 20261226;
     const auto next = [&] { return random = random * 1664525u + 1013904223u, random >> 8; };
     for (int round = 0; round < 1500; ++round)
@@ -304,7 +363,7 @@ TEST(outside_copy_survives_any_damage_to_a_disc_image)
         auto bytes = good;
         for (int change = 0; change < 1 + round % 6; ++change)
         {
-            const std::size_t sectors[]{16, 17, 18, 20, 21, 22, 24, 25, 26};
+            const std::size_t sectors[]{0, 16, 17, 18, 20, 21, 22, 24, 25, 26};
             const auto at = sectors[next() % std::size(sectors)] * 2048 + next() % (round % 2 ? 420 : 2048);
             bytes[at] = static_cast<char>(round % 3 ? next() : 0xff);
         }

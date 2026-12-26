@@ -3,6 +3,9 @@
 
 #include "show23/input_bytes.hpp"
 
+#include <initializer_list>
+#include <set>
+
 namespace outside
 {
     namespace
@@ -38,11 +41,65 @@ namespace outside
 
     std::optional<disc_image> disc_image::open(const show23::input_paths::location& file)
     {
+        auto result = read_volume(file);
+        std::string start(4, '\0');
+        // A plain image starts with zeros. The authors' reader takes any other start for an encrypted image.
+        return result && show23::input_paths::read_at(result->file_, 0, start) && !integer(start, 0, 4) ? std::move(result) : std::nullopt;
+    }
+
+    bool disc_image::surely_encrypted(const show23::input_paths::location& file)
+    {
+        const auto image = read_volume(file);
+        std::string first(sector, '\0');
+        if (!image || !show23::input_paths::read_at(image->file_, 0, first)) return false;
+        // The list: how many open areas there are, and the first and last sector of each. Between them it is closed.
+        const auto count = integer(first, 0, 4, true);
+        if (count < 2 || count > (sector - 8) / 8) return false;
+        std::vector<std::pair<std::uint64_t, std::uint64_t>> open_areas;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const std::pair area{integer(first, 8 + i * 8, 4, true), integer(first, 12 + i * 8, 4, true)};
+            if (area.first > area.second || (i ? area.first <= open_areas.back().second : area.first != 0)) return false;
+            open_areas.push_back(area);
+        }
+
+        bool unreadable{};
+        // True when this place shows that the image is readable after all, or is only damaged: then nothing is certain.
+        const auto uncertain = [&](const entry& place, const auto& right)
+        {
+            const auto at = place.parts.front().offset / sector;
+            if (std::ranges::any_of(open_areas, [&](const auto& area) { return at >= area.first && at <= area.second; })) return false; // says nothing
+            std::string block(sector, '\0');
+            if (!show23::input_paths::read_at(image->file_, at * sector, block) || right(std::string_view(block), at)) return true;
+            // Zeros, text or a damaged file aren't encrypted: in random data nearly every value comes up in a sector.
+            if (std::set<char>(block.begin(), block.end()).size() < 240) return true;
+            unreadable = true;
+            return false;
+        };
+        // A folder's first record is the folder itself.
+        const auto folder = [](const std::string_view block, const std::uint64_t at)
+        {
+            return block[0] == 34 && block[32] == 1 && block[33] == 0 && integer(block, 2, 4) == at;
+        };
+        if (uncertain(image->root_, folder)) return false;
+        for (const auto& [path, start] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
+                 {"PS3_GAME", {}}, {"PS3_GAME/PARAM.SFO", {"\0PSF", 4}}, {"PS3_GAME/ICON0.PNG", "\x89PNG"},
+                 {"PS3_GAME/USRDIR", {}}, {"PS3_GAME/USRDIR/EBOOT.BIN", {"SCE\0", 4}}, {"PS3_GAME/USRDIR/SPECIALWAD.SDAT", {"NPD\0", 4}}})
+        {
+            bool damaged{};
+            const auto found = image->find(path, damaged);
+            if (!found || found->directory != start.empty()) continue;
+            if (start.empty() ? uncertain(*found, folder) :
+                    uncertain(*found, [start](const std::string_view block, std::uint64_t) { return block.starts_with(start); })) return false;
+        }
+        return unreadable;
+    }
+
+    std::optional<disc_image> disc_image::read_volume(const show23::input_paths::location& file)
+    {
         if (file.error != show23::input_paths::path_error::none || file.directory || file.pins.empty() || file.length < 17 * sector) return std::nullopt;
         disc_image result{file.pins.back().get(), file.length};
         std::string block(sector, '\0');
-        // A plain image starts with zeros. An encrypted one has the list of its open areas there.
-        if (!show23::input_paths::read_at(result.file_, 0, block) || integer(block, 0, 4)) return std::nullopt;
         bool found{};
         for (std::uint64_t at = 16; at < 32 && (at + 1) * sector <= file.length; ++at)
         {

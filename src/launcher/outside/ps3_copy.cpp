@@ -76,7 +76,7 @@ namespace outside
         std::pair<const char*, std::string> look_into(const paths::location& file, const copy_reference& expected)
         {
             const auto image = disc_image::open(file);
-            if (!image) return {"image", {}};
+            if (!image) return {disc_image::surely_encrypted(file) ? "encryptedImage" : "image", {}};
             bool damaged{};
             const auto info = image->find("PS3_GAME/PARAM.SFO", damaged);
             if (damaged) return {"image", {}};

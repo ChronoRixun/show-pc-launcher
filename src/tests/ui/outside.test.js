@@ -190,9 +190,9 @@ test('outside games: every problem with a copy has its own text in every languag
     await settle();
     for (const language of ['en', 'fr', 'es', 'ru']) {
         view.window.LauncherI18n.setLanguage(language);
-        const texts = ['folder', 'image', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete', 'path', 'eboot',
+        const texts = ['folder', 'image', 'encryptedImage', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete', 'path', 'eboot',
             'ebootEncrypted', 'ebootFormat', 'ebootOther'].map(code => view.window.LauncherI18n.t('outside.copy.' + code));
-        assert.equal(new Set(texts).size, 12);
+        assert.equal(new Set(texts).size, 13);
         assert.equal(texts.some(text => text.startsWith('outside.')), false);
     }
 });
@@ -572,10 +572,13 @@ test('outside games: an .iso says whether it fits, and an unusable one points to
     assert.equal(await said({ setUp: true, image: true }), 'This disc image fits. We only read it; nothing in it was changed.');
     assert.match(await said({ setUp: true, image: false }), /^This copy fits/);
     assert.equal(await said({ copyProblem: 'image' }), "This disc image can't be used here, but the unpacked folder of the same game works.");
-    // Never a reason, in no language: neither what kind of image it is nor what would open it.
+    assert.equal(await said({ copyProblem: 'encryptedImage' }), "This disc image is encrypted, so the launcher can't read it. The unpacked folder of the same game works.");
+    // The general sentence names no reason, and no sentence says what would open an image, in no language.
     const { window } = open();
     for (const language of ['en', 'fr', 'es', 'ru']) {
         window.LauncherI18n.setLanguage(language);
-        assert.doesNotMatch(window.LauncherI18n.t('outside.copy.image'), /encrypt|decrypt|key|chiffr|clé|cifrad|clave|шифр|ключ/i);
+        assert.doesNotMatch(window.LauncherI18n.t('outside.copy.image'), /encrypt|chiffr|cifrad|шифр/i);
+        for (const name of ['image', 'encryptedImage'])
+            assert.doesNotMatch(window.LauncherI18n.t('outside.copy.' + name), /decrypt|\bkey|déchiffr|\bclé|descifr|clave|расшифр|ключ/i);
     }
 });

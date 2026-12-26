@@ -66,6 +66,7 @@
                 "setUp": "Check and use this copy",
                 "checkingCopy": "Checking your copy…",
                 "copy": {
+                    "encryptedImage": "This disc image is encrypted, so the launcher can't read it. The unpacked folder of the same game works.",
                     "imageFits": "This disc image fits. We only read it; nothing in it was changed.",
                     "askAuthor": "What the program needs is described on {{author}}'s project page.",
                     "kept": "The copy you set up before stays in use.",
@@ -1672,6 +1673,7 @@
                 "setUp": "Vérifier et utiliser cet exemplaire",
                 "checkingCopy": "Vérification de votre exemplaire…",
                 "copy": {
+                    "encryptedImage": "Cette image disque est chiffrée, le lanceur ne peut donc pas la lire. Le dossier décompressé du même jeu fonctionne.",
                     "imageFits": "Cette image disque convient. Nous l’avons seulement lue, rien n’a été modifié.",
                     "askAuthor": "La page du projet de {{author}} décrit ce dont le programme a besoin.",
                     "kept": "L’exemplaire configuré auparavant reste utilisé.",
@@ -3278,6 +3280,7 @@
                 "setUp": "Comprobar y usar esta copia",
                 "checkingCopy": "Comprobando tu copia…",
                 "copy": {
+                    "encryptedImage": "Esta imagen de disco está cifrada y el iniciador no puede leerla. La carpeta descomprimida del mismo juego sí funciona.",
                     "imageFits": "Esta imagen de disco es correcta. Solo la hemos leído; no se ha cambiado nada.",
                     "askAuthor": "La página del proyecto de {{author}} describe lo que necesita el programa.",
                     "kept": "La copia que ya tenías configurada sigue en uso.",
@@ -4884,6 +4887,7 @@
                 "setUp": "Проверить и использовать эту копию",
                 "checkingCopy": "Проверка вашей копии…",
                 "copy": {
+                    "encryptedImage": "Этот образ диска зашифрован, поэтому лаунчер не может его прочитать. Распакованная папка той же игры подойдёт.",
                     "imageFits": "Этот образ диска подходит. Мы только прочитали его и ничего не изменили.",
                     "askAuthor": "Что нужно программе, описано на странице проекта (автор: {{author}}).",
                     "kept": "Ранее настроенная копия по-прежнему используется.",

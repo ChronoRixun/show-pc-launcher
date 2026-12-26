@@ -37,7 +37,7 @@ namespace outside
         elf_layout executable;
     };
 
-    // `problem` is empty when the copy fits, else one of: folder, image, noGame, damaged,
+    // `problem` is empty when the copy fits, else one of: folder, image, encryptedImage, noGame, damaged,
     // otherGame, otherVersion, incomplete, path, eboot, ebootEncrypted, ebootFormat, ebootOther.
     // `found` is what was there instead (a title ID, a version or a file name).
     struct copy_result

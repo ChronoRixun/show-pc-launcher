@@ -97,7 +97,7 @@ The layout numbers in `games.hpp` are the ones the authors publish with their pr
 
 **No instructions.** The page says that the program needs the decrypted `EBOOT.ELF` from the player's own copy. A player who doesn't have the right one gets one plain sentence and a button to the author's project page. No text names a tool, a key or a step, and a page test checks that in every language.
 
-**Keys play no part.** The launcher never asks for a disc key, looks for one, reads, stores or logs one. An encrypted disc image is refused with the same sentence as any other image that can't be used, and an encrypted executable is refused as such.
+**Keys play no part.** The launcher never asks for a disc key, looks for one, reads, stores or logs one. An encrypted disc image is refused, and so is an encrypted executable. The page only says that an image is encrypted when that is certain: it starts with the list of its open areas, and the files outside them, whose first bytes are known, are all unreadable and look like random data. A decrypted image can still have the list; the authors' programs don't take it, so it gets the general sentence like every other image that can't be used.
 
 ## Play
 

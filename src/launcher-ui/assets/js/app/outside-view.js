@@ -6,7 +6,7 @@
     const POLL_MS = 400;
     const ERRORS = new Set(['list', 'changed', 'inUse', 'download', 'space', 'install', 'restore', 'restoreWithdrawn', 'failed']);
 
-    const COPY_PROBLEMS = new Set(['folder', 'image', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete',
+    const COPY_PROBLEMS = new Set(['folder', 'image', 'encryptedImage', 'noGame', 'damaged', 'otherGame', 'otherVersion', 'incomplete',
         'path', 'eboot', 'ebootEncrypted', 'ebootFormat', 'ebootOther']);
 
     const PLAY_ENDS = new Set(['inUse', 'library', 'savesBusy', 'unreadable', 'program', 'extra', 'withdrawn', 'savesPath', 'room', 'memory', 'eboot', 'copy', 'unexpected', 'launch', 'files']);
