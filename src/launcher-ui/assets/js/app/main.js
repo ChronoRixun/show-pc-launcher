@@ -2134,6 +2134,12 @@
                 option.value = copy.id;
                 select.appendChild(option);
             }
+            // The closed list cuts long entries off, and the newest copy is chosen: say it where it can be read, too.
+            const lost = $('show26-progress-lost');
+            lost.textContent = '';
+            for (const copy of copies.filter(copy => copy.lostSave))
+                lost.appendChild(make('p', 'set-help', progressDate(copy, true) + ': ' + t('show26Progress.lostSave')));
+            lost.hidden = !copies.some(copy => copy.lostSave);
             select.dataset.copies = signature;
             select.value = copies.some(copy => copy.id === chosen) ? chosen : copies[0]?.id || '';
         }

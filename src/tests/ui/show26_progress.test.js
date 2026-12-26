@@ -113,7 +113,8 @@ test('Show 26 asks before the first Play while the offer is open', async () => {
 
 test('Show 26 settings list the copies and say where they are; with progress nothing can be put back', async () => {
     let progress = true;
-    const view = open(() => info({ progress, copies: [{ ...copy, id: 'two', kind: 'crashed' }, { ...copy, lostSave: true }], result: 'newer' }),
+    let lostSave = true;
+    const view = open(() => info({ progress, copies: [{ ...copy, id: 'two', kind: 'crashed' }, { ...copy, lostSave }], result: 'newer' }),
         { 'put-back-show26-progress': true, 'open-show26-progress': true });
     await settle(view);
     assert.equal(view.id('show26-progress-offer').hidden, true);
@@ -125,16 +126,22 @@ test('Show 26 settings list the copies and say where they are; with progress not
     assert.equal(options.length, 2);
     assert.match(options[0], /24 December 2026.* · after a crash$/);
     assert.match(options[1], /24 December 2026.* · has a save that is missing now$/);
+    // Readable without opening the list, whichever copy is chosen.
+    assert.equal(view.id('show26-progress-copy').value, 'two');
+    assert.equal(view.id('show26-progress-lost').hidden, false);
+    assert.match(view.id('show26-progress-lost').textContent, /^24 December 2026.*: has a save that is missing now$/);
     assert.equal(view.id('show26-progress-put-back').hidden, true);
     view.id('show26-progress-folder').click();
     await settle(view);
     assert.equal(view.sent('open-show26-progress').length, 1);
 
-    progress = false;
+    progress = lostSave = false;
     view.id('game-settings-back').click();
     await settle(view);
     view.id('game-settings-open').click();
     await settle(view);
+    assert.equal(view.id('show26-progress-lost').hidden, true);
+    assert.equal(view.id('show26-progress-lost').textContent, '');
     view.id('show26-progress-copy').value = 'one';
     view.id('show26-progress-put-back').click();
     await settle(view);
