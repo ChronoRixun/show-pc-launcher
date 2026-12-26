@@ -353,6 +353,7 @@ namespace show26_progress
                     if (team == contents::real) return team;
                     if (team == contents::unclear) result = team;
                 }
+                else if (progress_state(path)) result = contents::unclear;
                 if (path.starts_with(savedata))
                 {
                     const auto name = std::string_view(path).substr(savedata.size());

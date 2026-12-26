@@ -885,3 +885,25 @@ TEST(show26_progress_welcome_items_and_trophy_counters_are_not_enough)
     write(at.run / "dd-state.json", R"({"owned_items":{}})");
     check(true);
 }
+
+TEST(show26_progress_set_aside_team_survives_welcome_only_copies)
+{
+    place at;
+    const auto team = at.run / "dd-state.json";
+    const auto aside = at.run / "dd-state.before-reset-20261225.json";
+    write(team, R"({"team":1})");
+    CHECK(at.keep() == kept::made);
+    fs::rename(team, aside);
+    CHECK(at.keep() == kept::made);
+    const auto reset = at.all().front();
+    fs::remove(aside);
+    for (int i = 0; i < 2; ++i)
+    {
+        write(team, i ? R"({"version":1})" : R"({"welcome_claimed":true})");
+        CHECK(at.keep() == kept::made);
+    }
+    const auto page = show26_progress::for_page(at.store, at.all(), "aaaa", "0.1.18");
+    CHECK(!page.empty.contains(reset.id) && page.preferred == reset.id);
+    at.set_up_again();
+    CHECK(at.put(reset.id).empty() && read(aside) == R"({"team":1})");
+}
