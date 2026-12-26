@@ -729,7 +729,7 @@ TEST(show26_warns_only_when_the_data_root_is_too_deep_for_prepare)
     CHECK(show26_install::path_too_long(synthetic(105)) == 105);
 }
 
-TEST(show26_selects_the_newest_release_and_prefers_the_new_index)
+TEST(show26_selects_the_newest_release_and_prefers_the_original_index)
 {
     using release_channel::channel;
     const release_channel::release legacy{"v0.1.5", "0.1.5", false, false, {}, {{"show26-set.json", {}, 1}}};
@@ -742,7 +742,7 @@ TEST(show26_selects_the_newest_release_and_prefers_the_new_index)
     CHECK(chosen && chosen->version == newer.version);
     newer.assets.insert(newer.assets.begin(), release_channel::asset{"set.json", {}, 1});
     newer.assets.push_back({"show26-set.json", {}, 1});
-    CHECK(show26_packages::index_for(newer, true) == "set-v3.json");
+    CHECK(show26_packages::index_for(newer, true) == "set.json");
     CHECK(show26_packages::index_for(newer, false) == "show26-set.json");
     newer.prerelease = true;
     const auto stable = show26_packages::choose({older, newer}, channel::stable, true);
@@ -817,7 +817,6 @@ TEST(show26_download_keeps_the_index_name_and_filters_cached_updates_by_launcher
     const auto older = f.offer("0.1.6");
     CHECK(show26_sets::assemble(f.root, older.json, f.archives).empty());
     auto newer = f.offer("0.1.7");
-    const auto previous = newer.json;
     newer.json.replace(newer.json.find("schema") + 8, 1, "3");
     newer.json.replace(newer.json.find("1.4.0"), 5, "1.9.16-beta.8");
     const auto parsed = show26_sets::parse(newer.json, "set-v3.json");
@@ -840,9 +839,16 @@ TEST(show26_download_keeps_the_index_name_and_filters_cached_updates_by_launcher
     CHECK(before && before->version == older.set.version);
     const auto after = show26_sets::newest(f.root, channel::beta, "1.9.16-beta.8");
     CHECK(after && after->version == newer.set.version);
-    f.put(fetched.package / "set.json", previous);
-    const auto both = show26_sets::cached(f.root, newer.set.version);
-    CHECK(both && both->filename == "set-v3.json");
-    f.put(fetched.package / "set-v3.json", previous);
+    const auto cached = show26_sets::folder(f.root, older.set.version);
+    const release_channel::release mixed{"v0.1.6", "0.1.6", true, false, {},
+        {{"set-v3.json", {}, 1}, {"set.json", {}, 1}}};
+    CHECK(show26_packages::index_for(mixed, true) == older.set.filename);
+    CHECK(show26_sets::fetch(f.root, older, {}, copy_download).error.empty());
+    CHECK(!fs::exists(cached / "set-v3.json"));
+    f.put(cached / "set-v3.json", newer.json);
+    const auto both = show26_sets::cached(f.root, older.set.version);
+    CHECK(both && both->filename == "set.json");
+    CHECK(show26_sets::fetch(f.root, older, {}, copy_download).error.empty());
+    f.put(fetched.package / "set-v3.json", older.json);
     CHECK(!show26_sets::cached(f.root, newer.set.version));
 }

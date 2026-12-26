@@ -91,10 +91,10 @@ namespace show26_sets
 
         bool verified(const fs::path& package, const manifest& set, const std::string_view json)
         {
-            if (set.filename == index)
+            if (set.filename == index_v3)
             {
-                const auto newer = paths::inspect(package / index_v3, true);
-                if (newer.error != paths::path_error::none || newer.present) return false;
+                const auto original = paths::inspect(package / index, true);
+                if (original.error != paths::path_error::none || original.present) return false;
             }
             if (versions::read_record(package / set.filename, show26_packages::manifest_limit) != json ||
                 versions::read_record(package / "show26-package.json") != descriptor(set.version)) return false;
@@ -218,9 +218,9 @@ namespace show26_sets
     {
         if (!versions::valid_version(version)) return {};
         const auto package = folder(packages, version);
-        const auto newer = paths::inspect(package / index_v3, true);
-        if (newer.error != paths::path_error::none || newer.directory) return {};
-        const auto filename = newer.present ? index_v3 : index;
+        const auto original = paths::inspect(package / index, true);
+        if (original.error != paths::path_error::none || original.directory) return {};
+        const auto filename = original.present ? index : index_v3;
         const auto json = versions::read_record(package / filename, show26_packages::manifest_limit);
         auto set = parse(json, filename);
         if (!set || set->version != version ||

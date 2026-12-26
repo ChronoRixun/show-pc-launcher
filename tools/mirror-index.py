@@ -787,6 +787,9 @@ def check_version(args, log=print):
     if not version_of(args.tag):
         raise Failure(f"{args.tag!r} is not a release tag")
     check_release_version(args.tag)
+    names = {Path(path).name for path in args.files}
+    if {"set.json", "set-v3.json"} <= names:
+        raise Failure("A release cannot carry both multipart indexes; use set-v3.json alone")
     for path in map(Path, args.files):
         if path.name not in SET_FILES:
             raise Failure(f"{path} is not a set file ({', '.join(SET_FILES)})")

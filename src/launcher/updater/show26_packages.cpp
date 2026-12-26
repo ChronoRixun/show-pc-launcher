@@ -204,8 +204,8 @@ namespace show26_packages
 
     std::string_view index_for(const release_channel::release& release, const bool multipart)
     {
-        if (multipart && release.find(show26_sets::index_v3)) return show26_sets::index_v3;
         if (multipart && release.find(show26_sets::index)) return show26_sets::index;
+        if (multipart && release.find(show26_sets::index_v3)) return show26_sets::index_v3;
         return release.find(set_file) ? set_file : "";
     }
 

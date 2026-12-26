@@ -221,6 +221,18 @@ class Tool(unittest.TestCase):
                 code, output = run("check-version", "--tag", "v0.1.16", path)
                 self.assertEqual(code, 0 if valid else 1, output)
 
+    def test_show26_rejects_both_multipart_index_names(self):
+        tag = "v0.1.16"
+        files = []
+        for name, schema in (("set.json", 2), ("set-v3.json", 3)):
+            path = self.temp / name
+            path.write_text(json.dumps({"schema": schema, "game": "show26", "version": "0.1.16",
+                                        "min_launcher": "1.4.0"}), encoding="utf-8")
+            files.append(path)
+        code, output = run("check-version", "--tag", tag, *files)
+        self.assertEqual(code, 1)
+        self.assertIn("use set-v3.json alone", output)
+
     def test_new_index_supplies_part_checksums(self):
         tag = "v0.1.16"
         digest = "a" * 64
