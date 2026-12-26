@@ -924,6 +924,25 @@ TEST(show26_progress_damaged_team_cannot_be_mistaken_for_welcome_state)
     CHECK(at.put(original.id).empty() && at.state() == R"({"team":1234})");
 }
 
+TEST(show26_progress_thinning_does_not_trust_the_page_check)
+{
+    place at;
+    const auto team = at.run / "dd-state.json";
+    write(team, R"({"team":1234})");
+    CHECK(at.keep() == kept::made);
+    const auto original = at.all().front();
+    const auto blob = at.blob(original, "dd-state.json");
+    const auto written = fs::last_write_time(blob);
+    CHECK(show26_progress::for_page(at.store, at.all(), "aaaa", "0.1.18").preferred == original.id);
+    write(blob, R"({"version":1})"); // the same size and time, other bytes
+    fs::last_write_time(blob, written);
+    write(team, R"({"welcome_claimed":true})");
+    CHECK(at.keep() == kept::made);
+    write(blob, R"({"team":1234})");
+    at.set_up_again();
+    CHECK(at.put(original.id).empty() && at.state() == R"({"team":1234})");
+}
+
 TEST(show26_progress_blob_changes_invalidate_the_page_check)
 {
     place at;

@@ -101,7 +101,7 @@ namespace show26_progress
             };
             if (!remember) return verify();
 
-            // The page and retention share checks across polls. Restoring always reads the bytes again.
+            // Only the page remembers checks across polls. Deleting and restoring copies always read the bytes again.
             struct checked_blob
             {
                 std::uint64_t size;
@@ -294,7 +294,7 @@ namespace show26_progress
         class conditions
         {
         public:
-            explicit conditions(const fs::path& store) : store_(store) {}
+            explicit conditions(const fs::path& store, const bool remember = false) : store_(store), remember_(remember) {}
             condition operator()(const copy& value)
             {
                 auto result = condition::whole;
@@ -309,7 +309,7 @@ namespace show26_progress
             condition operator()(const file& item)
             {
                 const auto [entry, added] = known_.try_emplace({item.sha256, item.size});
-                if (added) entry->second = blob_condition(store_, item, true);
+                if (added) entry->second = blob_condition(store_, item, remember_);
                 const auto state = entry->second;
                 if (state == condition::unclear) known_.erase(entry);
                 return state;
@@ -317,6 +317,7 @@ namespace show26_progress
 
         private:
             const fs::path& store_;
+            const bool remember_;
             std::map<std::pair<std::string, std::uint64_t>, condition> known_;
         };
 
@@ -879,14 +880,14 @@ namespace show26_progress
     {
         const auto mine = of_line(all, line);
         if (mine.size() < 2) return {};
-        conditions check(store);
+        conditions check(store, true);
         return last_of_lost(store, mine, having::likely, true, check).whole;
     }
 
     page_info for_page(const fs::path& store, const std::vector<copy>& all, const std::string& line, const std::string& version)
     {
         page_info page;
-        conditions check(store);
+        conditions check(store, true);
         page.lost = last_of_lost(store, of_line(all, line), having::likely, true, check).whole;
         std::vector<std::pair<const copy*, contents>> candidates;
         for (const auto& value : all)
