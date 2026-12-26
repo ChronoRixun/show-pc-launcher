@@ -339,7 +339,7 @@ namespace show26_progress
         }
 
         // Check names first. Only a candidate for the page needs its saves and hashes checked.
-        contents names_in(const fs::path& store, const copy& value)
+        contents names_in(const fs::path& store, const copy& value, conditions& check)
         {
             auto result = contents::nothing;
             for (const auto& item : value.files)
@@ -366,10 +366,10 @@ namespace show26_progress
                 else if ((path.starts_with("_sd/") && path != "_sd/savedata.blocks" && path != "_sd/savedata.param") ||
                     path.starts_with("_sd_mem/") || path.starts_with("_sd_backup/")) result = contents::unclear;
             }
+            // Only a verified copy can be discarded as empty. Old keeper files are skipped on restore.
             if (result == contents::nothing)
                 for (const auto& item : value.files)
-                    if (!utils::string::to_lower(item.path).starts_with(keeper) &&
-                        paths::inspect(blob(store, item.sha256), true, true).error != paths::path_error::none)
+                    if (!utils::string::to_lower(item.path).starts_with(keeper) && check(item) != condition::whole)
                         return contents::unclear;
             return result;
         }
@@ -534,7 +534,7 @@ namespace show26_progress
             for (const auto& value : all)
             {
                 bool stays{};
-                if (names_in(store, value) == contents::nothing)
+                if (names_in(store, value, check) == contents::nothing)
                     stays = kept_empty.insert(value.line).second;
                 else if (value.good())
                 {
@@ -865,7 +865,7 @@ namespace show26_progress
         std::vector<std::pair<const copy*, contents>> candidates;
         for (const auto& value : all)
         {
-            const auto names = names_in(store, value);
+            const auto names = names_in(store, value, check);
             if (names == contents::nothing) page.empty.insert(value.id);
             else if (!version.empty() && release_channel::compare(value.version, version) <= 0)
                 candidates.emplace_back(&value, names);

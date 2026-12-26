@@ -907,3 +907,21 @@ TEST(show26_progress_set_aside_team_survives_welcome_only_copies)
     at.set_up_again();
     CHECK(at.put(reset.id).empty() && read(aside) == R"({"team":1})");
 }
+
+TEST(show26_progress_damaged_team_cannot_be_mistaken_for_welcome_state)
+{
+    place at;
+    const auto team = at.run / "dd-state.json";
+    write(team, R"({"team":1234})");
+    CHECK(at.keep() == kept::made);
+    const auto original = at.all().front();
+    const auto blob = at.blob(original, "dd-state.json");
+    write(blob, R"({"version":1})");
+    const auto page = show26_progress::for_page(at.store, at.all(), "aaaa", "0.1.18");
+    CHECK(!page.empty.contains(original.id) && page.preferred.empty());
+    write(team, R"({"welcome_claimed":true})");
+    CHECK(at.keep() == kept::made);
+    write(blob, R"({"team":1234})");
+    at.set_up_again();
+    CHECK(at.put(original.id).empty() && at.state() == R"({"team":1234})");
+}
