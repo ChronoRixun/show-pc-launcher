@@ -17,6 +17,7 @@ function open(cardStatus, language = 'en', play = null) {
                 'get-games': [{ key: 'show21', displayName: 'MLB The Show 21', updateVersion: '',
                     features: { cardImport: true, setupPackages: false }, commands: { status: 'get-show21', ...(play ? { play: 'play-show21', playStatus: 'get-play', stopPlay: 'stop-play' } : {}) } }],
                 'get-play': play && play(),
+                'play-show21': true,
                 // The page never offers Start over for Show 21, even if a reply said so.
                 'get-show21': { ready: true, setUp: true, startOver: true },
                 'get-card-import': cards,
@@ -41,6 +42,7 @@ test('Show 21 says that a long first server start is normal', async () => {
     const view = open(beta, 'en', () => ({ phase }));
     const notice = () => view.id('game-source-notice').textContent;
     await view.clock.advance(0);
+    view.id('play').click();
     await view.clock.advance(5000);
     assert.doesNotMatch(notice(), /few minutes/);
     await view.clock.advance(7000);
