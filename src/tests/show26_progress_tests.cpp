@@ -792,16 +792,27 @@ TEST(show26_progress_prefers_known_saves_then_unknown_ones)
 {
     place at;
     const auto preferred = [&] { return show26_progress::for_page(at.store, at.all(), "aaaa", "0.1.18").preferred; };
-    for (const auto* kind : {"CARR", "FRAN", "SLID", "FUTURE"})
+    for (const auto* kind : {"CARR", "FRAN", "PLYF", "ROST", "CPLY", "CTEAM", "LOGO", "STAD", "SLID", "FUTURE"})
     {
         at.set_up_again();
-        complete_save(at.run / "_sd/savedata" / (std::string(kind) + "0001"), kind);
-        CHECK(at.keep(ending::closed, "bbbb") == kept::made);
-        if (std::string_view(kind) != "FUTURE") CHECK(preferred() == at.all().front().id);
+        complete_save(at.run / "_sd/savedata" / (std::string(kind) + "0123456789ABCDEF"), kind);
+        CHECK(at.keep(ending::closed, std::to_string(at.now)) == kept::made);
+        if (std::string_view(kind) != "FUTURE")
+        {
+            const auto only = at.all().front();
+            CHECK(show26_progress::for_page(at.store, {only}, "aaaa", "0.1.18").preferred == only.id);
+        }
     }
     const auto known = at.all()[1].id;
+    CHECK(preferred() == known);
     CHECK(preferred() == known && show26_progress::has_progress(at.run));
     CHECK(at.put(known) == "progress");
+    for (const auto* name : {"CARR0123456789ABCDE", "CTEAM0123456789ABCDEF0"})
+    {
+        at.set_up_again();
+        complete_save(at.run / "_sd/savedata" / name, name);
+        CHECK(at.keep(ending::closed, std::to_string(at.now)) == kept::made && preferred() == known);
+    }
     at.set_up_again();
     write(at.run / "dd-state.json", R"({"state":1})");
     CHECK(at.keep() == kept::made);
@@ -845,4 +856,32 @@ TEST(show26_progress_empty_copies_do_not_use_a_slot_on_either_line)
     for (const auto* line : {"aaaa", "bbbb"})
         CHECK(std::ranges::count_if(all, [&](const auto& value) { return value.line == line && !page.empty.contains(value.id); }) == 10);
     CHECK(page.preferred == all[1].id);
+}
+
+TEST(show26_progress_welcome_items_and_trophy_counters_are_not_enough)
+{
+    place at;
+    at.start_only();
+    const auto check = [&](const bool empty)
+    {
+        CHECK(at.keep() == kept::made);
+        const auto newest = at.all().front();
+        const auto page = show26_progress::for_page(at.store, {newest}, "aaaa", "0.1.18");
+        CHECK(page.empty.contains(newest.id) == empty);
+        CHECK(page.preferred.empty() == empty);
+    };
+    write(at.run / "dd-state.json", R"({"version":1,"owned_items":{"541001":1,"541004":1}})");
+    check(true);
+    CHECK(show26_progress::has_progress(at.run));
+    write(at.run / "_trophy/1_2.txt", "earned");
+    check(false);
+    fs::remove(at.run / "_trophy/1_2.txt");
+    write(at.run / "dd-state.json", R"({"team":{}})");
+    check(false);
+    write(at.run / "dd-state.json", R"({"owned_items":{"541005":1}})");
+    check(false);
+    write(at.run / "dd-state.json", R"({"owned_items":[]})");
+    check(false);
+    write(at.run / "dd-state.json", R"({"owned_items":{}})");
+    check(true);
 }

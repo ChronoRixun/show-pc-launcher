@@ -294,17 +294,51 @@ namespace show26_progress
             std::map<std::pair<std::string, std::uint64_t>, condition> known_;
         };
 
-        constexpr std::array save_kinds{"carr", "fran", "slid"};
+        constexpr std::array save_kinds{"carr", "fran", "plyf", "rost", "cply", "cteam", "logo", "stad", "slid"};
         constexpr std::string_view savedata = "_sd/savedata/";
 
         bool real_kind(const std::string_view name)
         {
-            const auto digit = name.find_first_of("0123456789");
-            return digit != name.npos && std::ranges::find(save_kinds, name.substr(0, digit)) != save_kinds.end();
+            if (name.size() <= 16 || name.substr(name.size() - 16).find_first_not_of("0123456789abcdef") != name.npos) return false;
+            return std::ranges::find(save_kinds, name.substr(0, name.size() - 16)) != save_kinds.end();
+        }
+
+        bool earned_trophy(const std::string_view path)
+        {
+            if (!path.starts_with("_trophy/") || !path.ends_with(".txt")) return false;
+            const auto name = path.substr(8, path.size() - 12);
+            const auto split = name.find('_');
+            return split != name.npos && split != 0 && split + 1 < name.size() &&
+                name.substr(0, split).find_first_not_of("0123456789") == name.npos &&
+                name.substr(split + 1).find_first_not_of("0123456789") == name.npos;
+        }
+
+        enum class contents { real, unclear, nothing };
+
+        contents team_in(const fs::path& store, const file& item)
+        {
+            constexpr std::array keys{"version", "starting_stubs", "welcome_claimed", "packs", "next_pack_id", "owned_items", "no_sell_items"};
+            constexpr std::array cards{"541001", "541002", "541003", "541004"};
+            if (!item.size || item.size > 64 * 1024 * 1024) return contents::real;
+            const auto text = versions::read_record(blob(store, item.sha256), 64 * 1024 * 1024);
+            if (text.size() != item.size) return contents::unclear;
+            rapidjson::Document doc;
+            doc.Parse<rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag>(text.data(), text.size());
+            if (doc.HasParseError() || !doc.IsObject()) return contents::real;
+            for (const auto& member : doc.GetObject())
+            {
+                const std::string_view key(member.name.GetString(), member.name.GetStringLength());
+                if (std::ranges::find(keys, key) == keys.end()) return contents::real;
+                if (key != "owned_items") continue;
+                if (!member.value.IsObject()) return contents::real;
+                for (const auto& card : member.value.GetObject())
+                    if (std::ranges::find(cards, std::string_view(card.name.GetString(), card.name.GetStringLength())) == cards.end())
+                        return contents::real;
+            }
+            return contents::nothing;
         }
 
         // Check names first. Only a candidate for the page needs its saves and hashes checked.
-        enum class contents { real, unclear, nothing };
         contents names_in(const fs::path& store, const copy& value)
         {
             auto result = contents::nothing;
@@ -312,12 +346,20 @@ namespace show26_progress
             {
                 const auto path = utils::string::to_lower(item.path);
                 if (path.starts_with(keeper)) continue;
-                if (path == "dd-state.json") return contents::real;
+                if (item.size && earned_trophy(path)) return contents::real;
+                if (path == "dd-state.json")
+                {
+                    const auto team = team_in(store, item);
+                    if (team == contents::real) return team;
+                    if (team == contents::unclear) result = team;
+                }
                 if (path.starts_with(savedata))
                 {
                     const auto name = std::string_view(path).substr(savedata.size());
                     if (name.starts_with("plya") || name.starts_with("sett")) continue;
-                    if (real_kind(name.substr(0, name.find('/')))) return contents::real;
+                    const auto slash = name.find('/');
+                    if (item.size && slash != name.npos && name.substr(slash + 1) == "save_000" &&
+                        real_kind(name.substr(0, slash))) return contents::real;
                     result = contents::unclear;
                 }
                 else if ((path.starts_with("_sd/") && path != "_sd/savedata.blocks" && path != "_sd/savedata.param") ||
@@ -847,7 +889,12 @@ namespace show26_progress
                     if (kind == contents::real)
                     {
                         const auto saves = saves_of(store, wanted, having::likely, check);
-                        if (!saves.names.contains("dd-state") && !std::ranges::any_of(saves.names, real_kind))
+                        const bool other = std::ranges::any_of(wanted.files, [&](const file& item)
+                        {
+                            const auto path = utils::string::to_lower(item.path);
+                            return (item.size && earned_trophy(path)) || (path == "dd-state.json" && team_in(store, item) == contents::real);
+                        });
+                        if (!other && !std::ranges::any_of(saves.names, real_kind))
                         {
                             names = contents::unclear;
                             continue;
