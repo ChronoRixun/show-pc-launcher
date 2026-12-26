@@ -37,8 +37,6 @@ function shownText(view) {
 
 test('Show 21 0.1.2 shows no cards at all and keeps its offline note', async () => {
     const view = open(offline);
-    // Nothing flashes up before the first answer either.
-    assert.equal(view.send('start-card-import').length, 0);
     await view.clock.advance(0);
     assert.equal(view.id('cards-panel').hidden, true);
     assert.equal(view.id('cards-unavailable').hidden, true);
@@ -52,6 +50,13 @@ test('Show 21 0.1.2 shows no cards at all and keeps its offline note', async () 
     view.id('import-cards').click();
     await view.clock.advance(0);
     assert.equal(view.send('start-card-import').length, 0);
+});
+
+test('Show 21 shows no cards while it is not known which version is installed', async () => {
+    const view = open(undefined);
+    await view.clock.advance(0);
+    assert.equal(view.id('cards-panel').hidden, true);
+    assert.equal(view.id('cards-download').hidden, true);
 });
 
 test('Show 21 with Diamond Dynasty offers the cards and drops the offline note', async () => {
