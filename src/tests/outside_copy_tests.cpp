@@ -8,6 +8,7 @@
 #include <cwchar>
 #include <fstream>
 #include <map>
+#include <set>
 
 // The check of a player's PS3 copy (docs/outside-games.md) against made-up folders. The executables
 // here are headers with zeros behind them; nothing in them comes from a game.
