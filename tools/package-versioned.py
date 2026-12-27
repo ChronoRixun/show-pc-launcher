@@ -145,6 +145,8 @@ GAMES["show21"]["service"] = {
                "roster_decode.py", "python/python.exe", "README.md", "LICENSE.txt"},
     "server_folders": ("content/CUSA25016/", "replies/", "tables/"), "server_extra": frozenset(),
     "server_roots": {"python", "content", "replies", "tables"}}
+# Show 22's has the same files with its own content.
+GAMES["show22"]["service"] = {**GAMES["show21"]["service"], "server_folders": ("content/CUSA29733/", "replies/", "tables/")}
 # The International Classic carries a published Show 24 server part unchanged, face import included.
 GAMES["show24intl"] = {**GAMES["show24"], "server_extra": GAMES["show24"]["server_extra"] | {"face_import.py"}}
 
