@@ -1,0 +1,243 @@
+{
+ "format": {
+  "size": 3289,
+  "layout": "ef33f3d2e8f7520025c453dabc9e0a480c778325dc3723a357c1583bb2f02809",
+  "players": 5,
+  "begins": "LE90",
+  "tokens_at": 1361,
+  "most": 25000
+ },
+ "cases": {
+  "good": {
+   "why": "an ordinary career with 300 tokens",
+   "result": "ok",
+   "tokens": 300,
+   "player": [
+    "MADE",
+    "TESTER"
+   ],
+   "title": "Made Tester, Catcher, Spring Game 2",
+   "unpacked": "023dfb98d702389560d77aaa257508204d59d533c2618283bdb180460623ae34",
+   "after": {
+    "0": "11ad2515ad87f4eb2696c0bdee50dc70e5bd157ec8353f71a6917b457944c9be",
+    "1": "2130a5c9676fc84fc5933fe26d1c325f1e5551abef7ef44c11323d324058f413",
+    "255": "2662590caba5eb43246eb43eb905e5f6d9b240862b062f3b976607f491a86b1f",
+    "256": "71065e2698b236acc1cf886d2b680bab35475700bfaf1139d9b3d732ff41b7b9",
+    "25000": "d103be318a964971bc7263b91c2fe01e207946a01b2d98545ab98f8b9cca27d7"
+   }
+  },
+  "good-level-1": {
+   "why": "the same, packed another way",
+   "result": "ok",
+   "tokens": 300,
+   "player": [
+    "MADE",
+    "TESTER"
+   ],
+   "title": "Made Tester, Catcher, Spring Game 2",
+   "unpacked": "023dfb98d702389560d77aaa257508204d59d533c2618283bdb180460623ae34",
+   "after": {
+    "0": "11ad2515ad87f4eb2696c0bdee50dc70e5bd157ec8353f71a6917b457944c9be",
+    "1": "2130a5c9676fc84fc5933fe26d1c325f1e5551abef7ef44c11323d324058f413",
+    "255": "2662590caba5eb43246eb43eb905e5f6d9b240862b062f3b976607f491a86b1f",
+    "256": "71065e2698b236acc1cf886d2b680bab35475700bfaf1139d9b3d732ff41b7b9",
+    "25000": "d103be318a964971bc7263b91c2fe01e207946a01b2d98545ab98f8b9cca27d7"
+   }
+  },
+  "good-level-9": {
+   "why": "the same, packed another way",
+   "result": "ok",
+   "tokens": 300,
+   "player": [
+    "MADE",
+    "TESTER"
+   ],
+   "title": "Made Tester, Catcher, Spring Game 2",
+   "unpacked": "023dfb98d702389560d77aaa257508204d59d533c2618283bdb180460623ae34",
+   "after": {
+    "0": "11ad2515ad87f4eb2696c0bdee50dc70e5bd157ec8353f71a6917b457944c9be",
+    "1": "2130a5c9676fc84fc5933fe26d1c325f1e5551abef7ef44c11323d324058f413",
+    "255": "2662590caba5eb43246eb43eb905e5f6d9b240862b062f3b976607f491a86b1f",
+    "256": "71065e2698b236acc1cf886d2b680bab35475700bfaf1139d9b3d732ff41b7b9",
+    "25000": "d103be318a964971bc7263b91c2fe01e207946a01b2d98545ab98f8b9cca27d7"
+   }
+  },
+  "good-0-tokens": {
+   "why": "no tokens",
+   "result": "ok",
+   "tokens": 0,
+   "player": [
+    "MADE",
+    "TESTER"
+   ],
+   "title": "Made Tester, Catcher, Spring Game 2",
+   "unpacked": "11ad2515ad87f4eb2696c0bdee50dc70e5bd157ec8353f71a6917b457944c9be",
+   "after": {
+    "0": "11ad2515ad87f4eb2696c0bdee50dc70e5bd157ec8353f71a6917b457944c9be",
+    "1": "2130a5c9676fc84fc5933fe26d1c325f1e5551abef7ef44c11323d324058f413",
+    "255": "2662590caba5eb43246eb43eb905e5f6d9b240862b062f3b976607f491a86b1f",
+    "256": "71065e2698b236acc1cf886d2b680bab35475700bfaf1139d9b3d732ff41b7b9",
+    "25000": "d103be318a964971bc7263b91c2fe01e207946a01b2d98545ab98f8b9cca27d7"
+   }
+  },
+  "good-40000-tokens": {
+   "why": "more than we set: no sign, shown as 40000",
+   "result": "ok",
+   "tokens": 40000,
+   "player": [
+    "MADE",
+    "TESTER"
+   ],
+   "title": "Made Tester, Catcher, Spring Game 2",
+   "unpacked": "db3318ecfafd5888d7aa938636e611bbbc62c0c25aa136bc621ea61e20f39a10",
+   "after": {
+    "0": "11ad2515ad87f4eb2696c0bdee50dc70e5bd157ec8353f71a6917b457944c9be",
+    "1": "2130a5c9676fc84fc5933fe26d1c325f1e5551abef7ef44c11323d324058f413",
+    "255": "2662590caba5eb43246eb43eb905e5f6d9b240862b062f3b976607f491a86b1f",
+    "256": "71065e2698b236acc1cf886d2b680bab35475700bfaf1139d9b3d732ff41b7b9",
+    "25000": "d103be318a964971bc7263b91c2fe01e207946a01b2d98545ab98f8b9cca27d7"
+   }
+  },
+  "good-title-utf8": {
+   "why": "a title that is not English",
+   "result": "ok",
+   "tokens": 300,
+   "player": [
+    "MADE",
+    "TESTER"
+   ],
+   "title": "Made Tester, 포수, 2026",
+   "unpacked": "023dfb98d702389560d77aaa257508204d59d533c2618283bdb180460623ae34",
+   "after": {
+    "0": "11ad2515ad87f4eb2696c0bdee50dc70e5bd157ec8353f71a6917b457944c9be",
+    "1": "2130a5c9676fc84fc5933fe26d1c325f1e5551abef7ef44c11323d324058f413",
+    "255": "2662590caba5eb43246eb43eb905e5f6d9b240862b062f3b976607f491a86b1f",
+    "256": "71065e2698b236acc1cf886d2b680bab35475700bfaf1139d9b3d732ff41b7b9",
+    "25000": "d103be318a964971bc7263b91c2fe01e207946a01b2d98545ab98f8b9cca27d7"
+   }
+  },
+  "good-other-player": {
+   "why": "for Undo: another player in the same save",
+   "result": "ok",
+   "tokens": 300,
+   "player": [
+    "MADE",
+    "SOMEONE NEW"
+   ],
+   "title": "Made Tester, Catcher, Spring Game 2",
+   "unpacked": "bda0882fc003f56ea58007b8293552ac293ea67bee561de8cc612bbf52e7d971",
+   "after": {
+    "0": "170ba52e9c7feb3ff9217e001dc45a59fe1a69f295675e31a807e4c20b66a2b2",
+    "1": "b97ba35d949ac5b9aaf252f8bd3f2967e5282c2066d655e72b361952dcb3b3fd",
+    "255": "ea22446fa3f2f05be3907dc6eaea5bcd2e0b296bacbf377f0bf0102b90054b5f",
+    "256": "8711777e228133fc0c13ff27130eb0501a614523da3ada6a4abd2f3dbcf4c624",
+    "25000": "338d4608426fef0f9619c36f5ca611740aa323288485d0ae47c8debfc502ff20"
+   }
+  },
+  "meta-wrong": {
+   "why": "META is not the hash of SAVE_000",
+   "result": "damaged",
+   "model": "SAVE_000 and META do not belong together (damaged, or the game is saving right now)"
+  },
+  "meta-short": {
+   "why": "META has 31 bytes",
+   "result": "damaged",
+   "model": "SAVE_000 and META do not belong together (damaged, or the game is saving right now)"
+  },
+  "meta-of-the-unpacked": {
+   "why": "META is the hash of the unpacked data",
+   "result": "damaged",
+   "model": "SAVE_000 and META do not belong together (damaged, or the game is saving right now)"
+  },
+  "no-meta": {
+   "why": "META is missing",
+   "result": "damaged",
+   "model": "files"
+  },
+  "no-title": {
+   "why": "TITLE is missing",
+   "result": "damaged",
+   "model": "files"
+  },
+  "one-file-too-many": {
+   "why": "a fourth file",
+   "result": "damaged",
+   "model": "files"
+  },
+  "cut-off": {
+   "why": "half of the stream, META fits",
+   "result": "damaged",
+   "model": "SAVE_000 has an unknown size"
+  },
+  "end-missing": {
+   "why": "the last byte is missing, META fits",
+   "result": "damaged",
+   "model": "SAVE_000 has an unknown size"
+  },
+  "one-byte-changed": {
+   "why": "the check sum of the stream is wrong, META fits",
+   "result": "damaged",
+   "model": "SAVE_000 is damaged (Error -3 while decompressing data: incorrect data check)"
+  },
+  "something-behind": {
+   "why": "data behind the stream, META fits",
+   "result": "damaged",
+   "model": "SAVE_000 has an unknown size"
+  },
+  "two-streams": {
+   "why": "two streams in a row, META fits",
+   "result": "damaged",
+   "model": "SAVE_000 has an unknown size"
+  },
+  "not-packed": {
+   "why": "the unpacked data itself",
+   "result": "damaged",
+   "model": "SAVE_000 is damaged (Error -3 while decompressing data: incorrect header check)"
+  },
+  "empty": {
+   "why": "SAVE_000 is empty, META fits",
+   "result": "damaged",
+   "model": "SAVE_000 has an unknown size"
+  },
+  "one-byte-more": {
+   "why": "unpacked one byte too long",
+   "result": "unknown-version",
+   "model": "SAVE_000 has an unknown size"
+  },
+  "one-byte-less": {
+   "why": "unpacked one byte too short",
+   "result": "unknown-version",
+   "model": "SAVE_000 has an unknown size"
+  },
+  "other-beginning": {
+   "why": "LE93 instead of LE90",
+   "result": "unknown-version",
+   "model": "this is not a Show 26 Road to the Show career"
+  },
+  "other-field": {
+   "why": "another field name: another fingerprint",
+   "result": "unknown-version",
+   "model": "the tables differ from the game version this tool knows (01.018.000)"
+  },
+  "tokens-twice": {
+   "why": "the table with the tokens is there twice",
+   "result": "damaged",
+   "model": "the table D_CR_TRNG_DATA was not found exactly once"
+  },
+  "tokens-table-with-two-rows": {
+   "why": "no table with exactly one row",
+   "result": "damaged",
+   "model": "the table D_CR_TRNG_DATA was not found exactly once"
+  },
+  "players-out-of-order": {
+   "why": "DATABASE_INDEX does not fit",
+   "result": "damaged",
+   "model": "the list of players is not in the expected order"
+  },
+  "player-without-name": {
+   "why": "LAST_NAME is empty",
+   "result": "damaged",
+   "model": "the career player was not found"
+  }
+ }
+}

@@ -111,6 +111,7 @@ namespace
 
 std::optional<int> fake_bootstrap_job_child(std::span<wchar_t*> args);
 std::optional<int> fake_card_importer(std::span<wchar_t*> args);
+std::optional<int> career_child(std::span<wchar_t*> args);
 int logger_probe(std::wstring_view scenario);
 void configure_properties_fixture();
 int write_properties_fixture(std::wstring_view writer);
@@ -182,6 +183,7 @@ int wmain(const int argc, wchar_t** argv)
     if (const auto fake = fake_bootstrap_job_child(args)) return *fake;
     if (const auto fake = fake_play_child(args)) return *fake;
     if (const auto fake = fake_card_importer(args)) return *fake;
+    if (const auto result = career_child(args)) return *result;
     if (const auto fake = fake_unpacker(args)) return *fake;
     if (argc > 1 && std::wstring_view(argv[1]) == L"--import-cards") return card_import_cli(args.subspan(1));
     if (argc > 1 && !filtered) return run_check_inputs_cli(args.subspan(1));

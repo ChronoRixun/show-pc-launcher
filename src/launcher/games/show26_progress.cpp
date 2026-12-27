@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "show26_progress.hpp"
+#include "show26_careers.hpp"
 #include "show26_run_lock.hpp"
 
 #include "show23/input_paths.hpp"
@@ -604,8 +605,8 @@ namespace show26_progress
         kept keep_locked(const fs::path& store, const fs::path& run, const std::string& line, const std::string& version, const ending end,
                          const std::int64_t now)
         {
-            // Half put back: neither the old progress nor the new.
-            if (look(work_folder(run)) != found::nothing) return kept::busy;
+            // Half put back: neither the old progress nor the new. Or a career is being changed and may be missing.
+            if (look(work_folder(run)) != found::nothing || show26_careers::under_way(run)) return kept::busy;
             const auto files = player_files(run);
             if (!files) return kept::busy;
             if (!has_progress(run)) return kept::nothing;
@@ -618,7 +619,8 @@ namespace show26_progress
             std::uint64_t bytes{};
             for (const auto& item : *files) bytes += item.size;
             const auto space = paths::free_space(store);
-            if (!space || *space < bytes + reserve_bytes) return kept::failed;
+            if (!space) return kept::failed;
+            if (*space < bytes + reserve_bytes) return kept::space;
             copy value{line, std::format("{}-{}", now, versions::request_id()), version, now,
                 all.empty() ? 1 : all.front().number + 1, end, true, *files};
             value.sound = looks_whole(run, *files, earlier);
@@ -956,6 +958,20 @@ namespace show26_progress
         return inventory(store).value_or(std::vector<copy>{});
     }
 
+    ending unseen(const fs::path& store, const std::string& line)
+    {
+        return std::ranges::any_of(copies(store), [&](const copy& value) { return value.line == line; }) ? ending::crashed : ending::closed;
+    }
+
+    bool newest_has(const fs::path& store, const std::string& line, const std::vector<file>& files)
+    {
+        const auto mine = of_line(copies(store), line);
+        return !mine.empty() && std::ranges::all_of(files, [&](const file& item)
+        {
+            return std::ranges::find(mine.front().files, item) != mine.front().files.end() && blob_intact(store, item);
+        });
+    }
+
     std::set<std::string> with_lost_saves(const fs::path& store, const std::vector<copy>& all, const std::string& line)
     {
         const auto mine = of_line(all, line);
@@ -1041,6 +1057,7 @@ namespace show26_progress
     {
         const byte_lock lock(run_lock(run));
         if (!lock) return "playing";
+        if (show26_careers::under_way(run)) return "failed";
         bool played{};
         if (!undo(store, run, played)) return "failed";
         if (has_progress(run, with_keeper)) return "progress";
