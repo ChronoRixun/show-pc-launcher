@@ -628,7 +628,7 @@ namespace game_channel
             utils::logger::write("runtime set: downloaded {} (SHA-256 {})", package.name, package.sha256);
         }
 
-        result.error = assemble(root, set, found.set_json, zips, launcher_version);
+        result.error = assemble(root, set, found.set_json, zips, launcher_version, nullptr, nullptr, cancelled);
         if (!result.error.empty()) return result;
         result.bundle = set_folder(root, set.game, set.version);
         keep();

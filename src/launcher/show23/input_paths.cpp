@@ -429,8 +429,9 @@ namespace show23::input_paths
             const auto error = GetLastError();
             const auto now = clock::now();
             if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION) ||
-                now >= deadline || (cancel && cancel())) return false;
+                now >= deadline) return false;
             std::this_thread::sleep_until((std::min)(deadline, now + std::chrono::milliseconds(50)));
+            if (cancel && cancel()) return false;
         }
         return true;
     }

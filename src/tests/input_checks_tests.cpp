@@ -11,6 +11,7 @@
 #include <Windows.h>
 #include <atomic>
 #include <fstream>
+#include <thread>
 
 namespace
 {
@@ -458,6 +459,15 @@ TEST(finished_files_and_folders_are_renamed_once_another_program_lets_go)
         CHECK(!move_finished(stage, target, [] { return true; }, 10s));
         CHECK(clock::now() - start < 1s);
         CHECK(fs::exists(stage / "part.bin") && fs::exists(zip) && !fs::exists(target) && !fs::exists(kept));
+    }
+    // Canceled while it waits, and let go before the next try: still nothing is published.
+    {
+        tests::held_file folder(inside);
+        folder();
+        std::atomic_bool canceled{};
+        std::jthread other([&] { std::this_thread::sleep_for(15ms); canceled = true; folder.release(); });
+        CHECK(!move_finished(stage, target, [&] { return canceled.load(); }, 10s));
+        CHECK(fs::exists(stage / "part.bin") && !fs::exists(target));
     }
     // Held for a moment.
     {
