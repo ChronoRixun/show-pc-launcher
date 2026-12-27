@@ -189,12 +189,17 @@ def check(work, exe, env, name, screenshots=None):
             shots.append(str(path))
 
         def click(element, timeout=20):
+            lists = feed.asked.count("/releases/v1/outside-games.json")
             # As a player: only a button that is shown and enabled can be clicked.
             end = time.monotonic() + timeout
             launcher.evaluate("window.OutsideView.refresh().then(() => true)")
             while not launcher.evaluate(f"(e => e && !e.hidden && !e.disabled && (e.click(), true))(document.getElementById({json.dumps(element)}))"):
                 assert time.monotonic() < end, f"{element} can't be clicked"
                 time.sleep(0.1)
+            # The page can look the same before and after the question, so the answer to it is waited for.
+            while element == "outside-check" and feed.asked.count("/releases/v1/outside-games.json") == lists:
+                assert time.monotonic() < end, "the list wasn't asked again"
+                time.sleep(0.05)
 
         def text(element):
             return launcher.evaluate(f"(e => e.hidden ? '' : e.textContent)(document.getElementById({json.dumps(element)}))")
