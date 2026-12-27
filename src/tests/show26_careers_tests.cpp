@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <random>
 #include <span>
 #include <thread>
@@ -130,9 +131,18 @@ namespace
 
     std::string table(const std::string& name, const unsigned count, const std::string& rows) { return padded(name) + little(count, 4) + rows; }
 
-    // Three blocks as in a real career: a leftover for one player, the training with the tokens, and the players,
-    // each with a small table of its own behind it.
-    std::string build_career(const std::string& last = "TESTER", const std::vector<unsigned>& numbers = {0, 1, 2, 3, 4})
+    struct made
+    {
+        std::string last = "TESTER";
+        std::string uuid = "0a1b2c3d-1111-2222-3333-444455556666";
+        unsigned first = 40, tokens = 300, days = 5;
+        std::vector<unsigned> numbers{0, 1, 2, 3, 4};
+    };
+    const std::string other_uuid = "99999999-1111-2222-3333-444455556666";
+
+    // Three blocks as in a real career: the options with the career's ID, the training with the tokens and the days
+    // played, and the players, each with a small table of its own behind it.
+    std::string build_career(const made& of = {})
     {
         fields ratings;
         for (const auto* name : {"BAT_PRC_FLY_GB", "RANK", "CONTACT_LEFT", "CONTACT_RIGHT", "POWER_LEFT", "POWER_RIGHT", "BATTING_CLUTCH",
@@ -141,16 +151,20 @@ namespace
             "REACTION_BACK", "BLOCKING", "HIT_ZONES", "STAMINA", "PITCHING_CLUTCH", "HITS_PER_BF", "HITS_PER_BF_RGHT", "HR_PER_BF",
             "K_PER_BF_LEFT", "K_PER_BF_RIGHT", "BB_PER_BF"}) ratings.emplace_back(name, std::string_view(name) == "HIT_ZONES" ? 12 : 1);
         const unsigned width = static_cast<unsigned>(ratings.size()) + 11, players = 5;
-        std::string rows, profiles;
+        std::string rows, profiles, uuid = of.uuid;
+        uuid.resize(40, '\0');
         for (unsigned number = 0; number < players; ++number)
-            for (unsigned place = 0; place < width; ++place) rows += static_cast<char>((40 + number + place) % 100);
+            for (unsigned place = 0; place < width; ++place) rows += static_cast<char>((of.first + number + place) % 100);
         for (unsigned row = 0; row < players; ++row)
-            profiles += little(0, 2) + padded("MADE") + padded(row + 1 == players ? last : "SOMEBODY") + little(numbers[row], 2) +
+            profiles += little(0, 2) + padded("MADE") + padded(row + 1 == players ? of.last : "SOMEBODY") + little(of.numbers[row], 2) +
                 table("D_QUIRKS", 1, "\1\2\3\4");
         return "LE90" + std::string(4, '\0') +
-            describe({{"D_PLAYER_ATTS", ratings}}) + table("D_PLAYER_ATTS", 1, rows.substr(rows.size() - width)) +
-            describe({{"D_SPOTLIGHT", {}}, {"D_CR_TRNG_DATA", {{"LAST_BOOST_TYPE", 1}, {"SHOW_TOKENS", 2}, {"SHOW_POINTS", 2}}}}) +
-            table("D_SPOTLIGHT", 1, "") + table("D_CR_TRNG_DATA", 1, little(7, 1) + little(300, 2) + little(33, 2)) +
+            describe({{"D_GAME_OPTIONS", {{"SEASONDATE", 2}, {"UUID_STR", 40}}}, {"D_PLAYER_ATTS", ratings}}) +
+            table("D_GAME_OPTIONS", 1, little(0, 2) + uuid) + table("D_PLAYER_ATTS", 1, rows.substr(rows.size() - width)) +
+            describe({{"D_SPOTLIGHT", {}}, {"D_CR_TRNG_DATA", {{"LAST_BOOST_TYPE", 1}, {"SHOW_TOKENS", 2}, {"SHOW_POINTS", 2}}},
+                {"D_CR_HISTORY", {{"NUM_YEARS_STORED", 1}, {"DAYS_PLAYED", 2}}}}) +
+            table("D_SPOTLIGHT", 1, "") + table("D_CR_TRNG_DATA", 1, little(7, 1) + little(of.tokens, 2) + little(33, 2)) +
+            table("D_CR_HISTORY", 1, little(1, 1) + little(of.days, 2)) +
             describe({{"D_PLR_PROFILE", {{"PLAYER_ID", 2}, {"FIRST_NAME", 16}, {"LAST_NAME", 16}, {"DATABASE_INDEX", 2}}},
                 {"D_QUIRKS", {{"QUIRKS", 4}}}, {"D_PLAYER_ATTS", ratings}}) +
             table("D_PLR_PROFILE", players, profiles) + table("D_PLAYER_ATTS", players, rows) + std::string(64, '\0');
@@ -178,13 +192,21 @@ namespace
         const auto tokens = [&](const unsigned value) { return of(pack(std::string(good).replace(tokens_at, 2, little(value, 2)))); };
         auto twice = good.substr(0, good.size() - 64) + training + good.substr(tokens_at - 1, 5);
         twice.resize(good.size(), '\0');
+        auto options = good.substr(0, good.size() - 120) + padded("D_GAME_OPTIONS") + little(1, 4);
+        options.resize(good.size(), '\0');
         auto wrong_sum = packed;
         wrong_sum.back() ^= 1;
         return {
             {"good", of(packed)}, {"good-level-1", of(pack(good, 1))}, {"good-level-9", of(pack(good, 9))},
             {"good-0-tokens", tokens(0)}, {"good-40000-tokens", tokens(40000)},
             {"good-title-utf8", with(of(packed), "TITLE", "Made Tester, \xed\x8f\xac\xec\x88\x98, 2026" + std::string(1, '\0'))},
-            {"good-other-player", of(pack(build_career("SOMEONE NEW")))},
+            {"good-other-player", of(pack(build_career({"SOMEONE NEW", other_uuid})))},
+            {"good-other-career-same-name", of(pack(build_career({"TESTER", other_uuid})))},
+            {"good-same-career-later", of(pack(build_career({.first = 41, .tokens = 12})))},
+            {"good-same-career-new-name", of(pack(build_career({"SOMEONE NEW"})))},
+            {"good-without-id", of(pack(build_career({"TESTER", ""})))},
+            {"good-odd-id", of(pack(build_career({"TESTER", "0A1B2C3D-1111-2222-3333-444455556666"})))},
+            {"options-twice", of(pack(options))},
             {"meta-wrong", with(of(packed), "META", std::string(32, '\0'))},
             {"meta-short", with(of(packed), "META", raw_sha256(packed).substr(0, 31))},
             {"meta-of-the-unpacked", with(of(packed), "META", raw_sha256(good))},
@@ -196,7 +218,7 @@ namespace
             {"one-byte-more", of(pack(good + '\0'))}, {"one-byte-less", of(pack(good.substr(0, good.size() - 1)))},
             {"other-beginning", swapped("LE90", "LE93")}, {"other-field", swapped("SHOW_TOKENS", "SHOW_TOKENZ")},
             {"tokens-twice", of(pack(twice))}, {"tokens-table-with-two-rows", swapped(training, padded("D_CR_TRNG_DATA") + little(2, 4))},
-            {"players-out-of-order", of(pack(build_career("TESTER", {0, 1, 2, 4, 3})))}, {"player-without-name", of(pack(build_career("")))},
+            {"players-out-of-order", of(pack(build_career({.numbers = {0, 1, 2, 4, 3}})))}, {"player-without-name", of(pack(build_career({.last = ""})))},
         };
     }
 
@@ -276,9 +298,25 @@ namespace
             set_time(saves / id, time + 5);
         }
 
+        // A career of its own making.
+        void put(const made& of, const std::int64_t time)
+        {
+            const auto packed = pack(build_career(of));
+            write(saves / career / "SAVE_000", packed);
+            write(saves / career / "META", raw_sha256(packed));
+            write(saves / career / "TITLE", std::string("Made\0", 5));
+            set_time(saves / career / "SAVE_000", time);
+        }
+
         careers::install install() const { return {run, store, "aaaa", "0.1.19"}; }
-        std::string set(const unsigned tokens) { return careers::change(install(), career, tokens, ++now, known, probe); }
-        std::string undo() { return careers::change(install(), career, std::nullopt, ++now, known, probe); }
+        std::string set(const unsigned tokens) { return careers::change(install(), {career, tokens}, ++now, known, probe); }
+        // As the page does it: for the copy and the career it shows.
+        std::string undo()
+        {
+            const auto shown = one();
+            return careers::change(install(), {career, std::nullopt, shown.copy, shown.state}, ++now, known, probe);
+        }
+        careers::ended back() { return careers::bring_back(run, known); }
         std::vector<careers::career> all() const { return careers::list(run, known).value_or(std::vector<careers::career>{}); }
         careers::career one() const
         {
@@ -299,7 +337,7 @@ namespace
             std::error_code error;
             for (const auto& entry : fs::directory_iterator(undone / career, error))
             {
-                CHECK(fs::exists(entry.path() / "old" / "TITLE") && !fs::exists(entry.path() / "new"));
+                if (!fs::exists(entry.path() / "old" / "SAVE_000")) continue;
                 const auto data = unpacked(entry.path() / "old");
                 const auto at = cases()["format"]["tokens_at"].GetUint();
                 result.push_back(static_cast<unsigned char>(data.at(at)) | static_cast<unsigned char>(data.at(at + 1)) << 8);
@@ -351,11 +389,8 @@ namespace
             L" " + action + L" " + fs::path(step).wstring()).wait();
     }
 
-    const std::vector<std::string> set_steps{"copied", "title-written", "packed-written", "read-back", "staged", "under-way", "old-out",
-        "new-in", "over", "copied-again"};
-    const std::vector<std::string> undo_steps{"copied", "title-written", "read-back", "staged", "under-way", "old-out", "new-in", "over",
-        "copied-again"};
-    bool stays(const std::string& step) { return step == "new-in" || step == "over" || step == "copied-again"; }
+    const std::vector<std::string> steps{"copied", "recorded", "title-written", "meta-written", "written", "read-back", "staged", "under-way",
+        "old-out", "new-in", "over", "copied-again"};
 }
 
 // --career-cases <folder>: writes the made-up careers there, for the feature checks.
@@ -380,7 +415,7 @@ std::optional<int> career_child(const std::span<wchar_t*> args)
         Sleep(30'000);
         return 0;
     }
-    if (action == "back") return static_cast<int>(careers::bring_back(run, probe));
+    if (action == "back") return static_cast<int>(careers::bring_back(run, known, probe));
     if (action == "list")
     {
         const auto all = careers::list(run, known);
@@ -391,8 +426,11 @@ std::optional<int> career_child(const std::span<wchar_t*> args)
                 static_cast<long long>(value.undo.value_or(0)));
         return all ? 0 : 1;
     }
-    const auto result = careers::change({run, args[4], "aaaa", "0.1.19"}, id,
-        action == "undo" ? std::nullopt : std::optional(static_cast<unsigned>(std::stoul(action))), std::time(nullptr), known, probe);
+    careers::request wish{id};
+    if (action != "undo") wish.tokens = static_cast<unsigned>(std::stoul(action));
+    else for (const auto& value : careers::list(run, known).value_or(std::vector<careers::career>{}))
+        if (value.id == id) { wish.copy = value.copy; wish.state = value.state; }
+    const auto result = careers::change({run, args[4], "aaaa", "0.1.19"}, wish, std::time(nullptr), known, probe);
     std::printf("%s\n", result.empty() ? "done" : result.c_str());
     return result.empty() ? 0 : result == "playing" ? 2 : 1;
 }
@@ -430,7 +468,7 @@ TEST(show26_careers_every_made_up_case_has_its_expected_result)
             CHECK(read(at.saves / career / "TITLE") == before.at(career + "/TITLE") && at.tidy());
         }
     }
-    CHECK(good == 7 && damaged == 17 && unknown == 4 && all_cases().size() == 28);
+    CHECK(good == 12 && damaged == 18 && unknown == 4 && all_cases().size() == 34);
 }
 
 TEST(show26_careers_of_another_game_version_are_refused)
@@ -442,8 +480,8 @@ TEST(show26_careers_of_another_game_version_are_refused)
     at.known = made_up();
     ++at.known.players;
     CHECK(at.one().problem == "damaged" && at.set(500) == "damaged");
-    CHECK(at.set(25'001) == "number" && careers::change(at.install(), "FRAN00000000000000CD", 5, 1, made_up()) == "failed");
-    CHECK(careers::change(at.install(), "../" + career, 5, 1, made_up()) == "failed");
+    CHECK(at.set(25'001) == "number" && careers::change(at.install(), {"FRAN00000000000000CD", 5}, 1, made_up()) == "failed");
+    CHECK(careers::change(at.install(), {"../" + career, 5}, 1, made_up()) == "failed");
 }
 
 TEST(show26_careers_change_keeps_times_other_saves_and_a_copy)
@@ -481,7 +519,7 @@ TEST(show26_careers_need_a_copy_first)
     write(at.root / "file", "x");
     auto install = at.install();
     install.store = at.root / "file"; // no copy can be made there
-    CHECK(careers::change(install, career, 500, ++at.now, at.known) == "failed" && everything(at.saves) == before && at.tidy());
+    CHECK(careers::change(install, {career, 500}, ++at.now, at.known) == "failed" && everything(at.saves) == before && at.tidy());
     write(at.run / "_sd_backup_tmp" / "x", "half a save");
     CHECK(at.set(500) == "failed" && everything(at.saves) == before && at.tidy());
 }
@@ -505,16 +543,61 @@ TEST(show26_careers_undo_goes_back_once)
     CHECK(at.kept().back() == 0 && at.tidy());
 }
 
-TEST(show26_careers_undo_refuses_another_career_in_the_same_place)
+TEST(show26_careers_undo_goes_by_the_id_of_the_career)
+{
+    // The same name isn't enough, and another name is no hindrance.
+    for (const auto& [name, answer] : std::map<std::string, std::string>{{"good-other-player", "another"}, {"good-other-career-same-name", "another"},
+        {"good-same-career-later", ""}, {"good-same-career-new-name", ""}, {"good-without-id", "another"}, {"good-odd-id", "another"}})
+    {
+        place at;
+        const auto original = everything(at.saves / career);
+        CHECK(at.set(500).empty());
+        at.put(name, evening + 60);
+        const auto before = everything(at.saves);
+        CHECK(at.undo() == answer);
+        CHECK(answer.empty() ? everything(at.saves / career) == original : everything(at.saves) == before);
+        CHECK(at.tidy());
+    }
+    // Without an ID the tokens can be set, but there is no way back.
+    for (const std::string name : {"good-without-id", "good-odd-id"})
+    {
+        place at(name);
+        CHECK(at.set(500).empty() && at.tokens() == 500 && !at.one().undo && at.undo() == "failed" && at.kept() == std::vector<unsigned>{300});
+    }
+}
+
+TEST(show26_careers_undo_is_only_for_what_the_page_has_shown)
 {
     place at;
     CHECK(at.set(500).empty());
-    at.put("good-other-player");
-    const auto before = everything(at.saves);
-    CHECK(at.undo() == "another" && everything(at.saves) == before && at.kept() == std::vector<unsigned>{300});
-    at.put("good");
-    write(at.undone / career / "000001" / "old" / "SAVE_000", "broken");
-    CHECK(at.undo() == "damaged" && at.tokens() == 300);
+    const auto shown = at.one();
+    const auto ask = [&](const careers::career& value)
+    {
+        return careers::change(at.install(), {career, std::nullopt, value.copy, value.state}, ++at.now, at.known);
+    };
+    CHECK(shown.copy == "000001" && shown.state.size() == 64);
+    // Another window has set them again meanwhile: another copy, and another career in the place.
+    CHECK(at.set(800).empty());
+    CHECK(ask(shown) == "failed" && at.tokens() == 800);
+    auto mixed = shown;
+    mixed.copy = at.one().copy;
+    CHECK(ask(mixed) == "failed" && at.tokens() == 800);
+    // Played on since the page was shown: that is a career nobody said yes to.
+    const auto now = at.one();
+    at.put("good-same-career-later", evening + 7200);
+    CHECK(ask(now) == "failed" && at.tokens() == 12);
+    CHECK(at.undo().empty() && at.tokens() == 500);
+
+    // Kept, but not offered: a record that can't be read, or a copy that isn't what it says.
+    for (const auto* file : {"change.json", "old/SAVE_000", "old/TITLE"})
+    {
+        place other;
+        CHECK(other.set(500).empty() && other.one().undo);
+        const auto wish = other.one();
+        write(other.undone / career / "000001" / file, "broken");
+        CHECK(!other.one().undo && other.undo() == "failed" && other.tokens() == 500 && fs::exists(other.undone / career / "000001" / file));
+        CHECK(careers::change(other.install(), {career, std::nullopt, wish.copy, wish.state}, ++other.now, other.known) == "failed");
+    }
 }
 
 TEST(show26_careers_nothing_happens_while_the_game_is_open)
@@ -574,7 +657,7 @@ TEST(show26_careers_without_room_or_with_a_held_file_stay_as_they_are)
         CHECK(at.set(500) == "failed" && other && everything(at.saves) == before);
         other = {};
         at.probe.step = {};
-        CHECK(careers::bring_back(at.run) != careers::ended::failed && everything(at.saves) == before && at.tidy());
+        CHECK(at.back() != careers::ended::blocked && everything(at.saves) == before && at.tidy());
     }
     // Only for a moment: that is waited for.
     std::jthread letting_go;
@@ -593,14 +676,15 @@ TEST(show26_careers_that_change_meanwhile_are_left_alone)
     {
         place at;
         at.probe.step = [&](const std::string_view now) { if (now == step) at.put("good-0-tokens"); };
-        CHECK(at.set(500) == "failed" && at.tokens() == 0 && at.tidy() && !fs::exists(at.undone));
+        // Our unused copy only goes while the career from before is in its place.
+        CHECK(at.set(500) == "failed" && at.tokens() == 0 && at.tidy() == (step == "copied") && !fs::exists(at.undone));
     }
     place at; // what was written isn't what is read back: noticed before the career in the game's folder is touched
     bool staged{};
     at.probe.step = [&](const std::string_view now)
     {
         staged |= now == "staged";
-        if (now != "packed-written") return;
+        if (now != "written") return;
         for (const auto& entry : fs::directory_iterator(at.home))
             if (entry.path().filename().native().starts_with(L"run.tokens-"))
             {
@@ -615,35 +699,140 @@ TEST(show26_careers_that_change_meanwhile_are_left_alone)
 // The process ends hard at every step, and again at every step of putting things back.
 TEST(show26_careers_survive_a_cut_at_every_step)
 {
+    // Which steps of the bring-back there are after each cut. "broken": the career in the game's folder is damaged as well.
+    const std::map<std::string, std::vector<std::string>> reached{{"under-way", {"back-filed"}}, {"old-out", {"back-before", "back-moved", "back-filed"}},
+        {"new-in", {"back-filed"}}, {"new-in broken", {"back-before", "back-aside", "back-moved", "back-filed"}}};
     for (const bool undo : {false, true})
-        for (const auto& step : undo ? undo_steps : set_steps)
-            for (const std::string again : {"", "back-before", "back-moved", "back-put-away", "back-over"})
+        for (const std::string where : {"copied", "recorded", "title-written", "meta-written", "written", "read-back", "staged", "under-way", "old-out",
+            "new-in", "new-in broken", "over", "copied-again"})
+        {
+            const bool broken = where == "new-in broken", under_way = reached.contains(where), between = where == "old-out";
+            const auto step = broken ? std::string("new-in") : where;
+            std::vector<std::string> seen;
+            for (const std::string again : {"", "back-before", "back-aside", "back-moved", "back-filed"})
             {
-                const bool between = step == "old-out", under_way = step == "under-way" || between || step == "new-in";
                 if (!under_way && !again.empty()) continue; // nothing to put back
                 place at;
                 if (undo) CHECK(at.set(500).empty());
                 const auto old = everything(at.saves / career);
                 CHECK(cut(at, undo ? L"undo" : L"900", step) == 111);
                 CHECK(careers::under_way(at.run) == under_way && fs::exists(at.saves / career) != between);
+                if (broken) write(at.saves / career / "SAVE_000", "half");
                 if (under_way)
                 {
                     // Nothing records or fills the gap meanwhile.
                     CHECK(progress::keep(at.store, at.run, "aaaa", "0.1.19", progress::ending::closed, ++at.now) == progress::kept::busy);
                     CHECK(progress::put_back(at.store, at.run, progress::copies(at.store).front().id, "0.1.19") == "failed");
                 }
-                if (!again.empty()) cut(at, L"back", again);
-                const auto ended = careers::bring_back(at.run);
-                CHECK(ended != careers::ended::failed && !careers::under_way(at.run) && at.tidy());
-                if (again.empty()) CHECK((ended == careers::ended::taken_back) == (step == "under-way" || between));
-                if (stays(step))
+                bool second{};
+                if (!again.empty())
                 {
-                    CHECK(at.tokens() == (undo ? 300u : 900u) && at.kept() == (undo ? std::vector<unsigned>{300, 500} : std::vector<unsigned>{300}));
-                    CHECK(at.one().undo.has_value() == !undo);
+                    const auto code = cut(at, L"back", again);
+                    second = code == 111;
+                    CHECK(second || code < 100); // it got there, or it ended by itself because there is no such step
+                    if (second) seen.push_back(again);
                 }
-                else CHECK(everything(at.saves / career) == old && at.kept() == (undo ? std::vector<unsigned>{300} : std::vector<unsigned>{}));
+                const auto ended = at.back();
+                CHECK(ended != careers::ended::blocked && !careers::under_way(at.run) && at.tidy());
+                const bool stays = step == "over" || step == "copied-again" || (step == "new-in" && !broken);
+                if (again.empty()) CHECK((ended == careers::ended::taken_back) == (step == "under-way" || between || broken));
+                if (stays) CHECK(at.tokens() == (undo ? 300u : 900u) && at.one().undo.has_value() == !undo);
+                else CHECK(everything(at.saves / career) == old);
                 CHECK(at.set(77).empty() && at.tokens() == 77 && at.undo().empty() && at.tidy());
             }
+            if (under_way) CHECK(seen == reached.at(where));
+        }
+}
+
+namespace
+{
+    // By the tests' own reading, not the launcher's: three files that belong together and unpack to a career.
+    bool is_whole(const fs::path& folder)
+    {
+        std::error_code error;
+        std::size_t count{};
+        for (const auto& entry : fs::directory_iterator(folder, error)) count += entry.is_regular_file();
+        return count == 3 && fs::exists(folder / "TITLE") && read(folder / "META") == raw_sha256(read(folder / "SAVE_000")) &&
+            unpacked(folder).size() == cases()["format"]["size"].GetUint();
+    }
+
+    // Every whole career beside the run and in it, by its unpacked contents.
+    std::vector<std::string> whole_ones(const place& at)
+    {
+        std::vector<std::string> result;
+        for (const auto& entry : fs::recursive_directory_iterator(at.home))
+            if (entry.is_directory() && is_whole(entry.path())) result.push_back(unpacked(entry.path()));
+        return result;
+    }
+}
+
+// The big check: cut at every step, and then each single file, the game's and ours, is missing or damaged in five
+// ways. Six things have to be true every time.
+TEST(show26_careers_survive_every_cut_with_every_file_missing_or_damaged)
+{
+    const std::vector<std::pair<std::string, std::function<void(const fs::path&)>>> damage{
+        {"missing", [](const fs::path& path) { fs::remove(path); }},
+        {"empty", [](const fs::path& path) { write(path, ""); }},
+        {"half", [](const fs::path& path) { const auto bytes = read(path); write(path, bytes.substr(0, bytes.size() / 2)); }},
+        {"zeros", [](const fs::path& path) { write(path, std::string(read(path).size(), '\0')); }},
+        {"one byte", [](const fs::path& path) { auto bytes = read(path); bytes[bytes.size() / 2] ^= 1; write(path, bytes); }}};
+    std::map<careers::ended, unsigned> said;
+    unsigned tried{};
+    for (const bool undo : {false, true})
+        for (const auto& step : steps)
+        {
+            place at;
+            if (undo) CHECK(at.set(500).empty());
+            const auto before = unpacked(at.saves / career);
+            CHECK(cut(at, undo ? L"undo" : L"900", step) == 111);
+            // What the change leads to: 900 tokens, or the career as it was at first.
+            auto after = build_career();
+            if (!undo) after.replace(cases()["format"]["tokens_at"].GetUint(), 2, little(900, 2));
+            const auto left = at.root / "left";
+            fs::copy(at.home, left, fs::copy_options::recursive);
+            std::vector<fs::path> files;
+            for (const auto& entry : fs::recursive_directory_iterator(left))
+            {
+                const auto name = entry.path().lexically_relative(left);
+                const auto text = name.generic_string();
+                if (entry.is_regular_file() && (text.starts_with("run/_sd/savedata/" + career) || text.starts_with("run.tokens")) &&
+                    !(undo && text.starts_with("run.tokens-undo/" + career + "/000001"))) files.push_back(name);
+            }
+            CHECK(files.size() >= (step == "copied" ? 3u : 4u));
+            for (const auto& file : files)
+                for (const auto& [kind, spoil] : damage)
+                {
+                    ++tried;
+                    fs::remove_all(at.home);
+                    fs::copy(left, at.home, fs::copy_options::recursive);
+                    spoil(at.home / file);
+                    const auto had = whole_ones(at);
+                    const bool waited = careers::under_way(at.run);
+                    const auto ended = at.back();
+                    ++said[ended];
+                    const auto folder = at.saves / career;
+                    const bool live = is_whole(folder);
+                    const auto now = live ? unpacked(folder) : std::string{};
+                    const auto have = whole_ones(at);
+                    const auto count = [](const std::vector<std::string>& all, const std::string& one) { return std::ranges::count(all, one); };
+                    using enum careers::ended;
+                    std::string wrong;
+                    if (ended == taken_back && now != before) wrong = "1: it isn't as it was";
+                    if ((ended == blocked || ended == not_whole) && live) wrong = "2: a whole career is there";
+                    if (ended == nothing && !(live ? now == before || now == after : !waited && !at.one().problem.empty())) wrong = "3: nothing said, and no whole career";
+                    if (ended == older || ended == another || ended == game_first) wrong = "3: says something else is there";
+                    if (count(had, before) && !count(have, before)) wrong = "4: the career from before is gone";
+                    if (!live && have.size() != had.size()) wrong = "5: a whole copy is gone";
+                    const bool open = ended == blocked || ended == not_whole;
+                    if (careers::under_way(at.run) != open || (!open && at.back() != nothing)) wrong = "6: not over";
+                    CHECK(wrong.empty());
+                    if (!wrong.empty()) std::printf("    %s, %s, %s %s: %s (ended %d)\n", undo ? "undo" : "set", step.c_str(), file.generic_string().c_str(),
+                        kind.c_str(), wrong.c_str(), static_cast<int>(ended));
+                }
+        }
+    std::printf("    %u combinations: nothing to say %u, taken back %u, not whole %u, blocked %u\n", tried, said[careers::ended::nothing],
+        said[careers::ended::taken_back], said[careers::ended::not_whole], said[careers::ended::blocked]);
+    CHECK(tried > 700 && said[careers::ended::taken_back] > 50);
 }
 
 TEST(show26_careers_ended_at_random_moments_are_always_whole)
@@ -658,58 +847,210 @@ TEST(show26_careers_ended_at_random_moments_are_always_whole)
                 fs::path(career).wstring() + L" " + std::to_wstring(1000 + i));
             if (WaitForSingleObject(process.info.hProcess, 20 + random() % 120) == WAIT_TIMEOUT) ++ended_hard;
         }
-        CHECK(careers::bring_back(at.run) != careers::ended::failed);
+        CHECK(at.back() != careers::ended::blocked);
         const auto now = at.tokens();
         CHECK((now == 300 || (now >= 1000 && now <= 1000 + i)) && at.tidy());
     }
     CHECK(ended_hard > 5);
 }
 
-TEST(show26_careers_from_the_game_stay_when_it_was_started_in_between)
+// What can be in the game's folder when the launcher looks: every line of the table in docs/show26.md.
+TEST(show26_careers_every_line_of_the_bring_back_table)
 {
+    using enum careers::ended;
+    const auto interrupted = [](place& at, const std::string& step = "old-out") { CHECK(cut(at, L"900", step) == 111); };
+    const auto kept_by_game = [](const place& at, const std::string& name = career) { return at.run / "_sd" / "kept" / name; };
+    const auto over = [](const place& at) { return !careers::under_way(at.run) && at.tidy(); };
     {
-        place at; // cut between the two renames, then the save keeper has brought an older version back
-        CHECK(cut(at, L"900", "old-out") == 111);
-        at.put("good-0-tokens", evening - 86400);
-        CHECK(careers::bring_back(at.run) == careers::ended::nothing && at.tokens() == 0 && at.tidy());
-        CHECK(at.one().undo == evening && at.undo().empty() && at.tokens() == 300);
+        place at; // the save keeper has put an older one there: it stays, the player hears of it, and Undo leads to ours
+        interrupted(at);
+        at.put({.tokens = 0, .days = 4}, evening - 86400);
+        const auto there = everything(at.saves / career);
+        std::int64_t saved{};
+        CHECK(careers::bring_back(at.run, at.known, {}, &saved) == older && saved == evening && everything(at.saves / career) == there && over(at));
+        CHECK(at.one().older && at.one().undo == evening && at.one().older); // as long as nothing else is decided
+        CHECK(at.undo().empty() && at.tokens() == 300 && !at.one().older);
     }
     {
-        place at; // the same during an Undo: the newest career is offered all the same
+        place at; // the same during an Undo: ours is the newest one, and it is offered all the same
         CHECK(at.set(500).empty() && cut(at, L"undo", "old-out") == 111);
-        at.put("good-0-tokens", evening - 86400);
-        CHECK(careers::bring_back(at.run) == careers::ended::nothing && at.one().undo && at.undo().empty() && at.tokens() == 500);
+        at.put({.tokens = 0, .days = 4}, evening - 86400);
+        CHECK(at.back() == older && at.one().older && at.undo().empty() && at.tokens() == 500);
+    }
+    // Played on: more days, or as many, and written later. One of the two alone proves nothing.
+    for (const auto& [days, time, answer] : {std::tuple{9u, 7200, nothing}, {5u, 7200, nothing}, {9u, -60, older}, {4u, 7200, older}, {5u, 0, older}})
+    {
+        place at;
+        interrupted(at);
+        at.put({.tokens = 12, .days = days}, evening + time);
+        CHECK(at.back() == answer && at.tokens() == 12 && at.one().older == (answer == older) && at.one().undo && over(at));
+    }
+    for (const auto* step : {"old-out", "new-in"})
+    {
+        place at; // another career is there: never touched, and there is no way back onto it
+        interrupted(at, step);
+        at.put({.uuid = other_uuid, .tokens = 7}, evening + 60);
+        CHECK(at.back() == another && at.tokens() == 7 && at.undo() == "another" && at.tokens() == 7 && at.kept() == std::vector<unsigned>{300} && over(at));
     }
     {
-        place at; // the player has deleted the career in the game: it doesn't come back, but ours is kept
-        CHECK(cut(at, L"900", "new-in") == 111);
+        place at; // played past the launcher before ours was touched
+        interrupted(at, "under-way");
+        at.put({.tokens = 12, .days = 9}, evening + 60);
+        CHECK(at.back() == nothing && at.tokens() == 12 && over(at));
+    }
+    {
+        place at; // only the title was typed again: that is still the changed career
+        interrupted(at, "new-in");
+        write(at.saves / career / "TITLE", std::string("Another title\0", 14));
+        CHECK(at.back() == nothing && at.tokens() == 900 && at.one().undo && !at.one().older && over(at));
+    }
+    {
+        place at; // broken: moved aside under a name of its own, and ours goes in
+        interrupted(at, "new-in");
+        write(at.saves / career / "SAVE_000", "broken by something");
+        CHECK(at.back() == taken_back && at.tokens() == 300 && over(at));
+        CHECK(read(at.undone / career / "000001" / "broken-1" / "SAVE_000") == "broken by something");
+    }
+    // Its files fit together, only we can't read it, or something unknown is in it: never touched, ours stays, and it isn't over.
+    for (const std::string name : {"other-field", "one-byte-more", "one-file-too-many"})
+    {
+        place at;
+        interrupted(at);
+        at.put(name);
+        const auto there = everything(at.home);
+        CHECK(at.back() == not_whole && everything(at.home) == there);
+        CHECK(at.set(5) == "blocked" && everything(at.home) == there);
+    }
+    {
+        place at; // the player has deleted it in the game after the change: it doesn't come back, and ours is kept
+        interrupted(at, "new-in");
         fs::remove_all(at.saves / career);
-        CHECK(careers::bring_back(at.run) == careers::ended::nothing && !fs::exists(at.saves / career) && at.kept() == std::vector<unsigned>{300});
+        fs::create_directories(kept_by_game(at, career + ".deleted.29991231235959999"));
+        CHECK(at.back() == nothing && !fs::exists(at.saves / career) && at.kept() == std::vector<unsigned>{300} && over(at));
     }
+    // An older mark, another career's or none at all: in doubt it comes back.
+    for (const std::string mark : {career + ".deleted.20260101000000000", std::string("CARR00000000000000CC.deleted.29991231235959999"), career + ".deleted.x", std::string("none")})
     {
-        place at; // cut before anything was touched, and the career is gone: the changed one is kept
-        CHECK(cut(at, L"900", "under-way") == 111);
+        place at;
+        interrupted(at, "new-in");
         fs::remove_all(at.saves / career);
-        CHECK(careers::bring_back(at.run) == careers::ended::nothing && !fs::exists(at.saves / career) && at.kept() == std::vector<unsigned>{900});
+        fs::create_directories(kept_by_game(at, mark));
+        CHECK(at.back() == taken_back && at.tokens() == 300 && over(at));
+    }
+    // The game keeps a later one than ours itself: nothing of ours goes in, and the game may be started.
+    for (const bool broken : {false, true})
+    {
+        place at;
+        interrupted(at, broken ? "new-in" : "old-out");
+        if (broken) write(at.saves / career / "SAVE_000", "broken");
+        at.put({.tokens = 12, .days = 9}, evening + 7200);
+        CHECK(!broken || at.tokens() == 12);
+        fs::create_directories(kept_by_game(at).parent_path());
+        fs::rename(at.saves / career, kept_by_game(at));
+        if (broken) write(at.saves / career / "SAVE_000", "broken");
+        const auto there = everything(at.home);
+        CHECK(at.back() == game_first && everything(at.home) == there);
+        CHECK(at.set(5) == "game" && everything(at.home) == there);
+        // The game does it at its start. Then the change is over.
+        fs::remove_all(at.saves / career);
+        fs::rename(kept_by_game(at), at.saves / career);
+        CHECK(at.back() == nothing && at.tokens() == 12 && at.one().undo && over(at));
     }
     {
-        place at; // the whole run was deleted: a new Set up isn't in the way, and the career is kept
-        CHECK(cut(at, L"900", "old-out") == 111);
+        place at; // one that isn't surely later doesn't count
+        interrupted(at);
+        at.put({.tokens = 12, .days = 4}, evening + 7200);
+        fs::create_directories(kept_by_game(at).parent_path());
+        fs::rename(at.saves / career, kept_by_game(at));
+        CHECK(at.back() == taken_back && at.tokens() == 300 && fs::exists(kept_by_game(at)) && over(at));
+    }
+    {
+        place at; // the old one is damaged, the new one isn't: that one goes in, and the damaged one is kept
+        interrupted(at);
+        write(at.work / career / "old" / "SAVE_000", "quarantined");
+        CHECK(at.back() == nothing && at.tokens() == 900 && !at.one().undo && read(at.undone / career / "000001" / "old" / "SAVE_000") == "quarantined" && over(at));
+    }
+    {
+        place at; // none of ours is whole and none is there: nothing moves, and the game isn't started
+        interrupted(at);
+        fs::remove(at.work / career / "old" / "META");
+        fs::remove(at.work / career / "new" / "SAVE_000");
+        const auto there = everything(at.home);
+        CHECK(at.back() == blocked && at.back() == blocked && everything(at.home) == there && at.set(5) == "blocked");
+    }
+    {
+        place at; // the record is lost: the whole career goes back all the same, but nothing is offered for Undo later
+        interrupted(at);
+        fs::remove(at.work / career / "change.json");
+        CHECK(at.back() == taken_back && at.tokens() == 300 && !at.one().undo && over(at));
+    }
+    {
+        place at; // the whole run was deleted: a new Set up isn't in the way, and ours is kept
+        interrupted(at);
         fs::remove_all(at.run);
-        CHECK(careers::bring_back(at.run) == careers::ended::nothing && at.kept() == std::vector<unsigned>{300} && !fs::exists(at.work));
+        CHECK(at.back() == nothing && at.kept() == std::vector<unsigned>{300} && !fs::exists(at.work));
     }
-    place at; // not possible while the game is open: everything waits
-    CHECK(cut(at, L"900", "old-out") == 111);
+    // A link in the place of anything: nothing is touched.
+    for (const auto& name : {fs::path("run.tokens") / career / "new", fs::path("run.tokens") / career / "old", fs::path("run/_sd/savedata") / career})
+    {
+        place at;
+        interrupted(at, name.begin()->string() == "run" ? "under-way" : "old-out");
+        fs::rename(at.home / name, at.root / "elsewhere");
+        const auto there = everything(at.root / "elsewhere");
+        const child link(fs::path(L"C:/Windows/System32/cmd.exe").make_preferred(), L"/c mklink /J " + quoted(fs::path(at.home / name).make_preferred()) +
+            L" " + quoted(fs::path(at.root / "elsewhere").make_preferred()));
+        CHECK(link.wait() == 0);
+        CHECK(at.back() == blocked && everything(at.root / "elsewhere") == there && careers::under_way(at.run));
+        fs::remove(at.home / name);
+    }
+    place at; // not possible while the game is open or a file is held: everything waits
+    interrupted(at);
     {
         const show26::byte_lock lock(show26::run_lock(at.run));
-        CHECK(careers::bring_back(at.run) == careers::ended::failed && fs::exists(at.work / career / "old" / "SAVE_000"));
+        CHECK(at.back() == blocked && fs::exists(at.work / career / "old" / "SAVE_000"));
+    }
+    for (const DWORD sharing : {DWORD{FILE_SHARE_READ}, DWORD{0}})
+    {
+        const show23::input_paths::handle other(CreateFileW((at.work / career / "old" / "SAVE_000").c_str(), GENERIC_READ, sharing, nullptr, OPEN_EXISTING, 0, nullptr));
+        CHECK(at.back() == blocked && fs::exists(at.work / career / "old" / "SAVE_000") && fs::exists(at.work / career / "new" / "SAVE_000"));
+    }
+    CHECK(at.back() == taken_back && at.tokens() == 300);
+}
+
+// While the change is being made: what the review found, one after the other.
+TEST(show26_careers_say_only_what_is_really_there)
+{
+    const auto during = [](place& at, const std::string& step, const std::function<void()>& what)
+    {
+        at.probe.step = [step, what](const std::string_view now) { if (now == step) what(); };
+    };
+    {
+        place at; // a virus scanner takes our new one away between the two moves: the old one is back, and that is what is said
+        const auto before = everything(at.saves / career);
+        during(at, "old-out", [&] { fs::remove(at.work / career / "new" / "SAVE_000"); });
+        CHECK(at.set(500) == "failed" && everything(at.saves / career) == before && !careers::under_way(at.run));
     }
     {
-        const show23::input_paths::handle other(CreateFileW((at.work / career / "old" / "SAVE_000").c_str(), GENERIC_READ, FILE_SHARE_READ,
-            nullptr, OPEN_EXISTING, 0, nullptr));
-        CHECK(careers::bring_back(at.run) == careers::ended::failed && fs::exists(at.work / career / "old" / "SAVE_000"));
+        place at; // and a part of the one that is in: never "saved"
+        during(at, "new-in", [&] { fs::remove(at.saves / career / "META"); });
+        CHECK(at.set(500) == "failed" && at.tokens() == 300 && !careers::under_way(at.run));
     }
-    CHECK(careers::bring_back(at.run) == careers::ended::taken_back && at.tokens() == 300);
+    {
+        place at; // both of them: nothing is there, so neither "saved" nor "nothing was changed"
+        during(at, "old-out", [&] { fs::remove(at.work / career / "new" / "SAVE_000"); fs::remove(at.work / career / "old" / "SAVE_000"); });
+        CHECK(at.set(500) == "blocked" && careers::under_way(at.run) && !fs::exists(at.saves / career));
+    }
+    {
+        place at; // somebody starts the game by hand, past the lock: noticed before anything is moved
+        fs::copy_file(own_program(), at.run / "app.exe");
+        const auto before = everything(at.saves);
+        std::unique_ptr<child> game;
+        during(at, "under-way", [&] { game = std::make_unique<child>(at.run / "app.exe", L"--career made-up x x x wait"); });
+        CHECK(at.set(500) == "playing" && everything(at.saves) == before && !careers::under_way(at.run));
+    }
+    place at; // the copy afterwards can't be made: the career is changed and stays so
+    during(at, "over", [&] { write(at.run / "_sd_backup_tmp" / "x", "half"); });
+    CHECK(at.set(500).empty() && at.tokens() == 500 && at.one().undo);
 }
 
 TEST(show26_careers_two_launchers_at_once)
@@ -737,14 +1078,34 @@ TEST(show26_careers_and_the_rest_of_the_launcher)
     CHECK(at.all().size() == 2 && at.all()[0].id == id && at.all()[1].id == career);
     CHECK(at.set(500).empty() && at.all()[0].tokens == 300u && at.all()[1].tokens == 500u && !at.all()[0].undo);
 
-    // Leftovers of our own go, a player's own folder and one with a career in it stay.
-    const auto mine = at.home / "run.tokens-0123456789abcdef", safe = at.home / "run.tokens-0123456789abcdee", other = at.home / "run.tokens-backup";
-    write(mine / career / "new" / "SAVE_000", "half");
-    write(safe / career / "old" / "SAVE_000", "a career");
-    write(other / "notes.txt", "the player's own");
-    CHECK(careers::bring_back(at.run) == careers::ended::nothing && !fs::exists(mine) && fs::exists(safe / career / "old" / "SAVE_000") && fs::exists(other / "notes.txt"));
-    fs::remove_all(safe);
-    fs::remove_all(other);
+    // Only what our own record names is deleted, and only while the career from before is in its place. Everything else
+    // under such a name stays: a copy somebody has put there, one with an old career in it, one behind a link.
+    const auto leftover = [&](const char* digit) { return at.home / (std::string("run.tokens-0123456789abcde") + digit); };
+    {
+        place other;
+        CHECK(cut(other, L"900", "read-back") == 111);
+        const auto mine = std::ranges::find_if(fs::directory_iterator(other.home), fs::directory_iterator{},
+            [&](const auto& entry) { return entry.path() != other.run; })->path();
+        fs::copy(mine, leftover("0"), fs::copy_options::recursive); // for a career that isn't in its place any more: stays
+        fs::copy(mine, leftover("1"), fs::copy_options::recursive);
+        fs::copy(other.saves / career, leftover("1") / career / "old", fs::copy_options::recursive);
+        fs::copy(mine, leftover("4"), fs::copy_options::recursive);
+        CHECK(other.back() == careers::ended::nothing && !fs::exists(mine)); // this one is ours
+    }
+    fs::create_directories(leftover("2") / career);
+    fs::copy(at.saves / career, leftover("2") / career / "new", fs::copy_options::recursive);
+    fs::rename(leftover("4") / career / "new", at.root / "elsewhere");
+    const child link(fs::path(L"C:/Windows/System32/cmd.exe").make_preferred(), L"/c mklink /J " +
+        quoted(fs::path(leftover("4") / career / "new").make_preferred()) + L" " + quoted(fs::path(at.root / "elsewhere").make_preferred()));
+    CHECK(link.wait() == 0);
+    write(at.home / "run.tokens-backup" / "notes.txt", "the player's own");
+    const auto stay = everything(at.root);
+    CHECK(at.back() == careers::ended::nothing);
+    auto stayed = everything(at.root);
+    CHECK(stayed == stay);
+    fs::remove(leftover("4") / career / "new");
+    for (const auto* digit : {"0", "1", "2", "4"}) fs::remove_all(leftover(digit));
+    fs::remove_all(at.home / "run.tokens-backup");
 
     // Set up again without progress, Put it back: the changed careers are in the copy, and Undo still works.
     const auto changed = everything(at.saves);

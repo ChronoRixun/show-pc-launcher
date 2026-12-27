@@ -2310,16 +2310,24 @@
     function takeCareers(info) {
         if (!info) return;
         state.show26Careers = info;
-        if (info.interrupted) status('show26-tokens-result', t('show26Tokens.interrupted'));
+        const told = tokensNotice(info);
+        if (told) status('show26-tokens-result', told);
         paintCareers();
     }
 
-    // After a power cut during a change the launcher has put the career back while it opened: said right away, and
-    // once more beside the careers.
+    // What an interrupted change has left behind. With an older career in the place, the question after Undo is the
+    // approved text that says what can be done.
+    function tokensNotice({ notice, noticeSaved }) {
+        return notice === 'back' ? t('show26Tokens.interrupted') : notice === 'another' ? t('show26Tokens.another') :
+            notice === 'older' ? t('show26Tokens.undoAsk', { date: careerDate(noticeSaved || 0) }) : '';
+    }
+
+    // The launcher looks after an interrupted change while it opens: said right away, and once more beside the careers.
     async function tellInterrupted() {
-        if (!(await run('get-show26-careers'))?.interrupted) return;
-        state.tokensInterrupted = true;
-        window.showToast(t('show26Tokens.interrupted'), 'info');
+        const told = tokensNotice(await run('get-show26-careers') || {});
+        if (!told) return;
+        state.tokensInterrupted = told;
+        window.showToast(told, 'info');
     }
 
     function paintCareers() {
@@ -2327,13 +2335,13 @@
         $('show26-tokens-row').hidden = !info?.offered || (!info.read && !info.playing) || cur()?.desc.key !== 'show26';
         if ($('show26-tokens-row').hidden) return;
         const list = $('show26-tokens-list');
-        const signature = window.LauncherI18n.getLanguage() + info.read + info.playing + !!state.changingTokens + JSON.stringify(info.careers);
+        const signature = window.LauncherI18n.getLanguage() + info.read + info.playing + !!info.gameFirst + !!state.changingTokens + JSON.stringify(info.careers);
         if (list.dataset.shown === signature) return;
         list.dataset.shown = signature;
         list.textContent = '';
         // While the game is open nothing is read: the lines from before, or only the reason.
         if (!info.read || !info.careers.length)
-            list.appendChild(make('p', 'set-help', t(info.read ? 'show26Tokens.none' : 'show26Progress.playing')));
+            list.appendChild(make('p', 'set-help', t(info.gameFirst ? 'show26Progress.keeper' : info.read ? 'show26Tokens.none' : 'show26Progress.playing')));
         else info.careers.forEach((career, index) => {
             const line = make('div', 'career-line');
             const text = make('span', '', [career.title, careerDate(career.saved),
@@ -2354,7 +2362,9 @@
             list.appendChild(line);
             if (career.undo !== undefined) button('undo', () => undoTokens(career));
             button('set', () => setTokens(career));
+            if (career.older) list.appendChild(make('p', 'set-help', t('show26Tokens.undoAsk', { date: careerDate(career.undo) })));
         });
+        if (info.gameFirst && info.careers.length) list.appendChild(make('p', 'set-help', t('show26Progress.keeper')));
     }
 
     // Until the careers are there: they are read in the background, and not while the game is open.
@@ -2385,7 +2395,9 @@
 
     function answerTokens(problem, text) {
         const own = ['damaged', 'unknown', 'another', 'number'];
-        const message = !problem ? text : ['playing', 'space'].includes(problem) ? t('show26Progress.' + problem) :
+        // "blocked": no career is in its place yet. "Nothing was changed" would be wrong, and trying again is right.
+        const shared = { playing: 'playing', blocked: 'playing', space: 'space', game: 'keeper' }[problem];
+        const message = !problem ? text : shared ? t('show26Progress.' + shared) :
             t('show26Tokens.' + (own.includes(problem) ? problem : 'failed'));
         status('show26-tokens-result', message);
         window.showToast(message, problem ? 'error' : 'success');
@@ -2409,7 +2421,9 @@
             paintCareers();
         }
         takeCareers(info);
-        answerTokens(started && info ? info.result : info?.playing ? 'playing' : 'failed', done);
+        const result = started && info ? info.result : info?.playing ? 'playing' : 'failed';
+        // "other": another version is there now. The list below says so, with the way back.
+        if (result !== 'other') answerTokens(result, done);
         const index = (state.show26Careers?.careers || []).findIndex(({ id }) => id === career.id);
         if (index >= 0) $(`show26-career-${index}-set`)?.focus({ preventScroll: true });
         refreshProgress().catch(console.error); // a copy was made before and after
@@ -2431,7 +2445,7 @@
         const date = careerDate(career.undo);
         const choice = await window.showMessageBox(t('show26Tokens.undo'), t('show26Tokens.undoAsk', { date }),
             [t('show26Tokens.goBack'), { label: t('show26Tokens.cancel'), cancel: true, focus: true }]);
-        if (choice === 0) await changeCareer(career, 'undo-show26-tokens', {}, t('show26Tokens.undone', { date }));
+        if (choice === 0) await changeCareer(career, 'undo-show26-tokens', { copy: career.copy, state: career.state }, t('show26Tokens.undone', { date }));
     }
 
     // Resolves with the number, or null on Cancel.
@@ -3073,8 +3087,8 @@
             paintRenderSize();
             status('show26-progress-result', '');
             status('show26-cache-result', '');
-            status('show26-tokens-result', state.tokensInterrupted ? t('show26Tokens.interrupted') : '');
-            state.tokensInterrupted = false;
+            status('show26-tokens-result', state.tokensInterrupted || '');
+            state.tokensInterrupted = '';
             state.show26Careers = null;
             refreshProgress().catch(console.error);
             followCareers().catch(console.error);

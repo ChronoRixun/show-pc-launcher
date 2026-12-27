@@ -1,137 +1,240 @@
 {
  "format": {
-  "size": 3289,
-  "layout": "ef33f3d2e8f7520025c453dabc9e0a480c778325dc3723a357c1583bb2f02809",
+  "size": 3550,
+  "layout": "299f59a8b6dbe2ca09f846e733023921dcb21b4615d43e7b752365d887b098be",
   "players": 5,
   "begins": "LE90",
-  "tokens_at": 1361,
+  "tokens_at": 1599,
+  "id_at": 1210,
   "most": 25000
  },
  "cases": {
   "good": {
    "why": "an ordinary career with 300 tokens",
    "result": "ok",
+   "id": "0a1b2c3d-1111-2222-3333-444455556666",
    "tokens": 300,
    "player": [
     "MADE",
     "TESTER"
    ],
    "title": "Made Tester, Catcher, Spring Game 2",
-   "unpacked": "023dfb98d702389560d77aaa257508204d59d533c2618283bdb180460623ae34",
+   "unpacked": "1744d0fd61205f14096cb43a64f9793420552ee00c684dda22b8b9b7221858a5",
    "after": {
-    "0": "11ad2515ad87f4eb2696c0bdee50dc70e5bd157ec8353f71a6917b457944c9be",
-    "1": "2130a5c9676fc84fc5933fe26d1c325f1e5551abef7ef44c11323d324058f413",
-    "255": "2662590caba5eb43246eb43eb905e5f6d9b240862b062f3b976607f491a86b1f",
-    "256": "71065e2698b236acc1cf886d2b680bab35475700bfaf1139d9b3d732ff41b7b9",
-    "25000": "d103be318a964971bc7263b91c2fe01e207946a01b2d98545ab98f8b9cca27d7"
+    "0": "7e3bde713a10806350f92d8e175778a7a8511abfaa86111f23b53f78fa390060",
+    "1": "b198c02e7ffce1be0456cfe160873b7da865e80b5fd6d2ff088a36ea5778b552",
+    "255": "4150de33316d06a12e385ce72eacb046d1c1bd785f58f2607906d8c607dc2b46",
+    "256": "9325917b192a10304090723eb924d277b6a22e35698d4d16b1a17584cce3e587",
+    "25000": "0e416aebc545fdffa9268788c4c3bcf84951e11b4b750a173cd856d316457b8b"
    }
   },
   "good-level-1": {
    "why": "the same, packed another way",
    "result": "ok",
+   "id": "0a1b2c3d-1111-2222-3333-444455556666",
    "tokens": 300,
    "player": [
     "MADE",
     "TESTER"
    ],
    "title": "Made Tester, Catcher, Spring Game 2",
-   "unpacked": "023dfb98d702389560d77aaa257508204d59d533c2618283bdb180460623ae34",
+   "unpacked": "1744d0fd61205f14096cb43a64f9793420552ee00c684dda22b8b9b7221858a5",
    "after": {
-    "0": "11ad2515ad87f4eb2696c0bdee50dc70e5bd157ec8353f71a6917b457944c9be",
-    "1": "2130a5c9676fc84fc5933fe26d1c325f1e5551abef7ef44c11323d324058f413",
-    "255": "2662590caba5eb43246eb43eb905e5f6d9b240862b062f3b976607f491a86b1f",
-    "256": "71065e2698b236acc1cf886d2b680bab35475700bfaf1139d9b3d732ff41b7b9",
-    "25000": "d103be318a964971bc7263b91c2fe01e207946a01b2d98545ab98f8b9cca27d7"
+    "0": "7e3bde713a10806350f92d8e175778a7a8511abfaa86111f23b53f78fa390060",
+    "1": "b198c02e7ffce1be0456cfe160873b7da865e80b5fd6d2ff088a36ea5778b552",
+    "255": "4150de33316d06a12e385ce72eacb046d1c1bd785f58f2607906d8c607dc2b46",
+    "256": "9325917b192a10304090723eb924d277b6a22e35698d4d16b1a17584cce3e587",
+    "25000": "0e416aebc545fdffa9268788c4c3bcf84951e11b4b750a173cd856d316457b8b"
    }
   },
   "good-level-9": {
    "why": "the same, packed another way",
    "result": "ok",
+   "id": "0a1b2c3d-1111-2222-3333-444455556666",
    "tokens": 300,
    "player": [
     "MADE",
     "TESTER"
    ],
    "title": "Made Tester, Catcher, Spring Game 2",
-   "unpacked": "023dfb98d702389560d77aaa257508204d59d533c2618283bdb180460623ae34",
+   "unpacked": "1744d0fd61205f14096cb43a64f9793420552ee00c684dda22b8b9b7221858a5",
    "after": {
-    "0": "11ad2515ad87f4eb2696c0bdee50dc70e5bd157ec8353f71a6917b457944c9be",
-    "1": "2130a5c9676fc84fc5933fe26d1c325f1e5551abef7ef44c11323d324058f413",
-    "255": "2662590caba5eb43246eb43eb905e5f6d9b240862b062f3b976607f491a86b1f",
-    "256": "71065e2698b236acc1cf886d2b680bab35475700bfaf1139d9b3d732ff41b7b9",
-    "25000": "d103be318a964971bc7263b91c2fe01e207946a01b2d98545ab98f8b9cca27d7"
+    "0": "7e3bde713a10806350f92d8e175778a7a8511abfaa86111f23b53f78fa390060",
+    "1": "b198c02e7ffce1be0456cfe160873b7da865e80b5fd6d2ff088a36ea5778b552",
+    "255": "4150de33316d06a12e385ce72eacb046d1c1bd785f58f2607906d8c607dc2b46",
+    "256": "9325917b192a10304090723eb924d277b6a22e35698d4d16b1a17584cce3e587",
+    "25000": "0e416aebc545fdffa9268788c4c3bcf84951e11b4b750a173cd856d316457b8b"
    }
   },
   "good-0-tokens": {
    "why": "no tokens",
    "result": "ok",
+   "id": "0a1b2c3d-1111-2222-3333-444455556666",
    "tokens": 0,
    "player": [
     "MADE",
     "TESTER"
    ],
    "title": "Made Tester, Catcher, Spring Game 2",
-   "unpacked": "11ad2515ad87f4eb2696c0bdee50dc70e5bd157ec8353f71a6917b457944c9be",
+   "unpacked": "7e3bde713a10806350f92d8e175778a7a8511abfaa86111f23b53f78fa390060",
    "after": {
-    "0": "11ad2515ad87f4eb2696c0bdee50dc70e5bd157ec8353f71a6917b457944c9be",
-    "1": "2130a5c9676fc84fc5933fe26d1c325f1e5551abef7ef44c11323d324058f413",
-    "255": "2662590caba5eb43246eb43eb905e5f6d9b240862b062f3b976607f491a86b1f",
-    "256": "71065e2698b236acc1cf886d2b680bab35475700bfaf1139d9b3d732ff41b7b9",
-    "25000": "d103be318a964971bc7263b91c2fe01e207946a01b2d98545ab98f8b9cca27d7"
+    "0": "7e3bde713a10806350f92d8e175778a7a8511abfaa86111f23b53f78fa390060",
+    "1": "b198c02e7ffce1be0456cfe160873b7da865e80b5fd6d2ff088a36ea5778b552",
+    "255": "4150de33316d06a12e385ce72eacb046d1c1bd785f58f2607906d8c607dc2b46",
+    "256": "9325917b192a10304090723eb924d277b6a22e35698d4d16b1a17584cce3e587",
+    "25000": "0e416aebc545fdffa9268788c4c3bcf84951e11b4b750a173cd856d316457b8b"
    }
   },
   "good-40000-tokens": {
    "why": "more than we set: no sign, shown as 40000",
    "result": "ok",
+   "id": "0a1b2c3d-1111-2222-3333-444455556666",
    "tokens": 40000,
    "player": [
     "MADE",
     "TESTER"
    ],
    "title": "Made Tester, Catcher, Spring Game 2",
-   "unpacked": "db3318ecfafd5888d7aa938636e611bbbc62c0c25aa136bc621ea61e20f39a10",
+   "unpacked": "558cdfe39318f96f276d4c1a2bd1c5e02ee3d50c385d461c856ffb6b3e01efa9",
    "after": {
-    "0": "11ad2515ad87f4eb2696c0bdee50dc70e5bd157ec8353f71a6917b457944c9be",
-    "1": "2130a5c9676fc84fc5933fe26d1c325f1e5551abef7ef44c11323d324058f413",
-    "255": "2662590caba5eb43246eb43eb905e5f6d9b240862b062f3b976607f491a86b1f",
-    "256": "71065e2698b236acc1cf886d2b680bab35475700bfaf1139d9b3d732ff41b7b9",
-    "25000": "d103be318a964971bc7263b91c2fe01e207946a01b2d98545ab98f8b9cca27d7"
+    "0": "7e3bde713a10806350f92d8e175778a7a8511abfaa86111f23b53f78fa390060",
+    "1": "b198c02e7ffce1be0456cfe160873b7da865e80b5fd6d2ff088a36ea5778b552",
+    "255": "4150de33316d06a12e385ce72eacb046d1c1bd785f58f2607906d8c607dc2b46",
+    "256": "9325917b192a10304090723eb924d277b6a22e35698d4d16b1a17584cce3e587",
+    "25000": "0e416aebc545fdffa9268788c4c3bcf84951e11b4b750a173cd856d316457b8b"
    }
   },
   "good-title-utf8": {
    "why": "a title that is not English",
    "result": "ok",
+   "id": "0a1b2c3d-1111-2222-3333-444455556666",
    "tokens": 300,
    "player": [
     "MADE",
     "TESTER"
    ],
    "title": "Made Tester, 포수, 2026",
-   "unpacked": "023dfb98d702389560d77aaa257508204d59d533c2618283bdb180460623ae34",
+   "unpacked": "1744d0fd61205f14096cb43a64f9793420552ee00c684dda22b8b9b7221858a5",
    "after": {
-    "0": "11ad2515ad87f4eb2696c0bdee50dc70e5bd157ec8353f71a6917b457944c9be",
-    "1": "2130a5c9676fc84fc5933fe26d1c325f1e5551abef7ef44c11323d324058f413",
-    "255": "2662590caba5eb43246eb43eb905e5f6d9b240862b062f3b976607f491a86b1f",
-    "256": "71065e2698b236acc1cf886d2b680bab35475700bfaf1139d9b3d732ff41b7b9",
-    "25000": "d103be318a964971bc7263b91c2fe01e207946a01b2d98545ab98f8b9cca27d7"
+    "0": "7e3bde713a10806350f92d8e175778a7a8511abfaa86111f23b53f78fa390060",
+    "1": "b198c02e7ffce1be0456cfe160873b7da865e80b5fd6d2ff088a36ea5778b552",
+    "255": "4150de33316d06a12e385ce72eacb046d1c1bd785f58f2607906d8c607dc2b46",
+    "256": "9325917b192a10304090723eb924d277b6a22e35698d4d16b1a17584cce3e587",
+    "25000": "0e416aebc545fdffa9268788c4c3bcf84951e11b4b750a173cd856d316457b8b"
    }
   },
   "good-other-player": {
-   "why": "for Undo: another player in the same save",
+   "why": "for Undo: another player and another career in the same save",
    "result": "ok",
+   "id": "99999999-1111-2222-3333-444455556666",
    "tokens": 300,
    "player": [
     "MADE",
     "SOMEONE NEW"
    ],
    "title": "Made Tester, Catcher, Spring Game 2",
-   "unpacked": "bda0882fc003f56ea58007b8293552ac293ea67bee561de8cc612bbf52e7d971",
+   "unpacked": "219d2c4242d2edefa07c59a9d0213d7c90a4fae43620c36a4ea48ceaa0b80b82",
    "after": {
-    "0": "170ba52e9c7feb3ff9217e001dc45a59fe1a69f295675e31a807e4c20b66a2b2",
-    "1": "b97ba35d949ac5b9aaf252f8bd3f2967e5282c2066d655e72b361952dcb3b3fd",
-    "255": "ea22446fa3f2f05be3907dc6eaea5bcd2e0b296bacbf377f0bf0102b90054b5f",
-    "256": "8711777e228133fc0c13ff27130eb0501a614523da3ada6a4abd2f3dbcf4c624",
-    "25000": "338d4608426fef0f9619c36f5ca611740aa323288485d0ae47c8debfc502ff20"
+    "0": "2447151038cdaabfcce5949ea6fecd1d1a69d1e8f2bf7142cfe9a398adc5a8ca",
+    "1": "7ece15bbe53f5c7c4832985a639dda4b0b519558cb65d06c79f84f1f5334c8c0",
+    "255": "943b728f2024e7271adc24951986d48ca46657ddf85e0fac269751c8c1ed5ad5",
+    "256": "edfef835042166b1364a477acde0fa2394cb59c502dfac13f14ed962f63556a7",
+    "25000": "bfd280572f4842ebb78028e963eca98f68ae5754a3ece01356a32429d4951ffb"
+   }
+  },
+  "good-other-career-same-name": {
+   "why": "for Undo: another career, but the player has the same name",
+   "result": "ok",
+   "id": "99999999-1111-2222-3333-444455556666",
+   "tokens": 300,
+   "player": [
+    "MADE",
+    "TESTER"
+   ],
+   "title": "Made Tester, Catcher, Spring Game 2",
+   "unpacked": "456936a905f16c1e5c892becfd5b6717d604f55f66426e56931a11e07da20f3a",
+   "after": {
+    "0": "eff8e3b9e6ad406f2fcfab1ec5631431551d2cf0c440eca7ee5dfd17e87efd8c",
+    "1": "1ab47aff9955f498ef18024c78914617ecb378c0044134c45e83c9fd8aed9d6c",
+    "255": "a4ca1bedf0ccc0c3effde22d52f0657c71cd4cb73e40af419d10356f35feb57b",
+    "256": "66f89bb0f6212ccfb0ba90af44e68dfe98c7e0d018b7153ae5cae396cc172dda",
+    "25000": "b650264e914c55aa04c0f35fa3677041770b41af84f0ac184efe821e063ca834"
+   }
+  },
+  "good-same-career-later": {
+   "why": "for Undo: the same career, played on",
+   "result": "ok",
+   "id": "0a1b2c3d-1111-2222-3333-444455556666",
+   "tokens": 12,
+   "player": [
+    "MADE",
+    "TESTER"
+   ],
+   "title": "Made Tester, Catcher, Spring Game 2",
+   "unpacked": "268c40c9809e8b04430c42d55246b508448c957616e3926fda59a96175ea0729",
+   "after": {
+    "0": "d68b07e8c22c420093a315d225633f5092d02dc0101e4f0709f061514a996aa7",
+    "1": "22b5e4e385590c6fe78edde9923739065e6696f8406c698cbaf7a6e24e0016b5",
+    "255": "6cbd510f13f79df4b77f7c75d963b7c3ef894b375192161acf1bdbe4542955b4",
+    "256": "a35920e36b3a2257bdd340ffa8670affb0e56303127c2ae2082c922af7429bde",
+    "25000": "ddb04ba499a826bba1bbbfa5cba3689555773813bea5369a412b0569dec6e7f0"
+   }
+  },
+  "good-same-career-new-name": {
+   "why": "for Undo: the same career, the player has another name now",
+   "result": "ok",
+   "id": "0a1b2c3d-1111-2222-3333-444455556666",
+   "tokens": 300,
+   "player": [
+    "MADE",
+    "SOMEONE NEW"
+   ],
+   "title": "Made Tester, Catcher, Spring Game 2",
+   "unpacked": "6cd90bf97e9fda8108c6d450f121c02b2f3502c01782195a9799ff2bf2ce99bb",
+   "after": {
+    "0": "07d6d42da91d25309ce4078e9cf24f16ceefcb8eda584500f168eebaa4a083a9",
+    "1": "31022e39b0ffb1a05126999eb6c7a2ca606a616f073fefff9bfe6a9fd45bced5",
+    "255": "38f49deea7e4d0d88be557a815a66af9c3e0c24ea6369a1d787cc787e80742f0",
+    "256": "a41833af60cdce676b4f7148e5b0a91fae6ab9693f5edd00d7ba51b8d3c69488",
+    "25000": "31725b4a04c7a4f1c85d387f8563b4a5a3892d91357faa820588162497a19e09"
+   }
+  },
+  "good-without-id": {
+   "why": "UUID_STR is empty: can be changed, but not undone",
+   "result": "ok",
+   "id": null,
+   "tokens": 300,
+   "player": [
+    "MADE",
+    "TESTER"
+   ],
+   "title": "Made Tester, Catcher, Spring Game 2",
+   "unpacked": "e0ee72b7c3a72cc95c79e357546e6545a5cc8311a7dac74ff612da01edcaf7bf",
+   "after": {
+    "0": "4b54d95d05a880f5309b564f9c36fbb6cb932d59d6fd6c07ba9441470bf8df49",
+    "1": "f1d697aad0bad93f0e60c6909114608fc29518b96cfc923a954dacaccdd96d35",
+    "255": "56be03ad41737c31c5c1f03ce45e83aa0a1a18cca5bfa95b05eb82044ad1a060",
+    "256": "203964553f71cedc077f520d1ee393c5ebbe29d51ab7cb9b6b6332739133e17c",
+    "25000": "f8bb81dc60ef9f2df00defadc49daa3d94c18471f218511c88c376982ff2eae3"
+   }
+  },
+  "good-odd-id": {
+   "why": "UUID_STR is not in the known form: can be changed, but not undone",
+   "result": "ok",
+   "id": null,
+   "tokens": 300,
+   "player": [
+    "MADE",
+    "TESTER"
+   ],
+   "title": "Made Tester, Catcher, Spring Game 2",
+   "unpacked": "377ee41569da0c7f26bdb48f54e85042b5de998d78fad9583b15cdce2e254cb3",
+   "after": {
+    "0": "09524376cb08d2cb000cc286beb47f81baf72fcd1060684a521537d806249bf7",
+    "1": "ae03502f08bb9724aab5793f0d208258d0008b0f5cc08440a618a6443dd624da",
+    "255": "2dffad9afba3788bccab88cbfa96f8658c7708dff2f20817fe65060ff6f26413",
+    "256": "7335164bad8a088278ee9f23db6ef40e99715d458c386bb8ebc8332ab4ff711b",
+    "25000": "d09ffdc7cbee0c9958b423f06d3f8de57d269d585794db40d591c17c23ff495e"
    }
   },
   "meta-wrong": {
@@ -218,6 +321,11 @@
    "why": "another field name: another fingerprint",
    "result": "unknown-version",
    "model": "the tables differ from the game version this tool knows (01.018.000)"
+  },
+  "options-twice": {
+   "why": "the table with the career ID is there twice",
+   "result": "damaged",
+   "model": "the table D_GAME_OPTIONS was not found exactly once"
   },
   "tokens-twice": {
    "why": "the table with the tokens is there twice",

@@ -79,7 +79,7 @@ for (const [language, text] of Object.entries(approved)) {
     test(`Tokens (${language}): the list, the window, saving and going back, word for word`, async () => {
         let now = info(), busy = 0;
         const view = await open(() => busy && busy-- ? { ...now, busy: true, blocked: true } : now, { language, replies: {
-            'set-show26-tokens': () => { busy = 3; now = info({ careers: [{ ...joe, tokens: 25000, undo: saved }] }); return true; },
+            'set-show26-tokens': () => { busy = 3; now = info({ careers: [{ ...joe, tokens: 25000, undo: saved, copy: '000003', state: 'abc' }] }); return true; },
             'undo-show26-tokens': () => { busy = 3; now = info(); return true; }
         } });
         assert.equal(view.id('show26-tokens-row').hidden, false);
@@ -121,7 +121,7 @@ for (const [language, text] of Object.entries(approved)) {
         view.answer(0);
         undo.click();
         await settle(view);
-        assert.equal(JSON.stringify(view.sent('undo-show26-tokens')), JSON.stringify([{ id: joe.id }]));
+        assert.equal(JSON.stringify(view.sent('undo-show26-tokens')), JSON.stringify([{ id: joe.id, copy: '000003', state: 'abc' }]));
         assert.equal(view.result(), text.undone);
         assert.deepEqual(view.lines(), [text.line]);
         assert.ok(!view.id('show26-career-0-undo'));
@@ -145,7 +145,7 @@ for (const [language, text] of Object.entries(approved)) {
             const cut = await open(payload => {
                 const now = !told && (onPage || payload?.refresh);
                 told ||= now;
-                return info(now ? { interrupted: true } : {});
+                return info(now ? { notice: 'back' } : {});
             }, { language });
             assert.deepEqual(cut.toasts, onPage ? [{ text: text.interrupted, kind: 'info' }] : []);
             assert.equal(cut.result(), text.interrupted);
@@ -196,7 +196,7 @@ test('Tokens: only whole numbers from 0 to 25,000 are saved', async () => {
 test('Tokens: several careers in their order, a damaged one says so and nothing is sent', async () => {
     const view = await open(() => info({ careers: [
         { id: 'A', title: 'One', saved, tokens: 40000 }, { id: 'B', title: 'Two', saved: saved - 86400, problem: 'damaged' },
-        { id: 'C', title: 'Three', saved: saved - 2 * 86400, problem: 'unknown' }, { id: 'D', title: '<b>Four</b>', saved: saved - 3 * 86400, tokens: 0, undo: saved }] }),
+        { id: 'C', title: 'Three', saved: saved - 2 * 86400, problem: 'unknown' }, { id: 'D', title: '<b>Four</b>', saved: saved - 3 * 86400, tokens: 0, undo: saved, copy: '000001', state: 'd' }] }),
     { replies: { 'set-show26-tokens': true, 'undo-show26-tokens': true } });
     assert.deepEqual(view.lines(), ['One · 26 December, 20:02 · 40,000 tokens', 'Two · 25 December, 20:02', 'Three · 24 December, 20:02',
         '<b>Four</b> · 23 December, 20:02 · 0 tokens']);
@@ -210,8 +210,39 @@ test('Tokens: several careers in their order, a damaged one says so and nothing 
     assert.equal(view.sent('set-show26-tokens').length, 0);
     view.id('show26-career-3-undo').click();
     await settle(view);
-    assert.equal(JSON.stringify(view.sent('undo-show26-tokens')), JSON.stringify([{ id: 'D' }]));
+    assert.equal(JSON.stringify(view.sent('undo-show26-tokens')), JSON.stringify([{ id: 'D', copy: '000001', state: 'd' }]));
 });
+
+for (const [language, text] of Object.entries(approved)) {
+    test(`Tokens (${language}): what an interruption has left is said with approved words, and never "nothing was changed"`, async () => {
+        // An older career is in the place: said at once, and beside the career until something is decided.
+        let first = true;
+        const older = await open(() => {
+            const reply = info({ careers: [{ ...joe, saved: saved - 86400, undo: saved, older: true }], ...(first ? { notice: 'older', noticeSaved: saved } : {}) });
+            first = false;
+            return reply;
+        }, { language });
+        assert.deepEqual(older.toasts, [{ text: text.undoAsk, kind: 'info' }]);
+        assert.ok(older.id('show26-tokens-list').textContent.endsWith(text.undoAsk));
+        assert.ok(older.id('show26-career-0-undo'));
+        const other = await open(payload => info(payload?.refresh ? { notice: 'another' } : {}), { language });
+        assert.equal(other.result(), text.another);
+        // The game brings a later one back itself: the sentence for that is there already.
+        const waits = { en: 'Start MLB The Show 26 once first. It brings your last good save back by itself.',
+            es: 'Primero inicia MLB The Show 26 una vez. El juego recuperará por sí solo la última partida que se guardó bien.' }[language];
+        const game = await open(() => info({ careers: [], gameFirst: true }), { language });
+        assert.equal(game.id('show26-tokens-list').textContent, waits);
+        for (const [problem, answer] of [['game', waits], ['blocked', text.playing], ['other', '']]) {
+            let result = '';
+            const view = await open(() => info({ careers: [{ ...joe, undo: saved, copy: '1', state: 'a' }], result }), { language, replies: {
+                'undo-show26-tokens': () => { result = problem; return true; } } });
+            view.id('show26-career-0-undo').click();
+            await settle(view);
+            assert.equal(view.result(), answer, problem);
+            assert.equal(view.toasts.length, answer ? 1 : 0);
+        }
+    });
+}
 
 test('Tokens: while the game is open nothing is started, and afterwards the page looks again', async () => {
     let reply = info({ playing: true, blocked: true, read: false, careers: [] });
