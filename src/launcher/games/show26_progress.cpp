@@ -7,6 +7,7 @@
 #include "updater/release_channel.hpp"
 
 #include <utils/finally.hpp>
+#include <utils/retry_access.hpp>
 #include <utils/string.hpp>
 #include <versions/records.hpp>
 
@@ -143,7 +144,7 @@ namespace show26_progress
 
         bool move(const fs::path& from, const fs::path& to)
         {
-            return MoveFileExW(paths::extended(from).c_str(), paths::extended(to).c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
+            return paths::move_finished(paths::extended(from), paths::extended(to));
         }
 
         // An inspected path stays open, so nothing can move or delete it. This only answers and lets go.
@@ -183,8 +184,7 @@ namespace show26_progress
                 if (written.error != paths::path_error::none || written.length != value.size || paths::sha256(written) != value.sha256) return false;
             }
             // Over a damaged one of the same name.
-            return MoveFileExW(paths::extended(stage).c_str(), paths::extended(blob(store, value.sha256)).c_str(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+            return utils::replace_file(paths::extended(stage).c_str(), paths::extended(blob(store, value.sha256)).c_str());
         }
 
         std::string record(const copy& value)

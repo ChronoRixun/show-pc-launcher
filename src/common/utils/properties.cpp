@@ -10,6 +10,7 @@
 
 #include "logger.hpp"
 #include "nt.hpp"
+#include "retry_access.hpp"
 #include "flags.hpp"
 #include <ShlObj.h>
 
@@ -60,21 +61,6 @@ namespace utils::properties
             const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - clock::now());
             if (mutex.try_lock((std::max)(0ms, remaining))) return {mutex, std::adopt_lock};
             return {};
-        }
-
-        // Every read and replacement in a transaction shares one deadline.
-        template <typename Operation>
-        DWORD retry_access(clock::time_point deadline, Operation operation)
-        {
-            for (;;)
-            {
-                const auto error = operation();
-                if (error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION &&
-                    error != ERROR_ACCESS_DENIED) return error;
-                const auto now = clock::now();
-                if (now >= deadline) return error;
-                std::this_thread::sleep_until((std::min)(deadline, now + 25ms));
-            }
         }
 
         DWORD read_bytes(const fs::path& path, std::string& bytes, bool& missing)

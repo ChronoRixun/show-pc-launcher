@@ -2,11 +2,13 @@
 #include <brand.hpp>
 #include "game_mods.hpp"
 #include "pack_order.hpp"
+#include "show23/input_paths.hpp"
 #include "tools/archive.hpp"
 #include "updater/part_store.hpp"
 
 #include <utils/finally.hpp>
 #include <utils/io.hpp>
+#include <utils/retry_access.hpp>
 #include <utils/string.hpp>
 
 #include <rapidjson/document.h>
@@ -57,7 +59,7 @@ namespace game_mods
             const auto target = folder / load_order_name;
             const auto temp = folder / L"load-order.txt.tmp";
             if (!parts::ordinary_path(temp, true) || !parts::ordinary_path(target, true)) return false;
-        return utils::io::write_file(temp, text) && MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        return utils::io::write_file(temp, text) && utils::replace_file(temp.c_str(), target.c_str());
         }
 
         bool has_pack_manifest(const std::filesystem::path& folder)
@@ -763,7 +765,6 @@ namespace game_mods
                     show26 ? folder_needs_update_show26 : folder_needs_update);
                 return std::nullopt;
             }
-            std::error_code fs_error;
             const auto wanted = sanitize_name(utils::string::path_to_utf8(*root == staging ?
                 fallback : root->filename()));
 
@@ -779,8 +780,7 @@ namespace game_mods
                 set_error(error, code, "nameTooLong", "The pack folder or one of its file paths is too long or unsafe.");
                 return std::nullopt;
             }
-            std::filesystem::rename(*root, folder / utils::string::utf8_to_path(name), fs_error);
-            if (fs_error)
+            if (!show23::input_paths::move_finished(*root, folder / utils::string::utf8_to_path(name)))
             {
                 set_error(error, code, "move", "The mod could not be moved into the mods folder.");
                 return std::nullopt;
@@ -1347,8 +1347,7 @@ namespace game_mods
             {
                 // A player's pack that took the name before it was reserved: keep it, renamed.
                 const auto kept = unique_name(folder, "Faces pack");
-                std::filesystem::rename(target, folder / utils::string::utf8_to_path(kept), ec);
-                if (ec)
+                if (!show23::input_paths::move_finished(target, folder / utils::string::utf8_to_path(kept)))
                 {
                     error = "The existing pack with the face import's name could not be moved.";
                     return false;
@@ -1364,22 +1363,16 @@ namespace game_mods
             else
             {
                 retired = make_faces_temp(folder);
-                std::filesystem::rename(target, *retired, ec);
-                if (ec)
+                if (!show23::input_paths::move_finished(target, *retired))
                 {
                     error = "The face pack is in use. Close the game and try again.";
                     return false;
                 }
             }
         }
-        std::filesystem::rename(staging, target, ec);
-        if (ec)
+        if (!show23::input_paths::move_finished(staging, target))
         {
-            if (retired)
-            {
-                std::error_code ignored;
-                std::filesystem::rename(*retired, target, ignored);
-            }
+            if (retired) show23::input_paths::move_finished(*retired, target);
             error = "The face pack could not be moved into the mods folder.";
             return false;
         }
@@ -1402,8 +1395,7 @@ namespace game_mods
         }
         // Rename first, so a pack that cannot be fully deleted no longer counts as the face import.
         const auto retired = make_faces_temp(folder);
-        std::filesystem::rename(target, retired, ec);
-        if (ec)
+        if (!show23::input_paths::move_finished(target, retired))
         {
             error = "The face pack is in use. Close the game and try again.";
             return false;

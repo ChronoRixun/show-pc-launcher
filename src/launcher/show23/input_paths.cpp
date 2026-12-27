@@ -2,6 +2,7 @@
 #include "input_paths.hpp"
 
 #include <utils/cryptography.hpp>
+#include <utils/retry_access.hpp>
 #include <utils/wine_mount.hpp>
 
 #include <algorithm>
@@ -237,14 +238,18 @@ namespace show23::input_paths
             rename->RootDirectory = nullptr;
             rename->FileNameLength = static_cast<DWORD>(destination.size() * sizeof(wchar_t));
             std::memcpy(rename->FileName, destination.data(), rename->FileNameLength);
-            if (policy == write_policy::replace_empty)
+            return utils::retry_access(std::chrono::steady_clock::now() + utils::held_file_limit, [&]() -> DWORD
             {
-                // Recheck after staging the default. Opening for read also detects an active writer.
-                const auto existing = inspect(path, false, true);
-                if (existing.error != path_error::none || !existing.present || existing.directory ||
-                    existing.links > 1 || existing.length != 0) return false;
-            }
-            return SetFileInformationByHandle(file.get(), FileRenameInfo, rename, size) != FALSE;
+                // Recheck after staging and before every try. For an empty file, opening for read also detects
+                // an active writer.
+                const bool empty = policy == write_policy::replace_empty;
+                {
+                    const auto existing = inspect(path, !empty, empty);
+                    if (existing.error != path_error::none || existing.directory || existing.links > 1 ||
+                        (empty && (!existing.present || existing.length != 0))) return ERROR_INVALID_NAME;
+                }
+                return SetFileInformationByHandle(file.get(), FileRenameInfo, rename, size) ? ERROR_SUCCESS : GetLastError();
+            }) == ERROR_SUCCESS;
         }()) return true;
         FILE_DISPOSITION_INFO remove{TRUE};
         SetFileInformationByHandle(file.get(), FileDispositionInfo, &remove, sizeof(remove));
