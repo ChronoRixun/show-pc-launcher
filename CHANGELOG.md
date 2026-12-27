@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.17-beta.1 (Beta)
+
+- **MLB The Show 21, Diamond Dynasty (Beta):** ready for a coming MLB The Show 21 beta that brings its own local Diamond Dynasty server. **MLB The Show 21 > Cards** downloads the card list from the publisher's public website.
+- **Folder names:** the local servers of MLB The Show 21, 23 and 24 now also start from folders with letters your Windows language doesn't have.
+- **Support logs** hide account numbers in the games' own file names too.
+
 ## 1.9.16-beta.8 (Beta)
 
 - **MLB The Show 26, copies of your progress:** after a new **Set up** the launcher offers the newest copy that really holds your progress. Copies with only your name and settings are marked and no longer count towards the ten that are kept.
