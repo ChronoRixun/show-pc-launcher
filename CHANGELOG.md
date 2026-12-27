@@ -1,60 +1,26 @@
 # Changelog
 
-## 1.9.16-beta.8 (Beta)
+## 1.9.16
 
-- **MLB The Show 26, copies of your progress:** after a new **Set up** the launcher offers the newest copy that really holds your progress. Copies with only your name and settings are marked and no longer count towards the ten that are kept.
-- **PS4 games:** after you go back to **Stable** with **Restore previous engine and server**, the beta is no longer offered as an update.
-- **Play** right after opening the launcher could start the installed version without offering the new one. It now waits up to five seconds for the answer.
-- **Quiver Launcher and RecompLauncher:** **MLB The Show 26 > Settings** says when uninstalling the launcher there would also remove your saves.
-- Coming MLB The Show 26 betas can require a newer launcher.
-
-## 1.9.16-beta.7 (Beta)
-
-- **MLB The Show 26, copies of your progress:** if a save disappears, the last copy that still has it stays until the save is back. **MLB The Show 26 > Settings** marks it.
-- **MLB The Show 26:** ready for the save keeper of a coming Show 26 beta. Its folder is left alone, and as long as the game brings a newer save back at its next start, no older copy is offered.
-- **Stop** and closing the launcher during a game: if the game wrote a save within the last second, the launcher waits until it is done, up to three seconds.
-- One message for MLB The Show 21 and 22 named the wrong place for updates.
-
-## 1.9.16-beta.6 (Beta)
-
-- **MLB The Show 26, your progress:** after every session the launcher keeps a copy of your Show 26 progress on your PC, outside its own folder, the newest ten. After a new **Set up** the game's page offers to put it back, before you play for the first time. **MLB The Show 26 > Settings** lists the copies.
+- **MLB The Show 26, your progress:** after every session the launcher keeps a copy of your Show 26 progress on your PC, outside its own folder, the newest ten that hold a save, a team or trophies. After a new **Set up** the game's page offers to put the newest one back, before you play for the first time. **MLB The Show 26 > Settings** lists the copies and marks one that has a save you've lost since.
+- **MLB The Show 26, protection for your game files:** some tools (PowerShell, robocopy) take files out of your own game folder when they move the launcher's folder to another drive. The launcher never deletes such files, and it starts nothing until they are back.
 - **MLB The Show 26, graphics cache:** a damaged graphics cache can stop the game at every start. The launcher recognises it and offers **Rebuild the graphics cache**, also in **MLB The Show 26 > Settings**. Saves, cards and settings stay as they are.
-- **Mods:** files of up to 8 GiB (before: 4 GiB), progress while a large mod is installed, and the free space it needs is checked first.
-- **Special cards:** if only some pictures are missing, the launcher says so instead of showing a failed connection, and offers to download them.
-- **MLB The Show 26, updates:** right after an update the launcher could miss the next new version until you opened it again. Now it looks again by itself.
-
-## 1.9.16-beta.5 (Beta)
-
-- **MLB The Show 26, Korean translation:** **Add mod (.zip)** takes the Korean PS5 community's own ZIP (통합 한글패치 066) and makes the mod on your PC from it and your own, unpatched game folder. The game folder isn't changed and the ZIP's scripts aren't run. Needs a Show 26 package that carries the tool (0.1.18-beta.4 does).
-- **Mods:** closing the launcher while a mod is being installed no longer leaves a hidden folder behind; leftovers of earlier versions are removed when you open a **Mods** page.
-
-## 1.9.16-beta.4 (Beta)
-
-- **Settings per game:** every game page has a **Settings** button. Graphics and updates of a game are on its own page now; the main **Settings** page keeps what applies to all games and the launcher itself. Your current choices are kept.
-- **Resolution** can be different for each PS4 game. Each game starts with the resolution you had before.
+- **MLB The Show 26:** new setting **Shorter pause before pitches (experimental)**, off by default. With it on, the stadium lighting can change up to a few minutes of game time late. It appears when your Show 26 package supports it, from 0.1.18-beta.4 on.
+- **MLB The Show 26:** the **Cards** panel says why imported cards could not be used or why the card list could not be updated, when your package reports it. Cleaning up old copies archives saves that would otherwise be lost.
+- **MLB The Show 26, Korean translation:** **Add mod (.zip)** takes the Korean PS5 community's own ZIP (통합 한글패치 066) and makes the mod on your PC from it and your own, unpatched game folder. It needs a Show 26 package that carries the tool.
+- **Settings per game:** every game page has a **Settings** button. Graphics and updates of a game are on its own page now; the main **Settings** page keeps what applies to all games and the launcher itself. Your current choices are kept, and **Resolution** can be different for each PS4 game.
 - **Set up** pages show the game's update channel and engine download, so you can choose **Beta** before the first setup.
-- **Save logs for support** now takes every game run from the last 24 hours with one click: at least the 3 newest, at most 10. A very long log keeps its beginning and its end, with a line that says how much was left out. The **Earlier runs** choice is gone.
-
-## 1.9.16-beta.3 (Beta)
-
-- **Mods:** a mod pack can no longer replace a game's program files. A damaged, locked or refused pack is skipped and named; your other packs stay on.
-- **Save support logs** works even when a game's Set up has not finished, and the ZIP answers more of our usual questions. Your online name, folder names and account numbers are replaced with placeholders.
+- **Updates:** **Play** offers a new version also right after opening the launcher. After you go back to **Stable** with **Restore previous engine and server**, the beta is no longer offered.
+- **Start over in Diamond Dynasty** appears in a game's **⋯** menu when its installed version supports it. Your old progress is kept as a copy.
+- **Mods:** a mod pack can no longer replace a game's program files. A damaged, locked or refused pack is skipped and named; your other packs stay on. Files of up to 8 GiB (before: 4 GiB), progress while a large mod is installed, and the free space it needs is checked first.
+- **Special cards:** if only some pictures are missing, the launcher says so and offers to download them.
+- **Stop** and closing the launcher during a game: if the game wrote a save within the last second, the launcher waits until it is done, up to three seconds.
+- **Save logs for support** takes every game run from the last 24 hours with one click, at least the 3 newest, at most 10, also when a game's Set up has not finished. Your online name, folder names and account numbers are replaced with placeholders.
 - **Settings** are saved more safely: a full disk or a locked file can no longer empty them.
 - **Minimize the launcher while a game runs:** new option in **Settings > Launcher**, off by default.
-- **MLB The Show 26:** the **Cards** panel says why imported cards could not be used or why the card list could not be updated, when your package reports it.
-- **MLB The Show 26:** cleaning up old copies also archives saves that would otherwise be lost.
-- **MLB The Show 26:** settings that your package offers no longer disappear when the launcher's check of the package fails once after an update.
-- **Start over in Diamond Dynasty** appears in a game's **⋯** menu when its installed version supports it. Your old progress is kept as a copy.
-- If you closed the launcher maximized, its window now appears when it has finished opening, instead of empty at first.
+- **Quiver Launcher and RecompLauncher:** **MLB The Show 26 > Settings** says when uninstalling the launcher there would also remove your saves.
 - **Downloads:** new players can use `show-pc-<version>.zip`, which extracts to a folder with a short name. Updates work as before.
-
-## 1.9.16-beta.2 (Beta)
-
-- **Fixed:** with MLB The Show 26 set up, the launcher could crash while closing if you closed it within seconds of opening it, and it could then say that it did not open.
-
-## 1.9.16-beta.1 (Beta)
-
-- **MLB The Show 26:** new setting **Shorter pause before pitches (experimental)** in **Settings > Game**, off by default. With it on, the stadium lighting can change up to a few minutes of game time late. It appears when your Show 26 package supports it, from 0.1.18-beta.4 on.
+- **Fixed:** with MLB The Show 26 set up, the launcher could crash while closing if you closed it within seconds of opening it.
 
 ## 1.9.15
 
