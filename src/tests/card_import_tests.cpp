@@ -280,6 +280,43 @@ TEST(card_status_reads_never_keep_the_importer_from_writing_its_manifest)
     fs::remove_all(root, ignored);
 }
 
+TEST(card_status_stays_the_last_one_read_while_our_own_import_runs)
+{
+    const auto root = fs::absolute("build") / ("card-status-kept-" + std::to_string(GetCurrentProcessId()) +
+        "-" + std::to_string(GetTickCount64()));
+    const auto cache = root / "first/data/import-cache", other = root / "second";
+    const auto publish = [](const fs::path& folder, int cards)
+    {
+        fs::create_directories(folder);
+        std::ofstream(folder / "manifest.json", std::ios::trunc) << R"({"complete":true,"cards":)" << cards
+            << R"(,"ratings":4,"date":"2026-12-10","finished_utc":"2026-12-10T10:00:00Z"})";
+    };
+    const auto count = [](const std::optional<card_status>& status) { return status ? status->cards : 0u; };
+    const auto install = root / "first";
+    const auto& game = games::show20;
+    card_status_cache statuses;
+
+    // Nothing read yet: read once, also when that finds no import.
+    CHECK(!statuses.cards(install, game, card_step::cards) && !statuses.ratings(install, card_step::ratings));
+    publish(cache / "2026-12-10", 10);
+    publish(cache / "ratings/2026-12-10", 0);
+    CHECK(!statuses.cards(install, game, card_step::cards) && !statuses.ratings(install, card_step::ratings));
+    // The ratings step doesn't write the cards' manifest, nor the other way round.
+    CHECK(count(statuses.cards(install, game, card_step::ratings)) == 10 && statuses.ratings(install, card_step::cards));
+
+    publish(cache / "2026-12-10", 20);
+    fs::remove(cache / "ratings/2026-12-10/manifest.json");
+    CHECK(count(statuses.cards(install, game, card_step::cards)) == 10 && statuses.ratings(install, card_step::ratings));
+    // The import has ended, or it isn't ours.
+    CHECK(count(statuses.cards(install, game, {})) == 20 && !statuses.ratings(install, {}));
+
+    // Never another install's status.
+    publish(other / "data/import-cache/2026-12-10", 30);
+    CHECK(count(statuses.cards(other, game, card_step::cards)) == 30);
+    std::error_code ignored;
+    fs::remove_all(root, ignored);
+}
+
 TEST(card_import_ignores_the_ratings_cache_and_uses_its_own_completion_record)
 {
     const auto root = fs::absolute("build") / ("ratings-cache-fixture-" + std::to_string(GetCurrentProcessId()));

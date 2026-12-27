@@ -180,6 +180,7 @@ namespace commands
             show23::card_download_request card_request;
             bool card_record_dirty{};
             show23::card_step card_step_{};
+            show23::card_status_cache card_statuses;
             show23::card_progress card_progress;
             show23::card_progress ratings_progress;
             show23::card_import_result card_result{};
@@ -340,7 +341,8 @@ namespace commands
                 response.AddMember("blocked", rapidjson::StringRef("unsupported"), a);
                 return;
             }
-            const auto latest = install ? show23::read_card_status(*install, descriptor) : std::nullopt;
+            const auto running = importing_cards && card_target == install ? std::optional(card_step_) : std::nullopt;
+            const auto latest = install ? card_statuses.cards(*install, descriptor, running) : std::nullopt;
             response.AddMember("busy", importing_cards.load(), a);
             response.AddMember("paused", card_request.paused(), a);
             response.AddMember("wanted", card_request.wanted(), a);
@@ -351,7 +353,7 @@ namespace commands
             if (ratings)
             {
                 response.AddMember("ratings", true, a);
-                response.AddMember("ratingsReady", show23::ratings_import_complete(*install), a);
+                response.AddMember("ratingsReady", card_statuses.ratings(*install, running), a);
             }
             if (const auto blocked = card_import_block(install))
                 response.AddMember("blocked", rapidjson::StringRef(blocked), a);

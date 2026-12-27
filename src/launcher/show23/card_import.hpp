@@ -92,6 +92,23 @@ namespace show23
     bool valid_card_timestamp(std::string_view utc);
     bool ratings_import_complete(const fs::path& install);
 
+    // What the Cards panel shows of an install's finished imports. The importer replaces its manifest.json at the end
+    // of a step, which Windows refuses while anybody has that file open, this launcher's status check included. So
+    // while our own importer is at a step, that step's manifest stays closed and the last status read stands.
+    class card_status_cache
+    {
+    public:
+        // `running` is the step our own importer is at in `install`, if any. Each step writes only its own manifest.
+        std::optional<card_status> cards(const fs::path& install, const games::game_descriptor& game,
+                                         std::optional<card_step> running);
+        bool ratings(const fs::path& install, std::optional<card_step> running);
+
+    private:
+        std::optional<fs::path> cards_install_, ratings_install_; // the installs of the values below, once read
+        std::optional<card_status> cards_;
+        bool ratings_{};
+    };
+
     // How an importer that wasn't canceled ended. Exit code 2 has two meanings: with the line and the manifest
     // of a picture download that stopped early the cards are complete and usable ("picturesMissing");
     // otherwise the connection failed before the cards were ("network"). The same for every game's importer.

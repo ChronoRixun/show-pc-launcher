@@ -337,6 +337,27 @@ namespace show23
         return read_completed_import(install / "data/import-cache/ratings", "ratings", true).has_value();
     }
 
+    std::optional<card_status> card_status_cache::cards(const fs::path& install, const games::game_descriptor& game,
+        const std::optional<card_step> running)
+    {
+        if (running != card_step::cards || cards_install_ != install)
+        {
+            cards_ = read_card_status(install, game);
+            cards_install_ = install;
+        }
+        return cards_;
+    }
+
+    bool card_status_cache::ratings(const fs::path& install, const std::optional<card_step> running)
+    {
+        if (running != card_step::ratings || ratings_install_ != install)
+        {
+            ratings_ = ratings_import_complete(install);
+            ratings_install_ = install;
+        }
+        return ratings_;
+    }
+
     const char* card_exit_status(const std::optional<unsigned long> code, const card_progress& progress,
                                  const std::optional<card_status>& status)
     {
