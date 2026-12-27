@@ -1,0 +1,114 @@
+prepare: progress 0 check
+prepare: progress 1 check
+prepare: progress 2 check
+prepare: time check 0.7 s
+prepare: progress 2 cards 16/3375
+prepare: progress 3 cards 202/3375
+prepare: progress 4 cards 405/3375
+prepare: progress 5 cards 607/3375
+prepare: progress 6 cards 810/3375
+prepare: progress 7 cards 995/3375
+prepare: progress 8 cards 1198/3375
+prepare: progress 9 cards 1400/3375
+prepare: progress 10 cards 1603/3375
+prepare: progress 11 cards 1788/3375
+prepare: progress 12 cards 1991/3375
+prepare: progress 13 cards 2193/3375
+prepare: progress 14 cards 2396/3375
+prepare: progress 15 cards 2581/3375
+prepare: progress 16 cards 2784/3375
+prepare: progress 17 cards 2986/3375
+prepare: progress 18 cards 3189/3375
+prepare: progress 19 cards 3375/3375
+prepare: time cards 6.2 s
+prepare: progress 19 files 2/444
+prepare: progress 20 files 88/444
+prepare: progress 21 files 177/444
+prepare: progress 22 files 266/444
+prepare: progress 23 files 355/444
+prepare: progress 24 files 444/444
+prepare: time files 2.0 s
+prepare: progress 24 images
+prepare: progress 25 images
+prepare: progress 26 images
+prepare: progress 27 images
+prepare: progress 28 images
+prepare: progress 29 images
+prepare: progress 30 images
+prepare: progress 31 images
+prepare: progress 32 images
+prepare: progress 33 images
+prepare: progress 34 images
+prepare: progress 35 images
+prepare: progress 36 images
+prepare: progress 37 images
+prepare: progress 38 images
+prepare: progress 39 images
+prepare: progress 40 images
+prepare: progress 41 images
+prepare: progress 42 images
+prepare: progress 43 images
+prepare: progress 44 images
+prepare: progress 45 images
+prepare: progress 46 images
+prepare: progress 47 images
+prepare: progress 48 images
+prepare: progress 49 images
+prepare: progress 50 images
+prepare: progress 51 images
+prepare: progress 52 images
+prepare: progress 53 images
+prepare: progress 54 images
+prepare: progress 55 images
+prepare: progress 56 images
+prepare: progress 57 images
+prepare: progress 58 images
+prepare: progress 59 images
+prepare: progress 60 images
+prepare: progress 61 images
+prepare: progress 62 images
+prepare: progress 63 images
+prepare: progress 64 images
+prepare: progress 65 images
+prepare: progress 66 images
+prepare: progress 67 images
+prepare: progress 68 images
+prepare: progress 69 images
+prepare: progress 70 images
+prepare: progress 71 images
+prepare: progress 72 images
+prepare: time images 17.7 s
+prepare: progress 72 verify 2/444
+prepare: progress 73 verify 222/444
+prepare: progress 74 verify 444/444
+prepare: time verify 0.6 s
+prepare: progress 74 finish 2/444
+prepare: progress 75 finish 17/444
+prepare: progress 76 finish 35/444
+prepare: progress 77 finish 53/444
+prepare: progress 78 finish 71/444
+prepare: progress 79 finish 88/444
+prepare: progress 80 finish 106/444
+prepare: progress 81 finish 124/444
+prepare: progress 82 finish 142/444
+prepare: progress 83 finish 159/444
+prepare: progress 84 finish 177/444
+prepare: progress 85 finish 195/444
+prepare: progress 86 finish 213/444
+prepare: progress 87 finish 230/444
+prepare: progress 88 finish 248/444
+prepare: progress 89 finish 266/444
+prepare: progress 90 finish 284/444
+prepare: progress 91 finish 301/444
+prepare: progress 92 finish 319/444
+prepare: progress 93 finish 337/444
+prepare: progress 94 finish 355/444
+prepare: progress 95 finish 372/444
+prepare: progress 96 finish 390/444
+prepare: progress 97 finish 408/444
+prepare: progress 98 finish 426/444
+prepare: progress 99 finish 444/444
+prepare: time finish 9.4 s
+prepare: time total 36.6 s
+prepare: progress 100 finish
+Selected persistent Show 26 run: D:\Example\install\run

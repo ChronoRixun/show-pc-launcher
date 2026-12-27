@@ -1,5 +1,0 @@
-prepare: progress 0 check
-prepare: progress 2 cards
-prepare: progress 21 files 180/449
-prepare: seconds check 0.7
-Prepare failed: libs/fixture.prx differs from its SHA-256.

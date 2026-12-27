@@ -1,0 +1,52 @@
+prepare: progress 0 check
+prepare: progress 1 check
+prepare: progress 2 check
+prepare: time check 0.0 s
+prepare: progress 2 cards 0/12
+prepare: progress 3 cards 1/12
+prepare: progress 4 cards 1/12
+prepare: progress 5 cards 2/12
+prepare: progress 6 cards 3/12
+prepare: progress 7 cards 4/12
+prepare: progress 8 cards 4/12
+prepare: progress 9 cards 5/12
+prepare: progress 10 cards 6/12
+prepare: progress 11 cards 6/12
+prepare: progress 12 cards 7/12
+prepare: progress 13 cards 8/12
+prepare: progress 14 cards 8/12
+prepare: progress 15 cards 9/12
+prepare: progress 16 cards 10/12
+prepare: progress 17 cards 11/12
+prepare: progress 18 cards 11/12
+prepare: progress 19 cards 12/12
+prepare: time cards 0.2 s
+prepare: progress 19 files 1/12
+prepare: progress 20 files 4/12
+prepare: progress 21 files 7/12
+prepare: progress 22 files 10/12
+prepare: progress 23 files 1/3
+prepare: progress 24 files 3/3
+prepare: time files 0.1 s
+prepare: progress 72 verify 1/12
+prepare: progress 73 verify 6/12
+prepare: progress 74 verify 12/12
+prepare: time verify 0.0 s
+prepare: progress 75 finish 1/11
+prepare: progress 76 finish 2/11
+prepare: progress 78 finish 3/11
+prepare: progress 79 finish 4/11
+prepare: progress 80 finish 5/11
+prepare: progress 82 finish 6/11
+prepare: progress 83 finish 7/11
+prepare: progress 84 finish 8/11
+prepare: progress 86 finish 9/11
+prepare: progress 87 finish 10/11
+prepare: progress 89 finish 11/11
+prepare: progress 90 finish
+prepare: progress 94 finish 1/2
+prepare: progress 99 finish 2/2
+prepare: time finish 0.1 s
+prepare: time total 0.4 s
+prepare: progress 100 finish
+Selected persistent Show 26 run: D:\Example\install\run

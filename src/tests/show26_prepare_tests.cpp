@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "test.hpp"
+#include "games/show26.hpp"
 #include "games/show26_prepare_progress.hpp"
 
 #include <versions/records.hpp>
@@ -52,7 +53,7 @@ TEST(show26_prepare_line_gives_percent_and_step)
         "prepare: progress 99999999999999999999999 check", "prepare: progress 5 Check", "prepare: progress 5 checks",
         "prepare: progress 5 pictures", "prepare: progress  5 check", "prepare: progress 5 check ", "prepare: progress 5 files 3",
         "prepare: progress 5 files 3/", "prepare: progress 5 files /3", "prepare: progress 5 files a/b", "prepare: progress 5 files 1/2 3",
-        " prepare: progress 5 check", "Prepare: progress 5 check", "prepare: seconds images 17.8", "prepare: seconds total 36.6",
+        " prepare: progress 5 check", "Prepare: progress 5 check", "prepare: time images 17.7 s", "prepare: time total 36.6 s",
         "Prepare failed: progress 5 check"})
         CHECK(!parse_prepare_line(line));
 }
@@ -89,6 +90,10 @@ TEST(show26_prepare_log_is_read_as_it_grows)
     log.add("prepare: progress 10 check\nprepare: progress 2");
     reader.poll();
     CHECK(at(reader.position()) == (prepare_position{10, 1})); // half a line says nothing
+    // The first half is gone from the file now, so only a reader that kept it can put the line together.
+    const auto read = SetFilePointer(log.handle, 0, nullptr, FILE_CURRENT);
+    SetFilePointer(log.handle, 0, nullptr, FILE_BEGIN);
+    log.add(std::string(read, '#'));
     log.add("4 ima");
     reader.poll();
     CHECK(at(reader.position()) == (prepare_position{10, 1}));
@@ -158,11 +163,17 @@ TEST(show26_prepare_sample_logs)
                 last = now;
             }
             CHECK(progress.position().has_value());
-            if (!passes) continue;
+            if (!passes)
+            {
+                // The reason stays the last line, and the launcher finds it among the others.
+                const auto reason = show26::read_wrapper_diagnostic(text, true, true).message;
+                CHECK(reason.starts_with("Prepare failed: ") && text.find(reason) + reason.size() + 2 >= text.size());
+                continue;
+            }
             CHECK(last == (prepare_position{99, 4}));
             progress.succeeded();
             CHECK(at(progress.position()) == (prepare_position{100, 4}));
         }
     }
-    CHECK(good > 0 && refused > 0);
+    CHECK(good >= 2 && refused >= 2);
 }
