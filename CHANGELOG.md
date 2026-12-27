@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.17-beta.2 (Beta)
+
+- **MLB The Show 22, Diamond Dynasty (Beta):** ready for a coming MLB The Show 22 beta that brings its own local Diamond Dynasty server. **MLB The Show 22 > Cards** downloads the card list from the publisher's public website.
+- **MLB The Show 26, updates:** after the download, a bar shows how far unpacking and preparing are. It needs a Show 26 package that reports its progress.
+- **Files held by another program:** if a virus scanner or a backup has a file open just when the launcher wants to replace or move it, the launcher now tries again for up to two seconds, also in **Set up**, updates and mods.
+
 ## 1.9.17-beta.1 (Beta)
 
 - **MLB The Show 21, Diamond Dynasty (Beta):** ready for a coming MLB The Show 21 beta that brings its own local Diamond Dynasty server. **MLB The Show 21 > Cards** downloads the card list from the publisher's public website.
