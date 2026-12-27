@@ -520,6 +520,8 @@
         await run('set-game-channel', { game: key, channel });
         await refresh(key);
         render();
+        // Whether the game can update to a downloaded set depends on its channel.
+        document.dispatchEvent(new CustomEvent('game-runtime-ready', { detail: { game: key } }));
     }
 
     async function init() {

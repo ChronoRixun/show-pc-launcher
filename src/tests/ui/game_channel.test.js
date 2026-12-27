@@ -138,6 +138,26 @@ test('game channel: the channel choice is saved per game and a refused download 
     assert.match(view.id('game-channel-status-show23').textContent, /Stop Play, Setup and card import/);
 });
 
+test('game channel: a downloaded set can be chosen right after the game goes back to Beta', async () => {
+    let chosen = 'stable';
+    const view = open({
+        'get-show23': () => ({ ready: true, setUp: true, version: '1.00', folder: 'Q:\\Fixture\\Show23', runtimeUpdateVersion: chosen === 'beta' ? '0.2.10-beta.1' : '' }),
+        'set-game-channel': ({ channel: value }) => { chosen = value; return true; },
+        'get-game-channel': () => channel(chosen === 'beta' ? { setting: 'beta', channel: 'beta', phase: 'ready', latest: '0.2.10-beta.1' } :
+            { setting: 'stable', channel: 'stable', phase: 'up-to-date' })
+    });
+    await view.clock.advance(0);
+    const button = view.id('settings-update-runtime-show23');
+    assert.equal(button.hidden, true);
+    const select = view.id('game-channel-show23');
+    for (const [value, hidden] of [['beta', false], ['stable', true]]) {
+        select.value = value;
+        select.dispatchEvent(new view.window.Event('change'));
+        await view.clock.advance(0);
+        assert.equal(button.hidden, hidden, value);
+    }
+});
+
 test('game channel: offline mode and errors are reported, and every string exists in every language', async () => {
     const view = open({ 'get-game-channel': channel({ phase: 'offline' }) });
     await view.clock.advance(0);
