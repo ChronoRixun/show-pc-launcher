@@ -617,7 +617,7 @@ namespace game_channel
                 return result;
             }
             cut("game-downloaded");
-            if (!paths::move_finished(partial, zips[i], cancelled) && !cache_holds(root, game.key, package))
+            if (!show23::input_paths::move_finished(partial, zips[i], cancelled) && !cache_holds(root, game.key, package))
             {
                 result.error = "Could not keep the downloaded " + package.name + ".";
                 return result;
