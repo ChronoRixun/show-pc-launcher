@@ -35,11 +35,11 @@ PS4 (`CUSA17357`), version 1.00 as an unpacked folder; the 1.08 update folder is
 
 ### MLB The Show 21
 
-PS4 (`CUSA25016`), version 1.00 as an unpacked folder. This demo offers offline Exhibition. [Show 21 details](https://github.com/ChronoRixun/show21-pc#readme).
+PS4 (`CUSA25016`), version 1.00 as an unpacked folder. This is an early version that plays offline. We've tested Exhibition the most. [Show 21 details](https://github.com/ChronoRixun/show21-pc#readme).
 
 ### MLB The Show 22
 
-PS4 (`CUSA29733`), version 1.00 as an unpacked folder. This demo offers offline Exhibition. [Show 22 details](https://github.com/ChronoRixun/show22-pc#readme).
+PS4 (`CUSA29733`), version 1.00 as an unpacked folder. This is an early version that plays offline. We've tested Exhibition the most. [Show 22 details](https://github.com/ChronoRixun/show22-pc#readme).
 
 ### MLB The Show 23
 
