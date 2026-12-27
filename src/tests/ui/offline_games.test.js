@@ -142,7 +142,7 @@ test('International Classic explains the demo on Home and Setup and has its own 
     await view.clock.advance(0);
     view.id('show24intl').click();
     await view.clock.advance(0);
-    const note = 'International Classic demo: offline Exhibition with 16 national teams. Other modes are switched off.';
+    const note = 'International Classic plays offline with 16 national teams. It has Exhibition, and the Beta adds a tournament against the computer.';
     assert.equal(view.id('offline-demo').textContent, note);
     assert.equal(view.id('mods').hidden, false);
     assert.equal(view.id('originals-mods-note').textContent,
