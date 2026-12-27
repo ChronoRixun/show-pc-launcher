@@ -3500,18 +3500,16 @@
         const view = window.GameChannelView;
         const key = tile.desc.key;
         let info = view?.info(key);
-        if (checkOnPlay && info && (!info.busy || info.phase === 'checking')) {
-            let timer;
+        if (checkOnPlay && view && (!info?.busy || info.phase === 'checking')) {
+            let timer, over = false;
             try {
-                const check = info.phase === 'checking' ? view.followGame(key) :
-                    Date.now() >= (info.update?.playAfter || 0) ? view.checkGameQuiet(key, 'play') : null;
-                if (check) {
-                    const deadline = new Promise(resolve => { timer = setTimeout(resolve, PLAY_CHECK_WAIT_MS); });
-                    await Promise.race([check, deadline]);
-                }
+                const check = info?.phase === 'checking' ? view.followGame(key) : view.checkForPlay(key, () => over);
+                const deadline = new Promise(resolve => { timer = setTimeout(resolve, PLAY_CHECK_WAIT_MS); });
+                await Promise.race([check, deadline]);
             } catch (_) {
                 // The tile can still offer the last known update when a check fails.
             } finally {
+                over = true;
                 clearTimeout(timer);
             }
             info = view.info(key);

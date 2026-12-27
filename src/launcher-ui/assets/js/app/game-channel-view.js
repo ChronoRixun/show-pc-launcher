@@ -410,6 +410,20 @@
         return followGame(key);
     }
 
+    // Play's check. Right after the launcher opens, the page may not know about updates yet, and a busy launcher
+    // refuses the check: tried again until `over` says that Play has waited long enough.
+    async function checkForPlay(key, over) {
+        if (!state.channels[key]) await refresh(key);
+        while (!over() && Date.now() >= (state.channels[key]?.update?.playAfter || 0)) {
+            if (await run('check-game-channel', { game: key, reason: 'play' })) return followGame(key);
+            if (!state.channels[key]?.blocked) await refresh(key);
+            if (!state.channels[key]?.blocked) return null;
+            await sleep(POLL_MS);
+            await refresh(key);
+        }
+        return null;
+    }
+
     async function followGame(key, each) {
         for (;;) {
             const busy = await refresh(key);
@@ -521,5 +535,5 @@
 
     const ready = init();
     window.GameChannelView = { mount, render, check, checkGame, fetchSet, line, size, refresh: follow, reread, launcherChannel, ready,
-        followGame, checkGameQuiet, backgroundCheck, info: key => state.channels[key] };
+        followGame, checkGameQuiet, checkForPlay, backgroundCheck, info: key => state.channels[key] };
 })();

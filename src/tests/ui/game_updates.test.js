@@ -864,6 +864,55 @@ test('game updates: the Home check reports progress and results and is disabled 
     assert.equal(playing.id('game-update-check').disabled, true);
 });
 
+// Right after the launcher opens it can be busy for a moment, and the first answer about updates can still be on its way.
+// Play then waits for its check instead of starting the old version without a question.
+test('game updates: Play asks although the first check is refused while the launcher is busy', async () => {
+    const model = channelModel('show26', { notice: '', playAfter: 0 });
+    let refused = 0;
+    const view = open({ games: [show26], channels: { show26: model }, choices: ['Play this version'], replies: {
+        'get-game-channel': () => ({ ...model.info(), blocked: refused < 3 }),
+        'check-game-channel': ({ reason }) => {
+            if (reason !== 'play' || ++refused < 3) return false;
+            model.live = true;
+            model.notice = 'available';
+            return true;
+        } } });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(400);
+    assert.equal(view.sent('play-show26').length, 0, 'Play waits for the answer');
+    await view.clock.until(() => view.sent('play-show26').length, 5000, 'Play');
+    assert.equal(refused, 3);
+    assert.equal(view.prompts.length, 1);
+});
+
+test('game updates: Play does not wait for ever on a busy launcher', async () => {
+    const model = channelModel('show26', { notice: '', playAfter: 0 });
+    const view = open({ games: [show26], channels: { show26: model }, replies: {
+        'get-game-channel': () => ({ ...model.info(), blocked: true }), 'check-game-channel': false } });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.until(() => view.sent('play-show26').length, 6000, 'Play');
+    const asked = view.sent('check-game-channel').length;
+    await view.clock.advance(5000);
+    assert.equal(view.sent('check-game-channel').length, asked, 'the retries end with the wait');
+});
+
+test('game updates: Play pressed before the page knows about updates still asks', async () => {
+    const model = channelModel('show26', { notice: '', playAfter: 0 });
+    let known;
+    const ready = new Promise(resolve => { known = resolve; });
+    const view = open({ games: [show26], channels: { show26: model }, choices: ['Play this version'], replies: {
+        'get-game-channel': async () => { await ready; return model.info(); } } });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('play-show26').length, 0);
+    known();
+    await view.clock.until(() => view.sent('play-show26').length, 5000, 'Play');
+    assert.equal(view.prompts.length, 1);
+});
+
 test('game updates: Home check copy is translated in every supported language', async () => {
     const strings = {
         en: ['Check for updates', 'Checking…', 'Up to date', 'Couldn’t check for updates right now. Try again later.'],
