@@ -3500,7 +3500,8 @@
         const view = window.GameChannelView;
         const key = tile.desc.key;
         let info = view?.info(key);
-        if (checkOnPlay && view && (!info?.busy || info.phase === 'checking')) {
+        // 'cleaning': Show 26 tidies up old packages for a moment after the launcher opens.
+        if (checkOnPlay && view && (!info?.busy || ['checking', 'cleaning'].includes(info.phase))) {
             let timer, over = false;
             tile.checkingUpdate = true; // the page says "Checking…" while Play waits
             if (isCurrent(tile)) paintUpdateBadge();

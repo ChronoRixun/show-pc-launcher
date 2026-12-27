@@ -886,6 +886,33 @@ test('game updates: Play asks although the first check is refused while the laun
     assert.equal(view.prompts.length, 1);
 });
 
+// Show 26's first status after opening starts a short clean-up: busy, blocked, and no word about an update it knows.
+for (const [name, playAfter] of [['asks the feed', 0], ['offers the update it already knows', Number.MAX_SAFE_INTEGER]]) {
+    test('game updates: Play waits for the clean-up after opening, then ' + name, async () => {
+        const model = channelModel('show26', { notice: playAfter ? 'available' : '', playAfter });
+        let cleaning = true;
+        const view = open({ games: [show26], channels: { show26: model }, choices: ['Play this version'], replies: {
+            'get-game-channel': () => {
+                const info = model.info();
+                return cleaning ? { ...info, busy: true, blocked: true, phase: 'cleaning', update: { ...info.update, kind: '', version: '' } } :
+                    { ...info, blocked: false };
+            },
+            'check-game-channel': ({ reason }) => {
+                if (cleaning || reason !== 'play' || playAfter) return false;
+                model.live = true;
+                model.notice = 'available';
+                return true;
+            } } });
+        await view.clock.advance(0);
+        view.id('play').click();
+        await view.clock.advance(1200);
+        assert.equal(view.sent('play-show26').length, 0, 'Play waits for the clean-up');
+        cleaning = false;
+        await view.clock.until(() => view.sent('play-show26').length, 5000, 'Play');
+        assert.equal(view.prompts.length, 1);
+    });
+}
+
 test('game updates: Play does not wait for ever on a busy launcher', async () => {
     const model = channelModel('show26', { notice: '', playAfter: 0 });
     const view = open({ games: [show26], channels: { show26: model }, replies: {
@@ -950,12 +977,13 @@ test('game updates: Play is not held up when everything is known', async () => {
     const model = channelModel('show26', { notice: '' }); // asked within the last thirty minutes
     const view = open({ games: [show26], channels: { show26: model } });
     await view.clock.advance(0);
+    const before = view.requests.length;
     view.id('play').click();
     await view.clock.advance(0);
     assert.equal(view.sent('play-show26').length, 1);
     assert.equal(view.sent('check-game-channel').filter(item => item.payload.reason === 'play').length, 0);
     const commands = view.requests.map(item => item.command);
-    assert.ok(!commands.slice(commands.lastIndexOf('play-show26') - 1, commands.lastIndexOf('play-show26')).includes('get-game-channel'));
+    assert.ok(!commands.slice(before, commands.indexOf('play-show26')).includes('get-game-channel'));
 });
 
 test('game updates: Play pressed before the page knows about updates still asks', async () => {

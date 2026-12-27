@@ -413,8 +413,9 @@
     // Play's check. Right after the launcher opens, the page may not know about updates yet, and a busy launcher
     // refuses the check: tried again until `over` says that Play has waited long enough.
     async function checkForPlay(key, over) {
-        if (!state.channels[key]) await refresh(key);
-        while (!over() && Date.now() >= (state.channels[key]?.update?.playAfter || 0)) {
+        // What the page holds from that moment is no answer either: a busy launcher names no update.
+        if (!state.channels[key] || state.channels[key].blocked) await refresh(key);
+        while (!over() && (state.channels[key]?.blocked || Date.now() >= (state.channels[key]?.update?.playAfter || 0))) {
             if (await run('check-game-channel', { game: key, reason: 'play' })) return followGame(key);
             if (!state.channels[key]?.blocked) await refresh(key);
             if (!state.channels[key]?.blocked) return null;
