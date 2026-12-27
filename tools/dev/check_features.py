@@ -1561,6 +1561,224 @@ def show26_korean_zip(work, exe, env, name):
     return evidence
 
 
+def show26_tokens(work, exe, env, name):
+    """Road to the Show tokens in Settings, on the page of a running launcher: the list, a change, Undo, an open game, a cut
+    between the two renames, an update and a clean-up. Made-up careers (show26_careers_tests.cpp) and a stand-in package."""
+    import zlib
+
+    form = json.loads((ROOT / "src/tests/fixtures/show26_careers/cases.json").read_text(encoding="utf-8"))["format"]
+    cases = work / "career-cases"
+    subprocess.run([RELEASE / "show-pc-tests.exe", "--career-cases", cases], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    first, second = "0.1.9", "0.1.11"
+    # The stand-in package, which also says that it brings missing saves back by itself.
+    script = (ROOT / "src/tests/fixtures/show26_managed_play.py").read_bytes()
+    keeper = script.replace(b'["mod-overlay-v1"]', b'["mod-overlay-v1", "save-keeper-v1"]')
+    assert keeper != script
+    feeds = {version: show26_part_feed(version, version.encode(), runnable=True, tools={"tools/play26.py": keeper})[0]
+             for version in (first, second)}
+    root = work / "tokens"
+    dump, control = root / "app0", root / "play.txt"
+    write(dump / "eboot.bin", b"synthetic executable")
+    write(dump / "sce_sys/param.json", b'{"titleId":"PPSA30630","contentVersion":"01.018.000"}')
+    control.write_text("ready")
+    instance = f"{name}-s26-tokens"
+    data = exe.parent / f"{brand.ROOT}-test-{instance}"
+    shutil.copytree(CEF, data / "data/cef/release")
+    shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
+    write(data / "user/properties.json", b'{"launcher-auto-shortcuts":"false","launcher-last-game":"show26"}\n')
+    install = data / "data/games/show26"
+    run, saves = install / "run", install / "run/_sd/savedata"
+    mine, broken = "CARR00000000000000AB", "CARR00000000000000CD"
+    game = {"game": "show26"}
+    evening = datetime(2026, 12, 26, 20, 2).timestamp()
+
+    def put(slot, case, title, at):
+        folder = saves / slot
+        shutil.rmtree(folder, ignore_errors=True)
+        shutil.copytree(cases / case, folder)
+        (folder / "TITLE").write_bytes(title.encode() + b"\0")
+        for path in (*folder.iterdir(), folder):
+            os.utime(path, (at, at))
+
+    def tokens(folder=None):
+        packed = ((folder or saves / mine) / "SAVE_000").read_bytes()
+        expect(((folder or saves / mine) / "META").read_bytes(), hashlib.sha256(packed).digest())
+        return struct.unpack_from("<H", zlib.decompress(packed), form["tokens_at"])[0]
+
+    fixture = SimpleNamespace(repo=feeds[first].repo, sets=dict(feeds[first].sets), tampered={})
+    evidence, logs = {}, []
+    with game_feed(fixture, tag_prefix="") as (port, _):
+        settings = dict(env, LAUNCHER_FIXTURE_PORT=str(port), LAUNCHER_FIXTURE_SHOW26_PLAY=str(control),
+                        LAUNCHER_FIXTURE_SHOW26_CAREERS=f"{form['size']} {form['players']} {form['layout']}")
+
+        @contextlib.contextmanager
+        def opened():
+            with session(instance, available_ports()[0], exe, settings) as launcher:
+                def shown(condition):
+                    deadline = time.monotonic() + scaled(20)
+                    while not launcher.evaluate(condition):
+                        assert time.monotonic() < deadline, (condition, launcher.command("get-show26-careers"),
+                                                             launcher.evaluate("document.getElementById('show26-tokens-row').textContent"))
+                        time.sleep(0.1)
+
+                def picture(label):
+                    if not SCREENSHOTS:
+                        return
+                    launcher.evaluate("document.getElementById('show26-tokens-row').scrollIntoView({block:'center'})")
+                    launcher.evaluate("document.querySelectorAll('.toast').forEach(toast => toast.remove())")
+                    time.sleep(0.5)
+                    SCREENSHOTS.mkdir(parents=True, exist_ok=True)
+                    launcher.screenshot(SCREENSHOTS / f"tokens-{label}.png")
+
+                def click(element):
+                    shown(f"!!document.getElementById('{element}') && !document.getElementById('{element}').disabled")
+                    launcher.evaluate(f"document.getElementById('{element}').click()")
+
+                def result(text):
+                    shown(f"document.getElementById('show26-tokens-result').textContent === {json.dumps(text)}")
+
+                def lines(expected):
+                    shown("JSON.stringify([...document.querySelectorAll('#show26-tokens-list .career-line > span')]"
+                          f".map(line => line.textContent)) === {json.dumps(json.dumps(expected, ensure_ascii=False, separators=(',', ':')))}")
+
+                yield launcher, SimpleNamespace(shown=shown, picture=picture, click=click, result=result, lines=lines)
+            # Each start begins a new log.
+            logs.append((data / "data/logs/show-pc.log").read_text(encoding="utf-8", errors="replace"))
+
+        def download(launcher, version):
+            expect(launcher.command("check-game-channel", game), True)
+            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "available", game)
+            expect(launcher.command("download-game-channel", {**game, "version": version}), True)
+            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "ready", game)
+
+        def play(launcher):
+            expect(launcher.command("play-show26", {"mode": "online"}), True)
+            expect(launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")["message"], "")
+
+        def careers(launcher):
+            launcher.wait_command("get-show26-careers", lambda value: value["offered"] and not value["reading"])
+            launcher.command("get-show26-careers", {"refresh": True})
+            return launcher.wait_command("get-show26-careers", lambda value: value["read"] and not value["reading"])["careers"]
+
+        with opened() as (launcher, on):
+            expect(launcher.command("save-setting", {"key": "playerName", "value": "Fixture_Player"}), True)
+            download(launcher, first)
+            expect(launcher.command("setup-show26", {"dump": str(dump), "packageVersion": first})["busy"], True)
+            assert launcher.wait_command("get-show26-setup", lambda value: not value["busy"])["succeeded"]
+            play(launcher)
+            launcher.evaluate("location.reload()")
+            time.sleep(1)
+            open_game_graphics(launcher, "show26")
+            on.shown("document.getElementById('show26-tokens-list').textContent === 'Start a career in the game first.'")
+            on.picture("none-en")
+
+        for language, date, words in (
+            ("en", "26 December, 20:02", ("Saved: 25,000 tokens.", "Your career from 26 December, 20:02 is back.",
+                                          "This career can't be read. Nothing was changed.", "Enter a whole number from 0 to 25,000.",
+                                          "Go back to your career from 26 December, 20:02? Games played since then are lost.",
+                                          "Close MLB The Show 26 first, then try again.", "The change was interrupted. Your career is as it was.")),
+            ("es", "26 de diciembre, 20:02", ("Guardado: 25,000 tokens.", "Tu carrera del 26 de diciembre, 20:02 está de vuelta.",
+                                              "No se puede leer esta carrera. No se cambió nada.", "Escribe un número entero de 0 a 25,000.",
+                                              "¿Quieres volver a tu carrera del 26 de diciembre, 20:02? Se pierden los partidos jugados desde entonces.",
+                                              "Primero cierra MLB The Show 26 y vuelve a intentarlo.", "El cambio se interrumpió. Tu carrera está como antes."))):
+            saved, back, damaged, number, question, playing, interrupted = words
+            shutil.rmtree(install / "run.tokens-undo", ignore_errors=True)
+            put(mine, "good", "Joe Random, Catcher, Spring Game 2", evening)
+            put(broken, "meta-wrong", "Sam Sample, Pitcher, Double-A", evening - 86400)
+            other = "25" + date[2:]
+            before = tokens()
+            with opened() as (launcher, on):
+                expect(launcher.command("save-setting", {"key": "language", "value": language}), True)
+                launcher.evaluate("location.reload()")
+                time.sleep(1)
+                open_game_graphics(launcher, "show26")
+                on.lines([f"Joe Random, Catcher, Spring Game 2 · {date} · 300 tokens", f"Sam Sample, Pitcher, Double-A · {other}"])
+                on.picture(f"list-{language}")
+                on.click("show26-career-0-set")
+                on.shown("!document.getElementById('tokens-dialog').hidden && document.getElementById('tokens-number').value === '25,000'")
+                on.picture(f"window-{language}")
+                launcher.evaluate("document.getElementById('tokens-number').value = '30000'")
+                on.click("tokens-save")
+                on.shown(f"document.getElementById('tokens-error').textContent === {json.dumps(number)}")
+                on.picture(f"window-number-{language}")
+                launcher.evaluate("document.getElementById('tokens-number').value = '25000'")
+                on.click("tokens-save")
+                on.result(saved)
+                on.lines([f"Joe Random, Catcher, Spring Game 2 · {date} · 25,000 tokens", f"Sam Sample, Pitcher, Double-A · {other}"])
+                expect((before, tokens(), (saves / mine).stat().st_mtime), (300, 25000, evening))
+                expect(sorted(path.name for path in install.glob("run.tokens*")), ["run.tokens-undo"])
+                on.picture(f"saved-{language}")
+                on.click("show26-career-1-set")
+                on.result(damaged)
+                on.picture(f"error-{language}")
+                on.click("show26-career-0-undo")
+                on.shown("document.getElementById('message-box').classList.contains('visible') && "
+                         f"document.getElementById('message-box-content').textContent === {json.dumps(question)}")
+                on.picture(f"undo-question-{language}")
+                launcher.evaluate("document.querySelector('#message-box .mb-buttons button').click()")
+                on.result(back)
+                expect(tokens(), 300)
+                on.shown("!document.getElementById('show26-career-0-undo')")
+                on.picture(f"undone-{language}")
+                # The game is open: the page says so, nothing is started, and nothing is read meanwhile.
+                control.write_text("hold")
+                expect(launcher.command("play-show26", {"mode": "offline"}), True)
+                launcher.wait_command("get-show26-play", lambda value: value["phase"] == "playing")
+                launcher.wait_command("get-show26-careers", lambda value: value["playing"], {"refresh": True})
+                expect(launcher.command("set-show26-tokens", {"id": mine, "tokens": "5"}), False)
+                on.click("show26-career-0-set")
+                on.click("tokens-save")
+                on.result(playing)
+                on.picture(f"playing-{language}")
+                control.write_text("ready")
+                launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
+                expect(tokens(), 300)
+            # A power cut between the two renames. The next launcher puts the career back as soon as it opens.
+            work_folder = install / "run.tokens" / mine
+            shutil.copytree(saves / mine, work_folder / "new")
+            write(work_folder / "change.json", b'{"schema":1,"kind":"set"}')
+            (saves / mine).rename(work_folder / "old")
+            with opened() as (launcher, on):
+                deadline = time.monotonic() + scaled(15)
+                while (install / "run.tokens").exists():
+                    assert time.monotonic() < deadline, list(install.iterdir())
+                    time.sleep(0.1)
+                expect((tokens(), (saves / mine).stat().st_mtime), (300, evening))
+                assert not launcher.command("get-show26-progress").get("offer")
+                open_game_graphics(launcher, "show26")
+                on.result(interrupted)
+                on.picture(f"interrupted-{language}")
+            evidence[language] = {"set": 25000, "undone": 300, "backAfterCut": True}
+
+        # An update and a clean-up leave the careers from before alone, and Undo still works.
+        with opened() as (launcher, on):
+            expect([entry.get("tokens") for entry in careers(launcher)], [300, None])
+            expect(launcher.command("set-show26-tokens", {"id": mine, "tokens": "777"}), True)
+            expect(launcher.wait_command("get-show26-careers", lambda value: not value["busy"])["result"], "")
+            expect(tokens(), 777)
+            fixture.sets.update(feeds[second].sets)
+            download(launcher, second)
+            expect(launcher.command("update-show26-package", {"version": second}), True)
+            launcher.wait_command("get-game-channel", lambda value: value["phase"] == "pending", game)
+            play(launcher)
+            cleaned = launcher.wait_command("get-game-channel", lambda value: value["phase"] == "up-to-date" and not value["busy"], game)
+            expect((cleaned["installed"], cleaned["canClean"]), (second, True))
+            launcher.command("cleanup-show26")
+            launcher.wait_command("get-show26", lambda value: not value["busy"])
+            expect(tokens(), 777)
+            expect([(entry.get("tokens"), entry.get("undo")) for entry in careers(launcher)], [(777, int(evening)), (None, None)])
+            expect(launcher.command("undo-show26-tokens", {"id": mine}), True)
+            expect(launcher.wait_command("get-show26-careers", lambda value: not value["busy"])["result"], "")
+            expect(tokens(), 300)
+            evidence["afterUpdateAndCleanUp"] = 300
+        log = "\n".join(logs)
+        expect([log.count("Show 26 careers: " + text) for text in ("set tokens, done", "undo, done", "a change was cut off, the career is as before")],
+               [3, 3, 2])
+        for private in ("Joe Random", "Sam Sample", "MADE", "TESTER"):
+            assert private not in log, private
+    return evidence
+
+
 def show26_mods(work, exe, env, name):
     """Show 26 mods: the capability gate, BBMODS1 in data/mods with BB_MODS_MANIFEST, and its removal."""
     version = "0.1.9"
@@ -9460,6 +9678,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show26-render-update", lambda: show26_render_update(work, exe, env, name))
     report.check("show26-close-during-check", lambda: show26_close_during_check(work, exe, env, name))
     report.check("show26-shadows", lambda: show26_shadows(work, exe, env, name))
+    report.check("show26-tokens", lambda: show26_tokens(work, exe, env, name))
     report.check("show26-mods", lambda: show26_mods(work, exe, env, name))
     report.check("show26-korean-zip", lambda: show26_korean_zip(work, exe, env, name))
     report.check("show26-update-and-play", lambda: show26_update_and_play(work, exe, env, name, show26_release))
@@ -9537,6 +9756,8 @@ def main():
                         help="Run one Show 26 card check by name")
     parser.add_argument("--show26-close-during-check", action="store_true",
                         help="Run only the Show 26 render probe shutdown check")
+    parser.add_argument("--show26-tokens", action="store_true",
+                        help="Run only the Show 26 token check (with --screenshots: pictures of its states)")
     parser.add_argument("--support-diagnostics-only", action="store_true", help="Run only the synthetic Support report check")
     parser.add_argument("--show26-release", type=Path,
                         help="Also serve this read-only folder's published Show 26 set.json and parts to Update and play")
@@ -9553,13 +9774,15 @@ def main():
     SCREENSHOTS = args.screenshots.resolve() if args.screenshots else None
     out = args.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
-    if args.show26_card_check or args.show26_close_during_check:
+    if args.show26_card_check or args.show26_close_during_check or args.show26_tokens:
         work = out / f"run-{uuid.uuid4().hex[:12]}"
         work.mkdir()
         exe = work / brand.ENTRY
         shutil.copyfile(RELEASE / exe.name, exe)
         report = Report(work)
-        if args.show26_close_during_check:
+        if args.show26_tokens:
+            report.check("show26-tokens", lambda: show26_tokens(work, exe, fixture_environment(), work.name))
+        elif args.show26_close_during_check:
             report.check("show26-close-during-check",
                          lambda: show26_close_during_check(work, exe, fixture_environment(), work.name))
         else:
