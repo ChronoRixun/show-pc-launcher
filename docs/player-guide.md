@@ -1,7 +1,5 @@
 # Player guide
 
-> **Still on launcher 1.9.15 (Stable)?** There, a game's updates and graphics are in the launcher's own **Settings**, under **Updates** and **Game**. The copies of your MLB The Show 26 progress and **Start over** come with 1.9.16. Until then, make your own copy of your saves before you delete or move the launcher's folder.
-
 This guide has the details behind the short [README](../README.md): what each game needs, how setup and play work, saves, updates, online play and troubleshooting.
 
 ## The games at a glance
