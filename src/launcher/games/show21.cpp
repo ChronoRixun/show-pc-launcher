@@ -24,7 +24,7 @@ namespace games
         }};
         // The modules, content, replies and message tables of the server that runs beside the game.
         constexpr std::array service_files{"card_import.py", "card_link.py", "manual_mode.py", "progress_file.py",
-            "pvp_match.py", "roster_decode.py", "content/", "replies/", "tables/"};
+            "pvp_match.py", "roster_decode.py", "content/CUSA25016/", "replies/", "tables/"};
 
         // Show 23's arguments, after Python's own. UTF-8: the server prints its folders, and a name outside
         // the Windows language would end it.

@@ -1194,6 +1194,12 @@ static void moves_between_its_offline_and_card_import_server_parts(const games::
     CHECK(inspect(next).ready && inspect(next).rollback_version.empty() && inspect(next).rollback_blocked);
     CHECK(!change(parts::runtime_change::rollback).empty());
     CHECK(read(install / "manifests/runtime.txt") == "0.2.0-beta.1\n" && verified() && kept());
+
+    // A server part with the other game's content is not this game's.
+    fixture other("0.2.0-beta.1");
+    two_shape_server(&game == &games::show21 ? games::show22 : games::show21, other, true, cards_flag);
+    CHECK(!parts::inspect_bundled_runtime(other.bundle, other.install, two_shape_launcher, game).fresh);
+    CHECK(!parts::stage_bundled_runtime(other.bundle, other.install, two_shape_launcher, game));
 }
 
 TEST(show21_moves_between_its_offline_and_card_import_server_parts) { moves_between_its_offline_and_card_import_server_parts(games::show21); }
