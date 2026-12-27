@@ -2311,7 +2311,7 @@
         if (!info) return;
         state.show26Careers = info;
         const told = tokensNotice(info);
-        if (told) status('show26-tokens-result', told);
+        if (told && info.notice !== 'older') status('show26-tokens-result', told); // that one stands beside the career
         paintCareers();
     }
 
@@ -2324,9 +2324,10 @@
 
     // The launcher looks after an interrupted change while it opens: said right away, and once more beside the careers.
     async function tellInterrupted() {
-        const told = tokensNotice(await run('get-show26-careers') || {});
+        const info = await run('get-show26-careers') || {};
+        const told = tokensNotice(info);
         if (!told) return;
-        state.tokensInterrupted = told;
+        state.tokensInterrupted = info.notice === 'older' ? '' : told;
         window.showToast(told, 'info');
     }
 

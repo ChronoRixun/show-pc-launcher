@@ -1765,7 +1765,6 @@ def show26_tokens(work, exe, env, name):
             (root / "older").rename(saves / mine)
             with opened() as (launcher, on):
                 open_game_graphics(launcher, "show26")
-                on.result(question)
                 on.shown("document.getElementById('show26-tokens-list').textContent.includes(" + json.dumps(question) + ")")
                 on.picture(f"older-{language}")
                 expect(tokens(), 0)

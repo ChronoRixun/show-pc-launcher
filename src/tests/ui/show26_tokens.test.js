@@ -225,6 +225,7 @@ for (const [language, text] of Object.entries(approved)) {
         assert.deepEqual(older.toasts, [{ text: text.undoAsk, kind: 'info' }]);
         assert.ok(older.id('show26-tokens-list').textContent.endsWith(text.undoAsk));
         assert.ok(older.id('show26-career-0-undo'));
+        assert.equal(older.result(), '', 'not twice');
         const other = await open(payload => info(payload?.refresh ? { notice: 'another' } : {}), { language });
         assert.equal(other.result(), text.another);
         // The game brings a later one back itself: the sentence for that is there already.
