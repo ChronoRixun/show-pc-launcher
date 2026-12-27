@@ -457,7 +457,7 @@ TEST(activity_lock_names_its_holder_and_waits_for_one_that_is_finishing)
     CHECK(activity_lock(activity::cards));
 }
 
-// This executable, copied as a server part's python/python.exe, plays Show 21's importer: four pages, each kept
+// This executable, copied as a server part's python/python.exe, plays Show 21's and 22's importer: four pages, each kept
 // on disk and printed as the real one prints it. mode.txt in the install says how the run goes.
 std::optional<int> fake_card_importer(const std::span<wchar_t*> args)
 {
@@ -500,9 +500,9 @@ std::optional<int> fake_card_importer(const std::span<wchar_t*> args)
     return 0;
 }
 
-TEST(show21_card_import_runs_without_pictures_and_keeps_finished_pages)
+static void card_import_runs_without_pictures_and_keeps_finished_pages(const games::game_descriptor& tile)
 {
-    const auto root = fs::current_path() / "build" / ("show21 import fixture " + std::to_string(GetCurrentProcessId()) +
+    const auto root = fs::current_path() / "build" / (std::string(tile.key) + " import fixture " + std::to_string(GetCurrentProcessId()) +
         " " + std::to_string(GetTickCount64()));
     const auto install = root / "install folder", server = root / "server part";
     fs::create_directories(install);
@@ -510,9 +510,9 @@ TEST(show21_card_import_runs_without_pictures_and_keeps_finished_pages)
     std::ofstream(server / "olserver.py") << "fixture";
     wchar_t image[MAX_PATH]{};
     CHECK(GetModuleFileNameW(nullptr, image, MAX_PATH));
-    fs::copy_file(image, server / games::show21.server_python);
+    fs::copy_file(image, server / tile.server_python);
     // The real ports belong to whatever runs on this PC.
-    auto game = games::show21;
+    auto game = tile;
     game.ports = {};
     const auto kept = install / "data/import-cache/2026-12-26/raw";
 
@@ -555,7 +555,7 @@ TEST(show21_card_import_runs_without_pictures_and_keeps_finished_pages)
     CHECK(status(run("done")) == "complete");
     CHECK(!seen.empty() && seen.back().done && seen.back().cards == 3115 && seen.back().page == 4);
     CHECK(std::ranges::none_of(seen, [](const auto& step) { return step.counted || step.pictures_missing; }));
-    const auto cards = read_card_status(install, games::show21);
+    const auto cards = read_card_status(install, tile);
     CHECK(cards && cards->cards == 3115 && cards->date == "2026-12-26" && !cards->missing_pictures);
 
     std::vector<std::string> arguments;
@@ -572,4 +572,21 @@ TEST(show21_card_import_runs_without_pictures_and_keeps_finished_pages)
     }
     std::error_code ignored;
     fs::remove_all(root, ignored);
+}
+
+TEST(show21_card_import_runs_without_pictures_and_keeps_finished_pages) { card_import_runs_without_pictures_and_keeps_finished_pages(games::show21); }
+TEST(show22_card_import_runs_without_pictures_and_keeps_finished_pages) { card_import_runs_without_pictures_and_keeps_finished_pages(games::show22); }
+
+TEST(show22_card_pictures_are_one_switch)
+{
+    const auto pictures = [](const games::game_descriptor& game)
+    {
+        const auto args = card_import_arguments(L"olserver.py", L"install", game, card_step::cards);
+        CHECK(args.size() > 3 && args[0] == L"-B" && args[3] == L"import-cards");
+        return std::ranges::find(args, L"--pictures") != args.end();
+    };
+    auto game = games::show22;
+    CHECK(!game.card_pictures && !pictures(game));
+    game.card_pictures = true;
+    CHECK(pictures(game));
 }

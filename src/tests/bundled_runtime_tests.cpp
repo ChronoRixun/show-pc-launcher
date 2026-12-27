@@ -961,9 +961,8 @@ TEST(show20_cards_require_server_011_and_a_listed_importer_file)
     CHECK(!parts::card_server_supported(runtime, game.server_files));
 }
 
-TEST(show21_cards_need_the_server_with_diamond_dynasty)
+static void cards_need_the_server_with_diamond_dynasty(const games::game_descriptor& game)
 {
-    const auto& game = games::show21;
     // An empty minimum would offer cards without looking at the installed server.
     CHECK(game.card_import && !game.server_files.minimum_card_server.empty());
     CHECK(!show23::cards_available({}, game));
@@ -995,6 +994,9 @@ TEST(show21_cards_need_the_server_with_diamond_dynasty)
     CHECK(fs::remove(current.root / "server/card_import.py"));
     CHECK(!show23::cards_available(current, game));
 }
+
+TEST(show21_cards_need_the_server_with_diamond_dynasty) { cards_need_the_server_with_diamond_dynasty(games::show21); }
+TEST(show22_cards_need_the_server_with_diamond_dynasty) { cards_need_the_server_with_diamond_dynasty(games::show22); }
 
 TEST(server_file_check_matches_paths_and_folders)
 {
@@ -1079,21 +1081,27 @@ namespace
     // Newer than every made-up set here.
     constexpr auto two_shape_launcher = "1.9.17-beta.1";
 
-    // A Show 21 server part: the offline one (Show 20's server, never started) or the one that runs beside
+    const char* service_content(const games::game_descriptor& game)
+    {
+        return &game == &games::show21 ? "content/CUSA25016/r1/manifest.json" : "content/CUSA29733/r1/manifest.json";
+    }
+
+    // A server part of Show 21 or 22: the offline one (Show 20's server, never started) or the one that runs beside
     // the game, with the manifest flags its set declares.
-    void show21_server(fixture& f, bool service, std::string_view flags, std::string_view drop = {})
+    void two_shape_server(const games::game_descriptor& game, fixture& f, bool service, std::string_view flags,
+                          std::string_view drop = {})
     {
         fs::remove_all(f.bundle / "runtime" / f.version / "server");
         std::vector<const char*> files{"python/python.exe"};
         if (service)
             for (const auto* file : {"olserver.py", "card_import.py", "card_link.py", "manual_mode.py", "progress_file.py",
-                                     "pvp_match.py", "roster_decode.py", "content/CUSA25016/r1/manifest.json",
-                                     "replies/policy.view.xml", "tables/ol-messages-21.csv", "README.md", "LICENSE.txt"})
+                                     "pvp_match.py", "roster_decode.py", service_content(game),
+                                     "replies/policy.view.xml", "tables/ol-messages.csv", "README.md", "LICENSE.txt"})
                 files.push_back(file);
         else
         {
             files.push_back("server.py");
-            for (const auto* file : games::show21.server_files.files)
+            for (const auto* file : game.server_files.files)
                 files.push_back(std::string_view(file) == "vendor/Crypto/" ? "vendor/Crypto/__init__.py" : file);
         }
         std::erase_if(files, [&](const char* file) { return file == drop; });
@@ -1103,9 +1111,9 @@ namespace
     }
 
     // The set as a download leaves it in the package cache.
-    fs::path cache_show21_set(const fs::path& packages, const fixture& source, std::string_view capability)
+    fs::path cache_set(const games::game_descriptor& game, const fs::path& packages, const fixture& source, std::string_view capability)
     {
-        const auto path = packages / ("show21-" + source.version);
+        const auto path = packages / (std::string(game.key) + "-" + source.version);
         fs::create_directories(packages);
         fs::copy(source.bundle, path, fs::copy_options::recursive);
         std::string listed;
@@ -1115,18 +1123,17 @@ namespace
             listed += std::format(R"({{"part":"{}","version":"{}","name":"{}.zip","size":1,"sha256":"{}"}})",
                 name, source.version, name, digest);
         }
-        write(path / "set.json", std::format(R"({{"schema":1,"game":"show21","version":"{}","channel":"{}","min_launcher":"1.9.13","parts":[{}],"capabilities":["{}"]}})",
-            source.version, release_channel::is_prerelease(source.version) ? "beta" : "stable", listed, capability));
+        write(path / "set.json", std::format(R"({{"schema":1,"game":"{}","version":"{}","channel":"{}","min_launcher":"1.9.13","parts":[{}],"capabilities":["{}"]}})",
+            game.key, source.version, release_channel::is_prerelease(source.version) ? "beta" : "stable", listed, capability));
         return path;
     }
 }
 
-TEST(show21_moves_between_its_offline_and_card_import_server_parts)
+static void moves_between_its_offline_and_card_import_server_parts(const games::game_descriptor& game)
 {
-    const auto& game = games::show21;
     fixture old("0.1.2"), next("0.2.0-beta.1");
-    show21_server(old, false, offline_flag);
-    show21_server(next, true, cards_flag);
+    two_shape_server(game, old, false, offline_flag);
+    two_shape_server(game, next, true, cards_flag);
     const auto& install = old.install;
     const auto shape = [&] { return parts::server_shape(parts::read_runtime(install), game); };
     const auto inspect = [&](const fixture& f) { return parts::inspect_bundled_runtime(f.bundle, install, two_shape_launcher, game); };
@@ -1147,47 +1154,63 @@ TEST(show21_moves_between_its_offline_and_card_import_server_parts)
         CHECK(verified() && inspect(f).ready);
     };
 
+    // What the running server and its importer keep: team, cards, packs, Stubs, certificate, card list. No change
+    // of version may touch a byte of it.
+    const std::array<std::pair<const char*, const char*>, 4> progress{{
+        {"data/profiles/default/server/state.json", "team, cards, packs and Stubs"},
+        {"data/profiles/default/server/state.backup.json", "the last good save"},
+        {"data/profiles/default/server/ca.pem", "certificate"},
+        {"data/import-cache/2026-12-27/manifest.json", "card list"}}};
+    const auto kept = [&]
+    {
+        return std::ranges::all_of(progress, [&](const auto& file) { return read(install / file.first) == file.second; });
+    };
+
     // Set up with either one.
     CHECK(parts::inspect_bundled_runtime(next.bundle, next.install, two_shape_launcher, game).fresh);
     CHECK(parts::stage_bundled_runtime(next.bundle, next.install, two_shape_launcher, game));
-    CHECK(parts::server_shape(parts::read_runtime(next.install), game) == &games::show21_service);
+    CHECK(parts::server_shape(parts::read_runtime(next.install), game) == game.service_shape);
     CHECK(inspect(old).fresh);
     CHECK(parts::stage_bundled_runtime(old.bundle, install, two_shape_launcher, game));
-    CHECK(shape() == &games::show21 && verified());
+    CHECK(shape() == &game && verified());
     repairs(old, "server.py");
 
     // Update, and back before the new server has run.
     CHECK(inspect(next).ready && inspect(next).update_version == next.version);
     CHECK(change(parts::runtime_change::update).empty());
-    CHECK(shape() == &games::show21_service && verified());
+    CHECK(shape() == game.service_shape && verified());
     CHECK(read(install / "manifests/server-state-version.txt") == "0.1.2\n");
+    for (const auto& [file, contents] : progress) write(install / file, contents);
     repairs(next, "card_link.py");
+    CHECK(kept());
     CHECK(inspect(next).rollback_version == old.version && !inspect(next).rollback_blocked);
     CHECK(change(parts::runtime_change::rollback).empty());
     CHECK(read(install / "manifests/runtime.txt") == "0.1.2\n");
-    CHECK(shape() == &games::show21 && verified());
+    CHECK(shape() == &game && verified() && kept());
 
     // Forward again; once Play has recorded the running server, the way back is closed.
-    CHECK(change(parts::runtime_change::update).empty());
+    CHECK(change(parts::runtime_change::update).empty() && kept());
     CHECK(parts::remember_server_state_version(install, next.version));
     CHECK(inspect(next).ready && inspect(next).rollback_version.empty() && inspect(next).rollback_blocked);
     CHECK(!change(parts::runtime_change::rollback).empty());
-    CHECK(read(install / "manifests/runtime.txt") == "0.2.0-beta.1\n" && verified());
+    CHECK(read(install / "manifests/runtime.txt") == "0.2.0-beta.1\n" && verified() && kept());
 }
 
-TEST(show21_beta_keeps_working_on_stable_and_stays_away_after_restore)
+TEST(show21_moves_between_its_offline_and_card_import_server_parts) { moves_between_its_offline_and_card_import_server_parts(games::show21); }
+TEST(show22_moves_between_its_offline_and_card_import_server_parts) { moves_between_its_offline_and_card_import_server_parts(games::show22); }
+
+static void beta_keeps_working_on_stable_and_stays_away_after_restore(const games::game_descriptor& game)
 {
     using release_channel::channel;
     using parts::runtime_change;
-    const auto& game = games::show21;
     fixture stable("0.1.2"), beta("0.2.0-beta.1");
-    show21_server(stable, false, offline_flag);
-    show21_server(beta, true, cards_flag);
+    two_shape_server(game, stable, false, offline_flag);
+    two_shape_server(game, beta, true, cards_flag);
     const auto packages = stable.root / "packages";
     const auto& install = stable.install;
-    const auto cached_stable = cache_show21_set(packages, stable, "offline-only-v1");
-    const auto cached_beta = cache_show21_set(packages, beta, "card-import-v1");
-    // The launcher carries no Show 21 set of its own.
+    const auto cached_stable = cache_set(game, packages, stable, "offline-only-v1");
+    const auto cached_beta = cache_set(game, packages, beta, "card-import-v1");
+    // The launcher carries no set of its own for these games.
     const auto choose = [&](const channel selected, const std::string& release = {})
     {
         return game_channel::select_bundle(packages, game.key, stable.root / "no bundle", release, selected);
@@ -1232,7 +1255,7 @@ TEST(show21_beta_keeps_working_on_stable_and_stays_away_after_restore)
         CHECK(source == cached_beta);
         CHECK(parts::repair_bundled_runtime(source, install, two_shape_launcher, game).empty());
         CHECK(read(server / file) == "abc" && !fs::exists(server / "server.py"));
-        CHECK(shape() == &games::show21_service && verified());
+        CHECK(shape() == game.service_shape && verified());
     };
 
     CHECK(choose(channel::stable) == cached_stable && choose(channel::beta) == cached_beta);
@@ -1242,7 +1265,7 @@ TEST(show21_beta_keeps_working_on_stable_and_stays_away_after_restore)
     CHECK(change(channel::beta, runtime_change::update, beta.version).empty());
 
     // Back on Stable with the beta active: it plays, and 0.1.2 is there to restore but never as an update.
-    CHECK(shape() == &games::show21_service && verified());
+    CHECK(shape() == game.service_shape && verified());
     const auto status = inspect(channel::stable);
     CHECK(status.ready && status.update_version.empty());
     CHECK(status.rollback_version == stable.version && !status.rollback_blocked);
@@ -1271,16 +1294,18 @@ TEST(show21_beta_keeps_working_on_stable_and_stays_away_after_restore)
     repairs("card_link.py");
 }
 
-TEST(show21_update_cut_off_at_any_stage_never_mixes_its_server_parts)
+TEST(show21_beta_keeps_working_on_stable_and_stays_away_after_restore) { beta_keeps_working_on_stable_and_stays_away_after_restore(games::show21); }
+TEST(show22_beta_keeps_working_on_stable_and_stays_away_after_restore) { beta_keeps_working_on_stable_and_stays_away_after_restore(games::show22); }
+
+static void update_cut_off_at_any_stage_never_mixes_its_server_parts(const games::game_descriptor& game)
 {
-    const auto& game = games::show21;
     // How far the update came: 0 nothing, 1 half a copy, 2 the whole copy, 3 its manifests in place,
     // 4 its files in place, 5 the way back recorded, 6 selected.
     for (const unsigned reached : {0u, 1u, 2u, 3u, 4u, 5u, 6u})
     {
         fixture old("0.1.2"), next("0.2.0-beta.1");
-        show21_server(old, false, offline_flag);
-        show21_server(next, true, cards_flag);
+        two_shape_server(game, old, false, offline_flag);
+        two_shape_server(game, next, true, cards_flag);
         const auto& install = old.install;
         CHECK(parts::stage_bundled_runtime(old.bundle, install, two_shape_launcher, game));
         const auto marker = install / "manifests/runtime.txt";
@@ -1315,7 +1340,7 @@ TEST(show21_update_cut_off_at_any_stage_never_mixes_its_server_parts)
             const auto server = parts::component_folder(active, parts::id::server);
             std::string details;
             CHECK(active.root.filename() == (service ? next.version : old.version));
-            CHECK(parts::server_shape(active, game) == (service ? &games::show21_service : &games::show21));
+            CHECK(parts::server_shape(active, game) == (service ? game.service_shape : &game));
             CHECK(parts::verify_play_runtime(active, two_shape_launcher, details, game));
             CHECK(fs::exists(server / "olserver.py") == service && fs::exists(server / "server.py") != service);
             CHECK(show23::cards_available(active, game) == service);
@@ -1363,12 +1388,14 @@ TEST(show21_update_cut_off_at_any_stage_never_mixes_its_server_parts)
     }
 }
 
-TEST(show21_update_that_cannot_be_selected_leaves_the_offline_server_part)
+TEST(show21_update_cut_off_at_any_stage_never_mixes_its_server_parts) { update_cut_off_at_any_stage_never_mixes_its_server_parts(games::show21); }
+TEST(show22_update_cut_off_at_any_stage_never_mixes_its_server_parts) { update_cut_off_at_any_stage_never_mixes_its_server_parts(games::show22); }
+
+static void update_that_cannot_be_selected_leaves_the_offline_server_part(const games::game_descriptor& game)
 {
-    const auto& game = games::show21;
     fixture old("0.1.2"), next("0.2.0-beta.1");
-    show21_server(old, false, offline_flag);
-    show21_server(next, true, cards_flag);
+    two_shape_server(game, old, false, offline_flag);
+    two_shape_server(game, next, true, cards_flag);
     const auto& install = old.install;
     const auto marker = install / "manifests/runtime.txt";
     CHECK(parts::stage_bundled_runtime(old.bundle, install, two_shape_launcher, game));
@@ -1393,15 +1420,17 @@ TEST(show21_update_that_cannot_be_selected_leaves_the_offline_server_part)
         CHECK(read(marker) == "0.1.2\n" && shape() == &game);
     }
     CHECK(update().empty());
-    CHECK(read(marker) == "0.2.0-beta.1\n" && shape() == &games::show21_service);
+    CHECK(read(marker) == "0.2.0-beta.1\n" && shape() == game.service_shape);
 }
 
-TEST(show21_installed_server_part_decides_script_ports_and_engine_plan)
+TEST(show21_update_that_cannot_be_selected_leaves_the_offline_server_part) { update_that_cannot_be_selected_leaves_the_offline_server_part(games::show21); }
+TEST(show22_update_that_cannot_be_selected_leaves_the_offline_server_part) { update_that_cannot_be_selected_leaves_the_offline_server_part(games::show22); }
+
+static void installed_server_part_decides_script_ports_and_engine_plan(const games::game_descriptor& game)
 {
-    const auto& game = games::show21;
     fixture old("0.1.2"), next("0.2.0-beta.1");
-    show21_server(old, false, offline_flag);
-    show21_server(next, true, cards_flag);
+    two_shape_server(game, old, false, offline_flag);
+    two_shape_server(game, next, true, cards_flag);
     const auto& install = old.install;
     const auto starts = [&](const bool service, const std::array<std::uint16_t, 2>& ports)
     {
@@ -1413,10 +1442,10 @@ TEST(show21_installed_server_part_decides_script_ports_and_engine_plan)
         CHECK(server.script.filename() == (service ? "olserver.py" : "server.py"));
         CHECK(fs::is_regular_file(server.script) && fs::is_regular_file(server.python));
         CHECK(shape->ports == ports);
-        // The plan is asked for Show 21; the installed set alone adds the server's certificate.
+        // The plan is asked for the game itself; the installed set alone adds the server's certificate.
         const auto plan = games::dry_run_plan(game, install, "9.9.9");
         CHECK(plan.find("\\\\" + (service ? next.version : old.version) + "\\\\emulator\\\\bb-probe.exe") != std::string::npos);
-        CHECK((plan.find("\"--show21-local-ca\"") != std::string::npos) == service);
+        CHECK((plan.find(std::format("\"--{}-local-ca\"", game.key)) != std::string::npos) == service);
     };
     CHECK(parts::stage_bundled_runtime(old.bundle, install, two_shape_launcher, game));
     starts(false, {});
@@ -1426,20 +1455,22 @@ TEST(show21_installed_server_part_decides_script_ports_and_engine_plan)
     starts(false, {});
 }
 
-TEST(show21_refuses_a_server_part_of_neither_or_both_shapes)
+TEST(show21_installed_server_part_decides_script_ports_and_engine_plan) { installed_server_part_decides_script_ports_and_engine_plan(games::show21); }
+TEST(show22_installed_server_part_decides_script_ports_and_engine_plan) { installed_server_part_decides_script_ports_and_engine_plan(games::show22); }
+
+static void refuses_a_server_part_of_neither_or_both_shapes(const games::game_descriptor& game)
 {
-    const auto& game = games::show21;
     const auto both = std::string(offline_flag) + cards_flag;
     for (const bool service : {false, true})
         for (const auto& flags : {std::string{}, both, std::string(service ? offline_flag : cards_flag)})
         {
             fixture old("0.1.2"), next("0.2.0-beta.1");
-            show21_server(next, service, flags);
+            two_shape_server(game, next, service, flags);
             CHECK(!parts::inspect_bundled_runtime(next.bundle, next.install, two_shape_launcher, game).fresh);
             CHECK(!parts::stage_bundled_runtime(next.bundle, next.install, two_shape_launcher, game));
             CHECK(!fs::exists(next.install / "manifests/runtime.txt"));
             // As an update it is neither offered nor taken, and the installed runtime stays.
-            show21_server(old, false, offline_flag);
+            two_shape_server(game, old, false, offline_flag);
             CHECK(parts::stage_bundled_runtime(old.bundle, old.install, two_shape_launcher, game));
             const auto status = parts::inspect_bundled_runtime(next.bundle, old.install, two_shape_launcher, game);
             CHECK(status.ready && status.update_version.empty());
@@ -1449,7 +1480,7 @@ TEST(show21_refuses_a_server_part_of_neither_or_both_shapes)
 
     // An installed server manifest that lost its flag does not play, says why, and can be repaired.
     fixture f("0.1.2");
-    show21_server(f, false, offline_flag);
+    two_shape_server(game, f, false, offline_flag);
     CHECK(parts::stage_bundled_runtime(f.bundle, f.install, two_shape_launcher, game));
     const auto manifest = f.install / "manifests/0.1.2/server.json";
     auto text = read(manifest);
@@ -1466,25 +1497,30 @@ TEST(show21_refuses_a_server_part_of_neither_or_both_shapes)
     CHECK(!parts::verify_play_runtime({}, two_shape_launcher, details, game) && details == "No active runtime to verify.");
 }
 
-TEST(show21_card_import_server_needs_each_file_it_reads)
+TEST(show21_refuses_a_server_part_of_neither_or_both_shapes) { refuses_a_server_part_of_neither_or_both_shapes(games::show21); }
+TEST(show22_refuses_a_server_part_of_neither_or_both_shapes) { refuses_a_server_part_of_neither_or_both_shapes(games::show22); }
+
+static void card_import_server_needs_each_file_it_reads(const games::game_descriptor& game)
 {
     for (const auto* missing : {"olserver.py", "card_import.py", "card_link.py", "manual_mode.py", "progress_file.py",
-                                "pvp_match.py", "roster_decode.py", "content/CUSA25016/r1/manifest.json",
-                                "replies/policy.view.xml", "tables/ol-messages-21.csv", "python/python.exe"})
+                                "pvp_match.py", "roster_decode.py", service_content(game),
+                                "replies/policy.view.xml", "tables/ol-messages.csv", "python/python.exe"})
     {
         fixture f("0.2.0-beta.1");
-        show21_server(f, true, cards_flag, missing);
-        CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, two_shape_launcher, games::show21));
+        two_shape_server(game, f, true, cards_flag, missing);
+        CHECK(!parts::stage_bundled_runtime(f.bundle, f.install, two_shape_launcher, game));
         CHECK(!fs::exists(f.install / "manifests/runtime.txt"));
     }
 }
 
-TEST(show21_cards_need_the_card_import_server_part)
+TEST(show21_card_import_server_needs_each_file_it_reads) { card_import_server_needs_each_file_it_reads(games::show21); }
+TEST(show22_card_import_server_needs_each_file_it_reads) { card_import_server_needs_each_file_it_reads(games::show22); }
+
+static void cards_need_the_card_import_server_part(const games::game_descriptor& game)
 {
-    const auto& game = games::show21;
     fixture offline("0.1.2"), service("0.2.0-beta.1");
-    show21_server(offline, false, offline_flag);
-    show21_server(service, true, cards_flag);
+    two_shape_server(game, offline, false, offline_flag);
+    two_shape_server(game, service, true, cards_flag);
     std::string message;
     // The offline part also lists a card_import.py: Show 20's, which this game never runs.
     CHECK(!parts::card_server_supported(parts::read_runtime(offline.bundle), game));
@@ -1494,23 +1530,44 @@ TEST(show21_cards_need_the_card_import_server_part)
     CHECK(!parts::card_server_supported({}, game));
 }
 
-TEST(only_show21_has_a_second_server_shape)
+TEST(show21_cards_need_the_card_import_server_part) { cards_need_the_card_import_server_part(games::show21); }
+TEST(show22_cards_need_the_card_import_server_part) { cards_need_the_card_import_server_part(games::show22); }
+
+TEST(only_shows_21_and_22_have_a_second_server_shape)
 {
-    for (const auto* game : {&games::show20, &games::show22, &games::show23, &games::show24, &games::show24intl,
-                             &games::show21_service})
+    for (const auto* game : {&games::show20, &games::show23, &games::show24, &games::show24intl,
+                             &games::show21_service, &games::show22_service})
     {
         CHECK(!game->service_shape);
         CHECK(parts::server_shape({}, *game) == game);
     }
     CHECK(games::show21.service_shape == &games::show21_service);
-    // Show 22 installs its set as before, whatever the server part declares.
-    for (const auto* flags : {"", offline_flag})
+    CHECK(games::show22.service_shape == &games::show22_service);
+}
+
+TEST(show22_offline_sets_update_and_go_back_as_before)
+{
+    // The public sets 0.1.2 and 0.1.3-beta.1: neither has a server that runs or cards.
+    const auto& game = games::show22;
+    fixture old("0.1.2"), next("0.1.3-beta.1");
+    two_shape_server(game, old, false, offline_flag);
+    two_shape_server(game, next, false, offline_flag);
+    const auto& install = old.install;
+    const auto offline = [&](const std::string& version)
     {
-        fixture f("0.1.2");
-        show21_server(f, false, flags);
-        CHECK(parts::stage_bundled_runtime(f.bundle, f.install, two_shape_launcher, games::show22));
-        CHECK(parts::inspect_bundled_runtime(f.bundle, f.install, two_shape_launcher, games::show22).ready);
-    }
+        const auto active = parts::read_runtime(install);
+        std::string details;
+        return active.root.filename() == version && parts::server_shape(active, game) == &game &&
+            parts::offline_only(active) && !show23::cards_available(active, game) &&
+            parts::verify_play_runtime(active, two_shape_launcher, details, game);
+    };
+    CHECK(parts::stage_bundled_runtime(old.bundle, install, two_shape_launcher, game));
+    CHECK(offline(old.version));
+    CHECK(parts::change_runtime(next.bundle, install, two_shape_launcher, game, parts::runtime_change::update).empty());
+    CHECK(offline(next.version));
+    // An offline start records nothing, so the way back stays open.
+    CHECK(parts::change_runtime({}, install, two_shape_launcher, game, parts::runtime_change::rollback).empty());
+    CHECK(offline(old.version));
 }
 
 TEST(bundled_part_badge_requires_manifest_and_regular_listed_files)

@@ -124,10 +124,10 @@ TEST(offline_demos_are_isolated_and_launch_without_a_local_service)
         CHECK(game->base.folder.required.files == (first ? 54255u : 60545u));
         CHECK(game->base.folder.required.bytes == (first ? 89466126814ull : 48290360373ull));
         CHECK(!game->setup_packages && !*game->update.version && !game->mods && !game->versus);
-        CHECK(game->card_import == first);
+        CHECK(game->card_import && !game->card_pictures);
         show23::play_request request{};
-        // Without the offline flag Show 21 plays with its other server; these empty folders stop it at once.
-        CHECK(std::string_view(game->play(request, {}).message) == (first ? "paths" : "offlineRequired"));
+        // Without the offline flag each plays with its other server; these empty folders stop it at once.
+        CHECK(std::string_view(game->play(request, {}).message) == "paths");
         request.offline_only = true;
         show23::launch_paths paths{};
         paths.boot = L"boot-linked.bin";
@@ -148,7 +148,7 @@ TEST(offline_demos_are_isolated_and_launch_without_a_local_service)
     CHECK(std::string_view(games::show21.engine_cache) != games::show22.engine_cache);
 }
 
-TEST(show21_offline_launch_plan_is_unchanged_and_the_service_adds_only_its_certificate)
+TEST(show21_and_show22_offline_launch_plans_are_unchanged_and_the_service_adds_only_its_certificate)
 {
     show23::play_request request{};
     request.offline_only = true;
@@ -164,7 +164,7 @@ TEST(show21_offline_launch_plan_is_unchanged_and_the_service_adds_only_its_certi
     paths.certificate = LR"(C:\g\server\ca.pem)";
     paths.logs = LR"(C:\g\logs)";
     paths.server_port = 10000;
-    // What public set 0.1.2 starts with.
+    // What the public sets 0.1.2 of both start with.
     const std::vector<std::wstring> arguments{LR"(C:\g\boot-linked.bin)", L"--content-profile", LR"(C:\g\content.bin)",
         L"--app0", LR"(C:\g\base)", L"--user", LR"(C:\g\profile\user)", L"--timeout", L"0"};
     const std::vector<show23::environment_entry> environment{
@@ -186,14 +186,17 @@ TEST(show21_offline_launch_plan_is_unchanged_and_the_service_adds_only_its_certi
     }
 
     request.offline_only = false;
-    const auto& service = games::show21_service;
-    CHECK(service.ports.front() == 10000 && service.ports.back() == 10080);
-    CHECK(std::string_view(service.server_host) == games::show23.server_host);
-    CHECK(std::string_view(service.key) == "show21" && std::string_view(service.activity_mutex) == games::show21.activity_mutex);
-    const auto plan = service.build_launch_plan(request, paths);
-    auto signed_in = arguments;
-    signed_in.emplace_back(L"--show21-local-ca");
-    signed_in.emplace_back(LR"(C:\g\server\ca.pem)");
-    CHECK(plan.arguments == signed_in);
-    CHECK(plan.environment == environment);
+    for (const auto* game : {&games::show21, &games::show22})
+    {
+        const auto& service = *game->service_shape;
+        CHECK(service.ports.front() == 10000 && service.ports.back() == 10080);
+        CHECK(std::string_view(service.server_host) == games::show23.server_host);
+        CHECK(std::string_view(service.key) == game->key && std::string_view(service.activity_mutex) == game->activity_mutex);
+        const auto plan = service.build_launch_plan(request, paths);
+        auto signed_in = arguments;
+        signed_in.emplace_back(game == &games::show21 ? L"--show21-local-ca" : L"--show22-local-ca");
+        signed_in.emplace_back(LR"(C:\g\server\ca.pem)");
+        CHECK(plan.arguments == signed_in);
+        CHECK(plan.environment == environment);
+    }
 }

@@ -62,10 +62,10 @@ TEST(start_over_requires_a_valid_single_reply_and_matching_exit_code)
     CHECK(future.log_line.find("fixture-before-reset.json") == std::string::npos);
 }
 
-TEST(start_over_is_never_offered_for_show21)
+TEST(start_over_is_never_offered_for_show21_or_show22)
 {
-    // Its server has no such command, whatever a set says.
-    CHECK(!start_over::supports_game("show21"));
+    // Their servers have no such command, whatever a set says.
+    CHECK(!start_over::supports_game("show21") && !start_over::supports_game("show22"));
     for (const auto* game : {"show20", "show23", "show24"}) CHECK(start_over::supports_game(game));
 }
 

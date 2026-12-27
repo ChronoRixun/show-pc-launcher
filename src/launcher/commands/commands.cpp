@@ -1628,7 +1628,7 @@ namespace commands
                                     const auto supports_mods = descriptor.mods && !edition && parts::supports_mod_overlay(runtime);
                                     show23::play_options options;
                                     options.ports = shape->ports;
-                                    // Show 21's server builds its cards from the disc at its first start. One that ends is noticed at once.
+                                    // Show 21's and 22's servers build their cards from the disc at their first start. One that ends is noticed at once.
                                     options.ready_timeout = show23::server_ready_timeout(utils::nt::is_wine_environment() ||
                                         shape == descriptor.service_shape);
                                     if (&descriptor == &games::show24) options.online_match = &online_match;
@@ -1841,6 +1841,8 @@ namespace commands
             const auto show23 = &descriptor == &games::show23;
             rapidjson::Value features(rapidjson::kObjectType);
             features.AddMember("cardImport", descriptor.card_import, a);
+            // The importer downloads the card list alone: the page then never speaks of pictures.
+            if (descriptor.card_import && !descriptor.card_pictures) features.AddMember("cardPictures", false, a);
             features.AddMember("mods", descriptor.mods, a);
             if (descriptor.roster_saves) features.AddMember("rosterSaves", true, a);
             features.AddMember("unlockAllCards", descriptor.unlock_all_cards, a);

@@ -74,7 +74,7 @@ namespace parts
     bool supports_art_overlay_108(const installed_runtime& runtime);
     inline constexpr auto edition_builder = "edition/build_overlay.py";
     bool offline_only(const installed_runtime& runtime);
-    // The active Show 21 set declares card-import-v1.
+    // The active Show 21 or 22 set declares card-import-v1.
     bool supports_card_import(const installed_runtime& runtime);
     bool runtime_has_process(const installed_runtime& runtime);
     bool runtime_in_use(const std::filesystem::path& install);
