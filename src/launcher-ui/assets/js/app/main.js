@@ -3293,7 +3293,7 @@
         else badge.removeAttribute('title');
         const info = window.GameChannelView?.info(tile.desc.key);
         const button = $('game-update-check');
-        $('game-update-controls').hidden = !info || !(tile.game.setUp || tile.game.ready);
+        $('game-update-controls').hidden = !(info || tile.checkingUpdate) || !(tile.game.setUp || tile.game.ready);
         const checking = tile.checkingUpdate || info?.phase === 'checking';
         button.disabled = !tile.game.ready || offlineNow() || phaseActive(tile) || !!tile.game.runtimeInUse ||
             tile.startingPlay || !!tile.gameUpdate || !!info?.busy || !!info?.blocked || checking;
@@ -3502,6 +3502,8 @@
         let info = view?.info(key);
         if (checkOnPlay && view && (!info?.busy || info.phase === 'checking')) {
             let timer, over = false;
+            tile.checkingUpdate = true; // the page says "Checking…" while Play waits
+            if (isCurrent(tile)) paintUpdateBadge();
             try {
                 const check = info?.phase === 'checking' ? view.followGame(key) : view.checkForPlay(key, () => over);
                 const deadline = new Promise(resolve => { timer = setTimeout(resolve, PLAY_CHECK_WAIT_MS); });
@@ -3511,6 +3513,8 @@
             } finally {
                 over = true;
                 clearTimeout(timer);
+                tile.checkingUpdate = false;
+                if (isCurrent(tile)) paintUpdateBadge();
             }
             info = view.info(key);
         }

@@ -898,6 +898,66 @@ test('game updates: Play does not wait for ever on a busy launcher', async () =>
     assert.equal(view.sent('check-game-channel').length, asked, 'the retries end with the wait');
 });
 
+test('game updates: a feed that never answers holds Play up for five seconds at most, without an error', async () => {
+    const model = channelModel('show26', { notice: '', playAfter: 0 });
+    let asked = false;
+    const view = open({ games: [show26], channels: { show26: model }, replies: {
+        'get-game-channel': () => ({ ...model.info(), phase: asked ? 'checking' : 'idle', busy: asked, blocked: asked }),
+        'check-game-channel': () => { asked = true; return true; } } });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(4500);
+    assert.equal(view.sent('play-show26').length, 0);
+    await view.clock.advance(600);
+    assert.equal(view.sent('play-show26').length, 1);
+    assert.equal(view.prompts.length, 0);
+    assert.equal(view.window.document.querySelectorAll('.toast.error').length, 0);
+});
+
+test('game updates: offline, Play starts at once', async () => {
+    const view = open({ games: [show26], channels: { show26: channelModel('show26', { notice: '', playAfter: 0 }) },
+        settings: { offline: true } });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('play-show26').length, 1);
+    assert.equal(view.sent('check-game-channel').filter(item => item.payload.reason === 'play').length, 0);
+});
+
+test('game updates: while Play waits the page says so, and a second press starts nothing twice', async () => {
+    const model = channelModel('show26', { notice: '', playAfter: 0 });
+    let blocked = true;
+    const view = open({ games: [show26], channels: { show26: model }, replies: {
+        'get-game-channel': () => ({ ...model.info(), blocked }), 'check-game-channel': false } });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(1000);
+    assert.equal(view.id('game-update-controls').hidden, false);
+    assert.equal(view.id('game-update-check').textContent, 'Checking…');
+    assert.equal(view.id('play').disabled, true);
+    view.id('play').disabled = false; // a press that gets through all the same
+    view.id('play').click();
+    await view.clock.advance(1000);
+    assert.equal(view.sent('play-show26').length, 0);
+    blocked = false;
+    await view.clock.until(() => view.sent('play-show26').length, 3000, 'Play');
+    await view.clock.advance(6000);
+    assert.equal(view.sent('play-show26').length, 1);
+    assert.equal(view.id('game-update-check').textContent, 'Check for updates');
+});
+
+test('game updates: Play is not held up when everything is known', async () => {
+    const model = channelModel('show26', { notice: '' }); // asked within the last thirty minutes
+    const view = open({ games: [show26], channels: { show26: model } });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(0);
+    assert.equal(view.sent('play-show26').length, 1);
+    assert.equal(view.sent('check-game-channel').filter(item => item.payload.reason === 'play').length, 0);
+    const commands = view.requests.map(item => item.command);
+    assert.ok(!commands.slice(commands.lastIndexOf('play-show26') - 1, commands.lastIndexOf('play-show26')).includes('get-game-channel'));
+});
+
 test('game updates: Play pressed before the page knows about updates still asks', async () => {
     const model = channelModel('show26', { notice: '', playAfter: 0 });
     let known;
