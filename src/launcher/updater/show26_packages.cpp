@@ -196,8 +196,8 @@ namespace show26_packages
         if (auto failure = transport(url, partial, size, expected, report.bytes, report.cancelled, report.verifying);
             !failure.empty()) return failure;
         if (stopped()) return "cancelled";
-        if (!MoveFileExW(paths::extended(partial).c_str(), paths::extended(zip).c_str(), MOVEFILE_WRITE_THROUGH))
-            return "Could not publish the verified package ZIP.";
+        if (!paths::move_finished(paths::extended(partial), paths::extended(zip), report.cancelled))
+            return stopped() ? "cancelled" : "Could not publish the verified package ZIP.";
         checked_download::forget_resume(partial);
         return {};
     }
@@ -401,8 +401,8 @@ namespace show26_packages
             if ((!active.empty() && paths::contains(target, active)) || !remove_pristine(target))
                 return {{}, "This Show 26 package may contain run data or modified files and cannot be replaced in place."};
         }
-        if (!MoveFileExW(paths::extended(stage).c_str(), paths::extended(target).c_str(), MOVEFILE_WRITE_THROUGH))
-            return {{}, "Could not publish the verified Show 26 package."};
+        if (!paths::move_finished(paths::extended(stage), paths::extended(target), report.cancelled))
+            return {{}, stopped() ? "cancelled" : "Could not publish the verified Show 26 package."};
         clean.cancel();
         prune(root, target, active, set);
         return {target, {}};

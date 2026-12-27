@@ -10,6 +10,7 @@
 #include <cstring>
 #include <memory>
 #include <atomic>
+#include <thread>
 #include <limits>
 #include <iterator>
 #include <utility>
@@ -416,5 +417,21 @@ namespace show23::input_paths
     {
         const auto file = inspect(path, true);
         return file.error == path_error::none && !file.directory && file.links <= 1;
+    }
+
+    bool move_finished(const fs::path& from, const fs::path& to, const std::function<bool()>& cancel,
+                       const std::chrono::milliseconds limit)
+    {
+        using clock = std::chrono::steady_clock;
+        const auto deadline = clock::now() + limit;
+        while (!MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH))
+        {
+            const auto error = GetLastError();
+            const auto now = clock::now();
+            if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION) ||
+                now >= deadline || (cancel && cancel())) return false;
+            std::this_thread::sleep_until((std::min)(deadline, now + std::chrono::milliseconds(50)));
+        }
+        return true;
     }
 }

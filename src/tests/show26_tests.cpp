@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "test.hpp"
+#include "held_file.hpp"
 
 #include <fstream>
 
@@ -1067,6 +1068,25 @@ TEST(show26_cache_verifies_and_extracts_before_publishing)
     CHECK(show26::verify_package(show26::read_package(result.package)).empty());
     CHECK(packages::missing_bytes(fixture.cache, fixture.offer.set) == 0);
     CHECK(show26_install::kept_bytes(fixture.root / "managed", fixture.cache) > downloaded);
+}
+
+TEST(show26_cache_publishes_once_another_program_lets_go_of_a_new_file)
+{
+    cached_package_fixture fixture;
+    const auto downloads = packages::download_folder(fixture.cache);
+    tests::held_file zip([&]() -> packages::fs::path
+    {
+        const auto partial = checked_download::staging_file(downloads, fixture.offer.set.sha256);
+        return packages::fs::exists(partial) ? partial : packages::fs::path{};
+    });
+    zip.sharing = FILE_SHARE_READ;
+    CHECK(packages::retain_zip(downloads, fixture.offer.set.sha256, fixture.offer.set.size, fixture.offer.url,
+        {{}, std::ref(zip), {}}, fixture_download).empty());
+    CHECK(zip.released && packages::missing_bytes(fixture.cache, fixture.offer.set) == 0);
+
+    tests::held_file package([&] { return tests::staged_file(fixture.cache, L".show26-stage-", packages::set_file); });
+    CHECK(packages::fetch(fixture.cache, fixture.offer, false, {}, {{}, std::ref(package), {}}, fixture_download).error.empty());
+    CHECK(package.released && packages::cached(fixture.cache, fixture.offer.set.version));
 }
 
 TEST(show26_cache_refuses_bad_zip_and_rehashes_a_cached_zip)

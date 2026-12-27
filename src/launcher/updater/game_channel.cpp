@@ -450,7 +450,7 @@ namespace game_channel
             if (error) return "Could not replace an earlier copy of runtime set " + set.version + ".";
         }
         cut("game-before-publish");
-        if (!MoveFileExW(stage.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH))
+        if (!paths::move_finished(stage, target, cancelled))
             return "Could not publish the assembled runtime set.";
         clean.cancel();
         cut("game-after-publish");

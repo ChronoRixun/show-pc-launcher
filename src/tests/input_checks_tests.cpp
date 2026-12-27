@@ -1,8 +1,10 @@
 #include "std_include.hpp"
 #include "test.hpp"
+#include "held_file.hpp"
 #include "show23/sfo.hpp"
 #include "input_fixtures.hpp"
 #include "show23/input_checks.hpp"
+#include "show23/input_paths.hpp"
 #include "show23/setup_run.hpp"
 #include <utils/string.hpp>
 
@@ -430,4 +432,49 @@ TEST(offline_demos_require_seven_digests_the_metadata_fields_and_both_data_floor
         }
         CHECK(valid());
     }
+}
+
+TEST(finished_files_and_folders_are_renamed_once_another_program_lets_go)
+{
+    using namespace std::chrono_literals;
+    using clock = std::chrono::steady_clock;
+    using show23::input_paths::move_finished;
+    fixture f;
+    f.file(L"stage/part.bin", "finished");
+    f.file(L"part.zip", "ZIP");
+    const auto stage = f.root / "stage", target = f.root / "0.1.0", zip = f.root / "part.zip", kept = f.root / "kept.zip";
+    const auto inside = [&] { return stage / "part.bin"; };
+    const auto whole = [&] { return zip; };
+
+    // Held longer than the limit, or canceled meanwhile: nothing is lost and nothing is published.
+    {
+        tests::held_file folder(inside), file(whole);
+        file.sharing = FILE_SHARE_READ;
+        folder();
+        file();
+        CHECK(!move_finished(stage, target, {}, 200ms) && GetLastError() == ERROR_ACCESS_DENIED);
+        CHECK(!move_finished(zip, kept, {}, 200ms) && GetLastError() == ERROR_SHARING_VIOLATION);
+        const auto start = clock::now();
+        CHECK(!move_finished(stage, target, [] { return true; }, 10s));
+        CHECK(clock::now() - start < 1s);
+        CHECK(fs::exists(stage / "part.bin") && fs::exists(zip) && !fs::exists(target) && !fs::exists(kept));
+    }
+    // Held for a moment.
+    {
+        tests::held_file folder(inside), file(whole);
+        file.sharing = FILE_SHARE_READ;
+        folder();
+        file();
+        CHECK(move_finished(stage, target, std::ref(folder)) && folder.released);
+        CHECK(move_finished(zip, kept, std::ref(file)) && file.released);
+        CHECK(fs::exists(target / "part.bin") && fs::exists(kept) && !fs::exists(stage) && !fs::exists(zip));
+    }
+    // Any other error ends it at once, and what is already there stays.
+    f.file(L"part.zip", "newer");
+    f.file(L"stage/part.bin", "newer");
+    const auto start = clock::now();
+    CHECK(!move_finished(zip, kept, {}, 10s) && !move_finished(stage, target, {}, 10s));
+    CHECK(!move_finished(f.root / "missing", f.root / "other", {}, 10s));
+    CHECK(clock::now() - start < 1s);
+    CHECK(fs::file_size(kept) == 3 && fs::file_size(target / "part.bin") == 8);
 }

@@ -1,5 +1,6 @@
 #include "std_include.hpp"
 #include "test.hpp"
+#include "held_file.hpp"
 
 #include "updater/show26_sets.hpp"
 #include "updater/set_manifest.hpp"
@@ -851,4 +852,25 @@ TEST(show26_download_keeps_the_index_name_and_filters_cached_updates_by_launcher
     CHECK(show26_sets::fetch(f.root, older, {}, copy_download).error.empty());
     f.put(fetched.package / "set-v3.json", older.json);
     CHECK(!show26_sets::cached(f.root, newer.set.version));
+}
+
+TEST(show26_set_is_published_once_another_program_lets_go_of_a_new_file)
+{
+    using namespace std::chrono_literals;
+    set_fixture fixture;
+    fixture.fill();
+    const auto version = "0.1.7-fixture";
+    const auto offer = fixture.offer(version);
+    const auto target = show26_sets::folder(fixture.root, version);
+    const auto staged = [&] { return tests::staged_file(target.parent_path(), L".stage-", "show26-package.json"); };
+    {
+        tests::held_file scan(staged, 1h);
+        CHECK(show26_sets::assemble(fixture.root, offer.json, fixture.archives, std::ref(scan)) ==
+            "Could not publish the verified Show 26 set.");
+        CHECK(!fs::exists(target));
+        CHECK(std::ranges::all_of(fixture.archives, [](const auto& zip) { return fs::exists(zip); }));
+    }
+    tests::held_file scan(staged);
+    CHECK(show26_sets::assemble(fixture.root, offer.json, fixture.archives, std::ref(scan)).empty());
+    CHECK(scan.released && show26_sets::cached(fixture.root, version));
 }

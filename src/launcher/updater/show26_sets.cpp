@@ -344,8 +344,8 @@ namespace show26_sets
         if (!write("show26-package.json", metadata) || !write(set->filename, json))
             return "Could not write the Show 26 set records.";
         if (stopped()) return "cancelled";
-        if (!MoveFileExW(paths::extended(stage).c_str(), paths::extended(target).c_str(), MOVEFILE_WRITE_THROUGH))
-            return "Could not publish the verified Show 26 set.";
+        if (!paths::move_finished(paths::extended(stage), paths::extended(target), cancelled))
+            return stopped() ? "cancelled" : "Could not publish the verified Show 26 set.";
         clean.cancel();
         return {};
     }
