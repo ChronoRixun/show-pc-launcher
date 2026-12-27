@@ -3,6 +3,7 @@
 ## 1.9.17-beta.1 (Beta)
 
 - **MLB The Show 21, Diamond Dynasty (Beta):** ready for a coming MLB The Show 21 beta that brings its own local Diamond Dynasty server. **MLB The Show 21 > Cards** downloads the card list from the publisher's public website.
+- **MLB The Show 26, protection for your game files:** some tools (PowerShell, robocopy) take files out of your own game folder when they move the launcher's folder to another drive. The launcher never deletes such files, and it starts nothing until they are back.
 - **Folder names:** the local servers of MLB The Show 21, 23 and 24 now also start from folders with letters your Windows language doesn't have.
 - **MLB The Show 21 and 22:** their pages no longer call them tech demos.
 - **Downloads:** if a virus scanner or another program holds a finished file for a moment, the launcher tries again instead of stopping with an error.
