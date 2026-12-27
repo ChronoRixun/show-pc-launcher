@@ -45,7 +45,8 @@
                 info.game === 'show26' ? 'show26.downloaded' : 'gameChannel.ready',
                 { version: info.latest || info.bundled });
             case 'cleaning': return t('show26.cleaning');
-            case 'preparing': return t('show26.preparingUpdate');
+            case 'unpacking':
+            case 'preparing': return window.LauncherI18n.show26Work(info.work || {}).text;
             case 'confirming': return t('play.confirming');
             case 'pending': return pendingTrial(info);
             case 'unpublished': return t(info.game === 'show26' ? 'show26.unpublished' : 'gameChannel.unpublished');
@@ -131,6 +132,18 @@
             const version = make('h3', 'set-name update-version');
             version.id = 'game-channel-version-' + game.key;
             text.appendChild(version);
+            if (game.features.preview) {
+                const bar = make('div', 'progress stage-progress');
+                bar.id = 'show26-work';
+                bar.hidden = true;
+                bar.setAttribute('role', 'progressbar');
+                bar.setAttribute('aria-valuemin', '0');
+                bar.setAttribute('aria-valuemax', '100');
+                bar.setAttribute('data-i18n-aria', 'settings.updates');
+                bar.setAttribute('aria-label', t('settings.updates'));
+                bar.appendChild(make('i'));
+                text.appendChild(bar);
+            }
             const status = make('span', 'set-help');
             status.id = 'game-channel-status-' + game.key;
             status.setAttribute('role', 'status');
@@ -199,6 +212,18 @@
         }
     }
 
+    // The bar above the pages shows the same work while Update and play runs. One bar is enough.
+    function paintWork(work, shownAbove) {
+        const bar = $('show26-work');
+        bar.hidden = !work || !!shownAbove;
+        const percent = work && window.LauncherI18n.show26Work(work).percent;
+        const measured = percent !== undefined;
+        bar.setAttribute('aria-busy', String(!bar.hidden && !measured));
+        if (measured) bar.setAttribute('aria-valuenow', String(percent));
+        else bar.removeAttribute('aria-valuenow');
+        bar.querySelector('i').style.width = measured ? percent + '%' : '';
+    }
+
     function render() {
         const box = $('game-channels');
         if (!box) return;
@@ -218,6 +243,8 @@
             if (status.textContent !== text) status.textContent = text;
             status.hidden = !text;
             status.title = source.hint || '';
+
+            if (preview) paintWork(info.work, window.launcherUpdating?.(game.key));
 
             const select = $('game-channel-' + game.key);
             // For an override, the backend's effective channel belongs to the game.
@@ -533,6 +560,10 @@
         build();
         for (const game of state.games) await refresh(game.key);
         render();
+        // The page was loaded again in the middle of a Show 26 update: go on following it.
+        if (['downloading', 'unpacking', 'preparing'].includes(state.channels.show26?.phase))
+            void followGame('show26').then(() => document.dispatchEvent(
+                new CustomEvent('game-runtime-ready', { detail: { game: 'show26' } }))).catch(console.error);
         $('check-parts')?.addEventListener('click', () => { if (!window.IS_OFFLINE) check(); });
     }
 

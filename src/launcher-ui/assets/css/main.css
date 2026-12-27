@@ -526,6 +526,7 @@ svg.icon { width: 16px; height: 16px; }
 .stages { padding: 0; list-style: none; }
 .stage .pip, .stage .glyph { visibility: hidden; }
 .stage.current .pip, .stage.failed .glyph { visibility: visible; }
+.game-version-row .stage-progress { margin: 8px 0 4px; }
 .setup-progress .stage-progress { margin-top: 16px; height: 8px; }
 .stage-progress[aria-busy="true"] > i { width: 30%; animation: stage-pending 1.2s ease-in-out infinite alternate; }
 @keyframes stage-pending { from { transform: translateX(0); } to { transform: translateX(233%); } }
