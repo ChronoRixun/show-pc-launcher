@@ -6418,25 +6418,29 @@ def offline_exhibition(work, exe, env, name, year):
 def show21_diamond_dynasty(work, exe, env, name):
     """Show 21 from its offline set 0.1.2 to a Diamond Dynasty beta and back, with stand-ins for both servers and
     the engine. First install: set up 0.1.2 (no Cards panel), update, download the cards (connection lost, then
-    done), and with the game back on Stable verify, repair, Play and Stop. Second install: update, a Play refused
-    for the server's own port, and Restore, which takes the Cards panel away and the beta out of the offers."""
+    done), and with the game back on Stable verify, repair, Play and Stop, then a server that fails to start. All
+    of it from a folder no Windows language has every letter of. Second install: update, a Play refused for the
+    server's own port, and Restore, which takes the Cards panel away and the beta out of the offers."""
     title, stable, beta = "CUSA25016", "0.1.2", "0.2.0-beta.1"
+    player = "Cards_Player"
     instance = f"{name}-s21dd"
     data = exe.parent / f"{brand.ROOT}-test-{instance.lower()}"
     root = work / "show21-dd"
-    base, first_install, second_install = root / "base", root / "first install", root / "second install"
+    base, first_install, second_install = root / "base", root / "B\u00e9isbol \u91ce\u7403", root / "second install"
     engine_log, server_log, import_log = root / "engine.json", root / "server.json", root / "import.json"
     stopped, plan = Path(str(server_log) + ".stopped"), root / "import-plan.json"
     shutil.copytree(CEF, data / "data/cef/release")
     shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
     write(data / "user/properties.json", json.dumps(
-        {"launcher-language": "en", "show21-runtime-channel": "beta"}).encode())
+        {"launcher-language": "en", "show21-runtime-channel": "beta", "show23-player-name": player}).encode())
     write_offline_base(base)
     write(base / "sce_sys/param.sfo", param_sfo(False, title, f"UP9000-{title}_00-MLBTHESHOW21SHIP",
                                                 "MLB\u00ae The Show\u2122 21"))
     # 0.1.2 is staged beside the launcher; the beta comes from the feed. The offline set's server never starts.
     bundle, draft = data / "show21-bundle", root / "draft"
+    # The public one has Show 20's importer in it, for nothing.
     stage_bundle(bundle, stable, "show21", server_script=b"raise SystemExit('The offline server must not start')\n",
+                 card_importer=b"raise SystemExit('The offline importer must not start')\n",
                  flags={"server": {"offline_only_v1": True}})
     stage_bundle(draft, beta, "show21", service=True)
     source = SimpleNamespace(repo="ChronoRixun/show21-pc", tampered={}, sets={
@@ -6444,7 +6448,6 @@ def show21_diamond_dynasty(work, exe, env, name):
         beta: RUNTIME_SET["build"](draft, beta, "show21", "1.9.13", capabilities=["card-import-v1"])})
     cdp, first, second = available_ports()
     game = {"game": "show21"}
-    player = "Cards_Player"
     env = dict(env, LAUNCHER_FIXTURE_OFFLINE_BASE="1", LAUNCHER_FIXTURE_ENGINE_OUTPUT=str(engine_log),
                LAUNCHER_FIXTURE_SERVER_OUTPUT=str(server_log), LAUNCHER_FIXTURE_IMPORT_OUTPUT=str(import_log),
                LAUNCHER_FIXTURE_IMPORT_PLAN=str(plan), LAUNCHER_FIXTURE_IMPORT_PAGE_SECONDS="0.1",
@@ -6595,8 +6598,20 @@ def show21_diamond_dynasty(work, exe, env, name):
             expect((after["ready"], after["runtimeRollbackVersion"], after["runtimeUpdateVersion"]), (True, "", ""))
             expect((install / "manifests/server-state-version.txt").read_text().strip(), beta)
             open_page(launcher, cards_shown)
+
+            # A server that fails: the page shows its last words, the folder's name included.
+            last_words = f"Could not open {install}"
+            write(Path(str(server_log) + ".fail"), last_words.encode("utf-8"))
+            launcher.evaluate("document.getElementById('play').click()")
+            failed = launcher.wait_command("get-show21-play", lambda state: state["phase"] == "idle" and
+                                           state.get("result") not in (None, "stopped"), timeout=60)
+            expect((failed["result"], failed["code"], failed["log"]), ("serverExit", 1, last_words))
+            shown(launcher, "!$('play-result').hidden && $('play-result-text').textContent === "
+                            "'The local server exited with code 1.' && !$('play-result-log').hidden && "
+                            f"$('play-result-log').textContent === {json.dumps(last_words)}")
+            Path(str(server_log) + ".fail").unlink()
             assert not visible_windows(launcher.pid)
-            results.update(cards=done["cards"], lost=lost["result"], onStable=on_stable["phase"], verified=verified,
+            results.update(failed=failed["log"], cards=done["cards"], lost=lost["result"], onStable=on_stable["phase"], verified=verified,
                            server=server["command"], engine=argv[-2:], stopped=ended["serverExitCode"])
 
         # Without LAUNCHER_FIXTURE_SERVER_PORTS the ports are the ones the launcher chose for the installed part.

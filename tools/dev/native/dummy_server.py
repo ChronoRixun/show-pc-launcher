@@ -18,6 +18,10 @@ def serve(host, ports, stop_file=None):
     """Listen until killed, or until stop_file appears (run --stop-file): then write <output>.stopped
     and exit 0, as olserver.py does after an orderly stop."""
     match_file = os.environ.get("LAUNCHER_FIXTURE_MATCH_FILE")
+    failure = Path(os.environ.get("LAUNCHER_FIXTURE_SERVER_OUTPUT", "") + ".fail")
+    if failure.is_file():  # a start that fails with these last words
+        print(failure.read_text(encoding="utf-8"), file=sys.stderr, flush=True)
+        return 1
     with contextlib.ExitStack() as stack:
         selector = stack.enter_context(selectors.DefaultSelector())
         for port in ports:
