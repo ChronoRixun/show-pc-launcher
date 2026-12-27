@@ -2535,8 +2535,49 @@ def show26_multipart(work, exe, env, name, fixtures, *, capture=None, runnable=F
                 manual = wait_for("up-to-date")
                 assert not manual_zip.exists() and int(manual["cleanupNotice"]) >= 5 * 1024**2, manual
                 cleanup_evidence["manual"] = manual
+            def refused_with_game_files(command, payload, status, done, request=None):
+                """Files where only a link to the game belongs: neither Prepare nor Play may start."""
+                started = [install / "prepare-args.json", run / "play-args.json"]
+                for held in (run / "app0/PS5", install / "prepared" / ("d" * 64) / "app0/BOOT",
+                             install / "prepared/.switch/old/run/app0/FRONTEND/STATS"):
+                    write(held / "only-copy.bin", b"the player's own file")
+                    for path in started:
+                        path.unlink(missing_ok=True)
+                    selected = (install / "selection.json").read_bytes()
+                    answer = launcher.command(command, payload)
+                    assert answer is True or answer["busy"], answer
+                    reply = launcher.wait_command(status, done, *([request] if request else []))
+                    expect((reply["code"], Path(reply["path"])), ("show26.gameFilesInside", held))
+                    assert not any(path.exists() for path in started), command
+                    expect((held / "only-copy.bin").read_bytes(), b"the player's own file")
+                    expect((install / "selection.json").read_bytes(), selected)
+                    shutil.rmtree(held)
+                shutil.rmtree(install / "prepared" / ("d" * 64))
+                shutil.rmtree(install / "prepared/.switch")
+
+            if render_scenario:
+                refused_with_game_files("play-show26", {"mode": "offline"}, "get-show26-play",
+                                        lambda value: value["phase"] == "idle")
+                refused_with_game_files("setup-show26", {"dump": str(dump)}, "get-show26-setup",
+                                        lambda value: not value["busy"])
+                refused_with_game_files("restore-show26-package", {"version": first}, "get-game-channel",
+                                        lambda value: value["phase"] == "error", game)
+                # An empty folder left of a link, and a real link, are no reason to stop.
+                (run / "app0/PS5").mkdir(parents=True)
+                expect(play("offline")["message"], "")
+                (run / "app0/PS5").rmdir()
+                result = subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(run / "app0/PS5"), str(dump)],
+                                        capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                assert not result.returncode, result.stderr
+                expect(play("offline")["message"], "")
+                (run / "app0/PS5").rmdir()
+                expect((dump / "eboot.bin").read_bytes(), b"synthetic executable")
             expect(launcher.command("restore-show26-package", {"version": first}), True)
             expect(wait_for("ready")["installed"], first)
+            if render_scenario:
+                refused_with_game_files("update-show26-package", {"version": second}, "get-game-channel",
+                                        lambda value: value["phase"] == "error", game)
+                expect(launcher.command("get-game-channel", game)["installed"], first)
             # Both fixture packages use the same cache-aware Prepare, including a fallback to full size.
             expect_show26_shader_caches(shaders, kept=True)
             expect((run / "_sd/save.dat").read_bytes(), b"save after the first confirmed version")

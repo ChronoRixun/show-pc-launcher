@@ -1064,7 +1064,7 @@
         $('show26-cancel-cards').disabled = !!card.canceling;
         const result = card.result === 'failed' ? t('show26.cardsFailed') :
             card.result === 'canceled' ? t('show26.cardsCanceled') : '';
-        status('show26-cards-result', [result, card.message, card.log].filter(Boolean).join(' '));
+        status('show26-cards-result', [result, window.LauncherI18n.show26SetupError(card) || card.message, card.log].filter(Boolean).join(' '));
     }
 
     function previewCardMode(content) {
@@ -1135,7 +1135,9 @@
         if (card.result === 'canceled') message = t(checking || card.operation === 'check' ?
             'show26Cards.canceled' : 'show26.cardsCanceled');
         else if (!busy && card.result === 'failed') {
-            if (checking) message = t('show26Cards.didNotFinish');
+            const held = window.LauncherI18n.show26SetupError(card);
+            if (held) message = held;
+            else if (checking) message = t('show26Cards.didNotFinish');
             else if (card.code === 'listFailed' || card.operation === 'check') {
                 const reason = cardListReason(card.message);
                 message = reason ? [t(card.operation === 'check' ? 'show26Cards.didNotFinish' : 'show26.cardsFailed'), reason].join(' ') :
@@ -2050,7 +2052,8 @@
         const reason = state.savingRenderSize ? 'preparing' :
             render.reason || render.phase || (render.blocked && !render.needsCarryUpdate ? 'unavailable' : '');
         const result = reason && reason !== 'needsCarry' ? t('show26Render.' + reason) :
-            render.message ? t('show26Render.failed') + ' ' + redactProfilePaths(render.message) : '';
+            window.LauncherI18n.show26SetupError(render) ||
+                (render.message ? t('show26Render.failed') + ' ' + redactProfilePaths(render.message) : '');
         if ($('show26-render-result').textContent !== result) status('show26-render-result', result);
         // The launcher chose this size for the graphics card: say so once, for the rest of this Settings visit.
         if (render.autoSize && !state.renderAutoNote && !state.renderAutoDismissed) {
@@ -3628,7 +3631,7 @@
         const originalsKey = { originalsMissing: 'filesMissing', originalsSpace: 'space', originalsError: 'error' }[current.result];
         const result = menu ? t('originals.menu', { file: menu }) : editionRefusal ? t('play.editionVersionRequired') :
             originalsKey ? t('originals.' + originalsKey) :
-            current.message || (current.result === 'runtimeInUse' ? t('runtimeRepair.inUse') :
+            window.LauncherI18n.show26SetupError(current) || current.message || (current.result === 'runtimeInUse' ? t('runtimeRepair.inUse') :
             current.result && !localManifestFailure ? t('play.' + current.result,
                 { code: current.code, port: current.code, reserved: current.code }) : '');
         const pipelineAdvice = tile.desc.key === 'show26' && !windowsOnly(tile) && !current.busy &&

@@ -64,10 +64,15 @@ namespace show26_install
         std::uint64_t removed{};
         unsigned review{};
         bool retry{};
+        fs::path held; // The first folder kept because files of the player's game may be in it.
     };
 
     bool can_clean(const selection& state);
     bool has_archives(const fs::path& install);
     std::uint64_t kept_bytes(const fs::path& install, const fs::path& packages);
+    // The first folder that should be a link into the player's game but has something in it, or empty: in one
+    // prepared folder or run, and in everything Prepare or Play of this install could clear.
+    fs::path holds_game_files(const fs::path& folder);
+    fs::path held_game_files(const fs::path& install);
     cleanup_result cleanup(const fs::path& install, const fs::path& packages, bool keep_newer = true);
 }

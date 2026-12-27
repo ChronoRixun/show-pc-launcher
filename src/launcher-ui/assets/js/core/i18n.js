@@ -129,6 +129,7 @@
                 "progress": "{{done}} of {{total}} ({{percent}})",
                 "gameError": "Check your PS5 game folder",
                 "otherApp0": "Set up uses the PS5 app0 folder chosen the first time: {{path}}. Put your game files back in that folder, then choose Set up again.",
+                "gameFilesInside": "This folder should only be a link to your game, but it has files in it: {{path}}. They may be your original game files, so nothing was changed. Move them back into the folder of the same name in your game folder, then try again.",
                 "selectionDamaged": "The launcher's Show 26 setup record could not be read. Choose Set up again; if this keeps happening, save logs for support.",
                 "downloadError": "The package download could not finish",
                 "verifyError": "The package could not be verified",
@@ -1650,6 +1651,7 @@
                 "progress": "{{done}} sur {{total}} ({{percent}})",
                 "gameError": "Vérifiez le dossier de votre jeu PS5",
                 "otherApp0": "La configuration utilise le dossier app0 PS5 choisi la première fois : {{path}}. Remettez les fichiers du jeu dans ce dossier, puis choisissez « Configurer à nouveau ».",
+                "gameFilesInside": "Ce dossier devrait être un simple lien vers votre jeu, mais il contient des fichiers : {{path}}. Ce sont peut-être les fichiers d’origine de votre jeu, donc rien n’a été modifié. Remettez-les dans le dossier du même nom dans le dossier de votre jeu, puis réessayez.",
                 "selectionDamaged": "Impossible de lire la configuration de Show 26 enregistrée par le lanceur. Choisissez « Configurer à nouveau ». Si le problème persiste, enregistrez les journaux pour le support.",
                 "downloadError": "Le téléchargement du paquet a échoué",
                 "verifyError": "Le paquet n’a pas pu être vérifié",
@@ -3171,6 +3173,7 @@
                 "progress": "{{done}} de {{total}} ({{percent}})",
                 "gameError": "Revisa la carpeta de tu juego de PS5",
                 "otherApp0": "La configuración usa la carpeta app0 de PS5 que elegiste la primera vez: {{path}}. Vuelve a poner los archivos del juego en esa carpeta y elige «Volver a configurar».",
+                "gameFilesInside": "Esta carpeta debería ser solo un enlace a tu juego, pero contiene archivos: {{path}}. Pueden ser los archivos originales de tu juego, así que no se ha cambiado nada. Muévelos de vuelta a la carpeta del mismo nombre dentro de la carpeta de tu juego e inténtalo de nuevo.",
                 "selectionDamaged": "No se pudo leer el registro de configuración de Show 26 que guardó el iniciador. Elige «Volver a configurar». Si el problema persiste, elige «Guardar registros» en Soporte.",
                 "downloadError": "No se pudo completar la descarga del paquete",
                 "verifyError": "No se pudo verificar el paquete",
@@ -4692,6 +4695,7 @@
                 "progress": "{{done}} из {{total}} ({{percent}})",
                 "gameError": "Проверьте папку игры для PS5",
                 "otherApp0": "Для настройки используется папка app0 для PS5, которую вы выбрали в первый раз: {{path}}. Верните файлы игры в эту папку и выберите «Настроить заново».",
+                "gameFilesInside": "Эта папка должна быть только ссылкой на вашу игру, но в ней есть файлы: {{path}}. Возможно, это исходные файлы вашей игры, поэтому ничего не изменено. Переместите их обратно в папку с тем же именем в папке игры и повторите попытку.",
                 "selectionDamaged": "Не удалось прочитать данные о настройке Show 26, сохранённые лаунчером. Выберите «Настроить заново». Если проблема повторится, выберите «Сохранить журналы» в разделе «Поддержка».",
                 "downloadError": "Не удалось завершить загрузку пакета",
                 "verifyError": "Не удалось проверить пакет",
@@ -6110,7 +6114,7 @@
     }
 
     function show26SetupError(reply) {
-        if (reply?.code === 'show26.otherApp0' && reply.path) return t(reply.code, { path: reply.path });
+        if (['show26.otherApp0', 'show26.gameFilesInside'].includes(reply?.code) && reply.path) return t(reply.code, { path: reply.path });
         if (reply?.code === 'show26.selectionDamaged') return t(reply.code);
         return '';
     }
