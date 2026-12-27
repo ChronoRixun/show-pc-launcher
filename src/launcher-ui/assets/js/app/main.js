@@ -545,8 +545,7 @@
         if (more.parentElement.hidden) setGameMore(false);
         $('home-before').hidden = preview || setUp || missing;
         const baseOnly = tile.desc.updateVersion === '';
-        // A game with cards is no offline demo any more.
-        status('offline-demo', baseOnly && !supportsCards ? t(tile.desc.key === 'show24intl' ? 'game.intlDemo' : 'game.offlineDemo') : '');
+        paintOfflineNote(tile);
         $('home-update').hidden = baseOnly;
         $('home-install-step').textContent = baseOnly ? '2' : '3';
         $('home-update-label').textContent = baseOnly ? '' : t('game.beforeUpdate', { version: tile.desc.updateVersion });
@@ -1431,6 +1430,17 @@
         else showPicker();
     }
 
+    // Before Set up, the version that waits for it counts: Show 21's may bring Diamond Dynasty.
+    function offlineNote(tile) {
+        return t(tile.desc.key === 'show24intl' ? 'game.intlDemo' :
+            !tile.game.setUp && window.GameChannelView?.info(tile.desc.key)?.newService ? 'game.cardsBeta' : 'game.offlineDemo');
+    }
+
+    // A game with cards is no offline demo any more.
+    function paintOfflineNote(tile) {
+        status('offline-demo', tile.desc.updateVersion === '' && !cardsSupported(tile) ? offlineNote(tile) : '');
+    }
+
     function showPicker(focusId) {
         const tile = cur();
         tile.setupView = 'picker';
@@ -1439,7 +1449,7 @@
         $('setup-title').textContent = t('setup.title', { game: tile.desc.displayName });
         const baseOnly = tile.desc.updateVersion === '';
         $('setup-lede').textContent = !baseOnly ? t('setup.intro') : cardsSupported(tile) ? t('setup.baseOnly') :
-            t('setup.baseOnly') + ' ' + t(tile.desc.key === 'show24intl' ? 'game.intlDemo' : 'game.offlineDemo');
+            t('setup.baseOnly') + ' ' + offlineNote(tile);
         $('setup-update').hidden = baseOnly;
         $('setup-install-step').textContent = baseOnly ? '2' : '3';
         $('setup-update-label').textContent = baseOnly ? '' : t('setup.update', { version: tile.desc.updateVersion });
@@ -3928,6 +3938,7 @@
         document.addEventListener('game-channel-rendered', () => {
             mountGameUpdates();
             paintHomeVersions();
+            if (cur()) paintOfflineNote(cur());
             paintHomeRuntime(cur());
             paintGameList();
             paintUpdateBadge();

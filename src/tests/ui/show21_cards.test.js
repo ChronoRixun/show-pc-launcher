@@ -5,21 +5,22 @@ const beta = { supported: true };
 const offline = { supported: false, blocked: 'unsupported' };
 const pictureWords = /picture|image|imagen|imágenes|изображени/i;
 
-function open(cardStatus, language = 'en', play = null) {
+function open(cardStatus, language = 'en', play = null, waiting = null) {
     const calls = [];
     let cards = cardStatus;
     const view = page({
-        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/launcher-update.js', 'ui/message-box.js', 'app/main.js'],
+        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/launcher-update.js', 'ui/message-box.js', ...(waiting ? ['app/game-channel-view.js'] : []), 'app/main.js'],
         backend: { handle(command, payload) {
             calls.push({ command, payload });
             return {
                 'get-settings': { language, playerName: 'Player' },
                 'get-games': [{ key: 'show21', displayName: 'MLB The Show 21', updateVersion: '',
-                    features: { cardImport: true, setupPackages: false }, commands: { status: 'get-show21', ...(play ? { play: 'play-show21', playStatus: 'get-play', stopPlay: 'stop-play' } : {}) } }],
+                    features: { cardImport: true, setupPackages: false, versions: !!waiting }, commands: { status: 'get-show21', ...(play ? { play: 'play-show21', playStatus: 'get-play', stopPlay: 'stop-play' } : {}) } }],
                 'get-play': play && play(),
                 'play-show21': true,
                 // The page never offers Start over for Show 21, even if a reply said so.
-                'get-show21': { ready: true, setUp: true, startOver: true },
+                'get-show21': waiting ? { setUp: false } : { ready: true, setUp: true, startOver: true },
+                'get-game-channel': waiting && { game: 'show21', setting: 'beta', channel: 'beta', phase: 'ready', ...waiting },
                 'get-card-import': cards,
                 'start-card-import': 'started',
                 'cancel-card-import': true
@@ -193,3 +194,14 @@ test('Show 21 never mentions pictures in any language', async () => {
         }
     }
 });
+
+for (const [newService, words] of [[true, /^This beta adds Diamond Dynasty/], [false, /^Tech demo: offline Exhibition/]]) {
+    test('A new Show 21 player reads what the waiting version brings: ' + (newService ? 'Diamond Dynasty' : 'offline'), async () => {
+        const view = open(offline, 'en', null, { newService });
+        await view.clock.advance(0);
+        assert.match(view.id('offline-demo').textContent, words);
+        view.id('setup-open').click();
+        await view.clock.advance(0);
+        assert.match(view.id('setup-lede').textContent.replace(/^.*?install folder\. /, ''), words);
+    });
+}
