@@ -595,9 +595,11 @@ TEST(show26_careers_that_change_meanwhile_are_left_alone)
         at.probe.step = [&](const std::string_view now) { if (now == step) at.put("good-0-tokens"); };
         CHECK(at.set(500) == "failed" && at.tokens() == 0 && at.tidy() && !fs::exists(at.undone));
     }
-    place at; // what was written isn't what is read back
+    place at; // what was written isn't what is read back: noticed before the career in the game's folder is touched
+    bool staged{};
     at.probe.step = [&](const std::string_view now)
     {
+        staged |= now == "staged";
         if (now != "packed-written") return;
         for (const auto& entry : fs::directory_iterator(at.home))
             if (entry.path().filename().native().starts_with(L"run.tokens-"))
@@ -607,7 +609,7 @@ TEST(show26_careers_that_change_meanwhile_are_left_alone)
                 write(entry.path() / career / "new" / "SAVE_000", bytes);
             }
     };
-    CHECK(at.set(500) == "failed" && at.tokens() == 300 && at.tidy());
+    CHECK(at.set(500) == "failed" && !staged && at.tokens() == 300 && at.tidy() && !fs::exists(at.undone));
 }
 
 // The process ends hard at every step, and again at every step of putting things back.
