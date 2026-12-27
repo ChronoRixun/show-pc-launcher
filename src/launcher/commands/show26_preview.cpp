@@ -138,6 +138,7 @@ namespace commands::show26_preview
         std::optional<bool> archived_saves;
         constexpr auto cleanup_notice = "show26-cleanup-removed";
         constexpr auto progress_line = "show26-progress-line";
+        constexpr auto progress_stays = "show26-progress-stays";
         persistent::selection_error channel_error;
         // The newest release needs a newer launcher: its version and min_launcher.
         std::string needs_version, needs_launcher;
@@ -1793,7 +1794,14 @@ namespace commands::show26_preview
                     utils::logger::write("Show 26 progress: put back, {}", result.code.empty() ? "done" : result.code);
                     return result;
                 }
-                if (!place.run.empty() && !show26_progress::recover(place.run))
+                bool played{};
+                const bool whole = place.run.empty() || show26_progress::recover(progress_store(), place.run, &played);
+                if (played)
+                {
+                    utils::logger::write("Show 26 progress: made after a cut-off put-back, it stays");
+                    utils::properties::store(progress_stays, "true");
+                }
+                if (!whole)
                 {
                     if (operation == task::reset) return {.reset = {"busy"}};
                     return {"Putting the Show 26 progress back was cut off and can't be undone yet. Close other programs that use its folder and try again. If this stays, save the logs for support. The copies of your progress are safe."};
@@ -2575,6 +2583,12 @@ namespace commands::show26_preview
             add_text(response, "folder", path_to_utf8(store), a);
             const auto program = versioned_start::host_for(install_root());
             if (!program.empty()) add_text(response, "program", program, a);
+            // Said once: a put-back that was cut off didn't replace what was played after it.
+            if (utils::properties::load(progress_stays) == "true")
+            {
+                response.AddMember("stays", true, a);
+                utils::properties::store(progress_stays, "");
+            }
             add_text(response, "preferred", page.preferred, a);
             if (set_up && !progress && idle && !page.preferred.empty()) add_text(response, "offer", page.preferred, a);
         }

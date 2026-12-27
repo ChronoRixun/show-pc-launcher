@@ -50,6 +50,14 @@ namespace show26_progress
             return fs::path(std::u8string(text.begin(), text.end())).make_preferred();
         }
 
+        // A file below _sd, _sd_mem or _sd_backup, by its path in the run. PLYA is the player's name and SETT the
+        // settings: every start makes them.
+        bool counts(const std::string_view lower)
+        {
+            return !lower.starts_with("_sd/kept/") && lower != "_sd/savedata.blocks" && lower != "_sd/savedata.param" &&
+                !lower.starts_with("_sd/savedata/plya") && !lower.starts_with("_sd/savedata/sett");
+        }
+
         bool progress_state(const std::string_view lower)
         {
             return lower.starts_with("dd-state.") && lower.ends_with(".json");
@@ -660,6 +668,37 @@ namespace show26_progress
             return ready(target.parent_path()) && move(from, target);
         }
 
+        // Every file below a folder, relative to it. nullopt when it can't be read.
+        std::optional<std::vector<fs::path>> files_below(const fs::path& folder)
+        {
+            std::vector<fs::path> result;
+            const auto kind = look(folder);
+            if (kind == found::nothing) return result;
+            if (kind != found::folder) return std::nullopt;
+            std::error_code error;
+            for (fs::recursive_directory_iterator it(folder, error), end; !error && it != end; it.increment(error))
+                if (!it->is_directory()) result.push_back(it->path().lexically_relative(folder));
+            return error ? std::nullopt : std::optional(std::move(result));
+        }
+
+        // The files in the run that count as progress (has_progress). nullopt when they can't be read.
+        std::optional<std::vector<fs::path>> progress_files(const fs::path& run)
+        {
+            std::vector<fs::path> result;
+            std::error_code error;
+            for (fs::directory_iterator it(run, error), end; !error && it != end; it.increment(error))
+                if (progress_state(utils::string::to_lower(text_of(it->path().filename())))) result.push_back(it->path().filename());
+            if (error) return std::nullopt;
+            for (const auto* folder : {"_sd", "_sd_mem", "_sd_backup"})
+            {
+                const auto files = files_below(run / folder);
+                if (!files) return std::nullopt;
+                for (const auto& relative : *files)
+                    if (counts(utils::string::to_lower(text_of(folder / relative)))) result.push_back(folder / relative);
+            }
+            return result;
+        }
+
         fs::path leftover(const fs::path& run)
         {
             auto path = work_folder(run);
@@ -667,13 +706,37 @@ namespace show26_progress
             return path;
         }
 
+        // Whether each of these files is in the store with the same content, whichever copy has it. Everything that
+        // Put it back has brought is. nullopt when that can't be read right now.
+        std::optional<bool> all_stored(const fs::path& store, const fs::path& root, const std::vector<fs::path>& files)
+        {
+            const auto all = inventory(store);
+            if (!all) return std::nullopt;
+            for (const auto& relative : files)
+            {
+                const auto item = paths::inspect(root / relative, false, true);
+                const auto hash = paths::sha256(item);
+                if (!hash) return std::nullopt;
+                const file value{text_of(relative), *hash, item.length};
+                if (std::ranges::none_of(*all, [&](const copy& one) { return std::ranges::find(one.files, value) != one.files.end(); }))
+                    return false;
+                const auto state = blob_condition(store, value);
+                if (state != condition::whole) return state == condition::unclear ? std::nullopt : std::optional(false);
+            }
+            return true;
+        }
+
         // The work folder appears complete, by one rename: "new" with every file of the copy, an empty "old" for
         // what the run had, and "list" with the copy's names. While it exists the run is neither one nor the
         // other. Another rename takes it away, after everything is in place or everything is back.
-        bool undo(const fs::path& run)
+        // The game can have been started meanwhile, past the launcher. So progress in the run that isn't in the
+        // store has been made since: then the run stays as it is (`played`). And the work folder is deleted only when
+        // everything that was taken out again is in the store, else it stays beside the run under a name of its own.
+        bool undo(const fs::path& store, const fs::path& run, bool& played)
         {
             const auto work = work_folder(run);
             const auto there = look(work);
+            const auto aside = [&] { return fs::path(work) += "-kept-" + versions::request_id(); };
             if (there == found::folder)
             {
                 std::istringstream text(versions::read_record(work / "list", record_limit));
@@ -686,6 +749,16 @@ namespace show26_progress
                 for (fs::recursive_directory_iterator it(work / "old", error), end; !error && it != end; it.increment(error))
                     if (it->is_regular_file()) taken.push_back(it->path().lexically_relative(work / "old"));
                 if (error) return false;
+                const auto progress = progress_files(run);
+                const auto known = progress ? all_stored(store, run, *progress) : std::nullopt;
+                if (!known) return false;
+                if (!*known)
+                {
+                    if (!move(work, aside())) return false;
+                    played = true;
+                    tidy(run);
+                    return true;
+                }
                 // First what was put in goes out again, then what was taken out comes back. Each step can be repeated.
                 for (const auto& name : names)
                 {
@@ -700,8 +773,14 @@ namespace show26_progress
                         !move_into(*target, work / "new", relative)) return false;
                 }
                 for (const auto& relative : taken)
+                {
+                    // A start writes the name and the settings again, where these were.
+                    if (look(run / relative) == found::file && !move_into(run / relative, work / "since", relative)) return false;
                     if (!move_into(work / "old" / relative, run, relative)) return false;
-                if (!move(work, leftover(run))) return false;
+                }
+                const auto out = files_below(work / "new");
+                const auto stored = out ? all_stored(store, work / "new", *out) : std::nullopt;
+                if (!stored || !move(work, *stored && look(work / "since") == found::nothing ? leftover(run) : aside())) return false;
             }
             else if (there != found::nothing) return false;
             tidy(run);
@@ -846,8 +925,7 @@ namespace show26_progress
                 // <kind><number>/...: PLYA is the player's name and SETT the settings. A career or a franchise
                 // has a kind of its own.
                 const auto name = utils::string::to_lower(text_of(it->path().lexically_relative(run)));
-                if (!name.starts_with(keeper) && name != "_sd/savedata.blocks" && name != "_sd/savedata.param" && !name.starts_with("_sd/savedata/plya") &&
-                    !name.starts_with("_sd/savedata/sett")) return true;
+                if (counts(name)) return true;
             }
             if (error) return true;
         }
@@ -947,18 +1025,22 @@ namespace show26_progress
         return folder;
     }
 
-    bool recover(const fs::path& run)
+    bool recover(const fs::path& store, const fs::path& run, bool* const played)
     {
         if (look(work_folder(run)) == found::nothing) return true;
         const byte_lock lock(run_lock(run));
-        return lock && undo(run);
+        bool since{};
+        const bool done = lock && undo(store, run, since);
+        if (played) *played = done && since;
+        return done;
     }
 
     std::string put_back(const fs::path& store, const fs::path& run, const std::string& id, const std::string& version, const bool with_keeper)
     {
         const byte_lock lock(run_lock(run));
         if (!lock) return "playing";
-        if (!undo(run)) return "failed";
+        bool played{};
+        if (!undo(store, run, played)) return "failed";
         if (has_progress(run, with_keeper)) return "progress";
         if (!paths::inspect(store, true).directory) return "missing";
         const byte_lock ours(store_lock(store), store_tries);
@@ -1012,7 +1094,7 @@ namespace show26_progress
             std::ranges::all_of(*current, [&](const file& item) { return step(run, work / "old", item.path); }) &&
             std::ranges::all_of(wanted->files, [&](const file& item) { return step(work / "new", run, item.path); }) &&
             player_files(run) == expected && move(work, leftover(run));
-        undo(run); // takes everything back, or only tidies up
+        undo(store, run, played); // takes everything back, or only tidies up
         return placed ? "" : "failed";
     }
 }

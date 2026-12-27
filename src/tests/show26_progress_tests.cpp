@@ -5,7 +5,9 @@
 
 #include <versions/records.hpp>
 
+#include <cstdio>
 #include <fstream>
+#include <map>
 #include <thread>
 
 namespace
@@ -202,6 +204,16 @@ TEST(show26_progress_of_another_install_stays)
 
 TEST(show26_progress_put_back_that_was_cut_off_is_undone)
 {
+    // Only what a start leaves can be in the way of a copy, and what was put in is in the store.
+    const std::string names = "_sd/savedata/PLYA0001";
+    const auto in_store = [&](place& at)
+    {
+        for (const auto* name : {"a.bin", "both.bin", "z.bin"}) write(at.run / names / name, "after");
+        write(at.run / "dd-state.json", "{\"state\":\"copy\"}");
+        CHECK(at.keep() == kept::made);
+        fs::remove(at.run / "dd-state.json");
+        fs::remove_all(at.run / "_sd");
+    };
     // Every point between two moves: what was taken out so far lies in old, what was put in is gone from new.
     const std::vector<std::string> before{"a.bin", "both.bin"}, after{"both.bin", "z.bin"};
     for (std::size_t steps = 0; steps <= before.size() + after.size(); ++steps)
@@ -209,48 +221,50 @@ TEST(show26_progress_put_back_that_was_cut_off_is_undone)
         for (const bool interrupted_again : {false, true})
         {
             place at;
-            for (const auto& name : before) write(at.run / "_sd" / name, "before");
-            for (const auto& name : after) write(at.work / "new" / "_sd" / name, "after");
-            fs::create_directories(at.work / "old" / "_sd");
-            write(at.work / "list", "_sd/both.bin\n_sd/z.bin\n*2\n");
+            in_store(at);
+            for (const auto& name : before) write(at.run / names / name, "before");
+            for (const auto& name : after) write(at.work / "new" / names / name, "after");
+            fs::create_directories(at.work / "old" / names);
+            write(at.work / "list", names + "/both.bin\n" + names + "/z.bin\n*2\n");
             for (std::size_t i = 0; i < steps; ++i)
             {
-                if (i < before.size()) fs::rename(at.run / "_sd" / before[i], at.work / "old" / "_sd" / before[i]);
-                else fs::rename(at.work / "new" / "_sd" / after[i - before.size()], at.run / "_sd" / after[i - before.size()]);
+                if (i < before.size()) fs::rename(at.run / names / before[i], at.work / "old" / names / before[i]);
+                else fs::rename(at.work / "new" / names / after[i - before.size()], at.run / names / after[i - before.size()]);
             }
             if (interrupted_again && steps)
             {
                 // Something holds one of the files, so the first attempt can't finish either.
-                const auto held = steps > before.size() ? at.run / "_sd" / after[steps - before.size() - 1] : at.work / "old" / "_sd" / before[steps - 1];
+                const auto held = steps > before.size() ? at.run / names / after[steps - before.size() - 1] : at.work / "old" / names / before[steps - 1];
                 const show23::input_paths::handle other(CreateFileW(held.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
-                CHECK(!show26_progress::recover(at.run));
+                CHECK(!show26_progress::recover(at.store, at.run));
             }
-            CHECK(show26_progress::recover(at.run));
-            CHECK(read(at.run / "_sd" / "a.bin") == "before" && read(at.run / "_sd" / "both.bin") == "before");
-            CHECK(!fs::exists(at.run / "_sd" / "z.bin") && !fs::exists(at.work));
+            CHECK(show26_progress::recover(at.store, at.run));
+            CHECK(read(at.run / names / "a.bin") == "before" && read(at.run / names / "both.bin") == "before");
+            CHECK(!fs::exists(at.run / names / "z.bin") && !fs::exists(at.work));
         }
     }
     {
         place at; // a list that can't be read, is cut short or is gone: nothing may be called undone, and nothing is lost
-        write(at.run / "_sd" / "z.bin", "after"); // already put in, and new there
-        write(at.work / "new" / "_sd" / "a.bin", "after");
+        in_store(at);
+        write(at.run / names / "z.bin", "after"); // already put in, and new there
+        write(at.work / "new" / names / "a.bin", "after");
         fs::create_directories(at.work / "old");
-        CHECK(!show26_progress::recover(at.run)); // into an empty run: "old" has nothing
-        write(at.work / "old" / "_sd" / "a.bin", "before");
+        CHECK(!show26_progress::recover(at.store, at.run)); // into an empty run: "old" has nothing
+        write(at.work / "old" / names / "a.bin", "before");
         const auto untouched = [&]
         {
-            return read(at.run / "_sd" / "z.bin") == "after" && read(at.work / "old" / "_sd" / "a.bin") == "before" && !fs::exists(at.run / "_sd" / "a.bin");
+            return read(at.run / names / "z.bin") == "after" && read(at.work / "old" / names / "a.bin") == "before" && !fs::exists(at.run / names / "a.bin");
         };
-        CHECK(!show26_progress::recover(at.run) && untouched() && at.keep() == kept::busy);
-        write(at.work / "list", "_sd/a.bin\n");
-        CHECK(!show26_progress::recover(at.run) && untouched());
-        write(at.work / "list", "_sd/a.bin\n_sd/z.bin\n*2\n");
+        CHECK(!show26_progress::recover(at.store, at.run) && untouched() && at.keep() == kept::busy);
+        write(at.work / "list", names + "/a.bin\n");
+        CHECK(!show26_progress::recover(at.store, at.run) && untouched());
+        write(at.work / "list", names + "/a.bin\n" + names + "/z.bin\n*2\n");
         {
             const show23::input_paths::handle other(CreateFileW((at.work / "list").c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_DELETE,
                 nullptr, OPEN_EXISTING, 0, nullptr));
-            CHECK(!show26_progress::recover(at.run) && untouched() && fs::exists(at.work / "list"));
+            CHECK(!show26_progress::recover(at.store, at.run) && untouched() && fs::exists(at.work / "list"));
         }
-        CHECK(show26_progress::recover(at.run) && read(at.run / "_sd" / "a.bin") == "before" && !fs::exists(at.run / "_sd" / "z.bin"));
+        CHECK(show26_progress::recover(at.store, at.run) && read(at.run / names / "a.bin") == "before" && !fs::exists(at.run / names / "z.bin"));
         CHECK(!at.leftovers());
     }
     place at; // cut off while staging, or while tidying up after the end: the run is whole, the rest goes the next time
@@ -262,7 +276,7 @@ TEST(show26_progress_put_back_that_was_cut_off_is_undone)
     write(fs::path(at.work) += "-" + versions::request_id() + "/old/dd-state.json", "gone");
     const auto mine = fs::path(at.work) += "-backup";
     write(mine / "dd-state.json", "the player's own");
-    CHECK(show26_progress::recover(at.run) && at.state() == "{\"state\":\"two\"}");
+    CHECK(show26_progress::recover(at.store, at.run) && at.state() == "{\"state\":\"two\"}");
     at.set_up_again();
     CHECK(at.put(one).empty() && at.state() == "{\"state\":\"one\"}" && fs::exists(mine / "dd-state.json"));
     fs::remove_all(mine);
@@ -732,6 +746,135 @@ TEST(show26_progress_put_back_changes_nothing_when_a_file_is_in_use)
     CHECK(at.put(old).empty() && at.state() == "{\"state\":\"old\"}" && !at.leftovers());
 }
 
+namespace
+{
+    // Put it back, cut off after `moves` of its moves: first what the start has left goes out, then the copy goes in.
+    // False when there are fewer moves.
+    bool cut_put_back(const place& at, const show26_progress::copy& copy, const std::size_t moves)
+    {
+        const auto current = show26_progress::player_files(at.run).value();
+        std::string list;
+        for (const auto& item : copy.files)
+        {
+            write(at.work / "new" / item.path, read(at.store / "files" / item.sha256));
+            list += item.path + '\n';
+        }
+        fs::create_directories(at.work / "old");
+        write(at.work / "list", list + '*' + std::to_string(copy.files.size()) + '\n');
+        const auto move = [&](const fs::path& from, const fs::path& to)
+        {
+            fs::create_directories(to.parent_path());
+            fs::rename(from, to);
+        };
+        for (std::size_t i = 0; i < moves; ++i)
+            if (i < current.size()) move(at.run / current[i].path, at.work / "old" / current[i].path);
+            else if (i - current.size() < copy.files.size())
+                move(at.work / "new" / copy.files[i - current.size()].path, at.run / copy.files[i - current.size()].path);
+            else return false;
+        return true;
+    }
+
+    std::map<std::string, std::string> everything(const fs::path& folder)
+    {
+        std::map<std::string, std::string> files;
+        for (const auto& entry : fs::recursive_directory_iterator(folder))
+            if (entry.is_regular_file() && entry.path().filename() != ".play26.lock") // the launcher takes that lock
+                files[entry.path().lexically_relative(folder).generic_string()] = read(entry.path());
+        return files;
+    }
+
+    bool somewhere(const fs::path& folder, const std::string& text)
+    {
+        return std::ranges::any_of(everything(folder), [&](const auto& file) { return file.second == text; });
+    }
+}
+
+// Put it back was cut off at any point, and the game was started past the launcher before the next look.
+TEST(show26_progress_made_after_an_interrupted_put_back_is_kept)
+{
+    const std::string name = "_sd/savedata/PLYA00000000A8C35ADF/SAVE_000";
+    for (const std::string played : {"the career", "a new career", "the team", "a trophy"})
+    {
+        std::size_t cuts{};
+        for (;; ++cuts)
+        {
+            place at;
+            at.start_only();
+            complete_save(at.run / "_sd/savedata/CARR0001", "the career in the copy");
+            at.play("copy");
+            write(at.run / name, "the name in the copy");
+            CHECK(at.keep() == kept::made);
+            const auto copy = at.all()[0];
+            at.set_up_again();
+            at.start_only();
+            if (!cut_put_back(at, copy, cuts)) break;
+
+            const auto text = played == "the team" ? std::string("{\"state\":\"played\"}") : "played last: " + played;
+            if (played == "the career") complete_save(at.run / "_sd/savedata/CARR0001", text);
+            if (played == "a new career") complete_save(at.run / "_sd/savedata/CARR0009", text);
+            if (played == "the team") write(at.run / "dd-state.json", text);
+            if (played == "a trophy") write(at.run / "_trophy/268435456_0.stats.txt", text);
+            write(at.run / name, "the name after playing"); // every start writes it
+            const auto before = everything(at.run);
+            // A trophy alone is no progress: the next Put it back makes room for the copy, so this looks before it.
+            const auto result = played == "a trophy" ? std::string(show26_progress::recover(at.store, at.run) ? "" : "failed") : at.put(copy.id);
+            const auto label = played + ", cut after " + std::to_string(cuts) + ": ";
+            const auto check = [&](const bool good, const char* what)
+            {
+                CHECK(good);
+                if (!good) std::printf("    %s%s\n", label.c_str(), what);
+            };
+            check(somewhere(at.root / L"launcher \u00e9", text), "what was played last is gone");
+            check(!fs::exists(at.work), "still under way");
+            if (played == "a trophy") continue;
+            check(result == "progress", ("put back says '" + result + "'").c_str());
+            const auto now = everything(at.run);
+            check(now == before, "the run isn't as it was played");
+            for (const auto& [file, bytes] : now) if (!before.contains(file) || before.at(file) != bytes) std::printf("    differs: %s\n", file.c_str());
+        }
+        CHECK(cuts > 15);
+    }
+}
+
+// The same without a game: everything goes back as before. A start to the title alone doesn't get in the way, and
+// what it wrote isn't deleted. Without the store nothing that was put in is taken out again: it may be the only one.
+TEST(show26_progress_interrupted_put_back_without_a_game_is_undone)
+{
+    const std::string name = "_sd/savedata/PLYA00000000A8C35ADF/SAVE_000", save = "_sd/savedata/CARR0001/SAVE_000";
+    for (const std::string since : {"nothing", "title", "store deleted", "copy damaged"})
+        for (std::size_t cuts = 0;; ++cuts)
+        {
+            place at;
+            at.start_only();
+            complete_save(at.run / "_sd/savedata/CARR0001", "the career in the copy");
+            at.play("copy");
+            CHECK(at.keep() == kept::made);
+            const auto copy = at.all()[0];
+            at.set_up_again();
+            at.start_only();
+            const auto start = everything(at.run);
+            if (!cut_put_back(at, copy, cuts)) break;
+            const bool in_place = fs::exists((at.run / save).parent_path()) || fs::exists(at.run / "dd-state.json") || fs::exists(at.run / "_sd/slot 1/save.bin");
+            if (since == "title") write(at.run / name, "the name after the title");
+            if (since == "store deleted") fs::remove_all(at.store);
+            if (since == "copy damaged") write(at.blob(copy, save), "damaged");
+            const auto before = everything(at.run);
+            bool played{};
+            CHECK(show26_progress::recover(at.store, at.run, &played) && !fs::exists(at.work));
+            CHECK(somewhere(at.root / L"launcher \u00e9", "the career in the copy") || somewhere(at.store, "the career in the copy"));
+            const bool keeps = (since == "store deleted" && in_place) || (since == "copy damaged" && fs::exists(at.run / save));
+            CHECK(played == keeps);
+            if (keeps) CHECK(everything(at.run) == before);
+            else if (since != "title") CHECK(everything(at.run) == start);
+            if (since == "nothing") CHECK(!at.leftovers() && at.put(copy.id).empty() && read(at.run / save) == "the career in the copy" && !at.leftovers());
+            if (since == "title")
+            {
+                CHECK(somewhere(at.root / L"launcher \u00e9", "the name after the title"));
+                CHECK(at.put(copy.id).empty() && read(at.run / save) == "the career in the copy");
+            }
+        }
+}
+
 TEST(show26_progress_puts_back_a_file_where_a_folder_is_and_the_other_way_round)
 {
     place at;
@@ -756,7 +899,7 @@ TEST(show26_progress_puts_back_a_file_where_a_folder_is_and_the_other_way_round)
         if (steps > 0) fs::rename(at.run / "_trophy" / "other", at.work / "old" / "_trophy" / "other");
         if (steps > 1) fs::create_directories(at.run / "_trophy" / "other" / "deep");
         if (steps > 2) fs::rename(at.work / "new" / "_trophy" / "other" / "deep" / "one.txt", at.run / "_trophy" / "other" / "deep" / "one.txt");
-        CHECK(show26_progress::recover(at.run) && read(at.run / "_trophy" / "other") == "a file" && !at.leftovers());
+        CHECK(show26_progress::recover(at.store, at.run) && read(at.run / "_trophy" / "other") == "a file" && !at.leftovers());
     }
 }
 

@@ -2185,8 +2185,18 @@
         button.disabled = !select.value || !!info.blocked || !!state.puttingBack;
     }
 
+    async function askProgress() {
+        const info = await run('get-show26-progress');
+        if (info?.stays) {
+            const text = t('show26Progress.progress');
+            status('show26-progress-result', text);
+            window.showToast(text, 'info');
+        }
+        return info;
+    }
+
     async function refreshProgress() {
-        state.show26Progress = await run('get-show26-progress');
+        state.show26Progress = await askProgress();
         paintProgress();
         return state.show26Progress;
     }
@@ -2237,7 +2247,7 @@
             if (await run('put-back-show26-progress', { id: copy.id })) {
                 do {
                     await sleep(250);
-                    info = await run('get-show26-progress');
+                    info = await askProgress();
                 } while (info?.busy);
             }
         } finally {
@@ -2277,7 +2287,7 @@
 
     async function findProgress(tile) {
         if (tile.desc.key !== 'show26') return;
-        tile.progressInfo = tile.game.setUp ? await run('get-show26-progress') : null;
+        tile.progressInfo = tile.game.setUp ? await askProgress() : null;
         paintProgressOffer(tile);
         // The package hasn't answered yet whether it brings saves back: ask until it has, less often after a while.
         if (tile.progressInfo?.keeper !== 'asking' || tile.askingKeeper) return;
@@ -2285,7 +2295,7 @@
             for (let i = 0; tile.progressInfo?.keeper === 'asking'; i++) {
                 await sleep(i < 40 ? 500 : 5000);
                 try {
-                    tile.progressInfo = await run('get-show26-progress') || tile.progressInfo;
+                    tile.progressInfo = await askProgress() || tile.progressInfo;
                 } catch (error) { console.error(error); } // asked again
             }
             tile.askingKeeper = null;

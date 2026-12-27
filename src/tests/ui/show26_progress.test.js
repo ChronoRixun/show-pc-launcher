@@ -211,6 +211,17 @@ test('Show 26 settings list the copies and say where they are; with progress not
     assert.match(view.id('show26-progress-result').textContent, /made with Show 26 version 0\.1\.18/);
 });
 
+test('Show 26 says once that an interrupted put-back did not replace what was played after it', async () => {
+    let stays = true;
+    const view = open(() => { const reply = info({ progress: true, ...(stays ? { stays } : {}) }); stays = false; return reply; });
+    const toasts = [];
+    view.window.showToast = (text, kind) => toasts.push(`${kind}: ${text}`);
+    await settle(view);
+    view.id('game-settings-open').click();
+    await settle(view);
+    assert.equal(toasts.join('; '), 'info: There is already progress in this setup, so nothing was changed.');
+});
+
 test('Show 26 settings without a copy explain when one is made', async () => {
     const view = open(() => info({ copies: [], progress: true }));
     await settle(view);

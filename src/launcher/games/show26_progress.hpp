@@ -89,5 +89,6 @@ namespace show26_progress
     // The folder beside the run that exists only while a copy is being put in place.
     fs::path work_folder(const fs::path& run);
     // Undoes a put_back that was cut off. Call before anything else uses the run. False: try again later.
-    bool recover(const fs::path& run);
+    // Progress that was made after it stays in the run, which then stays as it is (`played`).
+    bool recover(const fs::path& store, const fs::path& run, bool* played = nullptr);
 }
