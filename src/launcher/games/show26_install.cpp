@@ -10,6 +10,7 @@
 #include <set>
 #include <tuple>
 #include <utils/finally.hpp>
+#include <utils/logger.hpp>
 #include <utils/string.hpp>
 #include <versions/records.hpp>
 
@@ -323,12 +324,23 @@ namespace show26_install
             return MoveFileExW(paths::extended(from).c_str(), paths::extended(to).c_str(), MOVEFILE_WRITE_THROUGH);
         }
 
-        void sweep_trash(const fs::path& folder, bool& retry)
+        // Files of the player's game may be the only copy: the folder stays, and trying again later changes nothing.
+        bool keep_game_files(const fs::path& folder, cleanup_result& result)
+        {
+            auto held = holds_game_files(folder);
+            if (held.empty()) return false;
+            utils::logger::write("show26: {} is kept: it holds files where only a link to the game belongs", path_to_utf8(held));
+            ++result.review;
+            if (result.held.empty()) result.held = std::move(held);
+            return true;
+        }
+
+        void sweep_trash(const fs::path& folder, cleanup_result& result)
         {
             const auto directory = paths::inspect(folder, true);
             if (directory.error != paths::path_error::none || (directory.present && !directory.directory))
             {
-                retry = true;
+                result.retry = true;
                 return;
             }
             if (!directory.present) return;
@@ -337,15 +349,16 @@ namespace show26_install
             {
                 const auto name = path_to_utf8(it->path().filename());
                 if (name.size() == 16 && name.find_first_not_of("0123456789abcdef") == name.npos &&
-                    !remove_tree(it->path())) retry = true;
+                    !keep_game_files(it->path(), result) && !remove_tree(it->path())) result.retry = true;
             }
-            if (error) retry = true;
+            if (error) result.retry = true;
         }
 
         // A failed deletion leaves a disposable tree here. Its original manifest and saves
         // are no longer needed to identify it when cleanup retries.
-        bool discard(const fs::path& source, const fs::path& parent, bool& retry)
+        bool discard(const fs::path& source, const fs::path& parent, cleanup_result& result)
         {
+            if (keep_game_files(source, result)) return true;
             const auto trash = paths::ensure_directory(parent / trash_name);
             if (trash.error != paths::path_error::none || !trash.directory) return false;
             {
@@ -354,7 +367,7 @@ namespace show26_install
             }
             const auto target = trash.path / versions::request_id();
             if (!move(source, target)) return false;
-            if (!remove_tree(target)) retry = true;
+            if (!remove_tree(target)) result.retry = true;
             return true;
         }
 
@@ -496,7 +509,7 @@ namespace show26_install
                     return;
                 }
             }
-            if (!discard(run, install, result.retry)) result.retry = true;
+            if (!discard(run, install, result)) result.retry = true;
         }
 
         // Launcher 1.4.0 moved complete divergent runs to legacy-archives. Compact those
@@ -548,7 +561,7 @@ namespace show26_install
                         continue;
                     }
                 }
-                if (!discard(folder, install, result.retry)) result.retry = true;
+                if (!discard(folder, install, result)) result.retry = true;
             }
             if (error) result.retry = true;
         }
@@ -808,6 +821,63 @@ namespace show26_install
         return false;
     }
 
+    // Prepare makes these folders of an app0 as links into the player's game. Some programs take the game's own
+    // files along when they move the launcher's folder to another drive: the only copy then lies where a link
+    // was. Looks at these few folders only, never into the game.
+    fs::path holds_game_files(const fs::path& folder)
+    {
+        enum class kind { missing, folder, other, unreadable };
+        const auto look = [](const fs::path& path)
+        {
+            const auto attrs = GetFileAttributesW(paths::extended(path).c_str());
+            if (attrs != INVALID_FILE_ATTRIBUTES)
+                return (attrs & FILE_ATTRIBUTE_DIRECTORY) && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT) ? kind::folder : kind::other;
+            const auto error = GetLastError();
+            return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? kind::missing : kind::unreadable;
+        };
+        const auto filled = [&](const fs::path& path)
+        {
+            const auto found = look(path);
+            std::error_code error;
+            return found == kind::unreadable || (found == kind::folder &&
+                (fs::directory_iterator(paths::extended(path), error) != fs::directory_iterator{} || error));
+        };
+        for (const auto& home : {folder, folder / "run"})
+            for (const auto& app : {home / "app0", home / "peer" / "app0"})
+            {
+                const auto found = look(app);
+                if (found == kind::unreadable) return app;
+                if (found != kind::folder) continue;
+                for (const auto* name : {"BOOT", "CROSS", "FLUX", "PS4", "PS5", "sce_sys", "_DUPLEX_", "fakelib"})
+                    if (filled(app / name)) return app / name;
+                const auto frontend = app / "FRONTEND";
+                const auto menus = look(frontend);
+                if (menus == kind::unreadable) return frontend;
+                if (menus != kind::folder) continue;
+                std::error_code error;
+                for (fs::directory_iterator it(paths::extended(frontend), error), end; !error && it != end; it.increment(error))
+                    if (filled(frontend / it->path().filename())) return frontend / it->path().filename();
+                if (error) return frontend;
+            }
+        return {};
+    }
+
+    fs::path held_game_files(const fs::path& install)
+    {
+        if (auto held = holds_game_files(install / "run"); !held.empty()) return held;
+        const auto prepared = install / "prepared";
+        std::error_code error;
+        for (fs::directory_iterator it(paths::extended(prepared), error), end; !error && it != end; it.increment(error))
+        {
+            // A cut-off switch keeps what it replaces and what it brings in .switch/old and .switch/new.
+            const auto folder = prepared / it->path().filename();
+            for (const auto& place : {folder, folder / "old" / "run", folder / "new" / "run"})
+                if (auto held = holds_game_files(place); !held.empty()) return held;
+        }
+        if (error && error != std::errc::no_such_file_or_directory) return prepared;
+        return {};
+    }
+
     cleanup_result cleanup(const fs::path& install, const fs::path& packages, const bool keep_newer)
     {
         cleanup_result result;
@@ -835,8 +905,8 @@ namespace show26_install
         }
 
         const auto before = kept_bytes(install, packages);
-        sweep_trash(install / trash_name, result.retry);
-        sweep_trash(packages / trash_name, result.retry);
+        sweep_trash(install / trash_name, result);
+        sweep_trash(packages / trash_name, result);
         std::error_code error;
         if (can_clean(state))
         {
@@ -877,7 +947,7 @@ namespace show26_install
                     }
                 }
                 if (!show26_packages::retirable(packages, version)) { ++result.review; continue; }
-                if (!discard(it->path(), packages, result.retry)) result.retry = true;
+                if (!discard(it->path(), packages, result)) result.retry = true;
             }
             if (error || !show26_packages::prune_downloads(packages)) result.retry = true;
         }
@@ -886,7 +956,7 @@ namespace show26_install
         const auto newer = keep_newer ? std::string_view(state.current.version) : std::string_view{};
         if (!show26_sets::prune(packages, keep, [&](const fs::path& folder)
             {
-                return discard(folder, packages, result.retry);
+                return discard(folder, packages, result);
             }, newer)) result.retry = true;
 
         error.clear();
@@ -895,7 +965,7 @@ namespace show26_install
             const auto name = path_to_utf8(it->path().filename());
             if (!generation_name(name) || names_key(name, state.current.input_key) ||
                 names_key(name, state.previous.input_key)) continue;
-            if (!discard(it->path(), install, result.retry)) result.retry = true;
+            if (!discard(it->path(), install, result)) result.retry = true;
         }
         if (error) result.retry = true;
 

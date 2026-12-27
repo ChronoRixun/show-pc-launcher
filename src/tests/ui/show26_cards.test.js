@@ -216,6 +216,21 @@ test('show26 card check support keeps the import count and date', async () => {
     assert.equal(view.id('show26-cards-status').textContent, 'Checked on 21 Dec 2026: up to date');
 });
 
+test('show26 card tasks name the folder with game files in it', async () => {
+    const held = {result: 'failed', message: 'Original message', code: 'show26.gameFilesInside', path: 'Q:\\run\\app0\\PS5'};
+    // A complete list is checked for new cards first, an incomplete one is downloaded at once.
+    for (const [cards, button] of [['complete', 'show26-fetch-cards'], ['incomplete', 'show26-fetch-cards'],
+        ['complete', 'show26-verify-cards']]) {
+        const view = openCards(supportedGame(cards), 'en', () => held,
+            {'check-show26-cards': () => held, 'verify-show26-cards': () => held});
+        await view.clock.advance(0);
+        view.id(button).click();
+        await view.clock.advance(300);
+        assert.match(view.id('show26-cards-result').textContent,
+            /^This folder should only be a link to your game.*: Q:\\run\\app0\\PS5\. They may be/);
+    }
+});
+
 test('show26 a download failure still shows its reason and log', async () => {
     const game = supportedGame('incomplete');
     const view = openCards(game, 'en', () => ({result: 'failed', message: 'Fixture failure', log: 'fixture.log'}));

@@ -122,6 +122,7 @@ namespace commands::show26_preview
         std::optional<sets::offer> offered_set;
         std::uint64_t missing_parts{};
         std::optional<unsigned> legacy_review;
+        fs::path held_review;
         bool checked_cleanup{}, retry_cleanup{};
         std::optional<bool> archived_saves;
         constexpr auto cleanup_notice = "show26-cleanup-removed";
@@ -1331,6 +1332,7 @@ namespace commands::show26_preview
             kept_bytes = result.kept;
             archived_saves = persistent::has_archives(root);
             legacy_review = result.review;
+            held_review = result.held;
             utils::properties::store("show26-legacy-review", std::to_string(result.review));
             if (result.removed)
             {
@@ -1699,6 +1701,22 @@ namespace commands::show26_preview
             auto selected = read_selection();
             const auto install = install_root();
             const auto state = persistent::read(install);
+            // Prepare and Play of the published packages can clear these folders. Verify Files only reads.
+            constexpr std::array harmless{task::verify, task::render_probe, task::download, task::cleanup, task::put_back,
+                task::rebuild_cache};
+            if (std::ranges::find(harmless, operation) == harmless.end())
+            {
+                auto held = persistent::held_game_files(install);
+                if (held.empty() && !state.selected() && !selected.run_id.empty()) held = persistent::holds_game_files(selected.run());
+                if (!held.empty())
+                {
+                    const auto path = path_to_utf8(held);
+                    utils::logger::write("show26: nothing was started: {} should be a link to the game but has files in it", path);
+                    if (operation == task::reset) return {.reset = {"unavailable"}};
+                    return {.message = "This folder should only be a link to your game, but it has files in it: " + path,
+                        .code = "show26.gameFilesInside", .path = path};
+                }
+            }
             // Everything that uses the run or carries it over finds it whole.
             if (operation != task::render_probe && operation != task::download && operation != task::cleanup)
             {
@@ -2239,6 +2257,7 @@ namespace commands::show26_preview
             response.AddMember("busy", refusal.empty() && active == operation, a);
             add_text(response, "message", refusal.empty() ? report.message : refusal, a);
             add_text(response, "log", refusal.empty() ? report.log : "", a);
+            if (refusal.empty()) add_setup_error(response, report.code, report.path);
             if (operation == task::play && refusal.empty())
             {
                 // A diagnostic or refusal the page translates (play.<code>), and the packs Play skipped whole.
@@ -2287,7 +2306,6 @@ namespace commands::show26_preview
                 }
                 if (refusal.empty() && report.cards_complete && cards_progress.done)
                     response.AddMember("cards", cards_progress.cards, a);
-                if (refusal.empty() && !report.code.empty()) add_text(response, "code", report.code, a);
             }
             if (card_check_task(operation))
             {
@@ -2310,7 +2328,6 @@ namespace commands::show26_preview
             }
             if (operation == task::setup)
             {
-                if (refusal.empty()) add_setup_error(response, report.code, report.path);
                 if (refusal.empty() && !report.prepare_details.empty())
                     add_text(response, "prepareDetails", report.prepare_details, a);
                 if (refusal.empty() && !report.metadata_acceptances.empty())
@@ -2548,6 +2565,8 @@ namespace commands::show26_preview
             }
             add_text(response, "message", refused ? "Show 26 is busy or the render size is unavailable." :
                 results[static_cast<std::size_t>(task::render)].message, a);
+            if (!refused) add_setup_error(response, results[static_cast<std::size_t>(task::render)].code,
+                results[static_cast<std::size_t>(task::render)].path);
 
             // The one-time note for a size the launcher picked, until Settings has shown it.
             const auto note = utils::properties::load(render_auto_property).value_or("");
@@ -2851,7 +2870,7 @@ namespace commands::show26_preview
         if (legacy_review)
         {
             response.AddMember("legacyReview", *legacy_review, a);
-            if (*legacy_review) add_text(response, "legacyReviewPath", path_to_utf8(root), a);
+            if (*legacy_review) add_text(response, "legacyReviewPath", path_to_utf8(held_review.empty() ? root : held_review), a);
         }
         response.AddMember("reopen", reopen, a);
         response.AddMember("carryOver", downloaded && cached->carry_over && !reopen, a);

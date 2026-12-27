@@ -11,6 +11,7 @@
 
 #include <array>
 #include <fstream>
+#include <sddl.h>
 #include <winioctl.h>
 #include <versions/records.hpp>
 #include <utils/string.hpp>
@@ -618,6 +619,123 @@ TEST(show26_cleanup_archives_distinct_player_files_and_unlinks_dump_junction)
         CHECK(!fs::exists(archive.path() / "app.registry.json"));
         CHECK(!fs::exists(archive.path() / "_PipelineCache"));
     }
+}
+
+TEST(show26_cleanup_keeps_folders_that_took_the_games_own_files_along)
+{
+    // PowerShell's Move-Item to another drive leaves the player's files where Prepare had links into the game.
+    cleanup_fixture f;
+    const auto generation = [&](const char digit) { return f.install / "prepared" / std::string(64, digit); };
+    const std::array<fs::path, 5> moved{generation('1') / "app0/BOOT/eboot.dat", generation('2') / "app0/FRONTEND/STATS/a.dat",
+        generation('3') / "peer/app0/PS5/sub/b.dat", f.install / ".show26-retired" / std::string(16, 'a') / "app0/sce_sys/c.dat",
+        f.legacy("0.1.5") / "app0/fakelib/d.dat"};
+    for (const auto& file : moved) f.put(file, "the only copy");
+    // What Explorer leaves of the links, a link itself, and files Prepare writes into FRONTEND: nothing to keep.
+    fs::create_directories(generation('4') / "app0/BOOT");
+    fs::create_directories(generation('4') / "app0/FRONTEND/STATS");
+    f.put(generation('4') / "app0/FRONTEND/size.table", "ours");
+    CHECK(make_dump_junction(generation('5') / "app0/PS4", f.dump));
+
+    const auto result = f.clean();
+    CHECK(!result.retry && result.review == moved.size() && !result.held.empty());
+    for (const auto& file : moved)
+    {
+        // A legacy run is renamed before its saves are looked at.
+        const auto found = fs::exists(file) || std::ranges::any_of(fs::recursive_directory_iterator(f.packages), [&](const auto& entry)
+            { return entry.path().filename() == file.filename(); });
+        CHECK(found);
+    }
+    CHECK(!fs::exists(generation('4')) && !fs::exists(generation('5')));
+    CHECK(versions::read_record(f.dump / "sentinel") == "original dump");
+
+    // Once the player has moved them back, the rest goes as usual.
+    fs::remove_all(generation('1') / "app0/BOOT");
+    f.clean();
+    CHECK(!fs::exists(generation('1')) && fs::exists(moved[1]));
+}
+
+TEST(show26_cleanup_keeps_game_files_in_an_old_full_run_archive)
+{
+    cleanup_fixture f;
+    const auto run = f.legacy("0.1.4");
+    f.put(run / "app0/PS4/only.dat", "the only copy");
+    const auto old = f.install / "legacy-archives" / "0.1.4-0123456789abcdef";
+    f.put(old / "origin.txt", utils::string::path_to_utf8(run) + "\n\n0.1.4\n");
+    fs::rename(run, old / "run");
+    for (unsigned attempt = 0; attempt < 2; ++attempt)
+    {
+        const auto result = f.clean();
+        CHECK(!result.retry && result.review == 1);
+        CHECK(result.held == old / "run" / "app0" / "PS4");
+        CHECK(versions::read_record(old / "run/app0/PS4/only.dat") == "the only copy");
+    }
+}
+
+TEST(show26_cleanup_holds_nothing_back_in_a_normal_install)
+{
+    cleanup_fixture f;
+    const auto old = f.install / "prepared" / std::string(64, '1');
+    for (const auto* name : {L"BOOT", L"CROSS", L"FLUX", L"PS4", L"PS5", L"sce_sys", L"_DUPLEX_", L"fakelib", L"FRONTEND\\STATS"})
+    {
+        f.put(f.dump / name / "game.dat", "original");
+        for (const auto& home : {old, f.install / "run"})
+            CHECK(make_dump_junction(home / "app0" / name, f.dump / name));
+    }
+    for (const auto& home : {old, f.install / "run"})
+    {
+        f.put(home / "app0/FRONTEND/SERVERS.XML", "our copy");
+        f.put(home / "app0/sce_module/libc.prx", "our copy");
+    }
+    // What Explorer leaves of a link after a move to another drive.
+    fs::create_directories(f.install / "prepared" / std::string(64, '2') / "app0/PS5");
+    CHECK(show26_install::held_game_files(f.install).empty());
+    const auto result = f.clean();
+    CHECK(!result.retry && !result.review && result.held.empty());
+    CHECK(!fs::exists(old) && !fs::exists(f.install / "prepared" / std::string(64, '2')));
+    CHECK(versions::read_record(f.dump / "PS5/game.dat") == "original");
+    CHECK(versions::read_record(f.dump / "FRONTEND/STATS/game.dat") == "original");
+}
+
+TEST(show26_finds_game_files_wherever_prepare_or_play_could_clear_them)
+{
+    cleanup_fixture f;
+    const auto prepared = f.install / "prepared";
+    CHECK(show26_install::held_game_files(f.install).empty());
+    CHECK(show26_install::held_game_files(f.root / "nothing here").empty());
+    for (const auto& folder : {f.install / "run" / "app0" / "PS5", f.install / "run" / "peer" / "app0" / "FLUX",
+        f.install / "run" / "app0" / "FRONTEND" / "STATS", prepared / std::string(64, '1') / "app0" / "BOOT",
+        prepared / f.journal.current.input_key / "app0" / "CROSS", prepared / ".switch" / "old" / "run" / "app0" / "PS5",
+        prepared / ".switch" / "new" / "run" / "app0" / "sce_sys"})
+    {
+        fs::create_directories(folder);
+        CHECK(show26_install::held_game_files(f.install).empty());
+        f.put(folder / "only.dat", "the only copy");
+        CHECK(show26_install::held_game_files(f.install) == folder);
+        CHECK(versions::read_record(folder / "only.dat") == "the only copy");
+        fs::remove_all(folder);
+    }
+}
+
+TEST(show26_keeps_a_folder_it_may_not_look_into)
+{
+    cleanup_fixture f;
+    const auto app = f.install / "prepared" / std::string(64, '1') / "app0";
+    const auto boot = app / "BOOT";
+    f.put(boot / "only.dat", "the only copy");
+    const auto access = [](const fs::path& folder, const wchar_t* rights)
+    {
+        PSECURITY_DESCRIPTOR value{};
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(rights, SDDL_REVISION_1, &value, nullptr)) return false;
+        const auto set = SetFileSecurityW(folder.c_str(), DACL_SECURITY_INFORMATION, value);
+        LocalFree(value);
+        return set != FALSE;
+    };
+    // Nobody may read either folder, so Windows does not even say whether BOOT is one.
+    CHECK(access(boot, L"D:P") && access(app, L"D:P"));
+    CHECK(GetFileAttributesW(boot.c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_ACCESS_DENIED);
+    const auto held = show26_install::holds_game_files(app.parent_path());
+    CHECK(access(app, L"D:(A;OICI;FA;;;WD)") && access(boot, L"D:(A;OICI;FA;;;WD)"));
+    CHECK(held == boot);
 }
 
 TEST(show26_cleanup_retries_a_locked_file_and_keeps_unrecognized_saves)

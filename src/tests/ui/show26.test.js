@@ -262,6 +262,49 @@ for (const language of ['en', 'es']) {
     });
 }
 
+test('Show 26 names the folder with game files in it wherever Prepare or Play is refused, in all four languages', async () => {
+    const path = 'Q:\\Juegos & más\\<b>show-pc</b>\\run\\app0\\PS5';
+    const held = { message: 'Original message', code: 'show26.gameFilesInside', path };
+    for (const [language, expected] of [
+        ['en', `This folder should only be a link to your game, but it has files in it: ${path}. They may be your original game files, so nothing was changed. Move them back into the folder of the same name in your game folder, then try again.`],
+        ['fr', `Ce dossier devrait être un simple lien vers votre jeu, mais il contient des fichiers : ${path}. Ce sont peut-être les fichiers d’origine de votre jeu, donc rien n’a été modifié. Remettez-les dans le dossier du même nom dans le dossier de votre jeu, puis réessayez.`],
+        ['es', `Esta carpeta debería ser solo un enlace a tu juego, pero contiene archivos: ${path}. Pueden ser los archivos originales de tu juego, así que no se ha cambiado nada. Muévelos de vuelta a la carpeta del mismo nombre dentro de la carpeta de tu juego e inténtalo de nuevo.`],
+        ['ru', `Эта папка должна быть только ссылкой на вашу игру, но в ней есть файлы: ${path}. Возможно, это исходные файлы вашей игры, поэтому ничего не изменено. Переместите их обратно в папку с тем же именем в папке игры и повторите попытку.`]
+    ]) {
+        const settings = { 'get-settings': { language, playerName: 'Player' } };
+        const setup = open({ sourcePath: 'R:\\app0' }, { ...settings,
+            'setup-show26': { busy: true, step: 0 }, 'get-show26-setup': { busy: false, step: 0, ...held } });
+        await setup.clock.advance(0);
+        setup.id('setup-open').click();
+        setup.id('show26-setup-start').click();
+        await setup.clock.advance(200);
+        assert.equal(setup.id('setup-stop-note').textContent, expected);
+        assert.equal(setup.id('setup-stop-note').children.length, 0);
+
+        const ready = { ready: true, setUp: true, version: '01.018.000', runtimeVersion: '0.1.18',
+            cardContent: { catalogue: true, pictures: 1, import: { cards: 3, date: '2026-12-01', changed: true } } };
+        const view = open(ready, { ...settings,
+            'play-show26': true, 'get-show26-play': { phase: 'idle', result: held.code, ...held },
+            'fetch-show26-cards': { busy: true }, 'get-show26-cards': { busy: false, result: 'failed', ...held },
+            'get-show26-render-size': { value: 'full', sizes: ['full', '1080p'], ...held },
+            // Update and Restore previous report through the channel.
+            'get-game-channel': { game: 'show26', phase: 'error', error: held.message, code: held.code, path }
+        });
+        await view.clock.advance(0);
+        view.id('play').click();
+        await view.clock.advance(0);
+        assert.equal(view.id('play-result').hidden, false);
+        assert.equal(view.id('play-result-text').textContent, expected);
+        view.id('show26-fetch-cards').click();
+        await view.clock.advance(300);
+        assert.equal(view.id('show26-cards-result').textContent.slice(-expected.length), expected);
+        view.id('game-settings-open').click();
+        await view.clock.advance(0);
+        assert.equal(view.id('show26-render-result').textContent, expected);
+        assert.equal(view.id('game-channel-status-show26').textContent, expected);
+    }
+});
+
 test('show26 setup failure opens Support with Show 26 selected', async () => {
     const view = open({ sourcePath: 'Q:\\app0' }, {
         'setup-show26': { busy: false, step: 0, message: 'Fixture check failed' }
