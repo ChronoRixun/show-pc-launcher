@@ -5683,6 +5683,7 @@ def show23_play_after_cards(work, exe, env, name, packager):
         def press_play_when(button, done):
             # The page has painted the last Play's end (its buttons follow the session every 250 ms).
             shown(f"!$('{button}').disabled && !$('play').disabled")
+            before = launcher.command("get-play")  # the last round's end, still there until this Play begins
             start = f"$('{button}').click()"
             # In the page: start the task, and press Play in the same tick the page shows it finished.
             launcher.evaluate("""(() => {
@@ -5701,7 +5702,7 @@ def show23_play_after_cards(work, exe, env, name, packager):
             })()""" % (start, done, done))
             shown("window.__pressed !== null", timeout=60)
             play = launcher.wait_command("get-play", lambda s: s["phase"] == "playing" or
-                                         (s["phase"] == "idle" and "result" in s), timeout=60)
+                                         (s["phase"] == "idle" and "result" in s and s != before), timeout=60)
             assert play["phase"] == "playing", (play, play_text())
             expect(launcher.command("stop-play"), True)
             stopped = launcher.wait_command("get-play", lambda s: s["phase"] == "idle", timeout=30)
@@ -6376,7 +6377,7 @@ def offline_exhibition(work, exe, env, name, year):
         launcher.evaluate("document.getElementById('setup-open').click()")
         launcher.wait_command("get-games", lambda _: launcher.evaluate(
             "!document.getElementById('setup').hidden && document.getElementById('setup-update').hidden && "
-            "document.getElementById('setup-lede').textContent.includes('offline Exhibition')"))
+            "document.getElementById('setup-lede').textContent.includes('plays offline')"))
         payload = {"kind": "folder", "base": str(base), "install": str(install)}
         expect(launcher.command(f"setup-{game}", payload), {"busy": True})
         refused = launcher.wait_command(f"get-{game}-setup", lambda state: not state["busy"])["stages"]["verify"]
