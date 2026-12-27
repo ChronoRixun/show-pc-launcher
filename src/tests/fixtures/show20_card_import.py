@@ -44,7 +44,14 @@ def publish_manifest(install, step, count, missing, total):
     if step == "cards":
         manifest["cards_by_version"] = {"1.00": count, "1.08": count}
     temporary.write_text(json.dumps(manifest), encoding="utf-8")
-    os.replace(temporary, folder / "manifest.json")
+    for attempt in range(20):  # refused while the launcher's status check has the old one open, as in the real importer
+        try:
+            os.replace(temporary, folder / "manifest.json")
+            break
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(.1)
 
 
 def import_ratings(install):

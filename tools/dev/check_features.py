@@ -4884,6 +4884,7 @@ def show24_online(work, exe, env, name):
         expect(launcher.command("check-game-channel", game_channel), True)
         offer = launcher.wait_command("get-game-channel", lambda state: not state["busy"], game_channel)
         expect((offer["phase"], offer["latest"]), ("available", wave_two))
+        launcher.wait_command("get-show24", lambda state: not state["checkingRuntime"], timeout=40)
         expect(launcher.command("download-game-channel", {**game_channel, "version": wave_two}), True)
         fetched = launcher.wait_command("get-game-channel", lambda state: not state["busy"], game_channel, timeout=45)
         expect(fetched["phase"], "ready")
@@ -6730,6 +6731,7 @@ def home_runtime_after_settings_download(work, exe, env, name):
         # The player downloads the set from Settings > Updates: a plain download installs nothing.
         expect(launcher.command("check-game-channel", game), True)
         launcher.wait_command("get-game-channel", lambda s: s["phase"] == "available" and not s["busy"], game)
+        launcher.wait_command("get-show24", lambda s: not s.get("checkingRuntime"), timeout=40)
         expect(launcher.command("download-game-channel", {**game, "version": version}), True)
         downloaded = launcher.wait_command("get-game-channel", lambda s: not s["busy"] and s["phase"] != "downloading", game,
                                            timeout=60)
@@ -8117,7 +8119,9 @@ def show23_versions_source(work, exe, env, name, packager):
     shutil.copytree(CEF, data / "data/cef/release")
     shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
     stage_bundle(data, "0.2.9")                                # the launcher's own runtime
-    stage_bundle(data / "packages/show23-0.2.10", "0.2.10")    # a set the channel assembled
+    assembled = data / "packages/show23-0.2.10"
+    stage_bundle(assembled, "0.2.10")                          # a set the channel assembled, with its set.json
+    write(assembled / "set.json", RUNTIME_SET["build"](assembled, "0.2.10", "show23", "1.0.0")["set.json"])
     write(data / "user/properties.json", (json.dumps({"show23-install": str(install)}, indent=2) + "\n").encode())
     names = ("emulator", "server", "profile")
     shots = {}
@@ -8706,7 +8710,14 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     engine_log = work / "engine.json"
     temp = work / "temp"
     temp.mkdir()
-    shutil.copyfile(RELEASE / exe.name, exe)
+    for attempt in range(20):  # Windows can hold the program for a moment after an instance has ended.
+        try:
+            shutil.copyfile(RELEASE / exe.name, exe)
+            break
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(.5)
     shutil.copytree(CEF, data / "data/cef/release")
     shutil.copytree(ROOT / "src/launcher-ui", data / "data/launcher-ui")
     stage_bundle(data / "fixture-bundle")
