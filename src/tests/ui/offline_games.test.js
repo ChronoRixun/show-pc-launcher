@@ -95,7 +95,7 @@ for (const year of [21, 22]) {
         assert.equal(view.id('offline-demo').hidden, false);
         assert.equal(view.id('home-update').hidden, true);
         const note = view.id('offline-demo').textContent;
-        assert.match(note, /^Tech demo: offline Exhibition\. The main menu/);
+        assert.match(note, /^Early version: plays offline\. We’ve tested Exhibition the most\. The main menu/);
         assert.match(note, /network error.*OK/);
         view.id('setup-open').click();
         await view.clock.advance(0);

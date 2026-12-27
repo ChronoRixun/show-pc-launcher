@@ -195,7 +195,7 @@ test('Show 21 never mentions pictures in any language', async () => {
     }
 });
 
-for (const [newService, words] of [[true, /^This beta adds Diamond Dynasty/], [false, /^Tech demo: offline Exhibition/]]) {
+for (const [newService, words] of [[true, /^This beta adds Diamond Dynasty/], [false, /^Early version: plays offline/]]) {
     test('A new Show 21 player reads what the waiting version brings: ' + (newService ? 'Diamond Dynasty' : 'offline'), async () => {
         const view = open(offline, 'en', null, { newService });
         await view.clock.advance(0);

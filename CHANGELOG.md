@@ -4,6 +4,8 @@
 
 - **MLB The Show 21, Diamond Dynasty (Beta):** ready for a coming MLB The Show 21 beta that brings its own local Diamond Dynasty server. **MLB The Show 21 > Cards** downloads the card list from the publisher's public website.
 - **Folder names:** the local servers of MLB The Show 21, 23 and 24 now also start from folders with letters your Windows language doesn't have.
+- **MLB The Show 21 and 22:** their pages no longer call them tech demos.
+- **Downloads:** if a virus scanner or another program holds a finished file for a moment, the launcher tries again instead of stopping with an error.
 - **Support logs** hide account numbers in the games' own file names too.
 
 ## 1.9.16-beta.8 (Beta)
