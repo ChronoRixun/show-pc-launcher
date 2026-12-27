@@ -14,6 +14,7 @@ namespace game_channel
             std::uint64_t remaining;
             utils::cryptography::sha256::stream hash;
             const std::function<bool()>& cancelled;
+            const std::function<void(std::uint64_t)>& wrote;
         };
 
         size_t write_entry(void* opaque, mz_uint64, const void* data, const size_t size)
@@ -23,6 +24,7 @@ namespace game_channel
                 !output.output.write(data, size)) return 0;
             output.hash.update(data, size);
             output.remaining -= size;
+            if (output.wrote) output.wrote(size);
             return size;
         }
     }
@@ -70,7 +72,8 @@ namespace game_channel
         return {};
     }
 
-    std::string runtime_archive::extract(const std::filesystem::path& folder, const std::function<bool()>& cancelled)
+    std::string runtime_archive::extract(const std::filesystem::path& folder, const std::function<bool()>& cancelled,
+                                         const std::function<void(std::uint64_t)>& wrote)
     {
         if (!ready_) return "The runtime ZIP has not passed validation.";
         for (std::size_t i = 0; i < entries_.size(); ++i)
@@ -79,7 +82,7 @@ namespace game_channel
             auto& file = files_[i];
             const auto output = archive::create_output(folder, entries_[i].relative);
             if (!output.file) return "Could not create " + file.path + " in a runtime package.";
-            sink writer{output, file.size, {}, cancelled};
+            sink writer{output, file.size, {}, cancelled, wrote};
             if (!reader_.extract(entries_[i].index, write_entry, &writer) || writer.remaining != 0)
                 return cancelled && cancelled() ? "cancelled" : "Could not extract " + file.path + " from a runtime package.";
             file.sha256 = writer.hash.finish_hex();

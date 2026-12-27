@@ -10,6 +10,7 @@
 #include "games/start_over.hpp"
 #include "games/show26_card_progress.hpp"
 #include "games/show26_install.hpp"
+#include "games/show26_prepare_progress.hpp"
 #include "games/show26_progress.hpp"
 #include "games/show26_cache.hpp"
 #include "games/save_quiet.hpp"
@@ -103,6 +104,16 @@ namespace commands::show26_preview
         task active{};
         std::array<outcome, static_cast<std::size_t>(task::count)> results;
         const char* phase = "idle";
+        // What the page's bar shows once a download is there: unpacking it, then Prepare (Set up, Update, Restore).
+        enum class work_stage { none, unpacking, preparing };
+        struct work_state
+        {
+            work_stage stage{};
+            std::string version;
+            std::uint64_t done{}, total{}; // unpacked bytes
+            std::optional<show26::prepare_position> prepared; // empty while Prepare says nothing
+        };
+        work_state work;
         step setup_step{};
         bool setup_done{}, setup_cancelled{}, setup_carry{};
         bool setup_offer{};
@@ -175,6 +186,27 @@ namespace commands::show26_preview
             value.AddMember(rapidjson::StringRef(key),
                 rapidjson::Value(text.data() ? text.data() : "", static_cast<rapidjson::SizeType>(text.size()), allocator),
                 allocator);
+        }
+
+        void add_work(rapidjson::Document& response)
+        {
+            if (work.stage == work_stage::none) return;
+            auto& a = response.GetAllocator();
+            const bool unpacking = work.stage == work_stage::unpacking;
+            rapidjson::Value value(rapidjson::kObjectType);
+            add_text(value, "stage", unpacking ? "unpacking" : "preparing", a);
+            add_text(value, "version", work.version, a);
+            if (unpacking)
+            {
+                value.AddMember("done", work.done, a);
+                value.AddMember("total", work.total, a);
+            }
+            else if (work.prepared)
+            {
+                value.AddMember("percent", work.prepared->percent, a);
+                value.AddMember("step", work.prepared->step, a);
+            }
+            response.AddMember("work", value, a);
         }
 
         void add_card_use_notice(rapidjson::Document& response, const card_notice_install& install)
@@ -492,10 +524,22 @@ namespace commands::show26_preview
                     bytes_total = total;
                     bytes_per_second = speed;
                 }, [&] { return stop.stop_requested(); },
-                [&] { if (setup) advance(step::verify); }
+                [&]
+                {
+                    if (setup) advance(step::verify);
+                    std::lock_guard lock(mutex);
+                    work = {work_stage::unpacking, offer.set.version};
+                },
+                [](const std::uint64_t done, const std::uint64_t total)
+                {
+                    std::lock_guard lock(mutex);
+                    work.done = done;
+                    work.total = total;
+                }
             }, files.empty() ? checked_download::download_file : nullptr);
             const auto missing = result.error.empty() ? 0 : sets::missing_bytes(cache_root(), offer.set);
             std::lock_guard lock(mutex);
+            work = {};
             kept_bytes.reset();
             missing_parts = missing;
             return result;
@@ -866,6 +910,22 @@ namespace commands::show26_preview
                     FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
             };
             if ((progress || check_files || card_check) && output) reader = open_reader();
+            std::optional<show26::prepare_log> prepare_output;
+            if (script == runtime.prepare && (operation == task::setup || operation == task::update || operation == task::restore))
+            {
+                // The check before a carry-over is a run of its own: its percent isn't the whole way.
+                if (std::find(args.begin(), args.end(), L"--carry-check") == args.end()) prepare_output.emplace(log);
+                std::lock_guard lock(mutex);
+                work = {work_stage::preparing, runtime.version};
+            }
+            const auto follow_prepare = [&](const bool succeeded)
+            {
+                if (!prepare_output) return;
+                prepare_output->poll();
+                if (succeeded) prepare_output->succeeded();
+                std::lock_guard lock(mutex);
+                work.prepared = prepare_output->position();
+            };
             std::vector<std::wstring> command{L"-E", L"-s", L"-B", L"-u", L"-X", L"utf8", script.native()};
             command.insert(command.end(), args.begin(), args.end());
             std::vector<show23::environment_entry> environment;
@@ -1032,6 +1092,7 @@ namespace commands::show26_preview
                 }
                 if (started) started();
                 follow_cards(false);
+                follow_prepare(false);
                 follow_files(16);
                 // The wrapper runs preflight before starting the engine. Follow only the live engine
                 // reported in this invocation's log and contained in this invocation's process job.
@@ -1065,6 +1126,7 @@ namespace commands::show26_preview
             follow_card_notice(true);
             const auto code = child.exit_code();
             footer_code = code.value_or(1);
+            follow_prepare(code == 0);
             if (card_check)
             {
                 if (!reader) reader = open_reader();
@@ -2103,6 +2165,8 @@ namespace commands::show26_preview
                 return false;
             if (worker.joinable()) worker.join();
             play_notice_install.reset();
+            work = {};
+            if (operation == task::update || operation == task::restore) work = {work_stage::preparing, version};
             if (operation == task::play)
             {
                 play_stop = std::stop_source{};
@@ -2347,6 +2411,7 @@ namespace commands::show26_preview
                 response.AddMember("done", bytes_done, a);
                 response.AddMember("total", bytes_total, a);
                 response.AddMember("speed", bytes_per_second, a);
+                if (refusal.empty() && active == task::setup) add_work(response);
                 if (refusal.empty() && setup_offer && !setup_done && offered_set)
                 {
                     downloaded_zip_commands::status(response, a, downloaded_zip::assets(offered_set->set.parts), report.import_error);
@@ -2819,7 +2884,8 @@ namespace commands::show26_preview
         const bool changing = active == task::update || active == task::restore;
         const bool cleaning = active == task::cleanup;
         const bool confirming = active == task::play && std::string_view(phase) == "confirming";
-        const auto channel_phase = transferring ? "downloading" : checking ? "checking" : changing ? "preparing" : cleaning ? "cleaning" :
+        const auto channel_phase = transferring && work.stage == work_stage::unpacking ? "unpacking" :
+            transferring ? "downloading" : checking ? "checking" : changing ? "preparing" : cleaning ? "cleaning" :
             confirming ? "confirming" : sets_status.phase == "pending" ? "pending" : !channel_error.message.empty() ? "error" :
             uses_sets && !sets_status.phase.empty() ? sets_status.phase.c_str() : !is_offline && available ? "available" :
             !uses_sets && downloaded ? "ready" : is_offline ? "offline" : unpublished ? "unpublished" :
@@ -2879,6 +2945,7 @@ namespace commands::show26_preview
         response.AddMember("done", transferring ? bytes_done : 0, a);
         response.AddMember("total", transferring ? bytes_total : 0, a);
         response.AddMember("speed", transferring ? bytes_per_second : 0, a);
+        if (transferring || changing) add_work(response);
         response.AddMember("keptBytes", kept_bytes.value_or(0), a);
         response.AddMember("canClean", cleanable, a);
         response.AddMember("cleanupRetry", retry_cleanup, a);

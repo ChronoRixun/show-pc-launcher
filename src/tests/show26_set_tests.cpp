@@ -992,3 +992,34 @@ TEST(show26_set_is_published_once_another_program_lets_go_of_a_new_file)
     CHECK(show26_sets::assemble(fixture.root, offer.json, fixture.archives, std::ref(scan)).empty());
     CHECK(scan.released && show26_sets::cached(fixture.root, version));
 }
+
+TEST(show26_unpacking_reports_the_bytes_written_of_all_parts)
+{
+    set_fixture fixture;
+    fixture.fill();
+    fixture.zip(0, {"runtime/relinker.exe", "runtime/libs/sys.prx"}, std::string(100'000, 'x'));
+    const auto offer = fixture.offer("0.1.7-fixture");
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> seen;
+    bool verified{}, order = true;
+    show26_packages::progress report;
+    report.verifying = [&] { verified = true; };
+    report.unpacking = [&](const std::uint64_t done, const std::uint64_t total)
+    {
+        order &= verified && done <= total && (seen.empty() || done >= seen.back().first);
+        seen.emplace_back(done, total);
+    };
+    CHECK(show26_sets::fetch(fixture.root, offer, report, copy_download).error.empty());
+    const std::uint64_t all = 2 * 100'000 + 6 * 7; // "fixture" in the six other files
+    CHECK(order && seen.size() > 8);
+    if (seen.empty()) return;
+    CHECK((seen.front() == std::pair<std::uint64_t, std::uint64_t>{0, all}));
+    CHECK((seen.back() == std::pair<std::uint64_t, std::uint64_t>{all, all}));
+
+    // Cancel in the middle ends it as before, and nothing is published.
+    const auto next = fixture.offer("0.1.7-fixture.1");
+    bool stop{};
+    report.cancelled = [&] { return stop; };
+    report.unpacking = [&](const std::uint64_t done, std::uint64_t) { stop = done > 0; };
+    CHECK(show26_sets::fetch(fixture.root, next, report, copy_download).error == "cancelled");
+    CHECK(!fs::exists(show26_sets::folder(fixture.root, next.set.version)));
+}

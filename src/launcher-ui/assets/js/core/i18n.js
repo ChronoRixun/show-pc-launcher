@@ -1279,6 +1279,15 @@
                 "current": "Up to date",
                 "unavailable": "Couldn’t check for updates right now. Try again later."
             },
+            "show26Work": {
+                "unpacking": "Unpacking {{version}}: {{percent}}%",
+                "preparing": "Preparing {{version}}: {{percent}}%",
+                "step1": "Step 1 of 4: checking files",
+                "step2": "Step 2 of 4: copying files",
+                "step3": "Step 3 of 4: getting the game ready for your PC",
+                "step4": "Step 4 of 4: final check",
+                "minutes": "This can take a few minutes."
+            },
             "gameUpdate": {
                 "badge": "Update available",
                 "badgeLauncher": "Update the launcher first",
@@ -2477,6 +2486,15 @@
                 "checking": "Recherche…",
                 "current": "À jour",
                 "unavailable": "Vérification indisponible. Réessayez plus tard."
+            },
+            "show26Work": {
+                "unpacking": "Décompression de {{version}} : {{percent}} %",
+                "preparing": "Préparation de {{version}} : {{percent}} %",
+                "step1": "Étape 1 sur 4 : vérification des fichiers",
+                "step2": "Étape 2 sur 4 : copie des fichiers",
+                "step3": "Étape 3 sur 4 : adaptation du jeu à votre PC",
+                "step4": "Étape 4 sur 4 : vérification finale",
+                "minutes": "Cela peut prendre quelques minutes."
             },
             "gameUpdate": {
                 "badge": "Mise à jour disponible",
@@ -4002,6 +4020,15 @@
                 "current": "Al día",
                 "unavailable": "No se pudo comprobar. Inténtalo más tarde."
             },
+            "show26Work": {
+                "unpacking": "Descomprimiendo {{version}}: {{percent}} %",
+                "preparing": "Preparando {{version}}: {{percent}} %",
+                "step1": "Paso 1 de 4: comprobando archivos",
+                "step2": "Paso 2 de 4: copiando archivos",
+                "step3": "Paso 3 de 4: adaptando el juego a tu PC",
+                "step4": "Paso 4 de 4: comprobación final",
+                "minutes": "Puede tardar unos minutos."
+            },
             "gameUpdate": {
                 "badge": "Actualización disponible",
                 "badgeLauncher": "Actualiza primero el iniciador",
@@ -5435,6 +5462,15 @@
                 "current": "Актуально",
                 "unavailable": "Не удалось проверить обновления. Попробуйте позже."
             },
+            "show26Work": {
+                "unpacking": "Распаковка {{version}}: {{percent}}%",
+                "preparing": "Подготовка {{version}}: {{percent}}%",
+                "step1": "Шаг 1 из 4: проверка файлов",
+                "step2": "Шаг 2 из 4: копирование файлов",
+                "step3": "Шаг 3 из 4: подготовка игры для вашего ПК",
+                "step4": "Шаг 4 из 4: последняя проверка",
+                "minutes": "Это может занять несколько минут."
+            },
             "gameUpdate": {
                 "badge": "Доступно обновление",
                 "badgeLauncher": "Сначала обновите лаунчер",
@@ -6152,6 +6188,16 @@
         });
     }
 
+    // Show 26 after its download: unpacking, then Prepare. An older package gives Prepare no percent.
+    function show26Work({ stage, version, done, total, percent, step }) {
+        if (stage === 'unpacking') {
+            const unpacked = total ? Math.min(100, Math.floor(100 * done / total)) : 0;
+            return { percent: unpacked, text: t('show26Work.unpacking', { version, percent: unpacked }) };
+        }
+        if (percent === undefined) return { text: t('show26.preparingUpdate') + ' ' + t('show26Work.minutes') };
+        return { percent, text: t('show26Work.preparing', { version, percent }) + ' · ' + t('show26Work.step' + step) };
+    }
+
     function getGameText(gameId, field, fallback) {
         const value = lookup(`game.${gameId}.${field}`, currentLanguage) ?? lookup(`game.${gameId}.${field}`, 'en');
         return typeof value === 'string' ? value : fallback;
@@ -6193,6 +6239,7 @@
         getGameText,
         show26SetupError,
         downloadProgress,
+        show26Work,
         applyStaticTranslations
     };
 })();

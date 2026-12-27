@@ -1887,17 +1887,19 @@
         }
         $('setup-pending').hidden = !busy;
         const transferring = preview && busy && step === 1 && reply?.total > 0;
-        const percent = transferring ? Math.min(100, Math.floor(100 * reply.done / reply.total)) : 0;
-        $('setup-pending').setAttribute('aria-busy', String(busy && !transferring));
-        if (transferring) $('setup-pending').setAttribute('aria-valuenow', String(percent));
+        const work = preview && busy && reply?.work ? window.LauncherI18n.show26Work(reply.work) : null;
+        const percent = transferring ? Math.min(100, Math.floor(100 * reply.done / reply.total)) : work?.percent;
+        const measured = percent !== undefined;
+        $('setup-pending').setAttribute('aria-busy', String(busy && !measured));
+        if (measured) $('setup-pending').setAttribute('aria-valuenow', String(percent));
         else $('setup-pending').removeAttribute('aria-valuenow');
-        $('setup-progress-bar').style.width = transferring ? percent + '%' : '';
+        $('setup-progress-bar').style.width = measured ? percent + '%' : '';
         $('cancel-unpack').hidden = !reply?.canCancel;
         $('cancel-unpack').disabled = tile.cancelRequested;
         const program = stages.unpack?.findings?.find(row => row.id === 'unpack.program');
         status('running-unpacker', busy && program ? findingText(program) : '');
         const extraction = reply?.unpackProgress;
-        status('unpack-progress', transferring ? show26Progress(reply, percent) :
+        status('unpack-progress', transferring ? show26Progress(reply, percent) : work ? work.text :
             busy && extraction ? t('package.progress', {
             elapsed: extraction.elapsed, written: spaceText(extraction.written), expected: spaceText(extraction.expected)
         }) : '');
@@ -3369,7 +3371,11 @@
         if (bar.hidden) return;
         let text = closing ? closing.text : '';
         let percent;
-        if (work) {
+        // Show 26 unpacks and prepares. Without a percent (older packages) the bar only moves.
+        const step = work?.info?.work && ['downloading', 'installing'].includes(work.stage) ?
+            window.LauncherI18n.show26Work(work.info.work) : null;
+        if (step) ({ text, percent } = step);
+        else if (work) {
             const values = { game: owner.desc.displayName, version: work.version };
             if (work.stage === 'downloading') {
                 const info = work.info || {};
@@ -3379,9 +3385,17 @@
         }
         if ($('game-update-text').textContent !== text) $('game-update-text').textContent = text;
         $('game-update-icon').setAttribute('href', closing ? '#icon-info' : '#icon-download');
-        $('game-update-progress').hidden = percent === undefined;
-        $('game-update-progress').setAttribute('aria-valuenow', String(percent || 0));
-        $('game-update-fill').style.width = (percent || 0) + '%';
+        const moving = !!step && percent === undefined;
+        const progress = $('game-update-progress');
+        progress.hidden = percent === undefined && !moving;
+        if (moving) {
+            progress.setAttribute('aria-busy', 'true');
+            progress.removeAttribute('aria-valuenow');
+        } else {
+            progress.removeAttribute('aria-busy');
+            progress.setAttribute('aria-valuenow', String(percent || 0));
+        }
+        $('game-update-fill').style.width = moving ? '' : (percent || 0) + '%';
         const cancel = $('game-update-cancel');
         cancel.hidden = !work || !['checking', 'downloading'].includes(work.stage);
         cancel.disabled = !!work?.cancel;
@@ -4064,6 +4078,7 @@
         window.paintLauncherSummary = paintUpdateSummary;
         window.launcherRuntimeVersion = runtimeVersion;
         window.launcherRuntimeSource = runtimeSource;
+        window.launcherUpdating = key => tiles().some(tile => tile.desc.key === key && tile.gameUpdate);
         window.isLauncherRestartBlocked = restartBlocked;
         window.beforeGamePlay = beforeVersus;
         try {

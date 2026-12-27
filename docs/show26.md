@@ -22,6 +22,8 @@ The first multipart update can carry over validated saves and imported catalogue
 
 Each archive contains the run and an `origin.txt` with its original path, app0 folder and package version. Keep a copy of the archive when recovering it. The archived run can be moved outside the persistent install and used as a carry-over source with the corresponding verified legacy package and original app0 folder.
 
+While **Set up**, **Update** and **Restore** run Prepare, the launcher follows its output for lines of the form `prepare: progress <percent> <step> [<done>/<total>]`. The steps are `check` and `cards` (1 of 4), `files` (2), `images` (3), `verify` and `finish` (4). The bar never goes back and shows 100% only after Prepare ended without an error. Every other line is ignored. A package without such lines gets a moving bar without a number. Unpacking the parts after a download has its own percent, of the bytes written.
+
 ## Multipart contract
 
 The Show 26 repository publishes `set.json` in the same `v<version>` release that can supply the legacy index. The schema 2 index identifies the selected version, channel, minimum launcher and ordered ZIP parts. The parts are runtime, server, tools, Python and optional immutable content. Each row records the version in which the ZIP last changed, the release asset name, length and lowercase SHA-256. Matching source is a manually downloaded release asset.

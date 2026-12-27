@@ -1,0 +1,4 @@
+prepare: progress 0 check
+prepare: time check 0.0 s
+prepare: time total 0.0 s
+Prepare failed: The folder D:\Example\install\run\app0\PS5 should only be a link to your game, but it has files in it. They may be your original game files, so nothing was changed. Move them back into PS5 in your game folder, then try again.
