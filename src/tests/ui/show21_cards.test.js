@@ -13,7 +13,7 @@ function open(cardStatus, language = 'en', play = null) {
         backend: { handle(command, payload) {
             calls.push({ command, payload });
             return {
-                'get-settings': { language },
+                'get-settings': { language, playerName: 'Player' },
                 'get-games': [{ key: 'show21', displayName: 'MLB The Show 21', updateVersion: '',
                     features: { cardImport: true, setupPackages: false }, commands: { status: 'get-show21', ...(play ? { play: 'play-show21', playStatus: 'get-play', stopPlay: 'stop-play' } : {}) } }],
                 'get-play': play && play(),
