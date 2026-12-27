@@ -39,7 +39,7 @@ namespace set_manifest
         bool start_over{};
         bool face_import{}; // Show 24 only: face-import-v1 (server)
         bool offline_only{};
-        bool card_import{}; // Show 21 only: card-import-v1 (server), instead of offline-only-v1
+        bool card_import{}; // Shows 21 and 22 only: card-import-v1 (server), instead of offline-only-v1
         bool art_overlay_108{}; // Show 20 only: art-overlay-108-v1 (server)
     };
 

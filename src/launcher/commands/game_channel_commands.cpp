@@ -297,7 +297,7 @@ namespace commands::game_channel_commands
             const bool first_install = !install.empty() && bundled.empty() && parts::runtime_selection_missing(install);
             const auto selected = install.empty() || first_install ? game_channel::select_bundle(game, launcher_bundle) : launcher_bundle;
             const auto cached = selected != launcher_bundle ? game_channel::release_of(selected) : std::string{};
-            // Before Set up: whether the version that waits for it brings its own server (Show 21).
+            // Before Set up: whether the version that waits for it brings its own server (Shows 21 and 22).
             const bool waiting = active.empty() && game.service_shape && !game_channel::release_of(selected).empty();
             const bool waiting_service = waiting && parts::server_shape(parts::read_runtime(selected), game) == game.service_shape;
             const auto json = [&a](const std::string& text)

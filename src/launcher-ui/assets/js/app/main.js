@@ -60,13 +60,16 @@
     const windowsOnly = tile => tile.desc.key === 'show26' && tile.desc.wine === true;
     const isCurrent = tile => tile === cur();
     const tiles = () => state.games.map(game => state.tiles[game.key]);
-    // Show 21's server builds its cards from the disc at its first start: said when it takes more than ten seconds.
-    const longFirstServerStart = tile => tile.desc.key === 'show21' && tile.serverPolls > 40;
+    // Shows 21 and 22 have cards only with a set that brings its own server; their offline sets have none.
+    const cardsComeWithServer = tile => ['show21', 'show22'].includes(tile.desc.key);
+    // That server builds its cards from the disc at its first start: said when it takes more than ten seconds.
+    const longFirstServerStart = tile => cardsComeWithServer(tile) && tile.serverPolls > 40;
     const phaseActive = tile => !!(tile.play.phase && tile.play.phase !== 'idle');
     const playPhaseKey = phase => phase === 'editionOriginals' ? 'originals.checking' : 'play.' + phase;
     const cardsSupported = tile => tile.cards.supported ?? (tile.desc.key === show23Game.key);
-    // Show 20's cards never report pictures, and Show 21's importer downloads none.
-    const cardsWithoutPictures = tile => ['show20', 'show21'].includes(tile.desc.key);
+    // Show 20's cards never report pictures, and Show 21's importer downloads none; Show 22's follows its descriptor.
+    const cardsWithoutPictures = tile => ['show20', 'show21'].includes(tile.desc.key) || tile.desc.features.cardPictures === false;
+    const cardListOnly = tile => cardsComeWithServer(tile) && cardsWithoutPictures(tile);
     const runtimeActionId = (desc, id) => id + '-' + desc.key;
 
     function make(tag, classes, text) {
@@ -493,8 +496,8 @@
         $('show26-play-offline').disabled = $('play').disabled;
         const previewCards = preview && setUp;
         const supportsCards = cardsSupported(tile);
-        // Show 21's offline version has no cards at all, so it says nothing about them.
-        const noCards = tile.desc.key === 'show21' && !supportsCards;
+        // Show 21's and 22's offline versions have no cards at all, so they say nothing about them.
+        const noCards = cardsComeWithServer(tile) && !supportsCards;
         $('cards-panel').hidden = noCards || (!features.cardImport && !features.unlockAllCards && !previewCards);
         const unavailable = $('cards-unavailable');
         unavailable.hidden = noCards || !(features.cardImport || features.unlockAllCards) || supportsCards;
@@ -964,7 +967,7 @@
         paintCardProgress(tile);
         const note = tile.desc.key === show23Game.key ? cardsNote(card) :
             tile.desc.key === 'show20' ? 'cards.catalogueNote' :
-            tile.desc.key === 'show21' ? 'cards.noteShow21' : 'cards.downloadNote';
+            cardListOnly(tile) ? 'cards.noteListOnly' : 'cards.downloadNote';
         $('cards-note').setAttribute('data-i18n', note);
         $('cards-note').textContent = t(note);
         const ended = card.result || (missing ? 'picturesMissing' : '');
@@ -1199,7 +1202,7 @@
         }
         const duration = game === show23Game.key ? cardsNote(tile.cards) :
             game === 'show20' ? (tile.cards.ratings ? 'cards.firstShow20Ratings' : 'cards.firstShow20') :
-            game === 'show21' ? 'cards.noteShow21' : 'cards.firstLong';
+            cardListOnly(tile) ? 'cards.noteListOnly' : 'cards.firstLong';
         return [t(duration), t('cards.canCancel'), ...(game === 'show26' ? [] : [t('cards.resumes')])].join(' ');
     }
 
@@ -1432,7 +1435,7 @@
         else showPicker();
     }
 
-    // Before Set up, the version that waits for it counts: Show 21's may bring Diamond Dynasty.
+    // Before Set up, the version that waits for it counts: Show 21's or 22's may bring Diamond Dynasty.
     function offlineNote(tile) {
         return t(tile.desc.key === 'show24intl' ? 'game.intlDemo' :
             !tile.game.setUp && window.GameChannelView?.info(tile.desc.key)?.newService ? 'game.cardsBeta' : 'game.offlineDemo');

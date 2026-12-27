@@ -371,8 +371,8 @@ namespace show23
         const bool ratings = step == card_step::ratings;
         std::vector<std::wstring> args{L"-u", script.native(), ratings ? L"import-ratings" : L"import-cards",
             L"--install", install.native()};
-        // Show 21's server documents its command with -B; the other games' commands stay as they were.
-        if (std::string_view(game.key) == "show21") args.insert(args.begin(), L"-B");
+        // Show 21's and 22's servers document their command with -B; the other games' commands stay as they were.
+        if (std::string_view(game.key) == "show21" || std::string_view(game.key) == "show22") args.insert(args.begin(), L"-B");
         if (!ratings && game.card_pictures) args.emplace_back(L"--pictures");
         return args;
     }

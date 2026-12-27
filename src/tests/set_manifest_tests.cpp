@@ -261,7 +261,7 @@ TEST(offline_only_is_carried_by_the_active_server_manifest)
     CHECK(!set_manifest::parse(set_json(), error)->offline_only);
 }
 
-TEST(show21_sets_declare_either_offline_play_or_card_import)
+TEST(show21_and_show22_sets_declare_either_offline_play_or_card_import)
 {
     using release_channel::channel;
     const std::vector<parts::file> files{{"fixture.bin", 1, std::string(64, 'a')}};
@@ -276,16 +276,17 @@ TEST(show21_sets_declare_either_offline_play_or_card_import)
     {
         return set_manifest::offer_error(set, set.game, "0.2.9", false, "1.9.17", channel::stable);
     };
+    for (const std::string game : {"show21", "show22"})
     for (const auto& [capabilities, offline, cards] : std::initializer_list<std::tuple<const char*, bool, bool>>{
         {R"("offline-only-v1")", true, false}, {R"("card-import-v1")", false, true},
         {R"("offline-only-v1","card-import-v1")", true, true}, {R"("future-v1")", false, false}})
     {
-        const auto set = parse("show21", capabilities);
+        const auto set = parse(game, capabilities);
         CHECK(set && set->offline_only == offline && set->card_import == cards);
         if (!set) continue;
         CHECK(offer(*set).empty() == (offline != cards));
         std::string needs;
-        CHECK(!set_manifest::offer_error(*set, "show21", "0.2.9", false, "0.2.8", channel::stable, &needs).empty());
+        CHECK(!set_manifest::offer_error(*set, game, "0.2.9", false, "0.2.8", channel::stable, &needs).empty());
         CHECK(needs == "0.2.9"); // an older launcher is asked to update, whatever the set declares
         for (const auto part : set_manifest::runtime_parts)
         {
@@ -296,7 +297,7 @@ TEST(show21_sets_declare_either_offline_play_or_card_import)
         }
     }
     // The other games neither know the name nor get the new check.
-    for (const auto* game : {"show20", "show22", "show23", "show24", "show24intl"})
+    for (const auto* game : {"show20", "show23", "show24", "show24intl"})
     {
         const auto set = parse(game, R"("card-import-v1")");
         CHECK(set && !set->card_import && offer(*set).empty());

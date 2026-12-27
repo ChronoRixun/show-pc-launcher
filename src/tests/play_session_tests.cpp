@@ -128,19 +128,19 @@ namespace
         write(output, utils::string::convert(values));
     }
 
-    // Variables a tester may have set; no Show 21 server command may see one.
-    constexpr std::array show21_test_names{
+    // Variables a tester may have set; no server command of Show 21 or 22 may see one.
+    constexpr std::array service_test_names{
         L"OLSERVER_CPU_TEST_INNINGS", L"OLSERVER_PREVIEW_INDEX_PROBE", L"OLSERVER_FULL_BODIES", L"OLSERVER_H2H_STATUS",
         L"OLSERVER_H2H_INNINGS", L"OLSERVER_H2H_GAMECONTROL", L"OLSERVER_DD_EVENT", L"OLSERVER_PVP_SERVICE",
         L"SHAD_SCOUT_EQUIP_ONE_BAT", L"SHAD_SCOUT_CAPTURE_ARM", L"SHOW23_NO_UPDATE_ART", L"CARD_IMPORT_ONCE",
         L"BB_LOCAL_ACCOUNT_ID", L"BB_MODS_MANIFEST"};
 
     // One line per argument after the program, then the test variables found.
-    void record_show21_command(const fs::path& output, const std::span<wchar_t*> args)
+    void record_service_command(const fs::path& output, const std::span<wchar_t*> args)
     {
         std::wstring text;
         for (const auto* argument : args.subspan(1)) text += std::wstring(argument) + L"\n";
-        for (const auto* name : show21_test_names)
+        for (const auto* name : service_test_names)
             if (!environment(name).empty()) text += std::wstring(L"inherited ") + name + L"\n";
         write(output, utils::string::convert(text));
     }
@@ -324,7 +324,7 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> given)
 {
     const auto image = fs::path(given.front());
     const bool python = image.filename() == "fake-server.exe";
-    // Show 21's server is started as "python -B -X utf8 -u olserver.py gen-certs|run ..."; the rest is as Show 23's.
+    // Show 21's and 22's servers are started as "python -B -X utf8 -u olserver.py gen-certs|run ..."; the rest is as Show 23's.
     const bool service = python && given.size() > 7 && std::wstring_view(given[1]) == L"-B" &&
         (std::wstring_view(given[6]) == L"gen-certs" || std::wstring_view(given[6]) == L"run");
     std::vector<wchar_t*> plain(given.begin(), given.end());
@@ -343,7 +343,7 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> given)
     const bool online_query = python && args.size() == 6 && std::wstring_view(args[1]) == L"-B";
     // A server of a pvp-online-v1 set: "run --install <install> --stop-file=<path>".
     const bool stop_option = python && (args.size() == 6 || args.size() == 7) && !online_query;
-    // A set without a server: the International Classic's, or Show 21's (its plan is Show 20's).
+    // A set without a server: the International Classic's, or Show 21's or 22's (their plan is Show 20's).
     const bool pilot_offline = engine && args.size() == 10 &&
         (environment(L"BB_EDITION") == L"intl-classic" || environment(L"BB_SHOW20_CLAMP_CACHE") == L"1");
     if ((python && !prepare && !online_query && !stop_option && args.size() != 5) || (engine && !pilot_offline && args.size() != 12 && !(args.size() == 13 && std::wstring_view(args[12]) == L"--show24-pvp")))
@@ -362,8 +362,9 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> given)
     if (!(std::ifstream(install / "test-modes") >> server_mode >> engine_mode >> port_a >> port_b >> prepare_mode >> game_key))
         return 92;
     const bool show24 = game_key == "show24" || game_key == "show24intl";
-    const bool show21 = game_key == "show21";
-    const auto& game = show24 ? games::show24 : show21 ? games::show21_service : games::show23;
+    const bool show21 = game_key == "show21", show22 = game_key == "show22";
+    const auto& game = show24 ? games::show24 : show21 ? games::show21_service :
+        show22 ? games::show22_service : games::show23;
     const auto cache = install / game.engine_cache / cache_key;
 
     if (prepare)
@@ -407,7 +408,8 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> given)
     if (engine)
     {
         if (!is(2, L"--content-profile") || !is(4, L"--app0") || !is(6, L"--user") || !is(8, L"--timeout") ||
-            !is(9, L"0") || (!pilot_offline && !is(10, show24 ? L"--local-service-ca" : show21 ? L"--show21-local-ca" : L"--show23-local-ca")) ||
+            !is(9, L"0") || (!pilot_offline && !is(10, show24 ? L"--local-service-ca" : show21 ? L"--show21-local-ca" :
+                show22 ? L"--show22-local-ca" : L"--show23-local-ca")) ||
             !fs::equivalent(cwd, image.parent_path()) ||
             !fs::equivalent(fs::path(args[1]), cache / "boot-linked.bin") ||
             !fs::equivalent(fs::path(args[3]), cache / "content.bin") || !fs::equivalent(fs::path(args[5]), base) ||
@@ -417,7 +419,7 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> given)
             environment(L"BB_FULLSCREEN") != (engine_mode == "windowed" ? L"0" : L"1") ||
             environment(L"BB_WINDOW_SIZE") != L"1280x720" ||
             (environment(L"BB_USER_NAME") != L"Local Batter" && environment(L"BB_USER_NAME") != L"Local_Batter") ||
-            (!show24 && !show21 && environment(L"BB_PRESENT_MODE") != L"Mailbox") || environment(L"BB_READBACK_TARGETS") != L"256x512" ||
+            (!show24 && !show21 && !show22 && environment(L"BB_PRESENT_MODE") != L"Mailbox") || environment(L"BB_READBACK_TARGETS") != L"256x512" ||
             fs::path(environment(L"BB_CONFIG")) != native / "bbport.ini" ||
             fs::path(environment(L"BB_INPUT_CONFIG")) != native / "input.ini" ||
             fs::path(environment(L"BB_GPU_USER_DIR")) != native / "user") return 96;
@@ -439,8 +441,8 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> given)
     }
     if (!is(3, L"--install") || !fs::equivalent(cwd, image.parent_path()) ||
         !fs::equivalent(fs::path(args[1]), cwd / "olserver.py")) return 91;
-    if (service != show21) return 91;
-    if (service) record_show21_command(profile / (is(2, L"run") ? "show21-run" : "show21-gen-certs"), given);
+    if (service != (show21 || show22)) return 91;
+    if (service) record_service_command(profile / (is(2, L"run") ? "service-run" : "service-gen-certs"), given);
     if (is(2, L"gen-certs"))
     {
         if (server_mode == "no-cert") { std::fputs("Fixture could not create certificate\n", stderr); return 11; }
@@ -1128,43 +1130,42 @@ namespace
 
 namespace
 {
-    // The card import shape of Show 21, played through the game's own descriptor as the launcher does.
-    play_result play_show21_service(play_fixture& f)
+    struct inherited_test_names
     {
-        capable_set(f);
-        return games::show21.play(f.request, f.options);
-    }
-
-    struct inherited_show21
-    {
-        std::array<std::wstring, show21_test_names.size()> previous;
-        inherited_show21()
+        std::array<std::wstring, service_test_names.size()> previous;
+        inherited_test_names()
         {
-            for (std::size_t i = 0; i < show21_test_names.size(); ++i)
+            for (std::size_t i = 0; i < service_test_names.size(); ++i)
             {
-                previous[i] = environment(show21_test_names[i]);
-                SetEnvironmentVariableW(show21_test_names[i], L"1");
+                previous[i] = environment(service_test_names[i]);
+                SetEnvironmentVariableW(service_test_names[i], L"1");
             }
         }
-        ~inherited_show21()
+        ~inherited_test_names()
         {
-            for (std::size_t i = 0; i < show21_test_names.size(); ++i)
-                SetEnvironmentVariableW(show21_test_names[i], previous[i].empty() ? nullptr : previous[i].c_str());
+            for (std::size_t i = 0; i < service_test_names.size(); ++i)
+                SetEnvironmentVariableW(service_test_names[i], previous[i].empty() ? nullptr : previous[i].c_str());
         }
     };
 }
 
-TEST(show21_service_play_starts_its_server_with_exact_arguments_and_a_clean_environment)
+static void service_play_starts_its_server_with_exact_arguments_and_a_clean_environment(const games::game_descriptor& game)
 {
-    play_fixture f(games::show21_service);
+    // The card import shape, played through the game's own descriptor as the launcher does.
+    const auto play_service = [&](play_fixture& f)
+    {
+        capable_set(f);
+        return game.play(f.request, f.options);
+    };
+    play_fixture f(*game.service_shape);
     f.modes("stop-file", "success");
-    const inherited_show21 inherited;
-    const auto result = play_show21_service(f);
+    const inherited_test_names inherited;
+    const auto result = play_service(f);
     CHECK(result.message == std::string_view("finished"));
     const auto text = [](const fs::path& path) { return utils::string::convert(path.native()); };
-    CHECK(read(f.profile() / "show21-gen-certs") ==
+    CHECK(read(f.profile() / "service-gen-certs") ==
         "-B\n-X\nutf8\n-u\n" + text(f.request.server) + "\ngen-certs\n--install\n" + text(f.request.install) + "\n");
-    CHECK(read(f.profile() / "show21-run") ==
+    CHECK(read(f.profile() / "service-run") ==
         "-B\n-X\nutf8\n-u\n" + text(f.request.server) + "\nrun\n--install\n" + text(f.request.install) + "\n--stop-file=" +
         text(f.request.server_stop_file) + "\n");
     // No online play: no account lookup, no account for the engine.
@@ -1178,61 +1179,76 @@ TEST(show21_service_play_starts_its_server_with_exact_arguments_and_a_clean_envi
     CHECK(read(f.request.install / "manifests/server-state-version.txt") == f.request.server_version + "\n");
 
     // An existing certificate is kept.
-    play_fixture again(games::show21_service);
+    play_fixture again(*game.service_shape);
     again.modes("stop-file", "success");
     write(again.ca(), "existing certificate");
-    CHECK(play_show21_service(again).message == std::string_view("finished"));
-    CHECK(!fs::exists(again.profile() / "show21-gen-certs") && read(again.ca()) == "existing certificate");
+    CHECK(play_service(again).message == std::string_view("finished"));
+    CHECK(!fs::exists(again.profile() / "service-gen-certs") && read(again.ca()) == "existing certificate");
 }
 
-TEST(show21_service_play_reports_ports_crashes_and_stop_as_show23)
+TEST(show21_service_play_starts_its_server_with_exact_arguments_and_a_clean_environment) { service_play_starts_its_server_with_exact_arguments_and_a_clean_environment(games::show21); }
+TEST(show22_service_play_starts_its_server_with_exact_arguments_and_a_clean_environment) { service_play_starts_its_server_with_exact_arguments_and_a_clean_environment(games::show22); }
+
+static void service_play_reports_ports_crashes_and_stop_as_show23(const games::game_descriptor& game)
 {
+    // The card import shape, played through the game's own descriptor as the launcher does.
+    const auto play_service = [&](play_fixture& f)
+    {
+        capable_set(f);
+        return game.play(f.request, f.options);
+    };
     {
         // Another game's server (Show 23's) has the port: nothing starts.
-        play_fixture f(games::show21_service);
+        play_fixture f(*game.service_shape);
         local_listener other;
         CHECK(other.open(f.options.ports[0]));
-        const auto result = play_show21_service(f);
+        const auto result = play_service(f);
         CHECK(result.message == std::string_view("port") && result.number == f.options.ports[0]);
         CHECK(!fs::exists(f.ca()) && !f.pid("server-pid") && !f.pid("engine-pid"));
     }
     {
-        play_fixture f(games::show21_service);
+        play_fixture f(*game.service_shape);
         f.modes("exit", "success");
-        const auto result = play_show21_service(f);
+        const auto result = play_service(f);
         CHECK(result.message == std::string_view("serverExit") && result.number == 17);
         CHECK(result.log.find("startup failed") != std::string::npos);
         CHECK(!f.pid("engine-pid"));
     }
     {
-        play_fixture f(games::show21_service);
+        play_fixture f(*game.service_shape);
         f.modes("stop-file", "bad");
-        const auto result = play_show21_service(f);
+        const auto result = play_service(f);
         CHECK(result.message == std::string_view("engineExit") && result.number == 12);
         CHECK(read(f.profile() / "server-stopped-by-file") == "yes" && f.terminated("server-pid"));
     }
     {
-        play_fixture f(games::show21_service);
+        play_fixture f(*game.service_shape);
         f.modes("stop-file", "hang");
         f.options.stop = [&] { return f.pid("engine-pid") != 0; };
-        const auto result = play_show21_service(f);
+        const auto result = play_service(f);
         CHECK(result.message == std::string_view("stopped"));
         CHECK(read(f.profile() / "server-stopped-by-file") == "yes");
         CHECK(f.terminated("server-pid") && f.terminated("engine-pid"));
     }
 }
 
-TEST(show21_offline_play_starts_no_server_and_leaves_the_way_back_open)
+TEST(show21_service_play_reports_ports_crashes_and_stop_as_show23) { service_play_reports_ports_crashes_and_stop_as_show23(games::show21); }
+TEST(show22_service_play_reports_ports_crashes_and_stop_as_show23) { service_play_reports_ports_crashes_and_stop_as_show23(games::show22); }
+
+static void offline_play_starts_no_server_and_leaves_the_way_back_open(const games::game_descriptor& game)
 {
-    play_fixture f(games::show21);
+    play_fixture f(game);
     f.modes("listen", "success");
     f.request.offline_only = true;
-    f.options.ports = games::show21.ports;
-    const auto result = games::show21.play(f.request, f.options);
+    f.options.ports = game.ports;
+    const auto result = game.play(f.request, f.options);
     CHECK(result.message == std::string_view("finished"));
     CHECK(f.pid("engine-pid") && !f.pid("server-pid") && !fs::exists(f.ca()));
     CHECK(!fs::exists(f.request.install / "manifests/server-state-version.txt"));
 }
+
+TEST(show21_offline_play_starts_no_server_and_leaves_the_way_back_open) { offline_play_starts_no_server_and_leaves_the_way_back_open(games::show21); }
+TEST(show22_offline_play_starts_no_server_and_leaves_the_way_back_open) { offline_play_starts_no_server_and_leaves_the_way_back_open(games::show22); }
 
 TEST(show23_online_switch_defaults_on_independently_of_show24)
 {

@@ -152,6 +152,7 @@ namespace games
     extern const game_descriptor show21_service; // show21's service_shape, not a game of its own
     bool show21_listed();
     extern const game_descriptor show22;
+    extern const game_descriptor show22_service; // show22's service_shape, not a game of its own
     bool show22_listed();
     extern const game_descriptor show24intl;
     bool show24intl_listed();

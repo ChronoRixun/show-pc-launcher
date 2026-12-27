@@ -22,6 +22,23 @@ namespace games
             {10'442'783, "93b1dca4c42649ad4441548589774e267ee4604e49db8b1bc1958ae56913998f"},
             60'545, 48'290'360'373
         }};
+        // The modules, content, replies and message tables of the server that runs beside the game.
+        constexpr std::array service_files{"card_import.py", "card_link.py", "manual_mode.py", "progress_file.py",
+            "pvp_match.py", "roster_decode.py", "content/", "replies/", "tables/"};
+
+        // As Show 21's. UTF-8: the server prints its folders, and a name outside the Windows language would end it.
+        std::vector<std::wstring> service_arguments(const ::show23::play_request& request, const std::filesystem::path&,
+                                                    std::uint16_t, const bool prepare)
+        {
+            return {L"-B", L"-X", L"utf8", L"-u", request.server.native(), prepare ? L"gen-certs" : L"run", L"--install", request.install.native()};
+        }
+
+        ::show23::launch_plan service_plan(const ::show23::play_request& request, const ::show23::launch_paths& paths)
+        {
+            auto plan = callbacks::build_launch_plan(request, paths);
+            plan.arguments.insert(plan.arguments.end(), {L"--show22-local-ca", paths.certificate.native()});
+            return plan;
+        }
     }
 
     bool show22_listed()
@@ -54,7 +71,7 @@ namespace games
         .ready_marker = R"(manifests\game-ready.txt)",
         .ready_text = "CUSA29733\n",
         .engine_cache = "data/engine-cache/CUSA29733",
-        .import_cache = "data/import-cache/CUSA29733",
+        .import_cache = "data/import-cache",
         .activity_mutex = "show22-local-server-activity",
         .setup_mutex = "show22-game-setup",
         .runtime_repo = "ChronoRixun/show22-pc",
@@ -67,7 +84,11 @@ namespace games
         .server_host = "127.0.0.1",
         .server_environment = {},
         .server_ignored_prefix = nullptr,
-        .card_import = false,
+        // Only the server with Diamond Dynasty has the importer (show23::cards_available).
+        .card_import = true,
+        .card_script = "olserver.py",
+        // The one switch for card pictures: the importer's --pictures, the page's words and its button follow it.
+        .card_pictures = false,
         .unlock_all_cards = false,
         .mods = false,
         .manual_commands = false,
@@ -80,5 +101,20 @@ namespace games
         .verify = callbacks::verify,
         .play = callbacks::play,
         .build_launch_plan = callbacks::build_launch_plan,
+        .service_shape = &show22_service,
     };
+
+    constexpr game_descriptor show22_service = []
+    {
+        auto game = show22;
+        game.service_shape = nullptr;
+        game.server_script = "olserver.py";
+        game.server_files = server_requirements(service_files, "0.1.1"); // with a minimum, the importer has to be there
+        game.ports = {10000, 10080};
+        // The test switches of the server and its card importer, and engine settings: none is for a player.
+        game.server_ignored_prefix = L"OLSERVER_;SHAD_;SHOW23_;CARD_IMPORT_;BB_";
+        game.build_server_arguments = service_arguments;
+        game.build_launch_plan = service_plan;
+        return game;
+    }();
 }
