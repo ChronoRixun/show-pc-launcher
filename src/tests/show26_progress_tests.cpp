@@ -841,7 +841,7 @@ TEST(show26_progress_made_after_an_interrupted_put_back_is_kept)
 TEST(show26_progress_interrupted_put_back_without_a_game_is_undone)
 {
     const std::string name = "_sd/savedata/PLYA00000000A8C35ADF/SAVE_000", save = "_sd/savedata/CARR0001/SAVE_000";
-    for (const std::string since : {"nothing", "title", "store deleted", "copy damaged"})
+    for (const std::string since : {"nothing", "title", "title twice", "store deleted", "copy damaged"})
         for (std::size_t cuts = 0;; ++cuts)
         {
             place at;
@@ -855,7 +855,17 @@ TEST(show26_progress_interrupted_put_back_without_a_game_is_undone)
             const auto start = everything(at.run);
             if (!cut_put_back(at, copy, cuts)) break;
             const bool in_place = fs::exists((at.run / save).parent_path()) || fs::exists(at.run / "dd-state.json") || fs::exists(at.run / "_sd/slot 1/save.bin");
-            if (since == "title") write(at.run / name, "the name after the title");
+            if (since.starts_with("title")) write(at.run / name, "the name after the title");
+            if (since == "title twice")
+            {
+                // The way back is cut off as well, right after it has moved what the start wrote, and the game starts again.
+                if (!fs::exists(at.work / "old" / name)) continue;
+                {
+                    const show23::input_paths::handle held(CreateFileW((at.work / "old" / name).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+                    CHECK(!show26_progress::recover(at.store, at.run) && fs::exists(at.work) && !fs::exists(at.run / name));
+                }
+                write(at.run / name, "the name after the second title");
+            }
             if (since == "store deleted") fs::remove_all(at.store);
             if (since == "copy damaged") write(at.blob(copy, save), "damaged");
             const auto before = everything(at.run);
@@ -865,9 +875,10 @@ TEST(show26_progress_interrupted_put_back_without_a_game_is_undone)
             const bool keeps = (since == "store deleted" && in_place) || (since == "copy damaged" && fs::exists(at.run / save));
             CHECK(played == keeps);
             if (keeps) CHECK(everything(at.run) == before);
-            else if (since != "title") CHECK(everything(at.run) == start);
+            else if (!since.starts_with("title")) CHECK(everything(at.run) == start);
             if (since == "nothing") CHECK(!at.leftovers() && at.put(copy.id).empty() && read(at.run / save) == "the career in the copy" && !at.leftovers());
-            if (since == "title")
+            if (since == "title twice") CHECK(somewhere(at.root / L"launcher \u00e9", "the name after the second title"));
+            if (since.starts_with("title"))
             {
                 CHECK(somewhere(at.root / L"launcher \u00e9", "the name after the title"));
                 CHECK(at.put(copy.id).empty() && read(at.run / save) == "the career in the copy");

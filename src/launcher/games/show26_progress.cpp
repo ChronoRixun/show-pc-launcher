@@ -772,10 +772,12 @@ namespace show26_progress
                     if (placed == found::file &&
                         !move_into(*target, work / "new", relative)) return false;
                 }
+                // A start writes the name and the settings again, where these were. A folder of its own for each try: this
+                // can be cut off as well, and the game started again.
+                const auto since = work / "since" / versions::request_id();
                 for (const auto& relative : taken)
                 {
-                    // A start writes the name and the settings again, where these were.
-                    if (look(run / relative) == found::file && !move_into(run / relative, work / "since", relative)) return false;
+                    if (look(run / relative) == found::file && !move_into(run / relative, since, relative)) return false;
                     if (!move_into(work / "old" / relative, run, relative)) return false;
                 }
                 const auto out = files_below(work / "new");
