@@ -253,7 +253,8 @@ namespace show26_sets
     }
 
     std::string assemble(const fs::path& packages, const std::string_view json, const std::span<const fs::path> zips,
-                         const checked_download::cancel_check& cancelled, const std::string_view filename)
+                         const checked_download::cancel_check& cancelled, const std::string_view filename,
+                         const show26_packages::unpack_callback& unpacking)
     {
         const auto set = parse(json, filename);
         if (!set || zips.size() != set->parts.size()) return "Invalid Show 26 set.";
@@ -323,9 +324,16 @@ namespace show26_sets
         };
         const auto metadata = descriptor(set->version);
         std::map<std::string, std::string> hashes{{"show26-package.json", versions::sha256(metadata)}};
+        std::uint64_t unpacked{};
+        const auto wrote = [&](const std::uint64_t bytes)
+        {
+            unpacked += bytes;
+            if (unpacking) unpacking(unpacked, expanded);
+        };
+        wrote(0);
         for (std::size_t i = 0; i < zips.size(); ++i)
         {
-            if (auto error = archives[i].extract(stage, cancelled); !error.empty()) return error;
+            if (auto error = archives[i].extract(stage, cancelled, wrote); !error.empty()) return error;
             for (const auto& file : archives[i].files()) hashes.emplace(file.path, file.sha256);
         }
         {
@@ -384,7 +392,8 @@ namespace show26_sets
             done += row.size;
         }
         if (report.verifying) report.verifying();
-        if (auto error = assemble(packages, candidate.json, zips, report.cancelled, set->filename); !error.empty())
+        if (auto error = assemble(packages, candidate.json, zips, report.cancelled, set->filename,
+                report.unpacking); !error.empty())
             return {{}, std::move(error)};
         return {target, {}};
     }

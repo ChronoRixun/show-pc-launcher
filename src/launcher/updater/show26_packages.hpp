@@ -51,12 +51,15 @@ namespace show26_packages
     bool retirable(const fs::path& root, std::string_view version);
     bool prune_downloads(const fs::path& root);
 
+    // Bytes written so far and in all, while the parts of a multipart set are unpacked.
+    using unpack_callback = std::function<void(std::uint64_t done, std::uint64_t total)>;
     using download = decltype(checked_download::download_file)*;
     struct progress
     {
         checked_download::progress_callback bytes;
         checked_download::cancel_check cancelled;
         std::function<void()> verifying;
+        unpack_callback unpacking;
     };
     struct result { fs::path package; std::string error; downloaded_zip::result import_error{}; };
 
