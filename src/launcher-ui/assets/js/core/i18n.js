@@ -1,4 +1,6 @@
 (function () {
+    // show26Tokens: English and Spanish are approved word for word. French and Russian are made from the English
+    // and still have to be reviewed by somebody who speaks them.
     const translations = {
         "en": {
             "outside": {
@@ -614,6 +616,27 @@
                 "onlyBefore": "You can only put it back before you play for the first time.",
                 "playWithout": "Play without it",
                 "progress": "There is already progress in this setup, so nothing was changed."
+            },
+            "show26Tokens": {
+                "label": "Road to the Show tokens",
+                "count": "{{n}} tokens",
+                "set": "Set tokens",
+                "undo": "Undo",
+                "none": "Start a career in the game first.",
+                "ask": "How many tokens? 0 to 25,000. Spend them in the game under Tools.",
+                "kept": "A copy of your career from before is kept. You can set tokens again at any time.",
+                "save": "Save",
+                "cancel": "Cancel",
+                "number": "Enter a whole number from 0 to 25,000.",
+                "undoAsk": "Go back to your career from {{date}}? Games played since then are lost.",
+                "goBack": "Go back",
+                "saved": "Saved: {{n}} tokens.",
+                "undone": "Your career from {{date}} is back.",
+                "damaged": "This career can't be read. Nothing was changed.",
+                "unknown": "The launcher doesn't know this game version yet. Nothing was changed.",
+                "failed": "That didn't work. Nothing was changed.",
+                "another": "This save now holds another career, so there is no way back.",
+                "interrupted": "The change was interrupted. Your career is as it was."
             },
             "show26SpreadLighting": {
                 "label": "Shorter pause before pitches (experimental)",
@@ -2297,6 +2320,27 @@
                 "playWithout": "Jouer sans elle",
                 "progress": "Il y a déjà une progression dans cette installation. Rien n’a été modifié."
             },
+            "show26Tokens": {
+                "label": "Tokens de Road to the Show",
+                "count": "{{n}} tokens",
+                "set": "Modifier les tokens",
+                "undo": "Revenir en arrière",
+                "none": "Commencez d’abord une carrière dans le jeu.",
+                "ask": "Combien de tokens ? De 0 à 25 000. Dépensez-les dans le jeu, sous Tools.",
+                "kept": "Une copie de votre carrière d’avant est conservée. Vous pouvez modifier à nouveau les tokens à tout moment.",
+                "save": "Enregistrer",
+                "cancel": "Annuler",
+                "number": "Saisissez un nombre entier de 0 à 25 000.",
+                "undoAsk": "Revenir à votre carrière du {{date}} ? Les matchs joués depuis seront perdus.",
+                "goBack": "Revenir",
+                "saved": "Enregistré : {{n}} tokens.",
+                "undone": "Votre carrière du {{date}} est de retour.",
+                "damaged": "Cette carrière est illisible. Rien n’a été modifié.",
+                "unknown": "Le lanceur ne connaît pas encore cette version du jeu. Rien n’a été modifié.",
+                "failed": "Cela n’a pas fonctionné. Rien n’a été modifié.",
+                "another": "Cette sauvegarde contient maintenant une autre carrière. Il n’est donc plus possible de revenir en arrière.",
+                "interrupted": "La modification a été interrompue. Votre carrière est comme avant."
+            },
             "show26SpreadLighting": {
                 "label": "Pause plus courte avant les lancers (expérimental)",
                 "help": "L’éclairage du stade peut changer avec quelques minutes de retard dans le jeu. Ce réglage s’applique la prochaine fois que vous appuyez sur Jouer."
@@ -3979,6 +4023,27 @@
                 "playWithout": "Jugar sin él",
                 "progress": "Ya hay progreso en esta instalación, así que no se cambió nada."
             },
+            "show26Tokens": {
+                "label": "Tokens de Road to the Show",
+                "count": "{{n}} tokens",
+                "set": "Cambiar tokens",
+                "undo": "Deshacer",
+                "none": "Primero empieza una carrera en el juego.",
+                "ask": "¿Cuántos tokens? De 0 a 25,000. Gástalos en el juego, en Tools.",
+                "kept": "Se guarda una copia de tu carrera de antes. Puedes volver a cambiar los tokens cuando quieras.",
+                "save": "Guardar",
+                "cancel": "Cancelar",
+                "number": "Escribe un número entero de 0 a 25,000.",
+                "undoAsk": "¿Quieres volver a tu carrera del {{date}}? Se pierden los partidos jugados desde entonces.",
+                "goBack": "Volver",
+                "saved": "Guardado: {{n}} tokens.",
+                "undone": "Tu carrera del {{date}} está de vuelta.",
+                "damaged": "No se puede leer esta carrera. No se cambió nada.",
+                "unknown": "El iniciador todavía no conoce esta versión del juego. No se cambió nada.",
+                "failed": "No funcionó. No se cambió nada.",
+                "another": "Esta partida ahora contiene otra carrera, así que ya no se puede volver.",
+                "interrupted": "El cambio se interrumpió. Tu carrera está como antes."
+            },
             "show26SpreadLighting": {
                 "label": "Pausa más corta antes de los lanzamientos (experimental)",
                 "help": "La iluminación del estadio puede cambiar con unos minutos de retraso en el tiempo del partido. Se aplica la próxima vez que pulses Jugar."
@@ -5660,6 +5725,27 @@
                 "onlyBefore": "Вернуть его можно только до первой игры.",
                 "playWithout": "Играть без него",
                 "progress": "В этой установке уже есть прогресс, поэтому ничего не изменено."
+            },
+            "show26Tokens": {
+                "label": "Токены Road to the Show",
+                "count": "токены: {{n}}",
+                "set": "Изменить токены",
+                "undo": "Вернуть как было",
+                "none": "Сначала начните карьеру в игре.",
+                "ask": "Сколько токенов? От 0 до 25 000. Потратить их можно в игре, в разделе Tools.",
+                "kept": "Копия вашей прежней карьеры сохраняется. Изменить токены можно снова в любое время.",
+                "save": "Сохранить",
+                "cancel": "Отмена",
+                "number": "Введите целое число от 0 до 25 000.",
+                "undoAsk": "Вернуться к вашей карьере ({{date}})? Матчи, сыгранные с тех пор, будут потеряны.",
+                "goBack": "Вернуться",
+                "saved": "Сохранено, токены: {{n}}.",
+                "undone": "Ваша карьера возвращена ({{date}}).",
+                "damaged": "Эту карьеру не удаётся прочитать. Ничего не изменено.",
+                "unknown": "Лаунчер пока не знает эту версию игры. Ничего не изменено.",
+                "failed": "Не получилось. Ничего не изменено.",
+                "another": "В этом сохранении теперь другая карьера, поэтому вернуться уже нельзя.",
+                "interrupted": "Изменение было прервано. Ваша карьера осталась прежней."
             },
             "show26SpreadLighting": {
                 "label": "Пауза перед подачами короче (экспериментально)",

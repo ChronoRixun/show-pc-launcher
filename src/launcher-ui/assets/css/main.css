@@ -522,6 +522,11 @@ svg.icon { width: 16px; height: 16px; }
 .settings-controls.update-controls { justify-content: flex-start; }
 .channel-settings { margin-bottom: 14px; }
 .channel-settings p, .set-help { margin: 3px 0 0; }
+.career-line { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; }
+.career-line > span { flex: 1 1 14rem; min-width: 0; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+#tokens-number { width: 100%; margin-top: 14px; }
+#tokens-dialog #tokens-error { margin-top: 8px; color: var(--danger-text); }
+#tokens-dialog .small { margin-top: 10px; }
 .settings-actions { padding-top: 12px; border-top: 1px solid var(--line); }
 .settings-actions .checked { margin-left: auto; }
 #settings-advanced > summary { cursor: pointer; margin-bottom: 0; }
@@ -690,7 +695,7 @@ svg.icon { width: 16px; height: 16px; }
 #player-name-dialog, #toast-container { font: 400 14px/1.45 var(--font-ui); color: var(--text-1); }
 .player-name-dialog-header { justify-content: space-between; }
 #first-player-name { width: 100%; margin-top: 12px; }
-#zip-password-dialog { position: fixed; z-index: 25; font: 400 14px/1.45 var(--font-ui); color: var(--text-1); }
+#zip-password-dialog, #tokens-dialog { position: fixed; z-index: 25; font: 400 14px/1.45 var(--font-ui); color: var(--text-1); }
 #zip-password-dialog label { display: block; margin-top: 14px; font-weight: 600; }
 #zip-password { width: 100%; margin-top: 6px; }
 #zip-password-dialog #zip-password-error { margin-top: 8px; color: var(--danger-text); }

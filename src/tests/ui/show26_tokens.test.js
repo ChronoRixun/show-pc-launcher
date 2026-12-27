@@ -1,0 +1,273 @@
+const assert = require('node:assert/strict');
+const { page, test } = require('./harness');
+
+// The approved texts, word for word. A changed line needs a new yes from the owner.
+const approved = {
+    en: {
+        label: 'Road to the Show tokens', line: 'Joe Random · 26 December, 20:02 · 871 tokens', set: 'Set tokens', undo: 'Undo',
+        none: 'Start a career in the game first.',
+        ask: 'How many tokens? 0 to 25,000. Spend them in the game under Tools.',
+        kept: 'A copy of your career from before is kept. You can set tokens again at any time.',
+        save: 'Save', cancel: 'Cancel', number: 'Enter a whole number from 0 to 25,000.',
+        undoAsk: 'Go back to your career from 26 December, 20:02? Games played since then are lost.', goBack: 'Go back',
+        saved: 'Saved: 25,000 tokens.', undone: 'Your career from 26 December, 20:02 is back.',
+        damaged: "This career can't be read. Nothing was changed.",
+        unknown: "The launcher doesn't know this game version yet. Nothing was changed.",
+        failed: "That didn't work. Nothing was changed.",
+        another: 'This save now holds another career, so there is no way back.',
+        interrupted: 'The change was interrupted. Your career is as it was.',
+        playing: 'Close MLB The Show 26 first, then try again.', space: 'There is not enough free space. Nothing was changed.'
+    },
+    es: {
+        label: 'Tokens de Road to the Show', line: 'Joe Random · 26 de diciembre, 20:02 · 871 tokens', set: 'Cambiar tokens', undo: 'Deshacer',
+        none: 'Primero empieza una carrera en el juego.',
+        ask: '¿Cuántos tokens? De 0 a 25,000. Gástalos en el juego, en Tools.',
+        kept: 'Se guarda una copia de tu carrera de antes. Puedes volver a cambiar los tokens cuando quieras.',
+        save: 'Guardar', cancel: 'Cancelar', number: 'Escribe un número entero de 0 a 25,000.',
+        undoAsk: '¿Quieres volver a tu carrera del 26 de diciembre, 20:02? Se pierden los partidos jugados desde entonces.', goBack: 'Volver',
+        saved: 'Guardado: 25,000 tokens.', undone: 'Tu carrera del 26 de diciembre, 20:02 está de vuelta.',
+        damaged: 'No se puede leer esta carrera. No se cambió nada.',
+        unknown: 'El iniciador todavía no conoce esta versión del juego. No se cambió nada.',
+        failed: 'No funcionó. No se cambió nada.',
+        another: 'Esta partida ahora contiene otra carrera, así que ya no se puede volver.',
+        interrupted: 'El cambio se interrumpió. Tu carrera está como antes.',
+        playing: 'Primero cierra MLB The Show 26 y vuelve a intentarlo.', space: 'No hay suficiente espacio libre. No se cambió nada.'
+    }
+};
+
+const saved = new Date(2026, 11, 26, 20, 2).getTime() / 1000;
+const joe = { id: 'CARR0000000000000001', title: 'Joe Random', saved, tokens: 871 };
+const info = extra => ({ offered: true, asking: false, busy: false, blocked: false, reading: false, playing: false, read: true,
+    result: '', careers: [joe], ...extra });
+const settle = async (view, ticks = 8) => { for (let i = 0; i < ticks; i++) await view.clock.advance(250); };
+
+async function open(careers, { language = 'en', replies = {}, wait = 8 } = {}) {
+    const requests = [];
+    const view = page({
+        scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/launcher-update.js', 'app/game-channel-view.js', 'app/main.js'],
+        backend: { handle(command, payload) {
+            requests.push({ command, payload });
+            if (command === 'get-show26-careers') return careers(payload);
+            if (command in replies) return typeof replies[command] === 'function' ? replies[command](payload) : replies[command];
+            return ({
+                'get-games': [{ key: 'show26', displayName: 'MLB The Show 26', state: 'setUp',
+                    features: { preview: true, runtimeChannel: true }, commands: { status: 'get-show26', play: 'play-show26', playStatus: 'get-show26-play' } }],
+                'get-settings': { language, playerName: 'Player' },
+                'get-show26': { ready: true, setUp: true },
+                'get-show26-play': { phase: 'idle' },
+                'get-show26-render-size': { value: 'full', sizes: ['full'] },
+                'get-show26-progress': { copies: [], setUp: true, progress: true },
+                'get-launcher-update': { enabled: false }
+            })[command] ?? null;
+        } }
+    });
+    const boxes = [], toasts = [];
+    let answer = 0;
+    view.window.showMessageBox = async (title, text, buttons) => { boxes.push({ title, text, buttons }); return answer; };
+    view.window.showToast = (text, kind) => toasts.push({ text, kind });
+    const id = name => view.document.getElementById(name);
+    await settle(view);
+    id('game-settings-open').click();
+    await settle(view, wait);
+    return { ...view, id, boxes, toasts, answer: value => { answer = value; },
+        lines: () => [...id('show26-tokens-list').querySelectorAll('.career-line')].map(line => line.querySelector('span').textContent),
+        result: () => id('show26-tokens-result').hidden ? '' : id('show26-tokens-result').textContent,
+        sent: name => requests.filter(({ command }) => command === name).map(({ payload }) => payload) };
+}
+
+for (const [language, text] of Object.entries(approved)) {
+    test(`Tokens (${language}): the list, the window, saving and going back, word for word`, async () => {
+        let now = info(), busy = 0;
+        const view = await open(() => busy && busy-- ? { ...now, busy: true, blocked: true } : now, { language, replies: {
+            'set-show26-tokens': () => { busy = 3; now = info({ careers: [{ ...joe, tokens: 25000, undo: saved }] }); return true; },
+            'undo-show26-tokens': () => { busy = 3; now = info(); return true; }
+        } });
+        assert.equal(view.id('show26-tokens-row').hidden, false);
+        assert.equal(view.id('show26-tokens-label').textContent, text.label);
+        assert.deepEqual(view.lines(), [text.line]);
+        assert.equal(view.id('show26-career-0-set').textContent, text.set);
+        assert.ok(!view.id('show26-career-0-undo'), 'Undo is only there after a change');
+
+        view.id('show26-career-0-set').click();
+        await settle(view);
+        const dialog = view.id('tokens-dialog');
+        assert.equal(dialog.hidden, false);
+        for (const [part, expected] of Object.entries({ title: text.set, ask: text.ask, kept: text.kept, save: text.save, cancel: text.cancel }))
+            assert.equal(view.id('tokens-' + part).textContent, expected);
+        assert.equal(view.id('tokens-number').value, '25,000');
+        view.id('tokens-save').click();
+        await settle(view, 1);
+        assert.equal(dialog.hidden, true);
+        assert.equal(view.id('show26-career-0-set').disabled, true);
+        await settle(view);
+        assert.equal(JSON.stringify(view.sent('set-show26-tokens')), JSON.stringify([{ id: joe.id, tokens: '25000' }]));
+        assert.equal(view.result(), text.saved);
+        assert.deepEqual(view.toasts, [{ text: text.saved, kind: 'success' }]);
+        assert.deepEqual(view.lines(), [text.line.replace('871', '25,000')]);
+        assert.equal(view.id('show26-career-0-set').disabled, false);
+
+        const undo = view.id('show26-career-0-undo');
+        assert.equal(undo.textContent, text.undo);
+        view.answer(1); // Cancel
+        undo.click();
+        await settle(view);
+        assert.equal(view.boxes[0].title, text.undo);
+        assert.equal(view.boxes[0].text, text.undoAsk);
+        assert.equal(view.boxes[0].buttons[0], text.goBack);
+        assert.equal(view.boxes[0].buttons[1].label, text.cancel);
+        assert.equal(view.boxes[0].buttons[1].focus, true); // games can be lost: Enter alone changes nothing
+        assert.equal(view.result(), '', 'the answer from before is gone');
+        assert.equal(view.sent('undo-show26-tokens').length, 0);
+        view.answer(0);
+        undo.click();
+        await settle(view);
+        assert.equal(JSON.stringify(view.sent('undo-show26-tokens')), JSON.stringify([{ id: joe.id }]));
+        assert.equal(view.result(), text.undone);
+        assert.deepEqual(view.lines(), [text.line]);
+        assert.ok(!view.id('show26-career-0-undo'));
+    });
+
+    test(`Tokens (${language}): every short answer, word for word`, async () => {
+        for (const problem of ['damaged', 'unknown', 'failed', 'another', 'playing', 'space', 'number', 'something new']) {
+            let result = '';
+            const view = await open(() => info({ careers: [{ ...joe, undo: saved }], result }), { language, replies: {
+                'undo-show26-tokens': () => { result = problem; return true; } } });
+            view.id('show26-career-0-undo').click();
+            await settle(view);
+            assert.equal(view.result(), text[problem] || text.failed, problem);
+            assert.deepEqual(view.toasts, [{ text: text[problem] || text.failed, kind: 'error' }]);
+        }
+        const none = await open(() => info({ careers: [] }), { language });
+        assert.equal(none.id('show26-tokens-list').textContent, text.none);
+        // After a power cut: said on the game's page as soon as the launcher opens, and beside the careers.
+        for (const onPage of [true, false]) {
+            let told = false;
+            const cut = await open(payload => {
+                const now = !told && (onPage || payload?.refresh);
+                told ||= now;
+                return info(now ? { interrupted: true } : {});
+            }, { language });
+            assert.deepEqual(cut.toasts, onPage ? [{ text: text.interrupted, kind: 'info' }] : []);
+            assert.equal(cut.result(), text.interrupted);
+            assert.deepEqual(cut.lines(), [text.line]);
+            cut.id('game-settings-back').click();
+            await settle(cut);
+            cut.id('game-settings-open').click();
+            await settle(cut);
+            assert.equal(cut.result(), '', 'said once');
+        }
+    });
+}
+
+test('Tokens: only whole numbers from 0 to 25,000 are saved', async () => {
+    const view = await open(() => info(), { replies: { 'set-show26-tokens': true } });
+    const ask = async value => {
+        if (view.id('tokens-dialog').hidden) { view.id('show26-career-0-set').click(); await settle(view, 1); }
+        view.id('tokens-number').value = value;
+        view.id('tokens-save').click();
+        await settle(view);
+    };
+    for (const value of ['', ' ', '-1', '25001', '25,001', '2.5', '2,5', '1e3', 'x', '99999999', '1,000,000', '0x10']) {
+        await ask(value);
+        assert.equal(view.id('tokens-dialog').hidden, false, value);
+        assert.equal(view.id('tokens-error').hidden, false, value);
+        assert.equal(view.id('tokens-error').textContent, approved.en.number);
+    }
+    assert.equal(view.sent('set-show26-tokens').length, 0);
+    for (const value of ['0', ' 500 ', '25000', '25,000', '25 000', '25\u202f000']) {
+        await ask(value);
+        assert.equal(view.id('tokens-dialog').hidden, true, value);
+    }
+    assert.deepEqual(view.sent('set-show26-tokens').map(({ tokens }) => tokens), ['0', '500', '25000', '25000', '25000', '25000']);
+    // Cancel changes nothing, and the next window starts with the usual number and no error.
+    await ask('x');
+    view.id('tokens-cancel').click();
+    await settle(view);
+    view.id('show26-career-0-set').click();
+    await settle(view, 1);
+    assert.equal(view.id('tokens-number').value, '25,000');
+    assert.equal(view.id('tokens-error').hidden, true);
+    view.id('tokens-number').dispatchEvent(new view.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle(view);
+    assert.equal(view.id('tokens-dialog').hidden, true);
+    assert.equal(view.sent('set-show26-tokens').length, 6);
+});
+
+test('Tokens: several careers in their order, a damaged one says so and nothing is sent', async () => {
+    const view = await open(() => info({ careers: [
+        { id: 'A', title: 'One', saved, tokens: 40000 }, { id: 'B', title: 'Two', saved: saved - 86400, problem: 'damaged' },
+        { id: 'C', title: 'Three', saved: saved - 2 * 86400, problem: 'unknown' }, { id: 'D', title: '<b>Four</b>', saved: saved - 3 * 86400, tokens: 0, undo: saved }] }),
+    { replies: { 'set-show26-tokens': true, 'undo-show26-tokens': true } });
+    assert.deepEqual(view.lines(), ['One · 26 December, 20:02 · 40,000 tokens', 'Two · 25 December, 20:02', 'Three · 24 December, 20:02',
+        '<b>Four</b> · 23 December, 20:02 · 0 tokens']);
+    view.id('show26-career-1-set').click();
+    await settle(view);
+    assert.equal(view.result(), approved.en.damaged);
+    view.id('show26-career-2-set').click();
+    await settle(view);
+    assert.equal(view.result(), approved.en.unknown);
+    assert.equal(view.id('tokens-dialog').hidden, true);
+    assert.equal(view.sent('set-show26-tokens').length, 0);
+    view.id('show26-career-3-undo').click();
+    await settle(view);
+    assert.equal(JSON.stringify(view.sent('undo-show26-tokens')), JSON.stringify([{ id: 'D' }]));
+});
+
+test('Tokens: while the game is open nothing is started, and afterwards the page looks again', async () => {
+    let reply = info({ playing: true, blocked: true, read: false, careers: [] });
+    const view = await open(() => reply);
+    assert.equal(view.id('show26-tokens-list').textContent, approved.en.playing);
+    reply = info({ playing: true, blocked: true });
+    await settle(view, 12);
+    assert.deepEqual(view.lines(), [approved.en.line]);
+    view.id('show26-career-0-set').click();
+    await settle(view);
+    assert.equal(view.result(), approved.en.playing);
+    assert.equal(view.sent('set-show26-tokens').length, 0);
+    reply = info({ careers: [{ ...joe, tokens: 12 }] });
+    await settle(view, 12);
+    assert.deepEqual(view.lines(), ['Joe Random · 26 December, 20:02 · 12 tokens']);
+    const asked = view.sent('get-show26-careers').length;
+    await settle(view, 40);
+    assert.equal(view.sent('get-show26-careers').length, asked, 'no more questions once the careers are there');
+
+    // Something else holds the launcher: the backend doesn't take the change.
+    const busy = await open(() => info({ blocked: true }), { replies: { 'set-show26-tokens': false } });
+    busy.id('show26-career-0-set').click();
+    await settle(busy, 1);
+    busy.id('tokens-save').click();
+    await settle(busy);
+    assert.equal(busy.result(), approved.en.failed);
+});
+
+test('Tokens: only for a package that brings saves back itself', async () => {
+    let reply = { ...info(), offered: false, asking: true };
+    const view = await open(() => reply);
+    assert.equal(view.id('show26-tokens-row').hidden, true);
+    reply = info({ read: false, reading: true, careers: [] });
+    await settle(view, 12);
+    assert.equal(view.id('show26-tokens-row').hidden, true); // not a word before the careers are read
+    reply = info();
+    await settle(view, 12);
+    assert.deepEqual(view.lines(), [approved.en.line]);
+    const old = await open(() => ({ ...info(), offered: false }));
+    assert.equal(old.id('show26-tokens-row').hidden, true);
+    assert.equal(old.sent('get-show26-careers').filter(payload => payload?.refresh).length, 1);
+});
+
+test('Tokens: French and Russian have every text', async () => {
+    for (const [language, line] of [['fr', 'Joe Random · 26 décembre, 20:02 · 871 tokens'], ['ru', 'Joe Random · 26 декабря, 20:02 · токены: 871']]) {
+        const view = await open(() => info({ careers: [{ ...joe, undo: saved }] }), { language });
+        assert.deepEqual(view.lines(), [line]);
+        const i18n = view.window.LauncherI18n;
+        for (const key of ['label', 'count', 'set', 'undo', 'none', 'ask', 'kept', 'save', 'cancel', 'number', 'undoAsk', 'goBack', 'saved', 'undone',
+            'damaged', 'unknown', 'failed', 'another', 'interrupted']) {
+            const text = i18n.t('show26Tokens.' + key);
+            assert.notEqual(text, 'show26Tokens.' + key);
+            i18n.setLanguage('en');
+            const english = i18n.t('show26Tokens.' + key);
+            i18n.setLanguage(language);
+            if (key !== 'count') assert.notEqual(text, english, key);
+        }
+    }
+});

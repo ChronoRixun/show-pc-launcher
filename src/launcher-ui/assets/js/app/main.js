@@ -2290,6 +2290,188 @@
         return state.show26Progress;
     }
 
+    // Road to the Show tokens (docs/show26.md#show-tokens). The texts are approved word for word.
+    const mostTokens = 25000;
+
+    function tokenNumber(value) {
+        const locale = window.LauncherI18n.getLanguage();
+        return new Intl.NumberFormat(locale === 'es' ? 'es-MX' : locale).format(value); // "25,000", as in the Spanish texts
+    }
+
+    function careerDate(saved) {
+        const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+        return progressDate({ made: saved }) + ', ' + time.format(new Date(saved * 1000));
+    }
+
+    function onShow26Settings() {
+        return state.page === 'gameSettings' && cur()?.desc.key === 'show26';
+    }
+
+    function takeCareers(info) {
+        if (!info) return;
+        state.show26Careers = info;
+        if (info.interrupted) status('show26-tokens-result', t('show26Tokens.interrupted'));
+        paintCareers();
+    }
+
+    // After a power cut during a change the launcher has put the career back while it opened: said right away, and
+    // once more beside the careers.
+    async function tellInterrupted() {
+        if (!(await run('get-show26-careers'))?.interrupted) return;
+        state.tokensInterrupted = true;
+        window.showToast(t('show26Tokens.interrupted'), 'info');
+    }
+
+    function paintCareers() {
+        const info = state.show26Careers;
+        $('show26-tokens-row').hidden = !info?.offered || (!info.read && !info.playing) || cur()?.desc.key !== 'show26';
+        if ($('show26-tokens-row').hidden) return;
+        const list = $('show26-tokens-list');
+        const signature = window.LauncherI18n.getLanguage() + info.read + info.playing + !!state.changingTokens + JSON.stringify(info.careers);
+        if (list.dataset.shown === signature) return;
+        list.dataset.shown = signature;
+        list.textContent = '';
+        // While the game is open nothing is read: the lines from before, or only the reason.
+        if (!info.read || !info.careers.length)
+            list.appendChild(make('p', 'set-help', t(info.read ? 'show26Tokens.none' : 'show26Progress.playing')));
+        else info.careers.forEach((career, index) => {
+            const line = make('div', 'career-line');
+            const text = make('span', '', [career.title, careerDate(career.saved),
+                career.tokens === undefined ? '' : t('show26Tokens.count', { n: tokenNumber(career.tokens) })].filter(Boolean).join(' · '));
+            text.id = 'show26-career-' + index;
+            line.appendChild(text);
+            const actions = make('div', 'actions');
+            const button = (action, callback) => {
+                const element = make('button', 'btn btn-secondary', t('show26Tokens.' + action));
+                element.type = 'button';
+                element.id = `show26-career-${index}-${action}`;
+                element.disabled = !!state.changingTokens;
+                element.setAttribute('aria-describedby', text.id);
+                actions.appendChild(element);
+                bind(element.id, 'click', callback);
+            };
+            line.appendChild(actions);
+            list.appendChild(line);
+            if (career.undo !== undefined) button('undo', () => undoTokens(career));
+            button('set', () => setTokens(career));
+        });
+    }
+
+    // Until the careers are there: they are read in the background, and not while the game is open.
+    async function followCareers() {
+        state.careersAgain = true;
+        if (state.followingCareers) return;
+        state.followingCareers = true;
+        try {
+            while (onShow26Settings()) {
+                const refresh = state.careersAgain;
+                state.careersAgain = false;
+                let info;
+                try {
+                    info = await run('get-show26-careers', { refresh });
+                    if (!info) break;
+                    takeCareers(info);
+                } catch (error) { console.error(error); } // asked again
+                if (info?.reading) await sleep(200);
+                else if (!info || info.asking || info.playing || info.blocked) {
+                    await sleep(2000);
+                    state.careersAgain = true;
+                } else if (!state.careersAgain) break;
+            }
+        } finally {
+            state.followingCareers = false;
+        }
+    }
+
+    function answerTokens(problem, text) {
+        const own = ['damaged', 'unknown', 'another', 'number'];
+        const message = !problem ? text : ['playing', 'space'].includes(problem) ? t('show26Progress.' + problem) :
+            t('show26Tokens.' + (own.includes(problem) ? problem : 'failed'));
+        status('show26-tokens-result', message);
+        window.showToast(message, problem ? 'error' : 'success');
+    }
+
+    async function changeCareer(career, command, payload, done) {
+        if (state.changingTokens) return;
+        state.changingTokens = true;
+        status('show26-tokens-result', '');
+        paintCareers();
+        let started = false, info = null;
+        try {
+            started = await run(command, { id: career.id, ...payload });
+            info = await run('get-show26-careers');
+            while (started && info?.busy) {
+                await sleep(150);
+                info = await run('get-show26-careers');
+            }
+        } finally {
+            state.changingTokens = false;
+            paintCareers();
+        }
+        takeCareers(info);
+        answerTokens(started && info ? info.result : info?.playing ? 'playing' : 'failed', done);
+        const index = (state.show26Careers?.careers || []).findIndex(({ id }) => id === career.id);
+        if (index >= 0) $(`show26-career-${index}-set`)?.focus({ preventScroll: true });
+        refreshProgress().catch(console.error); // a copy was made before and after
+        await followCareers();
+    }
+
+    async function setTokens(career) {
+        status('show26-tokens-result', ''); // the answer to what was asked before
+        if (career.problem) return answerTokens(career.problem);
+        if (state.show26Careers.playing) return answerTokens('playing');
+        const tokens = await askTokens();
+        if (tokens === null) return;
+        await changeCareer(career, 'set-show26-tokens', { tokens: String(tokens) }, t('show26Tokens.saved', { n: tokenNumber(tokens) }));
+    }
+
+    async function undoTokens(career) {
+        status('show26-tokens-result', '');
+        if (state.show26Careers.playing) return answerTokens('playing');
+        const date = careerDate(career.undo);
+        const choice = await window.showMessageBox(t('show26Tokens.undo'), t('show26Tokens.undoAsk', { date }),
+            [t('show26Tokens.goBack'), { label: t('show26Tokens.cancel'), cancel: true, focus: true }]);
+        if (choice === 0) await changeCareer(career, 'undo-show26-tokens', {}, t('show26Tokens.undone', { date }));
+    }
+
+    // Resolves with the number, or null on Cancel.
+    function askTokens() {
+        const dialog = $('tokens-dialog'), input = $('tokens-number'), opener = document.activeElement;
+        input.value = tokenNumber(mostTokens);
+        status('tokens-error', '');
+        dialog.hidden = false;
+        dialog.removeAttribute('inert');
+        input.focus();
+        input.select?.();
+        return new Promise(resolve => {
+            const finish = value => {
+                $('tokens-save').removeEventListener('click', save);
+                $('tokens-cancel').removeEventListener('click', cancel);
+                input.removeEventListener('keydown', keys);
+                dialog.hidden = true;
+                dialog.setAttribute('inert', '');
+                if (opener?.isConnected) opener.focus?.();
+                resolve(value);
+            };
+            const save = () => {
+                // "25,000" and "25 000" as well, but not "2,5".
+                const digits = input.value.trim().replace(/[,\s](?=\d{3}(\D|$))/g, '');
+                if (/^\d{1,6}$/.test(digits) && Number(digits) <= mostTokens) return finish(Number(digits));
+                status('tokens-error', t('show26Tokens.number'));
+                input.focus();
+            };
+            const cancel = () => finish(null);
+            const keys = event => {
+                if (event.key !== 'Enter' && event.key !== 'Escape') return;
+                event.preventDefault();
+                (event.key === 'Enter' ? save : cancel)();
+            };
+            $('tokens-save').addEventListener('click', save);
+            $('tokens-cancel').addEventListener('click', cancel);
+            input.addEventListener('keydown', keys);
+        });
+    }
+
     // The game makes a new cache at the next start. Asked for after a start that failed because of it, or in Settings.
     async function rebuildGraphicsCache(tile) {
         if (state.rebuildingCache) return;
@@ -2378,6 +2560,7 @@
         if (tile.desc.key !== 'show26') return;
         tile.progressInfo = tile.game.setUp ? await askProgress() : null;
         paintProgressOffer(tile);
+        if (tile.game.setUp) tellInterrupted().catch(console.error);
         // The package hasn't answered yet whether it brings saves back: ask until it has, less often after a while.
         if (tile.progressInfo?.keeper !== 'asking' || tile.askingKeeper) return;
         tile.askingKeeper = (async () => {
@@ -2878,6 +3061,7 @@
         $('show26-shadows-row').hidden = true;
         $('show26-spread-lighting-row').hidden = true;
         $('show26-progress-row').hidden = true;
+        $('show26-tokens-row').hidden = true;
         $('show26-cache-row').hidden = !preview;
         if (preview) {
             state.refreshRenderSize = true;
@@ -2889,7 +3073,11 @@
             paintRenderSize();
             status('show26-progress-result', '');
             status('show26-cache-result', '');
+            status('show26-tokens-result', state.tokensInterrupted ? t('show26Tokens.interrupted') : '');
+            state.tokensInterrupted = false;
+            state.show26Careers = null;
             refreshProgress().catch(console.error);
+            followCareers().catch(console.error);
             await followRenderSize();
         } else {
             $('resolution').disabled = true;

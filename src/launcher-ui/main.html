@@ -554,6 +554,13 @@
                                 </div>
                                 <button type="button" class="btn btn-secondary" id="show26-cache-rebuild" data-i18n="show26Cache.button" aria-describedby="show26-cache-help show26-cache-result">Rebuild the graphics cache</button>
                             </div>
+                            <div class="set-row" id="show26-tokens-row" hidden>
+                                <div>
+                                    <span class="set-name" id="show26-tokens-label" data-i18n="show26Tokens.label">Road to the Show tokens</span>
+                                    <div id="show26-tokens-list" role="group" aria-labelledby="show26-tokens-label"></div>
+                                    <p class="set-help" id="show26-tokens-result" role="status" hidden></p>
+                                </div>
+                            </div>
                             <div class="set-row" id="show26-progress-row" hidden>
                                 <div>
                                     <label for="show26-progress-copy" data-i18n="show26Progress.label">Copies of your progress</label>
@@ -937,6 +944,19 @@
             <div class="actions">
                 <button id="zip-password-cancel" type="button" class="btn btn-secondary" data-escape data-i18n="common.cancel">Cancel</button>
                 <button id="zip-password-submit" type="button" class="btn btn-primary" data-i18n="mods.password.install">Install</button>
+            </div>
+        </section>
+    </div>
+    <div id="tokens-dialog" class="scrim" hidden inert>
+        <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="tokens-title" aria-describedby="tokens-ask tokens-kept">
+            <h2 id="tokens-title" data-i18n="show26Tokens.set">Set tokens</h2>
+            <p class="hint" id="tokens-ask" data-i18n="show26Tokens.ask">How many tokens? 0 to 25,000. Spend them in the game under Tools.</p>
+            <input id="tokens-number" class="path" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="12" aria-labelledby="tokens-title" aria-describedby="tokens-ask tokens-error" data-autofocus>
+            <p id="tokens-error" class="hint error-text" role="alert" hidden></p>
+            <p class="small faint" id="tokens-kept" data-i18n="show26Tokens.kept">A copy of your career from before is kept. You can set tokens again at any time.</p>
+            <div class="actions">
+                <button id="tokens-cancel" type="button" class="btn btn-secondary" data-escape data-i18n="show26Tokens.cancel">Cancel</button>
+                <button id="tokens-save" type="button" class="btn btn-primary" data-i18n="show26Tokens.save">Save</button>
             </div>
         </section>
     </div>
