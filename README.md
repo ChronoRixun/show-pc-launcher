@@ -1,7 +1,5 @@
 # show-pc launcher
 
-> **Still on launcher 1.9.15 (Stable)?** There, a game's updates and graphics are in the launcher's own **Settings**, under **Updates** and **Game**. The copies of your MLB The Show 26 progress and **Start over** come with 1.9.16. Until then, make your own copy of your saves before you delete or move the launcher's folder.
-
 A Windows launcher for PC ports of MLB The Show games. Play your own copies of **MLB The Show 20**, **21**, **22**, **23** and **24** (PS4) and **MLB The Show 26** (PS5) on PC, plus **International Classic**, our edition of Show 24 with 16 national teams. Each game has its own tile. The launcher sets each game up from your own game files and starts a native game engine. Games with Diamond Dynasty also use a local server. It is an unofficial, non-commercial fan project. It is not affiliated with or endorsed by Sony Interactive Entertainment, San Diego Studio, Major League Baseball or the MLB Players Association. The launcher never downloads or distributes game files: you need your own copy of each game you play.
 
 Download the newest release from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases/latest).
