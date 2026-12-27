@@ -1,6 +1,7 @@
 #include "records.hpp"
 #include "bootstrap_update_fixture.hpp"
 #include "update_fixture.hpp"
+#include <utils/retry_access.hpp>
 #include <utils/wine_mount.hpp>
 
 #include <Windows.h>
@@ -258,8 +259,7 @@ namespace versions
         }
         if (!error)
         {
-            if (MoveFileExW(extended(temp).c_str(), extended(file).c_str(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+            if (utils::replace_file(extended(temp).c_str(), extended(file).c_str())) return true;
             error = GetLastError();
         }
         DeleteFileW(extended(temp).c_str());

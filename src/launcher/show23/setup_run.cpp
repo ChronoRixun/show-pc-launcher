@@ -73,7 +73,7 @@ namespace show23
 
         bool rename_item(const fs::path& from, const fs::path& to) noexcept
         {
-            try { return MoveFileExW(extended(from).c_str(), extended(to).c_str(), MOVEFILE_WRITE_THROUGH) != FALSE; }
+            try { return move_finished(extended(from), extended(to)); }
             catch (...) { return false; }
         }
 

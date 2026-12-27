@@ -96,7 +96,7 @@ namespace parts
 
         bool move(const fs::path& from, const fs::path& to)
         {
-            return MoveFileExW(extended(from).c_str(), extended(to).c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
+            return show23::input_paths::move_finished(extended(from), extended(to));
         }
 
         void fixture_cut(const fs::path& bundle, std::string_view label)

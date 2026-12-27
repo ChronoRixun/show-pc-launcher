@@ -18,7 +18,7 @@ namespace show26_cache
 
         bool move(const fs::path& from, const fs::path& to)
         {
-            return MoveFileExW(paths::extended(from).c_str(), paths::extended(to).c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
+            return paths::move_finished(paths::extended(from), paths::extended(to));
         }
     }
 

@@ -1,8 +1,10 @@
 #include "versioned_update_files.hpp"
+#include "show23/input_paths.hpp"
 #include "tools/archive.hpp"
 #include <brand.hpp>
 #include <versions/update_fixture.hpp>
 
+#include <utils/retry_access.hpp>
 #include <versions/records.hpp>
 #include <Windows.h>
 
@@ -322,7 +324,7 @@ namespace versioned_update_files
         }
         const auto receipt = root_ / (name + ".launcher.json");
         if (!versions::plain_path(receipt, true) || !versions::plain_path(manifest) ||
-            !MoveFileExW(manifest.c_str(), receipt.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            !utils::replace_file(manifest.c_str(), receipt.c_str()))
             return "Could not save the verified release manifest.";
 
         if (arrival)
@@ -342,7 +344,7 @@ namespace versioned_update_files
             marker_ = nullptr;
             if (!DeleteFileW((folder_ / ".writing").c_str())) return "Could not close the partial version.";
             versions::fixture::kill_at(root_.parent_path(), "U5-before-rename");
-            if (!MoveFileExW(folder_.c_str(), (root_ / name).c_str(), MOVEFILE_WRITE_THROUGH))
+            if (!show23::input_paths::move_finished(folder_, root_ / name))
                 return "Could not publish the verified launcher version folder.";
             owns_folder_ = false;
             versions::fixture::kill_at(root_.parent_path(), "U5-after-rename");

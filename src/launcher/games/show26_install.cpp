@@ -321,7 +321,7 @@ namespace show26_install
 
         bool move(const fs::path& from, const fs::path& to)
         {
-            return MoveFileExW(paths::extended(from).c_str(), paths::extended(to).c_str(), MOVEFILE_WRITE_THROUGH);
+            return paths::move_finished(paths::extended(from), paths::extended(to));
         }
 
         // Files of the player's game may be the only copy: the folder stays, and trying again later changes nothing.

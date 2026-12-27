@@ -7,6 +7,7 @@
 #include "show23/input_paths.hpp"
 #include "show23/setup_run.hpp"
 #include <utils/string.hpp>
+#include <versions/records.hpp>
 
 #include <Windows.h>
 #include <atomic>
@@ -433,6 +434,47 @@ TEST(offline_demos_require_seven_digests_the_metadata_fields_and_both_data_floor
         }
         CHECK(valid());
     }
+}
+
+TEST(small_records_are_replaced_once_another_program_lets_go)
+{
+    using namespace std::chrono_literals;
+    using clock = std::chrono::steady_clock;
+    namespace paths = show23::input_paths;
+    fixture f;
+    f.file(L"records/selection.json", "old");
+    f.file(L"records/pointer.txt", "old");
+    const auto folder = f.root / "records", selection = folder / "selection.json", pointer = folder / "pointer.txt";
+    const auto text = [](const fs::path& file)
+    {
+        std::ifstream input(file, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input), {});
+    };
+    const auto only_two = [&] { return std::distance(fs::directory_iterator(folder), fs::directory_iterator{}) == 2; };
+    const auto held = [&](const fs::path& file, const auto how_long, const auto& write)
+    {
+        tests::held_file other([&] { return file; });
+        other.sharing = FILE_SHARE_READ;
+        other();
+        CHECK(other.file != INVALID_HANDLE_VALUE);
+        std::jthread release([&] { std::this_thread::sleep_for(how_long); other.release(); });
+        return write();
+    };
+    const auto by_name = [&](const char* value) { return paths::atomically_write(paths::inspect(folder), "selection.json", value); };
+    const auto record = [&](const char* value) { return versions::write_record(pointer, value); };
+
+    // Held for a moment: the new text is there.
+    CHECK(held(selection, 700ms, [&] { return by_name("new"); }) && text(selection) == "new");
+    CHECK(held(pointer, 700ms, [&] { return record("new"); }) && text(pointer) == "new");
+    // Held for longer: the old text stays whole and nothing is left beside it.
+    auto start = clock::now();
+    CHECK(!held(selection, 3500ms, [&] { return by_name("newer"); }) && text(selection) == "new");
+    CHECK(!held(pointer, 3500ms, [&] { return record("newer"); }) && text(pointer) == "new");
+    CHECK(clock::now() - start < 12s && only_two());
+    // Any other reason ends it at once: a place with a second name is never replaced.
+    CHECK(CreateHardLinkW((f.root / "second").c_str(), selection.c_str(), nullptr));
+    start = clock::now();
+    CHECK(!by_name("newer") && clock::now() - start < 1s && text(selection) == "new" && only_two());
 }
 
 TEST(finished_files_and_folders_are_renamed_once_another_program_lets_go)
