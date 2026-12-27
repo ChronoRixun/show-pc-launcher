@@ -6,6 +6,7 @@
 #include "part_manifest.hpp"
 #include "part_store.hpp"
 #include "release_source.hpp"
+#include "show23/input_paths.hpp"
 #include "tools/checked_download.hpp"
 #include "commands/downloaded_zip_commands.hpp"
 #include "versioned_start.hpp"
@@ -415,7 +416,7 @@ namespace launcher_update
                         state_.speed = speed;
                     }, cancelled);
                 if (!download_error.empty()) return download_error;
-                if (!MoveFileExW(partial_zip.c_str(), zip.c_str(), MOVEFILE_WRITE_THROUGH))
+                if (!show23::input_paths::move_finished(partial_zip, zip, cancelled))
                     return "Could not stage the verified launcher ZIP.";
                 checked_download::forget_resume(partial_zip);
             }
