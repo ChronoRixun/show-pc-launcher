@@ -539,7 +539,8 @@ namespace commands::show26_preview
             }, files.empty() ? checked_download::download_file : nullptr);
             const auto missing = result.error.empty() ? 0 : sets::missing_bytes(cache_root(), offer.set);
             std::lock_guard lock(mutex);
-            work = {};
+            // A download is over with its task, so that the page doesn't read "downloading" once more in between.
+            if (setup) work = {};
             kept_bytes.reset();
             missing_parts = missing;
             return result;
@@ -2264,6 +2265,7 @@ namespace commands::show26_preview
                 pending_render.reset();
                 render_waiting_for_play = false;
                 active = task::none;
+                work = {};
                 if (operation == task::reset) start_over::finish();
             });
             active = operation;
