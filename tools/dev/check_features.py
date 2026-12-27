@@ -1748,7 +1748,33 @@ def show26_tokens(work, exe, env, name):
                 open_game_graphics(launcher, "show26")
                 on.result(interrupted)
                 on.picture(f"interrupted-{language}")
-            evidence[language] = {"set": 25000, "undone": 300, "backAfterCut": True}
+            # The same cut, but the game was started past the launcher and has put an older version there.
+            (saves / mine).rename(root / "ours")
+            put(mine, "good-0-tokens", "Joe Random, Catcher, Spring Game 1", evening - 2 * 86400)
+            shutil.copytree(saves / mine, root / "older", copy_function=shutil.copy2)
+            shutil.rmtree(saves / mine)
+            (root / "ours").rename(saves / mine)
+            with opened() as (launcher, on):
+                careers(launcher)
+                expect(launcher.command("set-show26-tokens", {"id": mine, "tokens": "4321"}), True)
+                expect(launcher.wait_command("get-show26-careers", lambda value: not value["busy"])["result"], "")
+            kept = max((install / "run.tokens-undo" / mine).iterdir())
+            work_folder.parent.mkdir()
+            kept.rename(work_folder)
+            (saves / mine).rename(work_folder / "new")
+            (root / "older").rename(saves / mine)
+            with opened() as (launcher, on):
+                open_game_graphics(launcher, "show26")
+                on.result(question)
+                on.shown("document.getElementById('show26-tokens-list').textContent.includes(" + json.dumps(question) + ")")
+                on.picture(f"older-{language}")
+                expect(tokens(), 0)
+                on.click("show26-career-1-undo")  # the older one comes after the other career
+                on.shown("document.getElementById('message-box').classList.contains('visible')")
+                launcher.evaluate("document.querySelector('#message-box .mb-buttons button').click()")
+                on.result(back)
+                expect(tokens(), 300)
+            evidence[language] = {"set": 25000, "olderIsSaid": True, "undone": 300, "backAfterCut": True}
 
         # An update and a clean-up leave the careers from before alone, and Undo still works.
         with opened() as (launcher, on):
@@ -1766,14 +1792,22 @@ def show26_tokens(work, exe, env, name):
             launcher.command("cleanup-show26")
             launcher.wait_command("get-show26", lambda value: not value["busy"])
             expect(tokens(), 777)
-            expect([(entry.get("tokens"), entry.get("undo")) for entry in careers(launcher)], [(777, int(evening)), (None, None)])
-            expect(launcher.command("undo-show26-tokens", {"id": mine}), True)
+            listed = careers(launcher)
+            expect([(entry.get("tokens"), entry.get("undo")) for entry in listed], [(777, int(evening)), (None, None)])
+            shown = {key: listed[0][key] for key in ("id", "copy", "state")}
+            # Without what the page has shown, or for something else than that, nothing happens.
+            expect(launcher.command("undo-show26-tokens", {"id": mine}), False)
+            expect(launcher.command("undo-show26-tokens", {**shown, "state": "0" * 64}), True)
+            expect(launcher.wait_command("get-show26-careers", lambda value: not value["busy"])["result"], "failed")
+            expect(tokens(), 777)
+            expect(launcher.command("undo-show26-tokens", shown), True)
             expect(launcher.wait_command("get-show26-careers", lambda value: not value["busy"])["result"], "")
             expect(tokens(), 300)
             evidence["afterUpdateAndCleanUp"] = 300
         log = "\n".join(logs)
-        expect([log.count("Show 26 careers: " + text) for text in ("set tokens, done", "undo, done", "a change was cut off, the career is as before")],
-               [3, 3, 2])
+        expect([log.count("Show 26 careers: " + text) for text in ("set tokens, done", "undo, done", "a change was cut off, the career is as before",
+                                                               "a change was cut off, an older career is there, ours is kept")],
+               [5, 5, 2, 2])
         for private in ("Joe Random", "Sam Sample", "MADE", "TESTER"):
             assert private not in log, private
     return evidence

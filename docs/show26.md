@@ -82,9 +82,27 @@ After each session, once the game and its server have ended, the launcher copies
 **MLB The Show 26 > Settings > Road to the Show tokens** lists the careers in `run/_sd/savedata/CARR…`, the one saved last first, and sets their Show Tokens (0 to 25,000). It is there for installs with a multipart package that lists `save-keeper-v1`. The code is `show26_careers.cpp`.
 
 - What is changed: two bytes in the unpacked `SAVE_000`, and `META`, its SHA-256. `TITLE` and the file times stay, because the game goes by them. A career is read only if everything fits: exactly these three files, `META`, one complete zlib stream, the size, the beginning and the list of tables of a known game version. Any other career is refused, so a game update that changes the format can't lead to a wrong write.
-- The order: a copy of the whole progress first ([Progress copies](#progress-copies)); no copy, no change. The new career is written to a staging folder beside the run, flushed, read back, unpacked and compared: only the two bytes may differ. The staging folder becomes `run.tokens`. Then two renames: the old career to `run.tokens/<career>/old`, the new one into its place. At last the old one goes to `run.tokens-undo/<career>/<number>/old`, and the progress is copied again. Nothing of this lies below `_sd` (the game takes every folder there for a save) or in the run.
-- After a cut: `run.tokens` exists only while a change is under way. The launcher looks for it when it opens and before anything uses the run. If the new career isn't in its place yet, the old one goes back and Settings says so. If it is, the change is finished. A career that is there without being ours stays, and **Undo** leads to the old one. While `run.tokens` exists, no progress is copied and none is put back.
-- **Undo** puts the career from before the newest change back in the same way, also after more games. It is refused when the first or last name in the save is another one. It isn't undone itself, but the career it replaces is kept as well. The launcher never deletes anything in `run.tokens-undo`; it goes with the launcher's folder.
+- The order: a copy of the whole progress first ([Progress copies](#progress-copies)); no copy, no change. The new career is made in memory, then a staging folder beside the run gets the record (`change.json`: slot, the career's own ID, the time, and the SHA-256 of all three files before and after) and the new career, flushed, read back, unpacked and compared: only the two bytes may differ. The staging folder becomes `run.tokens`. After one more look whether the game runs come two renames: the old career to `run.tokens/<career>/old`, the new one into its place. What is said then goes only by what is really in the game's folder. At last everything goes to `run.tokens-undo/<career>/<number>`, and the progress is copied again. Nothing of this lies below `_sd` (the game takes every folder there for a save) or in the run.
+- After a cut: `run.tokens` exists only while a change is under way, whichever file in it is lost. The launcher looks for it when it opens and before anything uses the run. While it exists, no progress is copied and none is put back. *Whole*: exactly three files, `META` fits, known version. *Broken*: a file is missing or `META` doesn't fit. The first line that fits counts:
+
+  | In the game's folder | Otherwise | What happens |
+  |---|---|---|
+  | anything | a link or something that can't be opened | nothing, not over, no start if nobody is there |
+  | can't be read, not broken | | nothing, not over |
+  | whole, the changed one or the one from before | | over |
+  | whole, nothing of ours moved yet | | over, it was played on |
+  | whole, another ID | | stays, ours is kept |
+  | whole, surely later than ours | | stays, ours is kept |
+  | whole, anything else | | stays, ours is kept, the player is told and **Undo** leads to ours |
+  | missing | deleted in the game after the change (`_sd/kept/<save>.deleted.<time>`), or the whole run is gone | over, ours is kept |
+  | missing or broken | the game keeps a whole one itself that is surely later than ours | nothing, not over: the game brings it back at its start |
+  | missing or broken | `old` is whole and the one in the record | it goes back; a broken one is moved aside |
+  | missing or broken | else `new` is | that one goes in |
+  | broken | neither | nothing, not over |
+  | missing | neither | nothing, not over, no start |
+
+  *Surely later*: the same ID, not fewer `DAYS_PLAYED`, and a later file time of `SAVE_000`. Without a readable record a whole career still goes back, but isn't offered for **Undo**.
+- **Undo** puts the career from before the newest change back in the same way, also after more games. The page sends which copy and which career it has shown; if either is another one now, nothing happens. It needs the same career ID on both sides; the player's name proves nothing. It isn't undone itself, but the career it replaces is kept as well. The launcher never deletes anything in `run.tokens-undo`; it goes with the launcher's folder.
 - While the game may be open, nothing is read or written: the run lock, the save keeper's lock (`_sd/kept/keeper.lock` or `logs/save-keeper.lock`, opened only if it is there) and a look at the running programs.
 - Tests: `show26_careers_tests.cpp` (made-up careers, built in the test; the expected results in `src/tests/fixtures/show26_careers/cases.json` come from another program), `show26_tokens.test.js`, and `python -B tools/dev/check_features.py --show26-tokens`. `show-pc-tests.exe --career real <run> <store> <career> <tokens|undo|back|list>` runs the same code on a copy of a real career.
 
