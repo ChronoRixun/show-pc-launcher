@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.17-beta.3 (Beta)
+
+- **MLB The Show 15, by Kelvin Quida (Beta):** its own page in the launcher, with Diamond Dynasty to play alone on your PC. The download comes straight from Kelvin Quida's GitHub page; the launcher checks that it's exactly the version we looked at.
+- **About this port:** every game's page says who makes the PC version and what its engine is based on, with links to those projects.
+
 ## 1.9.17-beta.2 (Beta)
 
 - **MLB The Show 22, Diamond Dynasty (Beta):** ready for a coming MLB The Show 22 beta that brings its own local Diamond Dynasty server. **MLB The Show 22 > Cards** downloads the card list from the publisher's public website.
