@@ -1,6 +1,6 @@
 """Rebuild the game tile art: one card and one sidebar thumb per game.
 
-    python art/tiles/build.py              # every game the launcher lists (show20, show23, show24, show26)
+    python art/tiles/build.py              # every game the launcher lists (LISTED below)
     python art/tiles/build.py 20 26        # only the years named
 
 The art is original: shapes, gradients and SVG noise filters, one shared layout (floodlight
@@ -32,7 +32,7 @@ BROWSERS = [os.environ.get("LAUNCHER_ART_BROWSER", ""),
             os.path.join(os.environ.get("ProgramFiles", ""), "Google", "Chrome", "Application", "chrome.exe"),
             os.path.join(os.environ.get("ProgramFiles(x86)", ""), "Microsoft", "Edge", "Application", "msedge.exe")]
 # The games the launcher lists, by the year their art is drawn for.
-LISTED = {"20": "show20", "21": "show21", "22": "show22", "23": "show23", "24": "show24", "26": "show26"}
+LISTED = {"15": "show15", "16": "show16", "20": "show20", "21": "show21", "22": "show22", "23": "show23", "24": "show24", "26": "show26"}
 
 FONT_B64 = base64.b64encode(open(FONT, "rb").read()).decode()
 FONT_CSS = ("@font-face{font-family:'OswaldTile';font-weight:200 700;"
@@ -43,6 +43,16 @@ LICENCE_NOTE = ("<!-- Original artwork for the show-pc launcher. Font: Oswald, (
 # ---------------------------------------------------------------- palettes
 # Each year borrows the colour scheme of that year's game, never its logo or images.
 YEARS = {
+    # 15 and 16 are ports by another author (docs/outside-games.md). Their colours and shapes are our own and
+    # come from neither game, and the author's art can replace them.
+    "15": dict(  # a day game: clear sky blue, broad sunbeams and a mown outfield
+        name="MLB The Show 15", bg=("#1C86CF", "#3FA9E8", "#0A4478"), light=False,
+        num_fill="#FFF8E4", num_shadow="#0B3A66", num_echo="#BFE6FF", text="#EAF6FF",
+        accent="#FFD23F", accent2="#BFE6FF", line="#F4FBFF", cone="#FFFFFF"),
+    "16": dict(  # dusk: burnt orange into dark brown, with the seams of a ball
+        name="MLB The Show 16", bg=("#B4480F", "#E8761E", "#3A1406"), light=False,
+        num_fill="#FFF4E6", num_shadow="#4A1A07", num_echo="#FFD0A0", text="#FFE9D2",
+        accent="#FFC766", accent2="#FFD0A0", line="#FFF1E0", cone="#FFD9A8"),
     "20": dict(  # Show 20: near-black navy with red and royal-blue smoke, white outlined numerals
         name="MLB The Show 20", bg=("#05070F", "#0B1430", "#04050B"), light=False,
         num_fill="#F4F6FA", num_shadow="#B3122B", num_echo="#2F6BFF", text="#C9D3E6",
@@ -400,7 +410,52 @@ def texture_22(p, uid, w=W, h=H, seed=22):
     return "".join(out)
 
 
-TEXTURES = {"20": texture_20, "21": texture_21, "22": texture_22, "23": texture_23, "24": texture_24, "26": texture_26}
+def texture_15(p, uid, w=W, h=H, seed=15):
+    # Sunbeams fan out from above the light bank; low on the card the outfield is mown in two greens.
+    s = w / W
+    cx, cy = w * 0.5, -h * 0.05
+    out = []
+    for k in range(-9, 10):
+        if k % 2:
+            a, b = math.radians(90 + k * 9.5 - 4.4), math.radians(90 + k * 9.5 + 4.4)
+            r = h * 1.6
+            out.append(f'<polygon points="{cx:.1f},{cy:.1f} {cx + r * math.cos(a):.1f},{cy + r * math.sin(a):.1f} '
+                       f'{cx + r * math.cos(b):.1f},{cy + r * math.sin(b):.1f}" fill="#FFFFFF" opacity="0.13"/>')
+    top = h * 0.735
+    field = f"M 0 {top:.1f} Q {w / 2:.1f} {top - 62 * s:.1f} {w} {top:.1f} L {w} {h} L 0 {h} Z"
+    out.append(f'<defs><clipPath id="{uid}field"><path d="{field}"/></clipPath></defs>'
+               f'<g clip-path="url(#{uid}field)"><rect y="{top - 80 * s:.1f}" width="{w}" height="{h}" fill="#1F7A45"/>')
+    for k in range(-8, 9, 2):  # mowing stripes, narrow far away and wide near home plate
+        x0, x1 = k * 17 * s, k * 78 * s
+        out.append(f'<polygon points="{cx + x0:.1f},{top - 62 * s:.1f} {cx + x0 + 17 * s:.1f},{top - 62 * s:.1f} '
+                   f'{cx + x1 + 78 * s:.1f},{h} {cx + x1:.1f},{h}" fill="#2F9A58"/>')
+    out.append("</g>")
+    return "".join(out)
+
+
+def texture_16(p, uid, w=W, h=H, seed=16):
+    # Two large ball seams curve in from the sides, over long low bands of evening light.
+    s = w / W
+    out = []
+    for y, tall, col, op in ((0.30, 0.10, "#FFB45C", 0.20), (0.47, 0.07, "#FFD08A", 0.16), (0.62, 0.13, "#7A2508", 0.45),
+                             (0.80, 0.20, "#4A1605", 0.55)):
+        out.append(f'<polygon points="0,{h * y:.1f} {w},{h * (y - 0.045):.1f} {w},{h * (y - 0.045 + tall):.1f} 0,{h * (y + tall):.1f}" '
+                   f'fill="{col}" opacity="{op}"/>')
+    r = h * 0.62
+    for side in (-1, 1):
+        cx, cy = w / 2 + side * (w * 0.40 + r), h * 0.44
+        out.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="none" stroke="#FFF1E0" stroke-opacity="0.75" stroke-width="{4 * s:.1f}"/>')
+        for k in range(-17, 18):  # the stitches, each a small V over the seam
+            a = (math.pi if side > 0 else 0) + k * 0.062
+            x, y = cx + r * math.cos(a), cy + r * math.sin(a)
+            nx, ny, tx, ty = math.cos(a), math.sin(a), side * math.sin(a), -side * math.cos(a)  # both seams point up
+            for way in (-1, 1):
+                out.append(f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{x + (way * nx * 19 + tx * 9) * s:.1f}" y2="{y + (way * ny * 19 + ty * 9) * s:.1f}" '
+                           f'stroke="#A81414" stroke-width="{5 * s:.1f}" stroke-linecap="round"/>')
+    return "".join(out)
+
+
+TEXTURES = {"15": texture_15, "16": texture_16, "20": texture_20, "21": texture_21, "22": texture_22, "23": texture_23, "24": texture_24, "26": texture_26}
 
 
 # ---------------------------------------------------------------- card / thumb

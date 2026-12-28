@@ -4,6 +4,7 @@
 #include "check_inputs_cli.hpp"
 #include "package_setup_tests.hpp"
 #include "play_session_tests.hpp"
+#include "outside_play_tests.hpp"
 #include "versions_tests.hpp"
 #include <versions/records.hpp>
 #include "show23/card_import.hpp"
@@ -125,6 +126,8 @@ int wmain(const int argc, wchar_t** argv)
         if (action == L"first" || action == L"second") return write_properties_fixture(action);
         if (!action.starts_with(L"properties_")) return 2;
     }
+    if (argc > 1 && std::wstring_view(argv[1]).starts_with(L"--game=")) return outside_program(argc, argv);
+    if (argc > 1 && std::wstring_view(argv[1]).starts_with(L"--outside-server=")) return outside_server_program(argc, argv);
     if (argc >= 3 && std::wstring_view(argv[1]) == L"--logger-probe") return logger_probe(argv[2]);
     if (argc == 4 && std::wstring_view(argv[1]) == L"--open-zip")
     {

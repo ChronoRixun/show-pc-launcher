@@ -224,6 +224,113 @@ TEST(portable_switch_leaves_show26_and_its_saves_in_both_places)
     CHECK(read(local / save) == "one season");
 }
 
+TEST(portable_switch_takes_the_saves_of_outside_games_along)
+{
+    fixture f;
+    const auto local = f.root / "local";
+    const auto portable = f.root / "portable";
+    write(local / "user" / "settings.json", "settings");
+    write(local / "outside-saves" / "fixture1" / "gamedata" / "save.dat", "progress");
+    write(local / "outside-saves" / "fixture1" / "season.log", "a save can have any name");
+    write(local / "outside" / "fixture1" / "versions" / "0.5.0" / "program" / "Example.exe", "a download");
+    write(portable / "outside-saves" / "fixture1" / "gamedata" / "save.dat", "older");
+    CHECK(commands::switch_data_root(local, portable, true, true) == nullptr);
+    CHECK(read(portable / "outside-saves" / "fixture1" / "gamedata" / "save.dat") == "progress");
+    CHECK(read(portable / "outside-saves" / "fixture1" / "season.log") == "a save can have any name");
+    CHECK(!fs::exists(portable / "outside"));
+    // The old place keeps its files, and the way back brings the newer save along.
+    CHECK(read(local / "outside-saves" / "fixture1" / "gamedata" / "save.dat") == "progress");
+    write(portable / "outside-saves" / "fixture1" / "gamedata" / "save.dat", "further");
+    CHECK(commands::switch_data_root(portable, local, false, true) == nullptr);
+    CHECK(read(local / "outside-saves" / "fixture1" / "gamedata" / "save.dat") == "further");
+
+    // A link among the saves stops the change before anything is selected.
+    const auto elsewhere = f.root / "elsewhere";
+    write(elsewhere / "file.txt", "not ours");
+    CHECK(junction(local / "outside-saves" / "fixture1" / "linked", elsewhere));
+    CHECK(commands::switch_data_root(local, portable, true, true) != nullptr);
+    CHECK(!fs::exists(portable / "portable.marker"));
+}
+
+TEST(portable_switch_leaves_out_what_an_outside_game_copies_again_by_itself)
+{
+    const fixture f;
+    const auto local = f.root / "local", portable = f.root / "portable";
+    const auto data = fs::path("outside-saves") / "fixture1" / "dev_hdd0" / "game" / "TEST00016_R" / "USRDIR";
+    for (const auto* name : {"MLBPS3_GD.WAD", "MLBPS3_GD.WAD.HDR", "MLBPS3_EXT.WAD", "MLBPS3_EXT.WAD.HDR"}) write(local / data / name, "from the player's own copy");
+    write(local / data / "season.sav", "progress");
+    write(local / "outside-saves" / "fixture1" / "MLBPS3_GD.WAD", "only a name"); // anywhere else it may be a save
+    write(portable / data / "MLBPS3_GD.WAD", "there from before");
+    CHECK(!commands::switch_data_root(local, portable, true, true));
+    CHECK(read(portable / data / "season.sav") == "progress" && read(portable / "outside-saves" / "fixture1" / "MLBPS3_GD.WAD") == "only a name");
+    std::size_t large{};
+    for (const auto& entry : fs::recursive_directory_iterator(portable)) large += entry.path().filename() == "MLBPS3_EXT.WAD";
+    CHECK(!large && fs::exists(local / data / "MLBPS3_EXT.WAD"));
+}
+
+TEST(portable_switch_never_overwrites_other_saves_of_outside_games)
+{
+    fixture f;
+    const auto local = f.root / "local", portable = f.root / "portable";
+    const auto here = local / "outside-saves", there = portable / "outside-saves";
+    write(local / "user" / "settings.json", "settings");
+    for (const auto* name : {"fixture1", "fixture2", "fixture3"}) write(here / name / "save.dat", "same");
+    write(here / "fixture1" / "deep" / "season.dat", "mine");
+    write(there / "fixture1" / "deep" / "season.dat", "other");  // differs
+    write(there / "fixture1" / "save.dat", "same");
+    write(there / "fixture2" / "save.dat", "same");              // the same
+    write(there / "fixture3" / "save.dat", "same");
+    write(there / "fixture3" / "more.dat", "only there");        // would be mixed
+    write(there / "fixture4" / "save.dat", "nothing moves here");
+    const auto names = [](const fs::path& folder)
+    {
+        std::vector<std::string> found;
+        for (const auto& entry : fs::directory_iterator(folder)) found.push_back(entry.path().filename().string());
+        std::ranges::sort(found);
+        return found;
+    };
+    const auto kept = [&](const std::string& game)
+    {
+        for (const auto& name : names(there)) if (name.starts_with(game + ".kept-")) return there / name;
+        return fs::path{};
+    };
+    // Every file with its content, without the folders' times: a rename and back changes those.
+    const auto files = [](const fs::path& folder)
+    {
+        std::map<fs::path, std::string> found;
+        for (const auto& entry : fs::recursive_directory_iterator(folder))
+            found[entry.path().lexically_relative(folder)] = entry.is_directory() ? "folder" : read(entry.path());
+        return found;
+    };
+    const auto before = files(portable), source = files(local);
+
+    // Something has one of the saves there open, so they can't be kept: nothing changes, also not for fixture1.
+    {
+        const input_paths::handle open(CreateFileW((there / "fixture3" / "more.dat").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+            OPEN_EXISTING, 0, nullptr));
+        CHECK(static_cast<bool>(open));
+        CHECK(commands::switch_data_root(local, portable, true, true) != nullptr);
+        CHECK(files(portable) == before && files(local) == source);
+    }
+    // They could be kept, but then a save can't be copied: the ones there get their place back.
+    {
+        const input_paths::handle open(CreateFileW((here / "fixture3" / "save.dat").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr));
+        CHECK(static_cast<bool>(open));
+        CHECK(commands::switch_data_root(local, portable, true, true) != nullptr);
+    }
+    {
+        auto after = files(portable);
+        for (const auto* added : {"user", "user/settings.json"}) after.erase(fs::path(added).make_preferred());
+        CHECK(after == before && files(local) == source && !fs::exists(portable / "portable.marker"));
+    }
+
+    CHECK(commands::switch_data_root(local, portable, true, true) == nullptr);
+    CHECK(names(there).size() == 6 && files(local) == source);
+    CHECK(files(there / "fixture1") == files(here / "fixture1") && files(there / "fixture3") == files(here / "fixture3"));
+    CHECK(read(kept("fixture1") / "deep" / "season.dat") == "other" && read(kept("fixture3") / "more.dat") == "only there");
+    CHECK(kept("fixture2").empty() && read(there / "fixture4" / "save.dat") == "nothing moves here");
+}
+
 TEST(mod_folder_resolution_checks_identity_directory_type_and_links)
 {
     fixture f;

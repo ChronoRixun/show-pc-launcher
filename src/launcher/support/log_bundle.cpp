@@ -1022,7 +1022,11 @@ namespace support
         }
         std::ranges::stable_sort(literals, std::greater{}, [](const redaction& known) { return known.value.size(); });
         redactor names(literals);
-        const auto clean = [&](const std::string& text) { return hide_folders(names.apply(text)); };
+        const auto clean = [&](const std::string& text)
+        {
+            const auto hidden = hide_folders(names.apply(text));
+            return options.mask_key_values ? hide_key_values(hidden) : hidden;
+        };
         // Both parts hold whole lines, and the redactor works line by line.
         const auto clean_log = [&](log_text& log) { log.head = clean(log.head); log.tail = clean(log.tail); };
         std::vector<entry> entries;

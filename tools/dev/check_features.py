@@ -30,6 +30,7 @@ from types import SimpleNamespace
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 import feature_runs
+import outside_games_check
 import winzip_aes
 from launcher_cdp import LOOPBACK, TIMEOUT_SCALE, attach, scaled, session
 from native import dummy_edition_originals
@@ -9380,6 +9381,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
     report.check("show23-play-after-cards", lambda: show23_play_after_cards(work, exe, env, name, packager))
     report.check("show23-card-pictures", lambda: show23_card_pictures(work, exe, env, name, packager))
     report.check("signed-test-kit", lambda: signed_test_kit(work, exe, env, name, packager))
+    report.check("outside-games", lambda: outside_games_check.check(work, exe, env, name, SCREENSHOTS))
     return finish_run(report, work, keep_run)
 
 

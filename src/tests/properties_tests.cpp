@@ -115,6 +115,8 @@ TEST(properties_missing_file_and_unicode_data_folder)
     CHECK(!props::load("channel"));
     CHECK(save("channel", "beta"));
     CHECK(props::load("channel") == "beta");
+    const auto values = props::load_list({"missing", "channel"});
+    CHECK(values.size() == 2 && !values[0] && values[1] == "beta" && props::load_list({}).empty());
     CHECK(no_staged_files());
 }
 

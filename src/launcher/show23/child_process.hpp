@@ -24,6 +24,10 @@ namespace show23
                    HANDLE input, HANDLE output, HANDLE error, bool console_hidden,
                    std::span<const environment_entry> overrides = {}, std::wstring_view ignored_prefix = {},
                    std::wstring_view ignored_name = {});
+        // As the first start, without every inherited variable that begins with one of `ignored_prefixes`.
+        bool start_filtered(const fs::path& executable, const fs::path& directory, std::span<const std::wstring> arguments,
+                            HANDLE input, HANDLE output, bool console_hidden, std::span<const environment_entry> overrides,
+                            std::span<const std::wstring> ignored_prefixes);
         bool running() const;
         DWORD id() const;
         input_paths::handle open_job_process(DWORD pid) const;
@@ -31,6 +35,8 @@ namespace show23
         bool stop() noexcept;
 
     private:
+        bool launch(const fs::path& executable, const fs::path& directory, std::span<const std::wstring> arguments,
+                    HANDLE input, HANDLE output, HANDLE error, bool console_hidden, std::wstring environment);
         input_paths::handle process_;
         input_paths::handle job_;
     };

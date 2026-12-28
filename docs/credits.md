@@ -1,6 +1,7 @@
 # Credits and bundled software
 
 - [mlb_pc](https://github.com/victorgbd/mlb_pc) by victorgbd and its contributors is the basis of the native game engines. The bundled MLB The Show 23 engine is built from its source with the changes for that game, in the [`engine/` folder of ChronoRixun/show23-pc](https://github.com/ChronoRixun/show23-pc/tree/main/engine); see `LICENSES/engine/SOURCE.txt` in the portable version folder for the exact commit. The MLB The Show 24 engine is built from [ChronoRixun/show24-pc](https://github.com/ChronoRixun/show24-pc) (branch `show24-local`); its download carries its own `SOURCE.txt`, licence and notices.
+- MLB The Show 15 (PC version) and its local Diamond Dynasty server: [Kelvin Quida](https://github.com/kelvin-quida/mlb-15-recomp), BSD-3-Clause. Offered in the launcher, not made or hosted by us.
 - This launcher is adapted from [Ultimate Legends](https://github.com/ChronoRixun/ultimate-legends), which descends from the [CB Servers Launcher](https://github.com/CBServers/cb-launcher) and the [XLabs Launcher](https://github.com/XLabsProject/launcher).
 - [showdd.io](https://www.showdd.io/), a community card database, was a reference during research for which cards past Chase Packs and Diamond Duos featured. The software does not use it.
 

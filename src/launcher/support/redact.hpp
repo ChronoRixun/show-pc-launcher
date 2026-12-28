@@ -62,6 +62,9 @@ namespace support
     // folders and a file's own name stay. Placeholders in square brackets are left alone.
     std::string hide_folders(const std::string& text);
 
+    // Replaces every run of exactly 32 hexadecimal digits by "[hidden value]".
+    std::string hide_key_values(const std::string& text);
+
     // The last component of a UTF-8 path ("D:\Games\Sample Game\" -> "Sample Game"); a drive root as is.
     std::string folder_name(const std::string& path);
 }

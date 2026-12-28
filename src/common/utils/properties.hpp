@@ -29,6 +29,8 @@ namespace utils::properties
     // False while the settings file is there but can't be read. A missing file is fine: nothing was saved yet.
     bool readable();
     std::vector<std::optional<std::string>> load_many(std::initializer_list<std::string_view> names);
+    // The same for names that are put together at run time.
+    std::vector<std::optional<std::string>> load_list(const std::vector<std::string>& names);
     bool store(const std::string& name, const std::string& value);
     bool store_many(std::initializer_list<std::pair<std::string_view, std::string_view>> entries);
     // Stores a whole number unless the settings already have the same or a higher one. They are read and
