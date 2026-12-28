@@ -81,7 +81,7 @@
         const withdrawn = status.withdrawn ? t('outside.withdrawn', { version: status.installed }) + ' ' : '';
         if (lacks) return withdrawn + lacks;
         if (status.list === 'needsLauncher') return withdrawn + t('outside.needsLauncher', { version: status.needsVersion, launcher: status.needsLauncher });
-        if (withdrawn) return (withdrawn + (status.list === 'notOffered' && !status.previous && !status.offline ? t('outside.noOther') : '')).trim();
+        if (withdrawn) return (withdrawn + (status.list === 'notOffered' && (!status.previous || status.previousWithdrawn) && !status.offline ? t('outside.noOther') : '')).trim();
         // With damaged files nothing "still works"; what to do is said below.
         if (status.damaged && !status.latest) return '';
         if (status.latest) return t(status.installed ? 'outside.update' : 'outside.first', { version: status.latest, size: megabytes(status.size), game: name });
@@ -115,7 +115,9 @@
         setText('outside-status', statusText(status, desc.displayName));
         const lacks = !!lackText(status);
         $('outside-status').classList.toggle('outside-error', lacks && !working(status));
-        setText('outside-error', ERRORS.has(status.error) ? t('outside.error.' + status.error) : '');
+        // Without our list a damaged version can't be repaired, and neither it nor a withdrawn one "still works".
+        setText('outside-error', !ERRORS.has(status.error) ? '' : status.error !== 'list' ? t('outside.error.' + status.error) :
+            status.damaged ? t('outside.end.programLater') : t('outside.error.list') + (status.withdrawn ? '' : ' ' + t('outside.error.listStillWorks')));
 
         setText('outside-kept', status.kept ? t('outside.kept', { folder: status.kept }) : '');
         // The game itself runs without its local server; only the mode that needs it doesn't.

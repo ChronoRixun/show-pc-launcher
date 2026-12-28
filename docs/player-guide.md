@@ -82,6 +82,8 @@ Inside each game's install folder:
 | Imported special cards | `data\import-cache\` |
 | Preparation, engine, server and card-import logs | `data\logs\` |
 
+**MLB The Show 15** (by Kelvin Quida) keeps its saves and its Diamond Dynasty progress in the launcher's own data folder, under `outside-saves\show15`. **Open the saves folder** on its page shows it. Copy that folder before you delete or uninstall the launcher.
+
 Back up `data\profiles` together with the install's `manifests` folder to keep your progress and runtime records. Next to `show-pc.exe`, the launcher keeps its settings and embedded browser logs under `show-pc\user\`. **Support → Open logs folder** opens `show-pc\data\logs\`, which contains the launcher log.
 
 ## MLB The Show 20

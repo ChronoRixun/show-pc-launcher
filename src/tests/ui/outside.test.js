@@ -104,8 +104,22 @@ test('outside games: an unreadable list offers nothing and keeps the installed v
     const view = open({ status: { installed: '0.4.0' }, after: { 'check-outside': { list: 'unavailable', error: 'list' } } });
     await show(view);
     assert.equal(view.id('outside-download').hidden, true);
-    assert.match(view.id('outside-error').textContent, /nothing new to offer/);
+    assert.equal(view.id('outside-error').textContent, "We couldn't read our list of checked versions, so there's nothing new to offer. Try again later. An installed version still works.");
     assert.equal(view.id('outside-version').textContent, 'Version 0.4.0 installed');
+});
+
+test('outside games: without the list, nothing damaged or withdrawn is said to work', async () => {
+    const after = { 'check-outside': { list: 'unavailable', error: 'list' } };
+    const damaged = open({ status: { installed: '0.4.0', damaged: true }, after });
+    await show(damaged);
+    assert.match(damaged.id('outside-error').textContent, /files are damaged or missing.*can't be repaired right now/);
+    const withdrawn = open({ status: { installed: '0.4.0', withdrawn: true }, after });
+    await show(withdrawn);
+    assert.match(withdrawn.id('outside-error').textContent, /Try again later\.$/);
+    // The version before was withdrawn, too: nothing to go back to.
+    const both = open({ status: { installed: '0.5.0', withdrawn: true, list: 'notOffered', previous: '0.4.0', previousWithdrawn: true } });
+    await show(both);
+    assert.match(both.id('outside-status').textContent, /There's no other/);
 });
 
 test('outside games: a withdrawn version is named, with the way out when there is one', async () => {
