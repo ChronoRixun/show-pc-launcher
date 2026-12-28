@@ -602,8 +602,9 @@ namespace commands::outside_commands
                 if (!problem.empty()) log(entry, "server", problem);
                 std::lock_guard lock(entry.mutex);
                 entry.server = problem.empty() ? "ready" : problem == outside::needs_folder ? "needsFolder" : "failed";
-            }});
+            }, .untouched = [&] { return outside::extra_file(*installed).empty(); }});
             utils::logger::write("outside games: {}: {} ended: {}, code {}", entry.game->game, installed->version, outside::name(result.end), result.code);
+            if (result.end == outside::play_end::extra) return damaged("extra", outside::extra_file(*installed));
             if (result.end == outside::play_end::library || result.end == outside::play_end::savesBusy)
             {
                 std::lock_guard lock(entry.mutex);

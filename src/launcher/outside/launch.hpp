@@ -61,6 +61,7 @@ namespace outside
         copy,       // 3: the game copy wasn't found or can't be opened
         unexpected, // anything else
         library,    // a program file lies at the top of the saves folder; nothing was started
+        extra,      // a foreign file lies beside the program since it was checked; nothing was started
         savesBusy,  // a file at the top of the saves folder can't be read right now; nothing was started
         launch,     // Windows could not start the program
         files       // a folder or the log can't be used
@@ -120,6 +121,9 @@ namespace outside
         // Only with a server, before the game starts: `problem` is empty when it is ready, else why the game starts
         // without it. `kept` says whether the player's progress there has a copy.
         std::function<void(const std::string& problem, bool kept)> served;
+        // Whether nothing foreign lies beside the program. Asked again before the server starts, when it just read the
+        // player's copy, and right before the game.
+        std::function<bool()> untouched;
     };
 
     play_result play(const play_request& request, const play_options& options);

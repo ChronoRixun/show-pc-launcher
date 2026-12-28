@@ -31,6 +31,7 @@ namespace outside
         fs::path data;           // <saves>/local-server
         fs::path log;            // written anew at every start
         std::wstring read_image{}; // what {read_image} stands for, or "" when the launcher has no reader
+        std::function<bool()> untouched{}; // whether nothing foreign lies beside the program; asked again after reading
         std::chrono::milliseconds prepare_wait{std::chrono::minutes(2)}, start_wait{std::chrono::seconds(30)};
     };
 

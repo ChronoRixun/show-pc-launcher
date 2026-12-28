@@ -450,13 +450,25 @@ TEST(outside_list_describes_the_server_beside_a_game)
     for (const auto* code : {"\"-c\",\"print(1)\"", "\"-cprint(1)\"", "\"-B\",\"-c\",\"print(1)\",\"{program}/server/server.py\"", "\"-Bc\",\"print(1)\"",
                              "\"-m\",\"http.server\"", "\"-\"", "\"-i\",\"{program}/server/server.py\"", "\"-X\",\"importtime\",\"{program}/server/server.py\"", "\"-X\",\"dev\",\"{program}/server/server.py\"",
                              "\"--version\"", "\"{game}/server.py\"", "\"{progress}/server.py\"", "\"{content}/server.py\"", "\"C:/server.py\"", "\"server.py\"",
-                             "\"{program}/../server.py\"", "\"{program}//server.py\"", "\"{program}/\"", "\"{program}server.py\"", "\"{read_image}\""})
+                             "\"{program}/../server.py\"", "\"{program}//server.py\"", "\"{program}/\"", "\"{program}server.py\"", "\"{read_image}\"",
+                             "\"{program}/server.py\"", "\"{program}/server/python/timeit.py\"", "\"{program}/server/python/python313.zip\"", "\"{program}/server/server\"",
+                             "\"{program}/other/server.py\"", "\"{program}/server/server.pyc\""})
     {
         CHECK(!server(replaced(good, script, code)));
         CHECK(!server(replaced(good, "\"-B\",\"{program}/server/read.py\"", code)));
         if (std::string_view(code) != "\"{read_image}\"") CHECK(!server(replaced(good, "\"from_image\":[]", std::string("\"from_image\":[") + code + "]")));
     }
     CHECK(!server(replaced(good, "[" + script + ",\"--port\",\"{port}\"]", "[]")));
+    // No word after it names another place on this PC, in the network or beside the program.
+    for (const auto* word : {"\\\\\\\\pc\\\\share", "//pc/share", "/etc", "C:/x", "file://x", "{content}/../x", "--out={program}/server", "{program}", "--out=/x"})
+    {
+        CHECK(!server(replaced(good, "\"--port\"", std::string("\"") + word + "\"")));
+        CHECK(!server(replaced(good, "\"--online\"", std::string("\"") + word + "\"")));
+        CHECK(!server(replaced(good, "\"{game}\"]", std::string("\"{game}\",\"") + word + "\"]")));
+        CHECK(!server(replaced(good, "\"from_image\":[]", std::string("\"from_image\":[\"{read_image}\",\"") + word + "\",\"{content}\"]")));
+    }
+    for (const auto* own : {"--game={content}", "--eboot=x", "--data=x"}) CHECK(!server(replaced(good, "\"--online\"", std::string("\"") + own + "\"")));
+    CHECK(!server(replaced(good, "\"from_image\":[]", "\"from_image\":[\"{read_image}\",\"{game}\",\"{content}\",\"x\"]")));
     // What comes after the file is the file's own business. A disc image is read by the launcher's own reader.
     CHECK(server(replaced(good, "\"--port\"", "\"-c\"")).has_value());
     CHECK(server(replaced(good, "\"from_image\":[]", "\"from_image\":[\"-B\",\"{read_image}\",\"{game}\",\"{content}\"]")).has_value());

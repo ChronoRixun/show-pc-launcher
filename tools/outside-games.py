@@ -112,13 +112,27 @@ def check_server(server, where):
                 raise Failure(f"{where}: {field} has a text the launcher refuses: {value!r}")
             elif re.search(r"[{}]", re.sub(r"\{(" + "|".join(sorted(SERVER_WORDS[field])) + r")\}", "", value)):
                 raise Failure(f"{where}: {field} has a word in braces the launcher doesn't know there: {value!r}")
-    for field in ("arguments", "from_folder", "from_image"):
-        # The launcher's rule: the list starts files of the checked ZIP and has no code of its own.
-        first = next((value for value in server[field] if value != "-B"), None)
-        own = field == "from_image" and first == "{read_image}"
-        if not own and (first is not None or server[field] or field == "arguments") and not (
-                first and first.startswith("{program}/") and all(PLAIN_NAME.fullmatch(part) for part in first[10:].split("/"))):
-            raise Failure(f"{where}: {field} must start with a file of the ZIP, {{program}}/..., and only -B may stand before it")
+    # The launcher's rule: the list starts the author's own scripts, which lie in the folder the server lies in, and
+    # has no code of its own. No word after the script names another place on the PC, in the network or beside the program.
+    folder = "{program}/" + program.split("/")[0] + "/"
+    for field in ("arguments", "from_folder", "from_image", "game_arguments"):
+        words = server[field]
+        while field != "game_arguments" and words[:1] == ["-B"]:
+            words = words[1:]
+        if field == "from_image" and words[:1] == ["{read_image}"]:
+            if words[1:] != ["{game}", "{content}"]:
+                raise Failure(f"{where}: after {{read_image}} come {{game}} and {{content}}, nothing else")
+            continue
+        if field != "game_arguments" and (server[field] or field == "arguments"):
+            script = words[0] if words else ""
+            if "/" not in program or not script.startswith(folder) or not script.endswith(".py") or not PLAIN_NAME.fullmatch(script[len(folder):]):
+                raise Failure(f"{where}: {field} must start with a script of the ZIP, {folder}....py, and only -B may stand before it")
+            words = words[1:]
+        for word in words:
+            if re.search(r"[\\:]|\.\.|//|^/|=/|\{program\}", word):
+                raise Failure(f"{where}: {field} may not name another place: {word!r}")
+            if field == "game_arguments" and re.match(r"--(game|eboot|data)", word):
+                raise Failure(f"{where}: {word!r} is the launcher's own argument")
     if not any("{progress}" in value for value in server["arguments"]):
         raise Failure(f"{where}: without {{progress}} the player's progress would lie in the program's folder")
     if server["content"] and not server["from_folder"] and not server["from_image"]:

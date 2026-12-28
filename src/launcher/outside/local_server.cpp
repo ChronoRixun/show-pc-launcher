@@ -283,6 +283,8 @@ namespace outside
                 if (!has_content(unfinished / name) || !MoveFileExW(paths::extended(unfinished / name).c_str(), paths::extended(content / name).c_str(),
                                                                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
                     return "reading the player's copy gave no " + name;
+            // Python loads what lies beside its script. The files of the ZIP are locked, but others can be added.
+            if (request.untouched && !request.untouched()) return "reading the player's copy left a file beside the program";
         }
 
         const winsock network;

@@ -5,6 +5,7 @@
 #include <rapidjson/writer.h>
 
 #include <initializer_list>
+#include <array>
 #include <limits>
 #include <set>
 
@@ -154,22 +155,28 @@ namespace outside
         {
             return !text.empty() && text.size() <= 200 && std::ranges::all_of(text, [](const char c) { return c >= ' ' && c <= '~' && c != '"'; });
         };
-        // The list must not be able to run code of its own, only files of the checked ZIP. So what the program
-        // starts with is such a file, and before it stands nothing but -B (Python writes no files of its own).
-        const auto starts_a_file = [&](const std::vector<std::string>& arguments, const bool reader)
+        const auto harmless = [](const std::string& entry)
+        {
+            return entry.find_first_of("\\:") == entry.npos && entry.find("..") == entry.npos && entry.find("//") == entry.npos && entry.front() != '/' &&
+                entry.find("=/") == entry.npos && entry.find("{program}") == entry.npos;
+        };
+        // The list must not be able to run code of its own, only the author's own scripts. So the first word is a .py
+        // directly in the folder the server lies in, where no tools of Python itself are ("server/python/python.exe"
+        // starts "{program}/server/x.py"), and before it stands nothing but -B (Python writes no files of its own).
+        // The words after it name no other place on this PC or in the network, and not the program's folder.
+        const auto starts_a_script = [&](const std::vector<std::string>& arguments, const bool reader)
         {
             const auto first = std::ranges::find_if(arguments, [](const std::string& entry) { return entry != "-B"; });
             if (first == arguments.end()) return arguments.empty();
-            if (reader && *first == read_image_word) return true;
-            constexpr std::string_view folder = "{program}/";
-            if (!first->starts_with(folder)) return false;
-            for (std::size_t start = folder.size(); start <= first->size();)
-            {
-                const auto end = (std::min)(first->find('/', start), first->size());
-                if (!plain_name(std::string_view(*first).substr(start, end - start))) return false;
-                start = end + 1;
-            }
-            return true;
+            // The launcher's own reader gets the image and the place for what it reads, nothing else.
+            if (reader && *first == read_image_word) return std::vector<std::string>(first + 1, arguments.end()) == std::vector<std::string>{"{game}", "{content}"};
+            const auto folder = "{program}/" + result.program.substr(0, result.program.find('/') + 1);
+            return folder != "{program}/" && first->starts_with(folder) && first->ends_with(".py") && plain_name(std::string_view(*first).substr(folder.size())) &&
+                std::all_of(first + 1, arguments.end(), harmless);
+        };
+        const auto for_the_game = [&](const std::string& entry)
+        {
+            return harmless(entry) && std::ranges::none_of(std::array{"--game", "--eboot", "--data"}, [&](const char* own) { return entry.starts_with(own); });
         };
         result.program = text(value, "program");
         result.ready = text(value, "ready");
@@ -184,8 +191,8 @@ namespace outside
             !list("arguments", result.arguments, argument) || !list("game_arguments", result.game_arguments, argument) ||
             !list("from_folder", result.from_folder, argument) || !list("from_image", result.from_image, argument) ||
             !list("content", result.content, plain_name)) return std::nullopt;
-        if (result.arguments.empty() || !starts_a_file(result.arguments, false) || !starts_a_file(result.from_folder, false) ||
-            !starts_a_file(result.from_image, true)) return std::nullopt;
+        if (result.arguments.empty() || !starts_a_script(result.arguments, false) || !starts_a_script(result.from_folder, false) ||
+            !starts_a_script(result.from_image, true) || !std::ranges::all_of(result.game_arguments, for_the_game)) return std::nullopt;
         return result;
     }
 

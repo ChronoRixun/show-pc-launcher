@@ -153,7 +153,7 @@ namespace outside
 
     const char* name(const play_end value)
     {
-        return std::array{"finished", "stopped", "memory", "eboot", "copy", "unexpected", "library", "savesBusy", "launch", "files"}[static_cast<std::size_t>(value)];
+        return std::array{"finished", "stopped", "memory", "eboot", "copy", "unexpected", "library", "extra", "savesBusy", "launch", "files"}[static_cast<std::size_t>(value)];
     }
 
     game_data look_at_game_data(const fs::path& game, const fs::path& saves, const std::string_view title_id)
@@ -265,13 +265,14 @@ namespace outside
             const auto data = request.saves / "local-server";
             const bool kept = keep_progress(data / "progress", data / "progress-copies");
             const auto problem = server.start({*request.server, request.version, request.program.parent_path(), request.game, request.image, data,
-                                               request.logs / (L"server-" + log.filename().native().substr(5)), request.read_image}, options.stop);
+                                               request.logs / (L"server-" + log.filename().native().substr(5)), request.read_image, options.untouched}, options.stop);
             if (problem == "cancelled") return {play_end::stopped, 0, log};
             serving = problem.empty();
             if (options.served) options.served(problem, kept);
             given.insert(given.end(), server.game_arguments().begin(), server.game_arguments().end());
         }
 
+        if (request.server && options.untouched && !options.untouched()) return {play_end::extra, 0, log};
         // As late as possible, right before the start.
         if (auto saves = check_saves(request.saves); saves.end != play_end::finished) return {saves.end, 0, log, std::move(saves.found)};
         show23::child_process child;

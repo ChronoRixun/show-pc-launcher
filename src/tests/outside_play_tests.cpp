@@ -292,6 +292,20 @@ TEST(outside_play_starts_the_game_without_a_server_that_fails)
     fails("isn't in the package");
 }
 
+TEST(outside_server_and_game_stay_off_when_a_file_appears_beside_the_program)
+{
+    served_stage game("exit 0");
+    int asked = 0;
+    game.options.untouched = [&] { return ++asked == 0; }; // the reader left something
+    CHECK(game.play().end == outside::play_end::extra && game.problem.find("left a file beside the program") != std::string::npos);
+    CHECK(!fs::exists(game.progress / "seen.txt") && !fs::exists(game.request.saves / "arguments.txt"));
+    // Content is there now, so nothing is read; the server itself left something.
+    asked = 0;
+    CHECK(game.play().end == outside::play_end::extra && asked == 1 && !fs::exists(game.request.saves / "arguments.txt"));
+    game.options.untouched = [] { return true; };
+    CHECK(game.play().end == outside::play_end::finished && game.problem.empty() && fs::exists(game.request.saves / "arguments.txt"));
+}
+
 TEST(outside_server_reads_a_disc_image_only_with_the_launchers_own_reader)
 {
     served_stage game("exit 0");
