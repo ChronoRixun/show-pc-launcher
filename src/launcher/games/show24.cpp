@@ -97,6 +97,7 @@ namespace games
         .play = ::show24::play,
         .build_launch_plan = ::show24::build_launch_plan,
         .roster_saves = roster_save_layout{"savedata/1/CUSA43942", true},
+        .port = {"ChronoRixun", "mlb_pc", "victorgbd", "victorgbd/mlb_pc"},
     };
 
     bool show24intl_listed()

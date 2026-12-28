@@ -68,6 +68,114 @@ function show26Page(wine, status = {}, otherGames = []) {
     return open({ 'get-games': [preview, ...otherGames], 'get-show26': status, 'get-show26-play': { phase: 'idle' } });
 }
 
+test('about: the final Home panel follows the selected record and sends keys only', async () => {
+    const games = ['show20', 'show21', 'show22', 'show23', 'show24', 'show24intl', 'show26', 'newGame'].map(key => ({
+        key, displayName: 'Game ' + key, author: key === 'newGame' ? 'Another author' : 'ChronoRixun',
+        ...(['show24', 'show24intl'].includes(key) ? { base: 'mlb_pc', baseAuthor: 'victorgbd' } : {})
+    }));
+    const { id, clock, sent, document } = open({ 'get-games': [
+        ...games, fixture, { key: 'outside', author: 'Author', ownAboutPanel: true }
+    ] });
+    await clock.advance(0);
+    const panel = id('about-port');
+    assert.equal(panel.parentNode, document.querySelector('.home-details'));
+    assert.equal(panel.parentNode.children.slice(-1)[0], panel);
+    for (const game of games) {
+        id(game.key).click();
+        await clock.advance(0);
+        assert.equal(panel.hidden, false);
+        assert.equal(id('about-author').textContent, game.displayName + ' for PC is made by ' + game.author + '.');
+        assert.equal(id('about-base').hidden, !game.base);
+        if (!game.base) assert.equal(id('about-base').textContent, '');
+        if (game.base) {
+            assert.equal(id('about-base').textContent, "It's based on mlb_pc by victorgbd.");
+            const link = id('about-base').querySelector('button');
+            assert.equal(link.textContent, 'mlb_pc');
+            link.click();
+            await clock.advance(0);
+            assert.deepEqual({ ...sent('open-project').at(-1).payload }, { game: game.key, base: true });
+        }
+        const star = id('about-star');
+        assert.equal(star.querySelector('use').getAttribute('href'), '#icon-star');
+        assert.equal(star.querySelector('svg').parentNode, star.querySelector('button').parentNode);
+        star.querySelector('button').click();
+        await clock.advance(0);
+        assert.deepEqual({ ...sent('open-project').at(-1).payload }, { game: game.key, base: false });
+    }
+    for (const key of ['fixture', 'outside']) {
+        id(key).click();
+        await clock.advance(0);
+        assert.equal(panel.hidden, true);
+    }
+});
+
+test('about: controller and keyboard reach the base and project in order, then Support has its own link', async () => {
+    const { id, clock, window, document, sent } = open({ 'get-games': [
+        { ...show23, key: 'show24', author: 'ChronoRixun', base: 'mlb_pc', baseAuthor: 'victorgbd' }
+    ] });
+    await clock.advance(0);
+    const nav = window.FocusNav;
+    const base = id('about-base').querySelector('button');
+    const star = id('about-star').querySelector('button');
+    const launcher = id('launcher-star').querySelector('button');
+    const order = [id('manage-updates'), base, star, id('open-community'), launcher];
+    nav.setRectSource(element => {
+        const top = order.indexOf(element) * 40;
+        return { left: 200, right: 320, top, bottom: top + 30, width: 120, height: 30 };
+    });
+    id('manage-updates').focus();
+    nav.press('ArrowDown');
+    assert.equal(document.activeElement, base);
+    nav.press('ArrowDown');
+    assert.equal(document.activeElement, star);
+    nav.press('Enter');
+    await clock.advance(0);
+    assert.deepEqual({ ...sent('open-project').at(-1).payload }, { game: 'show24', base: false });
+    id('support').click();
+    await clock.advance(0);
+    assert.equal(id('launcher-star').parentNode, id('open-community').closest('.panel'));
+    id('open-community').focus();
+    nav.press('ArrowDown', 'key');
+    assert.equal(document.activeElement, launcher);
+    nav.press('Enter');
+    await clock.advance(0);
+    assert.deepEqual({ ...sent('open-project').at(-1).payload }, { game: 'launcher', base: false });
+});
+
+test('about: external panels can supply their own star action', async () => {
+    const { window, document, clock } = open();
+    await clock.advance(0);
+    const line = document.createElement('p');
+    let calls = 0;
+    window.paintStarLine(line, () => ++calls);
+    assert.equal(line.textContent, 'Enjoying it? A star helps other players find it.  Star it on GitHub');
+    line.querySelector('button').click();
+    assert.equal(calls, 1);
+});
+
+test('about: all four languages translate both lines, credits and heading', async () => {
+    const expected = {
+        en: ["About this port", "MLB The Show 24 for PC is made by ChronoRixun.", "It's based on mlb_pc by victorgbd.", "Enjoying it? A star helps other players find it.", "Star it on GitHub", "Enjoying the launcher? A star helps other players find it."],
+        fr: ["À propos de ce portage", "MLB The Show 24 pour PC est réalisé par ChronoRixun.", "Il est basé sur mlb_pc de victorgbd.", "Il vous plaît ? Une étoile aide les autres joueurs à le trouver.", "Donner une étoile sur GitHub", "Le lanceur vous plaît ? Une étoile aide les autres joueurs à le trouver."],
+        es: ["Acerca de este port", "MLB The Show 24 para PC es obra de ChronoRixun.", "Se basa en mlb_pc, de victorgbd.", "¿Te gusta? Una estrella ayuda a que otros jugadores lo encuentren.", "Ponle una estrella en GitHub", "¿Te gusta el iniciador? Una estrella ayuda a que otros jugadores lo encuentren."],
+        ru: ["Об этом порте", "MLB The Show 24 для ПК — работа ChronoRixun.", "В основе — mlb_pc от victorgbd.", "Нравится? Ваша звезда поможет другим игрокам найти игру.", "Поставить звезду на GitHub", "Нравится лаунчер? Ваша звезда поможет другим игрокам его найти."],
+    };
+    for (const [language, strings] of Object.entries(expected)) {
+        const { id, clock } = open({
+            'get-settings': { language },
+            'get-games': [{ key: 'show24', displayName: 'MLB The Show 24', author: 'ChronoRixun',
+                base: 'mlb_pc', baseAuthor: 'victorgbd' }]
+        });
+        await clock.advance(0);
+        assert.deepEqual([
+            id('about-port-title').textContent, id('about-author').textContent, id('about-base').textContent,
+            id('about-star').querySelector('span').textContent, id('about-star').querySelector('button').textContent,
+            id('launcher-star').querySelector('span').textContent
+        ], strings);
+        assert.equal(id('launcher-star').querySelector('button').textContent, strings[4]);
+    }
+});
+
 test('Wine replaces Show 26 setup with a Windows only notice', async () => {
     const view = show26Page(true);
     await view.clock.advance(0);

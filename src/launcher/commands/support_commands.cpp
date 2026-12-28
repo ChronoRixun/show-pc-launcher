@@ -512,6 +512,17 @@ namespace commands::support_commands
         response.AddMember("trimmed", trimmed, allocator);
     }
 
+    void write_port(rapidjson::Value& tile, rapidjson::Document::AllocatorType& a, const games::port_info& port)
+    {
+        if (!port.author || !*port.author) return;
+        tile.AddMember("author", rapidjson::StringRef(port.author), a);
+        if (!games::project_url(port, nullptr, true).empty())
+        {
+            tile.AddMember("base", rapidjson::StringRef(port.base), a);
+            tile.AddMember("baseAuthor", rapidjson::StringRef(port.base_author), a);
+        }
+    }
+
     void register_commands(cef::cef_ui& cef_ui, command_context&)
     {
         support::remember_display();

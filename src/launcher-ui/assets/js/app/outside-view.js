@@ -111,6 +111,12 @@
         $('outside-copy').textContent = t('outside.ownCopy', { id: desc.titleId, version: desc.playableVersion });
         setText('outside-original', desc.outside.original ? t('outside.original', { title: desc.outside.original }) : '');
         $('outside-source').textContent = t('outside.source', { author });
+        // Only anew for another game or language, so that the link keeps the focus while the page is painted.
+        const star = desc.key + ' ' + window.LauncherI18n.getLanguage();
+        if (view.star !== star && window.paintStarLine) {
+            view.star = star;
+            window.paintStarLine($('outside-star'), () => run('open-outside-page', { game: view.key, page: 'project' }));
+        }
         setText('outside-version', status.installed ? t('outside.installed', { version: status.installed }) : t('outside.notInstalled'));
         setText('outside-status', statusText(status, desc.displayName));
         const lacks = !!lackText(status);

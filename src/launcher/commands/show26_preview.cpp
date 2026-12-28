@@ -52,7 +52,7 @@ namespace commands::show26_preview
         namespace packages = show26_packages;
         namespace sets = show26_sets;
         namespace persistent = show26_install;
-        constexpr auto release_repo = "ChronoRixun/show26-pc";
+        using show26::release_repo;
         using release_channel::channel;
         using utils::string::path_to_utf8;
         using utils::string::utf8_to_path;
@@ -3081,6 +3081,7 @@ namespace commands::show26_preview
         add_text(tile, "key", show26::key, a);
         tile.AddMember("wine", utils::nt::is_wine_environment(), a);
         add_text(tile, "displayName", show26::title, a);
+        support_commands::write_port(tile, a, show26::port);
         add_text(tile, "titleId", show26::title_id, a);
         add_text(tile, "playableVersion", show26::game_version, a);
         const auto selected = read_selection();

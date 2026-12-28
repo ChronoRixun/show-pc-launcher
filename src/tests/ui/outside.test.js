@@ -108,6 +108,25 @@ test('outside games: an unreadable list offers nothing and keeps the installed v
     assert.equal(view.id('outside-version').textContent, 'Version 0.4.0 installed');
 });
 
+test('outside games: one panel says who makes the port, and its star line opens the author\u2019s project', async () => {
+    const view = open({ games: [show23, { ...outside, ownAboutPanel: true }], status: { installed: '0.4.0' } });
+    await show(view);
+    assert.equal(view.id('about-port').hidden, true);
+    assert.equal(view.id('outside-about-title').textContent, 'About this port');
+    const line = view.id('outside-star');
+    assert.match(line.textContent, /Enjoying it\? A star helps other players find it\..*Star it on GitHub/);
+    const link = line.querySelector('button');
+    link.click();
+    await settle();
+    assert.deepEqual({ ...view.sent('open-outside-page').at(-1).payload }, { game: 'fixture16', page: 'project' });
+    await view.window.OutsideView.refresh();
+    assert.equal(line.querySelector('button'), link, 'painting the page again keeps the link');
+    view.window.LauncherI18n.setLanguage('es');
+    view.window.LauncherI18n.applyStaticTranslations();
+    view.window.OutsideView.render();
+    assert.doesNotMatch(line.textContent, /Star it/);
+});
+
 test('outside games: the page says where the saves are when they go with the launcher', async () => {
     const beside = open({ status: { installed: '0.4.0', savesWithLauncher: true } });
     await show(beside);

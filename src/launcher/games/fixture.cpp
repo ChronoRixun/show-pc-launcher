@@ -84,6 +84,7 @@ namespace games
     {
         // The synthetic bundle follows the same layout and preparation protocol.
         auto game = show23;
+        game.port = {};
         game.key = "fixture";
         game.title_id = "TEST00000";
         game.display_name = "Fixture";

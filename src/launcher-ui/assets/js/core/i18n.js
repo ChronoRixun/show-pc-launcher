@@ -98,7 +98,6 @@
                 "credit": "PC version by {{author}}. Made and supported by {{author}}, not by The Show PC.",
                 "hasServer": "With Diamond Dynasty, played alone on this PC. The local server for it is {{author}}'s work too.",
                 "release": "What's new in {{version}}",
-                "about": "About this version",
                 "source": "The download comes straight from {{author}}'s own GitHub page. We check that it's the file we listed, but we didn't make it.",
                 "ownCopy": "You need your own copy of the PS3 game: US disc {{id}}, version {{version}}.",
                 "project": "Open the project page",
@@ -1511,6 +1510,15 @@
                 "locationHelp": "Installed keeps data in AppData. Portable keeps it next to the launcher.",
                 "offlineHelp": "Release checks and downloads are disabled after restarting in offline mode."
             },
+            "about": {
+                "title": "About this port",
+                "credit": "{{game}} for PC is made by {{author}}.",
+                "base": "It's based on {{base}} by {{baseAuthor}}.",
+                "port": "Enjoying it? A star helps other players find it.",
+                "star": "Star it on GitHub",
+                "launcher": "Enjoying the launcher? A star helps other players find it.",
+                "failed": "Could not open the project in your browser."
+            },
             "support": {
                 "title": "Support",
                 "diagnostics": "Diagnostics",
@@ -1772,7 +1780,6 @@
                 "credit": "Version PC par {{author}}. Créée et assistée par {{author}}, pas par The Show PC.",
                 "hasServer": "Avec Diamond Dynasty, à jouer seul sur ce PC. Le serveur local qui le permet est aussi l’œuvre de {{author}}.",
                 "release": "Nouveautés de la version {{version}}",
-                "about": "À propos de cette version",
                 "source": "Le téléchargement vient directement de la page GitHub de {{author}}. Nous vérifions que c’est bien le fichier de notre liste, mais nous ne l’avons pas créé.",
                 "ownCopy": "Il vous faut votre propre exemplaire du jeu PS3 : disque américain {{id}}, version {{version}}.",
                 "project": "Ouvrir la page du projet",
@@ -3185,6 +3192,15 @@
                     "failed": "L’opération sur la sauvegarde d’effectif a échoué."
                 }
             },
+            "about": {
+                "title": "À propos de ce portage",
+                "credit": "{{game}} pour PC est réalisé par {{author}}.",
+                "base": "Il est basé sur {{base}} de {{baseAuthor}}.",
+                "port": "Il vous plaît ? Une étoile aide les autres joueurs à le trouver.",
+                "star": "Donner une étoile sur GitHub",
+                "launcher": "Le lanceur vous plaît ? Une étoile aide les autres joueurs à le trouver.",
+                "failed": "Impossible d’ouvrir le projet dans votre navigateur."
+            },
             "support": {
                 "title": "Assistance",
                 "diagnostics": "Diagnostic",
@@ -3446,7 +3462,6 @@
                 "credit": "Versión para PC de {{author}}. {{author}} la crea y ofrece la ayuda, no The Show PC.",
                 "hasServer": "Incluye Diamond Dynasty para jugar en solitario en este PC. El servidor local que lo hace posible también es obra de {{author}}.",
                 "release": "Novedades de la versión {{version}}",
-                "about": "Acerca de esta versión",
                 "source": "La descarga viene directamente de la página de GitHub de {{author}}. Comprobamos que sea el archivo de nuestra lista, pero no lo hemos creado nosotros.",
                 "ownCopy": "Necesitas tu propia copia del juego de PS3: disco de EE. UU. {{id}}, versión {{version}}.",
                 "project": "Abrir la página del proyecto",
@@ -4859,6 +4874,15 @@
                     "failed": "No se pudo completar la operación de la plantilla guardada."
                 }
             },
+            "about": {
+                "title": "Acerca de este port",
+                "credit": "{{game}} para PC es obra de {{author}}.",
+                "base": "Se basa en {{base}}, de {{baseAuthor}}.",
+                "port": "¿Te gusta? Una estrella ayuda a que otros jugadores lo encuentren.",
+                "star": "Ponle una estrella en GitHub",
+                "launcher": "¿Te gusta el iniciador? Una estrella ayuda a que otros jugadores lo encuentren.",
+                "failed": "No se pudo abrir el proyecto en tu navegador."
+            },
             "support": {
                 "title": "Soporte",
                 "diagnostics": "Diagnóstico",
@@ -5120,7 +5144,6 @@
                 "credit": "Версия для ПК, автор: {{author}}. Её создаёт и поддерживает {{author}}, а не The Show PC.",
                 "hasServer": "Есть Diamond Dynasty для одиночной игры на этом ПК. Локальный сервер для него тоже создал автор: {{author}}.",
                 "release": "Что нового в версии {{version}}",
-                "about": "Об этой версии",
                 "source": "Файл загружается прямо со страницы автора ({{author}}) на GitHub. Мы проверяем, что это файл из нашего списка, но создали его не мы.",
                 "ownCopy": "Нужна ваша собственная копия игры для PS3: американский диск {{id}}, версия {{version}}.",
                 "project": "Открыть страницу проекта",
@@ -6479,6 +6502,15 @@
                     "busy": "Операция с сохранённым составом уже выполняется.",
                     "failed": "Не удалось завершить операцию с сохранённым составом."
                 }
+            },
+            "about": {
+                "title": "Об этом порте",
+                "credit": "{{game}} для ПК — работа {{author}}.",
+                "base": "В основе — {{base}} от {{baseAuthor}}.",
+                "port": "Нравится? Ваша звезда поможет другим игрокам найти игру.",
+                "star": "Поставить звезду на GitHub",
+                "launcher": "Нравится лаунчер? Ваша звезда поможет другим игрокам его найти.",
+                "failed": "Не удалось открыть проект в браузере."
             },
             "support": {
                 "title": "Поддержка",

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "port.hpp"
+
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -139,6 +141,7 @@ namespace games
         // offline-only-v1 part, service_shape the same game with the card-import-v1 part, whose server runs
         // beside the game. parts::server_shape picks one by the installed server part.
         const game_descriptor* service_shape = nullptr;
+        port_info port{};
     };
 
     extern const game_descriptor show23;
