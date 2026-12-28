@@ -1561,6 +1561,20 @@ def show26_korean_zip(work, exe, env, name):
     return evidence
 
 
+@contextlib.contextmanager
+def held_open(path):
+    """As another program that lets nobody else read this file."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.CreateFileW(str(path), 0x80000000, 0, None, 3, 0, None)
+    assert handle != wintypes.HANDLE(-1).value, (path, ctypes.get_last_error())
+    try:
+        yield
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def show26_tokens(work, exe, env, name):
     """Road to the Show tokens in Settings, on the page of a running launcher: the list, a change, Undo, an open game, a cut
     between the two renames, an update and a clean-up. Made-up careers (show26_careers_tests.cpp) and a stand-in package."""
@@ -1682,12 +1696,12 @@ def show26_tokens(work, exe, env, name):
             ("en", "26 December, 20:02", ("Saved: 25,000 tokens.", "Your career from 26 December, 20:02 is back.",
                                           "This career can't be read. Nothing was changed.", "Enter a whole number from 0 to 25,000.",
                                           "Go back to your career from 26 December, 20:02? Games played since then are lost.",
-                                          "Close MLB The Show 26 first, then try again.", "The change was interrupted.", "has a save that is missing now")),
+                                          "Close MLB The Show 26 first, then try again.", "has a save that is missing now")),
             ("es", "26 de diciembre, 20:02", ("Guardado: 25,000 tokens.", "Tu carrera del 26 de diciembre, 20:02 está de vuelta.",
                                               "No se puede leer esta carrera. No se cambió nada.", "Escribe un número entero de 0 a 25,000.",
                                               "¿Quieres volver a tu carrera del 26 de diciembre, 20:02? Se pierden los partidos jugados desde entonces.",
-                                              "Primero cierra MLB The Show 26 y vuelve a intentarlo.", "El cambio se interrumpió.", "tiene una partida que ahora falta"))):
-            saved, back, damaged, number, question, playing, interrupted, missing = words
+                                              "Primero cierra MLB The Show 26 y vuelve a intentarlo.", "tiene una partida que ahora falta"))):
+            saved, back, damaged, number, question, playing, missing = words
             shutil.rmtree(install / "run.tokens-undo", ignore_errors=True)
             put(mine, "good", "Joe Random, Catcher, Spring Game 2", evening)
             put(broken, "meta-wrong", "Sam Sample, Pitcher, Double-A", evening - 86400)
@@ -1714,12 +1728,23 @@ def show26_tokens(work, exe, env, name):
                 expect((before, tokens(), (saves / mine).stat().st_mtime), (300, 25000, evening))
                 expect(sorted(path.name for path in install.glob("run.tokens*")), ["run.tokens-undo"])
                 on.picture(f"saved-{language}")
+                # Another program holds both copies: no Undo at the moment, and that is said.
+                kept = next((install / "run.tokens-undo" / mine).iterdir())
+                again = "window.dispatchEvent(new Event('focus'))"
+                with held_open(kept / "before/SAVE_000"), held_open(kept / "old/SAVE_000"):
+                    launcher.evaluate(again)
+                    on.shown("!document.getElementById('show26-career-0-undo') && document.getElementById('show26-tokens-list')"
+                             ".textContent.includes(window.LauncherI18n.t('show26Tokens.held'))")
+                    on.picture(f"held-{language}")
+                launcher.evaluate(again)
+                on.shown("!!document.getElementById('show26-career-0-undo')")
                 on.click("show26-career-1-set")
                 on.result(damaged)
                 on.picture(f"error-{language}")
                 on.click("show26-career-0-undo")
                 on.shown("document.getElementById('message-box').classList.contains('visible') && "
-                         f"document.getElementById('message-box-content').textContent === {json.dumps(question)}")
+                         f"document.getElementById('message-box-content').textContent === [{json.dumps(question)}, "
+                         "window.LauncherI18n.t('show26Tokens.aside')].filter(Boolean).join('\\n')")
                 on.picture(f"undo-question-{language}")
                 launcher.evaluate("document.querySelector('#message-box .mb-buttons button').click()")
                 on.result(back)
@@ -1743,9 +1768,10 @@ def show26_tokens(work, exe, env, name):
             cut_off(4321, "old-out")
             assert not (saves / mine).exists()
             with opened() as (launcher, on):
-                notice = f"{interrupted} {question}"
-                says = "!document.getElementById('show26-tokens-notice').hidden && document.getElementById('show26-tokens-notice-text').textContent === "
-                on.shown(says + json.dumps(notice))
+                notice = ("[window.LauncherI18n.t('show26Tokens.notice'), window.LauncherI18n.t('show26Tokens.noticeUndo', "
+                          f"{{date: {json.dumps(date)}}})].join(' ')")
+                on.shown("!document.getElementById('show26-tokens-notice').hidden && "
+                         f"document.getElementById('show26-tokens-notice-text').textContent === {notice}")
                 on.picture(f"notice-{language}", "show26-tokens-notice")
                 assert not (saves / mine).exists()
                 open_game_graphics(launcher, "show26")
@@ -1758,7 +1784,7 @@ def show26_tokens(work, exe, env, name):
                 launcher.evaluate("location.reload()")
                 time.sleep(1)
                 open_game_graphics(launcher, "show26")
-                on.shown("document.getElementById('show26-tokens-list').textContent.endsWith(" + json.dumps(notice) + ")")
+                on.shown("document.getElementById('show26-tokens-list').textContent.endsWith(" + notice + ")")
                 on.picture(f"older-{language}")
                 expect(tokens(), 0)
                 on.click("show26-career-1-undo")  # the older one comes after the other career
@@ -1871,9 +1897,14 @@ def show26_tokens(work, exe, env, name):
             names = [f"_sd/savedata/{mine}/{name}" for name in ("TITLE", "META", "SAVE_000")]
             (install / "run.progress/new").mkdir(parents=True)
             (install / "run.progress/old").mkdir()
-            write(install / "run.progress/list", "".join(name + "\n" for name in names).encode() + b"*3\n")
+            listed = "".join(name + "\n" for name in names).encode()
+            write(install / "run.progress/list", listed)  # its end is missing: it can't be tidied up yet, and that isn't claimed
+            request = {"id": mine, "tokens": "5", "state": shown["state"]}
+            expect(launcher.command("set-show26-tokens", request), True)
+            expect(launcher.wait_command("get-show26-careers", lambda value: not value["busy"])["result"], "error")
+            write(install / "run.progress/list", listed + b"*3\n")
             count = len(list((install / "run.tokens-undo" / mine).iterdir()))
-            expect(launcher.command("set-show26-tokens", {"id": mine, "tokens": "5", "state": shown["state"]}), True)
+            expect(launcher.command("set-show26-tokens", request), True)
             expect(launcher.wait_command("get-show26-careers", lambda value: not value["busy"])["result"], "put-back")
             expect(len(list((install / "run.tokens-undo" / mine).iterdir())), count)
             assert not (install / "run.progress").exists()

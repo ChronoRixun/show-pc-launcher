@@ -199,43 +199,15 @@
     "25000": "31725b4a04c7a4f1c85d387f8563b4a5a3892d91357faa820588162497a19e09"
    }
   },
-  "good-without-id": {
-   "why": "UUID_STR is empty: can be changed, but not undone",
-   "result": "ok",
-   "id": null,
-   "tokens": 300,
-   "player": [
-    "MADE",
-    "TESTER"
-   ],
-   "title": "Made Tester, Catcher, Spring Game 2",
-   "unpacked": "e0ee72b7c3a72cc95c79e357546e6545a5cc8311a7dac74ff612da01edcaf7bf",
-   "after": {
-    "0": "4b54d95d05a880f5309b564f9c36fbb6cb932d59d6fd6c07ba9441470bf8df49",
-    "1": "f1d697aad0bad93f0e60c6909114608fc29518b96cfc923a954dacaccdd96d35",
-    "255": "56be03ad41737c31c5c1f03ce45e83aa0a1a18cca5bfa95b05eb82044ad1a060",
-    "256": "203964553f71cedc077f520d1ee393c5ebbe29d51ab7cb9b6b6332739133e17c",
-    "25000": "f8bb81dc60ef9f2df00defadc49daa3d94c18471f218511c88c376982ff2eae3"
-   }
+  "without-id": {
+   "why": "UUID_STR is empty: a change could not be undone, so it is not made",
+   "result": "unknown-version",
+   "model": "the career has no ID in the known form"
   },
-  "good-odd-id": {
-   "why": "UUID_STR is not in the known form: can be changed, but not undone",
-   "result": "ok",
-   "id": null,
-   "tokens": 300,
-   "player": [
-    "MADE",
-    "TESTER"
-   ],
-   "title": "Made Tester, Catcher, Spring Game 2",
-   "unpacked": "377ee41569da0c7f26bdb48f54e85042b5de998d78fad9583b15cdce2e254cb3",
-   "after": {
-    "0": "09524376cb08d2cb000cc286beb47f81baf72fcd1060684a521537d806249bf7",
-    "1": "ae03502f08bb9724aab5793f0d208258d0008b0f5cc08440a618a6443dd624da",
-    "255": "2dffad9afba3788bccab88cbfa96f8658c7708dff2f20817fe65060ff6f26413",
-    "256": "7335164bad8a088278ee9f23db6ef40e99715d458c386bb8ebc8332ab4ff711b",
-    "25000": "d09ffdc7cbee0c9958b423f06d3f8de57d269d585794db40d591c17c23ff495e"
-   }
+  "odd-id": {
+   "why": "UUID_STR is not in the known form: the same",
+   "result": "unknown-version",
+   "model": "the career has no ID in the known form"
   },
   "meta-wrong": {
    "why": "META is not the hash of SAVE_000",

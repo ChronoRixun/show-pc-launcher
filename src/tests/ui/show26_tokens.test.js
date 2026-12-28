@@ -15,7 +15,10 @@ const approved = {
         unknown: "The launcher doesn't know this game version yet. Nothing was changed.",
         failed: "That didn't work. Nothing was changed.",
         another: 'This save now holds another career, so there is no way back.',
-        interrupted: 'The change was interrupted.', missing: 'has a save that is missing now',
+        interrupted: 'The change was interrupted.',
+        // Four sentences wait for the owner's yes. Until then the nearest approved ones.
+        notice: 'The change was interrupted.', noticeUndo: 'Go back to your career from 26 December, 20:02? Games played since then are lost.',
+        aside: '', held: "This career can't be read. Nothing was changed.", missing: 'has a save that is missing now',
         playing: 'Close MLB The Show 26 first, then try again.', space: 'There is not enough free space. Nothing was changed.'
     },
     es: {
@@ -30,7 +33,9 @@ const approved = {
         unknown: 'El iniciador todavía no conoce esta versión del juego. No se cambió nada.',
         failed: 'No funcionó. No se cambió nada.',
         another: 'Esta partida ahora contiene otra carrera, así que ya no se puede volver.',
-        interrupted: 'El cambio se interrumpió.', missing: 'tiene una partida que ahora falta',
+        interrupted: 'El cambio se interrumpió.',
+        notice: 'El cambio se interrumpió.', noticeUndo: '¿Quieres volver a tu carrera del 26 de diciembre, 20:02? Se pierden los partidos jugados desde entonces.',
+        aside: '', held: 'No se puede leer esta carrera. No se cambió nada.', missing: 'tiene una partida que ahora falta',
         playing: 'Primero cierra MLB The Show 26 y vuelve a intentarlo.', space: 'No hay suficiente espacio libre. No se cambió nada.'
     }
 };
@@ -114,7 +119,7 @@ for (const [language, text] of Object.entries(approved)) {
         undo.click();
         await settle(view);
         assert.equal(view.boxes[0].title, text.undo);
-        assert.equal(view.boxes[0].text, text.undoAsk);
+        assert.equal(view.boxes[0].text, [text.undoAsk, text.aside].filter(Boolean).join('\n'));
         assert.equal(view.boxes[0].buttons[0], text.goBack);
         assert.equal(view.boxes[0].buttons[1].label, text.cancel);
         assert.equal(view.boxes[0].buttons[1].focus, true); // games can be lost: Enter alone changes nothing
@@ -200,7 +205,8 @@ test('Tokens: several careers in their order, a damaged one says so and nothing 
 
 for (const [language, text] of Object.entries(approved)) {
     test(`Tokens (${language}): an interrupted change is said on the game's page and in the list, with approved words, until it is decided`, async () => {
-        const both = text.interrupted + ' ' + text.undoAsk;
+        const both = text.notice + ' ' + text.noticeUndo;
+        const question = [text.undoAsk, text.aside].filter(Boolean).join('\n');
         const cut = { ...joe, saved: saved - 86400, undo: saved, copy: '000001', state: 'x', notice: true };
         let now = info({ careers: [cut] });
         const view = await open(() => now, { language, settings: false, replies: { 'undo-show26-tokens': () => { now = info(); return true; } } });
@@ -208,7 +214,7 @@ for (const [language, text] of Object.entries(approved)) {
         assert.equal(view.id('play').disabled, false, 'Play is not blocked');
         view.id('show26-tokens-notice-undo').click(); // the same question as in the list
         await settle(view);
-        assert.equal(view.boxes[0].text, text.undoAsk);
+        assert.equal(view.boxes[0].text, question);
         assert.equal(JSON.stringify(view.sent('undo-show26-tokens')), JSON.stringify([{ id: joe.id, state: 'x', copy: '000001' }]));
         assert.equal(view.id('show26-tokens-notice').hidden, true);
         assert.deepEqual(view.toasts, [{ text: text.undone, kind: 'success' }]);
@@ -220,12 +226,15 @@ for (const [language, text] of Object.entries(approved)) {
         const empty = { id: joe.id, title: 'Joe Random', saved, problem: 'damaged', state: 'empty', missing: true, notice: true };
         const gone = await open(() => info({ careers: [{ ...empty, undo: saved, copy: '000001' }] }), { language });
         assert.deepEqual(gone.lines(), [text.line.replace(/[^·]*$/, ' ' + text.missing)]);
+        gone.id('show26-career-0-undo').click();
+        await settle(gone);
+        assert.equal(gone.boxes[0].text, text.undoAsk, 'nothing lies there that could be put aside');
         assert.ok(gone.id('show26-career-0-undo') && !gone.id('show26-career-0-set'), 'nothing to set tokens in');
 
         // Undo is promised only where it is offered.
         const lost = await open(() => info({ careers: [empty] }), { language });
-        assert.deepEqual(lost.first, { notice: text.interrupted, undo: false });
-        assert.ok(lost.id('show26-tokens-list').textContent.endsWith(text.missing + text.interrupted));
+        assert.deepEqual(lost.first, { notice: text.notice, undo: false });
+        assert.ok(lost.id('show26-tokens-list').textContent.endsWith(text.missing + text.notice));
         assert.ok(!lost.id('show26-career-0-undo'));
         const other = await open(() => info({ careers: [{ ...joe, another: true }] }), { language });
         assert.deepEqual(other.first, { notice: '', undo: false });
@@ -251,7 +260,7 @@ for (const [language, text] of Object.entries(approved)) {
 
 // Answers of a running launcher (check_features.py records and compares them), the times moved to this evening.
 const real = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '../fixtures/show26_careers/replies.json'), 'utf8'));
-const recorded = (name, extra) => ({ ...real[name], ...extra, careers: real[name].careers.map(career => ({ ...career, saved: career.saved + saved,
+const recorded = (name, extra) => ({ ...real[name], ...extra, careers: real[name].careers.map(career => ({ ...career, ...(career.saved === undefined ? {} : { saved: career.saved + saved }),
     ...(career.undo === undefined ? {} : { undo: career.undo + saved }) })) });
 
 test('Tokens, real answers: a career that is gone after a finished change keeps its way back, also without Set', async () => {
@@ -279,8 +288,19 @@ test('Tokens, real answers: a list that could not be read again offers nothing, 
     now = recorded('unread');
     view.window.dispatchEvent(new view.window.Event('focus'));
     await settle(view);
-    assert.deepEqual(view.lines(), ['Joe Random, Catcher, Spring Game 9 · 27 December, 20:02 · 12 tokens']);
+    assert.deepEqual(view.lines(), ['Joe Random, Catcher, Spring Game 9'], 'nothing is claimed that may no longer be right');
     assert.ok(!view.id('show26-career-0-undo'));
+    view.id('show26-career-0-set').click();
+    await settle(view);
+    assert.equal(view.result(), approved.en.playing);
+    // A slot that was missing may be there again: another launcher has put it back.
+    now = recorded('missing');
+    const gone = await open(() => now);
+    assert.ok(gone.lines()[0].endsWith(approved.en.missing));
+    now = { ...recorded('unread'), careers: [{ id: real.missing.careers[0].id, title: 'Joe Random' }] };
+    gone.window.dispatchEvent(new gone.window.Event('focus'));
+    await settle(gone);
+    assert.deepEqual(gone.lines(), ['Joe Random']);
     // On the game's page as well: the notice goes and comes with what is really known.
     const cut = { ...joe, undo: saved, copy: '1', notice: true };
     now = info({ careers: [cut] });
@@ -312,7 +332,7 @@ test('Tokens: without an answer the page never says that nothing was changed', a
 
 test('Tokens: a held copy says so beside the career, and an interrupted "Put it back" beside the button', async () => {
     const held = await open(() => info({ careers: [{ ...joe, held: true }] }));
-    assert.ok(held.id('show26-tokens-list').textContent.endsWith(approved.en.damaged) && !held.id('show26-career-0-undo'));
+    assert.ok(held.id('show26-tokens-list').textContent.endsWith(approved.en.held) && !held.id('show26-career-0-undo'));
     let result = '';
     const view = await open(() => info({ result, careers: result ? [] : [joe] }), { replies: { 'set-show26-tokens': () => { result = 'put-back'; return true; } } });
     view.id('show26-career-0-set').click();
@@ -321,6 +341,16 @@ test('Tokens: a held copy says so beside the career, and an interrupted "Put it 
     await settle(view);
     assert.equal(view.result(), approved.en.interrupted);
     assert.equal(view.id('show26-tokens-list').textContent, approved.en.none);
+});
+
+test('Tokens: a "Put it back" that could not be tidied up is not said to be over', async () => {
+    let result = '';
+    const view = await open(() => info({ result }), { replies: { 'set-show26-tokens': () => { result = 'error'; return true; } } });
+    view.id('show26-career-0-set').click();
+    await settle(view, 1);
+    view.id('tokens-save').click();
+    await settle(view);
+    assert.equal(view.result(), 'Error');
 });
 
 test('Tokens: while the game is open nothing is started, and afterwards the page looks again', async () => {
@@ -371,7 +401,7 @@ test('Tokens: French and Russian have every text', async () => {
         assert.deepEqual(view.lines(), [line]);
         const i18n = view.window.LauncherI18n;
         for (const key of ['label', 'count', 'set', 'undo', 'none', 'ask', 'kept', 'save', 'cancel', 'number', 'undoAsk', 'goBack', 'saved', 'undone',
-            'damaged', 'unknown', 'failed', 'another', 'interrupted']) {
+            'damaged', 'unknown', 'failed', 'another', 'interrupted', 'notice', 'noticeUndo', 'held']) {
             const text = i18n.t('show26Tokens.' + key);
             assert.notEqual(text, 'show26Tokens.' + key);
             i18n.setLanguage('en');

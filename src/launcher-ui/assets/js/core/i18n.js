@@ -636,7 +636,11 @@
                 "unknown": "The launcher doesn't know this game version yet. Nothing was changed.",
                 "failed": "That didn't work. Nothing was changed.",
                 "another": "This save now holds another career, so there is no way back.",
-                "interrupted": "The change was interrupted."
+                "interrupted": "The change was interrupted.",
+                "notice": "The change was interrupted.",
+                "noticeUndo": "Go back to your career from {{date}}? Games played since then are lost.",
+                "aside": "",
+                "held": "This career can't be read. Nothing was changed."
             },
             "show26SpreadLighting": {
                 "label": "Shorter pause before pitches (experimental)",
@@ -2339,7 +2343,11 @@
                 "unknown": "Le lanceur ne connaît pas encore cette version du jeu. Rien n’a été modifié.",
                 "failed": "Cela n’a pas fonctionné. Rien n’a été modifié.",
                 "another": "Cette sauvegarde contient maintenant une autre carrière. Il n’est donc plus possible de revenir en arrière.",
-                "interrupted": "La modification a été interrompue."
+                "interrupted": "La modification a été interrompue.",
+                "notice": "La modification a été interrompue.",
+                "noticeUndo": "Revenir à votre carrière du {{date}} ? Les matchs joués depuis seront perdus.",
+                "aside": "",
+                "held": "Cette carrière est illisible. Rien n’a été modifié."
             },
             "show26SpreadLighting": {
                 "label": "Pause plus courte avant les lancers (expérimental)",
@@ -4042,7 +4050,11 @@
                 "unknown": "El iniciador todavía no conoce esta versión del juego. No se cambió nada.",
                 "failed": "No funcionó. No se cambió nada.",
                 "another": "Esta partida ahora contiene otra carrera, así que ya no se puede volver.",
-                "interrupted": "El cambio se interrumpió."
+                "interrupted": "El cambio se interrumpió.",
+                "notice": "El cambio se interrumpió.",
+                "noticeUndo": "¿Quieres volver a tu carrera del {{date}}? Se pierden los partidos jugados desde entonces.",
+                "aside": "",
+                "held": "No se puede leer esta carrera. No se cambió nada."
             },
             "show26SpreadLighting": {
                 "label": "Pausa más corta antes de los lanzamientos (experimental)",
@@ -5745,7 +5757,11 @@
                 "unknown": "Лаунчер пока не знает эту версию игры. Ничего не изменено.",
                 "failed": "Не получилось. Ничего не изменено.",
                 "another": "В этом сохранении теперь другая карьера, поэтому вернуться уже нельзя.",
-                "interrupted": "Изменение было прервано."
+                "interrupted": "Изменение было прервано.",
+                "notice": "Изменение было прервано.",
+                "noticeUndo": "Вернуться к вашей карьере ({{date}})? Матчи, сыгранные с тех пор, будут потеряны.",
+                "aside": "",
+                "held": "Эту карьеру не удаётся прочитать. Ничего не изменено."
             },
             "show26SpreadLighting": {
                 "label": "Пауза перед подачами короче (экспериментально)",

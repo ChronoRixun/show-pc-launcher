@@ -2319,9 +2319,9 @@
     }
 
     // An interrupted change: the game may have an older career or none. On the game's page until it is decided. What
-    // Undo does is said only when it is offered: with the question it asks, the approved text for that.
+    // Undo does is said only when it is offered.
     function interruptedText(career) {
-        return [t('show26Tokens.interrupted'), career.undo === undefined ? '' : t('show26Tokens.undoAsk', { date: careerDate(career.undo) })]
+        return [t('show26Tokens.notice'), career.undo === undefined ? '' : t('show26Tokens.noticeUndo', { date: careerDate(career.undo) })]
             .filter(Boolean).join(' ');
     }
 
@@ -2381,7 +2381,7 @@
             if (career.undo !== undefined) button('undo', () => undoTokens(career));
             if (info.offered && !career.missing) button('set', () => setTokens(career));
             const note = [career.another ? t('show26Tokens.another') : career.notice ? interruptedText(career) : '',
-                career.held ? t('show26Tokens.damaged') : ''].filter(Boolean).join(' ');
+                career.held ? t('show26Tokens.held') : ''].filter(Boolean).join(' ');
             if (note) list.appendChild(make('p', 'set-help', note));
         });
     }
@@ -2415,7 +2415,7 @@
     function answerTokens(problem, text) {
         const own = ['damaged', 'unknown', 'another', 'number'];
         // An interrupted "Put it back" was tidied up first. No answer at all: nobody knows whether something was changed.
-        const message = !problem ? text : problem === 'put-back' ? t('show26Tokens.interrupted') : problem === 'unknown answer' ? t('common.error') : ['playing', 'space'].includes(problem) ? t('show26Progress.' + problem) :
+        const message = !problem ? text : problem === 'put-back' ? t('show26Tokens.interrupted') : problem === 'error' ? t('common.error') : ['playing', 'space'].includes(problem) ? t('show26Progress.' + problem) :
             t('show26Tokens.' + (own.includes(problem) ? problem : 'failed'));
         status('show26-tokens-result', message);
         window.showToast(message, problem ? 'error' : 'success');
@@ -2441,7 +2441,7 @@
         takeCareers(info);
         paintCareers();
         paintTokensNotice(tile);
-        const result = started === false ? info?.playing ? 'playing' : 'failed' : started && info ? info.result : 'unknown answer';
+        const result = started === false ? info?.playing ? 'playing' : 'failed' : started && info ? info.result : 'error';
         // Something was moved and it isn't in order: the notice says so, with the way back.
         if (result !== 'interrupted') answerTokens(result, done);
         const index = (state.show26Careers?.careers || []).findIndex(({ id }) => id === career.id);
@@ -2459,9 +2459,8 @@
         await changeCareer(career, 'set-show26-tokens', { tokens: String(tokens) }, t('show26Tokens.saved', { n: tokenNumber(tokens) }));
     }
 
-    // The place for a sentence that names what lies there now: career has its tokens, date, missing and problem.
     function undoQuestion(career) {
-        return t('show26Tokens.undoAsk', { date: careerDate(career.undo) });
+        return [t('show26Tokens.undoAsk', { date: careerDate(career.undo) }), career.missing ? '' : t('show26Tokens.aside')].filter(Boolean).join('\n');
     }
 
     async function undoTokens(career) {

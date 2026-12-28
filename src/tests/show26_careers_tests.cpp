@@ -207,8 +207,8 @@ namespace
             {"good-other-career-same-name", of(pack(build_career({"TESTER", other_uuid})))},
             {"good-same-career-later", of(pack(build_career({.first = 41, .tokens = 12})))},
             {"good-same-career-new-name", of(pack(build_career({"SOMEONE NEW"})))},
-            {"good-without-id", of(pack(build_career({"TESTER", ""})))},
-            {"good-odd-id", of(pack(build_career({"TESTER", "0A1B2C3D-1111-2222-3333-444455556666"})))},
+            {"without-id", of(pack(build_career({"TESTER", ""})))},
+            {"odd-id", of(pack(build_career({"TESTER", "0A1B2C3D-1111-2222-3333-444455556666"})))},
             {"options-twice", of(pack(options))},
             {"meta-wrong", with(of(packed), "META", std::string(32, '\0'))},
             {"meta-short", with(of(packed), "META", raw_sha256(packed).substr(0, 31))},
@@ -476,9 +476,10 @@ TEST(show26_careers_every_made_up_case_has_its_expected_result)
         {
             const std::string problem = expected == "damaged" ? "damaged" : "unknown";
             ++(expected == "damaged" ? damaged : unknown);
-            if (name == "no-title") CHECK(shown.problem.empty() && shown.tokens); // the game writes that file anew: not broken
+            const bool readable = name == "no-title" || name == "without-id" || name == "odd-id";
+            if (readable) CHECK(shown.problem.empty() && shown.tokens); // not broken, only not to be changed
             else CHECK(shown.problem == problem && !shown.tokens && !shown.undo);
-            if (shown.problem != problem && name != "no-title") std::printf("    %s: %s\n", name.c_str(), shown.problem.c_str());
+            if (shown.problem != problem && !readable) std::printf("    %s: %s\n", name.c_str(), shown.problem.c_str());
             CHECK(at.set(500) == problem && !at.undo().empty());
             CHECK(everything(at.saves) == before && at.tidy() && !fs::exists(at.undone));
             continue;
@@ -496,7 +497,7 @@ TEST(show26_careers_every_made_up_case_has_its_expected_result)
             CHECK(read(at.saves / career / "TITLE") == before.at(career + "/TITLE") && at.tidy());
         }
     }
-    CHECK(good == 12 && damaged == 18 && unknown == 4 && all_cases().size() == 34);
+    CHECK(good == 10 && damaged == 18 && unknown == 6 && all_cases().size() == 34);
 }
 
 TEST(show26_careers_of_another_game_version_are_refused)
@@ -559,7 +560,7 @@ TEST(show26_careers_undo_goes_by_the_id_of_the_career)
 {
     // The same name isn't enough, and another name is no hindrance.
     for (const auto& [name, answer] : std::map<std::string, std::string>{{"good-other-player", "another"}, {"good-other-career-same-name", "another"},
-        {"good-same-career-later", ""}, {"good-same-career-new-name", ""}, {"good-without-id", "another"}, {"good-odd-id", "another"}})
+        {"good-same-career-later", ""}, {"good-same-career-new-name", ""}, {"without-id", "another"}, {"odd-id", "another"}})
     {
         place at;
         const auto original = everything(at.saves / career);
@@ -570,11 +571,12 @@ TEST(show26_careers_undo_goes_by_the_id_of_the_career)
         CHECK(answer.empty() ? everything(at.saves / career) == original : everything(at.saves) == before);
         CHECK(at.tidy());
     }
-    // Without an ID the tokens can be set, but there is no way back.
-    for (const std::string name : {"good-without-id", "good-odd-id"})
+    // Without an ID there would be no way back: nothing is set.
+    for (const std::string name : {"without-id", "odd-id"})
     {
         place at(name);
-        CHECK(at.set(500).empty() && at.tokens() == 500 && at.one().another && !at.one().undo && at.click(at.one().state) == "another" && at.tokens() == 500);
+        const auto before = everything(at.saves);
+        CHECK(at.set(500) == "unknown" && everything(at.saves) == before && !fs::exists(at.undone));
     }
 }
 
@@ -1007,7 +1009,7 @@ TEST(show26_careers_cut_at_every_step_and_played_on)
             if (since == "played on") at.put({.tokens = 12, .days = 9}, evening + 7200);
             if (since == "older") at.put({.tokens = 0, .days = 4}, evening - 86400);
             if (since == "another") at.put("good-other-career-same-name", evening + 60);
-            if (since == "no id") at.put("good-without-id", evening + 60);
+            if (since == "no id") at.put("without-id", evening + 60);
             if (since == "none") fs::remove_all(at.saves / career);
             const auto there = everything(at.saves);
             const auto shown = at.one();
@@ -1016,7 +1018,7 @@ TEST(show26_careers_cut_at_every_step_and_played_on)
             const bool open = moved && !finished && since != (between ? "" : "nothing");
             CHECK(shown.notice == (open && !other) && shown.another == (moved && other) && shown.missing == (moved && empty));
             CHECK(shown.undo.has_value() == (moved && !other) && everything(at.saves) == there);
-            if (!moved) { CHECK(empty ? at.all().empty() : at.set(5).empty()); continue; }
+            if (!moved) { CHECK(empty ? at.all().empty() : at.set(5) == (since == "no id" ? "unknown" : "")); continue; }
             CHECK(at.undo() == (!other ? "" : "failed") && (!other || at.click(at.one().state) == "another"));
             CHECK(other ? everything(at.saves) == there : everything(at.saves / career) == first);
             if (!other) { CHECK(!at.one().notice && !at.one().undo); continue; }
@@ -1219,6 +1221,7 @@ TEST(show26_careers_undo_first_copies_what_the_save_keeper_holds)
         CHECK(cut(at, L"undo", "game") == 111 && everything(at.run) == there && at.one().undo == evening);
         CHECK(at.undo().empty() && everything(at.saves / career) == first);
         const auto last = at.undone / career / "000004-undo-000001" / "game";
+        for (const auto& [name, bytes] : expected) if (!name.ends_with("/x")) CHECK(time_of(last / name) == time_of(kept / name));
         CHECK(everything(last) == expected && everything(at.undone / career / "000003-undo-000001" / "game") == expected);
         for (const auto& [name, bytes] : there) if (name.starts_with("_sd/kept")) CHECK(everything(at.run).at(name) == bytes);
     }

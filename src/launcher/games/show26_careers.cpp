@@ -525,7 +525,7 @@ namespace show26_careers
         {
             for (const auto* name : {names[title], names[meta], names[save], ""})
             {
-                if (name == names[title] && look(from / name) == found::nothing) continue;
+                if (*name && look(from / name) == found::nothing) continue;
                 const auto source = paths::inspect(*name ? from / name : from);
                 FILETIME made{}, used{}, written{}, now{};
                 if (source.error != paths::path_error::none || !GetFileTime(source.pins.back().get(), &made, &used, &written)) return false;
@@ -784,6 +784,7 @@ namespace show26_careers
                 if (kind == found::file && error.empty()) error = read_file(to / name, packed_limit, back);
                 if (!error.empty() || (kind == found::file && back != bytes)) return error == "space" ? error : "failed";
             }
+            copy_times(from, to); // only for somebody who looks for the right one there later
             return {};
         }
 
@@ -882,6 +883,7 @@ namespace show26_careers
             const bool whole = present.problem.empty();
             if (!present.known() || (!whole && tokens)) return present.problem;
             if (tokens && present.career.sha256[title].empty()) return "damaged"; // to set them everything has to be there
+            if (tokens && present.career.inside.id.empty()) return "unknown";                // it couldn't be undone
             if (tokens && *tokens == present.career.inside.tokens) return {};
 
             const auto room = test.free ? test.free : paths::free_space(at.run);

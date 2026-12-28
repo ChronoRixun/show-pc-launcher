@@ -1859,7 +1859,7 @@ namespace commands::show26_preview
                     utils::properties::store(progress_stays, "true");
                 }
                 // That can have moved the career this click was for: the page has to look first.
-                if (operation == task::tokens && waited) return {.code = "put-back"};
+                if (operation == task::tokens && waited) return {.code = whole ? "put-back" : "error"};
                 if (!whole)
                 {
                     if (operation == task::reset) return {.reset = {"busy"}};
@@ -2600,11 +2600,7 @@ namespace commands::show26_preview
                 std::lock_guard lock(mutex);
                 careers.playing = looked && !found;
                 if (found) careers = {run, std::move(*found), true};
-                else for (auto& value : careers.list) // what was offered may no longer be right
-                {
-                    value.undo.reset();
-                    value.notice = value.another = value.held = false;
-                }
+                else for (auto& value : careers.list) value = {value.id, value.title}; // nothing else is known now
                 careers.reading = false;
             });
         }
@@ -2641,9 +2637,9 @@ namespace commands::show26_preview
                 add_text(item, "id", value.id, a);
                 add_text(item, "title", value.title, a);
                 add_text(item, "state", value.state, a);
-                item.AddMember("saved", value.saved, a);
+                if (value.saved) item.AddMember("saved", value.saved, a);
                 if (value.tokens) item.AddMember("tokens", *value.tokens, a);
-                else add_text(item, "problem", value.problem, a);
+                else if (!value.problem.empty()) add_text(item, "problem", value.problem, a);
                 if (value.undo)
                 {
                     item.AddMember("undo", *value.undo, a);
