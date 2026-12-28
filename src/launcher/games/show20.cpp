@@ -88,6 +88,6 @@ namespace games
         .build_launch_plan = ::show20::build_launch_plan,
         .server_credentials = "keys/trust-public.pem",
         .build_server_arguments = ::show20::build_server_arguments,
-        .port = {"ChronoRixun"},
+        .port = ps4_port,
     };
 }

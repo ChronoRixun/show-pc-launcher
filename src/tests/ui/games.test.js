@@ -71,7 +71,8 @@ function show26Page(wine, status = {}, otherGames = []) {
 test('about: the final Home panel follows the selected record and sends keys only', async () => {
     const games = ['show20', 'show21', 'show22', 'show23', 'show24', 'show24intl', 'show26', 'newGame'].map(key => ({
         key, displayName: 'Game ' + key, author: key === 'newGame' ? 'Another author' : 'ChronoRixun',
-        ...(['show24', 'show24intl'].includes(key) ? { base: 'mlb_pc', baseAuthor: 'victorgbd' } : {})
+        ...(key === 'newGame' ? {} : key === 'show26' ? { base: 'AnyKyty', baseAuthor: 'simnJS' }
+            : { base: 'mlb_pc', baseAuthor: 'victorgbd' })
     }));
     const { id, clock, sent, document } = open({ 'get-games': [
         ...games, fixture, { key: 'outside', author: 'Author', ownAboutPanel: true }
@@ -88,9 +89,9 @@ test('about: the final Home panel follows the selected record and sends keys onl
         assert.equal(id('about-base').hidden, !game.base);
         if (!game.base) assert.equal(id('about-base').textContent, '');
         if (game.base) {
-            assert.equal(id('about-base').textContent, "It's based on mlb_pc by victorgbd.");
+            assert.equal(id('about-base').textContent, 'The engine is based on ' + game.base + ' by ' + game.baseAuthor + '.');
             const link = id('about-base').querySelector('button');
-            assert.equal(link.textContent, 'mlb_pc');
+            assert.equal(link.textContent, game.base);
             link.click();
             await clock.advance(0);
             assert.deepEqual({ ...sent('open-project').at(-1).payload }, { game: game.key, base: true });
@@ -155,10 +156,10 @@ test('about: external panels can supply their own star action', async () => {
 
 test('about: all four languages translate both lines, credits and heading', async () => {
     const expected = {
-        en: ["About this port", "MLB The Show 24 for PC is made by ChronoRixun.", "It's based on mlb_pc by victorgbd.", "Enjoying it? A star helps other players find it.", "Star it on GitHub", "Enjoying the launcher? A star helps other players find it."],
-        fr: ["À propos de ce portage", "MLB The Show 24 pour PC est réalisé par ChronoRixun.", "Il est basé sur mlb_pc de victorgbd.", "Il vous plaît ? Une étoile aide les autres joueurs à le trouver.", "Donner une étoile sur GitHub", "Le lanceur vous plaît ? Une étoile aide les autres joueurs à le trouver."],
-        es: ["Acerca de este port", "MLB The Show 24 para PC es obra de ChronoRixun.", "Se basa en mlb_pc, de victorgbd.", "¿Te gusta? Una estrella ayuda a que otros jugadores lo encuentren.", "Ponle una estrella en GitHub", "¿Te gusta el iniciador? Una estrella ayuda a que otros jugadores lo encuentren."],
-        ru: ["Об этом порте", "MLB The Show 24 для ПК — работа ChronoRixun.", "В основе — mlb_pc от victorgbd.", "Нравится? Ваша звезда поможет другим игрокам найти игру.", "Поставить звезду на GitHub", "Нравится лаунчер? Ваша звезда поможет другим игрокам его найти."],
+        en: ["About this port", "MLB The Show 24 for PC is made by ChronoRixun.", "The engine is based on mlb_pc by victorgbd.", "Enjoying it? A star helps other players find it.", "Star it on GitHub", "Enjoying the launcher? A star helps other players find it."],
+        fr: ["À propos de ce portage", "MLB The Show 24 pour PC est réalisé par ChronoRixun.", "Le moteur est basé sur mlb_pc de victorgbd.", "Il vous plaît ? Une étoile aide les autres joueurs à le trouver.", "Donner une étoile sur GitHub", "Le lanceur vous plaît ? Une étoile aide les autres joueurs à le trouver."],
+        es: ["Acerca de este port", "MLB The Show 24 para PC es obra de ChronoRixun.", "El motor se basa en mlb_pc, de victorgbd.", "¿Te gusta? Una estrella ayuda a que otros jugadores lo encuentren.", "Ponle una estrella en GitHub", "¿Te gusta el iniciador? Una estrella ayuda a que otros jugadores lo encuentren."],
+        ru: ["Об этом порте", "MLB The Show 24 для ПК — работа ChronoRixun.", "Движок основан на mlb_pc от victorgbd.", "Нравится? Ваша звезда поможет другим игрокам найти игру.", "Поставить звезду на GitHub", "Нравится лаунчер? Ваша звезда поможет другим игрокам его найти."],
     };
     for (const [language, strings] of Object.entries(expected)) {
         const { id, clock } = open({

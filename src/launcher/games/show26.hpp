@@ -32,7 +32,7 @@ namespace show26
     namespace fs = std::filesystem;
 
     inline constexpr auto key = "show26";
-    inline constexpr games::port_info port{"ChronoRixun"};
+    inline constexpr games::port_info port{"ChronoRixun", "AnyKyty", "simnJS", "simnJS/AnyPS5"};
     inline constexpr auto release_repo = "ChronoRixun/show26-pc";
     inline constexpr auto title = "MLB The Show 26";
     inline constexpr auto title_id = "PPSA30630";

@@ -16,13 +16,17 @@ TEST(project_addresses_follow_the_game_records)
     {
         CHECK(game->port.author && std::string_view(game->port.author) == "ChronoRixun");
         CHECK(commands::project_address(game->key, game, false) == std::string("https://github.com/") + game->runtime_repo);
-        const auto base = commands::project_address(game->key, game, true);
-        if (game == &games::show24 || game == &games::show24intl)
-            CHECK(base == "https://github.com/victorgbd/mlb_pc");
-        else CHECK(base.empty());
+        CHECK(game->port.base && std::string_view(game->port.base) == "mlb_pc");
+        CHECK(game->port.base_author && std::string_view(game->port.base_author) == "victorgbd");
+        CHECK(commands::project_address(game->key, game, true) == "https://github.com/victorgbd/mlb_pc");
     }
     CHECK(commands::project_address(show26::key, nullptr, false) == std::string("https://github.com/") + show26::release_repo);
-    CHECK(commands::project_address(show26::key, nullptr, true).empty());
+    CHECK(show26::port.base && std::string_view(show26::port.base) == "AnyKyty");
+    CHECK(show26::port.base_author && std::string_view(show26::port.base_author) == "simnJS");
+    CHECK(commands::project_address(show26::key, nullptr, true) == "https://github.com/simnJS/AnyPS5");
+    auto without_base = games::show20;
+    without_base.port = {"Another author"};
+    CHECK(commands::project_address(without_base.key, &without_base, true).empty());
     CHECK(commands::project_address("launcher", nullptr, false) == "https://github.com/ChronoRixun/show-pc-launcher");
     CHECK(commands::project_address("launcher", nullptr, false) == std::string("https://github.com/") + brand::launcher_repository);
     CHECK(commands::project_address("launcher", nullptr, true).empty());
@@ -30,6 +34,7 @@ TEST(project_addresses_follow_the_game_records)
     CHECK(commands::project_address("unknown", &games::show24, false).empty());
 #ifdef LAUNCHER_UPDATE_FIXTURE
     CHECK(commands::project_address(games::fixture.key, &games::fixture, false).empty());
+    CHECK(commands::project_address(games::fixture.key, &games::fixture, true).empty());
 #endif
 }
 

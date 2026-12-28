@@ -395,16 +395,17 @@ def about_port(launcher):
                row["displayName"] + " for PC is made by ChronoRixun.")
         repo = "ChronoRixun/" + ("show24IC" if key == "show24intl" else key) + "-pc"
         opened[key] = click("about-star", key, repo)
-        has_base = key in ("show24", "show24intl")
-        expect(launcher.evaluate("document.getElementById('about-base').hidden"), not has_base)
-        if has_base:
-            opened[key + "-base"] = click("about-base", key, "victorgbd/mlb_pc", True)
-        else:
-            expect(launcher.command("open-project", {"game": key, "base": True}), False)
+        base, author, base_repo = (("AnyKyty", "simnJS", "simnJS/AnyPS5") if key == "show26"
+                                   else ("mlb_pc", "victorgbd", "victorgbd/mlb_pc"))
+        expect(launcher.evaluate("document.getElementById('about-base').hidden"), False)
+        expect(launcher.evaluate("document.getElementById('about-base').textContent"),
+               f"The engine is based on {base} by {author}.")
+        opened[key + "-base"] = click("about-base", key, base_repo, True)
     launcher.evaluate("document.getElementById('support').click()")
     opened["launcher"] = click("launcher-star", "launcher", "ChronoRixun/show-pc-launcher")
     launcher.evaluate("document.getElementById('fixture').click()")
     expect(launcher.evaluate("document.getElementById('about-port').hidden"), True)
+    expect(launcher.command("open-project", {"game": "fixture", "base": True}), False)
     for key in ("fixture", "unknown", "https://github.com/other/project"):
         expect(launcher.command("open-project", {"game": key}), False)
     expect(launcher.command("open-project", {"game": "show26", "url": "https://example.org/"}), opened["show26"])

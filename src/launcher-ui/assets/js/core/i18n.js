@@ -1513,7 +1513,7 @@
             "about": {
                 "title": "About this port",
                 "credit": "{{game}} for PC is made by {{author}}.",
-                "base": "It's based on {{base}} by {{baseAuthor}}.",
+                "base": "The engine is based on {{base}} by {{baseAuthor}}.",
                 "port": "Enjoying it? A star helps other players find it.",
                 "star": "Star it on GitHub",
                 "launcher": "Enjoying the launcher? A star helps other players find it.",
@@ -3195,7 +3195,7 @@
             "about": {
                 "title": "À propos de ce portage",
                 "credit": "{{game}} pour PC est réalisé par {{author}}.",
-                "base": "Il est basé sur {{base}} de {{baseAuthor}}.",
+                "base": "Le moteur est basé sur {{base}} de {{baseAuthor}}.",
                 "port": "Il vous plaît ? Une étoile aide les autres joueurs à le trouver.",
                 "star": "Donner une étoile sur GitHub",
                 "launcher": "Le lanceur vous plaît ? Une étoile aide les autres joueurs à le trouver.",
@@ -4877,7 +4877,7 @@
             "about": {
                 "title": "Acerca de este port",
                 "credit": "{{game}} para PC es obra de {{author}}.",
-                "base": "Se basa en {{base}}, de {{baseAuthor}}.",
+                "base": "El motor se basa en {{base}}, de {{baseAuthor}}.",
                 "port": "¿Te gusta? Una estrella ayuda a que otros jugadores lo encuentren.",
                 "star": "Ponle una estrella en GitHub",
                 "launcher": "¿Te gusta el iniciador? Una estrella ayuda a que otros jugadores lo encuentren.",
@@ -6506,7 +6506,7 @@
             "about": {
                 "title": "Об этом порте",
                 "credit": "{{game}} для ПК — работа {{author}}.",
-                "base": "В основе — {{base}} от {{baseAuthor}}.",
+                "base": "Движок основан на {{base}} от {{baseAuthor}}.",
                 "port": "Нравится? Ваша звезда поможет другим игрокам найти игру.",
                 "star": "Поставить звезду на GitHub",
                 "launcher": "Нравится лаунчер? Ваша звезда поможет другим игрокам его найти.",
