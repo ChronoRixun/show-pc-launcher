@@ -84,6 +84,16 @@ test('console tag: every game shows the one its own data names, and none without
     }
 });
 
+test('a PS4 game that is not set up says which copy it needs, in every language', async () => {
+    const { id, clock, window } = open({ 'get-games': [{ key: 'show20', displayName: 'MLB The Show 20', console: 'PS4' }] });
+    await clock.advance(0);
+    assert.equal(id('game-meta').textContent, 'Choose your unpacked PS4 game folder and where to save launcher files.');
+    for (const language of ['en', 'fr', 'es', 'ru']) {
+        window.LauncherI18n.setLanguage(language);
+        assert.match(window.LauncherI18n.t('game.intro'), /PS4/);
+    }
+});
+
 test('about: the final Home panel follows the selected record and sends keys only', async () => {
     const games = ['show20', 'show21', 'show22', 'show23', 'show24', 'show24intl', 'show26', 'newGame'].map(key => ({
         key, displayName: 'Game ' + key, author: key === 'newGame' ? 'Another author' : 'ChronoRixun',
