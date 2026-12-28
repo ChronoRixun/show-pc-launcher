@@ -606,6 +606,7 @@ TEST(trial_start_answers_the_read_only_settings_rows)
 TEST(trial_start_allows_opening_the_community_invite)
 {
     CHECK(versioned_start::trial_allows("open-community"));
+    CHECK(versioned_start::trial_allows("open-project"));
 }
 
 TEST(version_record_readers_allow_an_atomic_replacement_handle)

@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include "release_source.hpp"
 #include "show26_packages.hpp"
+#include "games/show26.hpp"
 #include "versioned_start.hpp"
 #include <versions/records.hpp>
 #include <versions/update_fixture.hpp>
@@ -226,7 +227,7 @@ namespace release_source
             outcome.error = "Offline mode.";
             return outcome;
         }
-        constexpr auto repo = "ChronoRixun/show26-pc";
+        constexpr auto repo = show26::release_repo;
         std::vector<release_channel::release> releases;
         if (auto listed = release_resolver::index_releases(sources(), repo))
         {

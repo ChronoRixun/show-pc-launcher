@@ -330,6 +330,7 @@
         $('hero-card-blank').hidden = !!desc.art.card;
         $('hero-card-blank').textContent = desc.art.card ? '' : initials(desc.displayName);
         $('hero-title').textContent = desc.displayName;
+        paintAboutPort(desc);
         $('setup-back').textContent = desc.displayName;
         $('mods-back').textContent = desc.displayName;
         $('game-settings-back').textContent = desc.displayName;
@@ -346,6 +347,41 @@
     }
 
     // ---- home ----
+
+    function paintStarLine(element, open, launcher = false) {
+        element.classList.add('star-line');
+        element.innerHTML = '<span></span> <span class="star-link"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24">' +
+            '<use href="#icon-star"></use></svg> <button type="button" class="update-link"></button></span>';
+        element.querySelector('span').textContent = t(launcher ? 'about.launcher' : 'about.port');
+        const link = element.querySelector('button');
+        link.textContent = t('about.star');
+        link.addEventListener('click', open);
+    }
+    window.paintStarLine = paintStarLine;
+
+    async function openProject(game, base = false) {
+        if (await run('open-project', { game, base }) === false)
+            window.showToast(t('about.failed'), 'error');
+    }
+
+    function paintAboutPort(desc) {
+        $('about-port').hidden = !desc.author || !!desc.ownAboutPanel;
+        if ($('about-port').hidden) return;
+        $('about-author').textContent = t('about.credit', { game: desc.displayName, author: desc.author });
+        const base = $('about-base');
+        base.hidden = !desc.base || !desc.baseAuthor;
+        base.textContent = '';
+        if (!base.hidden) {
+            const [before, after] = t('about.base', { base: '{base}', baseAuthor: desc.baseAuthor }).split('{base}');
+            const link = make('button', 'update-link', desc.base);
+            link.type = 'button';
+            link.addEventListener('click', () => openProject(desc.key, true));
+            base.textContent = before;
+            base.appendChild(link);
+            base.appendChild(document.createTextNode(after));
+        }
+        paintStarLine($('about-star'), () => openProject(desc.key));
+    }
 
     function setGameMore(open, restoreFocus = false) {
         const toggle = $('game-more');
@@ -2355,6 +2391,8 @@
         window.IS_OFFLINE = !!saved.offline;
         window.LauncherI18n.setLanguage(saved.language || 'en');
         window.LauncherI18n.applyStaticTranslations();
+        paintStarLine($('launcher-star'), () => openProject('launcher'), true);
+        if (cur()) paintAboutPort(cur().desc);
         $('language').value = window.LauncherI18n.getLanguage();
         setRadio('channel', saved.channel || 'stable');
         // Each game's "Same as the launcher" row names this channel, and is read again when it changes.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "port.hpp"
+
 #include <Windows.h>
 
 #include <array>
@@ -30,6 +32,8 @@ namespace show26
     namespace fs = std::filesystem;
 
     inline constexpr auto key = "show26";
+    inline constexpr games::port_info port{"ChronoRixun"};
+    inline constexpr auto release_repo = "ChronoRixun/show26-pc";
     inline constexpr auto title = "MLB The Show 26";
     inline constexpr auto title_id = "PPSA30630";
     inline constexpr auto game_version = "01.018.000";

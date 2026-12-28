@@ -361,6 +361,55 @@ def check_ic_sidebar(launcher):
                   {"text": "MLB The Show 24 International Classic", "visible": True}])
 
 
+def about_port(launcher):
+    """Follow the page buttons through the test bridge, which returns the address instead of opening it."""
+    games = {row["key"]: row for row in launcher.command("get-games")}
+    launcher.wait_command("get-games", lambda _: launcher.evaluate("!!document.getElementById('fixture')"))
+    expect(launcher.evaluate("document.getElementById('about-port').matches('.home-details > :last-child')"), True)
+    launcher.evaluate("""(() => {
+        const send = window.executeCommand;
+        window.executeCommand = (name, data) => {
+            const result = send(name, data);
+            if (name === 'open-project') window.projectClick = result.then(url => ({data, url}));
+            return result;
+        };
+    })()""")
+
+    def click(line, game, repo, base=False):
+        result = launcher.evaluate(f"""(() => {{
+            window.projectClick = null;
+            document.querySelector('#{line} button').click();
+            return window.projectClick;
+        }})()""")
+        expect(result, {"data": {"game": game, "base": base}, "url": "https://github.com/" + repo})
+        return result["url"]
+
+    opened = {}
+    for key in ("show20", "show21", "show22", "show23", "show24", "show24intl", "show26"):
+        row = games[key]
+        expect(row["author"], "ChronoRixun")
+        launcher.evaluate(f"document.getElementById('{key}').click()")
+        expect(launcher.evaluate("document.getElementById('about-port').hidden"), False)
+        expect(launcher.evaluate("document.getElementById('about-author').textContent"),
+               row["displayName"] + " for PC is made by ChronoRixun.")
+        repo = "ChronoRixun/" + ("show24IC" if key == "show24intl" else key) + "-pc"
+        opened[key] = click("about-star", key, repo)
+        has_base = key in ("show24", "show24intl")
+        expect(launcher.evaluate("document.getElementById('about-base').hidden"), not has_base)
+        if has_base:
+            opened[key + "-base"] = click("about-base", key, "victorgbd/mlb_pc", True)
+        else:
+            expect(launcher.command("open-project", {"game": key, "base": True}), False)
+    launcher.evaluate("document.getElementById('support').click()")
+    opened["launcher"] = click("launcher-star", "launcher", "ChronoRixun/show-pc-launcher")
+    launcher.evaluate("document.getElementById('fixture').click()")
+    expect(launcher.evaluate("document.getElementById('about-port').hidden"), True)
+    for key in ("fixture", "unknown", "https://github.com/other/project"):
+        expect(launcher.command("open-project", {"game": key}), False)
+    expect(launcher.command("open-project", {"game": "show26", "url": "https://example.org/"}), opened["show26"])
+    return opened
+
+
 def open_game_updates(launcher, game):
     launcher.evaluate(
         f"document.getElementById({json.dumps(game)}).click(); document.getElementById('manage-updates').click()")
@@ -9317,6 +9366,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
                 ("fixture-play-stop", play_stop), ("fixture-verify-files", verify), ("show23-without-game", show23_no_game),
                 ("show23-offline-commands", show23_offline_commands), ("support-logs", support_logs),
                 ("support-logs-show26", support_logs_show26), ("support-logs-choose", support_logs_choose),
+                ("about-port", lambda: about_port(launcher)),
             ):
                 report.check(feature, check)
     except Exception as error:

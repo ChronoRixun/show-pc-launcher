@@ -2,6 +2,7 @@
 #include "downloaded_zip_commands.hpp"
 #include "versioned_start.hpp"
 #include "commands.hpp"
+#include "project.hpp"
 #include "game_channel_commands.hpp"
 #include "game_status.hpp"
 #include "show26_preview.hpp"
@@ -1829,6 +1830,7 @@ namespace commands
             tile.SetObject();
             tile.AddMember("key", text(descriptor.key), a);
             tile.AddMember("displayName", text(descriptor.display_name), a);
+            support_commands::write_port(tile, a, descriptor.port);
             tile.AddMember("titleId", text(descriptor.title_id), a);
             // The version Play starts (Show 23 and Show 24 play the 1.00 base even with the 1.21 update).
             tile.AddMember("playableVersion", text(descriptor.playable_version), a);
@@ -2221,6 +2223,23 @@ namespace commands
         ui.add_command("get-games", [](const auto&, rapidjson::Document& response)
         {
             write_game_tiles(response, sessions(), show26_preview::append_tile);
+        });
+        ui.add_command("open-project", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            response.SetBool(false);
+            if (!value.IsObject() || (value.HasMember("base") && !value["base"].IsBool())) return;
+            const auto key = string(value, "game");
+            const bool base = value.HasMember("base") && value["base"].GetBool();
+            const auto it = sessions().find(key);
+            const auto* game = it == sessions().end() ? nullptr : &it->second.descriptor;
+            open_project(response, project_address(key, game, base), utils::test_instance::active(),
+                         [](const std::string& url)
+            {
+                if (utils::flags::has_flag("offline")) return false;
+                const auto path = utils::string::utf8_to_path(url);
+                const auto opened = ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                return reinterpret_cast<INT_PTR>(opened) > 32;
+            });
         });
         ui.add_command("confirm-launcher-started", [&ui](const auto&, auto&)
         {

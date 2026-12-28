@@ -478,6 +478,10 @@ svg.icon { width: 16px; height: 16px; }
 .hero-meta .sep { flex: none; }
 .home-details { padding: 10px 36px 32px; }
 .home-details > .scorebug { margin-top: 16px; }
+#about-port { margin-top: 16px; }
+.star-line { margin: 16px 0 12px; color: var(--text-3); font-size: 12.5px; }
+.star-link { display: inline-block; }
+.star-line svg.icon { width: 14px; height: 14px; vertical-align: -2px; }
 .before-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin: 0; padding: 0; list-style: none; }
 .before-list li { display: flex; align-items: flex-start; gap: 12px; }
 .before-list p { color: var(--text-3); margin: 4px 0 0; font-size: 12.5px; }

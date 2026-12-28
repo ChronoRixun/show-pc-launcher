@@ -102,6 +102,7 @@ namespace games
         .play = callbacks::play,
         .build_launch_plan = callbacks::build_launch_plan,
         .service_shape = &show21_service,
+        .port = {"ChronoRixun"},
     };
 
     constexpr game_descriptor show21_service = []
