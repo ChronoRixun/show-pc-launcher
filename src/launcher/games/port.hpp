@@ -14,6 +14,8 @@ namespace games
         const char* base_repo = nullptr;
     };
 
+    inline constexpr port_info ps4_port{"ChronoRixun", "mlb_pc", "victorgbd", "victorgbd/mlb_pc"};
+
     inline std::string github_project(std::string_view address)
     {
         constexpr std::string_view prefix = "https://github.com/";
