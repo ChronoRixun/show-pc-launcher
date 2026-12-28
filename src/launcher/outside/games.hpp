@@ -21,7 +21,7 @@ namespace outside
         const wchar_t* read_image = L""; // how its server's Python reads a disc image; the list can only ask for it
     };
 
-    // The author's own reader, called past its command line, which would look for a disc key.
+    // The author's own reader: the image and the place for what it reads, nothing else.
     inline constexpr wchar_t show15_read_image[] =
         L"import extract_disc_assets as e, sys; e._extract_from_iso(sys.argv[1], None, sys.argv[2])";
 

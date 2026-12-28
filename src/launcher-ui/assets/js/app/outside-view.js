@@ -193,6 +193,7 @@
         for (const id of ['outside-setup-start', 'outside-folder-pick', 'outside-image-pick', 'outside-eboot-pick']) $(id).disabled = busy;
         $('outside-project').hidden = $('outside-help').hidden = !!status.offline;
         $('outside-release').hidden = !!status.offline || !status.notes;
+        $('outside-star').hidden = !!status.offline;
         $('outside-release').textContent = t('outside.release', { version: status.notes });
     }
 

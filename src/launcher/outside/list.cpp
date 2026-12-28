@@ -160,23 +160,30 @@ namespace outside
             return entry.find_first_of("\\:") == entry.npos && entry.find("..") == entry.npos && entry.find("//") == entry.npos && entry.front() != '/' &&
                 entry.find("=/") == entry.npos && entry.find("{program}") == entry.npos;
         };
-        // The list must not be able to run code of its own, only the author's own scripts. So the first word is a .py
+        // The list must not be able to run code of its own, only the author's own scripts. So the second word is a .py
         // directly in the folder the server lies in, where no tools of Python itself are ("server/python/python.exe"
-        // starts "{program}/server/x.py"), and before it stands nothing but -B (Python writes no files of its own).
-        // The words after it name no other place on this PC or in the network, and not the program's folder.
+        // starts "{program}/server/x.py"). The first is always -B: without it Python writes files beside the program,
+        // which then counts as changed. The words after the script name no other place on this PC or in the network,
+        // and not the program's folder. The player's copy is only ever what is read: it follows --dump, nothing else.
         const auto starts_a_script = [&](const std::vector<std::string>& arguments, const bool reader)
         {
-            const auto first = std::ranges::find_if(arguments, [](const std::string& entry) { return entry != "-B"; });
-            if (first == arguments.end()) return arguments.empty();
-            // The launcher's own reader gets the image and the place for what it reads, nothing else.
-            if (reader && *first == read_image_word) return std::vector<std::string>(first + 1, arguments.end()) == std::vector<std::string>{"{game}", "{content}"};
             const auto folder = "{program}/" + result.program.substr(0, result.program.find('/') + 1);
-            return folder != "{program}/" && first->starts_with(folder) && first->ends_with(".py") && plain_name(std::string_view(*first).substr(folder.size())) &&
-                std::all_of(first + 1, arguments.end(), harmless);
+            if (arguments.size() < 2 || arguments[0] != "-B" || folder == "{program}/" || !arguments[1].starts_with(folder) ||
+                !arguments[1].ends_with(".py") || !plain_name(std::string_view(arguments[1]).substr(folder.size()))) return false;
+            for (std::size_t at = 2; at < arguments.size(); ++at)
+                if (!harmless(arguments[at]) || (arguments[at].find("{game}") != arguments[at].npos &&
+                    (!reader || arguments[at] != "{game}" || arguments[at - 1] != "--dump"))) return false;
+            return true;
         };
-        const auto for_the_game = [&](const std::string& entry)
+        // A disc image is only read by the launcher's own reader (games.hpp).
+        const std::vector<std::string> own_reader{"-B", std::string(read_image_word), "{game}", "{content}"};
+        // The game gets the switch for its server and the server's ports. Everything else it gets from the launcher.
+        const auto for_the_game = [](const std::string& entry)
         {
-            return harmless(entry) && std::ranges::none_of(std::array{"--game", "--eboot", "--data"}, [&](const char* own) { return entry.starts_with(own); });
+            const auto equals = entry.find('=');
+            const auto name = std::string_view(entry).substr(0, equals);
+            const auto port = equals == entry.npos ? std::string_view{} : std::string_view(entry).substr(equals);
+            return entry == "--online" || (name.starts_with("--") && only(name, "abcdefghijklmnopqrstuvwxyz-", 40) && (port == "={port}" || port == "={port2}"));
         };
         result.program = text(value, "program");
         result.ready = text(value, "ready");
@@ -191,8 +198,8 @@ namespace outside
             !list("arguments", result.arguments, argument) || !list("game_arguments", result.game_arguments, argument) ||
             !list("from_folder", result.from_folder, argument) || !list("from_image", result.from_image, argument) ||
             !list("content", result.content, plain_name)) return std::nullopt;
-        if (result.arguments.empty() || !starts_a_script(result.arguments, false) || !starts_a_script(result.from_folder, false) ||
-            !starts_a_script(result.from_image, true) || !std::ranges::all_of(result.game_arguments, for_the_game)) return std::nullopt;
+        if (!starts_a_script(result.arguments, false) || (!result.from_folder.empty() && !starts_a_script(result.from_folder, true)) ||
+            (!result.from_image.empty() && result.from_image != own_reader) || !std::ranges::all_of(result.game_arguments, for_the_game)) return std::nullopt;
         return result;
     }
 
@@ -438,6 +445,8 @@ namespace outside
         if (!result) return refused(why);
         io.seen->accepted(sequence_key, result->sequence);
         if (io.note) io.note(std::format("outside games: list used, sequence {}, {} games", result->sequence, result->games.size()));
+        for (const auto& game : result->games)
+            if (io.note && !game.left_out.empty()) io.note(std::format("outside games: {}: {} listed versions this launcher can't read", game.game, game.left_out.size()));
         error.clear();
         return result;
     }

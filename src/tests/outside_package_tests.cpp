@@ -104,7 +104,7 @@ TEST(outside_package_remembers_how_its_server_is_started)
     const auto zip = temp.path / "with.zip";
     auto listed = make_zip(zip, "0.5.0", program("five"));
     listed.server = outside::local_server{"data/server.exe", {"-B", "{program}/data/server.py", "--port", "{port}"}, "/health", {"--online"},
-                                          {"items.xml"}, {"{program}/data/read.py", "{game}"}, {"{read_image}", "{game}", "{content}"}};
+                                          {"items.xml"}, {"-B", "{program}/data/read.py", "--dump", "{game}"}, {"-B", "{read_image}", "{game}", "{content}"}};
     listed.copies_data = false;
     CHECK(outside::install(temp.root, listed, zip, "Example.exe").empty());
     const auto record = outside::read_package(temp.root, "0.5.0");

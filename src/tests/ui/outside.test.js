@@ -125,6 +125,9 @@ test('outside games: one panel says who makes the port, and its star line opens 
     view.window.LauncherI18n.applyStaticTranslations();
     view.window.OutsideView.render();
     assert.doesNotMatch(line.textContent, /Star it/);
+    view.set({ offline: true });
+    await view.window.OutsideView.refresh();
+    assert.equal(line.hidden, true, 'offline the link would do nothing');
 });
 
 test('outside games: the page says where the saves are when they go with the launcher', async () => {

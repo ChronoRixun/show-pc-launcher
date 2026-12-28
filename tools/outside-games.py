@@ -112,27 +112,27 @@ def check_server(server, where):
                 raise Failure(f"{where}: {field} has a text the launcher refuses: {value!r}")
             elif re.search(r"[{}]", re.sub(r"\{(" + "|".join(sorted(SERVER_WORDS[field])) + r")\}", "", value)):
                 raise Failure(f"{where}: {field} has a word in braces the launcher doesn't know there: {value!r}")
-    # The launcher's rule: the list starts the author's own scripts, which lie in the folder the server lies in, and
-    # has no code of its own. No word after the script names another place on the PC, in the network or beside the program.
+    # The launcher's rule: the list starts the author's own scripts, which lie in the folder the server lies in, and has
+    # no code of its own. -B always stands first: without it Python writes files beside the program. No word after the
+    # script names another place on the PC, in the network or beside the program, and {game} only follows --dump.
     folder = "{program}/" + program.split("/")[0] + "/"
-    for field in ("arguments", "from_folder", "from_image", "game_arguments"):
+    for field in ("arguments", "from_folder"):
         words = server[field]
-        while field != "game_arguments" and words[:1] == ["-B"]:
-            words = words[1:]
-        if field == "from_image" and words[:1] == ["{read_image}"]:
-            if words[1:] != ["{game}", "{content}"]:
-                raise Failure(f"{where}: after {{read_image}} come {{game}} and {{content}}, nothing else")
+        if field == "from_folder" and not words:
             continue
-        if field != "game_arguments" and (server[field] or field == "arguments"):
-            script = words[0] if words else ""
-            if "/" not in program or not script.startswith(folder) or not script.endswith(".py") or not PLAIN_NAME.fullmatch(script[len(folder):]):
-                raise Failure(f"{where}: {field} must start with a script of the ZIP, {folder}....py, and only -B may stand before it")
-            words = words[1:]
-        for word in words:
+        if "/" not in program or len(words) < 2 or words[0] != "-B" or not words[1].startswith(folder) or not words[1].endswith(".py") or \
+                not PLAIN_NAME.fullmatch(words[1][len(folder):]):
+            raise Failure(f"{where}: {field} must start with -B and a script of the ZIP, {folder}....py")
+        for before, word in zip(words[1:], words[2:]):
             if re.search(r"[\\:]|\.\.|//|^/|=/|\{program\}", word):
                 raise Failure(f"{where}: {field} may not name another place: {word!r}")
-            if field == "game_arguments" and re.match(r"--(game|eboot|data)", word):
-                raise Failure(f"{where}: {word!r} is the launcher's own argument")
+            if "{game}" in word and (field != "from_folder" or word != "{game}" or before != "--dump"):
+                raise Failure(f"{where}: {field} may only read the player's copy, with --dump {{game}}: {word!r}")
+    if server["from_image"] not in ([], ["-B", "{read_image}", "{game}", "{content}"]):
+        raise Failure(f"{where}: from_image is empty or asks for the launcher's own reader: -B {{read_image}} {{game}} {{content}}")
+    for word in server["game_arguments"]:
+        if word != "--online" and not re.fullmatch(r"--[a-z-]{1,38}=\{port2?\}", word):
+            raise Failure(f"{where}: game_arguments may have --online and options with a port, like --server-port={{port}}, not {word!r}")
     if not any("{progress}" in value for value in server["arguments"]):
         raise Failure(f"{where}: without {{progress}} the player's progress would lie in the program's folder")
     if server["content"] and not server["from_folder"] and not server["from_image"]:

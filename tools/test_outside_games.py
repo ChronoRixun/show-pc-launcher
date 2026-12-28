@@ -141,7 +141,7 @@ class OutsideGames(unittest.TestCase):
 
     SERVER = {"program": "server/python/python.exe", "arguments": ["-B", "{program}/server/server.py", "--port", "{port}", "--profile-dir", "{progress}"],
               "ready": "/health", "game_arguments": ["--online", "--server-port={port}"], "content": ["items.xml"],
-              "from_folder": ["{program}/server/read.py", "--dump", "{game}", "--out", "{content}"], "from_image": []}
+              "from_folder": ["-B", "{program}/server/read.py", "--dump", "{game}", "--out", "{content}"], "from_image": []}
 
     def test_a_server_follows_the_launchers_rules(self):
         def change(**values):
@@ -152,20 +152,24 @@ class OutsideGames(unittest.TestCase):
         tool.check_games(change(content=[], from_folder=[]))
         tool.check_games(change(from_image=["-B", "{read_image}", "{game}", "{content}"]))
         script = "{program}/server/server.py"
-        for code in (["-c", "print(1)"], ["-B", "-c", "print(1)", script], ["-m", "http.server"], ["-"], ["-X", "dev", script], ["{game}/x.py"], ["-B"],
-                     ["{program}/../x.py"], ["x.py"], ["{program}/x.py"], ["{program}/server/python/timeit.py"], ["{program}/server/server"]):
-            for wrong in ({"arguments": [*code, "{progress}"]}, {"from_folder": code}, {"from_image": code}):
-                with self.assertRaisesRegex(tool.Failure, "must start with a script of the ZIP", msg=repr(wrong)):
+        for code in (["-c", "print(1)"], ["-B", "-c", "print(1)", script], ["-m", "http.server"], ["-"], ["-B", "-X", "dev", script], ["-B", "{game}/x.py"], ["-B"],
+                     [script], ["-B", "{program}/../x.py"], ["-B", "x.py"], ["-B", "{program}/x.py"], ["-B", "{program}/server/python/timeit.py"], ["-B", "{program}/server/server"]):
+            for wrong in ({"arguments": [*code, "{progress}"]}, {"from_folder": code}):
+                with self.assertRaisesRegex(tool.Failure, "must start with -B and a script of the ZIP", msg=repr(wrong)):
                     tool.check_games(change(**wrong))
-        with self.assertRaises(tool.Failure):
-            tool.check_games(change(from_folder=["-B", "{read_image}"]))
+            with self.assertRaisesRegex(tool.Failure, "the launcher's own reader"):
+                tool.check_games(change(from_image=code))
         for word in ("\\\\pc\\share", "//pc/share", "/x", "C:/x", "{content}/../x", "--out={program}/server", "--out=/x"):
-            for wrong in ({"arguments": [script, "{progress}", word]}, {"from_folder": [script, word]}, {"game_arguments": [word]}):
+            for wrong in ({"arguments": ["-B", script, "{progress}", word]}, {"from_folder": ["-B", script, word]}):
                 with self.assertRaisesRegex(tool.Failure, "may not name another place", msg=repr(wrong)):
                     tool.check_games(change(**wrong))
-        for wrong in ({"game_arguments": ["--data=x"]}, {"from_image": ["{read_image}", "{game}", "x"]}, {"from_image": ["{read_image}", "{game}", "{content}", "x"]}):
-            with self.assertRaises(tool.Failure, msg=repr(wrong)):
+        for wrong in ({"arguments": ["-B", script, "{progress}", "--dump", "{game}"]}, {"from_folder": ["-B", script, "--out", "{game}"]},
+                      {"from_folder": ["-B", script, "--log-file={game}/x"]}):
+            with self.assertRaisesRegex(tool.Failure, "may only read the player's copy", msg=repr(wrong)):
                 tool.check_games(change(**wrong))
+        for word in ("--data=x", "--server-host=example.org", "--server-port=80", "--online-id=x", "/x", "{port}", "--server-port={progress}"):
+            with self.assertRaisesRegex(tool.Failure, "game_arguments may have", msg=word):
+                tool.check_games(change(game_arguments=[word]))
         for wrong in ({"program": "../python.exe"}, {"program": "server/start.bat"}, {"program": "/python.exe"}, {"ready": "health"},
                       {"arguments": "-B"}, {"arguments": ["{progress}", "{later}"]}, {"arguments": ["{progress}", 'a"b']}, {"arguments": ["{progress}", ""]},
                       {"arguments": ["--port", "{port}"]}, {"from_folder": ["{port}"]}, {"content": ["../items.xml"]}, {"from_folder": []},

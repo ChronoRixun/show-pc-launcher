@@ -418,7 +418,7 @@ TEST(outside_list_describes_the_server_beside_a_game)
 {
     std::string error;
     const std::string good = R"({"program":"server/python/python.exe","arguments":["-B","{program}/server/server.py","--port","{port}"],"ready":"/health",)"
-        R"("game_arguments":["--online"],"content":["items.xml"],"from_folder":["-B","{program}/server/read.py","{game}"],"from_image":[]})";
+        R"("game_arguments":["--online"],"content":["items.xml"],"from_folder":["-B","{program}/server/read.py","--dump","{game}"],"from_image":[]})";
     const auto server = [&](const std::string& value) -> std::optional<outside::local_server>
     {
         const auto body = list({game({replaced(release("0.5.0"), "\"min_launcher\":\"1.9.16\"", "\"min_launcher\":\"1.9.16\",\"server\":" + value)})});
@@ -468,7 +468,25 @@ TEST(outside_list_describes_the_server_beside_a_game)
         CHECK(!server(replaced(good, "\"from_image\":[]", std::string("\"from_image\":[\"{read_image}\",\"") + word + "\",\"{content}\"]")));
     }
     for (const auto* own : {"--game={content}", "--eboot=x", "--data=x"}) CHECK(!server(replaced(good, "\"--online\"", std::string("\"") + own + "\"")));
-    CHECK(!server(replaced(good, "\"from_image\":[]", "\"from_image\":[\"{read_image}\",\"{game}\",\"{content}\",\"x\"]")));
+    // A disc image is read by the launcher's own reader or not at all.
+    for (const auto* reader : {"\"-B\",\"{read_image}\",\"{game}\",\"{content}\",\"x\"", "\"{read_image}\",\"{game}\",\"{content}\"", "\"-B\",\"{read_image}\",\"{content}\",\"{game}\"",
+                               "\"-B\",\"{program}/server/read.py\",\"--dump\",\"{game}\"", "\"-B\",\"{program}/server/read.py\""})
+        CHECK(!server(replaced(good, "\"from_image\":[]", std::string("\"from_image\":[") + reader + "]")));
+    // Without -B Python would write files beside the program, and it would count as changed ever after.
+    CHECK(!server(replaced(good, "\"-B\",\"{program}/server/server.py\"", "\"{program}/server/server.py\"")));
+    CHECK(!server(replaced(good, "\"-B\",\"{program}/server/read.py\"", "\"{program}/server/read.py\"")));
+    CHECK(!server(replaced(good, "\"-B\",\"{program}/server/server.py\"", "\"-B\",\"-B\",\"{program}/server/server.py\"")));
+    // The player's copy is only read, never a place to write to.
+    for (const auto* words : {"\"--out\",\"{game}\"", "\"--out\",\"{game}/x\"", "\"--log-file={game}/x\"", "\"{game}\"", "\"--dump\",\"{game}/x\""})
+    {
+        CHECK(!server(replaced(good, "\"--dump\",\"{game}\"", words)));
+        CHECK(!server(replaced(good, "\"--port\",\"{port}\"", words)));
+    }
+    CHECK(!server(replaced(good, "\"--port\",\"{port}\"", "\"--dump\",\"{game}\"")));
+    for (const auto* word : {"--server-host=example.org", "--server-host={port}.example.org", "--server-host", "--server-port=80", "--online-id=x", "--online-trace", "--fullscreen",
+                             "{port}", "={port}", "--Data={port}", "--server-port={port}0", "--server-port={progress}", "online"})
+        CHECK(!server(replaced(good, "\"--online\"", std::string("\"") + word + "\"")));
+    for (const auto* word : {"--online", "--server-port={port}", "--fls-port={port2}"}) CHECK(server(replaced(good, "\"--online\"", std::string("\"") + word + "\"")).has_value());
     // What comes after the file is the file's own business. A disc image is read by the launcher's own reader.
     CHECK(server(replaced(good, "\"--port\"", "\"-c\"")).has_value());
     CHECK(server(replaced(good, "\"from_image\":[]", "\"from_image\":[\"-B\",\"{read_image}\",\"{game}\",\"{content}\"]")).has_value());

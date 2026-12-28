@@ -100,7 +100,7 @@ int outside_program(const int argc, wchar_t** argv)
     if (what == "value")
     {
         std::printf("value %s\nbytes", std::string(32, 'a').c_str());
-        for (int i = 0; i < 16; ++i) std::printf(" ab"); // only the rule for outside games hides this form
+        for (int i = 0; i < 16; ++i) std::printf(" AB"); // only the rule for outside games hides this form: the general one takes small letters
         std::printf(" end\n");
     }
     if (what == "window")
