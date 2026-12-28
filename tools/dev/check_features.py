@@ -344,6 +344,10 @@ def show23_existing_install(work, exe, env, name, packager):
 
 
 GAME_TILES = ["show20", "show21", "show22", "show23", "show24", "show24intl", "show26", "fixture"]
+# Games by other authors (docs/outside-games.md) stand after ours in the test build. They have no runtime channel.
+OUTSIDE_TILES = ["show15", "show16"]
+SHOWN_TILES = [*GAME_TILES[:-1], *OUTSIDE_TILES, "fixture"]
+PAGE_TILES = [*OUTSIDE_TILES, *GAME_TILES]  # the page sorts them by the number in their name
 
 
 def check_ic_sidebar(launcher):
@@ -468,7 +472,7 @@ def settings_per_game(work, exe, env, name, packager):
         expect(main["launcher"], ["launcher-settings-update", "switch-stable", "retry-launcher-version", "check-parts"])
         expect(main["shared"], ["check-parts"])
         groups = []
-        for game in (game for game in games if game != "fixture"):
+        for game in (game for game in games if game not in (*OUTSIDE_TILES, "fixture")):
             open_game_updates(launcher, game)
             launcher.wait_command("get-game-channel", lambda _: launcher.evaluate(
                 f"!!document.getElementById('game-channel-status-{game}').textContent"), {"game": game})
@@ -501,9 +505,9 @@ def settings_per_game(work, exe, env, name, packager):
     with session(instance, available_ports()[0], exe, env) as launcher:
         tile = next(tile for tile in launcher.command("get-games") if tile["key"] == "show20")
         expect(tile["updateVersion"], "1.08")
-        all_games = settings(launcher, "six-games", GAME_TILES)
+        all_games = settings(launcher, "six-games", PAGE_TILES)
         check_ic_sidebar(launcher)
-        expect(all_games, {**shared, "tiles": GAME_TILES, "groups": [
+        expect(all_games, {**shared, "tiles": PAGE_TILES, "groups": [
             *[{"game": f"show{year}", "heading": f"MLB The Show {year}", "channel": f"game-channel-show{year}",
                "version": "Engine and server —", "restore": f"settings-rollback-runtime-show{year}",
                "primary": [f"game-channel-download-show{year}", f"settings-update-runtime-show{year}"]} for year in (20, 21, 22)],
@@ -629,7 +633,7 @@ def tiles_independent(work, exe, env, name, packager):
                     "!document.getElementById('play').hidden && !document.getElementById('play').disabled")
     with session(instance, port, exe, env) as launcher:
         games = launcher.command("get-games")
-        expect([game["key"] for game in games], GAME_TILES)
+        expect([game["key"] for game in games], SHOWN_TILES)
         launcher.wait_command("get-show23", lambda state: state["ready"] and not state["checkingRuntime"])
         page(f"document.querySelectorAll('#game-list [data-game]').length === {len(games)} && " + show23_ready)
         expect(text("games-caption").lower(), "games")
@@ -3288,7 +3292,7 @@ else:
         flags = ("-fixture-capture-window",) if capture else ()
         with session(instance, port, exe, run_env, flags=flags) as launcher:
             shown = launcher.command("get-games")
-            expect([tile["key"] for tile in shown], GAME_TILES)
+            expect([tile["key"] for tile in shown], SHOWN_TILES)
             show26 = next(tile for tile in shown if tile["key"] == "show26")
             expect((show26["titleId"], show26["features"]["versus"]), ("PPSA30630", False))
             expect(show26["art"], {"card": "show26-card.png", "banner": "show23-banner.png", "thumb": "show26-thumb.png"})
@@ -3773,7 +3777,7 @@ def show24_tile(work, exe, env, name, packager, *, capture=None):
     flags = ("-fixture-capture-window",) if capture else ()
     with session(instance, port, exe, env, flags=flags) as launcher:
         games = launcher.command("get-games")
-        expect([game["key"] for game in games], GAME_TILES)
+        expect([game["key"] for game in games], SHOWN_TILES)
         tile = next(game for game in games if game["key"] == "show24")
         expect((tile["displayName"], tile["titleId"], tile["state"]), ("MLB The Show 24", "CUSA43942", "notSetUp"))
         expect(tile["art"], {"card": "show24-card.png", "banner": "show23-banner.png", "thumb": "show24-thumb.png"})
@@ -8717,7 +8721,8 @@ def support_diagnostics(work, exe, env, name):
 
     with session(instance, available_ports()[0], exe, env, flags=("-offline",)) as launcher:
         tiles = launcher.wait_command("get-games", lambda _: launcher.evaluate("!!document.getElementById('show23')"))
-        titles = [tile["displayName"] for tile in tiles if tile["key"] != "fixture"]
+        # The report covers our own games.
+        titles = [tile["displayName"] for tile in tiles if tile["key"] not in (*OUTSIDE_TILES, "fixture")]
         expect(titles, ["MLB The Show " + suffix for suffix in
                         ("20", "21", "22", "23", "24", "24 International Classic", "26")])
 
