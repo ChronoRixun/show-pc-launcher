@@ -666,7 +666,7 @@ TEST(show26_cleanup_keeps_game_files_in_an_old_full_run_archive)
     {
         const auto result = f.clean();
         CHECK(!result.retry && result.review == 1);
-        CHECK(result.held == old / "run" / "app0" / "PS4");
+        CHECK(fs::equivalent(result.held, old / "run" / "app0" / "PS4")); // TEMP can be a short 8.3 path
         CHECK(versions::read_record(old / "run/app0/PS4/only.dat") == "the only copy");
     }
 }
