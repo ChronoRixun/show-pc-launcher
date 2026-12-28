@@ -120,6 +120,7 @@
             status.damaged ? t('outside.end.' + (status.playEnd === 'extra' ? 'extraLater' : 'programLater'), { found: status.playFound }) :
                 t('outside.error.list') + (status.installed && !status.withdrawn ? ' ' + t('outside.error.listStillWorks') : ''));
 
+        setText('outside-saves-place', status.savesWithLauncher ? t('outside.savesPlace') : '');
         setText('outside-kept', status.kept ? t('outside.kept', { folder: status.kept }) : '');
         // The game itself runs without its local server; only the mode that needs it doesn't.
         setText('outside-server', status.work !== 'playing' ? '' : status.server === 'needsFolder' ? t('outside.serverNeedsFolder') :

@@ -44,11 +44,12 @@ namespace outside
         bool image{};           // `game` is a disc image
         std::optional<local_server> server{}; // runs beside the game
         std::string version{};                // of the program; only used with `server`
+        std::wstring read_image{};            // this launcher's own reader of a disc image for it, or ""
     };
 
     std::vector<std::wstring> arguments(const play_request& request);
     std::vector<show23::environment_entry> environment(const play_request& request);
-    // Inherited variables that would change what the program does, a disc key's among them, never reach it.
+    // Inherited variables that would change what the program does never reach it.
     const std::vector<std::wstring>& ignored_prefixes();
 
     enum class play_end

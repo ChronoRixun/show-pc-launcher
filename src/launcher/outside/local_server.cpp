@@ -257,13 +257,19 @@ namespace outside
 
         if (std::ranges::any_of(how.content, [&](const std::string& name) { return !has_content(content / name); }))
         {
-            const auto& from = request.image ? how.from_image : how.from_folder;
+            auto from = request.image ? how.from_image : how.from_folder;
+            if (const auto own = std::ranges::find(from, read_image_word); own != from.end())
+            {
+                if (request.read_image.empty()) from.clear();
+                else from.insert(own, "-c");
+            }
             if (from.empty()) return request.image ? std::string(needs_folder) : "it can't read the player's copy from a folder";
             // Into a folder of its own first, so that an interrupted try leaves nothing half done.
             const auto unfinished = request.data / std::format(".new-content-{}-{}", GetCurrentProcessId(), GetTickCount64());
             const auto clean = utils::finally([&] { remove_folder(unfinished); });
             if (!ready_folder(unfinished)) return "its folders can't be used";
-            const auto arguments = fill_in(from, {{"program", request.program_folder.native()}, {"game", request.game.native()}, {"content", unfinished.native()}});
+            const auto arguments = fill_in(from, {{"program", request.program_folder.native()}, {"game", request.game.native()}, {"content", unfinished.native()},
+                {"read_image", request.read_image}});
             if (!arguments) return "the list has a word this launcher doesn't know";
             show23::child_process reader;
             if (!launch(reader, *arguments)) return std::format("reading the player's copy couldn't be started: {}", GetLastError());

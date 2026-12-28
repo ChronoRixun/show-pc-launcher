@@ -159,7 +159,7 @@ namespace commands
             if (!entry.directory && GetFileAttributesExW(paths::extended(src.path / entry.relative).c_str(), GetFileExInfoStandard, &info))
                 bytes += (static_cast<std::uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
         }
-        if (const auto room = paths::free_space(root.path); room && *room < bytes + 64ull * 1024 * 1024) return "copy-failed";
+        if (const auto room = paths::free_space(root.path); room && *room < bytes + 64ull * 1024 * 1024) return "no-room";
 
         // The new place can have saves of its own, from another launcher or an earlier stay. Unless they are all
         // the same as the ones that move there, they are kept under a dated name beside them, never overwritten

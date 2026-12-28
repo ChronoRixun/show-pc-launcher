@@ -45,6 +45,9 @@ namespace outside
         std::string_view repo; // "owner/name"
     };
 
+    // Stands in `from_image` for the launcher's own reader of a disc image (games.hpp), which the list can't change.
+    inline constexpr std::string_view read_image_word = "{read_image}";
+
     // A server that runs beside the game, from the same ZIP (local_server.hpp). The words in braces are filled in
     // at the start. Fields this launcher doesn't know are ignored, so that a later one can add some.
     struct local_server

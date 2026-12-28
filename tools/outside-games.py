@@ -63,7 +63,7 @@ NEEDS = ("avx2", "fma", "directx12")
 # The server some programs bring along (src/launcher/outside/local_server.hpp): its fields, and the words filled in.
 SERVER_FIELDS = ("program", "arguments", "ready", "game_arguments", "content", "from_folder", "from_image")
 SERVER_WORDS = {"arguments": {"program", "game", "content", "progress", "port", "port2"}, "from_folder": {"program", "game", "content"}}
-SERVER_WORDS["game_arguments"], SERVER_WORDS["from_image"] = SERVER_WORDS["arguments"], SERVER_WORDS["from_folder"]
+SERVER_WORDS["game_arguments"], SERVER_WORDS["from_image"] = SERVER_WORDS["arguments"], SERVER_WORDS["from_folder"] | {"read_image"}
 PLAIN_NAME = re.compile(r"(?![.])[A-Za-z0-9._-]{1,64}(?<![.])")
 FILE_NAME = "outside-games.json"
 MAX_LIST = 64 * 1024
@@ -112,6 +112,13 @@ def check_server(server, where):
                 raise Failure(f"{where}: {field} has a text the launcher refuses: {value!r}")
             elif re.search(r"[{}]", re.sub(r"\{(" + "|".join(sorted(SERVER_WORDS[field])) + r")\}", "", value)):
                 raise Failure(f"{where}: {field} has a word in braces the launcher doesn't know there: {value!r}")
+    for field in ("arguments", "from_folder", "from_image"):
+        # The launcher's rule: the list starts files of the checked ZIP and has no code of its own.
+        first = next((value for value in server[field] if value != "-B"), None)
+        own = field == "from_image" and first == "{read_image}"
+        if not own and (first is not None or server[field] or field == "arguments") and not (
+                first and first.startswith("{program}/") and all(PLAIN_NAME.fullmatch(part) for part in first[10:].split("/"))):
+            raise Failure(f"{where}: {field} must start with a file of the ZIP, {{program}}/..., and only -B may stand before it")
     if not any("{progress}" in value for value in server["arguments"]):
         raise Failure(f"{where}: without {{progress}} the player's progress would lie in the program's folder")
     if server["content"] and not server["from_folder"] and not server["from_image"]:
@@ -274,11 +281,11 @@ def verify(args):
 
 
 def known_programs(header=GAMES_HEADER):
-    """The repository and program of every game the launcher knows, from its own table."""
-    rows = re.findall(r'known\{\{"([a-z0-9]+)", "([^"]+)"\}, (?:"[^"]*", )*"([^"]+\.exe)"', header.read_text(encoding="utf-8"))
+    """The repository and program of every game the launcher knows, from its own table, and whether players have it."""
+    rows = re.findall(r'known\{\{"([a-z0-9]+)", "([^"]+)"\}, (?:"[^"]*", )*"([^"]+\.exe)",\s*\{"[^;]*?\}\}\}\}\}, (?:true|false), (true|false)', header.read_text(encoding="utf-8"))
     if not rows:
         raise Failure(f"no game found in {header}")
-    return {game: (repo, program) for game, repo, program in rows}
+    return {game: (repo, program, players == "true") for game, repo, program, players in rows}
 
 
 def key_values(stream, size=16 * 1024 ** 2):
@@ -487,6 +494,8 @@ def upload(args, fetch=None, assets=None, sleep=None, log=print):
     for game in document["games"]:
         if known.get(game["game"], (None,))[0] != game["repo"]:
             raise Failure(f"the launcher doesn't know {game['game']} from {game['repo']}")
+        if not known[game["game"]][2]:
+            raise Failure(f"{game['game']} isn't for players yet (games.hpp), so the public list must not name it")
     site = site_checkout(args.site)
     live, live_files = live_list(args, keys, fetch)
     def on_github(game, release):

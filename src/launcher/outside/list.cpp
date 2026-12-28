@@ -145,6 +145,23 @@ namespace outside
         {
             return !text.empty() && text.size() <= 200 && std::ranges::all_of(text, [](const char c) { return c >= ' ' && c <= '~' && c != '"'; });
         };
+        // The list must not be able to run code of its own, only files of the checked ZIP. So what the program
+        // starts with is such a file, and before it stands nothing but -B (Python writes no files of its own).
+        const auto starts_a_file = [&](const std::vector<std::string>& arguments, const bool reader)
+        {
+            const auto first = std::ranges::find_if(arguments, [](const std::string& entry) { return entry != "-B"; });
+            if (first == arguments.end()) return arguments.empty();
+            if (reader && *first == read_image_word) return true;
+            constexpr std::string_view folder = "{program}/";
+            if (!first->starts_with(folder)) return false;
+            for (std::size_t start = folder.size(); start <= first->size();)
+            {
+                const auto end = (std::min)(first->find('/', start), first->size());
+                if (!plain_name(std::string_view(*first).substr(start, end - start))) return false;
+                start = end + 1;
+            }
+            return true;
+        };
         result.program = text(value, "program");
         result.ready = text(value, "ready");
         for (std::size_t start = 0; start <= result.program.size();)
@@ -158,6 +175,8 @@ namespace outside
             !list("arguments", result.arguments, argument) || !list("game_arguments", result.game_arguments, argument) ||
             !list("from_folder", result.from_folder, argument) || !list("from_image", result.from_image, argument) ||
             !list("content", result.content, plain_name)) return std::nullopt;
+        if (result.arguments.empty() || !starts_a_file(result.arguments, false) || !starts_a_file(result.from_folder, false) ||
+            !starts_a_file(result.from_image, true)) return std::nullopt;
         return result;
     }
 

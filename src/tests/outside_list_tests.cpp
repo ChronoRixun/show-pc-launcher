@@ -418,7 +418,7 @@ TEST(outside_list_describes_the_server_beside_a_game)
 {
     std::string error;
     const std::string good = R"({"program":"server/python/python.exe","arguments":["-B","{program}/server/server.py","--port","{port}"],"ready":"/health",)"
-        R"("game_arguments":["--online"],"content":["items.xml"],"from_folder":["--dump","{game}"],"from_image":[]})";
+        R"("game_arguments":["--online"],"content":["items.xml"],"from_folder":["-B","{program}/server/read.py","{game}"],"from_image":[]})";
     const auto server = [&](const std::string& value) -> std::optional<outside::local_server>
     {
         const auto body = list({game({replaced(release("0.5.0"), "\"min_launcher\":\"1.9.16\"", "\"min_launcher\":\"1.9.16\",\"server\":" + value)})});
@@ -444,6 +444,22 @@ TEST(outside_list_describes_the_server_beside_a_game)
         {"\"from_image\":[]", "\"from_image\":[],\"from_image\":[]"}, {",\"from_image\":[]", ""}})
         CHECK(!server(replaced(good, from, to)));
     CHECK(!server("null") && !server("[]"));
+
+    // The list can start files of the checked ZIP, never code of its own.
+    const std::string script = "\"-B\",\"{program}/server/server.py\"";
+    for (const auto* code : {"\"-c\",\"print(1)\"", "\"-cprint(1)\"", "\"-B\",\"-c\",\"print(1)\",\"{program}/server/server.py\"", "\"-Bc\",\"print(1)\"",
+                             "\"-m\",\"http.server\"", "\"-\"", "\"-i\",\"{program}/server/server.py\"", "\"-X\",\"dev\",\"{program}/server/server.py\"",
+                             "\"--version\"", "\"{game}/server.py\"", "\"{progress}/server.py\"", "\"{content}/server.py\"", "\"C:/server.py\"", "\"server.py\"",
+                             "\"{program}/../server.py\"", "\"{program}//server.py\"", "\"{program}/\"", "\"{program}server.py\"", "\"{read_image}\""})
+    {
+        CHECK(!server(replaced(good, script, code)));
+        CHECK(!server(replaced(good, "\"-B\",\"{program}/server/read.py\"", code)));
+        if (std::string_view(code) != "\"{read_image}\"") CHECK(!server(replaced(good, "\"from_image\":[]", std::string("\"from_image\":[") + code + "]")));
+    }
+    CHECK(!server(replaced(good, "[" + script + ",\"--port\",\"{port}\"]", "[]")));
+    // What comes after the file is the file's own business. A disc image is read by the launcher's own reader.
+    CHECK(server(replaced(good, "\"--port\"", "\"-c\"")).has_value());
+    CHECK(server(replaced(good, "\"from_image\":[]", "\"from_image\":[\"-B\",\"{read_image}\",\"{game}\",\"{content}\"]")).has_value());
 
     // Another server is another offer.
     outside::offer answer{outside::status::available};

@@ -3,6 +3,7 @@
 #include "test.hpp"
 #include "outside_play_tests.hpp"
 
+#include "outside/games.hpp"
 #include "outside/launch.hpp"
 #include "support/redact.hpp"
 
@@ -96,7 +97,12 @@ int outside_program(const int argc, wchar_t** argv)
     std::puts("=== made-up program ===");
     if (what == "error") std::fputs("ERROR: something is missing\n", stderr);
     if (what == "wait") Sleep(30'000);
-    if (what == "value") std::printf("value %s\n", std::string(32, 'a').c_str());
+    if (what == "value")
+    {
+        std::printf("value %s\nbytes", std::string(32, 'a').c_str());
+        for (int i = 0; i < 16; ++i) std::printf(" ab"); // only the rule for outside games hides this form
+        std::printf(" end\n");
+    }
     if (what == "window")
     {
         // Off screen and never active: a test must not take the focus.
@@ -132,6 +138,7 @@ int outside_server_program(const int argc, wchar_t** argv)
     if (given[L"--outside-server"] == L"read")
     {
         const auto mode = read(given[L"--game"] / "reader.txt");
+        write(given[L"--content"].parent_path() / "read-with.txt", all);
         write(given[L"--content"] / "items.xml", "items");
         if (mode == "stops") return 7;
         if (mode == "waits") Sleep(30'000);
@@ -283,6 +290,22 @@ TEST(outside_play_starts_the_game_without_a_server_that_fails)
     arguments.pop_back();
     game.request.server->program = "not-there.exe";
     fails("isn't in the package");
+}
+
+TEST(outside_server_reads_a_disc_image_only_with_the_launchers_own_reader)
+{
+    served_stage game("exit 0");
+    game.request.image = true;
+    game.request.server->from_image = {"{read_image}", "--game={game}", "--content={content}"};
+    CHECK(game.play().end == outside::play_end::finished && game.problem == outside::needs_folder); // a game without one
+    game.request.read_image = L"--outside-server=read";
+    CHECK(game.play().end == outside::play_end::finished && game.problem.empty());
+    CHECK(read(game.content / "items.xml") == "items");
+    CHECK(read(game.data / "read-with.txt").starts_with("-c\n--outside-server=read\n--game="));
+
+    // What Show 15's server gets: the author's reader without its search for a key, and nothing the list could change.
+    const auto* known = outside::known_game("show15");
+    CHECK(known && std::wstring_view(known->read_image).find(L"_extract_from_iso(sys.argv[1], None, sys.argv[2])") != std::wstring_view::npos);
 }
 
 TEST(outside_server_has_to_answer_from_this_pc_only)

@@ -3322,7 +3322,7 @@
         });
         bind('switch-mode', 'click', async () => {
             const answer = await run('switch-portable', { portable: state.location === 'portable' });
-            if (!answer?.success) status('settings-status', t('settings.saveError'));
+            if (!answer?.success) status('settings-status', t(answer?.error === 'no-room' ? 'show26Progress.space' : 'settings.saveError'));
         });
     }
 

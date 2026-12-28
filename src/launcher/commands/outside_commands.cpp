@@ -449,6 +449,8 @@ namespace commands::outside_commands
             add(response, "latest", offered ? entry.answer->found->version : std::string{}, a);
             response.AddMember("size", offered ? entry.answer->found->size : 0, a);
             // The version the page speaks of: the one on offer, else the installed one.
+            // Then whoever deletes the launcher's folder deletes the saves with it.
+            response.AddMember("savesWithLauncher", utils::properties::is_portable(), a);
             response.AddMember("hasServer", offered ? entry.answer->found->server.has_value() : entry.has_server, a);
             add(response, "notes", offered ? entry.answer->found->version : entry.tag.empty() ? std::string{} : selected.current, a);
             rapidjson::Value lacks(rapidjson::kArrayType);
@@ -587,7 +589,8 @@ namespace commands::outside_commands
             const auto shown = presence::game_of(entry.game->game);
             const auto clear_status = utils::finally([&] { if (shown) presence::shared().ended(*shown); });
             const auto result = outside::play({installed->folder / std::string(entry.game->program), game, eboot, saves, root / "cache",
-                root / "logs", load_settings(entry), entry.game->frame_limit_option, image, installed->server, installed->version}, {.stop = stopped, .started = [&]
+                root / "logs", load_settings(entry), entry.game->frame_limit_option, image, installed->server, installed->version,
+                entry.game->read_image}, {.stop = stopped, .started = [&]
             {
                 if (shown) presence::shared().started({.which = *shown, .start_unix = play_start, .author = entry.game->author});
                 std::lock_guard lock(entry.mutex);

@@ -150,6 +150,15 @@ class OutsideGames(unittest.TestCase):
             return games
         tool.check_games(change())
         tool.check_games(change(content=[], from_folder=[]))
+        tool.check_games(change(from_image=["-B", "{read_image}", "{game}", "{content}"]))
+        script = "{program}/server/server.py"
+        for code in (["-c", "print(1)"], ["-B", "-c", "print(1)", script], ["-m", "http.server"], ["-"], ["-X", "dev", script], ["{game}/x.py"], ["-B"],
+                     ["{program}/../x.py"], ["x.py"]):
+            for wrong in ({"arguments": [*code, "{progress}"]}, {"from_folder": code}, {"from_image": code}):
+                with self.assertRaisesRegex(tool.Failure, "must start with a file of the ZIP", msg=repr(wrong)):
+                    tool.check_games(change(**wrong))
+        with self.assertRaises(tool.Failure):
+            tool.check_games(change(from_folder=["-B", "{read_image}"]))
         for wrong in ({"program": "../python.exe"}, {"program": "server/start.bat"}, {"program": "/python.exe"}, {"ready": "health"},
                       {"arguments": "-B"}, {"arguments": ["{progress}", "{later}"]}, {"arguments": ["{progress}", 'a"b']}, {"arguments": ["{progress}", ""]},
                       {"arguments": ["--port", "{port}"]}, {"from_folder": ["{port}"]}, {"content": ["../items.xml"]}, {"from_folder": []},
@@ -265,7 +274,7 @@ class OutsideGames(unittest.TestCase):
 
     def test_the_known_programs_come_from_the_launcher(self):
         programs = tool.known_programs()
-        self.assertEqual({key: entry[1] for key, entry in programs.items()}, {"show15": "MLB15Recomp.exe", "show16": "MLB16Recomp.exe"})
+        self.assertEqual({key: entry[1:] for key, entry in programs.items()}, {"show15": ("MLB15Recomp.exe", True), "show16": ("MLB16Recomp.exe", False)})
 
     @unittest.skipUnless(openssl(), "OpenSSL 3 is not installed")
     def test_sign_with_an_encrypted_key(self):
@@ -292,6 +301,10 @@ class Upload(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="outside-upload-test-", ignore_cleanup_errors=True)
         self.addCleanup(temp.cleanup)
         self.temp = Path(temp.name)
+        # Show 16 stands for any game here, also while it isn't for players.
+        self.real_programs = tool.known_programs
+        self.addCleanup(setattr, tool, "known_programs", self.real_programs)
+        tool.known_programs = lambda: {game: (*entry[:2], True) for game, entry in self.real_programs().items()}
         self.origin, self.site = self.temp / "origin.git", self.temp / "site"
         self.git(None, "init", "--quiet", "--bare", "-b", "main", self.origin)
         self.git(None, "clone", "--quiet", self.origin, self.site)
@@ -379,6 +392,10 @@ class Upload(unittest.TestCase):
         with self.assertRaisesRegex(tool.Failure, pattern):
             self.upload(path, *args, **more)
         self.assertEqual((self.head(), self.git(self.site, "rev-parse", "HEAD"), self.git(self.site, "status", "--porcelain")), before)
+
+    def test_a_game_that_isnt_for_players_never_gets_on_the_list(self):
+        tool.known_programs = self.real_programs
+        self.refused("show16 isn't for players yet", self.make([self.version("0.5.2")]))
 
     def test_without_the_word_nothing_changes(self):
         path = self.make([self.version("0.5.2", needs=["avx2"])])

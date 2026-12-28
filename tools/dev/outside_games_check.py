@@ -526,6 +526,7 @@ def check(work, exe, env, name, screenshots=None):
         assert not any("save" in entry or "EBOOT" in entry for entry in names), names
         # The made-up program wrote 32 times "a". The general rules or the ones for outside games hide it.
         assert b"\nvalue [" in everything and b"a" * 32 not in everything, names
+        assert b"\nbytes [hidden value] end" in everything and b"ab ab" not in everything, names
 
         launcher.evaluate("window.LauncherI18n.setLanguage('es'); window.LauncherI18n.applyStaticTranslations(); window.OutsideView.render()")
         shot("5-spanish")

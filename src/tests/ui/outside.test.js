@@ -108,6 +108,15 @@ test('outside games: an unreadable list offers nothing and keeps the installed v
     assert.equal(view.id('outside-version').textContent, 'Version 0.4.0 installed');
 });
 
+test('outside games: the page says where the saves are when they go with the launcher', async () => {
+    const beside = open({ status: { installed: '0.4.0', savesWithLauncher: true } });
+    await show(beside);
+    assert.equal(beside.id('outside-saves-place').textContent, "Your saves are in the launcher's folder. Copy them before you delete or uninstall the launcher.");
+    const elsewhere = open({ status: { installed: '0.4.0', savesWithLauncher: false } });
+    await show(elsewhere);
+    assert.equal(elsewhere.id('outside-saves-place').hidden, true);
+});
+
 test('outside games: without the list, nothing damaged or withdrawn is said to work', async () => {
     const after = { 'check-outside': { list: 'unavailable', error: 'list' } };
     const damaged = open({ status: { installed: '0.4.0', damaged: true }, after });

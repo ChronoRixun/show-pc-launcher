@@ -265,7 +265,7 @@ namespace outside
             const auto data = request.saves / "local-server";
             const bool kept = keep_progress(data / "progress", data / "progress-copies");
             const auto problem = server.start({*request.server, request.version, request.program.parent_path(), request.game, request.image, data,
-                                               request.logs / (L"server-" + log.filename().native().substr(5))}, options.stop);
+                                               request.logs / (L"server-" + log.filename().native().substr(5)), request.read_image}, options.stop);
             if (problem == "cancelled") return {play_end::stopped, 0, log};
             serving = problem.empty();
             if (options.served) options.served(problem, kept);

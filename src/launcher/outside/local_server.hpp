@@ -30,6 +30,7 @@ namespace outside
         bool image{};            // `game` is a disc image
         fs::path data;           // <saves>/local-server
         fs::path log;            // written anew at every start
+        std::wstring read_image{}; // what {read_image} stands for, or "" when the launcher has no reader
         std::chrono::milliseconds prepare_wait{std::chrono::minutes(2)}, start_wait{std::chrono::seconds(30)};
     };
 
