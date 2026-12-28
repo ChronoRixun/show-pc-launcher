@@ -170,8 +170,8 @@ svg { flex: none; }
 
 /* hero */
 .hero {
-  position: relative; height: 368px; flex: none; display: flex; align-items: flex-end; gap: 28px;
-  padding: 0 36px 26px; background: var(--canvas) none right top / auto 100% no-repeat;
+  position: relative; min-height: 368px; flex: none; display: flex; align-items: flex-end; gap: 28px;
+  padding: 20px 36px 26px; background: var(--canvas) none right top / auto 100% no-repeat;
 }
 /* A game without banner art: a plain field glow in the accent colour. */
 .hero.no-banner {
