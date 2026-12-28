@@ -100,7 +100,8 @@
   "careers": [
    {
     "id": "CARR00000000000000AB",
-    "title": "Joe Random, Catcher, Spring Game 9"
+    "title": "Joe Random, Catcher, Spring Game 9",
+    "state": ""
    }
   ]
  }
