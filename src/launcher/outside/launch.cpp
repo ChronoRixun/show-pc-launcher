@@ -256,6 +256,9 @@ namespace outside
 
         // Whatever is wrong with the server, the rest of the game works without it. It ends when this function does.
         running_server server;
+        bool serving{};
+        // The last thing the game told the server may still be on its way to the disk.
+        const auto finish_serving = [&] { if (serving) Sleep(1000); };
         auto given = arguments(request);
         if (request.server)
         {
@@ -264,6 +267,7 @@ namespace outside
             const auto problem = server.start({*request.server, request.version, request.program.parent_path(), request.game, request.image, data,
                                                request.logs / (L"server-" + log.filename().native().substr(5))}, options.stop);
             if (problem == "cancelled") return {play_end::stopped, 0, log};
+            serving = problem.empty();
             if (options.served) options.served(problem, kept);
             given.insert(given.end(), server.game_arguments().begin(), server.game_arguments().end());
         }
@@ -285,10 +289,12 @@ namespace outside
             const auto end = std::chrono::steady_clock::now() + (search.found ? options.close_wait : std::chrono::milliseconds(0));
             while (child.running() && std::chrono::steady_clock::now() < end) Sleep(50);
             child.stop();
+            finish_serving();
             return {play_end::stopped, 0, log};
         }
         const auto code = child.exit_code().value_or(0);
         child.stop();
+        finish_serving();
         return {classify(code, code && has_error_line(log)), code, log};
     }
 }

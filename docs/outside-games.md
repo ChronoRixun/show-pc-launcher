@@ -150,9 +150,9 @@ Some games have a mode that once needed the publisher's servers. A program can b
 
 - **Words in braces** are filled in at the start: the program's folder, the player's game, the folders for content and progress, and two free ports (`{port}`, `{port2}`). Nothing from the player or the page gets in. The program has to be a file of the checked version. A field the launcher doesn't know is ignored; with a word it doesn't know, the game starts without the server.
 - **Content:** what the server needs from the player's own copy is read once per version by its own program (`from_folder` or `from_image`), into `content-<version>`. An empty `from_image` means that this doesn't work from a disc image; the page then says that this mode needs the unpacked folder.
-- **Progress** lies with the saves, in `outside-saves\<game>\local-server\progress`, never in the program's folder. So no update, Go back or repair touches it, and it moves along with the launcher's data. Before each start the launcher copies it to `progress-copies`, compares the copy byte for byte, and keeps the newest five that differ.
+- **Progress** lies with the saves, in `outside-saves\<game>\local-server\progress`, never in the program's folder. So no update, Go back or repair touches it, and it moves along with the launcher's data. Before each start the launcher copies it to `progress-copies`, compares the copy byte for byte, and keeps the newest five that differ, and beyond them the newest one of each of the last seven days: the author's server may change a file at every login, so a few starts would otherwise push out everything older.
 - **Start:** the game starts when the server answers its `ready` address with 200, from its own process, and only listens on `127.0.0.1`. Whatever goes wrong before that, the game starts without it, the page says so while the game runs, and the reason is in the log.
-- **End:** with the game. The server runs in a job of its own, so the launcher ends exactly what it started, and Windows ends it if the launcher crashes.
+- **End:** one second after the game, so that its last request is written. The server runs in a job of its own, so the launcher ends exactly what it started, and Windows ends it if the launcher crashes.
 - **Logs:** `server-<date>.log` beside the game's log, also the newest five.
 
 ## Games that aren't for players yet

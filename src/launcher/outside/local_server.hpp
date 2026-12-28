@@ -38,7 +38,7 @@ namespace outside
     std::optional<std::wstring> fill_in(std::string_view text, const std::vector<std::pair<std::string_view, std::wstring>>& values);
 
     // Copies `progress` into `copies`/<date>-<time> when it differs from the newest copy there, compares every
-    // byte, and keeps the newest `limit`. True when the newest copy is the same as `progress` afterwards, or
+    // byte, and keeps the newest `limit` and the newest of each of the last seven days. True when the newest copy is the same as `progress` afterwards, or
     // there is nothing to copy. Never changes `progress`.
     bool keep_progress(const fs::path& progress, const fs::path& copies, std::size_t limit = 5);
 

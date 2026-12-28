@@ -352,6 +352,49 @@ TEST(outside_server_progress_is_copied_and_never_changed)
     CHECK(made().size() == 6 && read(copies / "notes.txt") == "mine" && read(progress / "player.json") == "seven");
 }
 
+TEST(outside_server_progress_copies_reach_back_over_days_not_only_starts)
+{
+    const stage game("exit 0");
+    const auto progress = game.root / "progress", copies = game.root / "copies";
+    fs::create_directories(progress);
+    const auto copy = [&](const char* name) { fs::create_directories(copies / name); write(copies / name / "player.json", name); };
+    // Nine days with two copies each, and one from a clock that was ahead.
+    for (const auto* name : {"20200101-100000-000", "20200101-110000-000", "20200102-100000-000", "20200102-110000-000", "20200103-100000-000",
+                             "20200103-110000-000", "20200104-100000-000", "20200104-110000-000", "20200105-100000-000", "20200105-110000-000",
+                             "20200106-100000-000", "20200106-110000-000", "20200107-100000-000", "20200107-110000-000", "20990101-100000-000"}) copy(name);
+    for (int i = 0; i < 8; ++i)
+    {
+        write(progress / "player.json", "start " + std::to_string(i));
+        Sleep(5);
+        CHECK(outside::keep_progress(progress, copies));
+    }
+    std::vector<std::string> left;
+    for (const auto& entry : fs::directory_iterator(copies)) left.push_back(entry.path().filename().string());
+    std::ranges::sort(left);
+    // The one ahead of time, four of today's (five newest), and the last of five earlier days: seven days in all.
+    CHECK(left.size() == 10);
+    const std::vector<std::string> earlier{"20200103-110000-000", "20200104-110000-000", "20200105-110000-000",
+                                           "20200106-110000-000", "20200107-110000-000"};
+    CHECK(std::ranges::equal(std::span(left).first(5), earlier));
+    CHECK(left.back() == "20990101-100000-000" && read(copies / left[8] / "player.json") == "start 7");
+}
+
+TEST(outside_server_progress_copy_survives_a_clock_that_was_ahead)
+{
+    const stage game("exit 0");
+    const auto progress = game.root / "progress", copies = game.root / "copies";
+    fs::create_directories(progress);
+    for (int day = 10; day < 20; ++day)
+    {
+        const auto name = "209901" + std::to_string(day) + "-100000-000";
+        fs::create_directories(copies / name);
+        write(copies / name / "player.json", name);
+    }
+    write(progress / "player.json", "now");
+    CHECK(outside::keep_progress(progress, copies));
+    CHECK(std::ranges::any_of(fs::directory_iterator(copies), [](const auto& entry) { return read(entry.path() / "player.json") == "now"; }));
+}
+
 TEST(outside_play_passes_exact_paths_and_keeps_other_variables_out)
 {
     for (const auto* name : {L"PS3_ISO_DKEY", L"PS3RECOMP_ANISO", L"mlb16_depth_of_field", L"RECOMPLAUNCHER_DATA", L"EDGE_HLE"})

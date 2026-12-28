@@ -220,7 +220,17 @@ namespace outside
             return false;
         clean.cancel();
         there = listed();
-        for (std::size_t i = 0; i + limit < there.size(); ++i) remove_folder(there[i]);
+        // An author's server may change a file at every login, so a few starts in one evening would push out
+        // everything older. The newest copy of each of the last seven days stays, too, and always the new one:
+        // with a clock that was once ahead, it isn't the last by name.
+        std::vector<std::wstring> days;
+        for (std::size_t i = there.size(), newest = 0; i-- > 0; ++newest)
+        {
+            const auto day = there[i].filename().native().substr(0, 8);
+            const bool other_day = days.size() < 7 && std::ranges::find(days, day) == days.end();
+            if (other_day) days.push_back(day);
+            if (newest >= limit && !other_day && there[i] != copies / name) remove_folder(there[i]);
+        }
         return true;
     }
 
