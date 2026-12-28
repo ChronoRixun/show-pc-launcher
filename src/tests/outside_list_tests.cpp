@@ -448,7 +448,7 @@ TEST(outside_list_describes_the_server_beside_a_game)
     // The list can start files of the checked ZIP, never code of its own.
     const std::string script = "\"-B\",\"{program}/server/server.py\"";
     for (const auto* code : {"\"-c\",\"print(1)\"", "\"-cprint(1)\"", "\"-B\",\"-c\",\"print(1)\",\"{program}/server/server.py\"", "\"-Bc\",\"print(1)\"",
-                             "\"-m\",\"http.server\"", "\"-\"", "\"-i\",\"{program}/server/server.py\"", "\"-X\",\"dev\",\"{program}/server/server.py\"",
+                             "\"-m\",\"http.server\"", "\"-\"", "\"-i\",\"{program}/server/server.py\"", "\"-X\",\"importtime\",\"{program}/server/server.py\"", "\"-X\",\"dev\",\"{program}/server/server.py\"",
                              "\"--version\"", "\"{game}/server.py\"", "\"{progress}/server.py\"", "\"{content}/server.py\"", "\"C:/server.py\"", "\"server.py\"",
                              "\"{program}/../server.py\"", "\"{program}//server.py\"", "\"{program}/\"", "\"{program}server.py\"", "\"{read_image}\""})
     {
@@ -502,6 +502,37 @@ TEST(outside_choice_never_goes_back_unless_the_version_was_withdrawn)
 
     const auto switched_off = outside::choose(list_with({"0.5.0"}, {"0.4.4"}, false), fixture, "0.4.4", launcher);
     CHECK(switched_off.withdrawn && switched_off.state == status::not_offered && !switched_off.found);
+}
+
+TEST(outside_an_older_version_is_never_offered_because_the_newest_cant_be_read)
+{
+    using outside::status;
+    const auto good = list({game({release("0.4.4"), release("0.5.0")}, {"0.4.9"})});
+    // The file is of a kind this launcher doesn't know, and the entry says which launcher does.
+    const auto later = [&](const std::string& version, const std::string& needed)
+    {
+        auto body = replaced(good, "\"name\":\"Example-0.5.0-win64.zip\"", "\"name\":\"Example-0.5.0-win64.7z\"");
+        const auto at = body.find("\"tag\":\"0.5.0\"");
+        CHECK(at != body.npos);
+        auto entry = body.substr(at);
+        entry = replaced(replaced(entry, "\"version\":\"0.5.0\"", "\"version\":\"" + version + "\""), "\"min_launcher\":\"1.9.16\"", "\"min_launcher\":\"" + needed + "\"");
+        return parsed(body.substr(0, at) + entry);
+    };
+    for (const auto* installed : {"", "0.4.4", "0.4.9"})
+        for (const auto* version : {"0.5.0", "0.5.0-beta.1"})
+        {
+            const auto told = outside::choose(later(version, "9.0.0"), fixture, installed, launcher);
+            CHECK(told.state == status::needs_launcher && !told.found && told.needs_launcher == "9.0.0" && told.needs_version == version);
+            CHECK(told.withdrawn == (std::string_view(installed) == "0.4.9")); // the news about a bad version still comes
+            const auto quiet = outside::choose(later(version, "1.0.0"), fixture, installed, launcher);
+            CHECK(quiet.state == status::not_offered && !quiet.found);
+        }
+    CHECK(outside::choose(later("<b>0.5.0</b>", "9.0.0"), fixture, "", launcher).state == status::not_offered);
+    // An unreadable older one changes nothing.
+    CHECK(outside::choose(later("0.4.0", "9.0.0"), fixture, "", launcher).found->version == "0.4.4");
+    // Listed and withdrawn stays a contradiction, also when the entry can't be read.
+    std::string error;
+    CHECK(!outside::parse(replaced(replaced(good, "Example-0.5.0-win64.zip", "Example.7z"), "[\"0.4.9\"]", "[\"0.5.0\"]"), error));
 }
 
 TEST(outside_the_list_corrects_how_an_installed_version_is_started)

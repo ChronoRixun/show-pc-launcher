@@ -77,12 +77,19 @@ namespace outside
         bool operator==(const release&) const = default;
     };
 
+    // A listed release this launcher can't read. "" for what can't even be named.
+    struct unreadable_release
+    {
+        std::string version, min_launcher;
+    };
+
     struct listing
     {
         std::string game, repo;
         bool offered{};                     // false: switched off, nothing is offered
         std::vector<release> releases;
         std::vector<std::string> withdrawn; // versions that must not be installed or recommended
+        std::vector<unreadable_release> left_out;
     };
 
     struct document

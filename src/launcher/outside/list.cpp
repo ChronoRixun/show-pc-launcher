@@ -108,7 +108,16 @@ namespace outside
             for (const auto& entry : value["releases"].GetArray())
             {
                 auto parsed = parse_release(entry);
-                if (!parsed) continue;
+                if (!parsed)
+                {
+                    const auto word = [&](const char* name) { return entry.IsObject() && entry.HasMember(name) ? std::string(text(entry, name)) : std::string{}; };
+                    unreadable_release later{word("version"), word("min_launcher")};
+                    if (!only(later.version, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-", 32)) later.version.clear();
+                    if (!release_channel::is_version(later.min_launcher)) later.min_launcher.clear();
+                    if (is_version(later.version) && !versions.insert(later.version).second) contradicts = true;
+                    result.left_out.push_back(std::move(later));
+                    continue;
+                }
                 // Listed twice, or listed and withdrawn.
                 if (!versions.insert(parsed->version).second) contradicts = true;
                 result.releases.push_back(std::move(*parsed));
@@ -295,7 +304,28 @@ namespace outside
         if (entry)
             if (const auto same = std::ranges::find(entry->releases, installed, &release::version); same != entry->releases.end() &&
                 release_channel::is_version(launcher) && release_channel::compare(launcher, same->min_launcher) >= 0) result.same = *same;
-        if (!entry || !entry->offered || entry->releases.empty())
+        if (!entry || !entry->offered)
+        {
+            result.state = status::not_offered;
+            return result;
+        }
+        // The newest version may be one this launcher can't read. Then nobody gets an older one without a word:
+        // it is the same as with a version that needs a newer launcher.
+        for (const auto& later : entry->left_out)
+        {
+            if (is_version(later.version) && std::ranges::any_of(entry->releases, [&](const release& known)
+                { return release_channel::compare(known.version, later.version) > 0; })) continue;
+            const bool newer = !later.version.empty() && !later.min_launcher.empty() && release_channel::is_version(launcher) &&
+                release_channel::compare(launcher, later.min_launcher) < 0;
+            result.state = newer ? status::needs_launcher : status::not_offered;
+            if (newer)
+            {
+                result.needs_launcher = later.min_launcher;
+                result.needs_version = later.version;
+            }
+            return result;
+        }
+        if (entry->releases.empty())
         {
             result.state = status::not_offered;
             return result;
