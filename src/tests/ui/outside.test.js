@@ -18,16 +18,17 @@ const idle = { game: 'fixture16', installed: '', previous: '', withdrawn: false,
 function open({ games = [show23, outside], status = idle, after = {}, choice = 1 } = {}) {
     const requests = [];
     const questions = [];
-    let now = { ...idle, ...status };
+    let now = { ...idle, ...status }, language = 'en';
     const view = page({
         scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/mods-view.js', 'app/launcher-update.js', 'app/outside-view.js', 'app/main.js'],
         backend: { handle(command, payload) {
             requests.push({ command, payload });
             if (after[command]) now = { ...now, ...after[command] };
-            return { 'get-settings': { language: 'en', channel: 'stable' }, 'get-launcher-update': { enabled: false }, 'get-games': games,
+            if (command === 'save-setting' && payload?.key === 'language') language = payload.value;
+            return { 'get-settings': { language, channel: 'stable' }, 'get-launcher-update': { enabled: false }, 'get-games': games,
                 'get-show23': { ready: true, setUp: true, version: '1.00', folder: 'Q:\\Fixture' }, 'get-play': { phase: 'idle' },
                 'get-outside': now, 'check-outside': true, 'download-outside': true, 'restore-outside': true, 'cancel-outside': true,
-                'open-outside-page': true }[command] ?? null;
+                'open-outside-page': true, 'save-setting': true }[command] ?? null;
         } }
     });
     view.window.showMessageBox = async (title, body, buttons) => { questions.push({ title, body, buttons }); return choice; };
@@ -106,6 +107,17 @@ test('outside games: an unreadable list offers nothing and keeps the installed v
     assert.equal(view.id('outside-download').hidden, true);
     assert.equal(view.id('outside-error').textContent, "We couldn't read our list of checked versions, so there's nothing new to offer. Try again later. An installed version still works.");
     assert.equal(view.id('outside-version').textContent, 'Version 0.4.0 installed');
+});
+
+test('outside games: the author line in the list follows a change of language', async () => {
+    const view = open();
+    await settle();
+    const line = view.id('fixture16').querySelector('.nav-outside');
+    assert.equal(line.textContent, 'by Example Author');
+    view.id('language').value = 'es';
+    view.id('language').dispatchEvent(new view.window.Event('change'));
+    await settle();
+    assert.equal(line.textContent, 'de Example Author');
 });
 
 test('outside games: the list and the page show the console the game brings along', async () => {

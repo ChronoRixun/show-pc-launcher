@@ -204,7 +204,9 @@
         label.appendChild(make('span', 'nav-label', desc.displayName));
         const line = make('span', 'nav-game-line');
         line.appendChild(consoleTag(desc));
-        line.appendChild(make('span', 'nav-outside', t('outside.by', { author: desc.outside.author })));
+        const by = make('span', 'nav-outside', t('outside.by', { author: desc.outside.author }));
+        by.dataset.author = desc.outside.author; // for paintSettings, after a change of language
+        line.appendChild(by);
         label.appendChild(line);
         button.appendChild(label);
         button.addEventListener('click', () => {
@@ -2443,6 +2445,7 @@
         window.LauncherI18n.setLanguage(saved.language || 'en');
         window.LauncherI18n.applyStaticTranslations();
         paintStarLine($('launcher-star'), () => openProject('launcher'), true);
+        for (const by of document.querySelectorAll('.nav-outside')) by.textContent = t('outside.by', { author: by.dataset.author });
         if (cur()) paintAboutPort(cur().desc);
         $('language').value = window.LauncherI18n.getLanguage();
         setRadio('channel', saved.channel || 'stable');
