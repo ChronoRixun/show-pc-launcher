@@ -630,7 +630,8 @@ namespace commands::outside_commands
     void register_commands(cef::cef_ui& ui)
     {
         if (!outside::enabled()) return;
-        for (const auto& game : outside::known_games) sessions()[std::string(game.game)].game = &game;
+        for (const auto& game : outside::known_games)
+            if (outside::shown(game, outside::all_games())) sessions()[std::string(game.game)].game = &game;
 
         ui.add_command("get-outside", [](const rapidjson::Value& value, rapidjson::Document& response)
         {

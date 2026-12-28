@@ -72,8 +72,14 @@ newoption {
     description = "List outside games (docs/outside-games.md). Off: only a fixture build's test instances have them."
 }
 
+newoption {
+    trigger = "outside-all",
+    description = "With --outside-games: also the ones whose authors aren't ready for players yet. Only for private test builds."
+}
+
 local function offline_tile_options()
     if _OPTIONS["outside-games"] then defines {"LAUNCHER_OUTSIDE_GAMES"} end
+    if _OPTIONS["outside-all"] then defines {"LAUNCHER_OUTSIDE_ALL"} end
     if _OPTIONS["hide-show21-tile"] then defines {"LAUNCHER_HIDE_SHOW21_TILE"} end
     if _OPTIONS["hide-show22-tile"] then defines {"LAUNCHER_HIDE_SHOW22_TILE"} end
     if _OPTIONS["hide-show24intl-tile"] then defines {"LAUNCHER_HIDE_SHOW24INTL_TILE"} end

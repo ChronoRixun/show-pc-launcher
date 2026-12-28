@@ -81,6 +81,18 @@ namespace outside
         }
     }
 
+    bool all_games()
+    {
+#ifdef LAUNCHER_OUTSIDE_ALL
+        return true;
+#else
+#ifdef LAUNCHER_UPDATE_FIXTURE
+        if (utils::test_instance::active()) return true;
+#endif
+        return false;
+#endif
+    }
+
     bool enabled()
     {
 #ifdef LAUNCHER_UPDATE_FIXTURE

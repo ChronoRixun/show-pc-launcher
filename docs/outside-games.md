@@ -155,6 +155,10 @@ Some games have a mode that once needed the publisher's servers. A program can b
 - **End:** with the game. The server runs in a job of its own, so the launcher ends exactly what it started, and Windows ends it if the launcher crashes.
 - **Logs:** `server-<date>.log` beside the game's log, also the newest five.
 
+## Games that aren't for players yet
+
+`games.hpp` says for each game whether it is for players (`for_players`). A game whose author isn't ready stays out of a public build completely: no tile, no page, no command, no support ZIP, whatever the signed list says. Only a private test build (`--outside-all`) and a fixture build's test instance have it. A program test names the games players get, so that none slips in.
+
 ## The tile
 
 Outside games stand among our own games in the order of the years, with the author's name. They have a page of their own (`outside-view.js`) and commands of their own (`outside_commands.cpp`), so nothing of it runs in our games' tiles. The page says who made the program and that the author supports it. It links to the author's project and issues page, and to the author's notes for the version it speaks of. A version with a local server is announced with one sentence, which names the author as well. The first download asks the player once, because another author's program will run with the player's rights. The page asks the signed list once per run when it is opened, and after that only on request. No tile has the author's or the publisher's artwork.

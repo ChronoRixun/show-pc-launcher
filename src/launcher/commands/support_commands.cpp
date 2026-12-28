@@ -303,7 +303,8 @@ namespace commands::support_commands
 
         std::optional<logs_target> target_for(const std::string& key)
         {
-            if (const auto* game = outside::enabled() ? outside::known_game(key) : nullptr) return outside_target(*game);
+            if (const auto* game = outside::enabled() ? outside::known_game(key) : nullptr; game && outside::shown(*game, outside::all_games()))
+                return outside_target(*game);
             if (key == games::show23.key) return descriptor_target(games::show23);
             if (key == games::show24.key && games::show24_listed()) return descriptor_target(games::show24);
             if (key == games::show20.key && games::show20_listed()) return descriptor_target(games::show20);

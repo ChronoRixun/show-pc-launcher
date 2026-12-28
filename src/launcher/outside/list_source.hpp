@@ -16,6 +16,8 @@ namespace outside
 #endif
     }
     bool enabled();
+    // Also the games that aren't for players yet: only in a private test build (--outside-all) or a test instance.
+    bool all_games();
 
     // Fetches the list and chooses for `game`. `off` without any request when outside games are
     // switched off; `unavailable` with -offline or when the list can't be used.

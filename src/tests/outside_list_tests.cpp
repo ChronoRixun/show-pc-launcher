@@ -168,6 +168,19 @@ TEST(outside_games_are_switched_off_in_an_ordinary_build)
 #endif
 }
 
+TEST(outside_games_whose_author_is_not_ready_stay_out_of_public_builds)
+{
+    std::vector<std::string> players, all;
+    for (const auto& entry : outside::known_games)
+    {
+        if (outside::shown(entry, false)) players.emplace_back(entry.game);
+        if (outside::shown(entry, true)) all.emplace_back(entry.game);
+    }
+    // Changing this line is the decision that players get a game: its author's yes and our go come first.
+    CHECK(players == std::vector<std::string>{"show15"});
+    CHECK(all.size() == outside::known_games.size());
+}
+
 TEST(outside_known_games_have_distinct_keys_and_valid_repositories)
 {
     std::set<std::string_view> keys;
