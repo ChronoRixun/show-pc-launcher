@@ -41,7 +41,8 @@ namespace launcher_update
         struct release
         {
             std::string version, tag, zip, zip_url, sums_url, manifest_url;
-            std::uint64_t size{}, manifest_size{};
+            std::uint64_t size{};
+            release_channel::asset manifest;
             bool prerelease{};
         };
 
@@ -152,7 +153,7 @@ namespace launcher_update
                 else if (asset.name == manifest_name && asset.size && asset.size <= manifest_limit)
                 {
                     latest.manifest_url = url;
-                    latest.manifest_size = asset.size;
+                    latest.manifest = asset;
                 }
             }
             if (latest.zip_url.empty() || latest.sums_url.empty() || latest.manifest_url.empty())
@@ -353,8 +354,8 @@ namespace launcher_update
             }
 
             if (cancelled()) return "The launcher update was cancelled.";
-            const auto receipt = fetch_small(latest.manifest_url, latest.manifest_size);
-            if (!receipt || receipt->size() != latest.manifest_size) return "Could not download the release manifest.";
+            const auto receipt = fetch_small(latest.manifest_url, latest.manifest.size);
+            if (!receipt || !release_channel::holds(latest.manifest, *receipt)) return "Could not download the release manifest.";
             std::string parse_error;
             const auto manifest = parts::parse(*receipt, parse_error);
             if (!manifest) return parse_error;

@@ -135,6 +135,7 @@ namespace release_index
                 file.name = *name;
                 file.url = *url;
                 file.size = entry["size"].GetUint64();
+                if (digest.IsString()) file.sha256.assign(digest.GetString(), digest.GetStringLength());
                 result.assets.push_back(std::move(file));
             }
             return result;

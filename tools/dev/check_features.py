@@ -7679,7 +7679,7 @@ def signed_test_kit(work, exe, env, name, packager):
 def release_index_fallback(work, exe, env, name, packager):
     """The signed release index (docs/release-index.md) against the fixture game feed, from Home's Check
     for updates: (a) a signed index while GitHub's API answers 403: the update is found through the index
-    and the API is not asked; (b) the same index with a bad signature: the launcher asks the API, which
+    and the API is not asked, and a set.json that isn't the listed one is refused; (b) the same index with a bad signature: the launcher asks the API, which
     now lists a newer set; (c) a bad signature and the API's 403: the calm failed check (the last result
     stands, no error). The fixture signs with the fixture build's test key (seed SHA-256 of
     "show-pc release index fixture key"), using tools/mirror-index.py's Ed25519."""
@@ -7777,6 +7777,24 @@ def release_index_fallback(work, exe, env, name, packager):
             results["index"] = {"notice": channel["update"], "requests": [path for path in requests if source.repo in path or
                                                                            path.startswith("/releases/v1/")]}
 
+            # A set.json of the right name and size whose bytes are not the listed ones: no offer from it.
+            honest = offers["0.2.10"]["set.json"]
+            digest = json.loads(honest)["parts"][0]["sha256"].encode()
+            changed = honest.replace(digest, bytes([ord("0") if digest[0] != ord("0") else ord("1")]) + digest[1:])
+            assert changed != honest and len(changed) == len(honest)
+            source.sets["0.2.10"] = {**offers["0.2.10"], "set.json": changed}
+            time.sleep(10.5)  # Home's Check for updates waits ten seconds between requests
+            check_from_home(launcher)
+            refused = launcher.wait_command("get-game-channel", lambda c: c.get("checkFailed") and not c["busy"], {"game": "show23"})
+            expect((refused["error"], refused["update"]["version"], refused["update"]["checkedAt"]),
+                   ("", "0.2.10", channel["update"]["checkedAt"]))
+            source.sets["0.2.10"] = offers["0.2.10"]
+            time.sleep(10.5)
+            check_from_home(launcher)
+            channel = launcher.wait_command("get-game-channel", lambda c: not c.get("checkFailed") and not c["busy"], {"game": "show23"})
+            expect((channel["update"]["version"], requests.count(listing)), ("0.2.10", 0))
+            results["changedSet"] = {"checkFailed": refused["checkFailed"], "notice": refused["update"]}
+
             # (b) A bad signature: the API, which now lists 0.2.11 too.
             state.update(api="ok", signature="bad")
             source.sets["0.2.11"] = offers["0.2.11"]
@@ -7785,7 +7803,7 @@ def release_index_fallback(work, exe, env, name, packager):
             shown(launcher, "$('game-update-badge-text').textContent === 'Update available · 0.2.11'")
             channel = launcher.command("get-game-channel", {"game": "show23"})
             expect((channel["update"]["version"], channel["checkFailed"]), ("0.2.11", False))
-            expect((requests.count(index_path), requests.count(index_path + ".sig"), requests.count(listing)), (2, 2, 1))
+            expect((requests.count(index_path), requests.count(index_path + ".sig"), requests.count(listing)), (4, 4, 1))
             results["badSignature"] = {"notice": channel["update"]}
 
             # (c) Both fail: the last result stands, without an error.
@@ -7795,7 +7813,7 @@ def release_index_fallback(work, exe, env, name, packager):
             failed = launcher.wait_command("get-game-channel", lambda c: c.get("checkFailed") and not c["busy"], {"game": "show23"})
             expect((failed["checkFailed"], failed["error"], failed["update"]["version"], failed["update"]["checkedAt"]),
                    (True, "", "0.2.11", channel["update"]["checkedAt"]))
-            expect((requests.count(index_path), requests.count(listing)), (3, 2))
+            expect((requests.count(index_path), requests.count(listing)), (5, 2))
             shown(launcher, "$('game-update-badge-text').textContent === 'Update available · 0.2.11' && "
                             "!$('message-box').classList.contains('visible')")
             assert not any(path.endswith(".zip") for path in requests), requests

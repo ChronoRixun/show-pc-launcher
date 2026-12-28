@@ -2,6 +2,7 @@
 #include "release_channel.hpp"
 
 #include <rapidjson/writer.h>
+#include <utils/cryptography.hpp>
 
 namespace release_channel
 {
@@ -182,6 +183,8 @@ namespace release_channel
                         {
                             file.size = size->value.GetUint64();
                         }
+                        // Only our own stored copy of a listed release has it (to_json); GitHub's answer doesn't.
+                        file.sha256 = json_string(entry, "sha256");
                     }
                     if (!file.name.empty())
                     {
@@ -492,6 +495,15 @@ namespace release_channel
         return url.starts_with(std::string(origin) + "/" + std::string(repo) + "/releases/download/");
     }
 
+    bool holds(const asset& file, const std::string_view bytes)
+    {
+        if (bytes.size() != file.size) return false;
+        if (file.sha256.empty()) return true;
+        utils::cryptography::sha256::stream hash;
+        hash.update(bytes.data(), bytes.size());
+        return hash.finish_hex() == file.sha256;
+    }
+
     std::string to_json(const release& value)
     {
         rapidjson::Document document(rapidjson::kObjectType);
@@ -510,6 +522,7 @@ namespace release_channel
             entry.AddMember("name", text(file.name), allocator);
             entry.AddMember("browser_download_url", text(file.url), allocator);
             entry.AddMember("size", file.size, allocator);
+            if (!file.sha256.empty()) entry.AddMember("sha256", text(file.sha256), allocator);
             assets.PushBack(entry, allocator);
         }
         document.AddMember("assets", assets, allocator);

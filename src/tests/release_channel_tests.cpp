@@ -199,6 +199,27 @@ TEST(channel_parses_the_latest_release)
           "https://github.com/example-owner/example-tools/releases/latest/download/tool.json");
 }
 
+TEST(a_small_release_file_has_the_listed_size_and_checksum)
+{
+    // SHA-256 of "abc" (FIPS 180-2).
+    release_channel::asset file{"set.json", {}, 3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"};
+    CHECK(release_channel::holds(file, "abc"));
+    CHECK(!release_channel::holds(file, "abd"));
+    CHECK(!release_channel::holds(file, "abcd"));
+    CHECK(!release_channel::holds(file, ""));
+
+    // The stored copy of a listed release keeps the checksum.
+    release_channel::release listed{};
+    listed.tag = listed.version = "v1.8.0";
+    listed.assets.push_back(file);
+    const auto again = release_channel::release_from_json(release_channel::to_json(listed));
+    CHECK(again && again->find("set.json") && !release_channel::holds(*again->find("set.json"), "abd"));
+
+    // Not known, as in GitHub's own answer or a list from before: the size decides.
+    file.sha256.clear();
+    CHECK(release_channel::holds(file, "abd") && !release_channel::holds(file, "abcd"));
+}
+
 TEST(channel_falls_back_to_the_cached_choice)
 {
     std::string error;

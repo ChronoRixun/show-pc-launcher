@@ -72,7 +72,7 @@ An accepted index replaces only the release list. A release with any asset outsi
 - Stable, for the launcher, takes the newest final release, which must already have its files. That release is GitHub's `releases/latest` when releases are published in version order.
 - Stable, for runtime sets, takes the newest final `set-v*` release.
 
-Everything after the selection is unchanged: `set.json`, `SHA256SUMS.txt`, `min_launcher`, sizes and hashes. The index's `sha256` values are informational. The launcher verifies files against the release's own checksum files.
+Everything after the selection is unchanged: `set.json`, `SHA256SUMS.txt`, `min_launcher`, sizes and hashes. The launcher also compares the bytes of `set.json`, `show26-set.json` and `launcher.json` with the index's `sha256` and offers nothing when they differ; these files name the checksums of the ZIPs. A `null`, or a release list from GitHub, leaves only the size to compare.
 
 Offline mode and `-offline` contact neither host. A test instance reads the index only from its loopback fixture in a fixture build (`LAUNCHER_FIXTURE_PORT`). That build also trusts a fixture key whose seed is public. Any other test instance never contacts the index host.
 

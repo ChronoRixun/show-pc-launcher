@@ -288,7 +288,7 @@ namespace game_channel
             return result;
         }
         auto json = fetch_small(url, set_limit);
-        if (!json || json->size() != asset->size)
+        if (!json || !release_channel::holds(*asset, *json))
         {
             result.error = "Could not download the runtime set's set.json.";
             return result;

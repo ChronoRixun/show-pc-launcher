@@ -378,7 +378,7 @@ namespace commands::show26_preview
             if (response->code != CURLE_OK || response->response_code != 200)
                 return {{}, std::format("Could not download {} (HTTP {}, {}).", index,
                     response->response_code, curl_easy_strerror(response->code))};
-            if (json.size() != chosen.find(index)->size)
+            if (!release_channel::holds(*chosen.find(index), json))
                 return {{}, std::string("Could not download ") + index + "."};
             if (multipart)
             {

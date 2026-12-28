@@ -307,6 +307,7 @@ TEST(release_index_good_index_lists_the_releases_without_asking_github)
     CHECK(beta.chosen->find("set.json") && beta.chosen->find("set.json")->url ==
           "https://github.com/example-owner/example-sets/releases/download/set-v0.2.11-beta.1/set.json");
     CHECK(beta.chosen->page == "https://github.com/example-owner/example-sets/releases/tag/set-v0.2.11-beta.1");
+    CHECK(beta.chosen->find("set.json") && beta.chosen->find("set.json")->sha256.size() == 64);
     const auto stable = host.resolve_set(channel::stable);
     CHECK(stable.chosen && stable.chosen->version == "0.2.10" && stable.error.empty());
     CHECK(!host.asked_api());

@@ -82,7 +82,11 @@ namespace release_channel
         std::string name;
         std::string url; // browser_download_url
         std::uint64_t size{};
+        std::string sha256; // from our signed list (release_index.hpp); empty when it isn't known there or GitHub answered
     };
+
+    // Whether these bytes are the listed file: its size, and its SHA-256 where that is known.
+    bool holds(const asset& file, std::string_view bytes);
 
     struct release
     {
