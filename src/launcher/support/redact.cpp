@@ -792,6 +792,52 @@ namespace support
         return out;
     }
 
+    std::string hide_key_values(const std::string& text)
+    {
+        const auto word = [](const char c)
+        {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        };
+        // The same 16 bytes written one by one: "0A 1B ...", with any one separator. 0 when it isn't that.
+        const auto pairs_end = [&](const std::size_t start) -> std::size_t
+        {
+            const auto pair = [&](const std::size_t at)
+            {
+                return at + 2 <= text.size() && hex_digit(text[at]) && hex_digit(text[at + 1]) && (at + 2 == text.size() || !word(text[at + 2]));
+            };
+            if (!pair(start) || start + 2 >= text.size()) return 0;
+            const auto separator = text[start + 2];
+            if (separator != ' ' && separator != ':' && separator != '-' && separator != ',') return 0;
+            auto end = start + 2;
+            std::size_t count = 1;
+            for (; end < text.size() && text[end] == separator && pair(end + 1); end += 3) ++count;
+            return count >= 16 ? end : 0;
+        };
+        std::string result;
+        for (std::size_t at = 0; at < text.size();)
+        {
+            if (!word(text[at]))
+            {
+                result += text[at++];
+                continue;
+            }
+            if (const auto end = pairs_end(at))
+            {
+                result += "[hidden value]";
+                at = end;
+                continue;
+            }
+            auto end = at;
+            while (end < text.size() && word(text[end])) ++end;
+            const auto run = std::string_view(text).substr(at, end - at);
+            const auto digits = run.size() == 34 && (run.starts_with("0x") || run.starts_with("0X")) ? run.substr(2) : run;
+            const bool key = digits.size() == 32 && digits.find_first_not_of("0123456789abcdefABCDEF") == digits.npos;
+            result += key ? std::string_view("[hidden value]") : run;
+            at = end;
+        }
+        return result;
+    }
+
     std::string folder_name(const std::string& path)
     {
         const auto trimmed = trim_separators(path);

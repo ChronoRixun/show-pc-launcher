@@ -80,6 +80,23 @@ namespace show23
         return valid ? std::optional(std::move(result)) : std::nullopt;
     }
 
+    std::optional<std::string> sfo_text(const std::string_view bytes, const std::string_view name)
+    {
+        std::string result;
+        bool seen{};
+        const auto valid = each_field(bytes, [&](const std::string_view field, const std::uint64_t format, std::string_view value)
+        {
+            if (field != name) return true;
+            if (seen || format == integer_format || value.size() > 256) return false;
+            seen = true;
+            value = value.substr(0, value.find('\0'));
+            if (!std::ranges::all_of(value, [](const unsigned char c) { return c >= 0x20 && c <= 0x7e; })) return false;
+            result = value;
+            return true;
+        });
+        return valid ? std::optional(std::move(result)) : std::nullopt;
+    }
+
     std::string sfo_difference(const std::string_view bytes, const sfo_reference& expected)
     {
         struct rule { std::string_view name, text; bool number{}, absent{}, seen{}; };

@@ -36,7 +36,7 @@ namespace show23
             return false;
         }
 
-        std::wstring process_environment(std::span<const environment_entry> overrides, std::wstring_view ignored_prefix,
+        std::wstring process_environment(std::span<const environment_entry> overrides, std::span<const std::wstring> ignored_prefixes,
                                          std::wstring_view ignored_name)
         {
             const auto inherited = GetEnvironmentStringsW();
@@ -51,7 +51,7 @@ namespace show23
                 const auto equals = entry.find(L'=', 1);
                 if (equals == entry.npos) continue;
                 const auto name = entry.substr(0, equals);
-                if (has_prefix(name, ignored_prefix)) continue;
+                if (std::ranges::any_of(ignored_prefixes, [&](const std::wstring& prefixes) { return has_prefix(name, prefixes); })) continue;
                 entries.emplace(name, entry.substr(equals + 1));
             }
             if (!ignored_name.empty()) entries.erase(std::wstring(ignored_name));
@@ -151,6 +151,29 @@ namespace show23
         const std::span<const std::wstring> arguments, HANDLE input, HANDLE output, HANDLE error, bool console_hidden,
         std::span<const environment_entry> overrides, std::wstring_view ignored_prefix, std::wstring_view ignored_name)
     {
+        std::wstring environment;
+        if (!overrides.empty() || !ignored_prefix.empty() || !ignored_name.empty())
+        {
+            const std::array prefixes{std::wstring(ignored_prefix)};
+            environment = process_environment(overrides, prefixes, ignored_name);
+            if (environment.empty()) return false;
+        }
+        return launch(executable, directory, arguments, input, output, error, console_hidden, std::move(environment));
+    }
+
+    bool child_process::start_filtered(const fs::path& executable, const fs::path& directory,
+        const std::span<const std::wstring> arguments, HANDLE input, HANDLE output, bool console_hidden,
+        std::span<const environment_entry> overrides, std::span<const std::wstring> ignored_prefixes)
+    {
+        auto environment = process_environment(overrides, ignored_prefixes, {});
+        return !environment.empty() &&
+            launch(executable, directory, arguments, input, output, output, console_hidden, std::move(environment));
+    }
+
+    bool child_process::launch(const fs::path& executable, const fs::path& directory,
+        const std::span<const std::wstring> arguments, HANDLE input, HANDLE output, HANDLE error, bool console_hidden,
+        std::wstring environment)
+    {
         if (process_ || job_) return false;
         handle job(CreateJobObjectW(nullptr, nullptr));
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
@@ -172,12 +195,6 @@ namespace show23
         {
             command += L' ';
             command += quote_process_argument(argument);
-        }
-        std::wstring environment;
-        if (!overrides.empty() || !ignored_prefix.empty() || !ignored_name.empty())
-        {
-            environment = process_environment(overrides, ignored_prefix, ignored_name);
-            if (environment.empty()) return false;
         }
         PROCESS_INFORMATION process{};
         const DWORD flags = CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT |

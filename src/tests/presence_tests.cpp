@@ -373,11 +373,67 @@ TEST(discord_presence_json_is_what_discord_expects)
     CHECK(presence::game_of("show24") == presence::game::show24);
     CHECK(presence::game_of("show24intl") == presence::game::show24intl);
     CHECK(presence::game_of("show26") == presence::game::show26);
+    CHECK(presence::game_of("show15") == presence::game::show15);
+    CHECK(presence::game_of("show16") == presence::game::show16);
     CHECK(presence::game_of("fixture") == presence::game::show23);
     CHECK(!presence::game_of("something-else"));
 
     const auto no_timer = presence::set_activity_json(99, presence::game::show23, 0, "1");
     CHECK(!contains(no_timer, "timestamps"));
+}
+
+TEST(discord_presence_of_a_game_by_another_author_is_ours_plus_the_name)
+{
+    // What our own game shows, with the other title, picture and one more half sentence in the hover text.
+    const auto json = [](const presence::activity& shown) { return presence::set_activity_json(4321, shown, "7"); };
+    for (const auto& [which, year] : {std::pair{presence::game::show15, "15"}, std::pair{presence::game::show16, "16"}})
+    {
+        auto expected = json({.which = presence::game::show23, .start_unix = 1700000000});
+        const auto replace = [&](const std::string& from, const std::string& to)
+        {
+            for (auto at = expected.find(from); at != expected.npos; at = expected.find(from, at + to.size())) expected.replace(at, from.size(), to);
+        };
+        replace("The Show 23", std::string("The Show ") + year);
+        replace("show23", std::string("show") + year);
+        CHECK(json({.which = which, .start_unix = 1700000000}) == expected);
+        const auto title = std::string("\"large_text\":\"MLB The Show ") + year;
+        replace(title + "\"", title + ", PC version by Example Author\"");
+        const auto named = json({.which = which, .start_unix = 1700000000, .author = "Example Author"});
+        CHECK(named == expected && !contains(named, "\"state\""));
+    }
+    CHECK(contains(json({.which = presence::game::show15, .author = "A \"B\""}), "PC version by A \\\"B\\\"\""));
+}
+
+TEST(discord_presence_end_of_one_game_leaves_another_ones_status)
+{
+    const auto base = unique_pipe_base();
+    bool enabled = true;
+    std::vector<std::string> log;
+    fake_discord server(base);
+    presence::worker worker(worker_options(base, enabled, log));
+
+    worker.started({.which = presence::game::show16, .start_unix = 1700000000, .author = "Example Author"});
+    CHECK(server.wait_frames(2, 3000ms) && worker.wait_idle(2000ms) && worker.present());
+    CHECK(contains(server.frames().back().json, "\"details\":\"Playing MLB The Show 16\""));
+
+    // Another game starts meanwhile: its status replaces this one, and this one's end doesn't clear it.
+    worker.started(presence::game::show24, 1700000100);
+    CHECK(server.wait_frames(3, 3000ms) && worker.wait_idle(2000ms));
+    worker.ended(presence::game::show16);
+    CHECK(worker.wait_idle(2000ms) && worker.present());
+    CHECK(server.frames().size() == 3 && contains(server.frames().back().json, "Playing MLB The Show 24"));
+
+    worker.ended(presence::game::show24);
+    CHECK(server.wait_frames(4, 3000ms) && worker.wait_idle(2000ms));
+    CHECK(!worker.present() && !contains(server.frames().back().json, "\"activity\""));
+    // Its end again, or an end without a start, sends nothing.
+    worker.ended(presence::game::show24);
+    CHECK(worker.wait_idle(2000ms) && server.frames().size() == 4);
+
+    // Turned off: nothing is shown for these games either.
+    enabled = false;
+    worker.started({.which = presence::game::show15, .start_unix = 1700000200, .author = "Example Author"});
+    CHECK(worker.wait_idle(2000ms) && !worker.present() && server.frames().size() == 4);
 }
 
 TEST(discord_presence_setting_defaults_to_on)

@@ -67,7 +67,13 @@ newoption {
     description = "List the International Classic tile only in test instances (by default every build lists it)."
 }
 
+newoption {
+    trigger = "outside-games",
+    description = "List outside games (docs/outside-games.md). Off: only a fixture build's test instances have them."
+}
+
 local function offline_tile_options()
+    if _OPTIONS["outside-games"] then defines {"LAUNCHER_OUTSIDE_GAMES"} end
     if _OPTIONS["hide-show21-tile"] then defines {"LAUNCHER_HIDE_SHOW21_TILE"} end
     if _OPTIONS["hide-show22-tile"] then defines {"LAUNCHER_HIDE_SHOW22_TILE"} end
     if _OPTIONS["hide-show24intl-tile"] then defines {"LAUNCHER_HIDE_SHOW24INTL_TILE"} end
@@ -292,6 +298,7 @@ files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp"
        "./src/launcher/commands/game_status.cpp",
        "./src/launcher/updater/versioned_update_files.cpp", "./src/launcher/updater/release_channel.cpp",
        "./src/launcher/updater/release_resolver.cpp", "./src/launcher/updater/release_index.cpp", "./src/launcher/updater/seen_sequences.cpp",
+       "./src/launcher/outside/list.cpp", "./src/launcher/outside/package.cpp", "./src/launcher/outside/ps3_copy.cpp", "./src/launcher/outside/ps3_image.cpp", "./src/launcher/outside/launch.cpp", "./src/launcher/outside/local_server.cpp", "./src/launcher/outside/machine.cpp",
        "./src/launcher/updater/part_manifest.cpp",
        "./src/launcher/updater/set_manifest.cpp", "./src/launcher/updater/show26_packages.cpp",
        "./src/launcher/updater/show26_sets.cpp", "./src/launcher/updater/update_notice.cpp",

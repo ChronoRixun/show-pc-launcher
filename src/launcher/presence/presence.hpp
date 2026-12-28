@@ -6,7 +6,10 @@
 // only on state changes, never blocks the UI or Play, and gives up on the next Play after any pipe
 // error. Nothing is sent while no game is running, and the setting (on by default) can turn it off.
 //
-// The pipe carries the game name, optional Show 26 mode, start time, art keys and two button URLs.
+// Games by other authors (docs/outside-games.md) show the same and nothing more: the launcher knows when it
+// started their program and when that ended. Nothing is read from the program or told to it.
+//
+// The pipe carries the game name, its author for such a game, optional Show 26 mode, start time, art keys and two button URLs.
 // No player or online name, path, PC name, account or mod information.
 
 #ifndef NOMINMAX
@@ -47,6 +50,8 @@ namespace presence
 
     enum class game
     {
+        show15,
+        show16,
         show20,
         show21,
         show22,
@@ -59,6 +64,8 @@ namespace presence
     // The game a launcher tile plays. The synthetic fixture stands in for Show 23.
     inline std::optional<game> game_of(const std::string_view key)
     {
+        if (key == "show15") return game::show15;
+        if (key == "show16") return game::show16;
         if (key == "show20") return game::show20;
         if (key == "show21") return game::show21;
         if (key == "show22") return game::show22;
@@ -73,6 +80,8 @@ namespace presence
     {
         switch (which)
         {
+        case game::show15: return "MLB The Show 15";
+        case game::show16: return "MLB The Show 16";
         case game::show20: return "MLB The Show 20";
         case game::show21: return "MLB The Show 21";
         case game::show22: return "MLB The Show 22";
@@ -89,6 +98,8 @@ namespace presence
     {
         switch (which)
         {
+        case game::show15: return "show15";
+        case game::show16: return "show16";
         case game::show20: return "show20";
         case game::show21: return "show21";
         case game::show22: return "show22";
@@ -121,6 +132,7 @@ namespace presence
         std::string details;          // "": "Playing MLB The Show <n>"
         std::string state;            // "": no second line
         activity_type type{activity_type::playing};
+        std::string author;           // "": ours; else named in the large picture's hover text
 
         bool operator==(const activity&) const = default;
     };
@@ -182,7 +194,7 @@ namespace presence
             json += ",\"timestamps\":{\"start\":" + std::to_string(shown.start_unix) + "}";
         }
         json += ",\"assets\":{\"large_image\":\"" + std::string(image_of(which)) + "\",\"large_text\":\""
-            + std::string(title_of(which)) + "\",\"small_image\":\"" + std::string(small_image)
+            + std::string(title_of(which)) + (shown.author.empty() ? "" : ", PC version by " + json_escape(shown.author)) + "\",\"small_image\":\"" + std::string(small_image)
             + "\",\"small_text\":\"" + std::string(small_image_text) + "\"}";
         json += ",\"buttons\":[{\"label\":\"Get the launcher\",\"url\":\"" + std::string(launcher_url)
             + "\"},{\"label\":\"Join the community\",\"url\":\"" + std::string(community_url) + "\"}]";
@@ -354,6 +366,16 @@ namespace presence
             queue(request::clear, {});
         }
 
+        // The end of one game's Play when another one may be running too: clears only what it showed itself.
+        void ended(const game which)
+        {
+            {
+                std::lock_guard lock(mutex_);
+                if (last_ && *last_ != which) return;
+            }
+            stopped();
+        }
+
         // Stops the thread, clearing an activity first; waits at most about one send timeout.
         void shutdown()
         {
@@ -408,6 +430,7 @@ namespace presence
         mutable std::mutex mutex_;
         std::condition_variable wake_;
         request pending_{request::none};
+        std::optional<game> last_; // the game whose activity was asked for last
         activity pending_activity_;
         show26_mode::source pending_source_;
         bool busy_{};
@@ -425,6 +448,7 @@ namespace presence
             {
                 std::lock_guard lock(mutex_);
                 pending_ = kind;
+                last_ = kind == request::set ? std::optional(shown.which) : std::nullopt;
                 pending_activity_ = std::move(shown);
                 pending_source_ = std::move(source);
                 busy_ = true;
