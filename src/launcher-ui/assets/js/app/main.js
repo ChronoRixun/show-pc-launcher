@@ -202,9 +202,11 @@
         button.appendChild(navThumb(desc.art.thumb, 'M' + (/(\d+)/.exec(desc.displayName) || ['', ''])[1]));
         const label = make('span', 'nav-game-text');
         label.appendChild(make('span', 'nav-label', desc.displayName));
-        label.appendChild(make('span', 'nav-outside', t('outside.by', { author: desc.outside.author })));
+        const line = make('span', 'nav-game-line');
+        line.appendChild(consoleTag(desc));
+        line.appendChild(make('span', 'nav-outside', t('outside.by', { author: desc.outside.author })));
+        label.appendChild(line);
         button.appendChild(label);
-        button.appendChild(consoleTag(desc));
         button.addEventListener('click', () => {
             const opened = window.OutsideView.open(desc.key);
             showPage('outside');
@@ -234,6 +236,11 @@
             button.appendChild(navThumb(desc.art.thumb || desc.art.card, initials(desc.displayName)));
             const label = make('span', 'nav-game-text');
             label.appendChild(make('span', 'nav-label', desc.displayName));
+            if (desc.console) {
+                const line = make('span', 'nav-game-line');
+                line.appendChild(consoleTag(desc));
+                label.appendChild(line);
+            }
             const cardStatus = make('span', 'nav-card-status');
             cardStatus.hidden = true;
             label.appendChild(cardStatus);
@@ -241,7 +248,6 @@
             updateStatus.hidden = true;
             label.appendChild(updateStatus);
             button.appendChild(label);
-            button.appendChild(consoleTag(desc));
             if (several) {
                 const dot = make('i', 'dot nav-state');
                 dot.setAttribute('aria-hidden', 'true');

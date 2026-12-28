@@ -76,8 +76,7 @@ test('console tag: every game shows the one its own data names, and none without
     await clock.advance(0);
     for (const game of games) {
         const tag = id(game.key).querySelector('.console-tag');
-        assert.equal(tag.hidden, !game.console);
-        assert.equal(tag.textContent, game.console || '');
+        assert.equal(tag ? tag.textContent : undefined, game.console);
         id(game.key).click();
         await clock.advance(0);
         assert.equal(id('game-console').hidden, !game.console);

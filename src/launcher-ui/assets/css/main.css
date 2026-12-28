@@ -114,13 +114,15 @@ svg { flex: none; }
   background: var(--accent); transform: translateY(-50%) rotate(45deg); border-radius: 2px;
 }
 .nav-thumb { width: 24px; height: 32px; border-radius: 4px; object-fit: cover; display: block; box-shadow: 0 0 0 1px rgba(255,255,255,0.1); }
-.nav-game { height: 52px; }
+.nav-game { height: auto; min-height: 52px; padding-top: 3px; padding-bottom: 3px; }
 .game-list { display: flex; flex-direction: column; }
 .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The edition name fits below the regular title, with room for the update notice. */
 #show24intl .nav-label { flex: none; white-space: normal; font-size: 12px; line-height: 16px; }
 #show24intl .nav-label::first-line { font-size: 14px; }
 .nav-game-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.nav-game-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.nav-game-line .console-tag { height: 14px; padding: 0 4px; border-radius: 3px; font-size: 9.5px; }
 .nav-card-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font: 400 11px/1.1 var(--font-ui); }
 .nav-card-status[hidden] { display: none; }
 .nav-outside { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font: 400 11px/1.2 var(--font-ui); }
