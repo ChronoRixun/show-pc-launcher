@@ -366,6 +366,25 @@ def check_ic_sidebar(launcher):
                   {"text": "MLB The Show 24 International Classic", "visible": True}])
 
 
+def check_short_sidebar(launcher):
+    """Every entry and the version can be reached with the mouse wheel in a short window, and nothing moves for the bar."""
+    seen = {}
+    # The smallest window with Windows' text size at 132 %, a 1366x768 screen at 125 %, and the default size.
+    for width, height in ((727, 455), (1093, 566), (1480, 930)):
+        launcher.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
+        launcher.evaluate("document.querySelector('.sidebar').scrollTop = 0")
+        launcher.call("Input.dispatchMouseEvent", type="mouseWheel", x=100, y=200, deltaX=0, deltaY=2000)
+        cut = """['settings', 'support', 'footer-version'].filter(id => {
+            const row = document.getElementById(id).getBoundingClientRect();
+            return row.bottom > Math.min(innerHeight, document.querySelector('.sidebar').getBoundingClientRect().bottom) + 1;
+        })"""
+        launcher.wait_command("get-games", lambda _: launcher.evaluate(cut) == [])
+        seen[f"{width}x{height}"] = launcher.evaluate("document.getElementById('support').getBoundingClientRect().width")
+    assert len(set(seen.values())) == 1, seen
+    launcher.evaluate("document.querySelector('.sidebar').scrollTop = 0")
+    launcher.call("Emulation.clearDeviceMetricsOverride")
+
+
 def about_port(launcher):
     """Follow the page buttons through the test bridge, which returns the address instead of opening it."""
     games = {row["key"]: row for row in launcher.command("get-games")}
@@ -507,6 +526,7 @@ def settings_per_game(work, exe, env, name, packager):
         expect(tile["updateVersion"], "1.08")
         all_games = settings(launcher, "six-games", PAGE_TILES)
         check_ic_sidebar(launcher)
+        check_short_sidebar(launcher)
         expect(all_games, {**shared, "tiles": PAGE_TILES, "groups": [
             *[{"game": f"show{year}", "heading": f"MLB The Show {year}", "channel": f"game-channel-show{year}",
                "version": "Engine and server —", "restore": f"settings-rollback-runtime-show{year}",
