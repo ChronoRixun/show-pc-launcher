@@ -498,14 +498,14 @@ def upload(args, fetch=None, assets=None, sleep=None, log=print):
         return "" if found == (release["size"], release["sha256"]) else (
             f"{game['game']} {release['version']}: on GitHub {release['name']} is {found or 'missing'}, in the list {(release['size'], release['sha256'])}")
 
-    same_live = [(game["game"], release) for game in live["games"] for release in game["releases"]] if live else []
+    same_live = [(game["game"], release) for game in live["games"] if game["offered"] for release in game["releases"]] if live else []
     refused = []
     for game in document["games"]:
         for release in game["releases"] if game["offered"] else []:
             if problem := on_github(game, release):
                 # What is live anyway gets no worse, and must not hold up a withdrawal.
                 if (game["game"], release) in same_live:
-                    log(f"WARNING, already live: {problem}. Players can't download it any more")
+                    log(f"WARNING, already live: {problem}. Look at it: perhaps players can't download it any more")
                 else:
                     refused.append(problem)
     if live_files == (body, signature):
@@ -609,8 +609,10 @@ def restore(args, fetch=None):
         for word in args.withdraw or []:
             key, _, version = word.partition(":")
             game = next((game for game in games if game["game"] == key), None)
-            if not game or version not in [release["version"] for release in game["releases"]]:
-                raise Failure(f"--withdraw {word}: the live list has no such version; write it like show15:0.9.2")
+            if not game or not re.fullmatch(r"\d+\.\d+\.\d+", version) or version in game["withdrawn"]:
+                raise Failure(f"--withdraw {word}: no such game in the live list, no such version, or already withdrawn; write it like show15:0.9.2")
+            if version not in [release["version"] for release in game["releases"]]:
+                print(f"WARNING: {key} {version} isn't listed now. If it was before, who still has it is warned")
             game["releases"] = [release for release in game["releases"] if release["version"] != version]
             game["withdrawn"] = [*game["withdrawn"], version]
         if args.off and not args.withdraw:

@@ -358,7 +358,7 @@ TEST(outside_server_progress_copies_reach_back_over_days_not_only_starts)
     const auto progress = game.root / "progress", copies = game.root / "copies";
     fs::create_directories(progress);
     const auto copy = [&](const char* name) { fs::create_directories(copies / name); write(copies / name / "player.json", name); };
-    // Nine days with two copies each, and one from a clock that was ahead.
+    // Seven days with two copies each, and one from a clock that was ahead.
     for (const auto* name : {"20200101-100000-000", "20200101-110000-000", "20200102-100000-000", "20200102-110000-000", "20200103-100000-000",
                              "20200103-110000-000", "20200104-100000-000", "20200104-110000-000", "20200105-100000-000", "20200105-110000-000",
                              "20200106-100000-000", "20200106-110000-000", "20200107-100000-000", "20200107-110000-000", "20990101-100000-000"}) copy(name);

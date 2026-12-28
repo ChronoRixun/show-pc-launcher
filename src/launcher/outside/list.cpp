@@ -12,7 +12,6 @@ namespace outside
 {
     namespace
     {
-        // Every one of `names`, any of `optional`, each once, and nothing else.
         // All of `names`, and nothing twice. A field this launcher doesn't know is ignored: it is signed, and
         // refusing it would take the whole list from older launchers, withdrawn versions included. What an older
         // launcher must not offer without knowing a field gets a higher min_launcher.
@@ -87,7 +86,10 @@ namespace outside
             return result;
         }
 
-        std::optional<listing> parse_listing(const rapidjson::Value& value)
+        // What a later list says in a way this launcher can't read is left out, piece by piece: a release, a
+        // withdrawn version, a game. The rest counts, above all what was withdrawn. Only a list that contradicts
+        // itself is refused as a whole.
+        std::optional<listing> parse_listing(const rapidjson::Value& value, bool& contradicts)
         {
             if (!has_fields(value, {"game", "repo", "offered", "releases", "withdrawn"}) || !value["offered"].IsBool() ||
                 !value["releases"].IsArray() || value["releases"].Size() > max_releases ||
@@ -99,14 +101,16 @@ namespace outside
             for (const auto& entry : value["withdrawn"].GetArray())
             {
                 const std::string version = entry.IsString() ? std::string(entry.GetString(), entry.GetStringLength()) : std::string{};
-                if (!is_version(version) || !versions.insert(version).second) return std::nullopt;
+                if (!is_version(version)) continue;
+                if (!versions.insert(version).second) contradicts = true;
                 result.withdrawn.push_back(version);
             }
             for (const auto& entry : value["releases"].GetArray())
             {
                 auto parsed = parse_release(entry);
-                // Listed twice, or listed and withdrawn: the list contradicts itself.
-                if (!parsed || !versions.insert(parsed->version).second) return std::nullopt;
+                if (!parsed) continue;
+                // Listed twice, or listed and withdrawn.
+                if (!versions.insert(parsed->version).second) contradicts = true;
                 result.releases.push_back(std::move(*parsed));
             }
             return result;
@@ -234,9 +238,10 @@ namespace outside
         std::set<std::string> keys;
         for (const auto& value : root["games"].GetArray())
         {
-            auto entry = parse_listing(value);
-            if (!entry || !keys.insert(entry->game).second) return invalid("the list has an invalid game");
-            result.games.push_back(std::move(*entry));
+            bool contradicts{};
+            auto entry = parse_listing(value, contradicts);
+            if (contradicts || (entry && !keys.insert(entry->game).second)) return invalid("the list contradicts itself");
+            if (entry) result.games.push_back(std::move(*entry));
         }
         return result;
     }
@@ -269,7 +274,8 @@ namespace outside
         if (entry) result.withdrawn_versions = entry->withdrawn;
         result.withdrawn = entry && std::ranges::find(entry->withdrawn, installed) != entry->withdrawn.end();
         if (entry)
-            if (const auto same = std::ranges::find(entry->releases, installed, &release::version); same != entry->releases.end()) result.same = *same;
+            if (const auto same = std::ranges::find(entry->releases, installed, &release::version); same != entry->releases.end() &&
+                release_channel::is_version(launcher) && release_channel::compare(launcher, same->min_launcher) >= 0) result.same = *same;
         if (!entry || !entry->offered || entry->releases.empty())
         {
             result.state = status::not_offered;

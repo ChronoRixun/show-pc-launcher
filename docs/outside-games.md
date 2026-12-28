@@ -38,7 +38,7 @@ Outside games are made, published and supported by other authors. The launcher l
 }
 ~~~
 
-- Every object has the fields shown, each once. Only `needs`, `server` and `copies_data` may be left out. The launcher ignores a field it doesn't know, so a later one doesn't take the list from older launchers; what they must not offer without knowing it gets a higher `min_launcher`. The tool refuses unknown fields, because they are usually slips. At most 64 KiB, 32 games, 10 releases and 100 withdrawn versions per game.
+- Every object has the fields shown, each once. Only `needs`, `server` and `copies_data` may be left out. The launcher ignores a field it doesn't know, and leaves out a release, withdrawn version or game it can't read. So a later list still brings older launchers the rest. A list that contradicts itself is refused as a whole. What they must not offer without knowing it gets a higher `min_launcher`. The tool refuses unknown fields, because they are usually slips. At most 64 KiB, 32 games, 10 releases and 100 withdrawn versions per game.
 - `game` and `repo` must both match the compiled-in pair, or the game isn't offered. A game this launcher doesn't know is ignored.
 - `version` has three plain numbers, and `tag` is the version, with or without a `v`. `name` is one plain ZIP name. The launcher makes the address from these and the compiled-in repository, so the list has no addresses.
 - `needs` names what the author's notes for this version ask of the PC: `avx2` and `fma` of the processor, `directx12` for a graphics card and driver with DirectX 12 (feature level 11_0). It stands with each version, so a newer one can ask for something else without a launcher release. At most 8 words; the tool only lets known ones through, and the launcher ignores and logs any other.
@@ -62,6 +62,8 @@ The launcher checks the size, the signature, the format, the expiry by this PC's
 6. The dry run prints the list's SHA-256. The same command with `--publish <that SHA-256>` pushes exactly this list and reads it back until the site serves it. Without a complete push it leaves no commit behind.
 
 The list expires after 14 days, like the release index, so it has to be built and signed again before that, with `--previous` and the live list.
+
+**A bad version** is withdrawn with one command: `restore --site <checkout> --out <folder> --withdraw show15:0.9.2`, then sign and upload. Who has it is told on the page and asked before every start; the other versions stay listed. `--off` alone only stops new downloads and warns nobody.
 
 **The way back:** launchers refuse a lower sequence than they have seen, so an old file can't simply be put back. `restore --site <checkout> --out <folder>` writes a new list with the content of the last different one that was live, and `restore --off` one that switches every game off. Versions withdrawn since then stay withdrawn, and the ones that drop out count as withdrawn too, so whoever has one hears about it. Change the approved file the same way afterwards. Sign and upload it as usual. Installed versions stay playable either way.
 

@@ -117,7 +117,8 @@
         $('outside-status').classList.toggle('outside-error', lacks && !working(status));
         // Without our list a damaged version can't be repaired, and neither it nor a withdrawn one "still works".
         setText('outside-error', !ERRORS.has(status.error) ? '' : status.error !== 'list' ? t('outside.error.' + status.error) :
-            status.damaged ? t('outside.end.programLater') : t('outside.error.list') + (status.withdrawn ? '' : ' ' + t('outside.error.listStillWorks')));
+            status.damaged ? t('outside.end.' + (status.playEnd === 'extra' ? 'extraLater' : 'programLater'), { found: status.playFound }) :
+                t('outside.error.list') + (status.installed && !status.withdrawn ? ' ' + t('outside.error.listStillWorks') : ''));
 
         setText('outside-kept', status.kept ? t('outside.kept', { folder: status.kept }) : '');
         // The game itself runs without its local server; only the mode that needs it doesn't.

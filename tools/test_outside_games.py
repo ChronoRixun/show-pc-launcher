@@ -530,6 +530,10 @@ class Upload(unittest.TestCase):
             self.restore(withdraw=["show16:0.5.1"])
         with self.assertRaisesRegex(tool.Failure, "no such version"):
             self.restore(withdraw=["show15:0.5.1"])
+        # One that isn't listed any more can still be on somebody's PC.
+        _, document, text = self.restore(withdraw=["show16:0.5.0"])
+        self.assertEqual(document["games"][0]["withdrawn"], ["0.5.1", "0.5.0"])
+        self.assertIn("WARNING: show16 0.5.0 isn't listed now", text)
 
     def test_a_missing_file_holds_up_no_withdrawal_and_is_named(self):
         good, bad = self.version("0.5.1"), self.version("0.5.2")

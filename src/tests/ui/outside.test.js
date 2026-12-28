@@ -113,6 +113,12 @@ test('outside games: without the list, nothing damaged or withdrawn is said to w
     const damaged = open({ status: { installed: '0.4.0', damaged: true }, after });
     await show(damaged);
     assert.match(damaged.id('outside-error').textContent, /files are damaged or missing.*can't be repaired right now/);
+    const foreign = open({ status: { installed: '0.4.0', damaged: true, playEnd: 'extra', playFound: 'dxgi.dll' }, after });
+    await show(foreign);
+    assert.match(foreign.id('outside-error').textContent, /dxgi\.dll/);
+    const nothing = open({ status: {}, after });
+    await show(nothing);
+    assert.match(nothing.id('outside-error').textContent, /Try again later\.$/);
     const withdrawn = open({ status: { installed: '0.4.0', withdrawn: true }, after });
     await show(withdrawn);
     assert.match(withdrawn.id('outside-error').textContent, /Try again later\.$/);

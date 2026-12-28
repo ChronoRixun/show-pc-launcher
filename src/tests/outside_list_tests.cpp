@@ -316,27 +316,46 @@ TEST(outside_list_is_strict)
     refused("\"sequence\":5", "\"sequence\":5,\"sequence\":5");
     refused("\"sequence\":5", "\"sequence\":5,\"extra\":1,\"extra\":1");
     refused("2027-01-07", "2027-03-07");                                 // valid for too long
-    refused("\"offered\":true", "\"offered\":1");
     refused("\"game\":\"fixture2\"", "\"game\":\"fixture1\"");             // a game twice
-    refused("\"game\":\"fixture1\"", "\"game\":\"../x\"");
-    refused("example-owner/example-game", "example-owner");
-    refused("\"tag\":\"0.5.0\"", "\"tag\":\"0.5.1\"");                     // another tag than the version
-    refused("\"tag\":\"0.5.0\"", "\"tag\":\"../0.5.0\"");
-    refused("\"version\":\"0.5.0\"", "\"version\":\"0.5\"");
-    refused("Example-0.5.0-win64.zip", "../Example.zip");
-    refused("Example-0.5.0-win64.zip", "a/b.zip");
-    refused("Example-0.5.0-win64.zip", "Example.exe");
-    refused("Example-0.5.0-win64.zip", "a?b.zip");
-    refused("\"size\":10", "\"size\":0");
-    refused("\"size\":10", "\"size\":99999999999");
-    refused("\"size\":10", "\"size\":\"10\"");
-    refused(std::string(64, 'a'), std::string(64, 'A'));
-    refused(std::string(64, 'a'), std::string(63, 'a'));
-    refused("\"min_launcher\":\"1.9.16\"", "\"min_launcher\":\"\"");
     refused("[\"0.4.9\"]", "[\"0.5.0\"]");                                 // listed and withdrawn
     refused("[\"0.4.9\"]", "[\"0.4.9\",\"0.4.9\"]");
-    refused("[\"0.4.9\"]", "[7]");
-    refused("\"size\":10", "\"later\":1,\"later\":1,\"size\":10");
+    CHECK(!outside::parse(list({game({release("0.5.0"), release("0.5.0")})}), error)); // a release twice
+
+    // What this launcher can't read is left out, and only that: the other game, the other releases and what was
+    // withdrawn still count.
+    const auto two = list({game({release("0.5.0"), release("0.4.4")}, {"0.4.9"}), game({}, {}, true, other)});
+    const auto left_out = [&](const std::string& from, const std::string& to)
+    {
+        const auto found = outside::parse(replaced(two, from, to), error);
+        CHECK(found && found->games.size() == 2 && found->games.front().releases.size() == 1 &&
+              found->games.front().releases.front().version == "0.4.4" && found->games.front().withdrawn == std::vector<std::string>{"0.4.9"});
+    };
+    left_out("\"tag\":\"0.5.0\"", "\"tag\":\"0.5.1\"");                     // another tag than the version
+    left_out("\"tag\":\"0.5.0\"", "\"tag\":\"../0.5.0\"");
+    left_out("\"version\":\"0.5.0\"", "\"version\":\"0.5\"");
+    left_out("\"version\":\"0.5.0\"", "\"version\":\"0.5.0-beta.1\"");
+    left_out("Example-0.5.0-win64.zip", "../Example.zip");
+    left_out("Example-0.5.0-win64.zip", "a/b.zip");
+    left_out("Example-0.5.0-win64.zip", "Example.exe");
+    left_out("Example-0.5.0-win64.zip", "a?b.zip");
+    left_out("\"size\":10", "\"size\":0");
+    left_out("\"size\":10", "\"size\":99999999999");
+    left_out("\"size\":10", "\"size\":\"10\"");
+    left_out("\"size\":10", "\"later\":1,\"later\":1,\"size\":10");
+    left_out(std::string(64, 'a'), std::string(64, 'A'));
+    left_out(std::string(64, 'a'), std::string(63, 'a'));
+    left_out("\"min_launcher\":\"1.9.16\"", "\"min_launcher\":\"\"");
+    for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{{"\"offered\":true", "\"offered\":1"},
+        {"\"game\":\"fixture1\"", "\"game\":\"../x\""}, {"example-owner/example-game", "example-owner"}})
+    {
+        const auto found = outside::parse(replaced(two, from, to), error);
+        CHECK(found && found->games.size() == 1 && found->games.front().game == "fixture2");
+    }
+    for (const auto* odd : {"7", "\"0.4\"", "\"0.6.0-beta.1\""})
+    {
+        const auto found = outside::parse(replaced(two, "[\"0.4.9\"]", std::string("[") + odd + ",\"0.4.9\"]"), error);
+        CHECK(found && found->games.front().withdrawn == std::vector<std::string>{"0.4.9"} && found->games.front().releases.size() == 2);
+    }
     CHECK(!outside::parse("", error));
     CHECK(!outside::parse("[]", error));
 
@@ -351,7 +370,9 @@ TEST(outside_list_is_strict)
 
     const auto with_v = replaced(good, "\"tag\":\"0.5.0\"", "\"tag\":\"v0.5.0\"");
     CHECK(outside::parse(with_v, error).has_value());
-    CHECK(!outside::parse(list({game(std::vector<std::string>(outside::max_releases + 1, release("0.5.0")))}), error));
+    std::vector<std::string> many;
+    for (std::size_t i = 0; i <= outside::max_releases; ++i) many.push_back(release("0.5." + std::to_string(i)));
+    CHECK(outside::parse(list({game(many)}), error)->games.empty());
 }
 
 TEST(outside_list_says_what_a_version_needs)
@@ -361,7 +382,7 @@ TEST(outside_list_says_what_a_version_needs)
     {
         const auto body = list({game({replaced(release("0.5.0"), "\"min_launcher\":\"1.9.16\"", "\"min_launcher\":\"1.9.16\",\"needs\":" + value)})});
         const auto parsed = outside::parse(body, error);
-        return parsed ? std::optional(parsed->games.front().releases.front().needs) : std::nullopt;
+        return parsed && !parsed->games.front().releases.empty() ? std::optional(parsed->games.front().releases.front().needs) : std::nullopt;
     };
     CHECK(needs(R"(["avx2","fma","directx12"])") == (std::vector<std::string>{"avx2", "fma", "directx12"}));
     CHECK(needs("[]") == std::vector<std::string>{});
@@ -369,7 +390,7 @@ TEST(outside_list_says_what_a_version_needs)
     CHECK(needs(R"(["avx512"])") == std::vector<std::string>{"avx512"});
     for (const auto* wrong : {"null", "\"avx2\"", "[7]", "[\"\"]", "[\"AVX2\"]", "[\"a b\"]", "[\"avx2\",\"avx2\"]", R"(["avx2"],"needs":["fma"])",
                               R"(["a","b","c","d","e","f","g","h","i"])"})
-        CHECK(!needs(wrong) && !error.empty());
+        CHECK(!needs(wrong)); // only this version is left out
 
     // Another need is another offer: the player gets to see it before the download.
     outside::offer answer{outside::status::available};
@@ -386,11 +407,11 @@ TEST(outside_list_says_whether_a_version_copies_the_large_files)
     const auto copies = [&](const std::string& more) -> std::optional<bool>
     {
         const auto parsed = outside::parse(list({game({replaced(release("0.5.0"), "\"min_launcher\":\"1.9.16\"", "\"min_launcher\":\"1.9.16\"" + more)})}), error);
-        return parsed ? std::optional(parsed->games.front().releases.front().copies_data) : std::nullopt;
+        return parsed && !parsed->games.front().releases.empty() ? std::optional(parsed->games.front().releases.front().copies_data) : std::nullopt;
     };
     CHECK(copies("") == true && copies(",\"copies_data\":true") == true && copies(",\"copies_data\":false") == false);
     CHECK(copies(",\"copies_data\":false,\"needs\":[\"avx2\"]") == false);
-    for (const auto* wrong : {",\"copies_data\":0", ",\"copies_data\":\"no\"", ",\"copies_data\":true,\"copies_data\":true", ",\"later\":1"}) CHECK(!copies(wrong));
+    for (const auto* wrong : {",\"copies_data\":0", ",\"copies_data\":\"no\"", ",\"copies_data\":true,\"copies_data\":true"}) CHECK(!copies(wrong));
 }
 
 TEST(outside_list_describes_the_server_beside_a_game)
@@ -402,7 +423,7 @@ TEST(outside_list_describes_the_server_beside_a_game)
     {
         const auto body = list({game({replaced(release("0.5.0"), "\"min_launcher\":\"1.9.16\"", "\"min_launcher\":\"1.9.16\",\"server\":" + value)})});
         const auto parsed = outside::parse(body, error);
-        return parsed ? parsed->games.front().releases.front().server : std::nullopt;
+        return parsed && !parsed->games.front().releases.empty() ? parsed->games.front().releases.front().server : std::nullopt;
     };
     const auto found = server(good);
     CHECK(found && found->program == "server/python/python.exe" && found->arguments.size() == 4 && found->arguments[3] == "{port}");
@@ -421,7 +442,7 @@ TEST(outside_list_describes_the_server_beside_a_game)
         {"/health", "health"}, {"/health", "/he alth"}, {"/health", "/x\\r\\nHost"}, {"items.xml", "../items.xml"}, {"items.xml", ""},
         {"\"-B\"", "7"}, {"\"-B\"", "\"a\\\"b\""}, {"\"-B\"", "\"\\u00e9\""}, {"\"-B\"", "\"\""}, {"[\"--online\"]", "\"--online\""},
         {"\"from_image\":[]", "\"from_image\":[],\"from_image\":[]"}, {",\"from_image\":[]", ""}})
-        CHECK(!server(replaced(good, from, to)) && !error.empty());
+        CHECK(!server(replaced(good, from, to)));
     CHECK(!server("null") && !server("[]"));
 
     // Another server is another offer.
@@ -473,6 +494,7 @@ TEST(outside_the_list_corrects_how_an_installed_version_is_started)
     const auto answer = outside::choose(now, fixture, "0.5.0", launcher);
     CHECK(answer.state == outside::status::up_to_date && answer.same && answer.same->version == "0.5.0");
     CHECK(outside::choose(now, fixture, "0.4.4", launcher).same->version == "0.4.4");
+    CHECK(!outside::choose(now, fixture, "0.5.0", "1.0.0").same); // the entry is for later launchers
     CHECK(!outside::choose(now, fixture, "0.4.3", launcher).same && !outside::choose(now, fixture, "", launcher).same);
 
     auto listed = *answer.same;
