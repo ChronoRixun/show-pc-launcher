@@ -1600,6 +1600,12 @@ def show26_tokens(work, exe, env, name):
         for path in (*folder.iterdir(), folder):
             os.utime(path, (at, at))
 
+    def cut_off(count, step):
+        """A change that ends hard at this step."""
+        ended = subprocess.run([RELEASE / "show-pc-tests.exe", "--career", "made-up", run, work / "cut-store", mine, str(count), step],
+                               creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.DEVNULL)
+        expect(ended.returncode, 111)
+
     def tokens(folder=None):
         packed = ((folder or saves / mine) / "SAVE_000").read_bytes()
         expect(((folder or saves / mine) / "META").read_bytes(), hashlib.sha256(packed).digest())
@@ -1621,10 +1627,10 @@ def show26_tokens(work, exe, env, name):
                                                              launcher.evaluate("document.getElementById('show26-tokens-row').textContent"))
                         time.sleep(0.1)
 
-                def picture(label):
+                def picture(label, element="show26-tokens-row"):
                     if not SCREENSHOTS:
                         return
-                    launcher.evaluate("document.getElementById('show26-tokens-row').scrollIntoView({block:'center'})")
+                    launcher.evaluate(f"document.getElementById('{element}').scrollIntoView({{block:'center'}})")
                     launcher.evaluate("document.querySelectorAll('.toast').forEach(toast => toast.remove())")
                     time.sleep(0.5)
                     SCREENSHOTS.mkdir(parents=True, exist_ok=True)
@@ -1676,12 +1682,12 @@ def show26_tokens(work, exe, env, name):
             ("en", "26 December, 20:02", ("Saved: 25,000 tokens.", "Your career from 26 December, 20:02 is back.",
                                           "This career can't be read. Nothing was changed.", "Enter a whole number from 0 to 25,000.",
                                           "Go back to your career from 26 December, 20:02? Games played since then are lost.",
-                                          "Close MLB The Show 26 first, then try again.", "The change was interrupted. Your career is as it was.")),
+                                          "Close MLB The Show 26 first, then try again.", "The change was interrupted.", "has a save that is missing now")),
             ("es", "26 de diciembre, 20:02", ("Guardado: 25,000 tokens.", "Tu carrera del 26 de diciembre, 20:02 está de vuelta.",
                                               "No se puede leer esta carrera. No se cambió nada.", "Escribe un número entero de 0 a 25,000.",
                                               "¿Quieres volver a tu carrera del 26 de diciembre, 20:02? Se pierden los partidos jugados desde entonces.",
-                                              "Primero cierra MLB The Show 26 y vuelve a intentarlo.", "El cambio se interrumpió. Tu carrera está como antes."))):
-            saved, back, damaged, number, question, playing, interrupted = words
+                                              "Primero cierra MLB The Show 26 y vuelve a intentarlo.", "El cambio se interrumpió.", "tiene una partida que ahora falta"))):
+            saved, back, damaged, number, question, playing, interrupted, missing = words
             shutil.rmtree(install / "run.tokens-undo", ignore_errors=True)
             put(mine, "good", "Joe Random, Catcher, Spring Game 2", evening)
             put(broken, "meta-wrong", "Sam Sample, Pitcher, Double-A", evening - 86400)
@@ -1725,7 +1731,7 @@ def show26_tokens(work, exe, env, name):
                 expect(launcher.command("play-show26", {"mode": "offline"}), True)
                 launcher.wait_command("get-show26-play", lambda value: value["phase"] == "playing")
                 launcher.wait_command("get-show26-careers", lambda value: value["playing"], {"refresh": True})
-                expect(launcher.command("set-show26-tokens", {"id": mine, "tokens": "5"}), False)
+                expect(launcher.command("set-show26-tokens", {"id": mine, "tokens": "5", "state": "x"}), False)
                 on.click("show26-career-0-set")
                 on.click("tokens-save")
                 on.result(playing)
@@ -1733,52 +1739,53 @@ def show26_tokens(work, exe, env, name):
                 control.write_text("ready")
                 launcher.wait_command("get-show26-play", lambda value: value["phase"] == "idle")
                 expect(tokens(), 300)
-            # A power cut between the two renames. The next launcher puts the career back as soon as it opens.
-            work_folder = install / "run.tokens" / mine
-            shutil.copytree(saves / mine, work_folder / "new")
-            write(work_folder / "change.json", b'{"schema":1,"kind":"set"}')
-            (saves / mine).rename(work_folder / "old")
+            # A power cut between the two renames: the launcher moves nothing by itself, says so, and Play isn't blocked.
+            cut_off(4321, "old-out")
+            assert not (saves / mine).exists()
             with opened() as (launcher, on):
-                deadline = time.monotonic() + scaled(15)
-                while (install / "run.tokens").exists():
-                    assert time.monotonic() < deadline, list(install.iterdir())
-                    time.sleep(0.1)
-                expect((tokens(), (saves / mine).stat().st_mtime), (300, evening))
-                assert not launcher.command("get-show26-progress").get("offer")
+                notice = f"{interrupted} {question}"
+                says = "!document.getElementById('show26-tokens-notice').hidden && document.getElementById('show26-tokens-notice-text').textContent === "
+                on.shown(says + json.dumps(notice))
+                on.picture(f"notice-{language}", "show26-tokens-notice")
+                assert not (saves / mine).exists()
                 open_game_graphics(launcher, "show26")
-                on.result(interrupted)
-                on.picture(f"interrupted-{language}")
-            # The same cut, but the game was started past the launcher and has put an older version there.
-            (saves / mine).rename(root / "ours")
-            put(mine, "good-0-tokens", "Joe Random, Catcher, Spring Game 1", evening - 2 * 86400)
-            shutil.copytree(saves / mine, root / "older", copy_function=shutil.copy2)
-            shutil.rmtree(saves / mine)
-            (root / "ours").rename(saves / mine)
-            with opened() as (launcher, on):
-                careers(launcher)
-                expect(launcher.command("set-show26-tokens", {"id": mine, "tokens": "4321"}), True)
-                expect(launcher.wait_command("get-show26-careers", lambda value: not value["busy"])["result"], "")
-            kept = max((install / "run.tokens-undo" / mine).iterdir())
-            work_folder.parent.mkdir()
-            kept.rename(work_folder)
-            (saves / mine).rename(work_folder / "new")
-            (root / "older").rename(saves / mine)
-            with opened() as (launcher, on):
+                on.lines([f"Joe Random, Catcher, Spring Game 2 · {date} · {missing}", f"Sam Sample, Pitcher, Double-A · {other}"])
+                on.picture(f"missing-{language}")
+                play(launcher)
+                # The game has put an older version there meanwhile.
+                put(mine, "good-0-tokens", "Joe Random, Catcher, Spring Game 1", evening - 2 * 86400)
+                expect(careers(launcher)[1]["notice"], True)
+                launcher.evaluate("location.reload()")
+                time.sleep(1)
                 open_game_graphics(launcher, "show26")
-                on.shown("document.getElementById('show26-tokens-list').textContent.includes(" + json.dumps(question) + ")")
+                on.shown("document.getElementById('show26-tokens-list').textContent.endsWith(" + json.dumps(notice) + ")")
                 on.picture(f"older-{language}")
                 expect(tokens(), 0)
                 on.click("show26-career-1-undo")  # the older one comes after the other career
                 on.shown("document.getElementById('message-box').classList.contains('visible')")
+                on.picture(f"undo-interrupted-{language}")
                 launcher.evaluate("document.querySelector('#message-box .mb-buttons button').click()")
                 on.result(back)
-                expect(tokens(), 300)
-            evidence[language] = {"set": 25000, "olderIsSaid": True, "undone": 300, "backAfterCut": True}
+                expect((tokens(), (saves / mine).stat().st_mtime), (300, evening))
+                on.shown("document.getElementById('show26-tokens-notice').hidden")
+            # Cut after both: it has worked, and Play writes that down before the career changes.
+            cut_off(4321, "new-in")
+            newest = max((install / "run.tokens-undo" / mine).iterdir())
+            assert not (newest / "done").exists()
+            with opened() as (launcher, on):
+                play(launcher)
+                assert (newest / "done").exists()
+                put(mine, "good-same-career-later", "Joe Random, Catcher, Spring Game 9", evening + 86400)
+                expect([(entry.get("undo"), entry.get("notice")) for entry in careers(launcher)], [(int(evening), None), (None, None)])
+            evidence[language] = {"set": 25000, "cutIsSaid": True, "undone": 300}
 
         # An update and a clean-up leave the careers from before alone, and Undo still works.
         with opened() as (launcher, on):
-            expect([entry.get("tokens") for entry in careers(launcher)], [300, None])
-            expect(launcher.command("set-show26-tokens", {"id": mine, "tokens": "777"}), True)
+            put(mine, "good", "Joe Random, Catcher, Spring Game 2", evening)
+            listed = careers(launcher)
+            expect([entry.get("tokens") for entry in listed], [300, None])
+            expect(launcher.command("set-show26-tokens", {"id": mine, "tokens": "778"}), False)  # without what the page has shown
+            expect(launcher.command("set-show26-tokens", {"id": mine, "tokens": "777", "state": listed[0]["state"]}), True)
             expect(launcher.wait_command("get-show26-careers", lambda value: not value["busy"])["result"], "")
             expect(tokens(), 777)
             fixture.sets.update(feeds[second].sets)
@@ -1804,9 +1811,7 @@ def show26_tokens(work, exe, env, name):
             expect(tokens(), 300)
             evidence["afterUpdateAndCleanUp"] = 300
         log = "\n".join(logs)
-        expect([log.count("Show 26 careers: " + text) for text in ("set tokens, done", "undo, done", "a change was cut off, the career is as before",
-                                                               "a change was cut off, an older career is there, ours is kept")],
-               [5, 5, 2, 2])
+        expect([log.count("Show 26 careers: " + text) for text in ("set tokens, done", "undo, done", "undo, failed")], [3, 5, 1])
         for private in ("Joe Random", "Sam Sample", "MADE", "TESTER"):
             assert private not in log, private
     return evidence

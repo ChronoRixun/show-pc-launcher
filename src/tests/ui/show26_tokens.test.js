@@ -15,7 +15,7 @@ const approved = {
         unknown: "The launcher doesn't know this game version yet. Nothing was changed.",
         failed: "That didn't work. Nothing was changed.",
         another: 'This save now holds another career, so there is no way back.',
-        interrupted: 'The change was interrupted. Your career is as it was.',
+        interrupted: 'The change was interrupted.', missing: 'has a save that is missing now',
         playing: 'Close MLB The Show 26 first, then try again.', space: 'There is not enough free space. Nothing was changed.'
     },
     es: {
@@ -30,18 +30,18 @@ const approved = {
         unknown: 'El iniciador todavía no conoce esta versión del juego. No se cambió nada.',
         failed: 'No funcionó. No se cambió nada.',
         another: 'Esta partida ahora contiene otra carrera, así que ya no se puede volver.',
-        interrupted: 'El cambio se interrumpió. Tu carrera está como antes.',
+        interrupted: 'El cambio se interrumpió.', missing: 'tiene una partida que ahora falta',
         playing: 'Primero cierra MLB The Show 26 y vuelve a intentarlo.', space: 'No hay suficiente espacio libre. No se cambió nada.'
     }
 };
 
 const saved = new Date(2026, 11, 26, 20, 2).getTime() / 1000;
-const joe = { id: 'CARR0000000000000001', title: 'Joe Random', saved, tokens: 871 };
-const info = extra => ({ offered: true, asking: false, busy: false, blocked: false, reading: false, playing: false, read: true,
+const joe = { id: 'CARR0000000000000001', title: 'Joe Random', saved, tokens: 871, state: 'now' };
+const info = extra => ({ offered: true, changed: true, asking: false, busy: false, blocked: false, reading: false, playing: false, read: true,
     result: '', careers: [joe], ...extra });
 const settle = async (view, ticks = 8) => { for (let i = 0; i < ticks; i++) await view.clock.advance(250); };
 
-async function open(careers, { language = 'en', replies = {}, wait = 8 } = {}) {
+async function open(careers, { language = 'en', replies = {}, wait = 8, settings = true } = {}) {
     const requests = [];
     const view = page({
         scripts: ['core/i18n.js', 'core/focus-nav.js', 'app/launcher-update.js', 'app/game-channel-view.js', 'app/main.js'],
@@ -67,9 +67,11 @@ async function open(careers, { language = 'en', replies = {}, wait = 8 } = {}) {
     view.window.showToast = (text, kind) => toasts.push({ text, kind });
     const id = name => view.document.getElementById(name);
     await settle(view);
-    id('game-settings-open').click();
+    const first = { notice: id('show26-tokens-notice').hidden ? '' : id('show26-tokens-notice-text').textContent,
+        undo: !id('show26-tokens-notice').hidden && !id('show26-tokens-notice-undo').hidden };
+    if (settings) id('game-settings-open').click();
     await settle(view, wait);
-    return { ...view, id, boxes, toasts, answer: value => { answer = value; },
+    return { first, ...view, id, boxes, toasts, answer: value => { answer = value; },
         lines: () => [...id('show26-tokens-list').querySelectorAll('.career-line')].map(line => line.querySelector('span').textContent),
         result: () => id('show26-tokens-result').hidden ? '' : id('show26-tokens-result').textContent,
         sent: name => requests.filter(({ command }) => command === name).map(({ payload }) => payload) };
@@ -100,7 +102,7 @@ for (const [language, text] of Object.entries(approved)) {
         assert.equal(dialog.hidden, true);
         assert.equal(view.id('show26-career-0-set').disabled, true);
         await settle(view);
-        assert.equal(JSON.stringify(view.sent('set-show26-tokens')), JSON.stringify([{ id: joe.id, tokens: '25000' }]));
+        assert.equal(JSON.stringify(view.sent('set-show26-tokens')), JSON.stringify([{ id: joe.id, state: 'now', tokens: '25000' }]));
         assert.equal(view.result(), text.saved);
         assert.deepEqual(view.toasts, [{ text: text.saved, kind: 'success' }]);
         assert.deepEqual(view.lines(), [text.line.replace('871', '25,000')]);
@@ -121,7 +123,7 @@ for (const [language, text] of Object.entries(approved)) {
         view.answer(0);
         undo.click();
         await settle(view);
-        assert.equal(JSON.stringify(view.sent('undo-show26-tokens')), JSON.stringify([{ id: joe.id, copy: '000003', state: 'abc' }]));
+        assert.equal(JSON.stringify(view.sent('undo-show26-tokens')), JSON.stringify([{ id: joe.id, state: 'abc', copy: '000003' }]));
         assert.equal(view.result(), text.undone);
         assert.deepEqual(view.lines(), [text.line]);
         assert.ok(!view.id('show26-career-0-undo'));
@@ -139,23 +141,6 @@ for (const [language, text] of Object.entries(approved)) {
         }
         const none = await open(() => info({ careers: [] }), { language });
         assert.equal(none.id('show26-tokens-list').textContent, text.none);
-        // After a power cut: said on the game's page as soon as the launcher opens, and beside the careers.
-        for (const onPage of [true, false]) {
-            let told = false;
-            const cut = await open(payload => {
-                const now = !told && (onPage || payload?.refresh);
-                told ||= now;
-                return info(now ? { notice: 'back' } : {});
-            }, { language });
-            assert.deepEqual(cut.toasts, onPage ? [{ text: text.interrupted, kind: 'info' }] : []);
-            assert.equal(cut.result(), text.interrupted);
-            assert.deepEqual(cut.lines(), [text.line]);
-            cut.id('game-settings-back').click();
-            await settle(cut);
-            cut.id('game-settings-open').click();
-            await settle(cut);
-            assert.equal(cut.result(), '', 'said once');
-        }
     });
 }
 
@@ -210,38 +195,57 @@ test('Tokens: several careers in their order, a damaged one says so and nothing 
     assert.equal(view.sent('set-show26-tokens').length, 0);
     view.id('show26-career-3-undo').click();
     await settle(view);
-    assert.equal(JSON.stringify(view.sent('undo-show26-tokens')), JSON.stringify([{ id: 'D', copy: '000001', state: 'd' }]));
+    assert.equal(JSON.stringify(view.sent('undo-show26-tokens')), JSON.stringify([{ id: 'D', state: 'd', copy: '000001' }]));
 });
 
 for (const [language, text] of Object.entries(approved)) {
-    test(`Tokens (${language}): what an interruption has left is said with approved words, and never "nothing was changed"`, async () => {
-        // An older career is in the place: said at once, and beside the career until something is decided.
-        let first = true;
-        const older = await open(() => {
-            const reply = info({ careers: [{ ...joe, saved: saved - 86400, undo: saved, older: true }], ...(first ? { notice: 'older', noticeSaved: saved } : {}) });
-            first = false;
-            return reply;
-        }, { language });
-        assert.deepEqual(older.toasts, [{ text: text.undoAsk, kind: 'info' }]);
-        assert.ok(older.id('show26-tokens-list').textContent.endsWith(text.undoAsk));
-        assert.ok(older.id('show26-career-0-undo'));
-        assert.equal(older.result(), '', 'not twice');
-        const other = await open(payload => info(payload?.refresh ? { notice: 'another' } : {}), { language });
-        assert.equal(other.result(), text.another);
-        // The game brings a later one back itself: the sentence for that is there already.
-        const waits = { en: 'Start MLB The Show 26 once first. It brings your last good save back by itself.',
-            es: 'Primero inicia MLB The Show 26 una vez. El juego recuperará por sí solo la última partida que se guardó bien.' }[language];
-        const game = await open(() => info({ careers: [], gameFirst: true }), { language });
-        assert.equal(game.id('show26-tokens-list').textContent, waits);
-        for (const [problem, answer] of [['game', waits], ['blocked', text.playing], ['other', '']]) {
-            let result = '';
-            const view = await open(() => info({ careers: [{ ...joe, undo: saved, copy: '1', state: 'a' }], result }), { language, replies: {
-                'undo-show26-tokens': () => { result = problem; return true; } } });
-            view.id('show26-career-0-undo').click();
-            await settle(view);
-            assert.equal(view.result(), answer, problem);
-            assert.equal(view.toasts.length, answer ? 1 : 0);
-        }
+    test(`Tokens (${language}): an interrupted change is said on the game's page and in the list, with approved words, until it is decided`, async () => {
+        const both = text.interrupted + ' ' + text.undoAsk;
+        const cut = { ...joe, saved: saved - 86400, undo: saved, copy: '000001', state: 'x', notice: true };
+        let now = info({ careers: [cut] });
+        const view = await open(() => now, { language, settings: false, replies: { 'undo-show26-tokens': () => { now = info(); return true; } } });
+        assert.deepEqual(view.first, { notice: both, undo: true });
+        assert.equal(view.id('play').disabled, false, 'Play is not blocked');
+        view.id('show26-tokens-notice-undo').click(); // the same question as in the list
+        await settle(view);
+        assert.equal(view.boxes[0].text, text.undoAsk);
+        assert.equal(JSON.stringify(view.sent('undo-show26-tokens')), JSON.stringify([{ id: joe.id, state: 'x', copy: '000001' }]));
+        assert.equal(view.id('show26-tokens-notice').hidden, true);
+        assert.deepEqual(view.toasts, [{ text: text.undone, kind: 'success' }]);
+
+        // The list names what is in the place now; nothing there: the kept career, and that it is missing.
+        const list = await open(() => info({ careers: [cut] }), { language });
+        assert.ok(list.id('show26-tokens-list').textContent.endsWith(both));
+        assert.ok(list.lines()[0].endsWith(text.line.split(' · ')[2]));
+        const empty = { id: joe.id, title: 'Joe Random', saved, problem: 'damaged', state: 'empty', missing: true, notice: true };
+        const gone = await open(() => info({ careers: [{ ...empty, undo: saved, copy: '000001' }] }), { language });
+        assert.deepEqual(gone.lines(), [text.line.replace(/[^·]*$/, ' ' + text.missing)]);
+        assert.ok(gone.id('show26-career-0-undo') && !gone.id('show26-career-0-set'), 'nothing to set tokens in');
+
+        // Undo is promised only where it is offered.
+        const lost = await open(() => info({ careers: [empty] }), { language });
+        assert.deepEqual(lost.first, { notice: text.interrupted, undo: false });
+        assert.ok(lost.id('show26-tokens-list').textContent.endsWith(text.missing + text.interrupted));
+        assert.ok(!lost.id('show26-career-0-undo'));
+        const other = await open(() => info({ careers: [{ ...joe, another: true }] }), { language });
+        assert.deepEqual(other.first, { notice: '', undo: false });
+        assert.ok(other.id('show26-tokens-list').textContent.endsWith(text.another));
+        assert.ok(!other.id('show26-career-0-undo') && other.id('show26-career-0-set'));
+
+        // It is offered without the package's own save protection too, and then only that.
+        const old = await open(() => info({ offered: false, careers: [cut, { ...joe, id: 'B' }] }), { language });
+        assert.equal(old.lines().length, 1);
+        assert.ok(old.id('show26-career-0-undo') && !old.id('show26-career-0-set'));
+
+        // A change that moved something and isn't in order: neither "saved" nor "nothing was changed", but the notice.
+        let after = info();
+        const half = await open(() => after, { language, replies: { 'set-show26-tokens': () => { after = info({ careers: [cut], result: 'interrupted' }); return true; } } });
+        half.id('show26-career-0-set').click();
+        await settle(half, 1);
+        half.id('tokens-save').click();
+        await settle(half);
+        assert.deepEqual([half.result(), half.toasts.length], ['', 0]);
+        assert.ok(half.id('show26-tokens-list').textContent.endsWith(both));
     });
 }
 
@@ -282,7 +286,7 @@ test('Tokens: only for a package that brings saves back itself', async () => {
     reply = info();
     await settle(view, 12);
     assert.deepEqual(view.lines(), [approved.en.line]);
-    const old = await open(() => ({ ...info(), offered: false }));
+    const old = await open(() => info({ offered: false, changed: false }));
     assert.equal(old.id('show26-tokens-row').hidden, true);
     assert.equal(old.sent('get-show26-careers').filter(payload => payload?.refresh).length, 1);
 });

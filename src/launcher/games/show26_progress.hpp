@@ -61,7 +61,7 @@ namespace show26_progress
 
     std::string line_of(std::string_view launcher_id, const fs::path& install);
 
-    enum class kept { made, unchanged, nothing, busy, space, failed };
+    enum class kept { made, unchanged, nothing, busy, failed };
 
     // Copies the run's progress unless the newest copy of the line already has it. Holds the game's own lock
     // meanwhile, so no session can start or be running, and the store's, for a second launcher. All or nothing:
@@ -73,8 +73,6 @@ namespace show26_progress
 
     // How a session ended that this launcher didn't see: badly, unless the line has no copies yet.
     ending unseen(const fs::path& store, const std::string& line);
-    // The newest copy of the line has these files, whole.
-    bool newest_has(const fs::path& store, const std::string& line, const std::vector<file>& files);
 
     // Every readable copy, newest first.
     std::vector<copy> copies(const fs::path& store);

@@ -8,7 +8,6 @@
 
 #include <utils/cryptography.hpp>
 #include <utils/finally.hpp>
-#include <utils/logger.hpp>
 #include <utils/retry_access.hpp>
 #include <utils/string.hpp>
 #include <versions/records.hpp>
@@ -28,13 +27,14 @@
 #include <set>
 #include <utility>
 
-// THE RULE, for every interruption (settle):
-// 1. A whole career in the game's folder stays. Only its hash says whether it is the one from before or after.
-// 2. If there is none, or a certainly broken one, ours goes in: the old one, else the new one, checked first and read
-//    again afterwards. A broken one is moved aside. A later one that the game keeps itself comes before ours.
-// 3. A change is under way as long as <run>.tokens is there, whichever file in it is lost.
-// 4. Nothing of a player's is deleted, only our own unused copy, and that while the career from before is in its place.
-// 5. In doubt nothing is moved. Without any career in its place the game isn't started.
+// THE RULE: only a click moves a career, a checked copy is put aside before anything moves, nothing is ever deleted.
+// 1. An entry counts if "old" is in it or it is finished. Everything else never moved anything. Whenever the launcher
+//    looks, and right before Play: if the place holds what the newest open entry was to bring there, it is finished; if
+//    it holds what was there before, nothing was changed and it no longer counts. Only a mark in the entry is written.
+// 2. Undo leads to the career from before the newest Set that counts and that no finished Undo has ended: every
+//    interrupted one, and of the finished ones only the very latest. An interrupted Undo is no target.
+// 3. The page says something only if the newest entry that counts isn't finished and the place holds neither the
+//    career from before nor the one it was meant to get.
 namespace show26_careers
 {
     namespace
@@ -47,11 +47,13 @@ namespace show26_careers
         constexpr std::size_t packed_limit = 32 * 1024 * 1024; // a career has 1.7 to 3.5 MB
         constexpr std::size_t title_limit = 64 * 1024;
         constexpr std::size_t careers_limit = 500;
+        constexpr std::size_t files_limit = 100; // in one folder. A career has three
         constexpr std::uint64_t reserve_bytes = 64ull * 1024 * 1024;
-        constexpr auto record_name = "change.json";
-        constexpr auto older_name = "older"; // in a kept career: an older one was in its place afterwards
+        constexpr auto first_record = "change.json";
+        constexpr auto second_record = "change-2.json"; // the same once more: one lost file changes nothing
+        constexpr auto done_name = "done", unchanged_name = "unchanged"; // marks: only that they are there counts
 
-        using hashes = std::array<std::string, names.size()>;
+        using hashes = std::array<std::string, names.size()>; // no title: it was missing. The game writes that one anew
 
         // ---- the folders ----
 
@@ -103,20 +105,6 @@ namespace show26_careers
                 result.push_back(utils::string::path_to_utf8(it->path().filename()));
             }
             return error ? std::nullopt : std::optional(std::move(result));
-        }
-
-        std::vector<fs::path> leftovers(const fs::path& run)
-        {
-            const auto prefix = change_folder(run).filename().wstring() + L"-";
-            std::vector<fs::path> result;
-            std::error_code error;
-            for (fs::directory_iterator it(run.parent_path(), error), end; !error && it != end; it.increment(error))
-            {
-                const auto name = it->path().filename().wstring();
-                if (name.starts_with(prefix) && name.size() == prefix.size() + 16 &&
-                    name.find_first_not_of(L"0123456789abcdef", prefix.size()) == name.npos) result.push_back(it->path());
-            }
-            return result;
         }
 
         // ---- is the game closed? ----
@@ -295,7 +283,7 @@ namespace show26_careers
 
         struct contents
         {
-            unsigned tokens{}, days{}; // days played, counted on over the seasons
+            unsigned tokens{};
             std::size_t tokens_at{};
             std::string id;            // every career has its own. Empty when it isn't in the known form
             std::string first, last;   // the player's name: no proof of anything, many keep the game's own
@@ -327,13 +315,11 @@ namespace show26_careers
                 const auto entry = fields.find(name);
                 return entry != fields.end() && entry->second.size == size ? std::optional(*row + static_cast<std::size_t>(entry->second.at)) : std::nullopt;
             };
-            const auto id = single(blocks[0], "D_GAME_OPTIONS", "UUID_STR", 40), tokens = single(blocks[1], "D_CR_TRNG_DATA", "SHOW_TOKENS", 2),
-                days = single(blocks[1], "D_CR_HISTORY", "DAYS_PLAYED", 2);
-            if (!id || !tokens || !days) return "damaged";
+            const auto id = single(blocks[0], "D_GAME_OPTIONS", "UUID_STR", 40), tokens = single(blocks[1], "D_CR_TRNG_DATA", "SHOW_TOKENS", 2);
+            if (!id || !tokens) return "damaged";
             result.id = career_uuid(data.substr(*id, 40));
             result.tokens_at = *tokens;
             result.tokens = number(data, *tokens, 2);
-            result.days = number(data, *days, 2);
 
             // The career player is the last one. Behind each row come small tables of the same player.
             const auto& tables = blocks[2].tables;
@@ -392,11 +378,9 @@ namespace show26_careers
         struct loaded
         {
             hashes sha256;
-            std::array<std::uint64_t, names.size()> sizes{};
             std::string title;
             std::int64_t saved{};
-            std::uint64_t written{}; // the time of SAVE_000, exactly
-            bool broken{};           // certainly: a file is missing, or META isn't the hash of SAVE_000
+            bool broken{}; // certainly: a file is missing, or META isn't the hash of SAVE_000
             contents inside;
             std::string data; // unpacked, only when asked for
         };
@@ -406,13 +390,12 @@ namespace show26_careers
             return ((static_cast<std::int64_t>(time.dwHighDateTime) << 32 | time.dwLowDateTime) - 116'444'736'000'000'000) / 10'000'000;
         }
 
-        std::optional<std::int64_t> saved_at(const fs::path& folder, std::uint64_t* const exact = nullptr)
+        std::optional<std::int64_t> saved_at(const fs::path& folder)
         {
             const auto file = paths::inspect(folder / names[save]);
             FILETIME written{};
             if (file.error != paths::path_error::none || file.directory ||
                 !GetFileTime(file.pins.back().get(), nullptr, nullptr, &written)) return std::nullopt;
-            if (exact) *exact = static_cast<std::uint64_t>(written.dwHighDateTime) << 32 | written.dwLowDateTime;
             return unix_time(written);
         }
 
@@ -431,25 +414,26 @@ namespace show26_careers
         {
             const auto kind = look(folder);
             if (kind != found::folder) return kind == found::unclear ? "failed" : "damaged";
-            const auto there = entries(folder, names.size());
-            if (!there) return "damaged"; // a fourth file
-            for (const auto& name : *there) if (std::ranges::find(names, name) == names.end()) return "damaged";
-            result.broken = there->size() < names.size();
+            const auto there = entries(folder, files_limit);
+            if (!there) return "damaged";
+            // The game asks for no more than these two that belong together.
+            const auto has = [&](const std::size_t i) { return std::ranges::find(*there, names[i]) != there->end(); };
+            result.broken = !has(meta) || !has(save);
             if (result.broken) return "damaged";
 
             std::array<std::string, names.size()> bytes;
             for (std::size_t i = 0; i < names.size(); ++i)
             {
+                if (!has(i)) continue;
                 if (auto error = read_file(folder / names[i], i == save ? packed_limit : title_limit, bytes[i]); !error.empty()) return error;
                 result.sha256[i] = sha256(bytes[i]);
-                result.sizes[i] = bytes[i].size();
             }
             result.title = bytes[title].substr(0, bytes[title].find('\0'));
-            const auto time = saved_at(folder, &result.written);
+            const auto time = saved_at(folder);
             if (!time) return "failed";
             result.saved = *time;
             result.broken = bytes[meta] != raw_digest(result.sha256[save]);
-            if (result.broken) return "damaged";
+            if (result.broken || std::ranges::any_of(*there, [](const auto& name) { return std::ranges::find(names, name) == names.end(); })) return "damaged";
             if (auto error = unpack(bytes[save], known.size, result.data); !error.empty()) return error;
             bytes = {};
             auto error = understand(result.data, known, result.inside);
@@ -461,17 +445,10 @@ namespace show26_careers
         bool same_files(const fs::path& folder, const hashes& wanted)
         {
             const auto there = look(folder) == found::folder ? entries(folder, names.size()) : std::nullopt;
-            if (!there || there->size() != names.size()) return false;
+            if (!there || there->size() != static_cast<std::size_t>(std::ranges::count_if(wanted, [](const auto& hash) { return !hash.empty(); }))) return false;
             for (std::size_t i = 0; i < names.size(); ++i)
-                if (paths::sha256(paths::inspect(folder / names[i], false, true)) != wanted[i]) return false;
+                if (!wanted[i].empty() && paths::sha256(paths::inspect(folder / names[i], false, true)) != wanted[i]) return false;
             return true;
-        }
-
-        // Surely the later one of the same career: more or as many days played, and the file was written later. There
-        // is no time of saving inside a career, and the time of the file alone changes when somebody copies it.
-        bool later(const loaded& one, const loaded& than)
-        {
-            return !one.inside.id.empty() && one.inside.id == than.inside.id && one.inside.days >= than.inside.days && one.written > than.written;
         }
 
         // ---- writing ----
@@ -547,6 +524,7 @@ namespace show26_careers
         {
             for (const auto* name : {names[title], names[meta], names[save], ""})
             {
+                if (name == names[title] && look(from / name) == found::nothing) continue;
                 const auto source = paths::inspect(*name ? from / name : from);
                 FILETIME made{}, used{}, written{}, now{};
                 if (source.error != paths::path_error::none || !GetFileTime(source.pins.back().get(), &made, &used, &written)) return false;
@@ -559,278 +537,95 @@ namespace show26_careers
             return true;
         }
 
-        // ---- what a change is about ----
+        // ---- the entries: <run>.tokens-undo/<slot>/<number>/ ----
 
-        // Written before any other file of ours.
         struct change_record
         {
             bool undo{};
-            std::string id, time; // the career's own ID; when, in UTC, as the game's save keeper writes it
-            hashes before, after;
+            std::string id, title;  // the ID and the title of the career that Undo leads to
+            std::int64_t saved{};   // and when the game saved it
+            std::string ends;       // an Undo: the number of the Set it takes back
+            hashes before, after;   // what was in the place (empty: nothing whole) and what was to come there
+            bool operator==(const change_record&) const = default;
         };
-
-        std::string utc_now()
-        {
-            SYSTEMTIME now{};
-            GetSystemTime(&now);
-            return std::format("{:04}{:02}{:02}{:02}{:02}{:02}{:03}", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, now.wMilliseconds);
-        }
-
-        bool digits(const std::string_view text, const std::size_t size)
-        {
-            return text.size() == size && text.find_first_not_of("0123456789") == text.npos;
-        }
 
         std::string record_text(const std::string& slot, const change_record& value)
         {
             rapidjson::StringBuffer buffer;
             rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
-            const auto text = [&](const char* key, const std::string_view content)
+            const auto text = [&](const std::string& key, const std::string_view content)
             {
-                writer.Key(key);
+                writer.Key(key.c_str());
                 writer.String(content.data(), static_cast<rapidjson::SizeType>(content.size()));
             };
             writer.StartObject();
             writer.Key("schema");
-            writer.Uint(2);
+            writer.Uint(3);
             text("kind", value.undo ? "undo" : "set");
             text("slot", slot);
             text("id", value.id);
-            text("time", value.time);
+            text("title", value.title);
+            writer.Key("saved");
+            writer.Int64(value.saved);
+            text("ends", value.ends);
             for (std::size_t i = 0; i < names.size(); ++i)
             {
-                text((std::string("before ") + names[i]).c_str(), value.before[i]);
-                text((std::string("after ") + names[i]).c_str(), value.after[i]);
+                text(std::string("before ") + names[i], value.before[i]);
+                text(std::string("after ") + names[i], value.after[i]);
             }
             writer.EndObject();
-            return {buffer.GetString(), buffer.GetSize()};
+            // Its own hash in a second line: a damaged one is never taken for the truth.
+            const std::string line(buffer.GetString(), buffer.GetSize());
+            return line + '\n' + sha256(line);
         }
 
-        std::optional<change_record> read_record(const fs::path& home, const std::string& slot)
+        std::optional<change_record> parse_record(const fs::path& file, const std::string& slot)
         {
-            if (look(home / record_name) != found::file) return std::nullopt;
-            const auto json = versions::read_record(home / record_name);
+            if (look(file) != found::file) return std::nullopt;
+            auto json = versions::read_record(file);
+            const auto line = json.find('\n');
+            if (line == json.npos || json.substr(line + 1) != sha256(json.substr(0, line))) return std::nullopt;
+            json.resize(line);
             rapidjson::Document doc;
-            doc.Parse<rapidjson::kParseIterativeFlag>(json.data(), json.size());
+            doc.Parse<rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag>(json.data(), json.size());
             if (doc.HasParseError() || !doc.IsObject()) return std::nullopt;
+            bool good = true;
             const auto text = [&](const std::string& key)
             {
                 const auto entry = doc.FindMember(key.c_str());
-                return entry != doc.MemberEnd() && entry->value.IsString() ? std::string(entry->value.GetString(), entry->value.GetStringLength()) : std::string("?");
+                good &= entry != doc.MemberEnd() && entry->value.IsString();
+                return good ? std::string(entry->value.GetString(), entry->value.GetStringLength()) : std::string{};
             };
-            const auto schema = doc.FindMember("schema");
+            const auto schema = doc.FindMember("schema"), saved = doc.FindMember("saved");
             const auto kind = text("kind");
-            change_record result{kind == "undo", text("id"), text("time")};
-            if (schema == doc.MemberEnd() || !schema->value.IsUint() || schema->value.GetUint() != 2 || text("slot") != slot ||
-                (kind != "set" && kind != "undo") || result.id == "?" || !digits(result.time, 17)) return std::nullopt;
+            change_record result{kind == "undo", text("id"), text("title"), 0, text("ends")};
+            const auto is_hash = [](const std::string& hash) { return hash.size() == 64 && hash.find_first_not_of("0123456789abcdef") == hash.npos; };
             for (std::size_t i = 0; i < names.size(); ++i)
-                for (auto* const hash : {&(result.before[i] = text(std::string("before ") + names[i])), &(result.after[i] = text(std::string("after ") + names[i]))})
-                    if (hash->size() != 64 || hash->find_first_not_of("0123456789abcdef") != hash->npos) return std::nullopt;
+            {
+                result.before[i] = text(std::string("before ") + names[i]);
+                result.after[i] = text(std::string("after ") + names[i]);
+                good &= is_hash(result.after[i]) && (is_hash(result.before[i]) || result.before[i].empty());
+            }
+            good &= result.before[meta].empty() == result.before[save].empty() && (result.before[title].empty() || !result.before[save].empty());
+            if (!good || schema == doc.MemberEnd() || !schema->value.IsUint() || schema->value.GetUint() != 3 || saved == doc.MemberEnd() ||
+                !saved->value.IsInt64() || text("slot") != slot || (kind != "set" && kind != "undo")) return std::nullopt;
+            result.saved = saved->value.GetInt64();
             return result;
         }
 
-        // Our own unused copy: goes only with a record of ours, nothing else beside it, and while the career from
-        // before is in its place. Never through a link. Folders go only when they are empty.
-        bool unused(const fs::path& run, const fs::path& home, const std::string& slot)
-        {
-            const auto record = look(home) == found::folder ? read_record(home, slot) : std::nullopt;
-            const auto there = record ? entries(home, 2) : std::nullopt;
-            if (!there || std::ranges::any_of(*there, [](const std::string& name) { return name != "new" && name != record_name; })) return false;
-            const auto fresh = look(home / "new");
-            // The title can be another one: the game and the player write it.
-            const auto place = saves(run) / slot;
-            auto before = record->before;
-            before[title] = paths::sha256(paths::inspect(place / names[title], false, true)).value_or("");
-            return (fresh == found::folder || fresh == found::nothing) && same_files(place, before);
-        }
-
-        void discard(const fs::path& run, const fs::path& work)
-        {
-            if (look(work) != found::folder) return;
-            for (const auto& slot : entries(work, careers_limit).value_or(std::vector<std::string>{}))
-            {
-                const auto home = work / slot;
-                if (!career_id(slot) || look(home) != found::folder) continue;
-                if (unused(run, home, slot))
-                {
-                    {
-                        // Held open meanwhile, so that no link can take its place.
-                        const auto pinned = paths::inspect(home / "new", true);
-                        if (pinned.error != paths::path_error::none) continue;
-                        if (pinned.directory) for (const auto* name : names) DeleteFileW(paths::extended(home / "new" / name).c_str());
-                    }
-                    RemoveDirectoryW(paths::extended(home / "new").c_str());
-                    if (look(home / "new") == found::nothing) DeleteFileW(paths::extended(home / record_name).c_str());
-                }
-                RemoveDirectoryW(paths::extended(home).c_str());
-            }
-            RemoveDirectoryW(paths::extended(work).c_str());
-        }
-
-        // ---- the careers from before ----
-
-        std::vector<unsigned> kept_numbers(const fs::path& run, const std::string& slot)
-        {
-            std::vector<unsigned> result;
-            for (const auto& name : entries(undo_folder(run, slot), 1'000'000).value_or(std::vector<std::string>{}))
-            {
-                unsigned value{};
-                if (digits(name, 6) && std::from_chars(name.data(), name.data() + name.size(), value).ec == std::errc{}) result.push_back(value);
-            }
-            std::ranges::sort(result, std::greater{});
-            return result;
-        }
-
-        struct kept_career
+        struct entry
         {
             fs::path folder;
-            std::string number, id;
-            hashes sha256;
-            bool older{};
+            std::string number;
+            change_record record;
+            bool done{}, moved{};
+            // A checked copy of the career from before.
+            std::optional<fs::path> before() const
+            {
+                for (const auto* name : {"before", "old"}) if (same_files(folder / name, record.before)) return folder / name;
+                return std::nullopt;
+            }
         };
-
-        // The career from before the newest change, if its record can be read, it is still whole and it has an ID. None
-        // after an Undo: that isn't undone again, unless an older career was in the place afterwards.
-        std::optional<kept_career> way_back(const fs::path& run, const std::string& slot)
-        {
-            const auto numbers = kept_numbers(run, slot);
-            if (numbers.empty()) return std::nullopt;
-            const auto number = std::format("{:06}", numbers.front());
-            const auto home = undo_folder(run, slot) / number;
-            const auto record = read_record(home, slot);
-            const bool older = look(home / older_name) == found::file;
-            if (!record || record->id.empty() || (record->undo && !older) || !same_files(home / "old", record->before)) return std::nullopt;
-            return kept_career{home / "old", number, record->id, record->before, older};
-        }
-
-        // ---- ending a change ----
-
-        // What is known afterwards. From before to unknown a whole career is in the game's folder.
-        enum class outcome
-        {
-            none,         // there was no change
-            before,       // the career from before is there
-            after,        // the changed one is there
-            played_on,    // surely a later one of the same career
-            older,        // one of the same career, but not surely later: the player has to know
-            another,      // another career
-            unknown,      // a whole one, but ours can't say which
-            deleted,      // none: the player has deleted it in the game, or the whole run
-            game_first,   // none: the game keeps a later one than ours and brings it back at its start. Still under way
-            not_whole,    // one that can't be read, and none of ours is certain. Still under way
-            blocked       // none, and none of ours is whole or can be read now. Still under way: no start
-        };
-
-        // The game's save keeper names a career that the player has deleted by the time.
-        bool deleted_since(const fs::path& run, const std::string& slot, const std::string& time)
-        {
-            const auto mark = slot + ".deleted.";
-            for (const auto& name : entries(run / "_sd" / "kept", 10'000).value_or(std::vector<std::string>{}))
-                if (name.starts_with(mark) && digits(std::string_view(name).substr(mark.size()), 17) && name.substr(mark.size()) > time) return true;
-            return false;
-        }
-
-        // The change is over for this career. Ours stays with the ones from before, everything that is in it.
-        void file_away(const fs::path& run, const std::string& slot, const bool older)
-        {
-            const auto home = change_folder(run) / slot;
-            if (unused(run, home, slot))
-            {
-                const auto rest = beside(run, ".tokens-" + versions::request_id());
-                if (ready(rest)) move(home, rest / slot);
-                return;
-            }
-            if (older && look(home / older_name) == found::nothing) write_file(home, older_name, "older");
-            const auto numbers = kept_numbers(run, slot);
-            const auto next = numbers.empty() ? 1u : numbers.front() + 1;
-            const auto folder = undo_folder(run, slot);
-            if (next <= 999'999 && ready(folder)) move(home, folder / std::format("{:06}", next));
-        }
-
-        // Ends the change of one career, or says why not. Only while the game is closed. Can be cut off anywhere and done
-        // again. The table is in docs/show26.md#show-tokens; the first line that fits counts.
-        outcome settle(const fs::path& run, const std::string& slot, const format& known, const probe& test)
-        {
-            const auto step = [&](const std::string_view name) { if (test.step) test.step(name); };
-            const auto home = change_folder(run) / slot, place = saves(run) / slot, kept = run / "_sd" / "kept" / slot;
-            const auto there = look(place), old = look(home / "old");
-            if (look(home) != found::folder || there == found::unclear || old == found::unclear || look(home / "new") == found::unclear)
-                return outcome::blocked; // a link, or not to be opened now
-            const auto record = read_record(home, slot);
-            const auto over = [&](const outcome result)
-            {
-                file_away(run, slot, result == outcome::older);
-                step("back-filed");
-                return result;
-            };
-
-            loaded live;
-            const bool whole = there != found::nothing && load(place, known, live).empty();
-            if (there != found::nothing && !whole && !live.broken) return outcome::not_whole;
-            if (whole)
-            {
-                // The game can have written the title again, so SAVE_000 alone says which one it is.
-                if (!record) return over(outcome::unknown);
-                if (live.sha256[save] == record->after[save]) return over(outcome::after);
-                if (live.sha256[save] == record->before[save]) return over(outcome::before);
-                if (old == found::nothing) return over(outcome::unknown); // never touched by us, and played since
-                if (record->id.empty() || live.inside.id != record->id) return over(outcome::another);
-                loaded mine;
-                return over(load(home / "old", known, mine).empty() && later(live, mine) ? outcome::played_on : outcome::older);
-            }
-            if (there == found::nothing && (look(run / "_sd") == found::nothing || (record && deleted_since(run, slot, record->time))))
-                return over(outcome::deleted);
-
-            const auto nothing_done = there == found::nothing ? outcome::blocked : outcome::not_whole;
-            for (const bool first : {true, false})
-            {
-                const auto folder = home / (first ? "old" : "new");
-                loaded mine, games;
-                const auto problem = load(folder, known, mine);
-                if (problem == "failed") return nothing_done; // perhaps only for now
-                if (!problem.empty() || (record && mine.sha256 != (first ? record->before : record->after))) continue;
-                if (load(kept, known, games).empty() && later(games, mine)) return outcome::game_first;
-                step("back-before");
-                if (there != found::nothing)
-                {
-                    unsigned number = 1;
-                    while (look(home / std::format("broken-{}", number)) != found::nothing) ++number;
-                    if (!move(place, home / std::format("broken-{}", number))) return outcome::not_whole;
-                    step("back-aside");
-                }
-                if (!ready(saves(run)) || !move(folder, place)) return outcome::blocked;
-                step("back-moved");
-                if (!same_files(place, mine.sha256)) return outcome::blocked;
-                return over(first ? outcome::before : outcome::after);
-            }
-            return nothing_done;
-        }
-
-        // Every change that is under way; in fact there is one at most. `kept`: when the career that Undo leads to was saved.
-        outcome end_change(const fs::path& run, const format& known, const probe& test, std::int64_t* const kept = nullptr)
-        {
-            const auto work = change_folder(run);
-            const auto kind = look(work);
-            auto result = outcome::none;
-            if (kind != found::nothing && kind != found::folder) return outcome::blocked;
-            if (kind == found::folder)
-            {
-                const auto slots = entries(work, careers_limit);
-                if (!slots) return outcome::blocked;
-                for (const auto& slot : *slots)
-                {
-                    if (!career_id(slot)) continue;
-                    result = (std::max)(result, settle(run, slot, known, test));
-                    if (const auto before = kept && result == outcome::older ? way_back(run, slot) : std::nullopt) *kept = saved_at(before->folder).value_or(0);
-                }
-                RemoveDirectoryW(paths::extended(work).c_str()); // only when nothing is left in it
-            }
-            for (const auto& path : leftovers(run)) discard(run, path);
-            return result;
-        }
-
-        // For the page: the career as it is now, in one word.
-        std::string state_of(const hashes& value) { return sha256(value[title] + value[meta] + value[save]); }
 
         std::string shown_title(const loaded& value)
         {
@@ -840,51 +635,207 @@ namespace show26_careers
             auto text = utils::string::convert(wide);
             return text.empty() && !value.inside.last.empty() ? value.inside.first + ' ' + value.inside.last : text;
         }
-    }
 
-    fs::path change_folder(const fs::path& run) { return beside(run, ".tokens"); }
-
-    bool under_way(const fs::path& run) { return look(change_folder(run)) != found::nothing; }
-
-    ended bring_back(const fs::path& run, const format& known, const probe& test, std::int64_t* const kept)
-    {
-        const bool waits = under_way(run);
-        if (!waits && leftovers(run).empty()) return ended::nothing;
-        const closed_game closed(run);
-        if (!closed) return waits ? ended::blocked : ended::nothing;
-        switch (end_change(run, known, test, kept))
+        // Which of its two records is right, if they differ, shows by what lies there.
+        std::optional<change_record> read_record(const fs::path& folder, const std::string& slot)
         {
-        case outcome::before: return ended::taken_back;
-        case outcome::older: return ended::older;
-        case outcome::another: return ended::another;
-        case outcome::game_first: return ended::game_first;
-        case outcome::not_whole: return ended::not_whole;
-        case outcome::blocked: return ended::blocked;
-        default: return ended::nothing;
+            const auto one = parse_record(folder / first_record, slot), two = parse_record(folder / second_record, slot);
+            if (!one || !two || *one == *two) return one ? one : two;
+            for (const auto& each : {one, two})
+                if (each->before[save].empty() ? look(folder / "before") == found::nothing : entry{folder, {}, *each}.before().has_value()) return each;
+            return std::nullopt;
         }
+
+        // Without a record an interrupted change can still be taken back, if a copy is whole by itself.
+        std::optional<change_record> record_of_copy(const fs::path& folder, const format& known)
+        {
+            for (const auto* name : {"before", "old"})
+                if (loaded copy; load(folder / name, known, copy).empty())
+                    return change_record{false, copy.inside.id, shown_title(copy), copy.saved, {}, copy.sha256, {}};
+            return std::nullopt;
+        }
+
+        std::vector<unsigned> numbers(const fs::path& run, const std::string& slot)
+        {
+            std::vector<unsigned> result;
+            for (const auto& name : entries(undo_folder(run, slot), 1'000'000).value_or(std::vector<std::string>{}))
+            {
+                unsigned value{};
+                if (name.size() == 6 && std::from_chars(name.data(), name.data() + 6, value).ptr == name.data() + 6) result.push_back(value);
+            }
+            std::ranges::sort(result, std::greater{});
+            return result;
+        }
+
+        // ---- the place ----
+
+        // What is there now, as the page shows it and a click has to find it again.
+        struct occupant
+        {
+            loaded career;
+            std::string problem; // of the career, "" when it is whole
+            std::string state;   // "empty", or one word for the files. "" when it can't be read
+            bool gone() const { return state == "empty"; }
+            // What an Undo may move aside: a whole or a broken career, or nothing. Not what nobody here knows.
+            bool known() const { return !state.empty() && (problem.empty() || gone() || career.broken); }
+            bool holds(const hashes& value) const { return problem.empty() && career.sha256[save] == value[save]; } // whatever its title
+        };
+
+        // The entries that count, the newest first. With `now` the newest open ones are marked if what is there decides
+        // them (rule 1). A mark that can't be written is tried again the next time.
+        std::vector<entry> history(const fs::path& run, const std::string& slot, const format& known, const occupant* now = nullptr)
+        {
+            std::vector<entry> result;
+            for (const auto value : numbers(run, slot))
+            {
+                entry item{undo_folder(run, slot) / std::format("{:06}", value), std::format("{:06}", value)};
+                if (look(item.folder / unchanged_name) == found::file) continue;
+                item.done = look(item.folder / done_name) == found::file;
+                item.moved = look(item.folder / "old") != found::nothing;
+                auto record = read_record(item.folder, slot);
+                if (now && record && !item.done)
+                {
+                    if (now->holds(record->after)) item.done = write_file(item.folder, done_name, "seen").empty();
+                    else if (item.moved && now->holds(record->before) && write_file(item.folder, unchanged_name, "seen").empty()) continue;
+                }
+                if (!item.done && !item.moved) continue;
+                now = nullptr; // what is older was over before this one
+                if (!record && !item.done) record = record_of_copy(item.folder, known);
+                if (!record) continue;
+                item.record = std::move(*record);
+                result.push_back(std::move(item));
+            }
+            return result;
+        }
+
+        std::string state_of(const fs::path& place)
+        {
+            const auto kind = look(place);
+            if (kind == found::nothing) return "empty";
+            auto there = kind == found::folder ? entries(place, files_limit) : std::nullopt;
+            if (!there) return {};
+            std::ranges::sort(*there);
+            std::string all;
+            for (const auto& name : *there)
+            {
+                const auto file = paths::inspect(place / name, false, true);
+                const auto hash = file.error == paths::path_error::none && !file.directory ? paths::sha256(file) : std::nullopt;
+                if (!hash) return {};
+                all += name + '\n' + *hash + '\n';
+            }
+            return sha256(all);
+        }
+
+        occupant look_at(const fs::path& place, const format& known, const bool keep_data = false)
+        {
+            occupant result;
+            result.state = state_of(place);
+            result.problem = result.gone() ? "damaged" : load(place, known, result.career, keep_data);
+            return result;
+        }
+
+        // The career Undo leads to (rule 2), but for one that is there already.
+        std::optional<entry> way_back(const std::vector<entry>& all, const occupant& now)
+        {
+            std::set<std::string> ended;
+            for (const auto& item : all) if (item.done && item.record.undo) ended.insert(item.record.ends);
+            bool finished{};
+            for (const auto& item : all)
+            {
+                if (item.record.undo || (item.done && std::exchange(finished, true))) continue;
+                if (!ended.contains(item.number) && !now.holds(item.record.before)) return item;
+            }
+            return std::nullopt;
+        }
+
+        bool another(const entry& item, const occupant& now)
+        {
+            return now.problem.empty() && (item.record.id.empty() || now.career.inside.id != item.record.id);
+        }
+
+        std::string copy_files(const fs::path& from, const fs::path& to, const hashes& wanted)
+        {
+            std::string bytes;
+            for (std::size_t i = 0; i < names.size(); ++i)
+            {
+                if (wanted[i].empty()) continue;
+                if (!read_file(from / names[i], i == save ? packed_limit : title_limit, bytes).empty()) return "failed";
+                if (auto error = write_file(to, names[i], bytes); !error.empty()) return error;
+            }
+            return copy_times(from, to) && same_files(to, wanted) ? "" : "failed";
+        }
+
+        // As it is, whatever that is, and read back.
+        std::string copy_folder(const fs::path& from, const fs::path& to, const unsigned depth = 0)
+        {
+            const auto there = entries(from, files_limit);
+            if (!there || depth > 3 || !ready(to)) return "failed";
+            std::string bytes, back;
+            for (const auto& name : *there)
+            {
+                const auto kind = look(from / name);
+                std::string error = kind == found::folder ? copy_folder(from / name, to / name, depth + 1) :
+                    kind == found::file ? read_file(from / name, packed_limit, bytes) : "failed";
+                if (kind == found::file && error.empty()) error = write_file(to, name, bytes);
+                if (kind == found::file && error.empty()) error = read_file(to / name, packed_limit, back);
+                if (!error.empty() || (kind == found::file && back != bytes)) return error == "space" ? error : "failed";
+            }
+            return {};
+        }
+
+        // What the game's save keeper holds of this career. Into an empty or broken place it would bring that back; with
+        // ours in the place it writes over it.
+        std::string copy_game(const fs::path& run, const std::string& slot, const fs::path& to)
+        {
+            for (const auto* ending : {"", ".new", ".old"})
+            {
+                const auto from = run / "_sd" / "kept" / (slot + ending);
+                if (look(from) == found::nothing) continue;
+                if (auto error = copy_folder(from, to / (slot + ending)); !error.empty()) return error;
+            }
+            return {};
+        }
+
     }
+
+    bool any(const fs::path& run) { return look(beside(run, ".tokens-undo")) != found::nothing; }
 
     std::optional<std::vector<career>> list(const fs::path& run, const format& known)
     {
         const closed_game closed(run);
         if (!closed) return std::nullopt;
+        std::set<std::string> slots;
+        for (const auto& folder : {saves(run), beside(run, ".tokens-undo")})
+            for (const auto& name : entries(folder, 10'000).value_or(std::vector<std::string>{}))
+                if (career_id(name) && slots.size() < careers_limit) slots.insert(name);
         std::vector<career> result;
-        for (const auto& id : entries(saves(run), 10'000).value_or(std::vector<std::string>{}))
+        for (const auto& slot : slots)
         {
-            if (!career_id(id) || look(saves(run) / id) == found::file) continue;
-            if (result.size() == careers_limit) break;
-            loaded value;
-            career item{id};
-            item.problem = load(saves(run) / id, known, value);
-            if (item.problem.empty()) item.tokens = value.inside.tokens;
-            item.title = shown_title(value);
-            item.saved = value.saved ? value.saved : saved_at(saves(run) / id).value_or(0);
-            item.state = state_of(value.sha256);
-            if (const auto before = way_back(run, id))
+            const auto now = look_at(saves(run) / slot, known);
+            const auto all = history(run, slot, known, &now);
+            const auto before = way_back(all, now);
+            const bool open = before && !all.front().done && !now.holds(all.front().record.before) && !now.holds(all.front().record.after);
+            if ((now.gone() && !open) || (all.empty() && look(saves(run) / slot) == found::file)) continue;
+            career item{slot, shown_title(now.career), now.career.saved};
+            item.state = now.state;
+            item.missing = now.gone();
+            if (now.problem.empty()) item.tokens = now.career.inside.tokens;
+            else item.problem = now.problem;
+            if (now.gone())
             {
-                item.undo = saved_at(before->folder);
-                item.copy = before->number;
-                item.older = before->older;
+                item.title = before->record.title;
+                item.saved = before->record.saved;
+            }
+            else if (!item.saved) item.saved = saved_at(saves(run) / slot).value_or(0);
+            if (before)
+            {
+                item.another = open && another(*before, now);
+                item.notice = open && !item.another;
+                if (!item.another && now.known() && before->before()) // only what a click can really bring back
+                {
+                    item.undo = before->record.saved;
+                    item.copy = before->number;
+                }
             }
             result.push_back(std::move(item));
         }
@@ -892,133 +843,124 @@ namespace show26_careers
         return result;
     }
 
+    void settle(const fs::path& run, const format& known)
+    {
+        const closed_game closed(run);
+        if (!closed) return;
+        for (const auto& slot : entries(beside(run, ".tokens-undo"), 10'000).value_or(std::vector<std::string>{}))
+            if (career_id(slot))
+            {
+                const auto now = look_at(saves(run) / slot, known);
+                history(run, slot, known, &now);
+            }
+    }
+
     std::string change(const install& at, const request& wish, const std::int64_t now, const format& known, const probe& test)
     {
-        using enum show26_progress::kept;
         const auto step = [&](const std::string_view name) { if (test.step) test.step(name); };
-        const auto& run = at.run;
-        const auto& slot = wish.id;
-        const auto& tokens = wish.tokens;
+        const auto& [slot, tokens, copy, state] = wish;
+        const auto place = saves(at.run) / slot;
         if (!career_id(slot)) return "failed";
         if (tokens && *tokens > most_tokens) return "number";
-        const auto keep = [&](const show26_progress::ending end)
-        {
-            return show26_progress::keep(at.store, run, at.line, at.version, end, now);
-        };
-        const auto still_open = [](const outcome last) { return last == outcome::game_first ? "game" : "blocked"; };
-        {
-            const closed_game closed(run);
-            if (!closed) return "playing";
-            const auto last = end_change(run, known, test);
-            if (under_way(run)) return still_open(last);
-        }
-        // The whole progress first, as before each Play. No copy, no change.
-        if (const auto copied = keep(show26_progress::unseen(at.store, at.line)); copied != made && copied != unchanged)
-            return copied == space ? "space" : "failed";
+        if (!closed_game(at.run)) return "playing";
+        // The copies of the whole progress, as around each session. What this change needs it keeps itself.
+        const auto keep = [&](const show26_progress::ending end) { show26_progress::keep(at.store, at.run, at.line, at.version, end, now); };
+        keep(show26_progress::unseen(at.store, at.line));
         step("copied");
-        auto result = outcome::none;
-        bool started{};
         {
-            const closed_game closed(run);
+            const closed_game closed(at.run);
             if (!closed) return "playing";
-            if (under_way(run)) return "blocked";
-            const auto place = saves(run) / slot;
-            loaded present;
-            if (auto error = load(place, known, present, tokens.has_value()); !error.empty()) return error;
-            if (tokens && *tokens == present.inside.tokens) return {};
+            auto present = look_at(place, known, tokens.has_value());
+            if (present.state.empty() || present.state != state) return present.problem.empty() || present.gone() ? "failed" : present.problem;
+            const bool whole = present.problem.empty();
+            if (!present.known() || (!whole && tokens)) return present.problem;
+            if (tokens && present.career.sha256[title].empty()) return "damaged"; // to set them everything has to be there
+            if (tokens && *tokens == present.career.inside.tokens) return {};
 
-            std::vector<show26_progress::file> files;
-            for (std::size_t i = 0; i < names.size(); ++i)
-                files.push_back({std::format("_sd/savedata/{}/{}", slot, names[i]), present.sha256[i], present.sizes[i]});
-            if (!show26_progress::newest_has(at.store, at.line, files)) return "failed";
+            const auto room = test.free ? test.free : paths::free_space(at.run);
+            if (!room) return "failed";
+            if (*room < 4 * packed_limit) return "space";
 
+            // What is to come there, made in memory or read from the entry.
+            change_record record{!tokens, present.career.inside.id, shown_title(present.career), present.career.saved};
+            if (whole) record.before = present.career.sha256;
+            std::array<std::string, names.size()> bytes;
             auto source = place;
             if (!tokens)
             {
-                // The player said yes to this copy in the place of this career, as the page showed both.
-                const auto before = way_back(run, slot);
-                if (!before || before->number != wish.copy || state_of(present.sha256) != wish.state) return "failed";
-                loaded earlier;
-                if (auto error = load(before->folder, known, earlier); !error.empty()) return error;
-                if (earlier.sha256 != before->sha256) return "failed";
-                // The game can have saved another career into the same place. The name says nothing: many keep the game's own.
-                if (present.inside.id != before->id || earlier.inside.id != before->id) return "another";
-                source = before->folder;
+                const auto target = way_back(history(at.run, slot, known), present);
+                if (!target || target->number != copy) return "failed";
+                if (another(*target, present)) return "another";
+                const auto from = target->before();
+                if (!from) return "failed";
+                source = *from;
+                record.id = target->record.id;
+                record.title = target->record.title;
+                record.saved = target->record.saved;
+                record.ends = target->number;
+                record.after = target->record.before;
             }
-            const auto room = test.free ? test.free : paths::free_space(run);
-            if (!room) return "failed";
-            if (*room < present.sizes[save] * 3 + reserve_bytes) return "space";
-
-            // Everything is made here first, so that the record of it can be the first thing on the drive.
-            std::array<std::string, names.size()> bytes;
             const std::array value{static_cast<char>(tokens.value_or(0) & 0xff), static_cast<char>(tokens.value_or(0) >> 8)};
-            for (const auto i : {title, meta, save})
-                if (!(tokens && i != title) && !read_file(source / names[i], i == save ? packed_limit : title_limit, bytes[i]).empty()) return "failed";
             if (tokens)
             {
-                const auto spot = present.data.data() + present.inside.tokens_at;
+                const auto spot = present.career.data.data() + present.career.inside.tokens_at;
                 const std::array original{spot[0], spot[1]};
                 std::ranges::copy(value, spot);
-                bytes[save] = pack(present.data);
+                bytes[save] = pack(present.career.data);
                 std::ranges::copy(original, spot);
-                if (bytes[save].empty()) return "failed";
+                if (bytes[save].empty() || !read_file(place / names[title], title_limit, bytes[title]).empty()) return "failed";
                 bytes[meta] = raw_digest(sha256(bytes[save]));
+                for (std::size_t i = 0; i < names.size(); ++i) record.after[i] = sha256(bytes[i]);
             }
-            change_record record{!tokens, present.inside.id, utc_now(), present.sha256, {}};
-            for (std::size_t i = 0; i < names.size(); ++i) record.after[i] = sha256(bytes[i]);
 
-            // In a folder that isn't in use yet, and read back.
-            const auto staging = beside(run, ".tokens-" + versions::request_id());
-            const auto fresh = staging / slot / "new", work = change_folder(run) / slot;
-            const auto clean = utils::finally([&] { discard(run, staging); });
-            if (auto error = write_file(staging / slot, record_name, record_text(slot, record)); !error.empty()) return error;
-            step("recorded");
-            for (const auto i : {title, meta, save})
+            const auto used = numbers(at.run, slot);
+            const auto home = undo_folder(at.run, slot) / std::format("{:06}", used.empty() ? 1u : used.front() + 1);
+            if (look(home) != found::nothing) return "failed";
+            for (const auto* name : {first_record, second_record})
             {
-                if (auto error = write_file(fresh, names[i], bytes[i]); !error.empty()) return error;
-                step(i == title ? "title-written" : i == meta ? "meta-written" : "written");
+                if (auto error = write_file(home, name, record_text(slot, record)); !error.empty()) return error;
+                step(name);
             }
-            bytes = {};
-            if (tokens && !holds(fresh, present.data, present.inside.tokens_at, value, record.after[save])) return "failed";
-            present.data = {};
-            const auto again = read_record(staging / slot, slot);
-            if (!same_files(fresh, record.after) || !again || again->before != record.before || again->after != record.after) return "failed";
-            step("read-back");
-            if (!copy_times(source, fresh)) return "failed";
-            // Still the career that was read and copied.
-            if (!same_files(place, record.before)) return "failed";
-            step("staged");
+            if (whole)
+                if (auto error = copy_files(place, home / "before", record.before); !error.empty()) return error;
+            step("before");
+            if (!whole)
+            {
+                if (auto error = copy_game(at.run, slot, home / "game"); !error.empty()) return error;
+                step("game");
+            }
+            if (!tokens)
+            {
+                if (auto error = copy_files(source, home / "new", record.after); !error.empty()) return error;
+            }
+            else
+            {
+                for (std::size_t i = 0; i < names.size(); ++i)
+                    if (auto error = write_file(home / "new", names[i], bytes[i]); !error.empty()) return error;
+                if (!holds(home / "new", present.career.data, present.career.inside.tokens_at, value, record.after[save]) ||
+                    !copy_times(place, home / "new")) return "failed";
+                present.career.data = {};
+            }
+            step("new");
+            // The last look, with everything read back: the entry, the place, and the game, which can be started by hand.
+            if (read_record(home, slot) != record || (whole && !same_files(home / "before", record.before)) || !same_files(home / "new", record.after) ||
+                state_of(place) != state) return "failed";
+            if (game_runs(at.run)) return "playing";
 
-            if (!move(staging, change_folder(run))) return "failed";
-            step("under-way");
-            // The game can be started by hand, past our lock. This is the last moment to notice.
-            started = game_runs(run);
-            if (!started && move(place, work / "old"))
+            const bool moved = present.gone() || move(place, home / "old");
+            if (moved) step("old-out");
+            if (moved && same_files(home / "new", record.after) && ready(saves(at.run)) && move(home / "new", place)) step("new-in");
+            if (!moved) return "failed";
+            if (!same_files(place, record.after))
             {
-                step("old-out");
-                // Looked at once more: something can have taken a part of it away. Then the old one goes back.
-                if (same_files(work / "new", record.after) && move(work / "new", place)) step("new-in");
+                if (look(place) == found::nothing && !present.gone()) move(home / "old", place);
+                // Only what is really there now counts.
+                return state_of(place) == state ? "failed" : "interrupted";
             }
-            // Whatever has happened: only what is really there now counts.
-            for (unsigned i = 0; i < 5; ++i)
-            {
-                if (i) Sleep(200);
-                result = end_change(run, known, {});
-                if (result != outcome::blocked && result != outcome::not_whole) break;
-            }
-            step("over");
+            write_file(home, done_name, "done");
+            step("done");
         }
-        if (result != outcome::after)
-            return started && result == outcome::before ? "playing" : result == outcome::before ? "failed" : result == outcome::another ? "another" :
-                result == outcome::older || result == outcome::played_on || result == outcome::unknown ? "other" : still_open(result);
-        // Without this one, the next Play would take the change for what a crash has left.
-        auto copied = keep(show26_progress::ending::closed);
-        for (unsigned i = 0; i < 3 && copied == busy; ++i)
-        {
-            Sleep(300);
-            copied = keep(show26_progress::ending::closed);
-        }
-        if (copied != made && copied != unchanged) utils::logger::write("Show 26 careers: changed, but the copy of the progress afterwards couldn't be made");
+        keep(show26_progress::ending::closed);
         step("copied-again");
         return {};
     }

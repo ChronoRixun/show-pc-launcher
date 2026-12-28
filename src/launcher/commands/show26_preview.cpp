@@ -139,7 +139,6 @@ namespace commands::show26_preview
         std::optional<bool> archived_saves;
         constexpr auto cleanup_notice = "show26-cleanup-removed";
         constexpr auto progress_line = "show26-progress-line";
-        constexpr auto tokens_notice = "show26-tokens-notice"; // what the page has to say after an interruption
         constexpr auto progress_stays = "show26-progress-stays";
         persistent::selection_error channel_error;
         // The newest release needs a newer launcher: its version and min_launcher.
@@ -174,16 +173,13 @@ namespace commands::show26_preview
         std::chrono::steady_clock::time_point next_render_probe{};
         std::string probing_render_fingerprint;
         std::jthread render_probe_worker;
-        // The careers for Settings. They are read on their own thread, never while a task may use the run: an
+        // The careers for the page. They are read on their own thread, never while a task may use the run: an
         // operation waits for careers_reading, and a reader that comes later sees that one is active.
         struct careers_view
         {
             fs::path run;
             std::vector<show26_careers::career> list;
             bool read{}, reading{}, playing{};
-            // How the last look at an interrupted change ended, and when.
-            show26_careers::ended last{};
-            std::chrono::steady_clock::time_point looked{};
         };
         careers_view careers;
         std::mutex careers_reading;
@@ -1741,7 +1737,7 @@ namespace commands::show26_preview
                 const auto result = show26_progress::keep(store, place.run, place.line, place.version, *end, unix_now());
                 using enum show26_progress::kept;
                 if (result == made) utils::logger::write("Show 26 progress: copied after the session");
-                else if (result == busy || result == space || result == failed)
+                else if (result == busy || result == failed)
                     utils::logger::write("Show 26 progress: not copied ({})", result == busy ? "in use or half written" : "could not write the copy");
             }
             catch (const std::exception&) { utils::logger::write("Show 26 progress: not copied (error)"); }
@@ -1763,45 +1759,26 @@ namespace commands::show26_preview
             return known;
         }
 
-        // Ends a change of a career that was cut off, and notes what the page has to say. False: no career is in its
-        // place, so nothing may use the run yet.
-        bool careers_whole(const fs::path& run)
-        {
-            using enum show26_careers::ended;
-            std::int64_t kept{};
-            const auto result = show26_careers::bring_back(run, known_careers(), {}, &kept);
-            {
-                std::lock_guard lock(mutex);
-                careers.last = result;
-                careers.looked = std::chrono::steady_clock::now();
-            }
-            if (result == nothing) return true;
-            constexpr std::array words{"", "the career is as before", "an older career is there, ours is kept", "another career is there, ours is kept",
-                "the game brings a later one back itself", "the career there can't be read, nothing was moved", "no whole career is there, nothing was moved"};
-            utils::logger::write("Show 26 careers: a change was cut off, {}", words[static_cast<std::size_t>(result)]);
-            if (result == taken_back) utils::properties::store(tokens_notice, "back");
-            if (result == another) utils::properties::store(tokens_notice, "another");
-            if (result == older) utils::properties::store(tokens_notice, "older " + std::to_string(kept));
-            return result != blocked;
-        }
-
-        // `action`: the number of tokens, or "undo <copy> <state>" as the page showed them.
+        // `action`: "set <tokens> <state>" or "undo <copy> <state>", as the page showed them. Tokens are only set for a
+        // package that brings missing saves back by itself.
         outcome change_tokens(const persistent::selection& state, const selection& selected, const progress_place& place,
             const std::string& career, const std::string& action)
         {
             outcome result;
-            unsigned tokens{};
-            const auto last = action.data() + action.size();
-            const bool undo = action.starts_with("undo ");
+            std::istringstream words(action);
+            std::string kind, what;
             show26_careers::request wish{career};
-            if (undo) std::istringstream(action.substr(5)) >> wish.copy >> wish.state;
-            if (place.run.empty() || !state.selected() || !save_keeper(state, selected).value_or(false)) result.code = "failed";
+            words >> kind >> what >> wish.state;
+            const bool undo = kind == "undo";
+            unsigned tokens{};
+            if (place.run.empty() || !state.selected() || (!undo && !save_keeper(state, selected).value_or(false))) result.code = "failed";
             else if (play_unsure) result.code = "playing";
-            else if (!undo && (action.empty() || action.size() > 6 || std::from_chars(action.data(), last, tokens).ptr != last))
+            else if (!undo && (what.empty() || what.size() > 6 || std::from_chars(what.data(), what.data() + what.size(), tokens).ptr != what.data() + what.size()))
                 result.code = "number";
             else
             {
-                if (!undo) wish.tokens = tokens;
+                if (undo) wish.copy = what;
+                else wish.tokens = tokens;
                 result.code = show26_careers::change({place.run, progress_store(), place.line, place.version}, wish, unix_now(), known_careers());
             }
             utils::logger::write("Show 26 careers: {}, {}", undo ? "undo" : "set tokens", result.code.empty() ? "done" : result.code);
@@ -1864,30 +1841,29 @@ namespace commands::show26_preview
             {
                 reading.lock();
                 const auto place = progress_at(state, selected);
-                const bool whole = place.run.empty() || careers_whole(place.run);
                 if (operation == task::put_back)
                 {
                     outcome result;
                     if (place.run.empty()) result.code = "missing";
                     else if (play_unsure) result.code = "playing";
-                    else if (!whole) result.code = "failed";
                     else result.code = show26_progress::put_back(progress_store(), place.run, version, place.version, save_keeper(state, selected).value_or(true));
                     utils::logger::write("Show 26 progress: put back, {}", result.code.empty() ? "done" : result.code);
                     return result;
                 }
                 bool played{};
-                const bool undone = whole && (place.run.empty() || show26_progress::recover(progress_store(), place.run, &played));
+                const bool whole = place.run.empty() || show26_progress::recover(progress_store(), place.run, &played);
                 if (played)
                 {
                     utils::logger::write("Show 26 progress: made after a cut-off put-back, it stays");
                     utils::properties::store(progress_stays, "true");
                 }
-                if (!undone)
+                if (!whole)
                 {
                     if (operation == task::reset) return {.reset = {"busy"}};
                     return {"Putting the Show 26 progress back was cut off and can't be undone yet. Close other programs that use its folder and try again. If this stays, save the logs for support. The copies of your progress are safe."};
                 }
                 if (operation == task::tokens) return change_tokens(state, selected, place, version, consent);
+                if (operation == task::play && !place.run.empty() && show26_careers::any(place.run)) show26_careers::settle(place.run, known_careers());
                 if (operation == task::play || operation == task::setup || operation == task::update ||
                     operation == task::restore || operation == task::reset) keep_progress(place, {});
             }
@@ -2289,8 +2265,7 @@ namespace commands::show26_preview
                         stop_token, download_version, files, operation == task::setup ? &setup_checks : nullptr);
                 }
                 catch (const std::exception&) { completed.message = "Could not complete the Show 26 preview operation."; }
-                const bool whole = operation != task::play || careers_whole(install_root() / "run"); // the game can have brought a career back
-                if (operation == task::play && play_ended.exchange(false) && whole)
+                if (operation == task::play && play_ended.exchange(false))
                     keep_progress(progress_at(persistent::read(install_root()), read_selection()),
                         play_stop.stop_requested() ? show26_progress::ending::stopped :
                         completed.message.empty() && completed.code.empty() ? show26_progress::ending::closed :
@@ -2601,42 +2576,32 @@ namespace commands::show26_preview
                 add_text(response, "runtimeError", runtime.error.empty() ? "Run Verify Files or Set up again." : runtime.error, a);
         }
 
-        // Reads the careers again, after ending a change that was cut off. Not while anything may use the run.
-        void read_careers(fs::path run, const bool list)
+        // Reads the careers again. Not while anything may use the run.
+        void read_careers(fs::path run)
         {
             careers.reading = true;
-            careers_worker = std::jthread([run = std::move(run), list]
+            careers_worker = std::jthread([run = std::move(run)]
             {
                 std::optional<std::vector<show26_careers::career>> found;
                 bool looked{};
                 try
                 {
                     std::lock_guard reading(careers_reading);
-                    bool idle{};
                     {
                         std::lock_guard lock(mutex);
-                        idle = active == task::none && !closing;
+                        looked = active == task::none && !closing && !play_unsure;
                     }
-                    if (idle && !play_unsure)
-                    {
-                        looked = list;
-                        if (careers_whole(run) && list) found = show26_careers::list(run, known_careers());
-                    }
+                    if (looked) found = show26_careers::list(run, known_careers());
                 }
                 catch (const std::exception&) { utils::logger::write("Show 26 careers: could not be read (error)"); }
                 std::lock_guard lock(mutex);
                 careers.playing = looked && !found;
-                if (found)
-                {
-                    careers.run = run;
-                    careers.list = std::move(*found);
-                    careers.read = true;
-                }
+                if (found) careers = {run, std::move(*found), true};
                 careers.reading = false;
             });
         }
 
-        // Settings, Road to the Show tokens. Only for a package that brings missing saves back by itself.
+        // Road to the Show tokens in Settings, and what an interrupted change has left behind on the game's page.
         void careers_status(rapidjson::Document& response, const bool refresh)
         {
             response.SetObject();
@@ -2646,12 +2611,14 @@ namespace commands::show26_preview
             const auto run = install_root() / "run";
             const bool set_up = state.valid && state.selected() && regular(run / "preview26.json");
             const auto keeper = set_up ? save_keeper(state, selected) : std::optional(false);
+            const bool changed = set_up && show26_careers::any(run);
             std::lock_guard lock(mutex);
             const auto& report = results[static_cast<std::size_t>(task::tokens)];
             const bool offered = keeper.value_or(false), playing = active == task::play || play_unsure;
-            if (refresh && offered && active == task::none && !playing && !careers.reading && !closing) read_careers(run, true);
-            const bool known = careers.read && same_path(careers.run, run);
+            if (refresh && (offered || changed) && active == task::none && !playing && !careers.reading && !closing) read_careers(run);
+            const bool known = set_up && careers.read && same_path(careers.run, run);
             response.AddMember("offered", offered, a);
+            response.AddMember("changed", changed, a);
             response.AddMember("asking", !keeper, a);
             response.AddMember("busy", active == task::tokens, a);
             response.AddMember("blocked", active != task::none, a);
@@ -2665,6 +2632,7 @@ namespace commands::show26_preview
                 rapidjson::Value item(rapidjson::kObjectType);
                 add_text(item, "id", value.id, a);
                 add_text(item, "title", value.title, a);
+                add_text(item, "state", value.state, a);
                 item.AddMember("saved", value.saved, a);
                 if (value.tokens) item.AddMember("tokens", *value.tokens, a);
                 else add_text(item, "problem", value.problem, a);
@@ -2672,22 +2640,13 @@ namespace commands::show26_preview
                 {
                     item.AddMember("undo", *value.undo, a);
                     add_text(item, "copy", value.copy, a);
-                    add_text(item, "state", value.state, a);
-                    if (value.older) item.AddMember("older", true, a);
                 }
+                if (value.missing) item.AddMember("missing", true, a);
+                if (value.notice) item.AddMember("notice", true, a);
+                if (value.another) item.AddMember("another", true, a);
                 list.PushBack(item, a);
             }
             response.AddMember("careers", list, a);
-            response.AddMember("gameFirst", careers.last == show26_careers::ended::game_first, a);
-            // Said once, when the interrupted change is over.
-            const auto notice = utils::properties::load(tokens_notice).value_or("");
-            if (set_up && !careers.reading && active != task::tokens && !notice.empty())
-            {
-                const auto space = notice.find(' ');
-                add_text(response, "notice", std::string_view(notice).substr(0, space), a);
-                if (space != notice.npos) response.AddMember("noticeSaved", static_cast<std::int64_t>(std::strtoll(notice.c_str() + space, nullptr, 10)), a);
-                utils::properties::store(tokens_notice, "");
-            }
         }
 
         // The copies of the player's progress, and the one to offer: only while the game is set up and has none.
@@ -2716,19 +2675,8 @@ namespace commands::show26_preview
             const bool own = set_up && show26_progress::has_progress(place.run);
             // No old copy gets in before a save that the game brings back itself, nor while nobody knows whether it does.
             const bool waits = set_up && !own && keeper.value_or(true) && show26_progress::keeper_brings_back(place.run);
-            // A change of a career was cut off and isn't over. Until it is, the career can be missing: no copy is offered.
-            // The game may have a later one than ours and brings it back itself.
-            const bool changing = set_up && show26_careers::under_way(place.run);
-            bool game_first{};
-            if (changing)
-            {
-                std::lock_guard lock(mutex);
-                game_first = careers.last == show26_careers::ended::game_first;
-                if (active == task::none && !careers.reading && !closing && std::chrono::steady_clock::now() - careers.looked > 10s) read_careers(place.run, false);
-            }
-            const bool progress = own || waits || changing;
-            if (changing && !own) add_text(response, "keeper", game_first ? "waits" : "asking", a);
-            else if (waits) add_text(response, "keeper", keeper ? "waits" : "asking", a);
+            const bool progress = own || waits;
+            if (waits) add_text(response, "keeper", keeper ? "waits" : "asking", a);
             const auto all = show26_progress::copies(store);
             // The page asks often, and this reads the copies: only when they are other ones than last time, or after
             // a minute, in case one couldn't be read just then.
@@ -3308,11 +3256,6 @@ namespace commands::show26_preview
     {
         play_ui = &ui;
         constexpr auto blocked = "Show 26 is busy or the launcher is still starting.";
-        {
-            // A power cut can have left a career out of its place: before the page looks for progress.
-            std::lock_guard lock(mutex);
-            if (const auto run = install_root() / "run"; show26_careers::under_way(run)) read_careers(run, false);
-        }
         ui.add_command("get-show26", [](const auto&, auto& response)
         {
             std::lock_guard lock(mutex);
@@ -3447,19 +3390,14 @@ namespace commands::show26_preview
         {
             careers_status(response, request.IsObject() && request.HasMember("refresh") && request["refresh"].IsTrue());
         });
-        ui.add_command("set-show26-tokens", [](const auto& request, auto& response)
-        {
-            std::lock_guard lock(mutex);
-            const auto id = field(request, "id"), tokens = field(request, "tokens");
-            response.SetBool(!id.empty() && !tokens.empty() && begin(task::tokens, {}, {}, {}, false, id, tokens));
-        });
-        ui.add_command("undo-show26-tokens", [](const auto& request, auto& response)
-        {
-            std::lock_guard lock(mutex);
-            const auto id = field(request, "id"), copy = field(request, "copy"), career = field(request, "state");
-            response.SetBool(!id.empty() && !copy.empty() && !career.empty() &&
-                begin(task::tokens, {}, {}, {}, false, id, "undo " + copy + ' ' + career));
-        });
+        for (const auto& [name, kind, key] : {std::tuple{"set-show26-tokens", "set ", "tokens"}, {"undo-show26-tokens", "undo ", "copy"}})
+            ui.add_command(name, [kind, key](const auto& request, auto& response)
+            {
+                std::lock_guard lock(mutex);
+                const auto id = field(request, "id"), what = field(request, key), shown = field(request, "state");
+                response.SetBool(!id.empty() && !what.empty() && !shown.empty() &&
+                    begin(task::tokens, {}, {}, {}, false, id, kind + what + ' ' + shown));
+            });
         ui.add_command("rebuild-show26-cache", [](const auto&, auto& response)
         {
             std::lock_guard lock(mutex);

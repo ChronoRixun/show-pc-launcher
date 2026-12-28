@@ -81,30 +81,25 @@ After each session, once the game and its server have ended, the launcher copies
 
 **MLB The Show 26 > Settings > Road to the Show tokens** lists the careers in `run/_sd/savedata/CARR…`, the one saved last first, and sets their Show Tokens (0 to 25,000). It is there for installs with a multipart package that lists `save-keeper-v1`. The code is `show26_careers.cpp`.
 
-- What is changed: two bytes in the unpacked `SAVE_000`, and `META`, its SHA-256. `TITLE` and the file times stay, because the game goes by them. A career is read only if everything fits: exactly these three files, `META`, one complete zlib stream, the size, the beginning and the list of tables of a known game version. Any other career is refused, so a game update that changes the format can't lead to a wrong write.
-- The order: a copy of the whole progress first ([Progress copies](#progress-copies)); no copy, no change. The new career is made in memory, then a staging folder beside the run gets the record (`change.json`: slot, the career's own ID, the time, and the SHA-256 of all three files before and after) and the new career, flushed, read back, unpacked and compared: only the two bytes may differ. The staging folder becomes `run.tokens`. After one more look whether the game runs come two renames: the old career to `run.tokens/<career>/old`, the new one into its place. What is said then goes only by what is really in the game's folder. At last everything goes to `run.tokens-undo/<career>/<number>`, and the progress is copied again. Nothing of this lies below `_sd` (the game takes every folder there for a save) or in the run.
-- After a cut: `run.tokens` exists only while a change is under way, whichever file in it is lost. The launcher looks for it when it opens and before anything uses the run. While it exists, no progress is copied and none is put back. *Whole*: exactly three files, `META` fits, known version. *Broken*: a file is missing or `META` doesn't fit. The first line that fits counts:
+- What is changed: two bytes in the unpacked `SAVE_000`, and `META`, its SHA-256. `TITLE` and the file times stay, because the game goes by them. A career is read only if everything fits: no file but these three, `META`, one complete zlib stream, the size, the beginning and the list of tables of a known game version. Any other career is refused, so a game update that changes the format can't lead to a wrong write.
+- The rule: only a click moves a career, a checked copy is put aside before anything moves, and nothing is ever deleted. Each change, **Set** or **Undo**, is an entry `run.tokens-undo/<career>/<number>/` beside the run:
 
-  | In the game's folder | Otherwise | What happens |
-  |---|---|---|
-  | anything | a link or something that can't be opened | nothing, not over, no start if nobody is there |
-  | can't be read, not broken | | nothing, not over |
-  | whole, the changed one or the one from before | | over |
-  | whole, nothing of ours moved yet | | over, it was played on |
-  | whole, another ID | | stays, ours is kept |
-  | whole, surely later than ours | | stays, ours is kept |
-  | whole, anything else | | stays, ours is kept, the player is told and **Undo** leads to ours |
-  | missing | deleted in the game after the change (`_sd/kept/<save>.deleted.<time>`), or the whole run is gone | over, ours is kept |
-  | missing or broken | the game keeps a whole one itself that is surely later than ours | nothing, not over: the game brings it back at its start |
-  | missing or broken | `old` is whole and the one in the record | it goes back; a broken one is moved aside |
-  | missing or broken | else `new` is | that one goes in |
-  | broken | neither | nothing, not over |
-  | missing | neither | nothing, not over, no start |
+  | In the entry | |
+  |---|---|
+  | `change.json`, `change-2.json` | the same twice: the kind, the slot, the career's own ID, title and time, for an Undo which change it takes back, and the SHA-256 of all files before and after. Each has its own hash. If they differ, the one that fits `before` or `old` is right. If both are lost, a copy that is whole by itself is enough |
+  | `before` | a copy of the career, made and read back before anything moves |
+  | `new` | what is to come into the place: read back, unpacked and compared, only the two token bytes may differ |
+  | `old` | what was in the place, moved there |
+  | `game` | for an Undo into an empty or damaged place: what the game's save keeper has of this career (`_sd/kept/<career>`, `.new`, `.old`), copied as it is |
+  | `done`, `unchanged` | how it ended. Only that the file is there counts |
 
-  *Surely later*: the same ID, not fewer `DAYS_PLAYED`, and a later file time of `SAVE_000`. Without a readable record a whole career still goes back, but isn't offered for **Undo**.
-- **Undo** puts the career from before the newest change back in the same way, also after more games. The page sends which copy and which career it has shown; if either is another one now, nothing happens. It needs the same career ID on both sides; the player's name proves nothing. It isn't undone itself, but the career it replaces is kept as well. The launcher never deletes anything in `run.tokens-undo`; it goes with the launcher's folder.
+  After one more look (is the game closed, is the same career still there) come two renames: the career to `old`, `new` into its place. Neither replaces anything. If the second one fails, `old` goes back. What is said then goes only by what is really in the place. The progress is copied before and after ([Progress copies](#progress-copies)); the change doesn't depend on that.
+- After a cut the launcher moves nothing. It says so on the game's page and in the list, and offers **Undo**. **Play** isn't blocked. An entry counts if `old` is in it or it is `done`; any other never moved anything. When the launcher reads the careers, and right before Play, it looks at the newest open entry: if the place holds the career that was to come there, it is `done`; if it holds the one from before, `unchanged`, and it no longer counts.
+- **Undo** leads to the career from before the newest **Set** that counts and that no finished Undo has ended: every interrupted one, and of the finished ones only the very latest. An interrupted Undo is no target; what it was for is offered again. The notice is there while the newest entry that counts is open and the place holds neither of its two careers. It offers Undo only if `before` or `old` is whole. The page sends which entry and which files it has shown; if either is something else now, nothing happens. Undo needs the same career ID; the player's name proves nothing. With another career in the place nothing moves.
+- *Whole* is what the game takes for whole: `META` is the hash of `SAVE_000`, and the format is known. The game writes a missing `TITLE` anew, so Undo works over such a career; setting tokens in it is refused.
+- Known rough edges: after a cut between the last rename and `done`, somebody who starts the game past the launcher and plays on gets a notice that offers an older career. Who wants to keep what is there can end the notice only by setting tokens again. Each change takes about twice the space of the career (3.5 to 7 MB), and failed attempts stay as well.
 - While the game may be open, nothing is read or written: the run lock, the save keeper's lock (`_sd/kept/keeper.lock` or `logs/save-keeper.lock`, opened only if it is there) and a look at the running programs.
-- Tests: `show26_careers_tests.cpp` (made-up careers, built in the test; the expected results in `src/tests/fixtures/show26_careers/cases.json` come from another program), `show26_tokens.test.js`, and `python -B tools/dev/check_features.py --show26-tokens`. `show-pc-tests.exe --career real <run> <store> <career> <tokens|undo|back|list>` runs the same code on a copy of a real career.
+- Tests: `show26_careers_tests.cpp` (made-up careers, built in the test; the expected results in `src/tests/fixtures/show26_careers/cases.json` come from another program), `show26_tokens.test.js`, and `python -B tools/dev/check_features.py --show26-tokens`. `show-pc-tests.exe --career real <run> <store> <career> <tokens|undo|list>` runs the same code on a copy of a real career.
 
 ## Graphics cache
 

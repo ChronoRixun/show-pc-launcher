@@ -636,7 +636,7 @@
                 "unknown": "The launcher doesn't know this game version yet. Nothing was changed.",
                 "failed": "That didn't work. Nothing was changed.",
                 "another": "This save now holds another career, so there is no way back.",
-                "interrupted": "The change was interrupted. Your career is as it was."
+                "interrupted": "The change was interrupted."
             },
             "show26SpreadLighting": {
                 "label": "Shorter pause before pitches (experimental)",
@@ -2339,7 +2339,7 @@
                 "unknown": "Le lanceur ne connaît pas encore cette version du jeu. Rien n’a été modifié.",
                 "failed": "Cela n’a pas fonctionné. Rien n’a été modifié.",
                 "another": "Cette sauvegarde contient maintenant une autre carrière. Il n’est donc plus possible de revenir en arrière.",
-                "interrupted": "La modification a été interrompue. Votre carrière est comme avant."
+                "interrupted": "La modification a été interrompue."
             },
             "show26SpreadLighting": {
                 "label": "Pause plus courte avant les lancers (expérimental)",
@@ -4042,7 +4042,7 @@
                 "unknown": "El iniciador todavía no conoce esta versión del juego. No se cambió nada.",
                 "failed": "No funcionó. No se cambió nada.",
                 "another": "Esta partida ahora contiene otra carrera, así que ya no se puede volver.",
-                "interrupted": "El cambio se interrumpió. Tu carrera está como antes."
+                "interrupted": "El cambio se interrumpió."
             },
             "show26SpreadLighting": {
                 "label": "Pausa más corta antes de los lanzamientos (experimental)",
@@ -5745,7 +5745,7 @@
                 "unknown": "Лаунчер пока не знает эту версию игры. Ничего не изменено.",
                 "failed": "Не получилось. Ничего не изменено.",
                 "another": "В этом сохранении теперь другая карьера, поэтому вернуться уже нельзя.",
-                "interrupted": "Изменение было прервано. Ваша карьера осталась прежней."
+                "interrupted": "Изменение было прервано."
             },
             "show26SpreadLighting": {
                 "label": "Пауза перед подачами короче (экспериментально)",
