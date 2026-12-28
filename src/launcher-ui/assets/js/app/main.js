@@ -2347,8 +2347,8 @@
 
     function paintCareers() {
         const info = state.show26Careers;
-        // Without the package's own save protection only what an interruption has left can be decided.
-        const careers = (info?.careers || []).filter(career => info.offered || career.notice || career.another);
+        // Without the package's own save protection there is only the way back.
+        const careers = (info?.careers || []).filter(career => info.offered || career.undo !== undefined || career.notice || career.another || career.held);
         const row = $('show26-tokens-row');
         row.hidden = cur()?.desc.key !== 'show26' || !(info?.offered ? info.read || info.playing : careers.length);
         if (row.hidden) return;
@@ -2362,7 +2362,7 @@
             list.appendChild(make('p', 'set-help', t(info.read ? 'show26Tokens.none' : 'show26Progress.playing')));
         careers.forEach((career, index) => {
             const line = make('div', 'career-line');
-            const text = make('span', '', [career.title, careerDate(career.saved), career.missing ? t('show26Progress.lostSave') :
+            const text = make('span', '', [career.title, career.saved ? careerDate(career.saved) : '', career.missing ? t('show26Progress.lostSave') :
                 career.tokens === undefined ? '' : t('show26Tokens.count', { n: tokenNumber(career.tokens) })].filter(Boolean).join(' · '));
             text.id = 'show26-career-' + index;
             line.appendChild(text);
@@ -2380,7 +2380,8 @@
             list.appendChild(line);
             if (career.undo !== undefined) button('undo', () => undoTokens(career));
             if (info.offered && !career.missing) button('set', () => setTokens(career));
-            const note = career.another ? t('show26Tokens.another') : career.notice ? interruptedText(career) : '';
+            const note = [career.another ? t('show26Tokens.another') : career.notice ? interruptedText(career) : '',
+                career.held ? t('show26Tokens.damaged') : ''].filter(Boolean).join(' ');
             if (note) list.appendChild(make('p', 'set-help', note));
         });
     }
@@ -2413,7 +2414,8 @@
 
     function answerTokens(problem, text) {
         const own = ['damaged', 'unknown', 'another', 'number'];
-        const message = !problem ? text : ['playing', 'space'].includes(problem) ? t('show26Progress.' + problem) :
+        // An interrupted "Put it back" was tidied up first. No answer at all: nobody knows whether something was changed.
+        const message = !problem ? text : problem === 'put-back' ? t('show26Tokens.interrupted') : problem === 'unknown answer' ? t('common.error') : ['playing', 'space'].includes(problem) ? t('show26Progress.' + problem) :
             t('show26Tokens.' + (own.includes(problem) ? problem : 'failed'));
         status('show26-tokens-result', message);
         window.showToast(message, problem ? 'error' : 'success');
@@ -2426,21 +2428,20 @@
         status('show26-tokens-result', '');
         paintCareers();
         paintTokensNotice(tile);
-        let started = false, info = null;
-        try {
-            started = await run(command, { id: career.id, state: career.state, ...payload });
-            info = await run('get-show26-careers');
-            while (started && info?.busy) {
-                await sleep(150);
-                info = await run('get-show26-careers');
-            }
-        } finally {
-            state.changingTokens = false;
-            paintCareers();
-            paintTokensNotice(tile);
+        const ask = async (...request) => {
+            try { return await run(...request); } catch (error) { console.error(error); return null; }
+        };
+        const started = await ask(command, { id: career.id, state: career.state, ...payload });
+        let info = await ask('get-show26-careers');
+        for (let missing = 0; info ? started !== false && info.busy : missing < 10; missing += !info) {
+            await sleep(150);
+            info = await ask('get-show26-careers');
         }
+        state.changingTokens = false;
         takeCareers(info);
-        const result = started && info ? info.result : info?.playing ? 'playing' : 'failed';
+        paintCareers();
+        paintTokensNotice(tile);
+        const result = started === false ? info?.playing ? 'playing' : 'failed' : started && info ? info.result : 'unknown answer';
         // Something was moved and it isn't in order: the notice says so, with the way back.
         if (result !== 'interrupted') answerTokens(result, done);
         const index = (state.show26Careers?.careers || []).findIndex(({ id }) => id === career.id);
@@ -2458,11 +2459,16 @@
         await changeCareer(career, 'set-show26-tokens', { tokens: String(tokens) }, t('show26Tokens.saved', { n: tokenNumber(tokens) }));
     }
 
+    // The place for a sentence that names what lies there now: career has its tokens, date, missing and problem.
+    function undoQuestion(career) {
+        return t('show26Tokens.undoAsk', { date: careerDate(career.undo) });
+    }
+
     async function undoTokens(career) {
         status('show26-tokens-result', '');
         if (state.show26Careers.playing) return answerTokens('playing');
         const date = careerDate(career.undo);
-        const choice = await window.showMessageBox(t('show26Tokens.undo'), t('show26Tokens.undoAsk', { date }),
+        const choice = await window.showMessageBox(t('show26Tokens.undo'), undoQuestion(career),
             [t('show26Tokens.goBack'), { label: t('show26Tokens.cancel'), cancel: true, focus: true }]);
         if (choice === 0) await changeCareer(career, 'undo-show26-tokens', { copy: career.copy }, t('show26Tokens.undone', { date }));
     }
@@ -3252,6 +3258,11 @@
             const tile = cur();
             const copy = offeredProgress(tile);
             if (copy) await putProgressBack(tile, copy);
+        });
+        // Another launcher or the game can have changed them meanwhile.
+        window.addEventListener('focus', () => {
+            if (onShow26Settings()) followCareers().catch(console.error);
+            else if (cur()?.desc.key === 'show26' && cur().game?.setUp) checkCareers().catch(console.error);
         });
         bind('show26-tokens-notice-undo', 'click', () => undoTokens(cur().tokensNotice));
         bind('show26-progress-offer-later', 'click', () => {

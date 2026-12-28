@@ -1032,6 +1032,8 @@ namespace show26_progress
         return folder;
     }
 
+    bool interrupted(const fs::path& run) { return look(work_folder(run)) != found::nothing; }
+
     bool recover(const fs::path& store, const fs::path& run, bool* const played)
     {
         if (look(work_folder(run)) == found::nothing) return true;

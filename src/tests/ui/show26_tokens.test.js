@@ -249,6 +249,80 @@ for (const [language, text] of Object.entries(approved)) {
     });
 }
 
+// Answers of a running launcher (check_features.py records and compares them), the times moved to this evening.
+const real = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '../fixtures/show26_careers/replies.json'), 'utf8'));
+const recorded = (name, extra) => ({ ...real[name], ...extra, careers: real[name].careers.map(career => ({ ...career, saved: career.saved + saved,
+    ...(career.undo === undefined ? {} : { undo: career.undo + saved }) })) });
+
+test('Tokens, real answers: a career that is gone after a finished change keeps its way back, also without Set', async () => {
+    for (const offered of [true, false]) {
+        const view = await open(() => recorded('missing', { offered }));
+        assert.deepEqual(view.lines(), ['Joe Random, Catcher, Spring Game 2 · 26 December, 20:02 · ' + approved.en.missing]);
+        assert.ok(view.id('show26-career-0-undo') && !view.id('show26-career-0-set'));
+        assert.deepEqual(view.first, { notice: '', undo: false });
+        assert.equal(view.id('show26-tokens-list').querySelectorAll('.set-help').length, 0, 'no notice: the change was finished');
+        const finished = await open(() => recorded('finished', { offered }));
+        assert.ok(finished.id('show26-career-0-undo') && !!finished.id('show26-career-0-set') === offered);
+    }
+});
+
+test('Tokens, real answers: no Undo over another career, and the reason beside it', async () => {
+    const view = await open(() => recorded('another'));
+    assert.ok(!view.id('show26-career-0-undo') && view.id('show26-career-0-set'));
+    assert.ok(view.id('show26-tokens-list').textContent.endsWith(approved.en.another));
+});
+
+test('Tokens, real answers: a list that could not be read again offers nothing, and the window asks again when it gets the focus', async () => {
+    let now = recorded('later');
+    const view = await open(() => now);
+    assert.ok(view.id('show26-career-0-undo'));
+    now = recorded('unread');
+    view.window.dispatchEvent(new view.window.Event('focus'));
+    await settle(view);
+    assert.deepEqual(view.lines(), ['Joe Random, Catcher, Spring Game 9 · 27 December, 20:02 · 12 tokens']);
+    assert.ok(!view.id('show26-career-0-undo'));
+    // On the game's page as well: the notice goes and comes with what is really known.
+    const cut = { ...joe, undo: saved, copy: '1', notice: true };
+    now = info({ careers: [cut] });
+    const page = await open(() => now, { settings: false });
+    assert.equal(page.id('show26-tokens-notice').hidden, false);
+    now = info({ playing: true });
+    page.window.dispatchEvent(new page.window.Event('focus'));
+    await settle(page);
+    assert.equal(page.id('show26-tokens-notice').hidden, true);
+});
+
+test('Tokens: without an answer the page never says that nothing was changed', async () => {
+    // The click has worked, but its answer or the next one got lost: the state is read again, and that is shown.
+    for (const lost of ['click', 'status', 'all']) {
+        let clicked = false, asked = 0;
+        const view = await open(() => {
+            if (clicked && (lost === 'all' ? asked++ < 14 : lost === 'status' && asked++ < 2)) throw new Error('no answer');
+            return info({ careers: [{ ...joe, tokens: clicked ? 5 : 871 }] });
+        }, { replies: { 'set-show26-tokens': () => { clicked = true; if (lost === 'click') throw new Error('no answer'); return true; } } });
+        view.id('show26-career-0-set').click();
+        await settle(view, 1);
+        view.id('tokens-save').click();
+        await settle(view, 60);
+        assert.equal(view.result(), lost === 'status' ? approved.en.saved : 'Error', lost);
+        assert.deepEqual(view.lines(), ['Joe Random · 26 December, 20:02 · 5 tokens'], lost);
+        assert.equal(view.id('show26-career-0-set').disabled, false);
+    }
+});
+
+test('Tokens: a held copy says so beside the career, and an interrupted "Put it back" beside the button', async () => {
+    const held = await open(() => info({ careers: [{ ...joe, held: true }] }));
+    assert.ok(held.id('show26-tokens-list').textContent.endsWith(approved.en.damaged) && !held.id('show26-career-0-undo'));
+    let result = '';
+    const view = await open(() => info({ result, careers: result ? [] : [joe] }), { replies: { 'set-show26-tokens': () => { result = 'put-back'; return true; } } });
+    view.id('show26-career-0-set').click();
+    await settle(view, 1);
+    view.id('tokens-save').click();
+    await settle(view);
+    assert.equal(view.result(), approved.en.interrupted);
+    assert.equal(view.id('show26-tokens-list').textContent, approved.en.none);
+});
+
 test('Tokens: while the game is open nothing is started, and afterwards the page looks again', async () => {
     let reply = info({ playing: true, blocked: true, read: false, careers: [] });
     const view = await open(() => reply);

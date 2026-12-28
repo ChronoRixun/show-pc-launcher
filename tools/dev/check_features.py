@@ -1810,8 +1810,80 @@ def show26_tokens(work, exe, env, name):
             expect(launcher.wait_command("get-show26-careers", lambda value: not value["busy"])["result"], "")
             expect(tokens(), 300)
             evidence["afterUpdateAndCleanUp"] = 300
+
+            # The answers that the page tests (show26_tokens.test.js) work with come from here.
+            def click(command, **what):
+                shown = next(entry for entry in careers(launcher) if entry["id"] == mine)
+                expect(launcher.command(command, {"id": mine, "state": shown["state"], "copy": "1", **what}), True)
+                return launcher.wait_command("get-show26-careers", lambda value: not value["busy"])["result"]
+
+            def answer(name, refreshed=True):
+                if refreshed:
+                    careers(launcher)
+                reply = launcher.command("get-show26-careers")
+                reply["careers"] = [{**entry, **{key: entry[key] - int(evening) for key in ("saved", "undo") if key in entry}}
+                                    for entry in reply["careers"] if entry["id"] == mine]
+                replies[name] = reply
+
+            replies = {}
+            shutil.rmtree(install / "run.tokens-undo")
+            put(mine, "good", "Joe Random, Catcher, Spring Game 2", evening)
+            expect(click("set-show26-tokens", tokens="900"), "")
+            answer("finished")
+            shutil.rmtree(saves / mine)
+            answer("missing")
+            launcher.command("save-setting", {"key": "language", "value": "en"})
+            launcher.evaluate("location.reload()")
+            time.sleep(1)
+            open_game_graphics(launcher, "show26")
+            on.shown("!!document.getElementById('show26-career-1-undo') || !!document.getElementById('show26-career-0-undo')")
+            on.picture("gone-en")
+            launcher.command("save-setting", {"key": "language", "value": "es"})
+            launcher.evaluate("location.reload()")
+            time.sleep(1)
+            open_game_graphics(launcher, "show26")
+            on.shown("!!document.getElementById('show26-career-1-undo') || !!document.getElementById('show26-career-0-undo')")
+            on.picture("gone-es")
+            put(mine, "good-other-career-same-name", "Joe Random, Catcher, Spring Game 2", evening)
+            answer("another")
+            expect(click("undo-show26-tokens"), "another")
+            put(mine, "good-same-career-later", "Joe Random, Catcher, Spring Game 9", evening + 86400)
+            answer("later")
+            # A program in the game's folder: nothing can be read, and what was offered before is not offered any more.
+            shutil.copy2(RELEASE / "show-pc-tests.exe", run / "in-the-way.exe")
+            other = subprocess.Popen([run / "in-the-way.exe", "--career", "made-up", "x", "x", "x", "wait"], creationflags=subprocess.CREATE_NO_WINDOW)
+            try:
+                launcher.command("get-show26-careers", {"refresh": True})
+                launcher.wait_command("get-show26-careers", lambda value: value["playing"] and not value["reading"])
+                answer("unread", refreshed=False)
+            finally:
+                other.kill()
+                other.wait()
+            for attempt in range(50):
+                try:
+                    (run / "in-the-way.exe").unlink()
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            # "Put it back" was cut off: a click only tidies that up. The career it was for isn't there any more.
+            shown = next(entry for entry in careers(launcher) if entry["id"] == mine)
+            play(launcher)  # a copy of the progress has this career
+            names = [f"_sd/savedata/{mine}/{name}" for name in ("TITLE", "META", "SAVE_000")]
+            (install / "run.progress/new").mkdir(parents=True)
+            (install / "run.progress/old").mkdir()
+            write(install / "run.progress/list", "".join(name + "\n" for name in names).encode() + b"*3\n")
+            count = len(list((install / "run.tokens-undo" / mine).iterdir()))
+            expect(launcher.command("set-show26-tokens", {"id": mine, "tokens": "5", "state": shown["state"]}), True)
+            expect(launcher.wait_command("get-show26-careers", lambda value: not value["busy"])["result"], "put-back")
+            expect(len(list((install / "run.tokens-undo" / mine).iterdir())), count)
+            assert not (install / "run.progress").exists()
+            recorded = ROOT / "src/tests/fixtures/show26_careers/replies.json"
+            text = json.dumps(replies, indent=1, ensure_ascii=False) + "\n"
+            if os.environ.get("RECORD_CAREER_REPLIES"):
+                recorded.write_text(text, encoding="utf-8", newline="\n")
+            expect(json.loads(recorded.read_text(encoding="utf-8")), replies)
         log = "\n".join(logs)
-        expect([log.count("Show 26 careers: " + text) for text in ("set tokens, done", "undo, done", "undo, failed")], [3, 5, 1])
+        expect([log.count("Show 26 careers: " + text) for text in ("set tokens, done", "undo, done", "undo, failed", "undo, another")], [4, 5, 1, 1])
         for private in ("Joe Random", "Sam Sample", "MADE", "TESTER"):
             assert private not in log, private
     return evidence

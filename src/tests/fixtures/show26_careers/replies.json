@@ -1,0 +1,110 @@
+{
+ "finished": {
+  "offered": true,
+  "changed": true,
+  "asking": false,
+  "busy": false,
+  "blocked": false,
+  "reading": false,
+  "playing": false,
+  "read": true,
+  "result": "",
+  "careers": [
+   {
+    "id": "CARR00000000000000AB",
+    "title": "Joe Random, Catcher, Spring Game 2",
+    "state": "97c3c9e4c7b0685f8968918897245ab6e3cf74247637e90472054c1e6ce96403",
+    "saved": 0,
+    "tokens": 900,
+    "undo": 0,
+    "copy": "1"
+   }
+  ]
+ },
+ "missing": {
+  "offered": true,
+  "changed": true,
+  "asking": false,
+  "busy": false,
+  "blocked": false,
+  "reading": false,
+  "playing": false,
+  "read": true,
+  "result": "",
+  "careers": [
+   {
+    "id": "CARR00000000000000AB",
+    "title": "Joe Random, Catcher, Spring Game 2",
+    "state": "empty",
+    "saved": 0,
+    "problem": "damaged",
+    "undo": 0,
+    "copy": "1",
+    "missing": true
+   }
+  ]
+ },
+ "another": {
+  "offered": true,
+  "changed": true,
+  "asking": false,
+  "busy": false,
+  "blocked": false,
+  "reading": false,
+  "playing": false,
+  "read": true,
+  "result": "",
+  "careers": [
+   {
+    "id": "CARR00000000000000AB",
+    "title": "Joe Random, Catcher, Spring Game 2",
+    "state": "3365efa7d3841c86ce32fe27a7f767e68f7909030bed8904c54ef91c73f1aad2",
+    "saved": 0,
+    "tokens": 300,
+    "another": true
+   }
+  ]
+ },
+ "later": {
+  "offered": true,
+  "changed": true,
+  "asking": false,
+  "busy": false,
+  "blocked": false,
+  "reading": false,
+  "playing": false,
+  "read": true,
+  "result": "another",
+  "careers": [
+   {
+    "id": "CARR00000000000000AB",
+    "title": "Joe Random, Catcher, Spring Game 9",
+    "state": "286dd2a2a2b5008bdbc47ca84529b7c83b3d87a4a325a71be96b0ac8694f7894",
+    "saved": 86400,
+    "tokens": 12,
+    "undo": 0,
+    "copy": "1"
+   }
+  ]
+ },
+ "unread": {
+  "offered": true,
+  "changed": true,
+  "asking": false,
+  "busy": false,
+  "blocked": false,
+  "reading": false,
+  "playing": true,
+  "read": true,
+  "result": "another",
+  "careers": [
+   {
+    "id": "CARR00000000000000AB",
+    "title": "Joe Random, Catcher, Spring Game 9",
+    "state": "286dd2a2a2b5008bdbc47ca84529b7c83b3d87a4a325a71be96b0ac8694f7894",
+    "saved": 86400,
+    "tokens": 12
+   }
+  ]
+ }
+}

@@ -28,9 +28,10 @@
 #include <utility>
 
 // THE RULE: only a click moves a career, a checked copy is put aside before anything moves, nothing is ever deleted.
-// 1. An entry counts if "old" is in it or it is finished. Everything else never moved anything. Whenever the launcher
-//    looks, and right before Play: if the place holds what the newest open entry was to bring there, it is finished; if
-//    it holds what was there before, nothing was changed and it no longer counts. Only a mark in the entry is written.
+// 1. An entry counts if something has moved ("old" is in it, or "new" has left it) or it is finished. Whenever the
+//    launcher looks, and right before Play: if the place holds what the newest open entry was to bring there, it is
+//    finished; if it holds what was there before, nothing was changed and it no longer counts. Only a mark in the entry
+//    is written. What it is and what it takes back is in the entry's name, so no lost file can change that.
 // 2. Undo leads to the career from before the newest Set that counts and that no finished Undo has ended: every
 //    interrupted one, and of the finished ones only the very latest. An interrupted Undo is no target.
 // 3. The page says something only if the newest entry that counts isn't finished and the place holds neither the
@@ -537,14 +538,12 @@ namespace show26_careers
             return true;
         }
 
-        // ---- the entries: <run>.tokens-undo/<slot>/<number>/ ----
+        // ---- the entries: <run>.tokens-undo/<slot>/<number>-set or <number>-undo-<number of the Set>/ ----
 
         struct change_record
         {
-            bool undo{};
             std::string id, title;  // the ID and the title of the career that Undo leads to
             std::int64_t saved{};   // and when the game saved it
-            std::string ends;       // an Undo: the number of the Set it takes back
             hashes before, after;   // what was in the place (empty: nothing whole) and what was to come there
             bool operator==(const change_record&) const = default;
         };
@@ -560,14 +559,12 @@ namespace show26_careers
             };
             writer.StartObject();
             writer.Key("schema");
-            writer.Uint(3);
-            text("kind", value.undo ? "undo" : "set");
+            writer.Uint(4);
             text("slot", slot);
             text("id", value.id);
             text("title", value.title);
             writer.Key("saved");
             writer.Int64(value.saved);
-            text("ends", value.ends);
             for (std::size_t i = 0; i < names.size(); ++i)
             {
                 text(std::string("before ") + names[i], value.before[i]);
@@ -597,8 +594,7 @@ namespace show26_careers
                 return good ? std::string(entry->value.GetString(), entry->value.GetStringLength()) : std::string{};
             };
             const auto schema = doc.FindMember("schema"), saved = doc.FindMember("saved");
-            const auto kind = text("kind");
-            change_record result{kind == "undo", text("id"), text("title"), 0, text("ends")};
+            change_record result{text("id"), text("title")};
             const auto is_hash = [](const std::string& hash) { return hash.size() == 64 && hash.find_first_not_of("0123456789abcdef") == hash.npos; };
             for (std::size_t i = 0; i < names.size(); ++i)
             {
@@ -607,8 +603,8 @@ namespace show26_careers
                 good &= is_hash(result.after[i]) && (is_hash(result.before[i]) || result.before[i].empty());
             }
             good &= result.before[meta].empty() == result.before[save].empty() && (result.before[title].empty() || !result.before[save].empty());
-            if (!good || schema == doc.MemberEnd() || !schema->value.IsUint() || schema->value.GetUint() != 3 || saved == doc.MemberEnd() ||
-                !saved->value.IsInt64() || text("slot") != slot || (kind != "set" && kind != "undo")) return std::nullopt;
+            if (!good || schema == doc.MemberEnd() || !schema->value.IsUint() || schema->value.GetUint() != 4 || saved == doc.MemberEnd() ||
+                !saved->value.IsInt64() || text("slot") != slot) return std::nullopt;
             result.saved = saved->value.GetInt64();
             return result;
         }
@@ -616,12 +612,13 @@ namespace show26_careers
         struct entry
         {
             fs::path folder;
-            std::string number;
+            unsigned number{}, ends{}; // an Undo: the number of the Set it takes back
             change_record record;
             bool done{}, moved{};
             // A checked copy of the career from before.
             std::optional<fs::path> before() const
             {
+                if (record.before[save].empty()) return std::nullopt;
                 for (const auto* name : {"before", "old"}) if (same_files(folder / name, record.before)) return folder / name;
                 return std::nullopt;
             }
@@ -642,28 +639,36 @@ namespace show26_careers
             const auto one = parse_record(folder / first_record, slot), two = parse_record(folder / second_record, slot);
             if (!one || !two || *one == *two) return one ? one : two;
             for (const auto& each : {one, two})
-                if (each->before[save].empty() ? look(folder / "before") == found::nothing : entry{folder, {}, *each}.before().has_value()) return each;
+                if (each->before[save].empty() ? look(folder / "before") == found::nothing : entry{folder, 0, 0, *each}.before().has_value()) return each;
             return std::nullopt;
         }
 
-        // Without a record an interrupted change can still be taken back, if a copy is whole by itself.
+        // With both records lost a copy that is whole by itself says what it is.
         std::optional<change_record> record_of_copy(const fs::path& folder, const format& known)
         {
             for (const auto* name : {"before", "old"})
                 if (loaded copy; load(folder / name, known, copy).empty())
-                    return change_record{false, copy.inside.id, shown_title(copy), copy.saved, {}, copy.sha256, {}};
+                    return change_record{copy.inside.id, shown_title(copy), copy.saved, copy.sha256, {}};
             return std::nullopt;
         }
 
-        std::vector<unsigned> numbers(const fs::path& run, const std::string& slot)
+        std::string entry_name(const unsigned number, const unsigned ends)
         {
-            std::vector<unsigned> result;
+            return ends ? std::format("{:06}-undo-{:06}", number, ends) : std::format("{:06}-set", number);
+        }
+
+        // All of them, the newest first, only by their names.
+        std::vector<entry> named(const fs::path& run, const std::string& slot)
+        {
+            std::vector<entry> result;
             for (const auto& name : entries(undo_folder(run, slot), 1'000'000).value_or(std::vector<std::string>{}))
             {
-                unsigned value{};
-                if (name.size() == 6 && std::from_chars(name.data(), name.data() + 6, value).ptr == name.data() + 6) result.push_back(value);
+                entry item{undo_folder(run, slot) / name};
+                std::from_chars(name.data(), name.data() + name.size(), item.number);
+                if (name.size() == 18) std::from_chars(name.data() + 12, name.data() + name.size(), item.ends);
+                if (name == entry_name(item.number, item.ends)) result.push_back(std::move(item));
             }
-            std::ranges::sort(result, std::greater{});
+            std::ranges::sort(result, std::greater{}, &entry::number);
             return result;
         }
 
@@ -686,23 +691,22 @@ namespace show26_careers
         std::vector<entry> history(const fs::path& run, const std::string& slot, const format& known, const occupant* now = nullptr)
         {
             std::vector<entry> result;
-            for (const auto value : numbers(run, slot))
+            for (auto& item : named(run, slot))
             {
-                entry item{undo_folder(run, slot) / std::format("{:06}", value), std::format("{:06}", value)};
+                const auto has = [&](const char* name) { return look(item.folder / name) != found::nothing; };
                 if (look(item.folder / unchanged_name) == found::file) continue;
                 item.done = look(item.folder / done_name) == found::file;
-                item.moved = look(item.folder / "old") != found::nothing;
-                auto record = read_record(item.folder, slot);
-                if (now && record && !item.done)
-                {
-                    if (now->holds(record->after)) item.done = write_file(item.folder, done_name, "seen").empty();
-                    else if (item.moved && now->holds(record->before) && write_file(item.folder, unchanged_name, "seen").empty()) continue;
-                }
+                item.moved = has("old") || (!has("new") && (has(first_record) || has(second_record)));
                 if (!item.done && !item.moved) continue;
+                auto record = read_record(item.folder, slot);
+                if (!record) record = record_of_copy(item.folder, known);
+                if (record) item.record = std::move(*record);
+                if (now && !item.done)
+                {
+                    if (now->holds(item.record.after)) item.done = write_file(item.folder, done_name, "seen").empty();
+                    else if (now->holds(item.record.before) && write_file(item.folder, unchanged_name, "seen").empty()) continue;
+                }
                 now = nullptr; // what is older was over before this one
-                if (!record && !item.done) record = record_of_copy(item.folder, known);
-                if (!record) continue;
-                item.record = std::move(*record);
                 result.push_back(std::move(item));
             }
             return result;
@@ -737,12 +741,12 @@ namespace show26_careers
         // The career Undo leads to (rule 2), but for one that is there already.
         std::optional<entry> way_back(const std::vector<entry>& all, const occupant& now)
         {
-            std::set<std::string> ended;
-            for (const auto& item : all) if (item.done && item.record.undo) ended.insert(item.record.ends);
+            std::set<unsigned> ended;
+            for (const auto& item : all) if (item.done && item.ends) ended.insert(item.ends);
             bool finished{};
             for (const auto& item : all)
             {
-                if (item.record.undo || (item.done && std::exchange(finished, true))) continue;
+                if (item.ends || (item.done && std::exchange(finished, true))) continue;
                 if (!ended.contains(item.number) && !now.holds(item.record.before)) return item;
             }
             return std::nullopt;
@@ -750,7 +754,7 @@ namespace show26_careers
 
         bool another(const entry& item, const occupant& now)
         {
-            return now.problem.empty() && (item.record.id.empty() || now.career.inside.id != item.record.id);
+            return now.problem.empty() && !item.record.before[save].empty() && (item.record.id.empty() || now.career.inside.id != item.record.id);
         }
 
         std::string copy_files(const fs::path& from, const fs::path& to, const hashes& wanted)
@@ -815,8 +819,20 @@ namespace show26_careers
             const auto all = history(run, slot, known, &now);
             const auto before = way_back(all, now);
             const bool open = before && !all.front().done && !now.holds(all.front().record.before) && !now.holds(all.front().record.after);
-            if ((now.gone() && !open) || (all.empty() && look(saves(run) / slot) == found::file)) continue;
             career item{slot, shown_title(now.career), now.career.saved};
+            if (before)
+            {
+                item.another = another(*before, now);
+                item.notice = open && !item.another;
+                if (!item.another && now.known() && before->before()) // only what a click can really bring back
+                {
+                    item.undo = before->record.saved;
+                    item.copy = std::to_string(before->number);
+                }
+                else if (!item.another) // held by another program: nothing older is offered instead
+                    item.held = state_of(before->folder / "before").empty() || state_of(before->folder / "old").empty();
+            }
+            if ((now.gone() && !item.notice && !item.undo && !item.held) || (all.empty() && look(saves(run) / slot) == found::file)) continue;
             item.state = now.state;
             item.missing = now.gone();
             if (now.problem.empty()) item.tokens = now.career.inside.tokens;
@@ -827,16 +843,6 @@ namespace show26_careers
                 item.saved = before->record.saved;
             }
             else if (!item.saved) item.saved = saved_at(saves(run) / slot).value_or(0);
-            if (before)
-            {
-                item.another = open && another(*before, now);
-                item.notice = open && !item.another;
-                if (!item.another && now.known() && before->before()) // only what a click can really bring back
-                {
-                    item.undo = before->record.saved;
-                    item.copy = before->number;
-                }
-            }
             result.push_back(std::move(item));
         }
         std::ranges::sort(result, [](const career& a, const career& b) { return std::tie(b.saved, a.id) < std::tie(a.saved, b.id); });
@@ -870,6 +876,7 @@ namespace show26_careers
         {
             const closed_game closed(at.run);
             if (!closed) return "playing";
+            step("locked");
             auto present = look_at(place, known, tokens.has_value());
             if (present.state.empty() || present.state != state) return present.problem.empty() || present.gone() ? "failed" : present.problem;
             const bool whole = present.problem.empty();
@@ -882,14 +889,15 @@ namespace show26_careers
             if (*room < 4 * packed_limit) return "space";
 
             // What is to come there, made in memory or read from the entry.
-            change_record record{!tokens, present.career.inside.id, shown_title(present.career), present.career.saved};
+            change_record record{present.career.inside.id, shown_title(present.career), present.career.saved};
             if (whole) record.before = present.career.sha256;
             std::array<std::string, names.size()> bytes;
             auto source = place;
+            unsigned ends{};
             if (!tokens)
             {
                 const auto target = way_back(history(at.run, slot, known), present);
-                if (!target || target->number != copy) return "failed";
+                if (!target || std::to_string(target->number) != copy) return "failed";
                 if (another(*target, present)) return "another";
                 const auto from = target->before();
                 if (!from) return "failed";
@@ -897,7 +905,7 @@ namespace show26_careers
                 record.id = target->record.id;
                 record.title = target->record.title;
                 record.saved = target->record.saved;
-                record.ends = target->number;
+                ends = target->number;
                 record.after = target->record.before;
             }
             const std::array value{static_cast<char>(tokens.value_or(0) & 0xff), static_cast<char>(tokens.value_or(0) >> 8)};
@@ -913,9 +921,10 @@ namespace show26_careers
                 for (std::size_t i = 0; i < names.size(); ++i) record.after[i] = sha256(bytes[i]);
             }
 
-            const auto used = numbers(at.run, slot);
-            const auto home = undo_folder(at.run, slot) / std::format("{:06}", used.empty() ? 1u : used.front() + 1);
-            if (look(home) != found::nothing) return "failed";
+            const auto used = named(at.run, slot);
+            const auto home = undo_folder(at.run, slot) / entry_name(used.empty() ? 1u : used.front().number + 1, ends);
+            // "new" is there before anything else: only the second move takes it away.
+            if (look(home) != found::nothing || !ready(home / "new")) return "failed";
             for (const auto* name : {first_record, second_record})
             {
                 if (auto error = write_file(home, name, record_text(slot, record)); !error.empty()) return error;

@@ -12,7 +12,7 @@
 // them, sets them, and goes back to the career from before.
 //
 //   <run>/_sd/savedata/CARR<16 digits>    a career: TITLE, META, SAVE_000. The game's own folder
-//   <run>.tokens-undo/<career>/<n>/       one change (Set or Undo): change.json twice (what it is about, with the hashes
+//   <run>.tokens-undo/<career>/<n>-set/   one change, or <n>-undo-<number of the Set>: change.json twice (what it is about, with the hashes
 //                                         of both careers), before (a copy), new, old (what was moved out), done or
 //                                         unchanged (how it ended), game (what the game's save keeper held, copied)
 //
@@ -58,7 +58,8 @@ namespace show26_careers
         std::string copy, state; // which one that is, and what is in the place now: what a click is asked for
         bool missing{};          // an interrupted change has left the place empty. The title and the time are the kept career's
         bool notice{};           // the newest change was interrupted: the player has to know, also without a way back
-        bool another{};          // the same, but another career is there: no way back
+        bool another{};          // another career is there, or one without an ID: no way back
+        bool held{};             // what Undo leads to can't be read now: no way back at the moment
     };
 
     // Whether there was ever a change here: then an interrupted one is possible.

@@ -1851,12 +1851,15 @@ namespace commands::show26_preview
                     return result;
                 }
                 bool played{};
+                const bool waited = !place.run.empty() && show26_progress::interrupted(place.run);
                 const bool whole = place.run.empty() || show26_progress::recover(progress_store(), place.run, &played);
                 if (played)
                 {
                     utils::logger::write("Show 26 progress: made after a cut-off put-back, it stays");
                     utils::properties::store(progress_stays, "true");
                 }
+                // That can have moved the career this click was for: the page has to look first.
+                if (operation == task::tokens && waited) return {.code = "put-back"};
                 if (!whole)
                 {
                     if (operation == task::reset) return {.reset = {"busy"}};
@@ -2597,6 +2600,11 @@ namespace commands::show26_preview
                 std::lock_guard lock(mutex);
                 careers.playing = looked && !found;
                 if (found) careers = {run, std::move(*found), true};
+                else for (auto& value : careers.list) // what was offered may no longer be right
+                {
+                    value.undo.reset();
+                    value.notice = value.another = value.held = false;
+                }
                 careers.reading = false;
             });
         }
@@ -2644,6 +2652,7 @@ namespace commands::show26_preview
                 if (value.missing) item.AddMember("missing", true, a);
                 if (value.notice) item.AddMember("notice", true, a);
                 if (value.another) item.AddMember("another", true, a);
+                if (value.held) item.AddMember("held", true, a);
                 list.PushBack(item, a);
             }
             response.AddMember("careers", list, a);

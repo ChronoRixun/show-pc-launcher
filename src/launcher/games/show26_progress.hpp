@@ -71,6 +71,9 @@ namespace show26_progress
     kept keep(const fs::path& store, const fs::path& run, const std::string& line, const std::string& version, ending end,
               std::int64_t now);
 
+    // An interrupted put_back() waits for recover().
+    bool interrupted(const fs::path& run);
+
     // How a session ended that this launcher didn't see: badly, unless the line has no copies yet.
     ending unseen(const fs::path& store, const std::string& line);
 
