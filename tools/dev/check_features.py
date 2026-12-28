@@ -1608,7 +1608,11 @@ def show26_tokens(work, exe, env, name):
 
     def put(slot, case, title, at):
         folder = saves / slot
-        shutil.rmtree(folder, ignore_errors=True)
+        for _ in range(100):  # the launcher may just be reading it
+            shutil.rmtree(folder, ignore_errors=True)
+            if not folder.exists():
+                break
+            time.sleep(0.05)
         shutil.copytree(cases / case, folder)
         (folder / "TITLE").write_bytes(title.encode() + b"\0")
         for path in (*folder.iterdir(), folder):
