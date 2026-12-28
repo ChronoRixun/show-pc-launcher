@@ -25,11 +25,13 @@ Commands:
           SHA-256 on GitHub. --publish needs the list's own SHA-256, which the dry run prints, so exactly
           the list somebody has looked at goes out. Then it commits and pushes the list with its signature
           in the release list site's checkout, and reads both back until the site serves these bytes.
-  restore --site CHECKOUT --out DIR [--off]
+  restore --site CHECKOUT --out DIR [--off] [--withdraw GAME:VERSION]
           The way back. Writes a new, unsigned list with the content of the last different one that was
           live. Launchers refuse a lower sequence than they have seen, so the old file itself can't come
           back. Versions withdrawn since then stay withdrawn. --off instead keeps the live content and
-          switches every game off. Then sign and upload it like any other list.
+          switches every game off; who has a version keeps it and isn't warned. --withdraw keeps the live
+          content too and withdraws this version: who has it is told and asked before every start. That is
+          the quick way when a version is bad, also when it is the only one. Then sign and upload it like any other list.
 
 APPROVED.json: {"games": [{"game", "repo", "offered", "releases": [{"tag", "version", "name", "size",
 "sha256", "min_launcher"}], "withdrawn": ["0.4.9"]}]}
@@ -466,7 +468,8 @@ def content(document):
         head = f"{game['game']} ({game['repo']})"
         lines.append(f"{head}: {'offered' if game['offered'] else 'switched off'}")
         lines += [f"{head}: version {release['version']}, {release['size']} bytes, {release['sha256']}, launcher {release['min_launcher']}, "
-                  f"needs {', '.join(release.get('needs', [])) or 'nothing'}" for release in game["releases"]]
+                  f"needs {', '.join(release.get('needs', [])) or 'nothing'}, copies the large files: {'yes' if release.get('copies_data', True) else 'no'}, "
+                  f"server {json.dumps(release['server'], sort_keys=True) if 'server' in release else 'none'}" for release in game["releases"]]
         lines += [f"{head}: withdrawn {version}" for version in game["withdrawn"]]
     return lines
 
@@ -486,6 +489,25 @@ def upload(args, fetch=None, assets=None, sleep=None, log=print):
             raise Failure(f"the launcher doesn't know {game['game']} from {game['repo']}")
     site = site_checkout(args.site)
     live, live_files = live_list(args, keys, fetch)
+    def on_github(game, release):
+        """Empty when GitHub has exactly the listed file."""
+        try:
+            found = assets(game["repo"], release["tag"]).get(release["name"])
+        except (Failure, OSError) as error:
+            return str(error)
+        return "" if found == (release["size"], release["sha256"]) else (
+            f"{game['game']} {release['version']}: on GitHub {release['name']} is {found or 'missing'}, in the list {(release['size'], release['sha256'])}")
+
+    same_live = [(game["game"], release) for game in live["games"] for release in game["releases"]] if live else []
+    refused = []
+    for game in document["games"]:
+        for release in game["releases"] if game["offered"] else []:
+            if problem := on_github(game, release):
+                # What is live anyway gets no worse, and must not hold up a withdrawal.
+                if (game["game"], release) in same_live:
+                    log(f"WARNING, already live: {problem}. Players can't download it any more")
+                else:
+                    refused.append(problem)
     if live_files == (body, signature):
         log(f"already live: sequence {document['sequence']}, expires {document['expires']}")
         return False
@@ -505,13 +527,9 @@ def upload(args, fetch=None, assets=None, sleep=None, log=print):
             if files.get(release["version"], release["sha256"]) != release["sha256"]:
                 raise Failure(f"{game['game']} {release['version']} is live with another SHA-256. Who has it would never get the new file, "
                               "because launchers go by the number: the author has to give it a new one")
-    for game in document["games"]:
-        for release in game["releases"] if game["offered"] else []:
-            found = assets(game["repo"], release["tag"]).get(release["name"])
-            if found != (release["size"], release["sha256"]):
-                raise Failure(f"{game['game']} {release['version']}: on GitHub {release['name']} is {found or 'missing'}, "
-                              f"in the list {(release['size'], release['sha256'])}")
-    log(f"checked: signature, games, sequence {live['sequence'] if live else 'none'} -> {document['sequence']}, every offered ZIP as on GitHub")
+    if refused:
+        raise Failure(refused[0])
+    log(f"checked: signature, games, sequence {live['sequence'] if live else 'none'} -> {document['sequence']}, every new ZIP as on GitHub")
     old, new = content(live), content(document)
     for line in [f"- {line}" for line in old if line not in new] + [f"+ {line}" for line in new if line not in old] or ["the same content as the live list"]:
         log(f"  {line}")
@@ -586,8 +604,17 @@ def restore(args, fetch=None):
     if not live:
         raise Failure("no list is live, so there is nothing to go back from")
     now = parse_now(args.now)
-    if args.off:
-        games = [{**game, "offered": False} for game in live["games"]]
+    if args.off or args.withdraw:
+        games = [{**game, "offered": game["offered"] and not args.off} for game in live["games"]]
+        for word in args.withdraw or []:
+            key, _, version = word.partition(":")
+            game = next((game for game in games if game["game"] == key), None)
+            if not game or version not in [release["version"] for release in game["releases"]]:
+                raise Failure(f"--withdraw {word}: the live list has no such version; write it like show15:0.9.2")
+            game["releases"] = [release for release in game["releases"] if release["version"] != version]
+            game["withdrawn"] = [*game["withdrawn"], version]
+        if args.off and not args.withdraw:
+            print("nobody who has a version is warned. If one is bad, say which: --withdraw GAME:VERSION")
     else:
         name = f"{MIRROR['SITE_FOLDER']}/{FILE_NAME}"
         commits = MIRROR["git"](site, "log", "--format=%H", "--", name, capture=True).split()
@@ -670,6 +697,7 @@ def main(argv=None):
     command.add_argument("--site", required=True)
     command.add_argument("--out", required=True)
     command.add_argument("--off", action="store_true")
+    command.add_argument("--withdraw", action="append", metavar="GAME:VERSION")
     command.add_argument("--now", help=argparse.SUPPRESS)
     command.add_argument("--base-url", default=MIRROR["BASE_URL"], help=argparse.SUPPRESS)  # tests
     command.add_argument("--pub", action="append", help=argparse.SUPPRESS)  # tests

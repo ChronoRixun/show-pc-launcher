@@ -245,7 +245,9 @@ namespace commands::outside_commands
                         for (const auto& need : *names)
                             utils::logger::write("outside games: {}: {} needs {}: {}", entry.game->game, answer.found->version, need, what);
                 entry.pc = pc;
+                if (!answered && entry.answer) answer.same = std::move(entry.answer->same);
                 entry.answer = std::move(answer);
+                entry.known_version.clear();
             }
             return answered ? std::string{} : std::string("list");
         }
@@ -362,7 +364,8 @@ namespace commands::outside_commands
         void know_version(session& entry, const std::string& version)
         {
             if (entry.known_version == version && !version.empty()) return;
-            const auto installed = outside::read_package(root_of(entry), version);
+            auto installed = outside::read_package(root_of(entry), version);
+            if (installed && entry.answer && entry.answer->same) outside::correct(*installed, *entry.answer->same);
             entry.copies_data = !installed || installed->copies_data;
             entry.has_server = installed && installed->server;
             // The tag becomes a part of an address.
@@ -549,6 +552,10 @@ namespace commands::outside_commands
                 return failure.starts_with(outside::unreadable) ? unreadable(failure.substr(outside::unreadable.size())) : damaged("program", failure);
             }
             entry.trouble.since.reset();
+            {
+                std::lock_guard lock(entry.mutex);
+                if (entry.answer && entry.answer->same) outside::correct(*installed, *entry.answer->same);
+            }
             auto copy = check_saved_copy(entry);
             const bool fits = copy.problem.empty();
             const auto game = copy.folder, eboot = copy.eboot;

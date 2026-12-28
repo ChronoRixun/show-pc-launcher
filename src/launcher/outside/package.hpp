@@ -40,6 +40,10 @@ namespace outside
         bool copies_data = true;            // also from the list
     };
 
+    // The list can correct how a version is started without a new ZIP. For the same ZIP its word counts, not
+    // the one from the day of the installation.
+    void correct(package& installed, const release& listed);
+
     struct selection
     {
         std::string current, previous; // "" when none

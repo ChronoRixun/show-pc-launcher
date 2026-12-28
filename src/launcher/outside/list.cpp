@@ -13,8 +13,10 @@ namespace outside
     namespace
     {
         // Every one of `names`, any of `optional`, each once, and nothing else.
-        bool has_fields(const rapidjson::Value& object, const std::initializer_list<std::string_view> names,
-                        const std::initializer_list<std::string_view> optional = {})
+        // All of `names`, and nothing twice. A field this launcher doesn't know is ignored: it is signed, and
+        // refusing it would take the whole list from older launchers, withdrawn versions included. What an older
+        // launcher must not offer without knowing a field gets a higher min_launcher.
+        bool has_fields(const rapidjson::Value& object, const std::initializer_list<std::string_view> names)
         {
             if (!object.IsObject()) return false;
             std::set<std::string_view> seen;
@@ -22,9 +24,8 @@ namespace outside
             for (auto member = object.MemberBegin(); member != object.MemberEnd(); ++member)
             {
                 const std::string_view name(member->name.GetString(), member->name.GetStringLength());
-                const bool required = std::ranges::find(names, name) != names.end();
-                if ((!required && std::ranges::find(optional, name) == optional.end()) || !seen.insert(name).second) return false;
-                found += required;
+                if (!seen.insert(name).second) return false;
+                found += std::ranges::find(names, name) != names.end();
             }
             return found == names.size();
         }
@@ -58,7 +59,7 @@ namespace outside
 
         std::optional<release> parse_release(const rapidjson::Value& value)
         {
-            if (!has_fields(value, {"tag", "version", "name", "size", "sha256", "min_launcher"}, {"needs", "server", "copies_data"}) ||
+            if (!has_fields(value, {"tag", "version", "name", "size", "sha256", "min_launcher"}) ||
                 !value["size"].IsUint64()) return std::nullopt;
             release result{std::string(text(value, "tag")), std::string(text(value, "version")), std::string(text(value, "name")),
                            std::string(text(value, "sha256")), std::string(text(value, "min_launcher")), value["size"].GetUint64(), {}, {}};
@@ -218,7 +219,7 @@ namespace outside
         rapidjson::Document root;
         root.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(json.data(), json.size());
         if (root.HasParseError() || !has_fields(root, {"schema", "kind", "sequence", "generated", "expires", "games"}))
-            return invalid("the list is not valid JSON with exactly the known fields");
+            return invalid("the list is not valid JSON with all of its fields, each once");
         if (!root["schema"].IsUint() || root["schema"].GetUint() != 1 || text(root, "kind") != "show-pc-outside-games")
             return invalid("the list is not schema 1 of the outside games");
         const auto from = release_index::parse_utc(text(root, "generated"));
@@ -267,6 +268,8 @@ namespace outside
         result.listed = entry != nullptr;
         if (entry) result.withdrawn_versions = entry->withdrawn;
         result.withdrawn = entry && std::ranges::find(entry->withdrawn, installed) != entry->withdrawn.end();
+        if (entry)
+            if (const auto same = std::ranges::find(entry->releases, installed, &release::version); same != entry->releases.end()) result.same = *same;
         if (!entry || !entry->offered || entry->releases.empty())
         {
             result.state = status::not_offered;

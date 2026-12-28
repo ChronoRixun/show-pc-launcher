@@ -38,12 +38,12 @@ Outside games are made, published and supported by other authors. The launcher l
 }
 ~~~
 
-- Every object has exactly the fields shown, each once. Only `needs`, `server` and `copies_data` may be left out. At most 64 KiB, 32 games, 10 releases and 100 withdrawn versions per game.
+- Every object has the fields shown, each once. Only `needs`, `server` and `copies_data` may be left out. The launcher ignores a field it doesn't know, so a later one doesn't take the list from older launchers; what they must not offer without knowing it gets a higher `min_launcher`. The tool refuses unknown fields, because they are usually slips. At most 64 KiB, 32 games, 10 releases and 100 withdrawn versions per game.
 - `game` and `repo` must both match the compiled-in pair, or the game isn't offered. A game this launcher doesn't know is ignored.
 - `version` has three plain numbers, and `tag` is the version, with or without a `v`. `name` is one plain ZIP name. The launcher makes the address from these and the compiled-in repository, so the list has no addresses.
 - `needs` names what the author's notes for this version ask of the PC: `avx2` and `fma` of the processor, `directx12` for a graphics card and driver with DirectX 12 (feature level 11_0). It stands with each version, so a newer one can ask for something else without a launcher release. At most 8 words; the tool only lets known ones through, and the launcher ignores and logs any other.
 - `copies_data: false` says that this version reads the two large files where they are, also from a folder. Then the page doesn't announce the long first start and no room is asked for it. Left out, it is `true`.
-- `server` describes a server that comes with this version and runs beside the game, see [Local server](#local-server).
+- `server` describes a server that comes with this version and runs beside the game, see [Local server](#local-server). `server` and `copies_data` can be corrected without a new version: for an installed version with the listed SHA-256, what the list said last this run counts. Without a connection it's what the list said on the day of the installation.
 - `offered: false` switches a game off without a launcher release.
 - `withdrawn` names versions that turned out to be broken. A player who has one is told, and is offered the newest listed version even when it's older. A version can't be listed and withdrawn at once.
 

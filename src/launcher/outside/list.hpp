@@ -117,6 +117,7 @@ namespace outside
     {
         status state{status::unavailable};
         std::optional<release> found; // only with `available`
+        std::optional<release> same;  // the installed version as the list describes it now
         std::string needs_launcher, needs_version;
         bool withdrawn{}; // the installed version was withdrawn
         // Every withdrawn version of the game, for the launcher to remember; only when the list has the game.

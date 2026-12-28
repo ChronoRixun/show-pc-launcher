@@ -365,9 +365,9 @@ class Upload(unittest.TestCase):
         self.assertTrue(done, text)
         return text
 
-    def restore(self, *flags):
+    def restore(self, *flags, withdraw=None):
         text = io.StringIO()
-        args = SimpleNamespace(site=str(self.site), out=str(self.temp / "back"), off="--off" in flags, now=None, base_url=self.BASE, pub=self.keys)
+        args = SimpleNamespace(site=str(self.site), out=str(self.temp / "back"), off="--off" in flags, withdraw=withdraw, now=None, base_url=self.BASE, pub=self.keys)
         with contextlib.redirect_stdout(text):
             tool.restore(args, fetch=self.fetch)
         path = self.temp / "back/outside-games.json"
@@ -517,6 +517,36 @@ class Upload(unittest.TestCase):
         # On purpose it is possible, by name. And going back twice doesn't bring the bad one again.
         self.assertIn("DRY RUN", self.upload(self.make([bad, good]), unwithdraw=["0.5.2"])[1])
         self.assertNotIn("0.5.2", [release["version"] for release in self.restore()[1]["games"][0]["releases"]])
+
+    def test_the_only_version_can_be_withdrawn_with_one_command(self):
+        self.publish(self.make([self.version("0.5.1")]))
+        path, document, _ = self.restore(withdraw=["show16:0.5.1"])
+        game = document["games"][0]
+        self.assertEqual((game["offered"], game["releases"], game["withdrawn"]), (True, [], ["0.5.1"]))
+        # Even when the author has taken the file down in the meantime.
+        self.on_github.clear()
+        self.assertIn("LIVE", self.publish(self.sign(path)))
+        with self.assertRaisesRegex(tool.Failure, "no such version"):
+            self.restore(withdraw=["show16:0.5.1"])
+        with self.assertRaisesRegex(tool.Failure, "no such version"):
+            self.restore(withdraw=["show15:0.5.1"])
+
+    def test_a_missing_file_holds_up_no_withdrawal_and_is_named(self):
+        good, bad = self.version("0.5.1"), self.version("0.5.2")
+        live = self.make([bad, good])
+        self.publish(live)
+        self.on_github.clear()
+        self.assertIn("WARNING, already live: show16 0.5.2", self.upload(live)[1])
+        text = self.publish(self.sign(self.restore(withdraw=["show16:0.5.2"])[0]))
+        self.assertIn("WARNING, already live: show16 0.5.1", text)
+        self.assertIn("LIVE", text)
+
+    def test_the_preview_shows_every_changed_field(self):
+        first = self.version("0.5.2")
+        self.publish(self.make([first]))
+        for change in ({"copies_data": False}, {"needs": ["avx2"]}):
+            text = self.upload(self.make([{**first, **change}]))[1]
+            self.assertNotIn("the same content as the live list", text)
 
     def test_a_number_never_gets_another_file(self):
         self.publish(self.make([self.version("0.5.2")]))

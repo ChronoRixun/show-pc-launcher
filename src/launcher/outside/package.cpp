@@ -357,6 +357,13 @@ namespace outside
         return error ? "?" : std::string{};
     }
 
+    void correct(package& installed, const release& listed)
+    {
+        if (installed.version != listed.version || installed.sha256 != listed.sha256) return;
+        installed.server = listed.server;
+        installed.copies_data = listed.copies_data;
+    }
+
     std::string install(const fs::path& root, const release& listed, const fs::path& zip, const std::string_view program,
                         const cancel_check& cancelled, const package_limits& allowed, std::vector<fs::path>* const kept)
     {

@@ -3,6 +3,7 @@
 
 #include "outside/games.hpp"
 #include "outside/list_source.hpp"
+#include "outside/package.hpp"
 #include "presence/presence.hpp"
 
 #include <array>
@@ -313,7 +314,7 @@ TEST(outside_list_is_strict)
     refused("show-pc-outside-games", "show-pc-test-kit");
     refused("\"sequence\":5", "\"sequence\":-5");
     refused("\"sequence\":5", "\"sequence\":5,\"sequence\":5");
-    refused("\"sequence\":5", "\"sequence\":5,\"extra\":1");
+    refused("\"sequence\":5", "\"sequence\":5,\"extra\":1,\"extra\":1");
     refused("2027-01-07", "2027-03-07");                                 // valid for too long
     refused("\"offered\":true", "\"offered\":1");
     refused("\"game\":\"fixture2\"", "\"game\":\"fixture1\"");             // a game twice
@@ -335,8 +336,17 @@ TEST(outside_list_is_strict)
     refused("[\"0.4.9\"]", "[\"0.5.0\"]");                                 // listed and withdrawn
     refused("[\"0.4.9\"]", "[\"0.4.9\",\"0.4.9\"]");
     refused("[\"0.4.9\"]", "[7]");
+    refused("\"size\":10", "\"later\":1,\"later\":1,\"size\":10");
     CHECK(!outside::parse("", error));
     CHECK(!outside::parse("[]", error));
+
+    // A field of a later launcher, anywhere, takes nothing away from this one.
+    for (const auto* place : {"\"sequence\":5", "\"offered\":true", "\"size\":10"})
+    {
+        const auto later = outside::parse(replaced(good, place, std::string("\"later\":{\"x\":[1]},") + place), error);
+        CHECK(later && later->games.size() == 2 && later->games.front().releases.size() == 1 &&
+              later->games.front().withdrawn == std::vector<std::string>{"0.4.9"});
+    }
     CHECK(!outside::parse(good + "x", error));
 
     const auto with_v = replaced(good, "\"tag\":\"0.5.0\"", "\"tag\":\"v0.5.0\"");
@@ -455,6 +465,30 @@ TEST(outside_choice_never_goes_back_unless_the_version_was_withdrawn)
 
     const auto switched_off = outside::choose(list_with({"0.5.0"}, {"0.4.4"}, false), fixture, "0.4.4", launcher);
     CHECK(switched_off.withdrawn && switched_off.state == status::not_offered && !switched_off.found);
+}
+
+TEST(outside_the_list_corrects_how_an_installed_version_is_started)
+{
+    const auto now = parsed(list({game({release("0.4.4"), release("0.5.0")})}));
+    const auto answer = outside::choose(now, fixture, "0.5.0", launcher);
+    CHECK(answer.state == outside::status::up_to_date && answer.same && answer.same->version == "0.5.0");
+    CHECK(outside::choose(now, fixture, "0.4.4", launcher).same->version == "0.4.4");
+    CHECK(!outside::choose(now, fixture, "0.4.3", launcher).same && !outside::choose(now, fixture, "", launcher).same);
+
+    auto listed = *answer.same;
+    listed.server = outside::local_server{.program = "server/right.exe", .ready = "/health"};
+    listed.copies_data = false;
+    outside::package installed;
+    installed.version = "0.5.0";
+    installed.sha256 = listed.sha256;
+    installed.server = outside::local_server{.program = "server/wrong.exe", .ready = "/health"};
+    auto different = installed;
+    outside::correct(installed, listed);
+    CHECK(installed.server == listed.server && !installed.copies_data);
+    // Another ZIP under the same number isn't what the list describes.
+    different.sha256 = std::string(64, 'b');
+    outside::correct(different, listed);
+    CHECK(different.server->program == "server/wrong.exe" && different.copies_data);
 }
 
 TEST(outside_an_old_answer_counts_only_while_the_list_still_says_the_same)
