@@ -98,6 +98,8 @@
         const busy = working(status) || view.acting;
         const author = desc.outside.author;
         $('outside-title').textContent = desc.displayName;
+        $('outside-console').textContent = desc.console || '';
+        $('outside-console').hidden = !desc.console;
         const card = desc.art.card;
         $('outside-card').hidden = !card;
         $('outside-art').hidden = !!card;

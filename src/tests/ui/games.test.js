@@ -68,6 +68,23 @@ function show26Page(wine, status = {}, otherGames = []) {
     return open({ 'get-games': [preview, ...otherGames], 'get-show26': status, 'get-show26-play': { phase: 'idle' } });
 }
 
+test('console tag: every game shows the one its own data names, and none without it', async () => {
+    const games = [['show20', 'PS4'], ['show26', 'PS5'], ['newGame', undefined]].map(([key, console]) => ({
+        key, displayName: 'Game ' + key, ...(console ? { console } : {})
+    }));
+    const { id, clock } = open({ 'get-games': games });
+    await clock.advance(0);
+    for (const game of games) {
+        const tag = id(game.key).querySelector('.console-tag');
+        assert.equal(tag.hidden, !game.console);
+        assert.equal(tag.textContent, game.console || '');
+        id(game.key).click();
+        await clock.advance(0);
+        assert.equal(id('game-console').hidden, !game.console);
+        assert.equal(id('game-console').textContent, game.console || '');
+    }
+});
+
 test('about: the final Home panel follows the selected record and sends keys only', async () => {
     const games = ['show20', 'show21', 'show22', 'show23', 'show24', 'show24intl', 'show26', 'newGame'].map(key => ({
         key, displayName: 'Game ' + key, author: key === 'newGame' ? 'Another author' : 'ChronoRixun',

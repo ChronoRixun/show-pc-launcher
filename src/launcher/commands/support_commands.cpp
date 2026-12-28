@@ -514,6 +514,7 @@ namespace commands::support_commands
 
     void write_port(rapidjson::Value& tile, rapidjson::Document::AllocatorType& a, const games::port_info& port)
     {
+        if (port.console && *port.console) tile.AddMember("console", rapidjson::StringRef(port.console), a);
         if (!port.author || !*port.author) return;
         tile.AddMember("author", rapidjson::StringRef(port.author), a);
         if (!games::project_url(port, nullptr, true).empty())

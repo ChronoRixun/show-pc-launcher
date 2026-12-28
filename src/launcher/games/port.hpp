@@ -12,9 +12,10 @@ namespace games
         const char* base = nullptr;
         const char* base_author = nullptr;
         const char* base_repo = nullptr;
+        const char* console = nullptr; // the console the PC version comes from, shown as it is: "PS4"
     };
 
-    inline constexpr port_info ps4_port{"ChronoRixun", "mlb_pc", "victorgbd", "victorgbd/mlb_pc"};
+    inline constexpr port_info ps4_port{"ChronoRixun", "mlb_pc", "victorgbd", "victorgbd/mlb_pc", "PS4"};
 
     inline std::string github_project(std::string_view address)
     {

@@ -185,6 +185,13 @@
         return thumb;
     }
 
+    // The console a game's PC version comes from ("PS4"): its own data says it; no tag without it.
+    function consoleTag(desc) {
+        const tag = make('span', 'console-tag', desc.console || '');
+        tag.hidden = !desc.console;
+        return tag;
+    }
+
     // Outside games have their own page and commands (outside-view.js); here they are only names in the list.
     function outsideGame(desc) {
         const button = make('button', 'nav nav-item nav-game');
@@ -197,6 +204,7 @@
         label.appendChild(make('span', 'nav-label', desc.displayName));
         label.appendChild(make('span', 'nav-outside', t('outside.by', { author: desc.outside.author })));
         button.appendChild(label);
+        button.appendChild(consoleTag(desc));
         button.addEventListener('click', () => {
             const opened = window.OutsideView.open(desc.key);
             showPage('outside');
@@ -233,6 +241,7 @@
             updateStatus.hidden = true;
             label.appendChild(updateStatus);
             button.appendChild(label);
+            button.appendChild(consoleTag(desc));
             if (several) {
                 const dot = make('i', 'dot nav-state');
                 dot.setAttribute('aria-hidden', 'true');
@@ -364,6 +373,8 @@
         $('hero-card-blank').hidden = !!desc.art.card;
         $('hero-card-blank').textContent = desc.art.card ? '' : initials(desc.displayName);
         $('hero-title').textContent = desc.displayName;
+        $('game-console').textContent = desc.console || '';
+        $('game-console').hidden = !desc.console;
         paintAboutPort(desc);
         $('setup-back').textContent = desc.displayName;
         $('mods-back').textContent = desc.displayName;

@@ -811,6 +811,7 @@ namespace commands::outside_commands
             add(outside, "original", entry.game->original, a);
             add(outside, "repo", entry.game->repo, a);
             tile.AddMember("outside", outside, a);
+            tile.AddMember("console", "PS3", a); // every known outside game is a PS3 game
             tile.AddMember("ownAboutPanel", true, a); // the page has one with the author's own words and buttons
             games.PushBack(tile, a);
         }

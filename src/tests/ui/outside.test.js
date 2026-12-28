@@ -108,6 +108,16 @@ test('outside games: an unreadable list offers nothing and keeps the installed v
     assert.equal(view.id('outside-version').textContent, 'Version 0.4.0 installed');
 });
 
+test('outside games: the list and the page show the console the game brings along', async () => {
+    const view = open({ games: [show23, { ...outside, console: 'PS3' }], status: {} });
+    await show(view);
+    const tag = view.id(outside.key).querySelector('.console-tag');
+    assert.equal(tag.textContent, 'PS3');
+    assert.equal(tag.hidden, false);
+    assert.equal(view.id('outside-console').textContent, 'PS3');
+    assert.equal(view.id('outside-console').hidden, false);
+});
+
 test('outside games: one panel says who makes the port, and its star line opens the author\u2019s project', async () => {
     const view = open({ games: [show23, { ...outside, ownAboutPanel: true }], status: { installed: '0.4.0' } });
     await show(view);

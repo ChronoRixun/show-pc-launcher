@@ -18,11 +18,13 @@ TEST(project_addresses_follow_the_game_records)
         CHECK(commands::project_address(game->key, game, false) == std::string("https://github.com/") + game->runtime_repo);
         CHECK(game->port.base && std::string_view(game->port.base) == "mlb_pc");
         CHECK(game->port.base_author && std::string_view(game->port.base_author) == "victorgbd");
+        CHECK(game->port.console && std::string_view(game->port.console) == "PS4");
         CHECK(commands::project_address(game->key, game, true) == "https://github.com/victorgbd/mlb_pc");
     }
     CHECK(commands::project_address(show26::key, nullptr, false) == std::string("https://github.com/") + show26::release_repo);
     CHECK(show26::port.base && std::string_view(show26::port.base) == "AnyKyty");
     CHECK(show26::port.base_author && std::string_view(show26::port.base_author) == "simnJS");
+    CHECK(show26::port.console && std::string_view(show26::port.console) == "PS5");
     CHECK(commands::project_address(show26::key, nullptr, true) == "https://github.com/simnJS/AnyPS5");
     auto without_base = games::show20;
     without_base.port = {"Another author"};
