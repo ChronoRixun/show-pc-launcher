@@ -506,6 +506,11 @@ def check(work, exe, env, name, screenshots=None):
         assert launcher.command("restore-outside", game) is True
         state = status(lambda state: state["error"] == "restoreWithdrawn")
         assert state["installed"] == "0.5.1", state
+        # A version that reads the copy where it is adds no files there, and the page doesn't say so.
+        assert launcher.command("get-outside", game)["addsFiles"], "the made-up copy has archives a program would unpack"
+        feed.publish_list([{**second, "copies_data": False}])
+        click("outside-check")
+        status(lambda state: not state["addsFiles"])
         feed.publish_list([second])
         click("outside-check")
         status(lambda state: not state["previousWithdrawn"] and state["list"] == "upToDate")
