@@ -189,7 +189,8 @@ namespace cef
 
     void cef_ui_handler::watch_game(HWND window, show23::input_paths::handle process)
     {
-        if (!IsWindowVisible(window) || GetPropA(window, brand::prop_closing)) return;
+        if ((!IsWindowVisible(window) && !GetPropA(window, brand::prop_in_tray)) ||
+            GetPropA(window, brand::prop_closing)) return;
         const auto pid = GetProcessId(process.get());
         if (!pid || WaitForSingleObject(process.get(), 0) != WAIT_TIMEOUT) return;
         if (watched_games_.empty() && !SetTimer(window, play_window_timer, 100, nullptr)) return;
@@ -533,10 +534,19 @@ namespace cef
             return 0;
         }
 
+        if (window == root_window && tray_icon_.handle(window, message, l_param)) return 0;
+        if (message == WM_DESTROY && window == root_window) tray_icon_.remove(window);
+
         if (message == WM_SIZE && window == root_window)
         {
-            if (w_param != SIZE_MINIMIZED)
+            if (w_param == SIZE_MINIMIZED)
             {
+                if (!utils::test_instance::active() &&
+                    utils::properties::load(property_keys::MINIMIZE_TO_TRAY) == "true") tray_icon_.minimized(window);
+            }
+            else
+            {
+                tray_icon_.restored(window);
                 play_window_.restored();
                 PostMessageA(window, WM_DELAYEDDPICHANGE, 0, 0);
             }

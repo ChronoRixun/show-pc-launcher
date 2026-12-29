@@ -62,6 +62,8 @@ namespace brand
     inline constexpr auto prop_proc_handler = LAUNCHER_BRAND_WINDOW_PROP_PREFIX "proc_handler";
     inline constexpr auto prop_maximized = LAUNCHER_BRAND_WINDOW_PROP_PREFIX "maximized";
     inline constexpr auto prop_start_maximized = LAUNCHER_BRAND_WINDOW_PROP_PREFIX "start_maximized";
+    // Set while the window is hidden behind its icon in the notification area; a second start may then open it.
+    inline constexpr auto prop_in_tray = LAUNCHER_BRAND_WINDOW_PROP_PREFIX "in_tray";
     inline constexpr auto prop_dpi_scale = LAUNCHER_BRAND_WINDOW_PROP_PREFIX "dpi_scale";
 
     // Kept exactly as the Show 23 launcher writes it: existing installs' load-order.txt

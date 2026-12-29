@@ -804,6 +804,7 @@ namespace commands
                 response.AddMember("offline", utils::flags::has_flag("offline"), a);
                 response.AddMember("offlineSaved", utils::properties::load(property_keys::OFFLINE_MODE) == "true", a);
                 response.AddMember("minimizeOnPlay", utils::properties::load(property_keys::MINIMIZE_ON_PLAY) == "true", a);
+                response.AddMember("minimizeToTray", utils::properties::load(property_keys::MINIMIZE_TO_TRAY) == "true", a);
                 response.AddMember("developerVersus", pvp::friend_match::page_enabled(), a);
                 response.AddMember("testInstance", utils::test_instance::active(), a);
                 response.AddMember("portable", utils::properties::is_portable(), a);
@@ -854,6 +855,8 @@ namespace commands
                     saved = utils::properties::store(property_keys::DEVELOPER_VERSUS, value);
                 else if (key == "minimizeOnPlay" && (value == "true" || value == "false"))
                     saved = utils::properties::store(property_keys::MINIMIZE_ON_PLAY, value);
+                else if (key == "minimizeToTray" && (value == "true" || value == "false"))
+                    saved = utils::properties::store(property_keys::MINIMIZE_TO_TRAY, value);
                 else if (key == "offline" && (value == "true" || value == "false"))
                     saved = utils::properties::store(property_keys::OFFLINE_MODE, value);
                 else if (key == "unpacker" &&
@@ -2248,7 +2251,10 @@ namespace commands
         });
         ui.add_command("confirm-launcher-started", [&ui](const auto&, auto&)
         {
-            if (versioned_start::layout() && IsWindowVisible(ui.get_window())) versioned_start::confirm();
+            // A window the player already sent to the tray has been shown too.
+            const auto window = ui.get_window();
+            if (versioned_start::layout() && (IsWindowVisible(window) || GetPropA(window, brand::prop_in_tray)))
+                versioned_start::confirm();
         });
         ui.add_command("get-startup", [](const auto&, rapidjson::Document& response)
         {

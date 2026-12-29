@@ -4,6 +4,7 @@
 #include <include/cef_render_handler.h>
 
 #include "play_window.hpp"
+#include "tray_icon.hpp"
 #include "show23/input_paths.hpp"
 
 #define WM_DELAYEDDPICHANGE (WM_USER + 0x123)
@@ -97,6 +98,7 @@ namespace cef
         };
         std::vector<watched_game> watched_games_;
         play_window play_window_;
+        tray_icon tray_icon_;
 
         void update_play_window(HWND window);
         void update_drag_regions(HWND window) const;
