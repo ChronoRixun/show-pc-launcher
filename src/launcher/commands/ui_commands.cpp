@@ -146,6 +146,15 @@ namespace commands::ui_commands
             if (const auto window = cef_ui.get_window()) ShowWindow(window, SW_MINIMIZE);
         });
 
+        // Before a question: in a minimized window nobody would see it. A window on the screen stays as it is.
+        cef_ui.add_command("restore-minimized", [&cef_ui](const auto&, auto&)
+        {
+            auto* const window = cef_ui.get_window();
+            if (utils::test_instance::active() || !window || !IsIconic(window)) return;
+            ShowWindow(window, SW_RESTORE);
+            SetForegroundWindow(window);
+        });
+
         cef_ui.add_command("toggle-maximize", [&cef_ui](const auto&, auto&)
         {
             auto* const window = cef_ui.get_window();

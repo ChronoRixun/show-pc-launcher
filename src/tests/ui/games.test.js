@@ -515,6 +515,38 @@ test('games: closing asks first when any tile is playing', async () => {
     assert.equal(view.sent('close').length, 0);
 });
 
+test('games: a minimized launcher comes back before it asks about closing, and only then', async () => {
+    let work = { play: true };
+    const order = [];
+    const view = open({
+        'get-close-work': () => work,
+        'restore-minimized': () => { order.push('back on the screen'); return null; },
+        'close': (_requests, payload) => {
+            order.push(payload?.force ? 'close now' : 'close');
+            return payload?.confirmed && !payload.force ? { pending: true } : null;
+        }
+    });
+    view.window.showMessageBox = async () => { order.push('question'); return 1; };
+    await view.clock.advance(0);
+    await view.window.requestLauncherClose();
+    assert.deepEqual(order, ['back on the screen', 'question', 'close']);
+    // The game's server is still saving, and the launcher asks a second time.
+    order.length = 0;
+    await view.window.requestLauncherClose();
+    assert.deepEqual(order, ['back on the screen', 'question', 'close now']);
+
+    work = {};
+    order.length = 0;
+    const idle = open({
+        'get-close-work': work,
+        'restore-minimized': () => { order.push('back on the screen'); return null; },
+        'close': () => { order.push('close'); return null; }
+    });
+    await idle.clock.advance(0);
+    await idle.window.requestLauncherClose();
+    assert.deepEqual(order, ['close'], 'without a question the window stays where it is');
+});
+
 test('games: closing lists the work it will stop', async () => {
     const work = { cards: true, setup: true, verify: true };
     const view = open({ 'get-close-work': work });

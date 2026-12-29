@@ -26,7 +26,7 @@ test('minimize to tray: All games setting defaults off, saves and reloads both w
 
     let view = await open();
     let toggle = view.document.querySelector('#settings-all-games #minimize-to-tray');
-    assert.ok(toggle, 'Settings > Launcher contains the minimize-to-tray switch');
+    assert.ok(toggle, 'Settings > All games contains the minimize-to-tray switch');
     assert.equal(toggle.checked, false);
     const label = view.document.querySelector('label[for="minimize-to-tray"]');
     assert.ok(label, 'the switch has an associated label');

@@ -4123,6 +4123,7 @@
         try {
             if (state.closePending) {
                 // Asked again while the server saves: close now and cut the save short, or keep waiting.
+                await run('restore-minimized');
                 const choice = await window.showMessageBox(t('play.closeNowTitle'), t('play.closeNowBody'),
                     [{ label: t('common.cancel'), cancel: true }, t('play.closeNow')]);
                 if (choice === 1 && state.closePending) {
@@ -4138,6 +4139,7 @@
                 work.previewCards && t('cards.closePreview'), work.setup && t('cards.closeSetup'),
                 work.verify && t('cards.closeVerify')].filter(Boolean);
             if (lines.length) {
+                await run('restore-minimized');
                 const choice = await window.showMessageBox(t(playOnly ? 'play.closeTitle' : 'cards.closeTitle'), lines.join(' '),
                     [{ label: t('common.cancel'), cancel: true }, t('play.stopClose')]);
                 if (choice !== 1) return;
