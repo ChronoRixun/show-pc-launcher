@@ -1047,7 +1047,7 @@ def show26_render_update(work, exe, env, name, *, capture=None):
             prior_probes = capability_trace.read_text().splitlines().count(second) if capability_trace.exists() else 0
             if fresh:
                 shown("!!document.querySelector('#game-list [data-game=show26]')")
-                shown("document.getElementById('game-settings-open').hidden && "
+                shown("!document.getElementById('game-settings-open').hidden && "
                       "document.getElementById('game-settings-page').hidden")
                 render_status = launcher.command("get-show26-render-size")
                 expect((render_status["blocked"], render_status["reason"]), (True, "setupRequired"))

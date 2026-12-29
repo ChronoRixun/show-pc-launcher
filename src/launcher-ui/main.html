@@ -19,6 +19,7 @@
     <script defer src="./assets/js/app/game-channel-view.js"></script>
     <script defer src="./assets/js/app/migration-view.js"></script>
     <script defer src="./assets/js/app/outside-view.js"></script>
+    <script defer src="./assets/js/app/own-cover.js"></script>
     <script defer src="./assets/js/app/main.js"></script>
 </head>
 <body>
@@ -597,6 +598,16 @@
                                 </div>
                             </div>
                             <p class="set-help" id="show26-progress-host" hidden></p>
+                        </section>
+                        <section class="panel" id="game-cover">
+                            <h2 class="section-h" data-i18n="cover.title">Cover picture</h2>
+                            <p class="muted" id="cover-help" data-i18n="cover.help"></p>
+                            <div class="actions">
+                                <input id="cover-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                                <button type="button" class="btn btn-secondary" id="cover-choose" aria-describedby="cover-help" data-i18n="cover.choose">Choose picture</button>
+                                <button type="button" class="btn btn-ghost" id="cover-reset" data-i18n="cover.reset" hidden>Back to the original picture</button>
+                            </div>
+                            <p class="status-line" role="status" id="cover-result" hidden></p>
                         </section>
                         <section class="panel" id="game-settings-updates">
                             <h2 class="section-h" tabindex="-1" data-i18n="settings.updates">Updates</h2>

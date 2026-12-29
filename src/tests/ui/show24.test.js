@@ -56,7 +56,7 @@ test('Home puts Play first and keeps Show 26 Play offline beside it', async () =
     for (const [game, order] of [
         ['show23', ['play', 'verify', 'mods', 'game-settings-open', 'game-more']],
         ['show24', ['play', 'verify', 'mods', 'game-settings-open', 'game-more']],
-        ['show26', ['play', 'show26-play-offline', 'verify', 'game-more']]
+        ['show26', ['play', 'show26-play-offline', 'verify', 'game-settings-open', 'game-more']]
     ]) {
         view.id(game).click();
         await view.clock.advance(0);

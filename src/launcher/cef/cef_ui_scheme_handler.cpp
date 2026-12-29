@@ -1,6 +1,8 @@
 #include <std_include.hpp>
 #include <brand.hpp>
 #include "versioned_start.hpp"
+#include "games/own_cover.hpp"
+#include <utils/properties.hpp>
 
 #include "cef/cef_ui_scheme_handler.hpp"
 
@@ -410,6 +412,30 @@ namespace cef
         CefParseURL(request->GetURL(), url_parts);
 
         auto path = CefString(&url_parts.path).ToString();
+        if (path.starts_with("/covers/"))
+        {
+            const auto key = own_cover::route_key(path);
+            if (!key.empty() && frame && frame->IsMain() && frame->GetURL().ToString() == brand::ui_main_page &&
+                request->GetMethod().ToString() == "GET")
+            {
+                try
+                {
+                    auto jpeg = own_cover::read(utils::properties::get_appdata_path(), key);
+                    if (!jpeg.empty())
+                    {
+                        CefResponse::HeaderMap headers;
+                        headers.emplace("Cache-Control", "no-store");
+                        headers.emplace("X-Content-Type-Options", "nosniff");
+                        const auto stream = CefStreamReader::CreateForData(jpeg.data(), jpeg.size());
+                        return new CefStreamResourceHandler(200, "OK", "image/jpeg", headers, stream);
+                    }
+                }
+                catch (const std::exception&) {}
+            }
+            static std::string missing = "Not Found";
+            const auto stream = CefStreamReader::CreateForData(missing.data(), missing.size());
+            return new CefStreamResourceHandler(404, "Not Found", "text/plain", CefResponse::HeaderMap{}, stream);
+        }
         if (path == "/command" &&
             (!frame || !frame->IsMain() || frame->GetURL().ToString() != brand::ui_main_page ||
              request->GetMethod().ToString() != "POST"))
@@ -460,15 +486,24 @@ namespace cef
         }
 
         std::string json{};
-        if (vector.size() == 1 && vector.front()->GetBytesCount() <= 65536 * 2)
+        constexpr std::size_t normal_limit = 128 * 1024;
+        if (vector.size() == 1 && vector.front()->GetType() == PDE_TYPE_BYTES)
         {
             const auto& element = vector.front();
-            json.resize(element->GetBytesCount());
-            element->GetBytes(json.size(), json.data());
+            const auto size = element->GetBytesCount();
+            // executeCommand serializes the command first. Only inspect that prefix for large bodies.
+            constexpr std::string_view prefix = R"({"command":"save-cover",)";
+            char head[prefix.size()];
+            if (size <= normal_limit || (size <= own_cover::max_body &&
+                element->GetBytes(sizeof(head), head) == sizeof(head) && std::string_view(head, sizeof(head)) == prefix))
+            {
+                json.resize(size);
+                if (element->GetBytes(size, json.data()) != size) json.clear();
+            }
         }
 
         rapidjson::Document doc{};
-        doc.Parse(json.data(), json.size());
+        doc.Parse<rapidjson::kParseIterativeFlag>(json.data(), json.size());
 
         // A request of another shape (no body, not an object, no "data") reads as null, never as a
         // missing member (which throws, rapidjson_config.hpp).
@@ -492,7 +527,8 @@ namespace cef
         {
             auto command_name = std::string{ command.GetString(), command.GetStringLength() };
             const auto handler = this->command_handlers_.find(command_name);
-            if (handler != this->command_handlers_.end() && versioned_start::command_allowed(command_name))
+            if ((json.size() <= normal_limit || command_name == "save-cover") &&
+                handler != this->command_handlers_.end() && versioned_start::command_allowed(command_name))
             {
                 // A throwing handler must not terminate the process; report and return the partial response.
                 try

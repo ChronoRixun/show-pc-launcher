@@ -171,18 +171,101 @@
     }
 
     // A game's small picture in the list, or letters when it has none.
-    function navThumb(file, letters) {
-        if (!file) {
+    function navThumb(file, letters, own = false) {
+        if (!file && !own) {
             const blank = make('span', 'nav-thumb nav-thumb-blank', letters);
             blank.setAttribute('aria-hidden', 'true');
             return blank;
         }
         const thumb = make('img', 'nav-thumb');
-        thumb.setAttribute('src', artPath(file));
-        thumb.setAttribute('srcset', artPath(retina(file)) + ' 2x');
+        if (file) {
+            thumb.setAttribute('src', artPath(file));
+            thumb.setAttribute('srcset', artPath(retina(file)) + ' 2x');
+        }
         thumb.setAttribute('alt', '');
         thumb.setAttribute('draggable', 'false');
         return thumb;
+    }
+
+    let coverVersion = 0;
+
+    function paintCover(tile, button = $(tile.desc.key)) {
+        const desc = tile.desc;
+        const url = desc.ownCover ? '/covers/' + desc.key + '.jpg?v=' + (tile.coverVersion || 0) : '';
+        function picture(img, original, blank) {
+            img.onerror = null;
+            img.hidden = !url && !original;
+            if (blank) blank.hidden = !img.hidden;
+            if (url) {
+                img.removeAttribute('srcset');
+                img.onerror = () => {
+                    if (tile.desc !== desc || img.getAttribute('src') !== url) return;
+                    desc.ownCover = false;
+                    paintCover(tile);
+                };
+                img.setAttribute('src', url);
+            } else if (original) {
+                img.setAttribute('src', artPath(original));
+                img.setAttribute('srcset', artPath(retina(original)) + ' 2x');
+            } else img.removeAttribute('src');
+        }
+        const neutral = button.querySelector('.nav-thumb-blank');
+        let thumb = button.querySelector('img.nav-thumb');
+        if (neutral) {
+            neutral.hidden = !!url;
+            if (!url) {
+                thumb?.remove();
+                thumb = null;
+            } else if (!thumb) {
+                thumb = navThumb('', '', true);
+                button.appendChild(thumb);
+            }
+        }
+        if (thumb) picture(thumb, desc.art.thumb || desc.art.card);
+        if (!isCurrent(tile)) return;
+        const card = $('hero-card');
+        card.classList.toggle('own-cover', !!url);
+        const blank = $('hero-card-blank');
+        blank.textContent = desc.art.card ? '' : initials(desc.displayName);
+        picture(card, desc.art.card, blank);
+        paintCoverSettings(tile);
+    }
+
+    function paintCoverSettings(tile) {
+        const reset = $('cover-reset');
+        if (!tile.desc.ownCover && document.activeElement === reset) $('cover-choose').focus();
+        reset.hidden = !tile.desc.ownCover;
+        status('cover-result', tile.coverResult ? t('cover.' + tile.coverResult) : '');
+    }
+
+    async function changeCover(tile, file) {
+        if (tile.coverBusy) return;
+        tile.coverBusy = true;
+        tile.coverResult = '';
+        paintCoverSettings(tile);
+        try {
+            const data = { game: tile.desc.key };
+            if (file) {
+                if (file.size > 20 * 1024 * 1024) {
+                    tile.coverResult = 'tooBig';
+                    return;
+                }
+                tile.coverResult = 'unreadable';
+                data.jpeg = await window.OwnCover.encode(file);
+                if (!data.jpeg) return;
+            }
+            tile.coverResult = 'failed';
+            if (await run(file ? 'save-cover' : 'remove-cover', data) !== true) return;
+            tile.desc.ownCover = !!file;
+            tile.coverVersion = ++coverVersion;
+            tile.coverResult = file ? 'saved' : 'restored';
+            paintCover(tile);
+        } catch {
+            // The pending result already describes the stage that failed.
+        } finally {
+            tile.coverBusy = false;
+            if (isCurrent(tile)) paintCoverSettings(tile);
+        }
     }
 
     // The console a game's PC version comes from ("PS4"): its own data says it; no tag without it.
@@ -236,6 +319,7 @@
             button.dataset.game = desc.key;
             // The sidebar uses the small thumb drawn for it, else the card scaled down.
             button.appendChild(navThumb(desc.art.thumb || desc.art.card, initials(desc.displayName)));
+            paintCover(state.tiles[desc.key], button);
             const label = make('span', 'nav-game-text');
             label.appendChild(make('span', 'nav-label', desc.displayName));
             if (desc.console) {
@@ -352,7 +436,7 @@
         setGameMore(false);
         state.current = key;
         paintTile();
-        const page = tile.page === 'gameSettings' && !gameIsSetUp(tile) ? 'game' : tile.page || 'game';
+        const page = tile.page || 'game';
         showPage(page);
         if (page === 'mods') window.ModsView.render(key);
         if (page === 'versus') window.VersusView?.open(key).catch(console.error);
@@ -372,14 +456,7 @@
             hero.style.backgroundImage = 'image-set(url("' + artPath(desc.art.banner) + '") 1x, url("' +
                 artPath(retina(desc.art.banner)) + '") 2x)';
         }
-        const card = $('hero-card');
-        card.hidden = !desc.art.card;
-        if (desc.art.card) {
-            card.setAttribute('src', artPath(desc.art.card));
-            card.setAttribute('srcset', artPath(retina(desc.art.card)) + ' 2x');
-        }
-        $('hero-card-blank').hidden = !!desc.art.card;
-        $('hero-card-blank').textContent = desc.art.card ? '' : initials(desc.displayName);
+        paintCover(tile);
         $('hero-title').textContent = desc.displayName;
         $('game-console').textContent = desc.console || '';
         $('game-console').hidden = !desc.console;
@@ -649,7 +726,7 @@
         else $('play').removeAttribute('data-autofocus');
         const setupUnavailable = active || !!tile.cards.busy || !!game.checkingRuntime;
         $('setup-open').hidden = setupUnavailable || setUp;
-        $('game-settings-open').hidden = unsupported || !setUp || !hasGameSettings(tile);
+        $('game-settings-open').hidden = false;
         $('setup-open').disabled = $('setup-again').disabled = unsupported || !!previewBusy || !!locked;
         $('setup-again').hidden = setupUnavailable || !setUp;
         const more = $('game-more');
@@ -3094,10 +3171,6 @@
         return !!(tile.game.setUp || tile.game.ready);
     }
 
-    function hasGameSettings(tile) {
-        return tile.desc.features.runtimeChannel || tile.desc.features.versions;
-    }
-
     function mountGameUpdates() {
         const target = state.page === 'gameSettings' ? $('game-settings-updates') :
             state.page === 'setup' ? $('setup-game-updates') : null;
@@ -3116,6 +3189,11 @@
     async function refreshGameGraphics(tile) {
         if (!tile) return;
         const preview = !!tile.desc.features.preview;
+        const updates = tile.desc.features.runtimeChannel || tile.desc.features.versions;
+        const graphics = gameIsSetUp(tile) && !windowsOnly(tile) && (preview || updates);
+        $('game-settings-graphics').hidden = !graphics;
+        $('game-settings-updates').hidden = !updates;
+        paintCoverSettings(tile);
         $('game-settings-back').textContent = tile.desc.displayName;
         $('game-settings-lede').textContent = t('settings.onlyGame', { game: tile.desc.displayName });
         status('game-settings-status', '');
@@ -3126,6 +3204,7 @@
         $('show26-progress-row').hidden = true;
         $('show26-tokens-row').hidden = true;
         $('show26-cache-row').hidden = !preview;
+        if (!graphics) return;
         if (preview) {
             state.refreshRenderSize = true;
             state.show26Render = null;
@@ -3149,8 +3228,8 @@
 
     async function openGameSettings(opener, updates = false) {
         const tile = cur();
-        if (!tile || !hasGameSettings(tile)) return;
-        const setUp = gameIsSetUp(tile);
+        if (!tile) return;
+        const setUp = !updates || gameIsSetUp(tile);
         const page = setUp ? 'gameSettings' : 'setup';
         if (setUp) {
             tile.settingsOpener = opener;
@@ -4246,6 +4325,15 @@
         bind('online-more-details', 'click', openOnlineHelp);
         bind('settings', 'click', openSettings);
         bind('game-settings-open', 'click', () => openGameSettings('game-settings-open'));
+        bind('cover-choose', 'click', () => {
+            if (!cur().coverBusy) $('cover-file').click();
+        });
+        bind('cover-file', 'change', event => {
+            const file = event.target.files[0];
+            event.target.value = '';
+            if (file) return changeCover(cur(), file);
+        });
+        bind('cover-reset', 'click', () => changeCover(cur()));
         bind('game-settings-back', 'click', () => returnHome(cur().settingsOpener || 'game-settings-open'));
         bind('manage-updates', 'click', () => openGameSettings('manage-updates', true));
         bind('game-update-badge', 'click', () => openGameSettings('game-update-badge', true));

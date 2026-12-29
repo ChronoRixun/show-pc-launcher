@@ -850,7 +850,7 @@ test('All seven game pages mount their own Updates and graphics, with Set up acc
         const settings = id('game-settings-open');
         const select = id('game-channel-' + key);
         const group = select.closest('.game-group');
-        assert.equal(settings.hidden, true, key);
+        assert.equal(settings.hidden, false, key);
         manage.focus();
         manage.click();
         await view.clock.advance(0);

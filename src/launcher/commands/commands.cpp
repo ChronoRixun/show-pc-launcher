@@ -12,6 +12,7 @@
 #include "migration/import.hpp"
 #include "games/show23/fingerprint.hpp"
 #include "games/show26.hpp"
+#include "games/own_cover.hpp"
 #include "games/start_over.hpp"
 #include "games/show24/faces.hpp"
 #include "games/show24/online.hpp"
@@ -42,6 +43,7 @@
 #include "updater/release_source.hpp"
 
 #include <utils/flags.hpp>
+#include <utils/cryptography.hpp>
 #include <utils/io.hpp>
 #include <utils/nt.hpp>
 #include <utils/properties.hpp>
@@ -2228,9 +2230,29 @@ namespace commands
                 if (!session.runtime_worker_busy) session.runtime_target.reset();
             },
         });
+        ui.add_command("save-cover", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            response.SetBool(false);
+            const auto key = string(value, "game");
+            const auto encoded = string(value, "jpeg");
+            if (encoded.empty() || encoded.size() % 4 || encoded.size() > own_cover::max_bytes / 3 * 4) return;
+            const auto bytes = utils::cryptography::base64::decode(encoded);
+            if (bytes.empty() || utils::cryptography::base64::encode(bytes) != encoded) return;
+            response.SetBool(own_cover::save(utils::properties::get_appdata_path(), key, bytes));
+        });
+        ui.add_command("remove-cover", [](const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            response.SetBool(own_cover::remove(utils::properties::get_appdata_path(), string(value, "game")));
+        });
         ui.add_command("get-games", [](const auto&, rapidjson::Document& response)
         {
             write_game_tiles(response, sessions(), show26_preview::append_tile, outside_commands::append_tiles);
+            const auto root = utils::properties::get_appdata_path();
+            for (auto& tile : response.GetArray())
+            {
+                if (!tile.HasMember("outside") && !own_cover::read(root, string(tile, "key")).empty())
+                    tile.AddMember("ownCover", true, response.GetAllocator());
+            }
         });
         ui.add_command("open-project", [](const rapidjson::Value& value, rapidjson::Document& response)
         {

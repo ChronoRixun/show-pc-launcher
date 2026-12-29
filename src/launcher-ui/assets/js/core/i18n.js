@@ -21,6 +21,17 @@
                 "backspace": "Backspace",
                 "layout": "Letters are for a US keyboard. On other keyboards, press the key in the same place."
             },
+            "cover": {
+                "title": "Cover picture",
+                "help": "Use your own picture for this game in the launcher. It stays on this PC, and your file isn't changed. Upright pictures look best, for example 1024×1536.",
+                "choose": "Choose picture",
+                "reset": "Back to the original picture",
+                "saved": "Your picture is in use.",
+                "restored": "The original picture is back.",
+                "unreadable": "The launcher can't read this file as a picture. Try a PNG, JPG or WebP file.",
+                "tooBig": "This file is too big. Choose a picture of up to 20 MB.",
+                "failed": "The picture couldn't be saved. The one from before stays."
+            },
             "outside": {
                 "noOther": "There's no other version yet.",
                 "next": "Next, choose your copy of the game below and check it. Then you can play.",
@@ -1747,6 +1758,17 @@
                 "rightMouse": "Bouton droit de la souris",
                 "backspace": "Retour arrière",
                 "layout": "Les lettres sont celles d'un clavier américain. Sur un autre clavier, appuyez sur la touche située au même endroit."
+            },
+            "cover": {
+                "title": "Image de couverture",
+                "help": "Utilisez votre propre image pour ce jeu dans le lanceur. Elle reste sur ce PC et votre fichier n'est pas modifié. Les images en hauteur rendent le mieux, par exemple 1024×1536.",
+                "choose": "Choisir une image",
+                "reset": "Revenir à l'image d'origine",
+                "saved": "Votre image est utilisée.",
+                "restored": "L'image d'origine est de retour.",
+                "unreadable": "Le lanceur ne peut pas lire ce fichier comme une image. Essayez un fichier PNG, JPG ou WebP.",
+                "tooBig": "Ce fichier est trop volumineux. Choisissez une image de 20 Mo au maximum.",
+                "failed": "L'image n'a pas pu être enregistrée. La précédente reste en place."
             },
             "outside": {
                 "noOther": "Il n’y a pas encore d’autre version.",
@@ -3475,6 +3497,17 @@
                 "backspace": "Retroceso",
                 "layout": "Las letras son las de un teclado de EE. UU. En otros teclados, pulsa la tecla que está en el mismo sitio."
             },
+            "cover": {
+                "title": "Imagen de portada",
+                "help": "Usa tu propia imagen para este juego en el iniciador. Se queda en este PC y tu archivo no cambia. Las imágenes verticales quedan mejor, por ejemplo 1024×1536.",
+                "choose": "Elegir imagen",
+                "reset": "Volver a la imagen original",
+                "saved": "Ya se usa tu imagen.",
+                "restored": "Se ha restaurado la imagen original.",
+                "unreadable": "El iniciador no puede leer este archivo como imagen. Prueba con un archivo PNG, JPG o WebP.",
+                "tooBig": "Este archivo es demasiado grande. Elige una imagen de hasta 20 MB.",
+                "failed": "No se pudo guardar la imagen. Se queda la anterior."
+            },
             "outside": {
                 "noOther": "Todavía no hay otra versión.",
                 "next": "Ahora elige tu copia del juego más abajo y compruébala. Después podrás jugar.",
@@ -5201,6 +5234,17 @@
                 "rightMouse": "Правая кнопка мыши",
                 "backspace": "Backspace",
                 "layout": "Буквы указаны для американской клавиатуры. Если у вас другая раскладка, нажимайте клавиши в тех же местах."
+            },
+            "cover": {
+                "title": "Обложка",
+                "help": "В лаунчере можно выбрать свою картинку для этой игры. Она остаётся на этом ПК, а ваш файл не меняется. Лучше всего смотрятся вертикальные картинки, например 1024×1536.",
+                "choose": "Выбрать картинку",
+                "reset": "Вернуть исходную картинку",
+                "saved": "Ваша картинка используется.",
+                "restored": "Исходная картинка возвращена.",
+                "unreadable": "Лаунчер не может открыть это изображение. Попробуйте файл PNG, JPG или WebP.",
+                "tooBig": "Файл слишком большой. Выберите картинку размером до 20 МБ.",
+                "failed": "Не удалось сохранить картинку. Остаётся прежняя."
             },
             "outside": {
                 "noOther": "Другой версии пока нет.",

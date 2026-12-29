@@ -520,6 +520,10 @@ svg.icon { width: 16px; height: 16px; }
 .content-packs-status { white-space: pre-line; }
 .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; width: 100%; max-width: 960px; }
 .settings-grid .panel { min-width: 0; }
+#game-cover .actions { margin-top: 12px; }
+#game-cover .btn { max-width: 100%; white-space: normal; height: auto; min-height: 40px; overflow-wrap: anywhere; }
+#game-cover .status-line { margin-bottom: 0; }
+#hero-card.own-cover { filter: none; }
 .settings-grid .set-row, .settings-grid .spread { flex-wrap: wrap; }
 .settings-grid .spread { align-items: flex-start; }
 .settings-grid .set-row > div:first-child, .settings-grid .spread > div:first-child {
