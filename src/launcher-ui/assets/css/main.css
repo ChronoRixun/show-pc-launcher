@@ -504,6 +504,8 @@ svg.icon { width: 16px; height: 16px; }
 #game-keys th, #game-keys td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
 #game-keys th { font-weight: 600; }
 #game-keys [role="img"] { display: inline-block; width: 1em; font-size: 1.5em; line-height: 1; text-align: center; }
+/* The font draws the square smaller and lower than the other three. */
+#game-keys [aria-label="Square"] { transform: translateY(-.24em) scale(1.5); }
 #game-keys kbd {
   font: inherit; padding: 1px 5px; border: 1px solid var(--line-strong);
   border-radius: 4px; background: var(--surface-2);
