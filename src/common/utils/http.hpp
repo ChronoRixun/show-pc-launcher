@@ -38,6 +38,7 @@ namespace utils::http
     std::optional<result> get_data(const std::string& url, const std::string& fields = {},
         const headers& headers = {}, const std::function<bool(size_t, size_t, size_t)>& callback = {}, int timeout = 0, uint32_t retries = 5);
 
+    // `on_abort` is asked while the transfer runs: true ends it with CURLE_ABORTED_BY_CALLBACK, without another try.
     std::optional<result> get_data_stream(const std::string& url, const headers& headers = {},
         const std::string& fields = {}, const std::function<bool(size_t, size_t, size_t)>& progress_callback_ = {},
         const std::function<bool(const char*, size_t)>& stream_callback = {}, const std::function<bool()>& on_abort = {},

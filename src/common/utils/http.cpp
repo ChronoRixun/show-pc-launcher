@@ -225,6 +225,7 @@ namespace utils::http
         struct progress_helper
         {
             const std::function<bool(size_t, size_t, size_t)>* callback{};
+            const std::function<bool()>* stop{};
             std::exception_ptr exception{};
             std::chrono::high_resolution_clock::time_point start{};
         };
@@ -251,6 +252,9 @@ namespace utils::http
                 const auto count = std::max(1, static_cast<int>(std::chrono::duration_cast<
                     std::chrono::seconds>(now - helper->start).count()));
                 const auto speed = dlnow / count;
+
+                // Asked about once a second, also while the server sends nothing.
+                if (helper->stop && *helper->stop && (*helper->stop)()) return 1;
 
                 if (*helper->callback)
                 {
@@ -643,6 +647,7 @@ namespace utils::http
         {
             progress_helper helper{};
             helper.callback = &progress_callback_;
+            helper.stop = &on_abort;
             helper.start = std::chrono::high_resolution_clock::now();
 
             write_helper.response_checked = false;
@@ -695,11 +700,6 @@ namespace utils::http
             // Stream-callback abort surfaces as CURLE_WRITE_ERROR, progress-callback abort as CURLE_ABORTED_BY_CALLBACK
             if (write_helper.aborted_by_callback || code == CURLE_ABORTED_BY_CALLBACK)
             {
-                write_helper.aborted_by_callback = false;
-                if (on_abort && on_abort())
-                {
-                    continue;
-                }
                 result result;
                 result.code = CURLE_ABORTED_BY_CALLBACK;
                 result.response_code = response_code;

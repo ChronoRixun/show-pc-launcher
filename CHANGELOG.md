@@ -7,6 +7,7 @@
 - **Window size:** the setting "Resolution" of MLB The Show 20 to 24 and International Classic is now called what it is. It sets the size of the game's window; full screen uses the desktop's size. Your choice stays as it was.
 - **Small windows:** the menu on the left scrolls when it doesn't fit, and the top of a game's page is no longer cut off.
 - **PS4 games:** before **Set up**, their pages say that you need your unpacked PS4 game folder.
+- **Closing while it checks for updates:** closed at the wrong moment of an MLB The Show 26 check, the launcher could keep running without a window and then didn't open again. It now ends properly.
 - After a change of language, the author's name in the menu follows at once.
 
 ## 1.9.17-beta.3 (Beta)
