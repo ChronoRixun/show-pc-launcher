@@ -3,6 +3,24 @@
     // and still have to be reviewed by somebody who speaks them.
     const translations = {
         "en": {
+            "keys": {
+                "title": "Playing with keyboard and mouse",
+                "intro": "A controller works best. These keys work right now:",
+                "button": "In the game",
+                "key": "On your PC",
+                "dpad": "D-pad",
+                "leftStick": "Left stick",
+                "rightStick": "Right stick",
+                "touchpad": "Touchpad left / right",
+                "or": "{a} or {b}",
+                "space": "Space",
+                "enter": "Enter",
+                "arrows": "Arrow keys",
+                "leftMouse": "Left mouse button",
+                "rightMouse": "Right mouse button",
+                "backspace": "Backspace",
+                "layout": "Letters are for a US keyboard. On other keyboards, press the key in the same place."
+            },
             "outside": {
                 "noOther": "There's no other version yet.",
                 "next": "Next, choose your copy of the game below and check it. Then you can play.",
@@ -1712,6 +1730,24 @@
             }
         },
         "fr": {
+            "keys": {
+                "title": "Jouer au clavier et à la souris",
+                "intro": "La manette reste le meilleur choix. Ces touches fonctionnent dès maintenant :",
+                "button": "Dans le jeu",
+                "key": "Sur votre PC",
+                "dpad": "Croix directionnelle",
+                "leftStick": "Stick gauche",
+                "rightStick": "Stick droit",
+                "touchpad": "Pavé tactile gauche / droite",
+                "or": "{a} ou {b}",
+                "space": "Espace",
+                "enter": "Entrée",
+                "arrows": "Touches fléchées",
+                "leftMouse": "Bouton gauche de la souris",
+                "rightMouse": "Bouton droit de la souris",
+                "backspace": "Retour arrière",
+                "layout": "Les lettres sont celles d'un clavier américain. Sur un autre clavier, appuyez sur la touche située au même endroit."
+            },
             "outside": {
                 "noOther": "Il n’y a pas encore d’autre version.",
                 "next": "Choisissez maintenant votre exemplaire du jeu ci-dessous et vérifiez-le. Vous pourrez ensuite jouer.",
@@ -3421,6 +3457,24 @@
             }
         },
         "es": {
+            "keys": {
+                "title": "Jugar con teclado y ratón",
+                "intro": "Con mando se juega mejor. Estas teclas funcionan ahora mismo:",
+                "button": "En el juego",
+                "key": "En tu PC",
+                "dpad": "Cruceta",
+                "leftStick": "Stick izquierdo",
+                "rightStick": "Stick derecho",
+                "touchpad": "Panel táctil: izquierda / derecha",
+                "or": "{a} o {b}",
+                "space": "Espacio",
+                "enter": "Intro",
+                "arrows": "Teclas de flecha",
+                "leftMouse": "Botón izquierdo del ratón",
+                "rightMouse": "Botón derecho del ratón",
+                "backspace": "Retroceso",
+                "layout": "Las letras son las de un teclado de EE. UU. En otros teclados, pulsa la tecla que está en el mismo sitio."
+            },
             "outside": {
                 "noOther": "Todavía no hay otra versión.",
                 "next": "Ahora elige tu copia del juego más abajo y compruébala. Después podrás jugar.",
@@ -5130,6 +5184,24 @@
             }
         },
         "ru": {
+            "keys": {
+                "title": "Игра с клавиатурой и мышью",
+                "intro": "Удобнее всего играть с геймпадом. Сейчас работают эти клавиши:",
+                "button": "В игре",
+                "key": "На ПК",
+                "dpad": "Крестовина",
+                "leftStick": "Левый стик",
+                "rightStick": "Правый стик",
+                "touchpad": "Сенсорная панель: слева / справа",
+                "or": "{a} или {b}",
+                "space": "Пробел",
+                "enter": "Enter",
+                "arrows": "Стрелки",
+                "leftMouse": "Левая кнопка мыши",
+                "rightMouse": "Правая кнопка мыши",
+                "backspace": "Backspace",
+                "layout": "Буквы указаны для американской клавиатуры. Если у вас другая раскладка, нажимайте клавиши в тех же местах."
+            },
             "outside": {
                 "noOther": "Другой версии пока нет.",
                 "next": "Теперь выберите ниже свою копию игры и проверьте её. После этого можно играть.",

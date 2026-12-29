@@ -498,6 +498,15 @@ svg.icon { width: 16px; height: 16px; }
 .hero-meta .sep { flex: none; }
 .home-details { padding: 10px 36px 32px; }
 .home-details > .scorebug { margin-top: 16px; }
+#show26-keys { margin-top: 16px; overflow-wrap: anywhere; }
+#show26-keys table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; }
+#show26-keys th, #show26-keys td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
+#show26-keys th { font-weight: 600; }
+#show26-keys kbd {
+  font: inherit; padding: 1px 5px; border: 1px solid var(--line-strong);
+  border-radius: 4px; background: var(--surface-2);
+}
+#show26-keys p:last-child { margin-bottom: 0; }
 #about-port { margin-top: 16px; }
 .star-line { margin: 16px 0 12px; color: var(--text-3); font-size: 12.5px; }
 .star-link { display: inline-block; }
@@ -529,13 +538,13 @@ svg.icon { width: 16px; height: 16px; }
 #tokens-dialog .small { margin-top: 10px; }
 .settings-actions { padding-top: 12px; border-top: 1px solid var(--line); }
 .settings-actions .checked { margin-left: auto; }
-#settings-advanced > summary { cursor: pointer; margin-bottom: 0; }
-#settings-advanced > summary::before {
+details.panel > summary { cursor: pointer; margin-bottom: 0; }
+details.panel > summary::before {
   content: ""; width: 7px; height: 7px; border: solid var(--accent); border-width: 0 2px 2px 0;
   transform: rotate(-45deg);
 }
-#settings-advanced[open] > summary { margin-bottom: 16px; }
-#settings-advanced[open] > summary::before { transform: rotate(45deg); }
+details.panel[open] > summary { margin-bottom: 16px; }
+details.panel[open] > summary::before { transform: rotate(45deg); }
 .advanced-import { padding: 12px 0; border-top: 1px solid var(--line); }
 .migration-details { margin: 0 0 12px; }
 .migration-details summary { cursor: pointer; color: var(--accent); font-size: 12.5px; }

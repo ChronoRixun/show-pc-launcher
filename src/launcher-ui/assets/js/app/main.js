@@ -509,9 +509,31 @@
         }
     }
 
+    function paintKeyboardList() {
+        const sign = (symbol, name) => `<span role="img" aria-label="${name}">${symbol}</span>`;
+        const key = label => `<kbd>${label}</kbd>`;
+        const rows = [
+            [sign('✕', 'Cross'), t('keys.or').replace('{a}', key(t('keys.enter'))).replace('{b}', key(t('keys.space')))],
+            [sign('○', 'Circle'), key('C')],
+            [sign('△', 'Triangle'), key('I')],
+            [sign('□', 'Square'), t('keys.leftMouse')],
+            ['Options', key('Esc')],
+            ['L1 / R1', key('Q') + ' / ' + key('E')],
+            ['L2 / R2', key('R') + ' / ' + t('keys.rightMouse')],
+            ['L3 / R3', key('Shift') + ' / ' + key('Ctrl')],
+            [t('keys.dpad'), key(t('keys.arrows'))],
+            [t('keys.leftStick'), ['W', 'A', 'S', 'D'].map(key).join(' ')],
+            [t('keys.rightStick'), ['T', 'F', 'G', 'H'].map(key).join(' ')],
+            [t('keys.touchpad'), key(t('keys.backspace')) + ' / ' + key('Tab')]
+        ];
+        $('show26-key-rows').innerHTML = rows.map(([button, input]) =>
+            `<tr><th scope="row">${button}</th><td>${input}</td></tr>`).join('');
+    }
+
     function paintHome() {
         const tile = cur();
         if (!tile) return;
+        $('show26-keys').hidden = tile.desc.key !== 'show26';
         const game = tile.game;
         const features = tile.desc.features;
         const preview = !!features.preview;
@@ -2666,6 +2688,7 @@
         window.IS_OFFLINE = !!saved.offline;
         window.LauncherI18n.setLanguage(saved.language || 'en');
         window.LauncherI18n.applyStaticTranslations();
+        paintKeyboardList();
         paintStarLine($('launcher-star'), () => openProject('launcher'), true);
         for (const by of document.querySelectorAll('.nav-outside')) by.textContent = t('outside.by', { author: by.dataset.author });
         if (cur()) paintAboutPort(cur().desc);
