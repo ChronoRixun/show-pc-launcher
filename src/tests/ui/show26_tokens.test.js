@@ -16,9 +16,10 @@ const approved = {
         failed: "That didn't work. Nothing was changed.",
         another: 'This save now holds another career, so there is no way back.',
         interrupted: 'The change was interrupted.',
-        // Four sentences wait for the owner's yes. Until then the nearest approved ones.
-        notice: 'The change was interrupted.', noticeUndo: 'Go back to your career from 26 December, 20:02? Games played since then are lost.',
-        aside: '', held: "This career can't be read. Nothing was changed.", missing: 'has a save that is missing now',
+        notice: 'The change to your tokens may have been interrupted.',
+        noticeUndo: 'If your career is missing or looks older than it should, choose Undo to go back to your career from 26 December, 20:02.',
+        aside: '',
+        held: 'Undo isn\'t available right now. Close other programs that use the launcher\'s folder, then open this page again.', missing: 'has a save that is missing now',
         playing: 'Close MLB The Show 26 first, then try again.', space: 'There is not enough free space. Nothing was changed.'
     },
     es: {
@@ -34,8 +35,10 @@ const approved = {
         failed: 'No funcionó. No se cambió nada.',
         another: 'Esta partida ahora contiene otra carrera, así que ya no se puede volver.',
         interrupted: 'El cambio se interrumpió.',
-        notice: 'El cambio se interrumpió.', noticeUndo: '¿Quieres volver a tu carrera del 26 de diciembre, 20:02? Se pierden los partidos jugados desde entonces.',
-        aside: '', held: 'No se puede leer esta carrera. No se cambió nada.', missing: 'tiene una partida que ahora falta',
+        notice: 'Es posible que el cambio de tus tokens se haya interrumpido.',
+        noticeUndo: 'Si tu carrera falta o parece más antigua de lo que debería, elige Deshacer para volver a tu carrera del 26 de diciembre, 20:02.',
+        aside: '',
+        held: 'Deshacer no está disponible ahora. Cierra otros programas que usen la carpeta del iniciador y vuelve a abrir esta página.', missing: 'tiene una partida que ahora falta',
         playing: 'Primero cierra MLB The Show 26 y vuelve a intentarlo.', space: 'No hay suficiente espacio libre. No se cambió nada.'
     }
 };

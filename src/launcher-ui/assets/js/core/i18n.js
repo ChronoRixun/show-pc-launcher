@@ -637,10 +637,10 @@
                 "failed": "That didn't work. Nothing was changed.",
                 "another": "This save now holds another career, so there is no way back.",
                 "interrupted": "The change was interrupted.",
-                "notice": "The change was interrupted.",
-                "noticeUndo": "Go back to your career from {{date}}? Games played since then are lost.",
+                "notice": "The change to your tokens may have been interrupted.",
+                "noticeUndo": "If your career is missing or looks older than it should, choose Undo to go back to your career from {{date}}.",
                 "aside": "",
-                "held": "This career can't be read. Nothing was changed."
+                "held": "Undo isn't available right now. Close other programs that use the launcher's folder, then open this page again."
             },
             "show26SpreadLighting": {
                 "label": "Shorter pause before pitches (experimental)",
@@ -2344,10 +2344,10 @@
                 "failed": "Cela n’a pas fonctionné. Rien n’a été modifié.",
                 "another": "Cette sauvegarde contient maintenant une autre carrière. Il n’est donc plus possible de revenir en arrière.",
                 "interrupted": "La modification a été interrompue.",
-                "notice": "La modification a été interrompue.",
-                "noticeUndo": "Revenir à votre carrière du {{date}} ? Les matchs joués depuis seront perdus.",
+                "notice": "La modification de vos tokens a peut-être été interrompue.",
+                "noticeUndo": "Si votre carrière a disparu ou semble plus ancienne qu’elle ne devrait l’être, choisissez Revenir en arrière pour retrouver votre carrière du {{date}}.",
                 "aside": "",
-                "held": "Cette carrière est illisible. Rien n’a été modifié."
+                "held": "Il n’est pas possible de revenir en arrière pour le moment. Fermez les autres programmes qui utilisent le dossier du lanceur, puis rouvrez cette page."
             },
             "show26SpreadLighting": {
                 "label": "Pause plus courte avant les lancers (expérimental)",
@@ -4051,10 +4051,10 @@
                 "failed": "No funcionó. No se cambió nada.",
                 "another": "Esta partida ahora contiene otra carrera, así que ya no se puede volver.",
                 "interrupted": "El cambio se interrumpió.",
-                "notice": "El cambio se interrumpió.",
-                "noticeUndo": "¿Quieres volver a tu carrera del {{date}}? Se pierden los partidos jugados desde entonces.",
+                "notice": "Es posible que el cambio de tus tokens se haya interrumpido.",
+                "noticeUndo": "Si tu carrera falta o parece más antigua de lo que debería, elige Deshacer para volver a tu carrera del {{date}}.",
                 "aside": "",
-                "held": "No se puede leer esta carrera. No se cambió nada."
+                "held": "Deshacer no está disponible ahora. Cierra otros programas que usen la carpeta del iniciador y vuelve a abrir esta página."
             },
             "show26SpreadLighting": {
                 "label": "Pausa más corta antes de los lanzamientos (experimental)",
@@ -5758,10 +5758,10 @@
                 "failed": "Не получилось. Ничего не изменено.",
                 "another": "В этом сохранении теперь другая карьера, поэтому вернуться уже нельзя.",
                 "interrupted": "Изменение было прервано.",
-                "notice": "Изменение было прервано.",
-                "noticeUndo": "Вернуться к вашей карьере ({{date}})? Матчи, сыгранные с тех пор, будут потеряны.",
+                "notice": "Возможно, изменение токенов было прервано.",
+                "noticeUndo": "Если карьера пропала или выглядит старее, чем должна быть, нажмите «Вернуть как было», чтобы вернуться к карьере от {{date}}.",
                 "aside": "",
-                "held": "Эту карьеру не удаётся прочитать. Ничего не изменено."
+                "held": "Сейчас вернуть как было нельзя. Закройте другие программы, которые используют папку лаунчера, и откройте эту страницу снова."
             },
             "show26SpreadLighting": {
                 "label": "Пауза перед подачами короче (экспериментально)",
