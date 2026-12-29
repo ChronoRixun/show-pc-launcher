@@ -160,18 +160,18 @@ test('Tokens: only whole numbers from 0 to 25,000 are saved', async () => {
         view.id('tokens-save').click();
         await settle(view);
     };
-    for (const value of ['', ' ', '-1', '25001', '25,001', '2.5', '2,5', '1e3', 'x', '99999999', '1,000,000', '0x10']) {
+    for (const value of ['', ' ', '-1', '25001', '25,001', '25.001', '2.5', '2,5', '1e3', 'x', '99999999', '1,000,000', '0x10']) {
         await ask(value);
         assert.equal(view.id('tokens-dialog').hidden, false, value);
         assert.equal(view.id('tokens-error').hidden, false, value);
         assert.equal(view.id('tokens-error').textContent, approved.en.number);
     }
     assert.equal(view.sent('set-show26-tokens').length, 0);
-    for (const value of ['0', ' 500 ', '25000', '25,000', '25 000', '25\u202f000']) {
+    for (const value of ['0', ' 500 ', '25000', '25,000', '25.000', '25 000', '25\u202f000']) {
         await ask(value);
         assert.equal(view.id('tokens-dialog').hidden, true, value);
     }
-    assert.deepEqual(view.sent('set-show26-tokens').map(({ tokens }) => tokens), ['0', '500', '25000', '25000', '25000', '25000']);
+    assert.deepEqual(view.sent('set-show26-tokens').map(({ tokens }) => tokens), ['0', '500', '25000', '25000', '25000', '25000', '25000']);
     // Cancel changes nothing, and the next window starts with the usual number and no error.
     await ask('x');
     view.id('tokens-cancel').click();
@@ -183,7 +183,7 @@ test('Tokens: only whole numbers from 0 to 25,000 are saved', async () => {
     view.id('tokens-number').dispatchEvent(new view.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await settle(view);
     assert.equal(view.id('tokens-dialog').hidden, true);
-    assert.equal(view.sent('set-show26-tokens').length, 6);
+    assert.equal(view.sent('set-show26-tokens').length, 7);
 });
 
 test('Tokens: several careers in their order, a damaged one says so and nothing is sent', async () => {

@@ -2,7 +2,7 @@
 
 ## 1.9.17-beta.4 (Beta)
 
-- **MLB The Show 26, Road to the Show tokens:** in **MLB The Show 26 > Settings** you can set the tokens of a career, from 0 to 25,000, and spend them in the game. **Undo** brings back the career from before. The launcher makes a checked copy first and never deletes a career.
+- **MLB The Show 26, Road to the Show tokens:** in **MLB The Show 26 > Settings** you can set the tokens of a career, from 0 to 25,000, and spend them in the game. **Undo** brings back the career from before. The launcher makes a checked copy first and never deletes a career. It needs MLB The Show 26 0.1.18 or newer.
 - **Console tags:** every game shows in the menu and on its page which console it comes from: PS3, PS4 or PS5. The idea came from Kelvin Quida.
 - **Window size:** the setting "Resolution" of MLB The Show 20 to 24 and International Classic is now called what it is. It sets the size of the game's window; full screen uses the desktop's size. Your choice stays as it was.
 - **Small windows:** the menu on the left scrolls when it doesn't fit, and the top of a game's page is no longer cut off.

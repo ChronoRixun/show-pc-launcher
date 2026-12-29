@@ -2492,8 +2492,8 @@
                 resolve(value);
             };
             const save = () => {
-                // "25,000" and "25 000" as well, but not "2,5".
-                const digits = input.value.trim().replace(/[,\s](?=\d{3}(\D|$))/g, '');
+                // "25,000", "25.000" and "25 000" as well, but not "2,5".
+                const digits = input.value.trim().replace(/[.,\s](?=\d{3}(\D|$))/g, '');
                 if (/^\d{1,6}$/.test(digits) && Number(digits) <= mostTokens) return finish(Number(digits));
                 status('tokens-error', t('show26Tokens.number'));
                 input.focus();
