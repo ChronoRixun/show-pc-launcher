@@ -3,6 +3,7 @@ const { page, test } = require('./harness');
 
 const expected = {
     en: {
+        controls: "Controls",
         title: "Playing with keyboard and mouse",
         intro: "A controller works best. These keys work right now:",
         button: "In the game",
@@ -16,6 +17,7 @@ const expected = {
         ]
     },
     es: {
+        controls: "Controles",
         title: "Jugar con teclado y ratón",
         intro: "Con mando se juega mejor. Estas teclas funcionan ahora mismo:",
         button: "En el juego",
@@ -29,6 +31,7 @@ const expected = {
         ]
     },
     fr: {
+        controls: "Commandes",
         title: "Jouer au clavier et à la souris",
         intro: "La manette reste le meilleur choix. Ces touches fonctionnent dès maintenant :",
         button: "Dans le jeu",
@@ -42,6 +45,7 @@ const expected = {
         ]
     },
     ru: {
+        controls: "Управление",
         title: "Игра с клавиатурой и мышью",
         intro: "Удобнее всего играть с геймпадом. Сейчас работают эти клавиши:",
         button: "В игре",
@@ -81,7 +85,7 @@ const older = {
     "es": [
         "Atención: aquí, Intro es ✕. En los juegos anteriores es Options.",
         "Atención: aquí, Intro es Options. En MLB The Show 26 es ✕.",
-        "Estas son las teclas de serie. Si las has cambiado, valen las tuyas.",
+        "Estas son las teclas predeterminadas. Si las has cambiado, se usan las que elegiste.",
         [
             "Espacio",
             "C",
@@ -121,7 +125,7 @@ const older = {
     "ru": [
         "Внимание: здесь Enter — это ✕. В более ранних играх это Options.",
         "Внимание: здесь Enter — это Options. В MLB The Show 26 это ✕.",
-        "Это клавиши по умолчанию. Если вы их меняли, действуют ваши.",
+        "Здесь указаны клавиши по умолчанию. Если вы изменили назначение клавиш, действуют ваши настройки.",
         [
             "Пробел",
             "C",
@@ -168,7 +172,9 @@ test('Keyboard list: closed at first, on every own game with a known table', asy
     assert.equal(panel.tagName, 'DETAILS');
     assert.equal(panel.hidden, false);
     assert.equal(panel.open, false);
-    assert.ok(id('game-page').contains(panel));
+    assert.ok(id('game-settings-page').contains(panel), 'in the settings of the game, not on its page');
+    const boxes = [...id('game-settings-page').querySelectorAll('.panel')].map(box => box.id);
+    assert.equal(boxes.indexOf('game-keys'), boxes.indexOf('game-settings-graphics') + 1, 'right below Graphics');
     panel.querySelector('summary').click();
     assert.equal(panel.open, true);
     for (const game of games) {
@@ -192,7 +198,8 @@ test('Keyboard list: all four languages update the open table and its surroundin
             await clock.advance(0);
         }
         assert.equal(panel.open, true);
-        assert.deepEqual(text('summary'), [words.title]);
+        assert.deepEqual(text('summary'), [words.controls]);
+        assert.deepEqual(text('h3'), [words.title]);
         assert.deepEqual(text('p'), [words.intro, older[language][0], words.layout]);
         assert.deepEqual(text('thead th[scope="col"]'), [words.button, words.key]);
         const rows = [...panel.querySelectorAll('tbody tr')];

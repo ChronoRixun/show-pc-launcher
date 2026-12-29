@@ -4,6 +4,7 @@
     const translations = {
         "en": {
             "keys": {
+                "controls": "Controls",
                 "title": "Playing with keyboard and mouse",
                 "intro": "A controller works best. These keys work right now:",
                 "button": "In the game",
@@ -1748,6 +1749,7 @@
         },
         "fr": {
             "keys": {
+                "controls": "Commandes",
                 "title": "Jouer au clavier et à la souris",
                 "intro": "La manette reste le meilleur choix. Ces touches fonctionnent dès maintenant :",
                 "button": "Dans le jeu",
@@ -3492,6 +3494,7 @@
         },
         "es": {
             "keys": {
+                "controls": "Controles",
                 "title": "Jugar con teclado y ratón",
                 "intro": "Con mando se juega mejor. Estas teclas funcionan ahora mismo:",
                 "button": "En el juego",
@@ -3513,7 +3516,7 @@
                 "wheel": "rueda del ratón (izquierda y derecha)",
                 "enter26": "Atención: aquí, Intro es ✕. En los juegos anteriores es Options.",
                 "enterOlder": "Atención: aquí, Intro es Options. En MLB The Show 26 es ✕.",
-                "asTheyCome": "Estas son las teclas de serie. Si las has cambiado, valen las tuyas."
+                "asTheyCome": "Estas son las teclas predeterminadas. Si las has cambiado, se usan las que elegiste."
             },
             "cover": {
                 "title": "Imagen de portada",
@@ -5236,6 +5239,7 @@
         },
         "ru": {
             "keys": {
+                "controls": "Управление",
                 "title": "Игра с клавиатурой и мышью",
                 "intro": "Удобнее всего играть с геймпадом. Сейчас работают эти клавиши:",
                 "button": "В игре",
@@ -5257,7 +5261,7 @@
                 "wheel": "колесо мыши (влево и вправо)",
                 "enter26": "Внимание: здесь Enter — это ✕. В более ранних играх это Options.",
                 "enterOlder": "Внимание: здесь Enter — это Options. В MLB The Show 26 это ✕.",
-                "asTheyCome": "Это клавиши по умолчанию. Если вы их меняли, действуют ваши."
+                "asTheyCome": "Здесь указаны клавиши по умолчанию. Если вы изменили назначение клавиш, действуют ваши настройки."
             },
             "cover": {
                 "title": "Обложка",
