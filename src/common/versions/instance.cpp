@@ -17,7 +17,8 @@ namespace versions
                 // The browser handler puts this property on the launcher window and its
                 // children. Match the root only, regardless of the executable's folder.
                 if (GetPropA(window, brand::prop_root_window) != window ||
-                    GetPropA(window, brand::prop_closing) || !IsWindowVisible(window)) return TRUE;
+                    GetPropA(window, brand::prop_closing) ||
+                    (!IsWindowVisible(window) && !GetPropA(window, brand::prop_in_tray))) return TRUE;
                 *reinterpret_cast<HWND*>(context) = window;
                 return FALSE;
             }, reinterpret_cast<LPARAM>(&result));

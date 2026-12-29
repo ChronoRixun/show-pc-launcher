@@ -2436,6 +2436,7 @@
         $('offline').checked = !!saved.offlineSaved;
         $('developer-versus').checked = !!saved.developerVersus;
         $('minimize-on-play').checked = saved.minimizeOnPlay === true;
+        $('minimize-to-tray').checked = saved.minimizeToTray === true;
         $('developer-versus').disabled = !!saved.testInstance;
         if (state.page === 'gameSettings') {
             $('game-settings-lede').textContent = t('settings.onlyGame', { game: cur().desc.displayName });
@@ -3281,6 +3282,7 @@
         bind('fullscreen', 'change', () => save('fullscreen', String($('fullscreen').checked)));
         bind('discord-presence', 'change', () => save('discordPresence', String($('discord-presence').checked)));
         bind('minimize-on-play', 'change', () => save('minimizeOnPlay', String($('minimize-on-play').checked)));
+        bind('minimize-to-tray', 'change', () => save('minimizeToTray', String($('minimize-to-tray').checked)));
         bind('discord-presence-notice-dismiss', 'click', async () => {
             state.presenceNotice = false;
             if (state.settings) state.settings.discordPresenceNotice = false;

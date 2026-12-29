@@ -1050,7 +1050,7 @@ if (process.env.LAUNCHER_CARD_UI_EVIDENCE === '1') {
 
 test('Settings groups controls by the player tasks in every language', async () => {
     const expected = [
-        ['settings-all-games', ['player-name', 'fullscreen', 'discord-presence', 'minimize-on-play']],
+        ['settings-all-games', ['player-name', 'fullscreen', 'discord-presence', 'minimize-on-play', 'minimize-to-tray']],
         ['settings-launcher', ['language', 'channel', 'check-parts', 'offline', 'location', 'switch-mode']],
         ['settings-advanced', ['settings-unpacker-path', 'import-source', 'import-show23-pc',
             'import-show23-pc-pick', 'use-this-copy', 'developer-versus']]
