@@ -19,7 +19,13 @@
                 "leftMouse": "Left mouse button",
                 "rightMouse": "Right mouse button",
                 "backspace": "Backspace",
-                "layout": "Letters are for a US keyboard. On other keyboards, press the key in the same place."
+                "layout": "Letters are for a US keyboard. On other keyboards, press the key in the same place.",
+                "touchpadOne": "Touchpad",
+                "leftShift": "Left Shift",
+                "wheel": "mouse wheel (left and right)",
+                "enter26": "Watch out: here, Enter is ✕. In the older games it's Options.",
+                "enterOlder": "Watch out: here, Enter is Options. In MLB The Show 26 it's ✕.",
+                "asTheyCome": "These are the keys as they come. If you've changed them yourself, yours count."
             },
             "cover": {
                 "title": "Cover picture",
@@ -1757,7 +1763,13 @@
                 "leftMouse": "Bouton gauche de la souris",
                 "rightMouse": "Bouton droit de la souris",
                 "backspace": "Retour arrière",
-                "layout": "Les lettres sont celles d'un clavier américain. Sur un autre clavier, appuyez sur la touche située au même endroit."
+                "layout": "Les lettres sont celles d'un clavier américain. Sur un autre clavier, appuyez sur la touche située au même endroit.",
+                "touchpadOne": "Pavé tactile",
+                "leftShift": "Maj gauche",
+                "wheel": "molette de la souris (gauche et droite)",
+                "enter26": "Attention : ici, Entrée correspond à ✕. Dans les jeux plus anciens, c'est Options.",
+                "enterOlder": "Attention : ici, Entrée correspond à Options. Dans MLB The Show 26, c'est ✕.",
+                "asTheyCome": "Ce sont les touches d'origine. Si vous les avez modifiées, ce sont les vôtres qui comptent."
             },
             "cover": {
                 "title": "Image de couverture",
@@ -3495,7 +3507,13 @@
                 "leftMouse": "Botón izquierdo del ratón",
                 "rightMouse": "Botón derecho del ratón",
                 "backspace": "Retroceso",
-                "layout": "Las letras son las de un teclado de EE. UU. En otros teclados, pulsa la tecla que está en el mismo sitio."
+                "layout": "Las letras son las de un teclado de EE. UU. En otros teclados, pulsa la tecla que está en el mismo sitio.",
+                "touchpadOne": "Panel táctil",
+                "leftShift": "Mayús izquierda",
+                "wheel": "rueda del ratón (izquierda y derecha)",
+                "enter26": "Atención: aquí, Intro es ✕. En los juegos anteriores es Options.",
+                "enterOlder": "Atención: aquí, Intro es Options. En MLB The Show 26 es ✕.",
+                "asTheyCome": "Estas son las teclas de serie. Si las has cambiado, valen las tuyas."
             },
             "cover": {
                 "title": "Imagen de portada",
@@ -5233,7 +5251,13 @@
                 "leftMouse": "Левая кнопка мыши",
                 "rightMouse": "Правая кнопка мыши",
                 "backspace": "Backspace",
-                "layout": "Буквы указаны для американской клавиатуры. Если у вас другая раскладка, нажимайте клавиши в тех же местах."
+                "layout": "Буквы указаны для американской клавиатуры. Если у вас другая раскладка, нажимайте клавиши в тех же местах.",
+                "touchpadOne": "Сенсорная панель",
+                "leftShift": "Левый Shift",
+                "wheel": "колесо мыши (влево и вправо)",
+                "enter26": "Внимание: здесь Enter — это ✕. В более ранних играх это Options.",
+                "enterOlder": "Внимание: здесь Enter — это Options. В MLB The Show 26 это ✕.",
+                "asTheyCome": "Это клавиши по умолчанию. Если вы их меняли, действуют ваши."
             },
             "cover": {
                 "title": "Обложка",

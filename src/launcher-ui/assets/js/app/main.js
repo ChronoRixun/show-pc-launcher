@@ -461,6 +461,7 @@
         $('game-console').textContent = desc.console || '';
         $('game-console').hidden = !desc.console;
         paintAboutPort(desc);
+        paintKeyboardList();
         $('setup-back').textContent = desc.displayName;
         $('mods-back').textContent = desc.displayName;
         $('game-settings-back').textContent = desc.displayName;
@@ -586,31 +587,51 @@
         }
     }
 
+    // The keys the engines come with. Shows 20 to 24 share one engine and one table, Show 26 has its own.
     function paintKeyboardList() {
+        const key = cur()?.desc.key;
+        const older = ['show20', 'show21', 'show22', 'show23', 'show24', 'show24intl'].includes(key);
+        $('game-keys').hidden = !older && key !== 'show26';
+        if ($('game-keys').hidden) return;
         const sign = (symbol, name) => `<span role="img" aria-label="${name}">${symbol}</span>`;
-        const key = label => `<kbd>${label}</kbd>`;
-        const rows = [
-            [sign('✕', 'Cross'), t('keys.or').replace('{a}', key(t('keys.enter'))).replace('{b}', key(t('keys.space')))],
-            [sign('○', 'Circle'), key('C')],
-            [sign('△', 'Triangle'), key('I')],
+        const kbd = (...labels) => labels.map(label => `<kbd>${label}</kbd>`).join(' ');
+        const or = (a, b) => t('keys.or').replace('{a}', a).replace('{b}', b);
+        const rows = older ? [
+            [sign('✕', 'Cross'), kbd(t('keys.space'))],
+            [sign('○', 'Circle'), kbd('C')],
+            [sign('△', 'Triangle'), kbd('E')],
+            [sign('□', 'Square'), kbd('F')],
+            ['Options', kbd(t('keys.enter'))],
+            ['L1 / R1', kbd('Q') + ' / ' + kbd('G')],
+            ['L2 / R2', t('keys.rightMouse') + ' / ' + t('keys.leftMouse')],
+            ['L3 / R3', kbd(t('keys.leftShift')) + ' / ' + kbd('V')],
+            [t('keys.dpad'), or(kbd(t('keys.arrows')), t('keys.wheel'))],
+            [t('keys.leftStick'), kbd('W', 'A', 'S', 'D')],
+            [t('keys.rightStick'), kbd('I', 'J', 'K', 'L')],
+            [t('keys.touchpadOne'), kbd('Tab')]
+        ] : [
+            [sign('✕', 'Cross'), or(kbd(t('keys.enter')), kbd(t('keys.space')))],
+            [sign('○', 'Circle'), kbd('C')],
+            [sign('△', 'Triangle'), kbd('I')],
             [sign('□', 'Square'), t('keys.leftMouse')],
-            ['Options', key('Esc')],
-            ['L1 / R1', key('Q') + ' / ' + key('E')],
-            ['L2 / R2', key('R') + ' / ' + t('keys.rightMouse')],
-            ['L3 / R3', key('Shift') + ' / ' + key('Ctrl')],
-            [t('keys.dpad'), key(t('keys.arrows'))],
-            [t('keys.leftStick'), ['W', 'A', 'S', 'D'].map(key).join(' ')],
-            [t('keys.rightStick'), ['T', 'F', 'G', 'H'].map(key).join(' ')],
-            [t('keys.touchpad'), key(t('keys.backspace')) + ' / ' + key('Tab')]
+            ['Options', kbd('Esc')],
+            ['L1 / R1', kbd('Q') + ' / ' + kbd('E')],
+            ['L2 / R2', kbd('R') + ' / ' + t('keys.rightMouse')],
+            ['L3 / R3', kbd('Shift') + ' / ' + kbd('Ctrl')],
+            [t('keys.dpad'), kbd(t('keys.arrows'))],
+            [t('keys.leftStick'), kbd('W', 'A', 'S', 'D')],
+            [t('keys.rightStick'), kbd('T', 'F', 'G', 'H')],
+            [t('keys.touchpad'), kbd(t('keys.backspace')) + ' / ' + kbd('Tab')]
         ];
-        $('show26-key-rows').innerHTML = rows.map(([button, input]) =>
+        $('game-key-rows').innerHTML = rows.map(([button, input]) =>
             `<tr><th scope="row">${button}</th><td>${input}</td></tr>`).join('');
+        $('game-keys-enter').textContent = t(older ? 'keys.enterOlder' : 'keys.enter26');
+        $('game-keys-note').textContent = (older ? t('keys.asTheyCome') + ' ' : '') + t('keys.layout');
     }
 
     function paintHome() {
         const tile = cur();
         if (!tile) return;
-        $('show26-keys').hidden = tile.desc.key !== 'show26';
         const game = tile.game;
         const features = tile.desc.features;
         const preview = !!features.preview;

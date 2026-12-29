@@ -56,6 +56,90 @@ const expected = {
     }
 };
 
+// Shows 20 to 24 share one engine and one table: [Enter in Show 26, Enter here, note, keys, touchpad].
+const older = {
+    "en": [
+        "Watch out: here, Enter is ✕. In the older games it's Options.",
+        "Watch out: here, Enter is Options. In MLB The Show 26 it's ✕.",
+        "These are the keys as they come. If you've changed them yourself, yours count.",
+        [
+            "Space",
+            "C",
+            "E",
+            "F",
+            "Enter",
+            "Q / G",
+            "Right mouse button / Left mouse button",
+            "Left Shift / V",
+            "Arrow keys or mouse wheel (left and right)",
+            "W A S D",
+            "I J K L",
+            "Tab"
+        ],
+        "Touchpad"
+    ],
+    "es": [
+        "Atención: aquí, Intro es ✕. En los juegos anteriores es Options.",
+        "Atención: aquí, Intro es Options. En MLB The Show 26 es ✕.",
+        "Estas son las teclas de serie. Si las has cambiado, valen las tuyas.",
+        [
+            "Espacio",
+            "C",
+            "E",
+            "F",
+            "Intro",
+            "Q / G",
+            "Botón derecho del ratón / Botón izquierdo del ratón",
+            "Mayús izquierda / V",
+            "Teclas de flecha o rueda del ratón (izquierda y derecha)",
+            "W A S D",
+            "I J K L",
+            "Tab"
+        ],
+        "Panel táctil"
+    ],
+    "fr": [
+        "Attention : ici, Entrée correspond à ✕. Dans les jeux plus anciens, c'est Options.",
+        "Attention : ici, Entrée correspond à Options. Dans MLB The Show 26, c'est ✕.",
+        "Ce sont les touches d'origine. Si vous les avez modifiées, ce sont les vôtres qui comptent.",
+        [
+            "Espace",
+            "C",
+            "E",
+            "F",
+            "Entrée",
+            "Q / G",
+            "Bouton droit de la souris / Bouton gauche de la souris",
+            "Maj gauche / V",
+            "Touches fléchées ou molette de la souris (gauche et droite)",
+            "W A S D",
+            "I J K L",
+            "Tab"
+        ],
+        "Pavé tactile"
+    ],
+    "ru": [
+        "Внимание: здесь Enter — это ✕. В более ранних играх это Options.",
+        "Внимание: здесь Enter — это Options. В MLB The Show 26 это ✕.",
+        "Это клавиши по умолчанию. Если вы их меняли, действуют ваши.",
+        [
+            "Пробел",
+            "C",
+            "E",
+            "F",
+            "Enter",
+            "Q / G",
+            "Правая кнопка мыши / Левая кнопка мыши",
+            "Левый Shift / V",
+            "Стрелки или колесо мыши (влево и вправо)",
+            "W A S D",
+            "I J K L",
+            "Tab"
+        ],
+        "Сенсорная панель"
+    ]
+};
+
 async function open() {
     const settings = { language: 'en', lastGame: 'show26' };
     const games = ['show20', 'show21', 'show22', 'show23', 'show24', 'show24intl', 'fixture', 'show26'];
@@ -76,10 +160,10 @@ async function open() {
     });
     await view.clock.advance(0);
     const id = name => view.document.getElementById(name);
-    return { ...view, id, games, panel: id('show26-keys') };
+    return { ...view, id, games, panel: id('game-keys') };
 }
 
-test('Keyboard list: closed initially and visible only on the Show 26 game page', async () => {
+test('Keyboard list: closed at first, on every own game with a known table', async () => {
     const { id, clock, games, panel } = await open();
     assert.equal(panel.tagName, 'DETAILS');
     assert.equal(panel.hidden, false);
@@ -90,7 +174,10 @@ test('Keyboard list: closed initially and visible only on the Show 26 game page'
     for (const game of games) {
         id(game).click();
         await clock.advance(0);
-        assert.equal(panel.hidden, game !== 'show26', game);
+        assert.equal(panel.hidden, game === 'fixture', game);
+        if (game === 'fixture') continue;
+        const row = [...panel.querySelectorAll('tbody tr')].find(line => /Enter/.test(line.textContent));
+        assert.equal(row.querySelector('th').textContent, game === 'show26' ? '✕' : 'Options', game);
     }
 });
 
@@ -106,7 +193,7 @@ test('Keyboard list: all four languages update the open table and its surroundin
         }
         assert.equal(panel.open, true);
         assert.deepEqual(text('summary'), [words.title]);
-        assert.deepEqual(text('p'), [words.intro, words.layout]);
+        assert.deepEqual(text('p'), [words.intro, older[language][0], words.layout]);
         assert.deepEqual(text('thead th[scope="col"]'), [words.button, words.key]);
         const rows = [...panel.querySelectorAll('tbody tr')];
         assert.deepEqual(rows.map(row => [row.querySelector('th[scope="row"]').textContent,
@@ -119,5 +206,16 @@ test('Keyboard list: all four languages update the open table and its surroundin
             'W', 'A', 'S', 'D', 'T', 'F', 'G', 'H', words.rows[11][1].split(' / ')[0], 'Tab'
         ]);
         assert.doesNotMatch(panel.textContent, /keys\.|\{[ab]\}/);
+
+        id('show23').click();
+        await clock.advance(0);
+        const [, enter, note, keys, touchpad] = older[language];
+        assert.deepEqual(text('p'), [words.intro, enter, note + ' ' + words.layout]);
+        assert.deepEqual(text('tbody td'), keys, language);
+        assert.deepEqual(text('tbody th'), ['✕', '○', '△', '□', 'Options', 'L1 / R1', 'L2 / R2', 'L3 / R3',
+            words.rows[8][0], words.rows[9][0], words.rows[10][0], touchpad]);
+        assert.doesNotMatch(panel.textContent, /keys\.|\{[ab]\}/);
+        id('show26').click();
+        await clock.advance(0);
     }
 });
