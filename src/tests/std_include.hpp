@@ -26,3 +26,6 @@ using namespace std::literals;
 #endif
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>
+
+// The launcher's icon in its resource file; the tests never load it.
+#define IDI_ICON_1 102

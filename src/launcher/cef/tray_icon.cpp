@@ -1,6 +1,8 @@
 #include <std_include.hpp>
 #include "tray_icon.hpp"
 #include <brand.hpp>
+#include <shobjidl.h>
+#include <wrl/client.h>
 
 namespace cef
 {
@@ -28,9 +30,10 @@ namespace cef
         }
     }
 
-    bool tray_icon::add(HWND window)
+    bool tray_icon::icon(HWND window, bool shown)
     {
         auto data = icon_data(window);
+        if (!shown) return Shell_NotifyIconW(NIM_DELETE, &data) != FALSE;
         data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         data.uCallbackMessage = icon_message;
         data.hIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_ICON_1), IMAGE_ICON,
@@ -41,6 +44,14 @@ namespace cef
         return added;
     }
 
+    bool tray_icon::taskbar_button(HWND window, bool shown)
+    {
+        Microsoft::WRL::ComPtr<ITaskbarList> taskbar;
+        if (FAILED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&taskbar))) ||
+            FAILED(taskbar->HrInit())) return false;
+        return SUCCEEDED(shown ? taskbar->AddTab(window) : taskbar->DeleteTab(window));
+    }
+
     void tray_icon::minimized(HWND window) const
     {
         if (!shown_) PostMessageW(window, hide_message, 0, 0);
@@ -49,11 +60,20 @@ namespace cef
     void tray_icon::hide(HWND window)
     {
         if (shown_ || !IsIconic(window) || GetPropA(window, brand::prop_closing)) return;
-        // Without an icon there is no way back, so the window then stays in the taskbar.
-        if (!add(window)) return;
-        shown_ = true;
-        SetPropA(window, brand::prop_in_tray, reinterpret_cast<HANDLE>(1));
-        ShowWindow(window, SW_HIDE);
+        install(window);
+    }
+
+    void tray_icon::install(HWND window)
+    {
+        shown_ = icon(window, true);
+        if (!shown_)
+        {
+            taskbar_button(window, true);
+            return;
+        }
+        // Only the button goes. The window stays minimized, not hidden: a second start looks for a visible window,
+        // and the show-pc.exe outside the versions folder may be older than this launcher.
+        if (!taskbar_button(window, false)) remove(window);
     }
 
     void tray_icon::restored(HWND window)
@@ -65,9 +85,8 @@ namespace cef
     {
         if (!shown_) return;
         shown_ = false;
-        RemovePropA(window, brand::prop_in_tray);
-        auto data = icon_data(window);
-        Shell_NotifyIconW(NIM_DELETE, &data);
+        icon(window, false);
+        taskbar_button(window, true);
     }
 
     bool tray_icon::handle(HWND window, UINT message, LPARAM l_param)
@@ -86,11 +105,11 @@ namespace cef
             }
             return true;
         }
-        if (message == taskbar_created() && shown_ && !add(window))
+        if (message == taskbar_created() && shown_)
         {
-            // The icon cannot come back: put the window back in the taskbar.
-            remove(window);
-            ShowWindow(window, SW_SHOWMINNOACTIVE);
+            // A DPI change can broadcast this while the old icon is still present.
+            icon(window, false);
+            install(window);
         }
         return false;
     }

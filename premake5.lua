@@ -292,7 +292,7 @@ if _OPTIONS["update-fixture"] then defines {"LAUNCHER_UPDATE_FIXTURE"} end
 if _OPTIONS["test-hooks"] then defines {"LAUNCHER_BUILD_TEST_HOOKS"} end
 kind "ConsoleApp"
 language "C++"
-files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp", "./src/launcher/versioned_start.cpp",
+files {"./src/tests/**.hpp", "./src/tests/**.cpp", "./src/bootstrap/process.cpp", "./src/launcher/versioned_start.cpp", "./src/launcher/cef/tray_icon.cpp",
        "./src/launcher/games/show23.cpp", "./src/launcher/games/dry_run.cpp", "./src/launcher/games/fixture.cpp",
        "./src/launcher/games/show24.cpp", "./src/launcher/games/show24/show24.cpp", "./src/launcher/games/show24/online.cpp", "./src/launcher/games/show24/faces.cpp", "./src/launcher/test_hooks/test_env.cpp", "./src/launcher/games/show26.cpp", "./src/launcher/games/start_over.cpp",
        "./src/launcher/games/show26_card_progress.cpp", "./src/launcher/games/show26_prepare_progress.cpp",

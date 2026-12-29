@@ -189,8 +189,7 @@ namespace cef
 
     void cef_ui_handler::watch_game(HWND window, show23::input_paths::handle process)
     {
-        if ((!IsWindowVisible(window) && !GetPropA(window, brand::prop_in_tray)) ||
-            GetPropA(window, brand::prop_closing)) return;
+        if (!IsWindowVisible(window) || GetPropA(window, brand::prop_closing)) return;
         const auto pid = GetProcessId(process.get());
         if (!pid || WaitForSingleObject(process.get(), 0) != WAIT_TIMEOUT) return;
         if (watched_games_.empty() && !SetTimer(window, play_window_timer, 100, nullptr)) return;

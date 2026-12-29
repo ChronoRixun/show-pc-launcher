@@ -2251,10 +2251,7 @@ namespace commands
         });
         ui.add_command("confirm-launcher-started", [&ui](const auto&, auto&)
         {
-            // A window the player already sent to the tray has been shown too.
-            const auto window = ui.get_window();
-            if (versioned_start::layout() && (IsWindowVisible(window) || GetPropA(window, brand::prop_in_tray)))
-                versioned_start::confirm();
+            if (versioned_start::layout() && IsWindowVisible(ui.get_window())) versioned_start::confirm();
         });
         ui.add_command("get-startup", [](const auto&, rapidjson::Document& response)
         {
