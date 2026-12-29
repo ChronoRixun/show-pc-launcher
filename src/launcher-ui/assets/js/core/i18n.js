@@ -647,8 +647,8 @@
                 "help": "The stadium lighting can change up to a few minutes of game time late. Applies the next time you Play."
             },
             "resolution": {
-                "label": "Resolution",
-                "help": "Higher looks sharper; the game's frame rate is mostly limited by the processor.",
+                "label": "Window size",
+                "help": "Choose the size when the game opens in a window. Full screen uses your desktop size.",
                 "720p": "720p (1280×720)",
                 "1080p": "1080p (1920×1080)"
             },
@@ -2354,8 +2354,8 @@
                 "help": "L’éclairage du stade peut changer avec quelques minutes de retard dans le jeu. Ce réglage s’applique la prochaine fois que vous appuyez sur Jouer."
             },
             "resolution": {
-                "label": "Résolution",
-                "help": "Une résolution plus élevée donne une image plus nette. La fréquence d’images du jeu dépend surtout du processeur.",
+                "label": "Taille de la fenêtre",
+                "help": "Choisissez la taille de la fenêtre à l’ouverture du jeu. En plein écran, c’est la taille du bureau qui est utilisée.",
                 "720p": "720p (1280×720)",
                 "1080p": "1080p (1920×1080)"
             },
@@ -4061,8 +4061,8 @@
                 "help": "La iluminación del estadio puede cambiar con unos minutos de retraso en el tiempo del partido. Se aplica la próxima vez que pulses Jugar."
             },
             "resolution": {
-                "label": "Resolución",
-                "help": "Una resolución más alta da una imagen más nítida. La frecuencia de fotogramas del juego depende sobre todo del procesador.",
+                "label": "Tamaño de la ventana",
+                "help": "Elige el tamaño de la ventana al abrir el juego. En pantalla completa se usa el tamaño del escritorio.",
                 "720p": "720p (1280×720)",
                 "1080p": "1080p (1920×1080)"
             },
@@ -5768,8 +5768,8 @@
                 "help": "Освещение стадиона может меняться с задержкой в несколько минут игрового времени. Настройка вступит в силу при следующем нажатии кнопки «Играть»."
             },
             "resolution": {
-                "label": "Разрешение",
-                "help": "При более высоком разрешении изображение чётче. Частота кадров в игре в основном зависит от процессора.",
+                "label": "Размер окна",
+                "help": "Выберите размер окна, в котором открывается игра. В полноэкранном режиме используется размер рабочего стола.",
                 "720p": "720p (1280×720)",
                 "1080p": "1080p (1920×1080)"
             },

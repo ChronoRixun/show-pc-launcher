@@ -1013,10 +1013,10 @@ test('Game Settings uses short graphics labels in all four languages', async () 
     const fullscreen = view.document.querySelector('label[for="fullscreen"]');
     const render = view.document.querySelector('label[for="show26-render-size"]');
     for (const [language, size, switchLabel, renderLabel] of [
-        ['en', 'Resolution', 'Fullscreen', 'Render size'],
-        ['fr', 'Résolution', 'Plein écran', 'Résolution de rendu'],
-        ['es', 'Resolución', 'Pantalla completa', 'Resolución de renderizado'],
-        ['ru', 'Разрешение', 'Полноэкранный режим', 'Разрешение рендеринга']
+        ['en', 'Window size', 'Fullscreen', 'Render size'],
+        ['fr', 'Taille de la fenêtre', 'Plein écran', 'Résolution de rendu'],
+        ['es', 'Tamaño de la ventana', 'Pantalla completa', 'Resolución de renderizado'],
+        ['ru', 'Размер окна', 'Полноэкранный режим', 'Разрешение рендеринга']
     ]) {
         view.window.LauncherI18n.setLanguage(language);
         view.window.LauncherI18n.applyStaticTranslations();

@@ -261,7 +261,7 @@ namespace support
             // Resolve the validated setting against the same launcher channel shown in the header.
             game_channel_row(report, game_channel::channel_setting(game), launcher_channel);
             if (const auto resolution = show23::load_game_resolution(game.key))
-                report.row("resolution", "Resolution", {std::string(resolution->id)});
+                report.row("resolution", "Window size", {std::string(resolution->id)});
 
             const auto active = install ? parts::read_runtime(*install) : parts::installed_runtime{};
             for (const auto& [part, label] : {std::pair{parts::id::emulator, "engine"},

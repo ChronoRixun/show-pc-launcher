@@ -46,7 +46,7 @@ Save the ZIP files with your browser or download manager. Back in the launcher, 
 
 Press **Play**. The first launch prepares game files and can take a few minutes. The game creates fresh saves and shows its first-launch tutorial. **Stop** cancels preparation or Play. When you close the game, the local server stops too.
 
-Set the local player name, **Fullscreen**, **Minimize the launcher while a game runs**, and Discord status in **Settings > All games**. Start the player name with a letter (A–Z) and use 3 to 16 letters, digits, hyphens or underscores in total. When adjusting a saved or imported name, the launcher removes characters before the first letter and replaces spaces with underscores. If the resulting name is invalid, it uses the Windows account suggestion or **Player**. Home and Settings show the change until you save a name. On the page for MLB The Show 20, 21, 22, 23, 24 or International Classic, open **Settings > Graphics > Resolution**. Each game starts with your previously shared resolution, or **1080p (1920×1080)** by default. Choose **720p (1280×720)** for a smaller window. Fullscreen uses the desktop dimensions.
+Set the local player name, **Fullscreen**, **Minimize the launcher while a game runs**, and Discord status in **Settings > All games**. Start the player name with a letter (A–Z) and use 3 to 16 letters, digits, hyphens or underscores in total. When adjusting a saved or imported name, the launcher removes characters before the first letter and replaces spaces with underscores. If the resulting name is invalid, it uses the Windows account suggestion or **Player**. Home and Settings show the change until you save a name. On the page for MLB The Show 20, 21, 22, 23, 24 or International Classic, open **Settings > Graphics > Window size**. Each game starts with the size you chose before, or **1080p (1920×1080)** by default. Choose **720p (1280×720)** for a smaller window. Fullscreen uses the desktop dimensions.
 
 To remap controller buttons in Show 20, 23 or 24, edit `data\profiles\default\engine\input.ini` in the game's install folder. If the file is empty, Play restores the engine's default.
 
@@ -85,6 +85,19 @@ Inside each game's install folder:
 **MLB The Show 15** (by Kelvin Quida) keeps its saves and its Diamond Dynasty progress in the launcher's own data folder, under `outside-saves\show15`. **Open the saves folder** on its page shows it. Copy that folder before you delete or uninstall the launcher. During a game, **Exit** in the pause menu may not react. To leave early, press **Stop** on the game's page in the launcher; that game isn't saved then. After the last out you can leave as usual.
 
 Back up `data\profiles` together with the install's `manifests` folder to keep your progress and runtime records. Next to `show-pc.exe`, the launcher keeps its settings and embedded browser logs under `show-pc\user\`. **Support → Open logs folder** opens `show-pc\data\logs\`, which contains the launcher log.
+
+## MLB The Show 15
+
+How to play MLB The Show 15 (by Kelvin Quida):
+
+1. Open the launcher and pick **MLB The Show 15** on the left.
+2. Choose **Download**.
+3. Under **Your copy of the game**, use **Choose folder** for the unpacked folder that contains PS3_GAME, or **Choose .iso** for an .iso of your disc that isn't encrypted.
+4. The program also needs the decrypted EBOOT.ELF from your own copy. If it's in PS3_GAME\USRDIR or beside your .iso, leave the field empty.
+5. Choose **Check and use this copy**. The launcher tells you if it fits.
+6. Choose **Play**. The server for Diamond Dynasty starts and ends with the game, there's nothing to set up.
+
+**Open the saves folder** takes you to your saves.
 
 ## MLB The Show 20
 

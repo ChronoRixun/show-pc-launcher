@@ -51,7 +51,7 @@ MLB The Show 20 (CUSA17357) has its own install and runtime channel. Its Cards p
 
 ## Resolution
 
-The PS4 games read their own valid `resolution-<game key>`, then the old shared `show23-resolution`, then the default of 1080p. Changing Resolution in a game's Settings writes only its own key. Startup leaves the old key in place for earlier launchers. Import from show23-pc can still supply the shared starting value. Play, dry run and diagnostics use the same lookup.
+The PS4 games read their own valid `resolution-<game key>`, then the old shared `show23-resolution`, then the default of 1080p. Changing Window size in a game's Settings writes only its own key. Startup leaves the old key in place for earlier launchers. Import from show23-pc can still supply the shared starting value. Play, dry run and diagnostics use the same lookup.
 
 ## Card downloads
 

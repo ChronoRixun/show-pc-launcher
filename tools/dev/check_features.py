@@ -9141,7 +9141,7 @@ def support_diagnostics(work, exe, env, name):
         initial = report()
         expect([tree_digest(path) for path in watched], before)
         unconfigured = [
-            "Setup: not set up", "Game channel: follows launcher (beta)", "Resolution: 1080p",
+            "Setup: not set up", "Game channel: follows launcher (beta)", "Window size: 1080p",
             "Game engine: not installed", "Local server: not installed", "Profile: not installed",
         ]
         for title in titles[:4]:
@@ -9154,13 +9154,13 @@ def support_diagnostics(work, exe, env, name):
             expect(diagnostic_section(report(), titles[index]), unconfigured[:3] + [
                 f"Game engine: {version}", f"Local server: {version}", f"Profile: {version}"])
         expect(diagnostic_section(initial, "MLB The Show 24"), [
-            "Setup: set up", "Game channel: stable", "Resolution: 1080p", "Game engine: 0.8.1-beta.2",
+            "Setup: set up", "Game channel: stable", "Window size: 1080p", "Game engine: 0.8.1-beta.2",
             "Local server: not installed",
             "Profile: not installed", f"Show 24 pvp-events.json: present ({len(private.encode())} bytes)",
             "Show 24 pvp-battle-royale.json: absent",
         ])
         expect(diagnostic_section(initial, "MLB The Show 24 International Classic"), [
-            "Setup: missing or invalid", "Game channel: follows launcher (beta)", "Resolution: 1080p",
+            "Setup: missing or invalid", "Game channel: follows launcher (beta)", "Window size: 1080p",
             "Game engine: 0.7.2", "Local server: 0.7.2", "Profile: 0.7.1", "International Classic pack: build refused",
             "International Classic originals: not needed",
         ])
