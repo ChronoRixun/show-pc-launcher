@@ -740,7 +740,8 @@ test('Play stays enabled even when a card download holds the runtime lease', asy
 
 test('Cards shows the day the import finished on this PC, not the UTC day of its folder', async () => {
     // Finished at 18:12 on 28 Nov in Texas, which is already 29 Nov in UTC (the folder's name).
-    const zone = process.env.TZ;
+    // Deleting TZ leaves Node in the last zone: the zone goes back by its name.
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     process.env.TZ = 'America/Chicago';
     try {
         for (const [reply, day] of [
@@ -756,8 +757,7 @@ test('Cards shows the day the import finished on this PC, not the UTC day of its
             assert.match(view.id('cards-status').textContent, day);
         }
     } finally {
-        if (zone === undefined) delete process.env.TZ;
-        else process.env.TZ = zone;
+        process.env.TZ = zone;
     }
 });
 
