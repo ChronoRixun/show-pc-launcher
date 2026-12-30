@@ -570,7 +570,8 @@ def settings_per_game(work, exe, env, name, packager):
     })();"""
     layout = """JSON.stringify({
         launcher: [...document.querySelectorAll('#launcher-update-row button')].map(button => button.id),
-        tables: document.querySelectorAll('.page:not([hidden]) table').length,
+        // The list of keys is the only table here.
+        tables: document.querySelectorAll('.page:not([hidden]) table:not(#game-keys table)').length,
         groups: [...document.querySelectorAll('.page:not([hidden]) [data-game-group]')].map(group => ({
             game: group.dataset.gameGroup, heading: document.getElementById(group.getAttribute('aria-labelledby')).textContent,
             channel: group.querySelector('select')?.id,
