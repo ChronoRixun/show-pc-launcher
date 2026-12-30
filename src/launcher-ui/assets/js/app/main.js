@@ -619,7 +619,7 @@
             ['Options', kbd('Esc')],
             ['L1 / R1', kbd('Q') + ' / ' + kbd('E')],
             ['L2 / R2', kbd('R') + ' / ' + t('keys.rightMouse')],
-            ['L3 / R3', kbd('Shift') + ' / ' + kbd('Ctrl')],
+            ['L3', kbd('Shift')], // R3 is Ctrl in the engine; nobody has seen it work in the game yet
             [t('keys.dpad'), kbd(t('keys.arrows'))],
             [t('keys.leftStick'), kbd('W', 'A', 'S', 'D')],
             [t('keys.rightStick'), kbd('T', 'F', 'G', 'H')],

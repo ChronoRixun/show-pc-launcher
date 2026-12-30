@@ -11,7 +11,7 @@ const expected = {
         layout: "Letters are for a US keyboard. On other keyboards, press the key in the same place.",
         rows: [
             ['✕', 'Enter or Space'], ['○', 'C'], ['△', 'I'], ['□', 'Left mouse button'],
-            ['Options', 'Esc'], ['L1 / R1', 'Q / E'], ['L2 / R2', 'R / Right mouse button'], ['L3 / R3', 'Shift / Ctrl'],
+            ['Options', 'Esc'], ['L1 / R1', 'Q / E'], ['L2 / R2', 'R / Right mouse button'], ['L3', 'Shift'],
             ['D-pad', 'Arrow keys'], ['Left stick', 'W A S D'], ['Right stick', 'T F G H'],
             ['Touchpad left / right', 'Backspace / Tab']
         ]
@@ -25,7 +25,7 @@ const expected = {
         layout: "Las letras son las de un teclado de EE. UU. En otros teclados, pulsa la tecla que está en el mismo sitio.",
         rows: [
             ['✕', 'Intro o Espacio'], ['○', 'C'], ['△', 'I'], ['□', 'Botón izquierdo del ratón'],
-            ['Options', 'Esc'], ['L1 / R1', 'Q / E'], ['L2 / R2', 'R / Botón derecho del ratón'], ['L3 / R3', 'Shift / Ctrl'],
+            ['Options', 'Esc'], ['L1 / R1', 'Q / E'], ['L2 / R2', 'R / Botón derecho del ratón'], ['L3', 'Shift'],
             ['Cruceta', 'Teclas de flecha'], ['Stick izquierdo', 'W A S D'], ['Stick derecho', 'T F G H'],
             ['Panel táctil: izquierda / derecha', 'Retroceso / Tab']
         ]
@@ -39,7 +39,7 @@ const expected = {
         layout: "Les lettres sont celles d'un clavier américain. Sur un autre clavier, appuyez sur la touche située au même endroit.",
         rows: [
             ['✕', 'Entrée ou Espace'], ['○', 'C'], ['△', 'I'], ['□', 'Bouton gauche de la souris'],
-            ['Options', 'Esc'], ['L1 / R1', 'Q / E'], ['L2 / R2', 'R / Bouton droit de la souris'], ['L3 / R3', 'Shift / Ctrl'],
+            ['Options', 'Esc'], ['L1 / R1', 'Q / E'], ['L2 / R2', 'R / Bouton droit de la souris'], ['L3', 'Shift'],
             ['Croix directionnelle', 'Touches fléchées'], ['Stick gauche', 'W A S D'], ['Stick droit', 'T F G H'],
             ['Pavé tactile gauche / droite', 'Retour arrière / Tab']
         ]
@@ -53,7 +53,7 @@ const expected = {
         layout: "Буквы указаны для американской клавиатуры. Если у вас другая раскладка, нажимайте клавиши в тех же местах.",
         rows: [
             ['✕', 'Enter или Пробел'], ['○', 'C'], ['△', 'I'], ['□', 'Левая кнопка мыши'],
-            ['Options', 'Esc'], ['L1 / R1', 'Q / E'], ['L2 / R2', 'R / Правая кнопка мыши'], ['L3 / R3', 'Shift / Ctrl'],
+            ['Options', 'Esc'], ['L1 / R1', 'Q / E'], ['L2 / R2', 'R / Правая кнопка мыши'], ['L3', 'Shift'],
             ['Крестовина', 'Стрелки'], ['Левый стик', 'W A S D'], ['Правый стик', 'T F G H'],
             ['Сенсорная панель: слева / справа', 'Backspace / Tab']
         ]
@@ -212,7 +212,7 @@ test('Keyboard list: all four languages update the open table and its surroundin
         assert.equal(panel.querySelector('.square').textContent, '□');
         assert.deepEqual(text('kbd'), [
             ...words.rows[0][1].split(' ').filter((_, index) => index !== 1),
-            'C', 'I', 'Esc', 'Q', 'E', 'R', 'Shift', 'Ctrl', words.rows[8][1],
+            'C', 'I', 'Esc', 'Q', 'E', 'R', 'Shift', words.rows[8][1],
             'W', 'A', 'S', 'D', 'T', 'F', 'G', 'H', words.rows[11][1].split(' / ')[0], 'Tab'
         ]);
         assert.doesNotMatch(panel.textContent, /keys\.|\{[ab]\}/);
