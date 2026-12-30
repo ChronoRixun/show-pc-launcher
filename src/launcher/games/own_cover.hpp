@@ -11,6 +11,7 @@ namespace own_cover
 
     std::string_view route_key(std::string_view path);
     bool valid_jpeg(std::string_view bytes);
+    bool exists(const std::filesystem::path& root, std::string_view key);
     bool save(const std::filesystem::path& root, std::string_view key, std::string_view bytes);
     std::string read(const std::filesystem::path& root, std::string_view key);
     bool remove(const std::filesystem::path& root, std::string_view key);

@@ -4,6 +4,10 @@
     const translations = {
         "en": {
             "keys": {
+                "cross": "Cross",
+                "circle": "Circle",
+                "triangle": "Triangle",
+                "square": "Square",
                 "controls": "Controls",
                 "title": "Playing with keyboard and mouse",
                 "intro": "A controller works best. These keys work right now:",
@@ -1749,6 +1753,10 @@
         },
         "fr": {
             "keys": {
+                "cross": "croix",
+                "circle": "rond",
+                "triangle": "triangle",
+                "square": "carré",
                 "controls": "Commandes",
                 "title": "Jouer au clavier et à la souris",
                 "intro": "La manette reste le meilleur choix. Ces touches fonctionnent dès maintenant :",
@@ -3494,6 +3502,10 @@
         },
         "es": {
             "keys": {
+                "cross": "cruz",
+                "circle": "círculo",
+                "triangle": "triángulo",
+                "square": "cuadrado",
                 "controls": "Controles",
                 "title": "Jugar con teclado y ratón",
                 "intro": "Con mando se juega mejor. Estas teclas funcionan ahora mismo:",
@@ -5239,6 +5251,10 @@
         },
         "ru": {
             "keys": {
+                "cross": "крестик",
+                "circle": "кружок",
+                "triangle": "треугольник",
+                "square": "квадрат",
                 "controls": "Управление",
                 "title": "Игра с клавиатурой и мышью",
                 "intro": "Удобнее всего играть с геймпадом. Сейчас работают эти клавиши:",

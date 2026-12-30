@@ -206,7 +206,10 @@ test('Keyboard list: all four languages update the open table and its surroundin
         assert.deepEqual(rows.map(row => [row.querySelector('th[scope="row"]').textContent,
             row.querySelector('td').textContent]), words.rows, language);
         assert.deepEqual([...panel.querySelectorAll('[role="img"]')].map(node => node.getAttribute('aria-label')),
-            ['Cross', 'Circle', 'Triangle', 'Square']);
+            { en: ['Cross', 'Circle', 'Triangle', 'Square'], fr: ['croix', 'rond', 'triangle', 'carré'],
+                es: ['cruz', 'círculo', 'triángulo', 'cuadrado'],
+                ru: ['крестик', 'кружок', 'треугольник', 'квадрат'] }[language]);
+        assert.equal(panel.querySelector('.square').textContent, '□');
         assert.deepEqual(text('kbd'), [
             ...words.rows[0][1].split(' ').filter((_, index) => index !== 1),
             'C', 'I', 'Esc', 'Q', 'E', 'R', 'Shift', 'Ctrl', words.rows[8][1],
@@ -225,4 +228,45 @@ test('Keyboard list: all four languages update the open table and its surroundin
         id('show26').click();
         await clock.advance(0);
     }
+});
+
+test('Keyboard list: pad and keyboard scroll the page across the Russian table before leaving it', async () => {
+    const { id, clock, window, panel } = await open();
+    id('language').value = 'ru';
+    id('language').dispatchEvent(new window.Event('change'));
+    await clock.advance(0);
+    id('game-settings-open').click();
+    await clock.advance(0);
+    const summary = panel.querySelector('summary');
+    summary.click();
+    const table = panel.querySelector('table');
+    const content = id('content');
+    const nav = window.FocusNav;
+    const rect = (top, height) => ({ top, bottom: top + height, left: 0, right: 350, width: 350, height });
+    content.clientHeight = 300;
+    content.scrollHeight = 1200;
+    content.scrollTop = 0;
+    content.scrollBy = ({ top }) => { content.scrollTop += top; };
+    nav.setRectSource(node => {
+        if (node === content) return rect(0, 300);
+        if (node === summary) return rect(10 - content.scrollTop, 30);
+        if (node === table) return rect(50 - content.scrollTop, 600);
+        if (node === id('cover-choose')) return rect(800 - content.scrollTop, 40);
+        return rect(0, 0);
+    });
+    summary.focus();
+    nav.press('ArrowDown', 'pad');
+    assert.equal(viewFocus(), table);
+    for (let i = 0; i < 3; i++) nav.press('ArrowDown', 'pad');
+    assert.equal(content.scrollTop, 360);
+    assert.equal(viewFocus(), table);
+    nav.press('ArrowDown', 'pad');
+    assert.equal(viewFocus(), id('cover-choose'));
+    nav.press('ArrowUp', 'key');
+    assert.equal(viewFocus(), table);
+    for (let i = 0; i < 3; i++) nav.press('ArrowUp', 'key');
+    assert.equal(content.scrollTop, 0);
+    nav.press('ArrowUp', 'key');
+    assert.equal(viewFocus(), summary);
+    function viewFocus() { return window.document.activeElement; }
 });

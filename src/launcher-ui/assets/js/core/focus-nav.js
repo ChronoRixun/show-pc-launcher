@@ -260,7 +260,16 @@
         const from = current();
         if (!from) return focus(topLayer() ? firstIn(topLayer()) : pageDefault(activePage()));
         const vertical = direction === 'up' || direction === 'down';
-        if (vertical && from.hasAttribute('data-focus-scroll') && scrollStep(from, direction === 'down' ? 1 : -1)) return true;
+        if (vertical && from.hasAttribute('data-focus-scroll')) {
+            const sign = direction === 'down' ? 1 : -1;
+            if (from.dataset.focusScroll === 'page') {
+                const page = from.closest('.content-area');
+                const bounds = rectOf(from);
+                const viewport = rectOf(page);
+                if ((sign > 0 ? bounds.bottom > viewport.bottom + 1 : bounds.top < viewport.top - 1) &&
+                    scrollStep(page, sign)) return true;
+            } else if (scrollStep(from, sign)) return true;
+        }
         const ordered = vertical && from.closest(ORDERED);
         const available = candidates();
         if (ordered) {

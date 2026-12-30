@@ -2250,7 +2250,7 @@ namespace commands
             const auto root = utils::properties::get_appdata_path();
             for (auto& tile : response.GetArray())
             {
-                if (!tile.HasMember("outside") && !own_cover::read(root, string(tile, "key")).empty())
+                if (!tile.HasMember("outside") && own_cover::exists(root, string(tile, "key")))
                     tile.AddMember("ownCover", true, response.GetAllocator());
             }
         });

@@ -149,9 +149,17 @@ test('cover: JPEG and WebP headers, failed save and missing image restore the or
         assert.equal(thumb.getAttribute('src'), previous);
     }
     assert.equal(view.calls.length, 2);
+    view.success = true;
+    await view.pick(png(2, 3));
+    assert.equal(id('cover-result').textContent, view.window.LauncherI18n.t('cover.saved'));
     thumb.onerror();
+    assert.equal(id('cover-result').hidden, true);
     assert.equal(thumb.onerror, null);
     assert.equal(card.onerror, null);
+    assert.equal(id('cover-reset').hidden, false);
+    id('cover-reset').click();
+    await view.clock.advance(0);
+    assert.equal(view.calls.at(-1).command, 'remove-cover');
     assert.equal(id('cover-reset').hidden, true);
     assert.equal(card.getAttribute('src'), './assets/img/show23-card.png');
     assert.equal(thumb.getAttribute('src'), './assets/img/show23-thumb.png');

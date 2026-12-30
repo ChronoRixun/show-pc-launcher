@@ -74,6 +74,15 @@ namespace own_cover
         return false;
     }
 
+    bool exists(const fs::path& root, std::string_view key)
+    {
+        if (!known(key)) return false;
+        const auto target = file(root, key);
+        if (!versions::plain_path(target)) return false;
+        const auto attrs = GetFileAttributesW(show23::input_paths::extended(target).c_str());
+        return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+    }
+
     bool save(const fs::path& root, std::string_view key, std::string_view bytes)
     {
         if (!known(key) || !valid_jpeg(bytes)) return false;
@@ -87,7 +96,10 @@ namespace own_cover
         }
         // Keep the checksum in the same atomic write. Only the JPEG reaches the page.
         const auto checksum = versions::sha256(bytes);
-        return checksum.size() == checksum_size && versions::write_record(target, std::string(bytes) + checksum);
+        if (checksum.size() != checksum_size) return false;
+        // The writer creates a unique sibling and renames its own handle. Leave unknown leftovers alone.
+        const auto parent = show23::input_paths::inspect(target.parent_path());
+        return show23::input_paths::atomically_write(parent, target.filename(), std::string(bytes) + checksum);
     }
 
     std::string read(const fs::path& root, std::string_view key)

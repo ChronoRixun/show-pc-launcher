@@ -968,3 +968,29 @@ test('The four locale dictionaries have the same message keys', () => {
         assert.deepEqual(keys(translations[language]), keys(translations.en), language);
     }
 });
+
+test('Show 26 Settings keeps Controls and Cover on Wine and offers setup only on Windows', async () => {
+    for (const wine of [true, false]) {
+        const view = open({
+            'get-games': [{ key: 'show26', wine, features: { preview: true, runtimeChannel: true },
+                commands: { status: 'get-show26' } }],
+            'get-show26': {},
+            'get-game-channel': channel({ game: 'show26', phase: 'ready', multipart: true, hasRun: false })
+        });
+        await view.clock.advance(0);
+        view.id('game-settings-open').click();
+        await view.clock.advance(0);
+        assert.equal(view.id('game-keys').hidden, false);
+        assert.equal(view.id('game-cover').hidden, false);
+        assert.equal(view.id('game-settings-updates').hidden, wine);
+        if (wine) {
+            assert.equal(view.id('settings-setup-show26'), null);
+            assert.equal(view.id('game-channel-download-show26'), null);
+        } else {
+            assert.equal(view.id('settings-setup-show26').hidden, false);
+            view.id('settings-setup-show26').click();
+            await view.clock.advance(0);
+            assert.equal(view.id('setup').hidden, false);
+        }
+    }
+});

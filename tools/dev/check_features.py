@@ -385,6 +385,107 @@ def check_short_sidebar(launcher):
     launcher.call("Emulation.clearDeviceMetricsOverride")
 
 
+def own_cover_round_trip(launcher):
+    """Exercise the real file-change handler, Chromium decoder, command bridge and image routes."""
+    def sizes():
+        return launcher.evaluate("""['#hero-card', '#show23 img'].map(selector => {
+            const image = document.querySelector(selector);
+            return image && [image.naturalWidth, image.naturalHeight];
+        })""")
+
+    def wait_for(wanted):
+        launcher.wait_command("get-games", lambda _: sizes() == wanted)
+
+    def reload_page():
+        launcher.evaluate("window.beforeCoverReload = true")
+        launcher.call("Page.reload")
+        deadline = time.monotonic() + scaled(20)
+        while time.monotonic() < deadline:
+            with contextlib.suppress(RuntimeError):
+                if launcher.evaluate("!window.beforeCoverReload && !!document.getElementById('fixture')"):
+                    launcher.evaluate("document.getElementById('show23').click()")
+                    return
+            time.sleep(0.1)
+        raise TimeoutError("Cover fixture did not reload")
+
+    launcher.evaluate("document.getElementById('show23').click()")
+    launcher.wait_command("get-games", lambda _: all(size and size[0] for size in sizes()))
+    original = sizes()
+    launcher.evaluate("document.getElementById('game-settings-open').click()")
+    launcher.evaluate("""(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 768;
+        const ctx = canvas.getContext('2d');
+        const pixels = ctx.createImageData(canvas.width, canvas.height);
+        let seed = 1;
+        for (let i = 0; i < pixels.data.length; i++) {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            pixels.data[i] = i % 4 === 3 ? 255 : seed >>> 24;
+        }
+        ctx.putImageData(pixels, 0, 0);
+        const send = window.executeCommand;
+        window.executeCommand = (command, data) => {
+            if (command === 'save-cover') window.coverBytes = JSON.stringify({command, data}).length;
+            return send(command, data);
+        };
+        const files = new DataTransfer();
+        const png = atob(canvas.toDataURL().split(',')[1]);
+        files.items.add(new File([Uint8Array.from(png, c => c.charCodeAt(0))], 'noise.png', {type: 'image/png'}));
+        const input = document.getElementById('cover-file');
+        input.files = files.files;
+        input.dispatchEvent(new Event('change'));
+    })()""")
+    expected = [[512, 768], [512, 768]]
+    wait_for(expected)
+    length = launcher.evaluate("window.coverBytes")
+    assert 128 * 1024 < length <= 3 * 1024 * 1024, length
+    settings = launcher.command("get-settings", {"game": "show23", "options": [{"nested": [True, 1]}]})
+    assert "language" in settings, settings
+    reload_page()
+    wait_for(expected)
+    launcher.evaluate("document.getElementById('game-settings-open').click()")
+    launcher.evaluate("document.getElementById('cover-reset').click()")
+    wait_for(original)
+    reload_page()
+    wait_for(original)
+    result = {"jsonBytes": length, "saved": expected, "restored": original}
+    try:
+        from PIL import Image, features
+    except ImportError:
+        result["skipped"] = "Pillow unavailable"
+        return result
+
+    rgb = Image.new("RGB", (60, 90), "red")
+    exif = Image.Exif()
+    exif[274] = 6
+    cases = [
+        ("rotated", rgb, "JPEG", {"exif": exif}, [40, 60]),
+        ("CMYK", rgb.convert("CMYK"), "JPEG", {}, [60, 90]),
+        ("16-bit", Image.new("I;16", rgb.size, 32000), "PNG", {}, [60, 90]),
+    ]
+    animation = {"save_all": True, "append_images": [Image.new("RGB", rgb.size, "blue")], "duration": 100}
+    cases.append(("APNG", rgb, "PNG", animation, [60, 90]))
+    if features.check("webp"):
+        cases.append(("animated WebP", rgb, "WEBP", animation, [60, 90]))
+    else:
+        result["skipped"] = "Pillow WebP unavailable"
+    for label, image, fmt, options, wanted in cases:
+        encoded = BytesIO()
+        image.save(encoded, format=fmt, **options)
+        data = base64.b64encode(encoded.getvalue()).decode("ascii")
+        actual = launcher.evaluate(f"""(async () => {{
+            const bytes = Uint8Array.from(atob('{data}'), c => c.charCodeAt(0));
+            const jpeg = await window.OwnCover.encode(new File([bytes], 'sample'));
+            const image = new Image();
+            image.src = 'data:image/jpeg;base64,' + jpeg;
+            await image.decode();
+            return [image.naturalWidth, image.naturalHeight];
+        }})()""")
+        result[label] = expect(actual, wanted)
+    return result
+
+
 def about_port(launcher):
     """Follow the page buttons through the test bridge, which returns the address instead of opening it."""
     games = {row["key"]: row for row in launcher.command("get-games")}
@@ -9775,6 +9876,7 @@ def run(out, packager, multipart=None, multipart_only=False, downloads_only=Fals
                 ("show23-offline-commands", show23_offline_commands), ("support-logs", support_logs),
                 ("support-logs-show26", support_logs_show26), ("support-logs-choose", support_logs_choose),
                 ("about-port", lambda: about_port(launcher)),
+                ("own-cover", lambda: own_cover_round_trip(launcher)),
             ):
                 report.check(feature, check)
     except Exception as error:

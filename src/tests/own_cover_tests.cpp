@@ -1,5 +1,6 @@
 #include "test.hpp"
 #include "games/own_cover.hpp"
+#include "commands/portable_data.hpp"
 #include "show23/input_paths.hpp"
 
 #include <versions/records.hpp>
@@ -92,8 +93,48 @@ TEST(own_cover_replacement_survives_failed_write_and_fresh_reads)
     auto damaged = versions::read_record(target);
     damaged[second.size() - 3] ^= 1;
     CHECK(versions::write_record(target, damaged));
+    CHECK(own_cover::exists(folder.root, "show23"));
     CHECK(own_cover::read(folder.root, "show23").empty());
     CHECK(own_cover::remove(folder.root, "show23"));
     CHECK(own_cover::read(folder.root, "show23").empty());
     CHECK(!fs::exists(target));
+    CHECK(!own_cover::exists(folder.root, "show23"));
+}
+
+TEST(own_cover_ignores_orphans_and_live_sibling_writers)
+{
+    cover_folder folder;
+    const auto dir = folder.root / "user" / "covers";
+    CHECK(fs::create_directories(dir));
+    const auto orphan = dir / "show23.jpg.tmp";
+    CHECK(versions::write_record(orphan, "interrupted"));
+    const auto pending = dir / ".show23-1-2-3";
+    const auto active = CreateFileW(pending.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(active != INVALID_HANDLE_VALUE);
+    const auto saved = own_cover::save(folder.root, "show23", jpeg(20, 30));
+    CloseHandle(active);
+    CHECK(saved);
+    CHECK(versions::read_record(orphan) == "interrupted");
+    CHECK(fs::exists(pending));
+    CHECK(own_cover::read(folder.root, "show23") == jpeg(20, 30));
+}
+
+TEST(own_cover_reset_survives_both_directions_of_a_location_switch)
+{
+    cover_folder folder;
+    const auto local = folder.root / "local", portable = folder.root / "portable";
+    CHECK(fs::create_directory(local));
+    CHECK(own_cover::save(local, "show23", jpeg(20, 30)));
+    CHECK(!commands::switch_data_root(local, portable, true, true));
+    CHECK(own_cover::exists(portable, "show23"));
+    CHECK(own_cover::remove(portable, "show23"));
+    CHECK(!commands::switch_data_root(portable, local, false, true));
+    CHECK(!own_cover::exists(local, "show23"));
+    CHECK(own_cover::save(local, "show26", jpeg(20, 30)));
+    CHECK(!commands::switch_data_root(local, portable, true, true));
+    CHECK(own_cover::remove(portable, "show26"));
+    CHECK(!commands::switch_data_root(portable, local, false, true));
+    CHECK(own_cover::save(portable, "show23", jpeg(20, 30)));
+    CHECK(!commands::switch_data_root(local, portable, true, true));
+    CHECK(!own_cover::exists(portable, "show23"));
 }

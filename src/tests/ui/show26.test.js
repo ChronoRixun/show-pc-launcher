@@ -1228,3 +1228,26 @@ test('Show 26 suggests 720p only for cards up to 7 GB on a package that offers i
         assert.equal(view.id('show26-render-auto').textContent, expected);
     }
 });
+
+test('Show 26 graphics appear when setup finishes while Settings is open', async () => {
+    let ready = false;
+    const view = open({ sourcePath: 'Q:\\app0' }, {
+        'get-show26': () => ({ sourcePath: 'Q:\\app0', ready, setUp: ready }),
+        'setup-show26': { busy: true, step: 3 },
+        'get-show26-setup': () => ({ busy: !ready, succeeded: ready, step: ready ? 5 : 3 })
+    });
+    await view.clock.advance(0);
+    view.id('setup-open').click();
+    view.id('show26-setup-start').click();
+    await view.clock.advance(0);
+    view.id('setup-back').click();
+    await view.clock.advance(0);
+    view.id('game-settings-open').click();
+    await view.clock.advance(0);
+    assert.equal(view.id('game-settings-graphics').hidden, true);
+    ready = true;
+    await view.clock.advance(1000);
+    assert.equal(view.id('game-settings-page').hidden, false);
+    assert.equal(view.id('game-settings-graphics').hidden, false);
+    assert.equal(view.id('show26-render-row').hidden, false);
+});

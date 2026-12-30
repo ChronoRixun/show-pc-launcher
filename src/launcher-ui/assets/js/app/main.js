@@ -191,7 +191,7 @@
 
     function paintCover(tile, button = $(tile.desc.key)) {
         const desc = tile.desc;
-        const url = desc.ownCover ? '/covers/' + desc.key + '.jpg?v=' + (tile.coverVersion || 0) : '';
+        const url = desc.ownCover && !tile.coverUnavailable ? '/covers/' + desc.key + '.jpg?v=' + (tile.coverVersion || 0) : '';
         function picture(img, original, blank) {
             img.onerror = null;
             img.hidden = !url && !original;
@@ -200,7 +200,8 @@
                 img.removeAttribute('srcset');
                 img.onerror = () => {
                     if (tile.desc !== desc || img.getAttribute('src') !== url) return;
-                    desc.ownCover = false;
+                    tile.coverUnavailable = true;
+                    if (tile.coverResult === 'saved') tile.coverResult = '';
                     paintCover(tile);
                 };
                 img.setAttribute('src', url);
@@ -257,6 +258,7 @@
             tile.coverResult = 'failed';
             if (await run(file ? 'save-cover' : 'remove-cover', data) !== true) return;
             tile.desc.ownCover = !!file;
+            tile.coverUnavailable = false;
             tile.coverVersion = ++coverVersion;
             tile.coverResult = file ? 'saved' : 'restored';
             paintCover(tile);
@@ -593,14 +595,14 @@
         const older = ['show20', 'show21', 'show22', 'show23', 'show24', 'show24intl'].includes(key);
         $('game-keys').hidden = !older && key !== 'show26';
         if ($('game-keys').hidden) return;
-        const sign = (symbol, name) => `<span role="img" aria-label="${name}">${symbol}</span>`;
+        const sign = (symbol, name) => `<span role="img" class="${name}" aria-label="${t('keys.' + name)}">${symbol}</span>`;
         const kbd = (...labels) => labels.map(label => `<kbd>${label}</kbd>`).join(' ');
         const or = (a, b) => t('keys.or').replace('{a}', a).replace('{b}', b);
         const rows = older ? [
-            [sign('✕', 'Cross'), kbd(t('keys.space'))],
-            [sign('○', 'Circle'), kbd('C')],
-            [sign('△', 'Triangle'), kbd('E')],
-            [sign('□', 'Square'), kbd('F')],
+            [sign('✕', 'cross'), kbd(t('keys.space'))],
+            [sign('○', 'circle'), kbd('C')],
+            [sign('△', 'triangle'), kbd('E')],
+            [sign('□', 'square'), kbd('F')],
             ['Options', kbd(t('keys.enter'))],
             ['L1 / R1', kbd('Q') + ' / ' + kbd('G')],
             ['L2 / R2', t('keys.rightMouse') + ' / ' + t('keys.leftMouse')],
@@ -610,10 +612,10 @@
             [t('keys.rightStick'), kbd('I', 'J', 'K', 'L')],
             [t('keys.touchpadOne'), kbd('Tab')]
         ] : [
-            [sign('✕', 'Cross'), or(kbd(t('keys.enter')), kbd(t('keys.space')))],
-            [sign('○', 'Circle'), kbd('C')],
-            [sign('△', 'Triangle'), kbd('I')],
-            [sign('□', 'Square'), t('keys.leftMouse')],
+            [sign('✕', 'cross'), or(kbd(t('keys.enter')), kbd(t('keys.space')))],
+            [sign('○', 'circle'), kbd('C')],
+            [sign('△', 'triangle'), kbd('I')],
+            [sign('□', 'square'), t('keys.leftMouse')],
             ['Options', kbd('Esc')],
             ['L1 / R1', kbd('Q') + ' / ' + kbd('E')],
             ['L2 / R2', kbd('R') + ' / ' + t('keys.rightMouse')],
@@ -635,6 +637,8 @@
         const game = tile.game;
         const features = tile.desc.features;
         const preview = !!features.preview;
+        if (state.page === 'gameSettings' && $('game-settings-graphics').hidden === hasGraphics(tile))
+            refreshGameGraphics(tile).catch(console.error);
         const previewBusy = preview && (game.busy || tile.setupBusy || tile.verifying || tile.startingCards || tile.cards.busy);
         const ready = !!game.ready;
         const unsupported = windowsOnly(tile);
@@ -3207,13 +3211,18 @@
         select.disabled = false;
     }
 
+    function hasGraphics(tile) {
+        const features = tile.desc.features;
+        return gameIsSetUp(tile) && !windowsOnly(tile) && !!(features.preview || features.runtimeChannel || features.versions);
+    }
+
     async function refreshGameGraphics(tile) {
         if (!tile) return;
         const preview = !!tile.desc.features.preview;
         const updates = tile.desc.features.runtimeChannel || tile.desc.features.versions;
-        const graphics = gameIsSetUp(tile) && !windowsOnly(tile) && (preview || updates);
+        const graphics = hasGraphics(tile);
         $('game-settings-graphics').hidden = !graphics;
-        $('game-settings-updates').hidden = !updates;
+        $('game-settings-updates').hidden = !updates || windowsOnly(tile);
         paintCoverSettings(tile);
         $('game-settings-back').textContent = tile.desc.displayName;
         $('game-settings-lede').textContent = t('settings.onlyGame', { game: tile.desc.displayName });

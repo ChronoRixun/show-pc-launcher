@@ -556,7 +556,8 @@
         try { games = await run('get-games'); } catch (_) { games = []; }
         if (!Array.isArray(games) || !games.length)
             games = [{ key: 'show23', displayName: 'MLB The Show 23', features: { versions: true } }];
-        state.games = games.filter(game => game?.features?.versions || game?.features?.runtimeChannel);
+        state.games = games.filter(game => (game?.features?.versions || game?.features?.runtimeChannel) &&
+            !(game.key === 'show26' && game.wine));
         build();
         for (const game of state.games) await refresh(game.key);
         render();

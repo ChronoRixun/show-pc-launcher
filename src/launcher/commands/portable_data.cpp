@@ -176,8 +176,9 @@ namespace commands
         });
         for (const auto& entry : entries)
         {
-            // What lies directly in outside-saves: one folder for each game.
-            if (!paths::contains(outside_saves, entry.relative) || std::distance(entry.relative.begin(), entry.relative.end()) != 2) continue;
+            // Each direct data subfolder moves as a unit. An empty source folder also carries deletions.
+            if (!entry.directory || std::distance(entry.relative.begin(), entry.relative.end()) != 2 ||
+                !own_data(entry.relative)) continue;
             const bool same = std::ranges::all_of(existing, [&](const copy_entry& own)
             {
                 return own.directory || !paths::contains(entry.relative, own.relative) || same_file(src.path / own.relative, root.path / own.relative);
