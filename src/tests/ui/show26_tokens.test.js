@@ -85,6 +85,85 @@ async function open(careers, { language = 'en', replies = {}, wait = 8, settings
         sent: name => requests.filter(({ command }) => command === name).map(({ payload }) => payload) };
 }
 
+test('Tokens (es): a home read cannot leave a clickable Undo while Settings waits for its first reply', async () => {
+    const older = { ...joe, notice: true, undo: saved, copy: '1' };
+    const reply = info({ careers: [{ ...joe, id: 'other' }, older] });
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    let opening = false;
+    const view = await open(() => opening ? pending : reply, { language: 'es', settings: false });
+    assert.equal(view.id('show26-tokens-notice-undo').hidden, false);
+    opening = true;
+    view.id('game-settings-open').click();
+    await settle(view, 1);
+    const list = view.id('show26-tokens-list');
+    const undo = 'show26-career-1-undo';
+    // The feature check sees text and tests enabled separately. A hidden ancestor doesn't stop click().
+    const button = view.id(undo);
+    if (list.textContent.endsWith(approved.es.noticeUndo) && button && !button.disabled) button.click();
+    await settle(view, 1);
+    assert.deepEqual(view.toasts, [], 'no handler should run against cleared data');
+    assert.equal(view.id(undo), null);
+    opening = false;
+    release(info({ reading: true, careers: reply.careers }));
+    await view.clock.advance(0);
+    assert.equal(view.id(undo), null, 'a cached reply is not the completed refresh');
+    await settle(view, 1);
+    view.answer(1);
+    view.id(undo).click();
+    await settle(view, 1);
+    assert.equal(view.boxes[0].text, approved.es.undoAsk);
+});
+
+test('Tokens (es): a refresh between pressing and releasing Undo keeps the same target and uses the latest state', async () => {
+    const older = { ...joe, notice: true, undo: saved, copy: '1' };
+    const other = { ...joe, id: 'other' };
+    let reply = info({ careers: [other, older] });
+    const view = await open(() => reply, { language: 'es', replies: { 'undo-show26-tokens': false } });
+    const undo = 'show26-career-1-undo';
+    const pressed = view.id(undo);
+    pressed.dispatchEvent(new view.window.MouseEvent('mousedown'));
+    reply = info({ reading: true, careers: [other, { ...older }] });
+    view.window.dispatchEvent(new view.window.Event('focus'));
+    await settle(view, 1);
+    assert.ok(view.id(undo) === pressed, 'the same data during a read keeps the button');
+    reply = info({ careers: [other, { ...older, state: 'new' }] });
+    await settle(view, 1);
+    assert.ok(view.id(undo) === pressed, 'a new state alone must not detach the pressed button');
+    reply = info({ careers: [{ ...other, tokens: 12 }, { ...older, state: 'new' }] });
+    view.window.dispatchEvent(new view.window.Event('focus'));
+    await settle(view, 1);
+    const released = view.id(undo);
+    released.dispatchEvent(new view.window.MouseEvent('mouseup'));
+    // The harness has no hit testing. Only the original button can receive this click.
+    assert.ok(released === pressed, 'a change in the other row must not detach the pressed button');
+    released.click();
+    await settle(view, 1);
+    assert.equal(view.boxes[0].text, approved.es.undoAsk);
+    assert.equal(view.sent('undo-show26-tokens')[0].state, 'new');
+});
+
+test('Tokens: a second confirmation during a change gets a busy message', async () => {
+    const reply = info({ careers: [{ ...joe, undo: saved, copy: '1' }] });
+    let finish, confirm;
+    const changing = new Promise(resolve => { finish = resolve; });
+    const view = await open(() => reply, { replies: { 'set-show26-tokens': () => changing } });
+    view.window.showMessageBox = () => new Promise(resolve => { confirm = resolve; });
+    view.id('show26-career-0-undo').click();
+    view.id('show26-career-0-set').click();
+    view.id('tokens-save').click();
+    await settle(view, 1);
+    assert.equal(view.id('show26-career-0-undo').disabled, true);
+    confirm(0);
+    await settle(view, 1);
+    assert.equal(view.sent('undo-show26-tokens').length, 0);
+    assert.deepEqual(view.toasts, [{ text: view.window.LauncherI18n.t('play.busy'), kind: 'error' }],
+        'the second confirmation must not disappear silently');
+    finish(true);
+    await settle(view, 1);
+    assert.equal(view.id('show26-career-0-undo').disabled, false);
+});
+
 for (const [language, text] of Object.entries(approved)) {
     test(`Tokens (${language}): the list, the window, saving and going back, word for word`, async () => {
         let now = info(), busy = 0;

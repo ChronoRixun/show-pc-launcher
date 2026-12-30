@@ -1756,8 +1756,13 @@ def show26_tokens(work, exe, env, name):
                     launcher.screenshot(SCREENSHOTS / f"tokens-{label}.png")
 
                 def click(element):
-                    shown(f"!!document.getElementById('{element}') && !document.getElementById('{element}').disabled")
-                    launcher.evaluate(f"document.getElementById('{element}').click()")
+                    # Test and click in the same browser task, before a refresh can replace the button.
+                    shown(f"""(() => {{
+                        const button = document.getElementById({json.dumps(element)});
+                        if (!button || button.disabled || button.closest('[hidden], [inert]')) return false;
+                        button.click();
+                        return true;
+                    }})()""")
 
                 def result(text):
                     shown(f"document.getElementById('show26-tokens-result').textContent === {json.dumps(text)}")
