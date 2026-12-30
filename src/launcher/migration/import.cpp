@@ -258,7 +258,7 @@ namespace migration
             // Up to the old launcher's own place: what lies below it is looked for at the same place in the new one.
             if ((show23::input_paths::contains(old, parent) && show23::input_paths::contains(parent, old)) || same_folder(parent, old))
                 return utf8(install) + "\n" + utf8(current / suffix);
-            suffix = parent.filename() / suffix;
+            suffix = suffix.empty() ? parent.filename() : parent.filename() / suffix;
         }
         return utf8(install) + "\n";
     }
