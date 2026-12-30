@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.17-beta.5 (Beta)
+
+- **Minimize to the tray, by Reversia:** with **Settings > All games > Minimize to the tray** on, the launcher moves to a small icon next to the clock when you minimize it. A click on the icon brings it back. It's off until you turn it on.
+- **Your own cover pictures:** on a game's page, **Settings > Choose picture** puts your own picture on that game, and **Back to the original picture** brings ours back. Your own file isn't changed. The idea came from Reversia, too.
+- **Moved or copied launcher:** a game's page now tells you when that game still uses the launcher's old folder, and offers the new one. For that you have to have opened this version once before you copy or move it.
+- **Which key does what:** a list in each game's **Settings > Controls**.
+- Every game has its **Settings** button, also before **Set up**.
+- **Questions while it's minimized:** if the launcher has to ask you something, for example because a game is still running, it comes back to the screen first.
+- **MLB The Show 26, Road to the Show tokens:** a click on **Undo** or **Set tokens** no longer gets lost when the list is refreshed at that very moment.
+
 ## 1.9.17-beta.4 (Beta)
 
 - **MLB The Show 26, Road to the Show tokens:** in **MLB The Show 26 > Settings** you can set the tokens of a career, from 0 to 25,000, and spend them in the game. **Undo** brings back the career from before. The launcher makes a checked copy first and never deletes a career. It needs MLB The Show 26 0.1.18 or newer.
