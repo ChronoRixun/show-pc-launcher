@@ -631,6 +631,37 @@
         $('game-keys-note').textContent = (older ? t('keys.asTheyCome') + ' ' : '') + t('keys.layout');
     }
 
+    function paintMovedInstall(tile) {
+        const { movedFolder, folderMissing, localFolder } = tile.game;
+        $('moved-install').hidden = !movedFolder;
+        if (!movedFolder) return;
+        $('moved-folder').textContent = t(folderMissing ? 'game.folderGone' : 'game.folderInUse', { path: movedFolder });
+        $('use-install').hidden = !localFolder;
+        $('use-install').textContent = localFolder ? t('game.useInstall', { path: localFolder }) : '';
+        const busy = restartBlocked() || tile.verifying || tile.choosingInstall;
+        for (const id of ['choose-install', 'keep-install', 'use-install']) $(id).disabled = !!busy;
+    }
+
+    async function selectInstall(action) {
+        const tile = cur();
+        const { movedFolder: folder, localFolder } = tile.game;
+        if (!folder || tile.choosingInstall) return;
+        tile.choosingInstall = true;
+        paintMovedInstall(tile);
+        try {
+            const chosen = action === 'browse' ? await run('browse-folder') : action === 'local' ? localFolder : '';
+            if (action !== 'keep' && !chosen) return;
+            const result = await run('choose-install', { game: tile.desc.key, folder, chosen });
+            if (result !== 'ok') return window.showToast(t(result === 'invalid' ? 'game.invalidInstall' : 'play.busy'), 'error');
+            tile.chosenInstall = chosen;
+            await gameState(tile);
+            if (isCurrent(tile) && state.page === 'game') $($('play').disabled ? 'setup-open' : 'play').focus();
+        } finally {
+            tile.choosingInstall = false;
+            if (isCurrent(tile)) paintMovedInstall(tile);
+        }
+    }
+
     function paintHome() {
         const tile = cur();
         if (!tile) return;
@@ -645,6 +676,7 @@
         const canPlay = !unsupported && (ready || !!game.runtimeFresh);
         const setUp = gameIsSetUp(tile);
         const missing = !!game.gameMissing;
+        paintMovedInstall(tile);
         const phase = tile.play.phase || 'idle';
         const active = phase !== 'idle';
         const originals = originalsStatus(game);
@@ -751,6 +783,8 @@
         else $('play').removeAttribute('data-autofocus');
         const setupUnavailable = active || !!tile.cards.busy || !!game.checkingRuntime;
         $('setup-open').hidden = setupUnavailable || setUp;
+        $('setup-open').querySelector('span').textContent = t(missing && tile.chosenInstall && tile.chosenInstall === game.folder ?
+            'inPlace.setUpAgain' : 'game.setup');
         $('game-settings-open').hidden = false;
         $('setup-open').disabled = $('setup-again').disabled = unsupported || !!previewBusy || !!locked;
         $('setup-again').hidden = setupUnavailable || !setUp;
@@ -3342,6 +3376,9 @@
             tile.gameStatus = t(removed ? 'package.removed' : 'package.removeFailed');
             if (isCurrent(tile)) status('game-status', tile.gameStatus);
         });
+        bind('choose-install', 'click', () => selectInstall('browse'));
+        bind('keep-install', 'click', () => selectInstall('keep'));
+        bind('use-install', 'click', () => selectInstall('local'));
         bind('setup-open', 'click', () => openSetup());
         bind('originals-recheck', 'click', () => checkOriginals(false));
         bind('originals-folder', 'click', () => checkOriginals(true));

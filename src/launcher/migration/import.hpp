@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+namespace games { struct game_descriptor; }
+
 // Import from the show23-pc launcher (docs/design.md, Import from show23-pc). Its ordinary settings (a list by name)
 // are copied into this launcher's data; the Show 23 install it used is adopted in place, by path. Nothing that
 // chooses or approves a program to run (the unpacker, its consent, the unpacker folder) is brought over.
@@ -14,6 +16,11 @@
 namespace migration
 {
     namespace fs = std::filesystem;
+
+    std::string root_stamp(fs::path root);
+    fs::path moved_from(const std::string& saved, const std::string& current);
+    std::string moved_install(const fs::path& old, const fs::path& current, const fs::path& install);
+    bool complete_install(const fs::path& install, const games::game_descriptor& game, std::string_view version);
 
     // Names in the show23-pc launcher's tree (frozen there).
     inline constexpr auto old_root_name = "show23-pc";

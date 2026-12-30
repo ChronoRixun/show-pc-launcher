@@ -4,6 +4,7 @@
 #include "input_fixtures.hpp"
 #include "commands/folder_actions.hpp"
 #include "commands/portable_data.hpp"
+#include "migration/import.hpp"
 #include "show23/setup_run.hpp"
 #include "show23/input_paths.hpp"
 #include "tools/archive.hpp"
@@ -147,6 +148,21 @@ namespace
         return dest && DeviceIoControl(dest.get(), FSCTL_SET_REPARSE_POINT, buffer.data(),
             static_cast<DWORD>(buffer.size()), nullptr, 0, &used, nullptr);
     }
+}
+
+TEST(copied_launcher_ignores_a_junction_to_the_same_folder)
+{
+    fixture f;
+    const auto launcher = f.root / "Launcher";
+    const auto alias = f.root / "Alias";
+    fs::create_directories(launcher / "show-pc");
+    CHECK(junction(alias, launcher));
+    const auto unlink = utils::finally([&] { RemoveDirectoryW(alias.c_str()); });
+    const auto saved = migration::root_stamp(launcher / "show-pc");
+    const auto current = migration::root_stamp(alias / "show-pc");
+    CHECK(!saved.empty() && !current.empty());
+    CHECK(migration::moved_from(saved, current).empty());
+    CHECK(migration::moved_install(f.root / "Old", alias, launcher / "Install").empty());
 }
 
 TEST(roster_save_rejects_a_nested_reparse_point_in_a_folder_source)

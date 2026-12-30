@@ -4,6 +4,7 @@
 #include <brand.hpp>
 #include <versions/records.hpp>
 #include "show23/game_record.hpp"
+#include "games/game.hpp"
 #include "show23/input_paths.hpp"
 #include "show23/player_name.hpp"
 #include "show23/resolution.hpp"
@@ -147,9 +148,10 @@ namespace migration
 
         // verify_play_runtime without the SHA-256: the layout, the server floor, compatibility, and every
         // listed file there at its listed size. Empty when all of that holds.
-        std::string quick_verify(const parts::installed_runtime& runtime, const std::string_view launcher_version)
+        std::string quick_verify(const parts::installed_runtime& runtime, const std::string_view launcher_version,
+                                 std::string_view script = "olserver.py")
         {
-            auto message = parts::play_layout_error(runtime);
+            auto message = parts::play_layout_error(runtime, script);
             if (!message.empty()) return message;
             message = parts::server_state_error(runtime.root.parent_path().parent_path(),
                                                 runtime.manifests[parts::index(parts::id::server)]->version);
@@ -216,6 +218,59 @@ namespace migration
             if (!runtime.error.empty()) return refuse("runtime", runtime.error);
             return source_contents{std::move(*properties), install, std::move(runtime)};
         }
+    }
+
+    std::string root_stamp(fs::path root)
+    {
+        root.make_preferred();
+        if (root.native().starts_with(L"\\\\?\\")) root = root.native().substr(4);
+        if (!show23::is_local_path(root)) return {};
+        show23::input_paths::handle folder(CreateFileW(show23::input_paths::extended(root).c_str(), 0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (!folder || !GetFileInformationByHandle(folder.get(), &info)) return {};
+        return std::format("{}\n{}:{}:{}", utf8(root), info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow);
+    }
+
+    fs::path moved_from(const std::string& saved, const std::string& current)
+    {
+        const auto a = saved.find('\n'), b = current.find('\n');
+        if (a == saved.npos || b == current.npos) return {};
+        const auto old = utils::string::utf8_to_path(saved.substr(0, a));
+        const auto now = utils::string::utf8_to_path(current.substr(0, b));
+        const auto same = [](const fs::path& x, const fs::path& y)
+        {
+            return show23::input_paths::contains(x, y) && show23::input_paths::contains(y, x);
+        };
+        if (!show23::is_local_path(old) || same(old, now) || same_folder(old, now)) return {};
+        // A drive letter can disappear. Only treat the same directory with the same suffix as a relabel.
+        if (saved.substr(a) == current.substr(b) && same(old.relative_path(), now.relative_path())) return {};
+        return old.parent_path();
+    }
+
+    std::string moved_install(const fs::path& old, const fs::path& current, const fs::path& install)
+    {
+        if (old.empty() || install.empty() || show23::input_paths::contains(current, install)) return {};
+        fs::path suffix;
+        for (auto parent = install; parent.has_relative_path(); parent = parent.parent_path())
+        {
+            if (same_folder(parent, current)) return {};
+            if (show23::input_paths::contains(old, parent) || same_folder(parent, old))
+                return utf8(install) + "\n" + utf8(current / suffix);
+            suffix = parent.filename() / suffix;
+        }
+        return utf8(install) + "\n";
+    }
+
+    bool complete_install(const fs::path& install, const games::game_descriptor& game, std::string_view version)
+    {
+        if (!show23::is_local_path(install) || !game.inspect(install).record) return false;
+        const auto runtime = parts::read_runtime(install);
+        if (runtime.root.empty() || !runtime.error.empty()) return false;
+        const auto layout = parts::runtime_layout(runtime, game);
+        const auto& profile = runtime.manifests[parts::index(parts::id::profile)];
+        return layout && profile && profile->international_classic == layout->files.international_classic &&
+            parts::lists_server_files(runtime, layout->files) && quick_verify(runtime, version, layout->script).empty();
     }
 
     bool old_launcher_running(const std::vector<std::string>& names)

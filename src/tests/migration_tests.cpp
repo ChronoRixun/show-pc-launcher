@@ -133,15 +133,18 @@ namespace
 
         // The install's active runtime: `release` in runtime\ with its three part manifests.
         void write_runtime(const std::string& release, const std::vector<std::string>& engine_files,
-                           const std::string& engine_version = {})
+                           const std::string& engine_version = {}, bool full_server = false)
         {
             put(install / "manifests/runtime.txt", release + "\n");
             const auto runtime = install / "runtime" / release;
-            const std::map<std::string, std::vector<std::string>> parts{
+            std::map<std::string, std::vector<std::string>> parts{
                 {"emulator", engine_files},
                 {"server", {"olserver.py", "python/python.exe"}},
                 {"profile", {"defaults.txt"}},
             };
+            if (full_server)
+                parts["server"].insert(parts["server"].end(), {"roster_decode.py", "manual_mode.py", "card_import.py",
+                    "tables/ol-messages.csv", "replies/example.txt"});
             for (const auto& [part, files] : parts)
             {
                 std::string listed;
@@ -229,6 +232,60 @@ namespace
             if (row.name == key) return row.action;
         return "absent";
     }
+}
+
+TEST(copied_launcher_distinguishes_moves_from_aliases_and_first_start)
+{
+    fixture f("copy");
+    fs::create_directories(f.new_root);
+    const auto now = migration::root_stamp(f.new_root);
+    CHECK(!now.empty());
+    CHECK(migration::moved_from({}, now).empty());
+    CHECK(migration::moved_from(now, now).empty());
+    CHECK(migration::moved_from(migration::root_stamp(L"\\\\?\\" + f.new_root.native()), now).empty());
+    CHECK(migration::moved_from(migration::root_stamp(f.new_root.parent_path() / "SHOW-PC"), now).empty());
+    const auto old = migration::root_stamp(f.old_root);
+    CHECK(migration::moved_from(old, now) == f.top);
+    auto relabel = now;
+    relabel[0] = now[0] == 'Z' ? 'Y' : 'Z';
+    CHECK(migration::moved_from(relabel, now).empty());
+    const auto current = f.new_root.parent_path();
+    using utils::string::path_to_utf8;
+    CHECK(migration::moved_install(f.top, current, current / "Games").empty());
+    CHECK(migration::moved_install(f.top, current, f.install) == path_to_utf8(f.install) + "\n");
+    const auto nested = f.top / L"Games" / L"\u00e1";
+    const auto expected = path_to_utf8(nested) + "\n" + path_to_utf8(current / L"Games" / L"\u00e1");
+    CHECK(migration::moved_install(f.top, current, nested) == expected);
+    fs::rename(f.old_root, f.top / "moved");
+    CHECK(migration::moved_from(old, now) == f.top);
+}
+
+TEST(copied_launcher_accepts_only_complete_matching_installs_even_with_missing_source)
+{
+    fixture f("choose");
+    const auto valid = [&] { return migration::complete_install(f.install, games::show23, launcher_version); };
+    f.write_runtime("0.2.8", {"bb-probe.exe", "MANIFEST.tsv", "bbport.ini", "input.ini", "prepare.py", "prep/prepare.py",
+        "prep/link_modules.py", "prep/link_libc.py", "prep/content_profile.py"}, {}, true);
+    const auto before = tree(f.install);
+    CHECK(valid());
+    CHECK(!migration::complete_install(f.install, games::show24, launcher_version));
+    CHECK(!migration::complete_install(f.install, games::show24intl, launcher_version));
+    CHECK(tree(f.install) == before);
+    fs::remove(f.base / "eboot.bin");
+    CHECK(valid());
+    CHECK(show23::inspect_game(f.install).state == show23::record_state::invalid);
+    fs::remove(f.install / "runtime/0.2.8/server/olserver.py");
+    CHECK(!valid());
+    put(f.install / "runtime/0.2.8/server/olserver.py", "stand-in server olserver.py\n");
+    CHECK(valid());
+    fs::remove(f.install / "manifests/runtime.txt");
+    CHECK(!valid());
+    put(f.install / "manifests/runtime.txt", "0.2.8\n");
+    fs::remove(f.install / "manifests/game-ready.txt");
+    CHECK(!valid());
+    put(f.install / "manifests/game-ready.txt", "CUSA35521\n");
+    put(f.install / "data/games/CUSA35521/game.json", "{}");
+    CHECK(!valid());
 }
 
 TEST(properties_migration_failed_write_keeps_the_previous_settings_readable)

@@ -94,6 +94,104 @@ test('a PS4 game that is not set up says which copy it needs, in every language'
     }
 });
 
+test('moving a launcher shows only the affected game, including a missing folder, in all languages', async () => {
+    const folder = 'Q:\\Old\\Install';
+    const localFolder = 'R:\\New\\Install';
+    for (const [language, inUse, gone, choose, keep, use] of [
+        ["en", "The launcher was moved or copied. This game still uses the folder {}, and your saves are in there.", "The launcher was moved or copied, and this game's folder isn't there any more: {}", "Choose folder", "Keep this folder", "Use"],
+        ["fr", "Le lanceur a été déplacé ou copié. Ce jeu utilise toujours le dossier {}, et vos sauvegardes s'y trouvent.", "Le lanceur a été déplacé ou copié, et le dossier de ce jeu n'est plus là : {}", "Choisir un dossier", "Garder ce dossier", "Utiliser"],
+        ["es", "El iniciador se ha movido o copiado. Este juego sigue usando la carpeta {}, y ahí están tus partidas guardadas.", "El iniciador se ha movido o copiado, y la carpeta de este juego ya no está: {}", "Elegir carpeta", "Mantener esta carpeta", "Usar"],
+        ["ru", "Лаунчер был перемещён или скопирован. Эта игра по-прежнему использует папку {}, там же лежат ваши сохранения.", "Лаунчер был перемещён или скопирован, а папки этой игры больше нет: {}", "Выбрать папку", "Оставить эту папку", "Использовать"]
+    ]) {
+        let game = ready(folder);
+        const { id, clock } = open({ 'get-settings': { language }, 'get-show23': () => game });
+        await clock.advance(0);
+        assert.equal(id('moved-install').hidden, true);
+        game = { ...game, movedFolder: folder, localFolder };
+        id('fixture').click();
+        await clock.advance(0);
+        id('show23').click();
+        await clock.advance(0);
+        assert.equal(id('moved-install').hidden, false);
+        assert.equal(id('moved-folder').textContent, inUse.replace('{}', folder));
+        assert.equal(id('choose-install').textContent, choose);
+        assert.equal(id('keep-install').textContent, keep);
+        assert.equal(id('use-install').textContent, use + ' ' + localFolder);
+        assert.equal(id('play').disabled, false);
+        id('fixture').click();
+        await clock.advance(0);
+        assert.equal(id('moved-install').hidden, true);
+        game = { folder, movedFolder: folder, folderMissing: true };
+        id('show23').click();
+        await clock.advance(0);
+        assert.equal(id('moved-folder').textContent, gone.replace('{}', folder));
+        assert.equal(id('use-install').hidden, true);
+        assert.equal(id('choose-install').disabled, false);
+    }
+});
+
+test('moved launcher keeps or switches only on success and stays quiet on reopening', async () => {
+    const folder = 'Q:\\Old\\Install', localFolder = 'R:\\New\\Install';
+    for (const action of ['keep-install', 'use-install', 'choose-install']) {
+        let game = { ...ready(folder), movedFolder: folder, localFolder };
+        const { id, clock, sent } = open({
+            'get-show23': () => game,
+            'choose-install': (_, { chosen }) => { game = ready(chosen || folder); return 'ok'; }
+        });
+        await clock.advance(0);
+        id(action).click();
+        await clock.advance(0);
+        const chosen = action === 'keep-install' ? '' : action === 'use-install' ? localFolder : 'Q:\\Fixture\\Chosen';
+        assert.deepEqual({ ...sent('choose-install')[0].payload }, { game: 'show23', folder, chosen });
+        assert.equal(id('moved-install').hidden, true);
+        id('fixture').click();
+        await clock.advance(0);
+        id('show23').click();
+        await clock.advance(0);
+        assert.equal(id('moved-install').hidden, true);
+        assert.ok(id('game-meta').textContent.includes(chosen || folder));
+    }
+});
+
+test('choosing a complete install with a missing game source offers Set up again', async () => {
+    const folder = 'Q:\\Old\\Install';
+    let game = { folder, movedFolder: folder, folderMissing: true };
+    const { id, clock } = open({
+        'get-show23': () => game,
+        'choose-install': (_, { chosen }) => {
+            game = { folder: chosen, gameMissing: true, sourcePath: 'Q:\\Missing source' };
+            return 'ok';
+        }
+    });
+    await clock.advance(0);
+    id('choose-install').click();
+    await clock.advance(0);
+    assert.equal(id('moved-install').hidden, true);
+    assert.equal(id('setup-open').textContent, 'Set up again');
+    assert.ok(id('game-source-notice').textContent.includes(game.sourcePath));
+    assert.equal(id('play').disabled, true);
+});
+
+test('wrong game, unfinished folder, busy launcher and cancelled picker preserve the notice', async () => {
+    const folder = 'Q:\\Old\\Install';
+    let chosen = '';
+    const { id, clock, sent, toasts, window } = open({
+        'get-show23': { ...ready(folder), movedFolder: folder },
+        'browse-folder': () => chosen,
+        'choose-install': () => chosen === 'busy' ? 'busy' : 'invalid'
+    });
+    await clock.advance(0);
+    id('choose-install').click();
+    await clock.advance(0);
+    assert.equal(sent('choose-install').length, 0);
+    for (chosen of ['Q:\\Other game', 'Q:\\Unfinished', 'busy']) {
+        id('choose-install').click();
+        await clock.advance(0);
+        assert.equal(id('moved-install').hidden, false);
+        assert.equal(toasts.at(-1)[0], window.LauncherI18n.t(chosen === 'busy' ? 'play.busy' : 'game.invalidInstall'));
+    }
+});
+
 test('about: the final Home panel follows the selected record and sends keys only', async () => {
     const games = ['show20', 'show21', 'show22', 'show23', 'show24', 'show24intl', 'show26', 'newGame'].map(key => ({
         key, displayName: 'Game ' + key, author: key === 'newGame' ? 'Another author' : 'ChronoRixun',

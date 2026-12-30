@@ -249,6 +249,107 @@ namespace commands
             return games_by_key;
         }
 
+        std::string saved_folder(const char* key)
+        {
+            return utils::properties::load(std::string(key) + "-install").value_or("");
+        }
+
+        void remember_launcher_folder()
+        {
+            namespace settings = utils::properties;
+            if (!settings::is_portable() || utils::test_instance::active()) return;
+            const auto root = settings::get_appdata_path();
+            const auto stamp = migration::root_stamp(root);
+            const auto saved = settings::load("launcher-folder").value_or("");
+            if (stamp.empty() || stamp == saved) return;
+            const auto old = migration::moved_from(saved, stamp);
+            if (old.empty())
+            {
+                settings::store("launcher-folder", stamp);
+                return;
+            }
+            const auto notice = [&](const char* key)
+            {
+                const auto install = utils::string::utf8_to_path(saved_folder(key));
+                return migration::moved_install(old, root.parent_path(), install);
+            };
+            settings::store_many({{"launcher-folder", stamp}, {"show20-moved", notice("show20")},
+                {"show21-moved", notice("show21")}, {"show22-moved", notice("show22")},
+                {"show23-moved", notice("show23")}, {"show24-moved", notice("show24")},
+                {"show24intl-moved", notice("show24intl")}});
+        }
+
+        std::string move_notice(const char* key, const std::string& folder)
+        {
+            if (folder.empty() || !utils::properties::is_portable() || utils::test_instance::active()) return {};
+            const auto pending = utils::properties::load(std::string(key) + "-moved").value_or("");
+            return pending.starts_with(folder + "\n") ? pending.substr(folder.size()) : "";
+        }
+
+        bool selectable_install(const std::string& folder, const games::game_descriptor& game)
+        {
+            namespace paths = show23::input_paths;
+            const auto path = utils::string::utf8_to_path(folder);
+            if (!migration::complete_install(path, game, launcher_update::running_version())) return false;
+            const auto target = paths::inspect(path);
+            if (target.error != paths::path_error::none || paths::contains(utils::properties::get_appdata_path(), target.path))
+                return false;
+            if (&game != &games::show24 && &game != &games::show24intl) return true;
+            const auto other = (&game == &games::show24 ? games::show24intl : games::show24).install_folder();
+            if (!other) return true;
+            const auto root = paths::inspect(*other, true);
+            return root.error == paths::path_error::none && !paths::contains(root.path, target.path) &&
+                !paths::contains(target.path, root.path);
+        }
+
+        void write_move_notice(rapidjson::Document& response, const games::game_descriptor& game)
+        {
+            const auto folder = saved_folder(game.key);
+            const auto notice = move_notice(game.key, folder);
+            if (notice.empty()) return;
+            auto& a = response.GetAllocator();
+            const auto path = utils::string::utf8_to_path(folder);
+            response.AddMember("movedFolder", json(folder, a), a);
+            const auto current = show23::input_paths::inspect(path);
+            response.AddMember("folderMissing", current.error == show23::input_paths::path_error::missing ||
+                current.windows_error == ERROR_INVALID_DRIVE, a);
+            const auto candidate = notice.substr(1);
+            if (!candidate.empty() && selectable_install(candidate, game))
+                response.AddMember("localFolder", json(candidate, a), a);
+        }
+
+        void choose_install(const rapidjson::Value& value, rapidjson::Document& response)
+        {
+            response.SetString(rapidjson::StringRef("busy"));
+            const auto key = string(value, "game");
+            const auto folder = string(value, "folder");
+            const auto it = sessions().find(key);
+            if (it == sessions().end() || saved_folder(key.c_str()) != folder || move_notice(key.c_str(), folder).empty()) return;
+            if (!value.HasMember("chosen") || !value["chosen"].IsString()) return;
+            if (outside_commands::busy() || show26_preview::busy()) return;
+            for (auto& [name, session] : sessions())
+            {
+                std::lock_guard lock(session.verify.mutex);
+                if (session.reset_busy() || session.originals_busy) return;
+            }
+            auto& session = it->second;
+            std::lock_guard lock(session.verify.mutex);
+            const auto chosen = string(value, "chosen");
+            const auto path = utils::string::utf8_to_path(chosen);
+            response.SetString(rapidjson::StringRef("invalid"));
+            if (!chosen.empty() && !selectable_install(chosen, session.descriptor)) return;
+            response.SetString(rapidjson::StringRef("busy"));
+            if (parts::runtime_in_use(utils::string::utf8_to_path(folder)) || (!chosen.empty() && parts::runtime_in_use(path))) return;
+            if (!show23::input_paths::replaceable(utils::properties::get_appdata_path() / "user" / "properties.json")) return;
+            if (!utils::properties::store_many({{key + "-install", chosen.empty() ? folder : chosen}, {key + "-moved", ""}})) return;
+            if (!chosen.empty())
+            {
+                session.runtime_target.reset();
+                session.sync_card_install(session.descriptor.install_folder());
+            }
+            response.SetString(rapidjson::StringRef("ok"));
+        }
+
         const char* game_session::shared_install_block() const
         {
             if (&descriptor != &games::show23) return nullptr;
@@ -1105,6 +1206,7 @@ namespace commands
                     status.fresh_source = game_channel::source_name(game_channel::source_of(game_channel::packages_root(),
                         descriptor.key, launcher_bundle(descriptor), *install, game_channel::channel_for(descriptor)));
                 write_game_status(response, install, game, status, first_start);
+                write_move_notice(response, descriptor);
                 if (install && game.record && &descriptor == &games::show24intl)
                 {
                     const auto runtime = parts::read_runtime(*install);
@@ -2115,6 +2217,8 @@ namespace commands
         match_commands::register_commands(ui);
         register_settings(ui);
         register_updates(ui);
+        remember_launcher_folder();
+        ui.add_command("choose-install", choose_install);
         auto& session = sessions().at(games::show23.key);
         session.register_game(ui);
         ui.add_command("get-close-work", [](const auto&, rapidjson::Document& response)
