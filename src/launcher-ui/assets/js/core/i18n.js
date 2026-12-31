@@ -774,8 +774,8 @@
             "online": {
                 "title": "Online play",
                 "switch": "Play online",
-                "help23": "Play online from the game’s own menus: Diamond Dynasty Ranked, Battle Royale, Events, Casual and Play vs. Friends, plus Online Rated. Turn this off to play offline.",
-                "help": "Play Diamond Dynasty against other players from the game’s own menus: the friend challenge, Online Rated and DD Casual, plus Ranked Seasons, Events and Battle Royale on Beta sets that include them. Both players need the same game files release; roster mods and the face import must match to play together.",
+                "help23": "Play online from the game’s own menus. Turn this off to play offline.\nYou only meet players with the same version. All mods must be off.",
+                "help": "Play Diamond Dynasty against other players from the game’s own menus.\nYou only meet players with the same version, roster mods, face import and downloaded cards.",
                 "moreDetails": "More details",
                 "moreDetailsFailed": "Could not open the online play details.",
                 "name": "Online name",
@@ -2535,8 +2535,8 @@
             "online": {
                 "title": "Jeu en ligne",
                 "switch": "Jouer en ligne",
-                "help23": "Jouez en ligne depuis les menus du jeu : Diamond Dynasty Ranked, Battle Royale, Events, Casual et Play vs. Friends, ainsi qu’Online Rated. Désactivez cette option pour jouer hors ligne.",
-                "help": "Jouez à Diamond Dynasty contre d’autres joueurs depuis les menus du jeu : le défi entre amis, Online Rated et DD Casual, ainsi que Ranked Seasons, Events et Battle Royale sur les ensembles Beta qui les incluent. Les deux joueurs doivent avoir la même version des fichiers du jeu ; les mods d’effectifs et l’importation de visages doivent être identiques pour jouer ensemble.",
+                "help23": "Jouez en ligne depuis les menus du jeu. Désactivez cette option pour jouer hors ligne.\nVous ne rencontrez que des joueurs avec la même version. Tous les mods doivent être désactivés.",
+                "help": "Jouez à Diamond Dynasty contre d’autres joueurs depuis les menus du jeu.\nVous ne rencontrez que des joueurs avec la même version, les mêmes mods d’effectifs, la même importation de visages et les mêmes cartes téléchargées.",
                 "moreDetails": "Plus de détails",
                 "moreDetailsFailed": "Impossible d’ouvrir les détails du jeu en ligne.",
                 "name": "Nom en ligne",
@@ -4296,8 +4296,8 @@
             "online": {
                 "title": "Juego en línea",
                 "switch": "Jugar en línea",
-                "help23": "Juega en línea desde los menús del propio juego: Diamond Dynasty Ranked, Battle Royale, Events, Casual y Play vs. Friends, además de Online Rated. Desactiva esta opción para jugar sin conexión.",
-                "help": "Juega a Diamond Dynasty contra otros jugadores desde los menús del propio juego: el desafío entre amigos, Online Rated y DD Casual, además de Ranked Seasons, Events y Battle Royale en los sets Beta que los incluyen. Ambos jugadores necesitan la misma versión de los archivos del juego; los mods de plantilla y la importación de caras deben coincidir para jugar juntos.",
+                "help23": "Juega en línea desde los menús del propio juego. Desactiva esta opción para jugar sin conexión.\nSolo te encuentras con jugadores que tienen la misma versión. Todos los mods deben estar desactivados.",
+                "help": "Juega a Diamond Dynasty contra otros jugadores desde los menús del propio juego.\nSolo te encuentras con jugadores que tienen la misma versión, los mismos mods de plantilla, la misma importación de caras y las mismas cartas descargadas.",
                 "moreDetails": "Más detalles",
                 "moreDetailsFailed": "No se pudieron abrir los detalles del juego en línea.",
                 "name": "Nombre en línea",
@@ -6057,8 +6057,8 @@
             "online": {
                 "title": "Игра по сети",
                 "switch": "Играть по сети",
-                "help23": "Играйте по сети из меню самой игры: Diamond Dynasty Ranked, Battle Royale, Events, Casual и Play vs. Friends, а также Online Rated. Отключите эту настройку, чтобы играть без сети.",
-                "help": "Играйте в Diamond Dynasty против других игроков из меню самой игры: вызов друга, Online Rated и DD Casual, а также Ranked Seasons, Events и Battle Royale в наборах Beta, где они доступны. Обоим игрокам нужен один и тот же выпуск игровых файлов; моды составов и импорт лиц должны совпадать, чтобы играть вместе.",
+                "help23": "Играйте по сети из меню самой игры. Отключите эту настройку, чтобы играть без сети.\nВы встретите только игроков с той же версией. Все моды должны быть отключены.",
+                "help": "Играйте в Diamond Dynasty против других игроков из меню самой игры.\nВы встретите только игроков с той же версией, теми же модами составов, тем же импортом лиц и теми же загруженными карточками.",
                 "moreDetails": "Подробнее",
                 "moreDetailsFailed": "Не удалось открыть подробности игры по сети.",
                 "name": "Сетевое имя",

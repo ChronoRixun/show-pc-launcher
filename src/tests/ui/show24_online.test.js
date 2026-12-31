@@ -78,8 +78,8 @@ test('show24 online: the switch is off by default, saves, and says nothing of la
     const text = view.id('online-panel').textContent;
     assert.match(text, /Play online/);
     assert.match(text, /Diamond Dynasty/);
-    assert.match(text, /Ranked Seasons, Events and Battle Royale/);
-    assert.match(text, /same game files release; roster mods and the face import must match/);
+    assert.match(text, /You only meet players with the same version, roster mods, face import and downloaded cards\./);
+    assert.doesNotMatch(text, /Ranked|Battle Royale/);
     toggle.checked = true;
     toggle.dispatchEvent(new view.window.Event('change', { bubbles: true }));
     await view.clock.advance(0);
@@ -323,7 +323,8 @@ test('show24 online: every string exists in all four languages', async () => {
             const text = i18n.t(key, { code: 1 });
             assert.notEqual(text, key, `${language} ${key}`);
             (seen[key] ||= new Set()).add(text);
-            if (key !== 'online.help') assert.doesNotMatch(text, /Ranked|Battle Royale/, `${language} ${key}`);
+            assert.doesNotMatch(text, /Ranked|Battle Royale/, `${language} ${key}`);
+            if (key === 'online.help') assert.match(text, /^[^\n]+\.\n[^\n]+\.$/, language); // two lines
         }
         i18n.applyStaticTranslations();
         assert.equal(view.id('online-play').labels?.[0]?.textContent ?? view.document.querySelector('label[for="online-play"]').textContent,
