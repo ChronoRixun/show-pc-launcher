@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **MLB The Show 26:** after you close the game, **Save logs for support** can include a small list of graphics codes to help us prepare missing graphics for everyone.
+
 ## 1.9.17-beta.5 (Beta)
 
 - **Minimize to the tray, by Reversia:** with **Settings > All games > Minimize to the tray** on, the launcher moves to a small icon next to the clock when you minimize it. A click on the icon brings it back. It's off until you turn it on.

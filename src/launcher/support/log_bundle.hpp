@@ -98,6 +98,7 @@ namespace support
         std::size_t since_hours = 0;     // 0: no age limit
         bool settings = false;           // at least one settings file is in the bundle
         bool settings_requested = false; // the player chose settings files
+        std::string_view graphics_status; // Show 26 only
     };
 
     struct readme_file
@@ -135,6 +136,10 @@ namespace support
         // plain run folders with logs are read one level deep; a missing folder is not an error.
         // Empty for the other games.
         std::filesystem::path run_logs_root;
+        // The selected Show 26 run, including a legacy run outside the managed install.
+        std::filesystem::path show26_run;
+        bool show26_playing{};
+        std::string show26_player_name;
         // Runs to keep, newest first: everything from the last `since_hours` (0: no age limit), but at least
         // `minimum_runs` and at most `runs`. Applies to the logs folder's runs and, separately, to the
         // Show 26 run folders.

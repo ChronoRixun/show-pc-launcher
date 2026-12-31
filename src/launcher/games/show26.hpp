@@ -37,6 +37,7 @@ namespace show26
     inline constexpr auto title = "MLB The Show 26";
     inline constexpr auto title_id = "PPSA30630";
     inline constexpr auto game_version = "01.018.000";
+    inline constexpr auto pipeline_manifest = "PPSA30630_01.018.000.kpm";
     inline constexpr auto max_inventory_bytes = 2 * 1024 * 1024;
 
     struct package

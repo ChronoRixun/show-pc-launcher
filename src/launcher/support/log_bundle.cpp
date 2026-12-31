@@ -4,6 +4,8 @@
 
 #include "mods/pack_order.hpp"
 #include "games/show26_install.hpp"
+#include "games/show26.hpp"
+#include "games/show26_run_lock.hpp"
 #include "show23/input_paths.hpp"
 
 #include <brand.hpp>
@@ -591,6 +593,153 @@ namespace support
             return ok;
         }
 
+        // The v1 support format. Check the record shape here, leaving shader references and
+        // the meaning of values to the reader that merges lists from different graphics cards.
+        std::string_view take(std::string_view& rest, char separator)
+        {
+            const auto end = rest.find(separator);
+            const auto token = rest.substr(0, end);
+            rest.remove_prefix(end == rest.npos ? rest.size() : end + 1);
+            return token;
+        }
+
+        bool known_field(std::string_view key, bool module)
+        {
+            constexpr std::string_view modules[] = {
+                "code", "back", "ud", "cur", "rb", "rs", "sb", "si", "ss", "wave", "scratch", "lds", "vsout",
+                "ucp", "fa", "fb", "dyn", "iv", "ii", "idraw", "clip", "cscale", "coffset", "mprim", "mops",
+                "mppg", "mvpg", "mmaxv", "mmaxp", "mprov", "mfast", "tmh", "ticp", "tocp", "tls", "ths",
+                "tpb", "tps", "tdom", "tpart", "ttopo", "attr", "vbuf", "pbmask", "pbtests", "pblend", "sysbase",
+                "custom", "center", "sample", "centroid", "smask", "unorm", "uint", "sint", "round", "omode",
+                "posx", "posy", "posz", "posw", "face", "faceall", "anc", "noper", "param", "kill", "zexp",
+                "mexp", "uac", "sshade", "dual", "primid", "asrc", "early", "emap", "in", "fm", "tid", "wgr",
+                "async", "dims", "ldsbuf", "ithreads", "tgsize", "gx", "gy", "gz", "t", "sub", "mt", "mlds",
+                "mscratch", "msub", "mwave"
+            };
+            constexpr std::string_view pipelines[] = {
+                "v", "p", "fv", "fp", "plain", "cc", "depth", "stencil", "neg", "noclip", "restart", "sshade",
+                "a2c", "pvlast", "topo", "pcp", "ms", "poly", "vb", "va"
+            };
+            if (module) return std::ranges::find(modules, key) != std::end(modules);
+            return std::ranges::find(pipelines, key) != std::end(pipelines) ||
+                (key.size() == 2 && (key[0] == 'c' || key[0] == 'm' || key[0] == 'b') && key[1] >= '0' && key[1] <= '7');
+        }
+
+        bool valid_graphics_list(std::string_view bytes)
+        {
+            const auto hex = [](std::string_view value, std::size_t length)
+            {
+                return value.size() == length && value.find_first_not_of("0123456789abcdef") == value.npos;
+            };
+            if (!bytes.ends_with('\n')) return false;
+            bool modules = false, pipelines = false;
+            std::size_t lines = 0;
+            while (!bytes.empty())
+            {
+                auto line = take(bytes, '\n');
+                if (line.ends_with('\r')) line.remove_suffix(1);
+                if (++lines > 6000 || line.size() > 4096 || line.ends_with(' ')) return false;
+                if (lines == 1)
+                {
+                    if (line != "# kyty pipeline manifest v1") return false;
+                    continue;
+                }
+                if (bytes.empty() && line == "# includes packaged pipeline records") break;
+                const bool module = line.starts_with("M ");
+                if (!module && !line.starts_with("P ")) return false;
+                line.remove_prefix(2);
+                if (module)
+                {
+                    if (!hex(take(line, ' '), 12)) return false;
+                    const auto stage = take(line, ' ');
+                    if (stage != "vs" && stage != "ps" && stage != "cs") return false;
+                    modules = true;
+                }
+                else pipelines = true;
+                std::set<std::string_view> seen;
+                while (!line.empty())
+                {
+                    auto token = take(line, ' ');
+                    const bool flag = token.find('=') == token.npos;
+                    const auto key = take(token, '=');
+                    if (!known_field(key, module) || !seen.insert(key).second) return false;
+                    if ((key == "code" || key == "back") && !hex(token, 16)) return false;
+                    if (!flag && (token.empty() || token.size() > 3000 ||
+                        token.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.,:/+-") != token.npos))
+                        return false;
+                }
+                if (module && !seen.contains("code")) return false;
+            }
+            return modules && pipelines;
+        }
+
+        // A player called "ps", "Float" or "Ace" would be found in every list and theirs would never arrive.
+        // Such a word says nothing about a person here: it belongs to the format, or is only a number or code.
+        bool ordinary_word(const std::string& name)
+        {
+            constexpr std::string_view values[] = {
+                "vs", "ps", "cs", "st", "sw", "sd", "cf", "ir", "im", "is", "te", "tc", "tm", "d", "f", "m", "n", "t",
+                "oob", "empty", "cube", "dg", "fmask", "heap", "r8ao", "1d", "2d", "3d", "float", "uint", "sint",
+                "unorm", "snorm", "srgb", "none", "invalid", "unknown", "fill", "line", "point", "rectangle",
+                "kyty", "pipeline", "manifest", "includes", "packaged", "records", "v1"
+            };
+            const auto word = lower(name);
+            return word.find_first_not_of("0123456789abcdef") == word.npos || known_field(word, true) ||
+                known_field(word, false) || std::ranges::find(values, word) != std::end(values);
+        }
+
+        constexpr auto graphics_running = "not included (the game is running)";
+        constexpr auto graphics_missing = "not included (missing)";
+        constexpr auto graphics_unreadable = "not included (not readable)";
+        constexpr auto graphics_invalid = "not included (not in the known form)";
+        constexpr auto graphics_large = "not included (too big)";
+
+        std::string_view read_graphics_list(const bundle_options& options, std::string& bytes)
+        {
+            namespace paths = show23::input_paths;
+            if (options.show26_playing) return graphics_running;
+            if (options.show26_run.empty()) return graphics_missing;
+
+            // Play tries its lock only once. Probe the existing file and release the byte immediately.
+            // A run that has never been played may have no lock file yet.
+            const auto lock_path = show26::run_lock(options.show26_run);
+            const auto lock = paths::inspect(lock_path, true, true, true);
+            if (lock.error != paths::path_error::none || lock.directory || lock.links > 1) return graphics_unreadable;
+            OVERLAPPED offset{};
+            if (lock.present)
+            {
+                const auto handle = lock.pins.back().get();
+                if (!LockFileEx(handle, LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &offset)) return graphics_running;
+                if (!UnlockFileEx(handle, 0, 1, 0, &offset)) return graphics_unreadable;
+            }
+
+            const auto path = options.show26_run / "_PipelineCache" / show26::pipeline_manifest;
+            const auto file = paths::inspect(path, false, true, true);
+            if (file.error == paths::path_error::missing) return graphics_missing;
+            if (file.error != paths::path_error::none || file.directory || file.links != 1) return graphics_unreadable;
+            if (file.length > 1024 * 1024) return graphics_large;
+            if (!file.length) return graphics_invalid;
+            const auto handle = file.pins.back().get();
+            BY_HANDLE_FILE_INFORMATION before{};
+            if (GetFileType(handle) != FILE_TYPE_DISK || !GetFileInformationByHandle(handle, &before) ||
+                before.nNumberOfLinks != 1 || before.nFileSizeHigh || before.nFileSizeLow != file.length ||
+                (before.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+                return graphics_unreadable;
+
+            bytes.resize(static_cast<std::size_t>(file.length));
+            BY_HANDLE_FILE_INFORMATION after{};
+            if (!paths::read_at(handle, 0, bytes) || !GetFileInformationByHandle(handle, &after) ||
+                after.nNumberOfLinks != 1 || before.nFileSizeHigh != after.nFileSizeHigh ||
+                before.nFileSizeLow != after.nFileSizeLow || CompareFileTime(&before.ftLastWriteTime, &after.ftLastWriteTime) ||
+                (after.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return graphics_unreadable;
+            if (!lock.present)
+            {
+                const auto now = paths::inspect(lock_path, true);
+                if (now.error != paths::path_error::none || now.present) return graphics_running;
+            }
+            return {};
+        }
+
         std::string about(const std::uint64_t bytes)
         {
             if (bytes < 1'000'000) return std::to_string((bytes + 999) / 1000) + " KB";
@@ -868,6 +1017,7 @@ namespace support
         else if (selection.settings_requested) out << "not included (none of the allowlisted files were found)";
         else out << "not included";
         out << "\n";
+        if (!selection.graphics_status.empty()) out << "Graphics list: " << selection.graphics_status << "\n";
         out << "Redaction: home folder, user name and computer name. IPv4 and IPv6 addresses are masked "
             "except loopback (127.x.x.x and ::1). Player and team names become Player A, Player B, etc. "
             "Account IDs become account-1, account-2, etc.; demo-account is the one every offline game uses. "
@@ -1009,7 +1159,7 @@ namespace support
             std::string name; // a log's bare name, or a settings entry's full ZIP name
             log_text text;
             bool run_log{};  // a Show 26 run log, shrunk before any launcher log
-            bool settings{}; // an allowlisted settings file, never shrunk
+            bool whole{}; // an allowlisted file with its full ZIP name, never shrunk
         };
         auto literals = options.redactions;
         for (const auto& folder : options.facts.folders)
@@ -1114,7 +1264,7 @@ namespace support
         {
             entry item;
             item.name = extra.name;
-            item.settings = true;
+            item.whole = true;
             if (!extra.path.empty())
             {
                 if (!read_small(extra.path, settings_limit, item.text.tail, item.text.original)) continue;
@@ -1139,6 +1289,34 @@ namespace support
         selection.since_hours = options.since_hours;
         selection.settings = settings_included;
         selection.settings_requested = options.settings_requested;
+
+        if (options.facts.game == show26::key)
+        {
+            entry item;
+            auto& bytes = item.text.tail;
+            selection.graphics_status = read_graphics_list(options, bytes);
+            if (selection.graphics_status.empty() && !valid_graphics_list(bytes))
+                selection.graphics_status = graphics_invalid;
+            if (selection.graphics_status.empty())
+            {
+                // Check the original bytes. A replacement in a shader ID or setting would change its meaning.
+                auto personal = literals;
+                personal.push_back({options.show26_player_name, "[player]"});
+                std::erase_if(personal, [](const redaction& name) { return ordinary_word(name.value); });
+                if (contains_private_value(bytes, personal) || redact_log_text(bytes) != bytes ||
+                    bytes.find(":/") != bytes.npos || bytes.find("//") != bytes.npos ||
+                    bytes.find("=/") != bytes.npos || bytes.find("=./") != bytes.npos || bytes.find("=../") != bytes.npos)
+                    selection.graphics_status = "not included (a personal name or a folder was found in it)";
+            }
+            if (selection.graphics_status.empty())
+            {
+                selection.graphics_status = "included (codes and drawing settings only)";
+                item.name = std::string("graphics/") + show26::pipeline_manifest;
+                item.text.original = bytes.size();
+                item.whole = true;
+                entries.push_back(std::move(item));
+            }
+        }
 
         fs::path output;
         std::string folder_kind;
@@ -1170,7 +1348,7 @@ namespace support
                 auto bytes = log.head;
                 if (omitted) bytes += "[... about " + about(omitted) + " of this log left out here by the launcher ...]\n";
                 bytes.append(log.tail, from);
-                const auto name = item.settings ? item.name : "logs/" + item.name;
+                const auto name = item.whole ? item.name : "logs/" + item.name;
                 contents.emplace_back(name, std::move(bytes));
                 listing.push_back({name, contents.back().second.size(), log.original, omitted});
             }
@@ -1200,7 +1378,7 @@ namespace support
             std::size_t largest = 0;
             for (std::size_t i = 0; i < keep.size(); ++i)
             {
-                if (entries[i].settings || !entries[i].run_log || keep[i] <= minimum_tail || keep[i] < largest) continue;
+                if (entries[i].whole || !entries[i].run_log || keep[i] <= minimum_tail || keep[i] < largest) continue;
                 victim = i;
                 largest = keep[i];
             }
@@ -1208,7 +1386,7 @@ namespace support
             {
                 for (std::size_t i = 0; i < keep.size(); ++i)
                 {
-                    if (entries[i].settings || keep[i] <= minimum_tail || keep[i] < largest) continue;
+                    if (entries[i].whole || keep[i] <= minimum_tail || keep[i] < largest) continue;
                     victim = i;
                     largest = keep[i];
                 }
@@ -1287,7 +1465,7 @@ namespace support
         for (std::size_t i = 0; i < entries.size(); ++i)
         {
             result.total_bytes += listing[i].bundled;
-            if (entries[i].settings) continue;
+            if (entries[i].whole) continue;
             result.files.push_back(entries[i].name);
             if (listing[i].omitted) result.trimmed.push_back(entries[i].name);
         }

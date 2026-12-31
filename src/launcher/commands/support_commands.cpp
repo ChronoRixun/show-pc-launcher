@@ -12,6 +12,7 @@
 #include "games/game.hpp"
 #include "games/show26.hpp"
 #include "games/show26_install.hpp"
+#include "show23/player_name.hpp"
 #include "show23/game_record.hpp"
 #include "updater/game_channel.hpp"
 #include "updater/launcher_update.hpp"
@@ -457,6 +458,10 @@ namespace commands::support_commands
             {"game folder", target->base}, {"update folder", target->update}};
         if (target->show26)
         {
+            if (target->set_up) options.show26_run = target->progress_folder;
+            options.show26_playing = show26_preview::playing();
+            options.show26_player_name = show23::resolve_player_name(
+                utils::properties::load(property_keys::PLAYER_NAME).value_or("")).name;
             options.facts.render_size = target->render_size.empty() || show26::parse_render_size(target->render_size)
                 ? target->render_size : "unknown";
             options.facts.shadows = shadows_in_words(target->shadows);

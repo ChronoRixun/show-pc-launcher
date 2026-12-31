@@ -52,6 +52,9 @@ namespace support
     // %USERPROFILE%\Games, not "Guestt"). One pass: placeholders are never matched again.
     std::string redact(const std::string& text, const std::vector<redaction>& redactions);
 
+    // Check literal values alone. A dotted graphics setting can look like an IPv4 address.
+    bool contains_private_value(const std::string& text, const std::vector<redaction>& redactions);
+
     // redact() with `redactions` and `rules` only (the tests prove a rule is applied). IPv4 masks apply as
     // in redact().
     std::string redact_with(const std::string& text, const std::vector<redaction>& redactions,

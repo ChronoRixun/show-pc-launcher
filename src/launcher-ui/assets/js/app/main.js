@@ -3180,6 +3180,7 @@
         $('save-logs-review').disabled = busy || none;
         $('save-logs-plan-save').disabled = busy || none;
         $('support-logs-game').disabled = busy || none;
+        $('support-graphics-list').hidden = none || $('support-logs-game').value !== 'show26';
         $('support-logs-settings').disabled = busy || none;
         $('save-logs-label').textContent = state.savingLogs ? t('support.savingLogs') : t('support.saveLogsButton');
         $('save-logs-review').textContent = state.planningLogs ? t('support.checkingLogs') : t('support.reviewLogs');
@@ -4580,6 +4581,7 @@
         bind('support-logs-settings', 'change', hideSupportLogPlan);
         bind('support-show-log', 'click', showSupportLog);
         bind('support-logs-game', 'change', () => {
+            paintSupportLogsBusy();
             state.supportLogPath = '';
             $('support-show-log').hidden = true;
             hideSupportLogPlan();

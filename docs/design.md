@@ -67,6 +67,8 @@ Pausing and resuming Show 26 downloads is a follow-up that needs a restart-safe 
 
 ## Save logs for support
 
+For Show 26, both save and review check the selected run’s exact pipeline manifest after Play closes, validate its record format and privacy, and keep the entire list when trimming logs.
+
 The Support page's **Save logs for support** button asks `save-support-logs` for one game and writes a ZIP to the player's Downloads folder (Desktop when that folder is unavailable). Every listed game can be selected, including games that are still in setup. If none is set up, the button defaults to the last game the player tried to set up in this session, or the selected tile. Setup failures offer a button to open Support for that game. A test instance writes to its own data folder instead. The UTC name format is `show-pc-logs-<game>-<YYYYMMDD-HHMMSS>.zip`. A second save in the same second gets `-2`, `-3` and so on. The file is written under a temporary name and moved to its final name only when complete.
 
 For Show 20, 23 and 24 the source is the install's `data/logs` folder. Play and its local server write `engine-`, `server-console-`, `server-certs-` and `prepare-` logs with the suffix `YYYYMMDD-HHMMSS-<pid>-<n>.log` ([play_session.cpp](../src/launcher/show23/play_session.cpp)); files with the same suffix form one run. The import logs `card-import-`, `ratings-import-` and `face-import-<pid>-<time>-<n>.log` are runs of their own, and the setup logs `unpack-…` are ordered by their file time. Show 26 writes `<id>.log` files into `<appdata>/logs/show26`, so there each file is a run. The ZIP takes the runs from the last 24 hours, at least the three newest and at most ten, ordered by the suffix time and else by the file's write time.

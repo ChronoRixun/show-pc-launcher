@@ -3,6 +3,8 @@
 #include "support/log_bundle.hpp"
 #include "support/redact.hpp"
 #include "support/settings_files.hpp"
+#include "games/show26.hpp"
+#include "games/show26_run_lock.hpp"
 
 #include <miniz.h>
 #include <versions/records.hpp>
@@ -850,6 +852,286 @@ TEST(log_bundle_says_when_no_show26_run_logs_were_found)
     CHECK(result.success);
     CHECK(result.files == std::vector<std::string>({"engine-20261210-180531-640-1.log"}));
     CHECK(has(zip_entry(result.path, "README.txt"), "Game run logs: none found"));
+}
+
+namespace
+{
+    const std::string graphics_header = "# kyty pipeline manifest v1\n";
+    const std::string graphics_modules =
+        "M 0123456789ab vs code=0123456789abcdef ud=4\n"
+        "M 123456789abc ps code=123456789abcdef0 si=n:Float/d:2D/m:2 ss=-\n";
+    const std::string graphics_pipeline = "P v=0123456789ab p=123456789abc fv=c0.0.1 plain cc=1 c0=R8Unorm b0=1.1.0.0";
+    const std::string graphics_list = graphics_header + graphics_modules + graphics_pipeline + "\n";
+    const std::string graphics_entry = std::string("graphics/") + show26::pipeline_manifest;
+
+    struct graphics_fixture : bundle_fixture
+    {
+        const fs::path cache = root / "active run" / "_PipelineCache";
+        const fs::path manifest = cache / show26::pipeline_manifest;
+        support::bundle_options options = options_for(*this);
+
+        graphics_fixture()
+        {
+            options.facts.game = show26::key;
+            options.show26_run = cache.parent_path();
+            options.show26_player_name = "FixturePlayer";
+            write(logs() / "engine-20261210-180531-940-1.log", "fixture log\n");
+        }
+
+        void skipped(const std::string& reason)
+        {
+            const auto saved = support::create_bundle(options);
+            CHECK(saved.success);
+            CHECK(!has_name(zip_names(saved.path), graphics_entry));
+            CHECK(zip_entry(saved.path, "logs/engine-20261210-180531-940-1.log") == "fixture log\n");
+            CHECK(has(zip_entry(saved.path, "README.txt"), "Graphics list: not included (" + reason + ")\n"));
+        }
+
+        void included()
+        {
+            const auto saved = support::create_bundle(options);
+            CHECK(saved.success);
+            CHECK(has_name(zip_names(saved.path), graphics_entry));
+        }
+    };
+}
+
+TEST(log_bundle_show26_graphics_list_is_whole_and_independent_of_settings)
+{
+    graphics_fixture fixture;
+    auto& options = fixture.options;
+    fixture.skipped("missing");
+    fixture.write(fixture.root / "old" / "_PipelineCache" / show26::pipeline_manifest, graphics_list);
+    fixture.skipped("missing");
+
+    std::string list = graphics_header + graphics_modules;
+    for (int i = 0; i < 1200; ++i) list += graphics_pipeline + " pcp=" + std::to_string(i) + "\n";
+    list += "# includes packaged pipeline records\n";
+    CHECK(list.size() > 64 * 1024);
+    fixture.write(fixture.manifest, list);
+    options.plan = true;
+    const auto plan = support::create_bundle(options);
+    CHECK(plan.success && plan.plan);
+    CHECK(std::ranges::any_of(plan.planned, [&](const auto& file)
+    {
+        return file.name == graphics_entry && file.bundled == list.size() && !file.omitted;
+    }));
+    options.plan = false;
+    const auto saved = support::create_bundle(options);
+    CHECK(saved.success);
+    CHECK(zip_entry(saved.path, graphics_entry) == list);
+    CHECK(has(zip_entry(saved.path, "README.txt"), "Graphics list: included (codes and drawing settings only)"));
+    CHECK(has(zip_entry(saved.path, "README.txt"), "Settings files: not included\n"));
+
+    options.facts.game = "show24";
+    const auto other = support::create_bundle(options);
+    CHECK(other.success);
+    CHECK(!has_name(zip_names(other.path), graphics_entry));
+    CHECK(!has(zip_entry(other.path, "README.txt"), "Graphics list:"));
+}
+
+TEST(log_bundle_show26_graphics_list_rejects_bad_records_whole)
+{
+    graphics_fixture fixture;
+    const std::string bad[] = {
+        "", "wrong header\n" + graphics_modules + graphics_pipeline + "\n",
+        graphics_list + "M 012", graphics_list + "\n", graphics_list + "T mh=1\n",
+        graphics_list + "# other comment\n", graphics_list + "# includes packaged pipeline records\n" + graphics_pipeline + "\n",
+        graphics_list + std::string("\0\xff\n", 3), graphics_list + "P v=0123456789ab\t\n",
+        graphics_list + "P v=0123456789ab name=FixturePlayer\n",
+        graphics_list + "P v=0123456789ab cc=1 cc=2\n",
+        graphics_list + "P v=0123456789ab cc=\n",
+        graphics_list + "P v=0123456789ab c8=1\n",
+        graphics_list + "P v=0123456789ab depth=bad@value\n",
+        graphics_header + graphics_modules, graphics_header + graphics_pipeline + "\n",
+        graphics_header + "M 0123456789ab vs ud=4\nP v=0123456789ab\n",
+        graphics_header + "M 0123456789ab vs code=0123456789abcde\nP v=0123456789ab\n",
+        graphics_header + "M 0123456789ab vs code=0123456789abcdef back=short\nP v=0123456789ab\n",
+        graphics_header + "M 0123456789ab hs code=0123456789abcdef\nP v=0123456789ab\n",
+        graphics_list + "P v=0123456789ab vb=" + std::string(4096, '1') + "\n",
+        graphics_list + "P v=0123456789ab vb=" + std::string(3001, '1') + "\n"
+    };
+    for (const auto& sample : bad)
+    {
+        fixture.write(fixture.manifest, sample);
+        fixture.skipped("not in the known form");
+    }
+    fixture.write(fixture.manifest, std::string(1024 * 1024 + 1, 'x'));
+    fixture.skipped("too big");
+    std::string many = graphics_header + graphics_modules;
+    for (int i = 0; i < 6000; ++i) many += "P v=0123456789ab ms=" + std::to_string(i) + "\n";
+    fixture.write(fixture.manifest, many);
+    fixture.skipped("not in the known form");
+
+    std::string windows;
+    const auto newer = graphics_list + "P v=0123456789ab c0=FutureFormat_2\n";
+    for (const char ch : newer) windows += ch == '\n' ? "\r\n" : std::string(1, ch);
+    fixture.write(fixture.manifest, windows);
+    const auto saved = support::create_bundle(fixture.options);
+    CHECK(saved.success);
+    CHECK(zip_entry(saved.path, graphics_entry) == windows);
+}
+
+TEST(log_bundle_show26_graphics_list_rejects_private_values)
+{
+    graphics_fixture fixture;
+    for (const auto& value : std::vector<std::string>{"FixtureUser", "FIXTURE-PC", "FixturePlayer", std::string("/ho") + "me/guest",
+        "D:/private/file", "https://example.invalid"})
+    {
+        fixture.write(fixture.manifest, graphics_list + "P v=0123456789ab depth=" + value + "\n");
+        fixture.skipped("a personal name or a folder was found in it");
+    }
+    fixture.write(fixture.manifest, graphics_list + "P v=0123456789ab depth=" + guest + "\n");
+    fixture.skipped("not in the known form");
+    // Words of the format and short codes are in every list: they must not keep a good one out.
+    for (const std::string name : {"ps", "VS", "cs", "st", "Float", "early", "cube", "Depth", "2D", "Ace", "dad", "42"})
+    {
+        fixture.options.show26_player_name = name;
+        fixture.write(fixture.manifest, graphics_list + "P v=0123456789ab depth=" + name + "/float/cube:2D/early\n");
+        fixture.included();
+    }
+    // Any other name does, also as a part of a longer value.
+    fixture.options.show26_player_name = "Bo";
+    fixture.write(fixture.manifest, graphics_list + "P v=0123456789ab depth=n:Float/bo/d:2D\n");
+    fixture.skipped("a personal name or a folder was found in it");
+    fixture.options.show26_player_name.clear();
+    fixture.write(fixture.manifest, graphics_list + "P v=0123456789ab depth=n:Float/FixtureUser\n");
+    fixture.options.redactions = support::make_redactions(guest, "FixtureUser", "Fixture-PC", "");
+    fixture.skipped("a personal name or a folder was found in it");
+    fixture.write(fixture.manifest, graphics_list);
+    fixture.options.redactions = support::make_redactions(guest, "early", "2D", "");
+    fixture.included();
+}
+
+TEST(log_bundle_show26_graphics_list_skips_play_and_locked_files)
+{
+    graphics_fixture fixture;
+    fixture.write(fixture.manifest, graphics_list);
+    fixture.options.show26_playing = true;
+    fixture.skipped("the game is running");
+    fixture.options.show26_playing = false;
+    {
+        const show26::byte_lock play(show26::run_lock(fixture.options.show26_run));
+        CHECK(play);
+        fixture.skipped("the game is running");
+    }
+    {
+        const show23::input_paths::handle locked(CreateFileW(fixture.manifest.c_str(), GENERIC_WRITE,
+            0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        CHECK(locked);
+        fixture.skipped("not readable");
+    }
+    const show23::input_paths::handle writer(CreateFileW(fixture.manifest.c_str(), GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    CHECK(writer);
+    const auto saved = support::create_bundle(fixture.options);
+    CHECK(saved.success);
+    CHECK(zip_entry(saved.path, graphics_entry) == graphics_list);
+}
+
+TEST(log_bundle_show26_graphics_list_stays_whole_when_logs_are_cut)
+{
+    graphics_fixture fixture;
+    std::string list = graphics_header + graphics_modules;
+    for (int i = 0; i < 1000; ++i) list += graphics_pipeline + " ms=" + std::to_string(i) + "\n";
+    fixture.write(fixture.manifest, list);
+    const auto baseline = support::create_bundle(fixture.options);
+    CHECK(baseline.success);
+    auto log = noise(64 * 1024, 17);
+    for (char& ch : log) ch = static_cast<char>('A' + static_cast<unsigned char>(ch) % 26);
+    fixture.write(fixture.logs() / "engine-20261210-180531-940-1.log", log);
+    fixture.options.max_zip_bytes = baseline.zip_bytes + 4096;
+    const auto saved = support::create_bundle(fixture.options);
+    CHECK(saved.success && saved.trimmed.size() == 1);
+    CHECK(zip_entry(saved.path, graphics_entry) == list);
+    fixture.options.plan = true;
+    const auto plan = support::create_bundle(fixture.options);
+    CHECK(plan.success && plan.plan);
+    CHECK(plan.planned.size() == 2 && plan.planned.front().omitted);
+    CHECK(plan.planned.back().name == graphics_entry && plan.planned.back().bundled == list.size());
+}
+
+TEST(log_bundle_show26_never_collects_neighbouring_code_or_driver_cache)
+{
+    graphics_fixture fixture;
+    const auto stem = fixture.manifest.stem().wstring();
+    const auto code = fixture.cache / (stem + L".code");
+    const std::string code_marker = "synthetic-code-marker";
+    const std::string driver_marker = "synthetic-driver-marker";
+    fixture.write(fixture.manifest, graphics_list);
+    for (const auto& suffix : {L".code", L".CODE"})
+    {
+        const auto neighbour = fixture.cache / (stem + suffix);
+        const auto driver = fixture.cache / (stem + (suffix[1] == L'C' ? L".BIN" : L".bin"));
+        fixture.write(neighbour, code_marker);
+        fixture.write(driver, driver_marker);
+        const auto saved = support::create_bundle(fixture.options);
+        CHECK(saved.success);
+        CHECK(zip_entry(saved.path, graphics_entry) == graphics_list);
+        for (const auto& name : zip_names(saved.path))
+        {
+            CHECK(!has(lower_copy(name), ".code") && !has(lower_copy(name), ".bin"));
+            const auto content = zip_entry(saved.path, name);
+            CHECK(!has(content, code_marker) && !has(content, driver_marker));
+        }
+        fs::remove(neighbour);
+        fs::remove(driver);
+    }
+    fs::remove(fixture.manifest);
+    fixture.write(code, code_marker);
+    fs::rename(code, fixture.manifest);
+    fixture.skipped("not in the known form");
+    fs::rename(fixture.manifest, code);
+
+    CHECK(CreateHardLinkW(fixture.manifest.c_str(), code.c_str(), nullptr));
+    fixture.skipped("not readable");
+    fs::remove(fixture.manifest);
+    using create_link_fn = unsigned char(*)(const wchar_t*, const wchar_t*, unsigned long);
+    const auto create_link = reinterpret_cast<create_link_fn>(
+        GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateSymbolicLinkW"));
+    if (create_link && create_link(fixture.manifest.c_str(), code.c_str(), 2))
+    {
+        fixture.skipped("not readable");
+        fs::remove(fixture.manifest);
+    }
+    // Extended names with trailing punctuation are distinct from the exact leaf.
+    for (const auto suffix : {L".", L" "})
+    {
+        const auto alias = show23::input_paths::extended(fixture.manifest) + suffix;
+        {
+            const show23::input_paths::handle file(CreateFileW(alias.c_str(), GENERIC_WRITE, 0, nullptr,
+                CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+            if (!file) continue;
+            DWORD written{};
+            CHECK(WriteFile(file.get(), code_marker.data(), static_cast<DWORD>(code_marker.size()), &written, nullptr));
+        }
+        fixture.skipped("missing");
+        CHECK(DeleteFileW(alias.c_str()));
+    }
+
+    fixture.write(fixture.manifest, graphics_list);
+    const auto stream = fixture.manifest.wstring() + L":fixture.code";
+    {
+        const show23::input_paths::handle file(CreateFileW(stream.c_str(), GENERIC_WRITE, 0, nullptr,
+            CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+        if (file)
+        {
+            DWORD written{};
+            CHECK(WriteFile(file.get(), code_marker.data(), static_cast<DWORD>(code_marker.size()), &written, nullptr));
+        }
+    }
+    const auto saved = support::create_bundle(fixture.options);
+    CHECK(saved.success);
+    CHECK(zip_entry(saved.path, graphics_entry) == graphics_list);
+    for (const auto& name : zip_names(saved.path)) CHECK(!has(zip_entry(saved.path, name), code_marker));
+
+    const auto moved = fixture.root / "moved";
+    fs::rename(fixture.cache, moved);
+    if (create_link && create_link(fixture.cache.c_str(), moved.c_str(), 1 | 2))
+    {
+        fixture.skipped("not readable");
+        fs::remove(fixture.cache);
+    }
 }
 
 // ---- Choose what to include: runs, age limit, settings allowlist, plan ----

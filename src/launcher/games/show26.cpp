@@ -124,8 +124,6 @@ namespace show26
 
     namespace
     {
-        constexpr auto pipeline_manifest = "PPSA30630_01.018.000.kpm";
-
         std::string bounded_play_log(HANDLE file, std::size_t limit)
         {
             LARGE_INTEGER size{};

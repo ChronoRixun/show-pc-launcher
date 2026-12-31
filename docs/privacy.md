@@ -6,6 +6,8 @@ After each MLB The Show 26 session, the launcher keeps a copy of your progress o
 
 **Save logs for support** creates a ZIP locally. Its README includes hardware, free space by drive letter, launcher data path length, Show 26 graphics settings and counts of installed and enabled mod packs. It can list the names, byte counts and UTC write times of recognized progress backups. The launcher never opens or copies the progress files. Pack names are included in `mods.txt` when settings files are selected. Skipped pack names in launcher logs become numbered labels. Personal fields in recognized log formats and non-loopback IPv4 and IPv6 addresses are masked. Review the ZIP before sharing it.
 
+For MLB The Show 26, the ZIP can include a small list of the graphics your game has prepared to help us prepare them in advance for everyone, with no names, folders or game code.
+
 | Address | When |
 | --- | --- |
 | `https://api.github.com/repos/ChronoRixun/show-pc-launcher/releases/latest` on Stable, or `https://api.github.com/repos/ChronoRixun/show-pc-launcher/releases?per_page=30` on Beta | Startup for tagged release builds, a channel change, or a player-requested update check |

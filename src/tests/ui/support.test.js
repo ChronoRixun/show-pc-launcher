@@ -220,11 +220,37 @@ test('support logs: the game selected in the sidebar is chosen when the page ope
     assert.equal(view.id('support-logs-game').value, 'show24');
 });
 
+test('support logs: the graphics list follows the selected game and appears in Review', async () => {
+    const show26 = { ...show24, key: 'show26', displayName: 'MLB The Show 26' };
+    const file = { name: 'graphics/fixture.kpm', bytes: 128 };
+    const view = open({
+        'get-games': [show23, show26],
+        'save-support-logs': { success: true, plan: true, totalBytes: file.bytes, files: [file] }
+    });
+    await supportPage(view);
+    const note = view.id('support-graphics-list');
+    const select = view.id('support-logs-game');
+    assert.equal(note.hidden, true);
+    view.id('save-logs-choose').click();
+    select.value = 'show26';
+    select.dispatchEvent(new view.window.Event('change'));
+    assert.equal(note.hidden, false);
+    assert.equal(note.textContent, 'For MLB The Show 26, the ZIP also includes a small list of the graphics your game has prepared. It helps us prepare them in advance for everyone. The list contains no names, folders or game code.');
+    view.id('save-logs-review').click();
+    await view.clock.advance(0);
+    assert.deepEqual(plain(view.sent('save-support-logs').at(-1).payload), { game: 'show26', plan: true });
+    assert.equal(view.id('save-logs-plan-list').children[0].children[0].textContent, file.name);
+    select.value = 'show23';
+    select.dispatchEvent(new view.window.Event('change'));
+    assert.equal(note.hidden, true);
+    assert.equal(view.id('save-logs-plan').hidden, true);
+});
+
 test('support logs: every new string exists in English, French, Spanish and Russian', async () => {
     const view = open();
     await supportPage(view);
     const i18n = view.window.LauncherI18n;
-    const keys = ['saveLogs', 'saveLogsHelp', 'setupSaveLogs', 'logsGame', 'saveLogsButton', 'savingLogs', 'savedLogs',
+    const keys = ['saveLogs', 'saveLogsHelp', 'graphicsList', 'setupSaveLogs', 'logsGame', 'saveLogsButton', 'savingLogs', 'savedLogs',
                   'showLogFile', 'downloads', 'desktop', 'logsNoGames', 'chooseLogs', 'includeLauncher',
                   'includeAlways', 'includeRuns', 'includeRunsHelp', 'includeSettings',
                   'includeSettingsHelp', 'reviewLogs', 'checkingLogs', 'planTitle', 'planTotal', 'planNote',

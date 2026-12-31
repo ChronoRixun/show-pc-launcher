@@ -642,6 +642,14 @@ namespace support
         return redactor(redactions).apply(text);
     }
 
+    bool contains_private_value(const std::string& text, const std::vector<redaction>& redactions)
+    {
+        for (std::size_t at = 0; at < text.size(); ++at)
+            for (const auto& value : redactions)
+                if (matches_at(text, at, value.value)) return true;
+        return false;
+    }
+
     std::string hide_folders(const std::string& text)
     {
         const auto separator = [](const char c) { return c == '\\' || c == '/'; };
