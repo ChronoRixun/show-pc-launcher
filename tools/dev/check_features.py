@@ -5382,7 +5382,7 @@ def show24_online(work, exe, env, name):
              "!document.getElementById('online-play').checked && !document.getElementById('online-play').disabled")
         expect(launcher.evaluate("document.getElementById('online-name').value"), player)
         panel = launcher.evaluate("document.getElementById('online-panel').textContent")
-        assert "Play online" in panel and "the friend challenge, Online Rated and DD Casual, plus Ranked Seasons, Events and Battle Royale" in panel, panel
+        assert "Play online" in panel and "You only meet players with the same version, roster mods, face import and downloaded cards." in panel, panel
         launcher.evaluate("document.getElementById('online-panel').scrollIntoView()")
         launcher.screenshot(work / "show24-online-panel.png")
         engine, server = play(launcher)
