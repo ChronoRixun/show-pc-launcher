@@ -596,6 +596,91 @@ TEST(game_record_readiness_checks_saved_executable_size_without_hashing_and_repo
     CHECK(invalid.state == record_state::invalid && !invalid.record && input_paths::contains(invalid.source_path, f.request.base));
 }
 
+TEST(game_record_copied_package_requires_both_local_folders_and_their_fingerprints)
+{
+    fixture f;
+    const auto game = input_fixtures::package_title();
+    const auto previous = f.root / "Previous Install";
+    const auto old = game_directory(previous);
+    const auto local = game_directory(f.request.install);
+    const auto base = local / "base";
+    const auto update = local / "update";
+    fixture::game(base, false);
+    fixture::game(update, true);
+    game_record record{{old / "base", "1.00", 3, std::string(abc_hash), {4, 4, 4, 4}},
+        game_folder{old / "update", "1.21", 3, std::string(abc_hash), {4, 4, 4, 4}}, "2026-11-20T12:00:00Z", true};
+    write(f.record(), encode_game(record));
+    std::string original;
+    const auto offer = [&] { return package_copy(f.request.install, previous, game, original); };
+    const auto check = [&]
+    {
+        const auto copy = offer();
+        return copy && verify_package_copy(*copy, game);
+    };
+    CHECK(!offer());
+    write(f.marker(), game.ready_text);
+    CHECK(check());
+    CHECK(!inspect_game(f.request.install).record);
+    const auto original_record = read(f.record());
+    CHECK(original_record == original);
+    const auto alias = L"\\\\?\\" + (f.root / L"PREVIOUS INSTALL").native() + L"\\";
+    CHECK(package_copy(f.request.install, alias, game, original));
+    record.base.path = L"\\\\?\\" + (old / "BASE").native() + L"\\";
+    write(f.record(), encode_game(record));
+    CHECK(offer());
+    record.base.path = old / "base";
+    write(f.record(), original_record);
+    const auto missing = f.root / "PREVIO~1";
+    CHECK(!package_copy(f.request.install, missing, game, original));
+    auto other_drive = previous.native();
+    other_drive[0] = other_drive[0] == L'Z' ? L'Y' : L'Z';
+    CHECK(!package_copy(f.request.install, other_drive, game, original));
+    auto ambiguous = record;
+    ambiguous.base.path = game_directory(missing) / "base";
+    ambiguous.update->path = game_directory(missing) / "update";
+    write(f.record(), encode_game(ambiguous));
+    CHECK(!package_copy(f.request.install, missing, game, original));
+    write(f.record(), original_record);
+    fs::create_directories(old / "base");
+    fs::create_directories(old / "update");
+    std::wstring short_name(32768, L'\0');
+    const auto count = GetShortPathNameW(previous.c_str(), short_name.data(), static_cast<DWORD>(short_name.size()));
+    if (count && count < short_name.size())
+    {
+        short_name.resize(count);
+        CHECK(package_copy(f.request.install, short_name, game, original));
+    }
+    fs::remove(old / "base");
+    CHECK(junction(old / "base", base));
+    CHECK(!offer());
+    CHECK(fs::remove(old / "base"));
+    write(update / "eboot.bin", "xy");
+    CHECK(!offer());
+    write(update / "eboot.bin", "xyz");
+    CHECK(offer() && !check());
+    write(update / "eboot.bin", "abc");
+    write(base / "PS4/asset.bin", "12345");
+    CHECK(offer() && !check());
+    write(base / "PS4/asset.bin", "1234");
+    fs::rename(update, f.root / "unfinished");
+    CHECK(!offer());
+    fs::rename(f.root / "unfinished", update);
+    fs::rename(base, f.root / "outside");
+    CHECK(junction(base, f.root / "outside"));
+    CHECK(!offer());
+    CHECK(fs::remove(base));
+    fs::rename(f.root / "outside", base);
+    CHECK(check());
+    CHECK(read(f.record()) == original_record);
+    record.update->path = f.root / "external";
+    write(f.record(), encode_game(record));
+    CHECK(!offer());
+    record.update->path = old / "update";
+    record.base.executable_sha256.assign(64, '0');
+    write(f.record(), encode_game(record));
+    CHECK(!check());
+}
+
 TEST(check_inputs_budgets_two_gib_total_for_an_in_place_base_and_update)
 {
     fixture f;

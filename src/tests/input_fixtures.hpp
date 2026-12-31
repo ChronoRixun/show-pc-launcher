@@ -1,5 +1,7 @@
 #pragma once
 
+#include "show23/setup_verification.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <string>
@@ -10,6 +12,24 @@
 namespace input_fixtures
 {
     inline constexpr std::string_view content = "UP9000-CUSA35521_00-MLBTHESHOW23SHIP";
+
+    // The normal Show 23 record and runtime, with "abc" binaries and four bytes per directory.
+    inline games::game_descriptor package_title()
+    {
+        constexpr games::executable_reference binary{3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"};
+        static constexpr show23::folder_reference folder{{4, 4, 4, 4}, {binary, binary, binary, binary, binary}};
+        const auto& game = games::show23;
+        return {
+            .title_id = game.title_id,
+            .base = {"1.00", "01.00", binary, folder},
+            .update = {"1.21", "01.21", binary, folder},
+            .directory_names = game.directory_names, .module_names = game.module_names,
+            .source_executable = game.source_executable, .game_directory = game.game_directory,
+            .record_file = game.record_file, .ready_marker = game.ready_marker, .ready_text = game.ready_text,
+            .server_script = game.server_script, .server_files = game.server_files,
+            .setup_packages = true, .inspect = game.inspect,
+        };
+    }
 
     inline void put(std::string& bytes, std::size_t at, std::uint64_t value, std::size_t width, bool big = false)
     {

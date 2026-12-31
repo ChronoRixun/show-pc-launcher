@@ -250,9 +250,10 @@ namespace migration
 
     std::string moved_install(const fs::path& old, const fs::path& current, const fs::path& install)
     {
-        if (old.empty() || install.empty() || show23::input_paths::contains(current, install)) return {};
+        const auto folder = show23::move_path(install);
+        if (old.empty() || folder.empty() || show23::input_paths::contains(current, folder)) return {};
         fs::path suffix;
-        for (auto parent = install; parent.has_relative_path(); parent = parent.parent_path())
+        for (auto parent = folder; parent.has_relative_path(); parent = parent.parent_path())
         {
             if (same_folder(parent, current)) return {};
             // Up to the old launcher's own place: what lies below it is looked for at the same place in the new one.
@@ -263,15 +264,65 @@ namespace migration
         return utf8(install) + "\n";
     }
 
-    bool complete_install(const fs::path& install, const games::game_descriptor& game, std::string_view version)
+    install_choice::result install_choice::apply(const games::game_descriptor& game) const
     {
-        if (!show23::is_local_path(install) || !game.inspect(install).record) return false;
+        if (!package) return result::ok;
+        namespace paths = show23::input_paths;
+        const auto parent = paths::inspect(package->base.path.parent_path());
+        if (!parent.directory || parent.error != paths::path_error::none) return result::invalid;
+        if (!show23::verify_package_copy(*package, game)) return result::invalid;
+        if (record.empty()) return result::ok;
+
+        // Keep the state just before this move. A retry can reuse an identical backup.
+        const auto backup = record.filename().wstring() + L".before-move";
+        const auto unchanged = [&](const paths::location& file)
+        {
+            if (file.error != paths::path_error::none || file.directory || file.links != 1 ||
+                file.length != original.size()) return false;
+            std::string bytes(original.size(), '\0');
+            return paths::read_at(file.pins.back().get(), 0, bytes) && bytes == original;
+        };
+        {
+            const auto current = paths::inspect(record, false, true);
+            if (!unchanged(current)) return result::invalid;
+            bool reuse;
+            {
+                const auto saved = paths::inspect(parent.path / backup, true, true);
+                if (saved.error != paths::path_error::none || saved.directory || saved.links > 1) return result::busy;
+                reuse = saved.present && unchanged(saved);
+            }
+            if (!reuse && !paths::atomically_write(parent, backup, original)) return result::busy;
+        }
+        return paths::atomically_write(parent, record.filename(),
+            show23::encode_game(*package, game)) ? result::ok : result::busy;
+    }
+
+    std::optional<install_choice> complete_install(const fs::path& install, const games::game_descriptor& game,
+                                                   std::string_view version, const fs::path& old_folder)
+    {
+        if (!show23::is_local_path(install)) return std::nullopt;
+        const auto previous = show23::move_path(old_folder);
+        const auto current = game.inspect(install);
+        if (!current.record && (!game.setup_packages || !show23::is_local_path(previous))) return std::nullopt;
         const auto runtime = parts::read_runtime(install);
-        if (runtime.root.empty() || !runtime.error.empty()) return false;
+        if (runtime.root.empty() || !runtime.error.empty()) return std::nullopt;
         const auto layout = parts::runtime_layout(runtime, game);
         const auto& profile = runtime.manifests[parts::index(parts::id::profile)];
-        return layout && profile && profile->international_classic == layout->files.international_classic &&
-            parts::lists_server_files(runtime, layout->files) && quick_verify(runtime, version, layout->script).empty();
+        if (!layout || !profile || profile->international_classic != layout->files.international_classic ||
+            !parts::lists_server_files(runtime, layout->files) || !quick_verify(runtime, version, layout->script).empty())
+            return std::nullopt;
+
+        // An unpacked source can be offline. An installed copy must be complete here,
+        // including on a retry after game.json was replaced but settings were not saved.
+        if (current.record && (!current.record->installed || !game.setup_packages)) return install_choice{};
+        const auto record = show23::game_directory(install, game) / game.record_file;
+        if (!current.record && (show23::input_paths::contains(previous, install) || same_folder(previous, install) ||
+            same_folder(show23::game_directory(previous, game), record.parent_path()) ||
+            !show23::input_paths::replaceable(record))) return std::nullopt;
+        std::string original;
+        auto copy = show23::package_copy(install, current.record ? install : previous, game, original);
+        if (!copy) return std::nullopt;
+        return install_choice{current.record ? fs::path{} : record, std::move(copy), std::move(original)};
     }
 
     bool old_launcher_running(const std::vector<std::string>& names)

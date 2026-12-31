@@ -16,9 +16,13 @@ namespace show23
     fs::path game_directory(const fs::path& install, const games::game_descriptor& game = games::show23);
     bool installed_paths_match(const game_record& record, const fs::path& install,
                                const games::game_descriptor& game = games::show23);
+    fs::path move_path(fs::path path);
+    std::optional<game_record> package_copy(const fs::path& install, const fs::path& previous,
+                                            const games::game_descriptor& game, std::string& original);
+    bool verify_package_copy(const game_record& record, const games::game_descriptor& game);
     game_presence inspect_game(const fs::path& install);
     game_presence inspect_game(const fs::path& install, const games::game_descriptor& game);
     std::string encode_game(const game_record& record, const games::game_descriptor& game = games::show23);
     std::optional<game_record> decode_game(std::string_view bytes, fs::path& source_path,
-                                           const games::game_descriptor& game = games::show23);
+                                           const games::game_descriptor& game = games::show23, bool moving = false);
 }

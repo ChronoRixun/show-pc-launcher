@@ -52,18 +52,20 @@ namespace show23
             return value.IsString() ? std::string_view(value.GetString(), value.GetStringLength()) : std::string_view{};
         }
 
-        fs::path read_path(const Value& value)
+        fs::path read_path(const Value& value, bool moving = false)
         {
             const auto raw = string(value);
             if (raw.empty() || raw.find('\0') != raw.npos) return {};
-            const auto path = utils::string::utf8_to_path(std::string(raw));
+            auto path = utils::string::utf8_to_path(std::string(raw));
+            if (moving) path = move_path(path);
             return is_local_path(path) ? path : fs::path{};
         }
 
-        std::optional<game_folder> read_folder(const Value& value, const bool update, const games::game_descriptor& game)
+        std::optional<game_folder> read_folder(const Value& value, const bool update, const games::game_descriptor& game,
+                                              bool moving)
         {
             if (!value.IsObject() || value.MemberCount() != 4) return std::nullopt;
-            const auto path = read_path(field(value, "path"));
+            const auto path = read_path(field(value, "path"), moving);
             const auto version = string(field(value, "version"));
             if (path.empty() || version != (update ? game.update.version : game.base.version)) return std::nullopt;
             const auto& executable = field(value, "executable");
@@ -105,11 +107,48 @@ namespace show23
             return bytes;
         }
 
-        bool executable_present(const game_folder& folder, const games::game_descriptor& game)
+        std::optional<game_record> marked_record(const fs::path& install, const games::game_descriptor& game,
+                                                 fs::path& source_path, std::string* original = nullptr)
+        {
+            auto bytes = read_small(game_directory(install, game) / game.record_file, 256 * 1024);
+            if (!bytes) return std::nullopt;
+            auto record = decode_game(*bytes, source_path, game, original != nullptr);
+            const auto marker = read_small(install / game.ready_marker, 32);
+            if (!marker || *marker != game.ready_text) return std::nullopt;
+            if (original) *original = std::move(*bytes);
+            return record;
+        }
+
+        bool same_previous_folder(const fs::path& recorded, const fs::path& expected)
+        {
+            // Never equate drives by suffix. Resolve short names only on a live, plain path.
+            if (!input_paths::contains(expected.root_path(), recorded)) return false;
+            const auto a = input_paths::inspect(recorded);
+            const auto b = input_paths::inspect(expected);
+            if (a.present || b.present)
+            {
+                std::error_code error;
+                return a.directory && b.directory && a.error == input_paths::path_error::none &&
+                    b.error == input_paths::path_error::none &&
+                    fs::equivalent(input_paths::extended(a.path), input_paths::extended(b.path), error) && !error;
+            }
+            const auto gone = [](const input_paths::location& path)
+            {
+                return path.error == input_paths::path_error::missing || path.windows_error == ERROR_INVALID_DRIVE ||
+                    path.windows_error == ERROR_NOT_READY;
+            };
+            if (!gone(a) || !gone(b)) return false;
+            const auto& name = recorded.native();
+            for (auto i = name.find(L'~'); i != name.npos; i = name.find(L'~', i + 1))
+                if (name[i + 1] >= L'0' && name[i + 1] <= L'9') return false;
+            return input_paths::contains(recorded, expected) && input_paths::contains(expected, recorded);
+        }
+
+        bool executable_present(const game_folder& folder, const games::game_descriptor& game, bool single_link = false)
         {
             const auto executable = input_paths::inspect(folder.path / game.source_executable);
             return executable.present && executable.error == input_paths::path_error::none &&
-                !executable.directory && executable.length == folder.executable_size;
+                !executable.directory && (!single_link || executable.links == 1) && executable.length == folder.executable_size;
         }
     }
 
@@ -128,7 +167,8 @@ namespace show23
         return std::string(buffer.GetString(), buffer.GetSize()) + '\n';
     }
 
-    std::optional<game_record> decode_game(const std::string_view bytes, fs::path& source_path, const games::game_descriptor& game)
+    std::optional<game_record> decode_game(const std::string_view bytes, fs::path& source_path,
+                                           const games::game_descriptor& game, bool moving)
     {
         rapidjson::Document doc;
         if (bytes.find('\0') != bytes.npos || doc.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(bytes.data(), bytes.size()).HasParseError() ||
@@ -142,9 +182,9 @@ namespace show23
         if (doc.MemberCount() != (updated ? 6u : 5u) || !schema.IsInt() || schema.GetInt() != 1 ||
             (mode != "in_place" && mode != "installed") || string(field(doc, "title_id")) != game.title_id || !utc(created))
             return std::nullopt;
-        auto base = read_folder(field(doc, "base"), false, game);
+        auto base = read_folder(field(doc, "base"), false, game, moving);
         if (!base) return std::nullopt;
-        auto update = updated ? read_folder(field(doc, "update"), true, game) : std::nullopt;
+        auto update = updated ? read_folder(field(doc, "update"), true, game, moving) : std::nullopt;
         if (updated && !update) return std::nullopt;
         return game_record{std::move(*base), std::move(update), std::string(created), mode == "installed"};
     }
@@ -165,6 +205,46 @@ namespace show23
             (!record.update || same(record.update->path, root / "update"));
     }
 
+    fs::path move_path(fs::path path)
+    {
+        path.make_preferred();
+        if (path.native().starts_with(L"\\\\?\\")) path = path.native().substr(4);
+        if (path.has_relative_path() && !path.has_filename()) path = path.parent_path();
+        return path;
+    }
+
+    std::optional<game_record> package_copy(const fs::path& install, const fs::path& previous,
+                                            const games::game_descriptor& game, std::string& original)
+    {
+        if (!game.setup_packages) return std::nullopt;
+        fs::path source;
+        auto record = marked_record(install, game, source, &original);
+        const auto old = game_directory(move_path(previous), game);
+        if (!record || !record->installed || !same_previous_folder(record->base.path, old / "base") ||
+            (record->update && !same_previous_folder(record->update->path, old / "update"))) return std::nullopt;
+
+        // Status polls must not walk or hash the game. Inspect only the local executable paths.
+        const auto root = game_directory(install, game);
+        record->base.path = root / "base";
+        if (record->update) record->update->path = root / "update";
+        if (!executable_present(record->base, game, true) ||
+            (record->update && !executable_present(*record->update, game, true))) return std::nullopt;
+        return record;
+    }
+
+    bool verify_package_copy(const game_record& record, const games::game_descriptor& game)
+    {
+        const auto matches = [&](const game_folder& folder, bool update)
+        {
+            const auto& expected = update ? game.update : game.base;
+            std::vector<finding> findings;
+            const auto actual = verify_folder(folder.path, update, expected.executable, expected.folder, findings, game);
+            return findings_pass(findings) && actual.executable_size == folder.executable_size &&
+                actual.executable_sha256 == folder.executable_sha256 && actual.directories == folder.directories;
+        };
+        return matches(record.base, false) && (!record.update || matches(*record.update, true));
+    }
+
     game_presence inspect_game(const fs::path& install)
     {
         return inspect_game(install, games::show23);
@@ -176,14 +256,7 @@ namespace show23
         const auto marker_path = install / game.ready_marker;
         if (input_paths::inspect(marker_path).error == input_paths::path_error::missing) return result;
         result.state = record_state::invalid;
-        const auto bytes = read_small(game_directory(install, game) / game.record_file, 256 * 1024);
-        if (bytes) result.record = decode_game(*bytes, result.source_path, game);
-        const auto marker = read_small(marker_path, 32);
-        if (!marker || *marker != game.ready_text)
-        {
-            result.record.reset();
-            return result;
-        }
+        result.record = marked_record(install, game, result.source_path);
         if (result.record && result.record->installed && !installed_paths_match(*result.record, install, game))
             result.record.reset();
         if (!result.record || !executable_present(result.record->base, game)) return result;

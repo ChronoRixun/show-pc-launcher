@@ -1,13 +1,13 @@
 #pragma once
 
+#include "show23/game_record.hpp"
+
 #include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
-
-namespace games { struct game_descriptor; }
 
 // Import from the show23-pc launcher (docs/design.md, Import from show23-pc). Its ordinary settings (a list by name)
 // are copied into this launcher's data; the Show 23 install it used is adopted in place, by path. Nothing that
@@ -20,7 +20,17 @@ namespace migration
     std::string root_stamp(fs::path root);
     fs::path moved_from(const std::string& saved, const std::string& current);
     std::string moved_install(const fs::path& old, const fs::path& current, const fs::path& install);
-    bool complete_install(const fs::path& install, const games::game_descriptor& game, std::string_view version);
+    // Checking an offer is read-only. Only the player's choice can apply a replacement record.
+    struct install_choice
+    {
+        enum class result { ok, invalid, busy };
+        fs::path record;
+        std::optional<show23::game_record> package;
+        std::string original;
+        result apply(const games::game_descriptor& game) const;
+    };
+    std::optional<install_choice> complete_install(const fs::path& install, const games::game_descriptor& game,
+                                                   std::string_view version, const fs::path& previous = {});
 
     // Names in the show23-pc launcher's tree (frozen there).
     inline constexpr auto old_root_name = "show23-pc";

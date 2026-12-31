@@ -288,6 +288,131 @@ TEST(copied_launcher_accepts_only_complete_matching_installs_even_with_missing_s
     CHECK(!valid());
 }
 
+TEST(copied_package_choice_backs_up_only_in_the_copy_and_can_be_retried)
+{
+    using result = migration::install_choice::result;
+    const auto game = input_fixtures::package_title();
+    for (const bool updated : {false, true})
+    {
+        fixture f("package");
+        f.write_runtime("0.2.8", {"bb-probe.exe", "MANIFEST.tsv", "bbport.ini", "input.ini", "prepare.py", "prep/prepare.py",
+            "prep/link_modules.py", "prep/link_libc.py", "prep/content_profile.py"}, {}, true);
+        const auto folder = [&](bool update)
+        {
+            const auto path = show23::game_directory(f.install) / (update ? "update" : "base");
+            put(path / "eboot.bin", "abc");
+            put(path / "sce_sys/param.sfo", input_fixtures::sfo(update));
+            put(path / (update ? "PATCHLIST.BIN" : "FILELIST.BIN"), "list");
+            if (!update) fs::create_directory(path / "BOOT");
+            for (const auto name : game.directory_names) put(path / name / "asset.bin", "1234");
+            for (const auto name : game.module_names) put(path / "sce_module" / name, "abc");
+            return show23::game_folder{path, update ? "1.21" : "1.00", 3, sha("abc"), {4, 4, 4, 4}};
+        };
+        show23::game_record record{folder(false), {}, "2026-11-20T12:00:00Z", true};
+        if (updated) record.update = folder(true);
+        const auto relative = fs::path(game.game_directory) / game.record_file;
+        const auto original = "  " + show23::encode_game(record);
+        put(f.install / relative, original);
+        const auto copy = f.root / L"B\u00e9isbol \u00f1" / L"\uc57c\uad6c Install";
+        fs::create_directories(copy.parent_path());
+        fs::copy(f.install, copy, fs::copy_options::recursive);
+        put(f.install / "data/profiles/default/server/progress.json", "later progress");
+        const auto old = tree(f.install);
+        auto expected = tree(copy);
+        const auto check = [&] { return migration::complete_install(copy, game, launcher_version, f.install); };
+        CHECK(!game.inspect(copy).record);
+        CHECK(check());
+        CHECK(tree(copy) == expected && tree(f.install) == old);
+        CHECK(!migration::complete_install(copy, game, launcher_version, f.base));
+        CHECK(!migration::complete_install(copy, games::show24, launcher_version, f.install));
+
+        // Status can offer a copy whose executables are present before the data copy finishes.
+        const auto asset = copy / game.game_directory / (updated ? "update" : "base") / "PS4/asset.bin";
+        put(asset, "12");
+        const auto short_copy = tree(copy);
+        const auto offered = check();
+        CHECK(offered && offered->apply(game) == result::invalid);
+        CHECK(tree(copy) == short_copy && tree(f.install) == old);
+        put(asset, "1234");
+
+        const auto file = copy / relative;
+        fs::remove(file);
+        fs::create_hard_link(f.install / relative, file);
+        CHECK(!check());
+        fs::remove(file);
+        fs::copy_file(f.install / relative, file);
+        const auto backup = file.parent_path() / "game.json.before-move";
+        const auto blocked = [&]
+        {
+            const auto before = tree(copy);
+            const auto choice = check();
+            CHECK(choice && choice->apply(game) == result::busy);
+            CHECK(tree(copy) == before && tree(f.install) == old);
+        };
+        fs::create_directory(backup);
+        blocked();
+        fs::remove(backup);
+        fs::create_hard_link(f.install / relative, backup);
+        blocked();
+        fs::remove(backup);
+        if (updated) put(backup, original); // Interrupted just after the backup.
+        if (!updated) fs::rename(f.install, f.root / "old drive gone");
+        {
+            // A read pin prevents replacing the identical backup.
+            const auto pin = show23::input_paths::inspect(backup, true, true);
+            CHECK(pin.present == updated);
+            const auto choice = check();
+            CHECK(choice && choice->apply(game) == result::ok);
+        }
+        CHECK(get(backup) == original);
+        expected[utils::string::path_to_utf8(backup.lexically_relative(copy))] = sha(original);
+        record.base.path = show23::game_directory(copy) / "base";
+        if (updated) record.update->path = show23::game_directory(copy) / "update";
+        expected[utils::string::path_to_utf8(relative)] = sha(show23::encode_game(record));
+        CHECK(tree(copy) == expected);
+        CHECK(game.inspect(copy).state == show23::record_state::ready);
+        // Settings still point at the previous install. Retrying must need no second write.
+        const auto retry = check();
+        CHECK(retry && retry->record.empty() && retry->apply(game) == result::ok);
+        CHECK(tree(copy) == expected);
+        if (!updated) fs::rename(f.root / "old drive gone", f.install);
+        CHECK(tree(f.install) == old);
+        if (updated)
+        {
+            fs::remove(copy / game.game_directory / "update/PS4/asset.bin");
+            const auto damaged = check();
+            CHECK(damaged && damaged->apply(game) == result::invalid);
+            put(asset, "1234");
+            CHECK(show23::remove_game_copy(copy));
+            CHECK(get(backup) == original && !fs::exists(file));
+            CHECK(tree(f.install) == old);
+        }
+        else
+        {
+            // A -> B -> C carries A's backup into C. Replace it with the exact record from B.
+            const auto third = f.root / "Third install";
+            const auto third_backup = third / backup.lexically_relative(copy);
+            fs::copy(copy, third, fs::copy_options::recursive);
+            CHECK(get(third_backup) == original);
+            const auto onward = migration::complete_install(third, game, launcher_version, copy);
+            CHECK(onward && onward->apply(game) == result::ok);
+            CHECK(get(third_backup) == get(file));
+            CHECK(game.inspect(third).state == show23::record_state::ready);
+            CHECK(tree(copy) == expected && tree(f.install) == old);
+
+            // Copy C back over B's record, leaving B's existing backup in place.
+            const auto state = tree(third);
+            const auto from_third = get(third / relative);
+            put(file, from_third);
+            CHECK(get(backup) == original);
+            const auto back = migration::complete_install(copy, game, launcher_version, third);
+            CHECK(back && back->apply(game) == result::ok);
+            CHECK(get(backup) == from_third && game.inspect(copy).state == show23::record_state::ready);
+            CHECK(tree(third) == state && tree(f.install) == old);
+        }
+    }
+}
+
 TEST(properties_migration_failed_write_keeps_the_previous_settings_readable)
 {
     namespace props = utils::properties;

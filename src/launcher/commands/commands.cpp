@@ -286,20 +286,23 @@ namespace commands
             return pending.starts_with(folder + "\n") ? pending.substr(folder.size()) : "";
         }
 
-        bool selectable_install(const std::string& folder, const games::game_descriptor& game)
+        std::optional<migration::install_choice> selectable_install(const show23::fs::path& path,
+            const show23::fs::path& previous, const games::game_descriptor& game)
         {
             namespace paths = show23::input_paths;
-            const auto path = utils::string::utf8_to_path(folder);
-            if (!migration::complete_install(path, game, launcher_update::running_version())) return false;
             const auto target = paths::inspect(path);
             if (target.error != paths::path_error::none || paths::contains(utils::properties::get_appdata_path(), target.path))
-                return false;
-            if (&game != &games::show24 && &game != &games::show24intl) return true;
-            const auto other = (&game == &games::show24 ? games::show24intl : games::show24).install_folder();
-            if (!other) return true;
-            const auto root = paths::inspect(*other, true);
-            return root.error == paths::path_error::none && !paths::contains(root.path, target.path) &&
-                !paths::contains(target.path, root.path);
+                return std::nullopt;
+            if (&game == &games::show24 || &game == &games::show24intl)
+            {
+                if (const auto other = (&game == &games::show24 ? games::show24intl : games::show24).install_folder())
+                {
+                    const auto root = paths::inspect(*other, true);
+                    if (root.error != paths::path_error::none || paths::contains(root.path, target.path) ||
+                        paths::contains(target.path, root.path)) return std::nullopt;
+                }
+            }
+            return migration::complete_install(path, game, launcher_update::running_version(), previous);
         }
 
         void write_move_notice(rapidjson::Document& response, const games::game_descriptor& game)
@@ -308,13 +311,13 @@ namespace commands
             const auto notice = move_notice(game.key, folder);
             if (notice.empty()) return;
             auto& a = response.GetAllocator();
-            const auto path = utils::string::utf8_to_path(folder);
+            const auto path = show23::move_path(utils::string::utf8_to_path(folder));
             response.AddMember("movedFolder", json(folder, a), a);
             const auto current = show23::input_paths::inspect(path);
             response.AddMember("folderMissing", current.error == show23::input_paths::path_error::missing ||
                 current.windows_error == ERROR_INVALID_DRIVE, a);
             const auto candidate = notice.substr(1);
-            if (!candidate.empty() && selectable_install(candidate, game))
+            if (!candidate.empty() && selectable_install(show23::move_path(utils::string::utf8_to_path(candidate)), path, game))
                 response.AddMember("localFolder", json(candidate, a), a);
         }
 
@@ -335,13 +338,29 @@ namespace commands
             auto& session = it->second;
             std::lock_guard lock(session.verify.mutex);
             const auto chosen = string(value, "chosen");
-            const auto path = utils::string::utf8_to_path(chosen);
-            response.SetString(rapidjson::StringRef("invalid"));
-            if (!chosen.empty() && !selectable_install(chosen, session.descriptor)) return;
-            response.SetString(rapidjson::StringRef("busy"));
-            if (parts::runtime_in_use(utils::string::utf8_to_path(folder)) || (!chosen.empty() && parts::runtime_in_use(path))) return;
+            const auto path = show23::move_path(utils::string::utf8_to_path(chosen));
+            const auto previous = show23::move_path(utils::string::utf8_to_path(folder));
+            utils::named_mutex setup(session.descriptor.setup_mutex);
+            std::unique_lock setup_lock(setup, std::defer_lock);
+            std::optional<migration::install_choice> choice;
+            if (!chosen.empty())
+            {
+                if (session.descriptor.setup_packages && !setup_lock.try_lock()) return;
+                response.SetString(rapidjson::StringRef("invalid"));
+                choice = selectable_install(path, previous, session.descriptor);
+                if (!choice) return;
+                response.SetString(rapidjson::StringRef("busy"));
+            }
+            if (parts::runtime_in_use(previous) || (choice && parts::runtime_in_use(path))) return;
             if (!show23::input_paths::replaceable(utils::properties::get_appdata_path() / "user" / "properties.json")) return;
-            if (!utils::properties::store_many({{key + "-install", chosen.empty() ? folder : chosen}, {key + "-moved", ""}})) return;
+            if (choice)
+            {
+                const auto result = choice->apply(session.descriptor);
+                if (result == migration::install_choice::result::invalid) response.SetString(rapidjson::StringRef("invalid"));
+                if (result != migration::install_choice::result::ok) return;
+            }
+            const auto selected = chosen.empty() ? folder : utils::string::path_to_utf8(path);
+            if (!utils::properties::store_many({{key + "-install", selected}, {key + "-moved", ""}})) return;
             if (!chosen.empty())
             {
                 session.runtime_target.reset();
