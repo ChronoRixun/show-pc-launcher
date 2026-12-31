@@ -2236,9 +2236,63 @@ def show26_update_and_play(work, exe, env, name, release=None):
                             " && $('show26').querySelector('.nav-update-status').textContent === 'Update available'")
             notice = launcher.command("get-game-channel", game)["update"]
             expect((notice["kind"], notice["version"], notice["due"]), ("available", second, False))
-            assert asked["body"].startswith(f"MLB The Show 26 {second} is available (about "), asked
+            assert asked["body"].startswith(f"You have MLB The Show 26 {first}. {second} is available (about "), asked
             assert asked["body"].endswith("This is a large download."), asked
-            expect(asked["buttons"], ["Update and play", "Play this version", "Cancel"])
+            expect(asked["buttons"], ["Update and play", f"Play {first}", "Cancel"])
+            choose(launcher, "Cancel")
+            shown(launcher, "!$('play').disabled && !$('message-box').classList.contains('visible')")
+
+            # Exercise the real Play prompt with page-only versions, leaving the fixture feed and install alone.
+            launcher.call("Emulation.setDeviceMetricsOverride", width=727, height=455, deviceScaleFactor=1, mobile=False)
+            launcher.evaluate("""(() => {
+                const send = window.executeCommand, view = window.GameChannelView, info = view.info;
+                window.restorePromptFixture = () => {
+                    view.info = info;
+                    window.executeCommand = send;
+                    window.LauncherI18n.setLanguage('en');
+                    window.LauncherI18n.applyStaticTranslations();
+                    document.dispatchEvent(new CustomEvent('game-runtime-ready', {detail: {game: 'show26'}}));
+                };
+                window.executeCommand = async (command, data) => {
+                    const result = await send(command, data);
+                    return command === 'get-show26' ? {...result, runtimeVersion: '0.1.19-beta.9'} : result;
+                };
+                view.info = key => {
+                    const result = info(key);
+                    return key === 'show26' ? {...result, update: {...result.update, version: '0.1.19-beta.10'}} : result;
+                };
+                window.LauncherI18n.setLanguage('ru');
+                window.LauncherI18n.applyStaticTranslations();
+                document.dispatchEvent(new CustomEvent('game-runtime-ready', {detail: {game: 'show26'}}));
+            })()""")
+            shown(launcher, "$('scorebug-runtime').textContent === '0.1.19-beta.9' && !$('play').disabled")
+            launcher.evaluate("document.getElementById('play').click()")
+            russian = prompt(launcher)
+            assert russian["body"].startswith("У вас MLB The Show 26 0.1.19-beta.9. Доступна версия 0.1.19-beta.10 ("), russian
+            expect(russian["buttons"], ["Обновить и играть", "Играть в 0.1.19-beta.9", "Отмена"])
+            launcher.evaluate("document.fonts.ready.then(() => true)")
+            assert launcher.evaluate("""(() => {
+                const dialog = document.querySelector('#message-box .dialog');
+                const buttons = [...dialog.querySelectorAll('button')];
+                return innerWidth === 727 && innerHeight === 455 &&
+                    [dialog, dialog.querySelector('.mb-content'), dialog.querySelector('.mb-buttons'), ...buttons].every(el => {
+                        const rect = el.getBoundingClientRect();
+                        return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.top >= 0 &&
+                            rect.right <= innerWidth && rect.bottom <= innerHeight &&
+                            el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight;
+                    }) && buttons.every(button => {
+                        const rect = button.getBoundingClientRect();
+                        button.focus();
+                        return !button.disabled && document.activeElement === button &&
+                            button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+                    });
+            })()"""), russian
+            choose(launcher, "Отмена")
+            launcher.evaluate("window.restorePromptFixture()")
+            launcher.call("Emulation.clearDeviceMetricsOverride")
+            shown(launcher, f"$('scorebug-runtime').textContent === '{first}' && !$('play').disabled")
+            launcher.evaluate("document.getElementById('play').click()")
+            expect(prompt(launcher), asked)
             launcher.evaluate("""(() => {
                 const send = window.executeCommand;
                 window.__updatePlayAccepted = null;
@@ -7773,7 +7827,7 @@ def game_update_notice(work, exe, env, name, packager):
     """The start-up update check and Update and play (docs/game-channel.md#update-notice), against the
     fixture game feed: (a) a newer Show 23 set shows Update available on the tile and Home, and Play's
     Update and play downloads it, switches to it and starts the stand-in engine from the new version;
-    (b) a set that needs a newer launcher says Update the launcher first, Play this version plays the
+    (b) a set that needs a newer launcher says Update the launcher first, Play 0.2.8 plays the
     installed runtime, and a second start reuses the stored result without asking the feed; (c) after an
     update from Settings (not played, so the older server may still run) and Restore previous, the version
     left is not offered again and Play plays the restored runtime. Also exercise fresh startup
@@ -7869,8 +7923,8 @@ def game_update_notice(work, exe, env, name, packager):
                     else:
                         launcher.evaluate("document.getElementById('play').click()")
                         asked = prompt(launcher)
-                        expect(asked["buttons"], ["Update and play", "Play this version", "Cancel"])
-                        choose(launcher, "Play this version")
+                        expect(asked["buttons"], ["Update and play", "Play 0.2.8", "Cancel"])
+                        choose(launcher, "Play 0.2.8")
                         _, trace = playing(launcher)
                         shown(launcher, "$('game-update-check').disabled && !$('message-box').classList.contains('visible')")
                         channel = launcher.command("get-game-channel", {"game": "show23"})
@@ -7947,8 +8001,8 @@ def game_update_notice(work, exe, env, name, packager):
                 asked = prompt(launcher)
                 if case == "newer":
                     expect(asked["title"], "Update available")
-                    assert asked["body"].startswith(f"MLB The Show 23 {version} is available (about "), asked
-                    expect(asked["buttons"], ["Update and play", "Play this version", "Cancel"])
+                    assert asked["body"].startswith(f"You have MLB The Show 23 0.2.8. {version} is available (about "), asked
+                    expect(asked["buttons"], ["Update and play", "Play 0.2.8", "Cancel"])
                     choose(launcher, "Update and play")
                     shown(launcher, "!$('game-update-bar').hidden && /Downloading MLB The Show 23/.test($('game-update-text').textContent)"
                           " || $('game-update-text').textContent.startsWith('Installing') || "
@@ -7960,10 +8014,10 @@ def game_update_notice(work, exe, env, name, packager):
                     expect(previous, "0.2.8")
                     shown(launcher, "$('game-update-badge').hidden && $('game-update-bar').hidden")
                 else:
-                    expect(asked["body"], f"MLB The Show 23 {version} needs launcher {minimum} or newer. "
-                           "Update the launcher first, or play the version you have.")
-                    expect(asked["buttons"], ["Update launcher", "Play this version", "Cancel"])
-                    choose(launcher, "Play this version")
+                    expect(asked["body"], f"You have MLB The Show 23 0.2.8. {version} needs launcher {minimum} or newer, "
+                           "so update the launcher first.")
+                    expect(asked["buttons"], ["Update launcher", "Play 0.2.8", "Cancel"])
+                    choose(launcher, "Play 0.2.8")
                     state, trace = playing(launcher)
                     expect((install / "manifests/runtime.txt").read_text().strip(), "0.2.8")
                     assert Path(trace["argv"][0]).parent.parent.name == "0.2.8", trace["argv"][0]
@@ -7973,7 +8027,7 @@ def game_update_notice(work, exe, env, name, packager):
                 zips = [path.rsplit("/", 1)[1] for path in requests if path.endswith(".zip")]
                 if case == "launcher":
                     assert not zips, zips
-                    # Play this version keeps the notice.
+                    # Playing the installed version keeps the notice.
                     shown(launcher, f"$('game-update-badge-text').textContent === {json.dumps(badge)}")
             result = {"notice": notice, "prompt": asked, "trace": trace["argv"][0], "zipRequests": zips,
                       "runtime": (install / "manifests/runtime.txt").read_text().strip()}

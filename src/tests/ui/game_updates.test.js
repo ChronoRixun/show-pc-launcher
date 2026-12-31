@@ -323,16 +323,45 @@ test('game updates: the start-up check waits for the clean-up that reading the s
     assert.equal(long.view.id('game-update-badge').hidden, true);
 });
 
-test('game updates: Play this version plays now and keeps the badge; Cancel and Esc do nothing', async () => {
-    const view = open({ channels: { show23: channelModel('show23') }, choices: ['Play this version'] });
+test('game updates: each game offers the version on its page', async () => {
+    for (const key of ['show20', 'show21', 'show22', 'show23', 'show24', 'show24intl', 'show26']) {
+        const base = key === 'show23' ? show23 : key === 'show26' ? show26 : show24;
+        const game = { ...base, key, commands: { ...base.commands, status: 'get-' + key },
+            displayName: key === 'show24intl' ? 'MLB The Show 24 International Classic' : 'MLB The Show ' + key.slice(4) };
+        const model = channelModel(key, { active: '0.2.7' });
+        const installed = key === 'show23' ? '0.2.8' : key === 'show26' ? '0.2.6' : model.active;
+        const view = open({ games: [game], channels: { [key]: model },
+            status: { [key]: { runtimeVersion: '0.2.6' } },
+            replies: { 'get-parts': { parts: [{ part: 'emulator', version: '0.2.8' }, { part: 'server', version: '0.2.8' }] } } });
+        await view.clock.advance(0);
+        assert.equal(view.id('scorebug-runtime').textContent, installed, key);
+        view.id('play').click();
+        await view.clock.advance(1000);
+        assert.equal(view.prompts[0].labels[1], 'Play ' + installed, key);
+        assert.ok(view.prompts[0].body.startsWith('You have ' + game.displayName + ' ' + installed + '. 0.2.10 '), key);
+    }
+});
+
+test('game updates: an unknown installed version keeps the original question and button', async () => {
+    const view = open({ channels: { show23: channelModel('show23', { active: '' }) }, choices: ['Play this version'] });
+    await view.clock.advance(0);
+    view.id('play').click();
+    await view.clock.advance(1000);
+    assert.equal(view.prompts[0].body, 'MLB The Show 23 0.2.10 is available (about 3.0 MB). Update now, or play the version you have.');
+    assert.equal(view.prompts[0].labels[1], 'Play this version');
+    assert.equal(view.sent('play-show23').length, 1);
+});
+
+test('game updates: playing the installed version keeps the badge; Cancel and Esc do nothing', async () => {
+    const view = open({ channels: { show23: channelModel('show23') }, choices: ['Play 0.2.9'] });
     await view.clock.advance(0);
     view.id('play').click();
     await view.clock.advance(1000);
     assert.equal(view.prompts.length, 1);
     const [prompt] = view.prompts;
     assert.equal(prompt.title, 'Update available');
-    assert.equal(prompt.body, 'MLB The Show 23 0.2.10 is available (about 3.0 MB). Update now, or play the version you have.');
-    assert.equal(JSON.stringify(prompt.labels), JSON.stringify(['Update and play', 'Play this version', 'Cancel']));
+    assert.equal(prompt.body, 'You have MLB The Show 23 0.2.9. 0.2.10 is available (about 3.0 MB).');
+    assert.equal(JSON.stringify(prompt.labels), JSON.stringify(['Update and play', 'Play 0.2.9', 'Cancel']));
     assert.equal(view.sent('play-show23').length, 1);
     assert.equal(view.sent('download-game-channel').length + view.sent('change-runtime').length, 0);
     assert.equal(view.id('game-update-badge').hidden, false);
@@ -412,7 +441,7 @@ test('game updates: progress shows percent and the steps, and a downloaded set s
     await ready.clock.advance(0);
     ready.id('play').click();
     await ready.clock.until(() => ready.sent('play-show23').length, 20000, 'Play');
-    assert.equal(ready.prompts[0].body, 'MLB The Show 23 0.2.10 is downloaded and ready. Update now, or play the version you have.');
+    assert.equal(ready.prompts[0].body, 'You have MLB The Show 23 0.2.9. 0.2.10 is downloaded, but not installed yet.');
     assert.equal(ready.sent('download-game-channel').length, 0);
     assert.equal(ready.sent('change-runtime').length, 1);
 });
@@ -437,13 +466,13 @@ test('game updates: Cancel during the download activates nothing and keeps Play 
 
 test('game updates: a failed download or switch says why and offers Play this version and Try again', async () => {
     const failed = open({ channels: { show23: channelModel('show23', { live: true, downloadError: 'Could not download show23-emulator-0.2.10.zip.' }) },
-        choices: ['Update and play', 'Play this version'] });
+        choices: ['Update and play', 'Play 0.2.9'] });
     await failed.clock.advance(0);
     failed.id('play').click();
-    await failed.clock.until(() => failed.sent('play-show23').length, 20000, 'Play this version');
+    await failed.clock.until(() => failed.sent('play-show23').length, 20000, 'Play 0.2.9');
     assert.equal(failed.prompts[1].body,
         'The update didn\'t finish: Could not download show23-emulator-0.2.10.zip. Your current version is still installed.');
-    assert.equal(JSON.stringify(failed.prompts[1].labels), JSON.stringify(['Play this version', 'Try again', 'Cancel']));
+    assert.equal(JSON.stringify(failed.prompts[1].labels), JSON.stringify(['Play 0.2.9', 'Try again', 'Cancel']));
     assert.equal(failed.sent('change-runtime').length, 0);
 
     const switchFails = open({ channels: { show23: channelModel('show23', { live: true, activationError: 'The runtime could not be staged.' }) },
@@ -453,6 +482,7 @@ test('game updates: a failed download or switch says why and offers Play this ve
     await switchFails.clock.until(() => switchFails.prompts.length === 3, 30000, 'the second failure');
     await switchFails.clock.advance(1000);
     assert.match(switchFails.prompts[1].body, /^The update didn't finish: The runtime could not be staged\. Your current version/);
+    assert.equal(switchFails.prompts[2].labels[0], 'Play 0.2.9');
     assert.equal(switchFails.sent('change-runtime').length, 2, 'Try again switches again');
     assert.equal(switchFails.sent('play-show23').length, 0, 'Play does not start after a failed switch');
     assert.equal(switchFails.id('play').disabled, false);
@@ -471,12 +501,12 @@ test('game updates: a set for a newer launcher offers Update launcher or Play th
     view.id('play').click();
     await view.clock.advance(1000);
     assert.equal(view.prompts[0].body,
-        'MLB The Show 23 0.2.10 needs launcher 9.0.0 or newer. Update the launcher first, or play the version you have.');
-    assert.equal(JSON.stringify(view.prompts[0].labels), JSON.stringify(['Update launcher', 'Play this version', 'Cancel']));
+        'You have MLB The Show 23 0.2.9. 0.2.10 needs launcher 9.0.0 or newer, so update the launcher first.');
+    assert.equal(JSON.stringify(view.prompts[0].labels), JSON.stringify(['Update launcher', 'Play 0.2.9', 'Cancel']));
     assert.equal(view.prompts[1].title, 'Update the launcher', 'the existing launcher update asks next');
     assert.equal(view.sent('play-show23').length + view.sent('download-game-channel').length, 0);
 
-    view.choices.push('Play this version');
+    view.choices.push('Play 0.2.9');
     view.id('play').click();
     await view.clock.advance(1000);
     assert.equal(view.sent('play-show23').length, 1);
@@ -503,7 +533,7 @@ test('game updates: no prompt during Verify, a card download or when nothing is 
 });
 
 test('game updates: Friend Match Host and Join ask first; Cancel hosts nothing', async () => {
-    const view = open({ channels: { show23: channelModel('show23') }, choices: ['Cancel', 'Play this version'] });
+    const view = open({ channels: { show23: channelModel('show23') }, choices: ['Cancel', 'Play 0.2.9'] });
     await view.clock.advance(0);
     view.id('versus-open').click();
     await view.clock.advance(0);
@@ -517,6 +547,10 @@ test('game updates: Friend Match Host and Join ask first; Cancel hosts nothing',
     await view.clock.advance(1000);
     assert.equal(view.prompts.length, 2);
     assert.equal(view.sent('join-versus').length, 1);
+    for (const prompt of view.prompts) {
+        assert.equal(prompt.body, 'You have MLB The Show 23 0.2.9. 0.2.10 is available (about 3.0 MB).');
+        assert.deepEqual(prompt.labels, ['Update and play', 'Play 0.2.9', 'Cancel']);
+    }
 });
 
 test('game updates: Show 26 keeps the trial visible alongside a newer download and Update', async () => {
@@ -557,7 +591,7 @@ test('game updates: Show 26 keeps the trial visible alongside a newer download a
 
 test('game updates: Show 26 refreshes a saved offer before downloading over a trial', async () => {
     const model = channelModel('show26', { active: '0.1.15-beta.2', offered: '0.1.15-beta.7' });
-    const view = open({ games: [show26], channels: { show26: model }, choices: ['Update and play'], replies: {
+    const view = open({ games: [show26], channels: { show26: model }, status: { show26: { runtimeVersion: '0.1.10' } }, choices: ['Update and play'], replies: {
         'get-game-channel': () => model.live ? model.info() :
             { ...model.info(), phase: 'pending', trialVersion: '0.1.15-beta.3', latest: '0.1.15-beta.3' }
     } });
@@ -571,12 +605,12 @@ test('game updates: Show 26 refreshes a saved offer before downloading over a tr
 
 test('game updates: Show 26 names the large download and switches with its own command', async () => {
     const model = channelModel('show26', { offered: '0.1.11', size: 1.8 * 1024 ** 3, live: true });
-    const view = open({ games: [show26], channels: { show26: model }, choices: ['Update and play'] });
+    const view = open({ games: [show26], channels: { show26: model }, status: { show26: { runtimeVersion: '0.1.10' } }, choices: ['Update and play'] });
     await view.clock.advance(0);
     assert.equal(view.id('game-update-badge-text').textContent, 'Update available · 0.1.11');
     view.id('play').click();
     await view.clock.until(() => view.sent('play-show26').length, 20000, 'Play');
-    assert.equal(view.prompts[0].body, 'MLB The Show 26 0.1.11 is available (about 1.8 GB). Update now, or play the version you have. ' +
+    assert.equal(view.prompts[0].body, 'You have MLB The Show 26 0.1.10. 0.1.11 is available (about 1.8 GB). ' +
         'This is a large download.');
     assert.deepEqual(order(view, ['download-game-channel', 'update-show26-package', 'play-show26']),
         ['download-game-channel', 'update-show26-package', 'play-show26']);
@@ -588,20 +622,23 @@ test('game updates: every string exists in all four languages', async () => {
     await view.clock.advance(0);
     const i18n = view.window.LauncherI18n;
     const keys = ['badge', 'badgeLauncher', 'title', 'body', 'bodyReady', 'bodyLauncher', 'size', 'large', 'updateAndPlay',
+        'bodyInstalled', 'bodyReadyInstalled', 'bodyLauncherInstalled', 'playThisInstalled',
         'playThis', 'updateLauncher', 'tryAgain', 'checking', 'downloading', 'installing', 'starting', 'failed', 'cancelled',
         'reasonApply', 'reasonLauncher', 'reasonBusy', 'reasonInUse', 'reasonUnknown'];
     const english = {};
     for (const language of ['en', 'fr', 'es', 'ru']) {
         i18n.setLanguage(language);
         for (const key of keys) {
-            const text = i18n.t('gameUpdate.' + key, { game: 'G', version: 'V', size: 'S', launcher: 'L', percent: 5, reason: 'R' });
+            const text = i18n.t('gameUpdate.' + key, { game: 'G', version: 'V', installed: 'I', new: 'N', size: 'S', launcher: 'L', percent: 5, reason: 'R' });
             assert.notEqual(text, 'gameUpdate.' + key, `${language} ${key}`);
             assert.doesNotMatch(text, /\{\{/, `${language} ${key}`);
             if (language === 'en') english[key] = text;
             else if (!['tryAgain'].includes(key)) assert.notEqual(text, english[key], `${language} ${key} is translated`);
         }
-        for (const [key, values] of [['body', ['G', 'V', 'S']], ['bodyLauncher', ['G', 'V', 'L']], ['failed', ['R']]]) {
-            const text = i18n.t('gameUpdate.' + key, { game: 'G', version: 'V', size: 'S', launcher: 'L', reason: 'R' });
+        for (const [key, values] of [['body', ['G', 'V', 'S']], ['bodyLauncher', ['G', 'V', 'L']], ['failed', ['R']],
+            ['bodyInstalled', ['G', 'I', 'N', 'S']], ['bodyReadyInstalled', ['G', 'I', 'N']],
+            ['bodyLauncherInstalled', ['G', 'I', 'N', 'L']], ['playThisInstalled', ['I']]]) {
+            const text = i18n.t('gameUpdate.' + key, { game: 'G', version: 'V', installed: 'I', new: 'N', size: 'S', launcher: 'L', reason: 'R' });
             for (const value of values) assert.ok(text.includes(value), `${language} ${key} keeps ${value}`);
         }
     }
@@ -623,7 +660,7 @@ test('game updates: after Restore previous the restored-from version is not offe
     newer.id('play').click();
     await newer.clock.advance(1000);
     assert.equal(newer.prompts.length, 1);
-    assert.equal(newer.prompts[0].labels[newer.prompts[0].focus], 'Play this version');
+    assert.equal(newer.prompts[0].labels[newer.prompts[0].focus], 'Play 0.2.9');
     // Without a Restore, nothing is focused by the prompt (the dialog's own default).
     const plain = open({ channels: { show23: channelModel('show23') }, choices: ['Cancel'] });
     await plain.clock.advance(0);
@@ -670,27 +707,27 @@ test('game updates: Show 26 applies a downloaded set even when its last check fa
     const errored = () => ({ ...model.info(), phase: model.activated ? 'pending' : 'error', error: model.activated ? '' :
         'Could not download set.json.', multipart: true, hasRun: true, installed: model.activated ? '0.1.11' : '0.1.10',
         bundled: '0.1.11', latest: model.activated ? '0.1.11' : '0.1.10' });
-    const view = open({ games: [show26], channels: { show26: model }, choices: ['Update and play'],
+    const view = open({ games: [show26], channels: { show26: model }, status: { show26: { runtimeVersion: '0.1.10' } }, choices: ['Update and play'],
         replies: { 'get-game-channel': errored } });
     await view.clock.advance(0);
     view.id('play').click();
     await view.clock.until(() => view.sent('play-show26').length, 20000, 'Play');
-    assert.equal(view.prompts[0].body, 'MLB The Show 26 0.1.11 is downloaded and ready. Update now, or play the version you have.');
+    assert.equal(view.prompts[0].body, 'You have MLB The Show 26 0.1.10. 0.1.11 is downloaded, but not installed yet.');
     assert.equal(JSON.stringify(view.sent('update-show26-package')[0].payload), JSON.stringify({ version: '0.1.11' }));
     assert.equal(view.sent('download-game-channel').length, 0);
 });
 
 test('game updates: a new runtime that fails its check is undone and the previous version plays', async () => {
     const view = open({ channels: { show23: channelModel('show23', { live: true, brokenRuntime: true, undoable: true }) },
-        choices: ['Update and play', 'Play this version'] });
+        choices: ['Update and play', 'Play 0.2.9'] });
     await view.clock.advance(0);
     view.id('play').click();
-    await view.clock.until(() => view.sent('play-show23').length, 30000, 'Play this version');
+    await view.clock.until(() => view.sent('play-show23').length, 30000, 'Play 0.2.9');
     assert.deepEqual(view.sent('change-runtime').map(item => item.payload.operation), ['update', 'rollback']);
     assert.equal(view.sent('change-runtime')[1].payload.version, '0.2.9');
     assert.equal(view.prompts[1].body, 'MLB The Show 23 0.2.10 didn\'t pass its check (The engine files do not match their manifest), ' +
         'so the update was undone. 0.2.9 is back and ready to play.');
-    assert.equal(view.prompts[1].labels[view.prompts[1].focus], 'Play this version');
+    assert.equal(view.prompts[1].labels[view.prompts[1].focus], 'Play 0.2.9');
     assert.equal(view.id('game-update-badge').hidden, true, 'the undone version is not offered again');
 
     const stuck = open({ channels: { show23: channelModel('show23', { live: true, brokenRuntime: true, undoable: false }) },
@@ -713,7 +750,7 @@ test('game updates: Play, Host and Join share the thirty-minute gap, and never c
     await view.clock.advance(0);
     assert.equal(view.sent('check-game-channel').length, 1, 'Play checks when the result is old');
     assert.equal(view.prompts[0].title, 'Update available');
-    assert.deepEqual(view.prompts[0].labels, ['Update and play', 'Play this version', 'Cancel']);
+    assert.deepEqual(view.prompts[0].labels, ['Update and play', 'Play 0.2.9', 'Cancel']);
     assert.equal(view.id('game-update-badge-text').textContent, 'Update available · 0.2.10');
     view.id('play').click();
     await view.clock.advance(0);
@@ -812,7 +849,7 @@ test('game updates: Play this version starts while Home is refreshing the roster
     let checked = false;
     let finishRosterCheck;
     const rosterCheck = new Promise(resolve => { finishRosterCheck = resolve; });
-    const view = open({ channels: { show23: model }, choices: ['Play this version'], replies: {
+    const view = open({ channels: { show23: model }, choices: ['Play 0.2.9'], replies: {
         'get-mods': () => rosterCheck,
         'check-game-channel': () => { checked = true; return true; },
         'get-game-channel': () => ({ ...model.info(), checkFailed: checked })

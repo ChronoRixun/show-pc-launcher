@@ -4089,17 +4089,19 @@
         const game = tile.desc.displayName;
         const title = t('gameUpdate.title');
         const cancel = { label: t('common.cancel'), cancel: true };
-        // After the player went back from an update, the prompt starts on Play this version.
-        const restored = !!info?.update?.declined;
-        const playThis = { label: t('gameUpdate.playThis'), secondary: true, focus: restored };
+        const installed = runtimeVersion(tile.desc, info);
+        const values = { game, installed, new: update.version, version: update.version, launcher: update.launcher };
+        const message = (key, extra) => t('gameUpdate.' + key + (installed ? 'Installed' : ''), { ...values, ...extra });
+        // After Restore, start on the button for the installed version.
+        const playThis = { label: message('playThis'), secondary: true, focus: !!info?.update?.declined };
         if (update.kind === 'needsLauncher') {
-            const choice = await window.showMessageBox(title, t('gameUpdate.bodyLauncher',
-                { game, version: update.version, launcher: update.launcher }), [t('gameUpdate.updateLauncher'), playThis, cancel]);
+            const choice = await window.showMessageBox(title, message('bodyLauncher'),
+                [t('gameUpdate.updateLauncher'), playThis, cancel]);
             if (choice === 0) await updateLauncher();
             return choice === 1 ? 'play' : '';
         }
-        const body = update.kind === 'ready' || !update.size ? t('gameUpdate.bodyReady', { game, version: update.version }) :
-            [t('gameUpdate.body', { game, version: update.version, size: t('gameUpdate.size', { size: updateSize(update.size) }) }),
+        const body = update.kind === 'ready' || !update.size ? message('bodyReady') :
+            [message('body', { size: t('gameUpdate.size', { size: updateSize(update.size) }) }),
                 tile.desc.features.preview ? t('gameUpdate.large') : ''].filter(Boolean).join(' ');
         const choice = await window.showMessageBox(title, body, [t('gameUpdate.updateAndPlay'), playThis, cancel]);
         if (choice === 1) return 'play';
@@ -4115,10 +4117,12 @@
             }
             paintHome();
             const reason = String(outcome.reason || t('gameUpdate.reasonUnknown')).trim().replace(/[.。]+$/, '');
+            const current = runtimeVersion(tile.desc, view?.info(key));
+            const playCurrent = current ? t('gameUpdate.playThisInstalled', { installed: current }) : t('gameUpdate.playThis');
             if (outcome.result === 'undone') {
                 const next = await window.showMessageBox(title, t('gameUpdate.undone',
                     { game, version: outcome.version, previous: outcome.previous, reason }),
-                    [{ label: t('gameUpdate.playThis'), focus: true }, cancel]);
+                    [{ label: playCurrent, focus: true }, cancel]);
                 return next === 0 ? 'play' : '';
             }
             if (outcome.result === 'broken') {
@@ -4127,7 +4131,7 @@
                 return '';
             }
             const next = await window.showMessageBox(title, t('gameUpdate.failed', { reason }),
-                [t('gameUpdate.playThis'), { label: t('gameUpdate.tryAgain'), secondary: true }, cancel]);
+                [playCurrent, { label: t('gameUpdate.tryAgain'), secondary: true }, cancel]);
             if (next !== 1) return next === 0 ? 'play' : '';
             update = gameUpdate(tile) || update;
         }
