@@ -28,7 +28,7 @@ namespace migration
         fs::path record;
         std::optional<show23::game_record> package;
         std::string original;
-        result apply(const games::game_descriptor& game) const;
+        result apply(const games::game_descriptor& game, const std::function<bool()>& cancel = {}) const;
     };
     std::optional<install_choice> complete_install(const fs::path& install, const games::game_descriptor& game,
                                                    std::string_view version, const fs::path& previous = {});

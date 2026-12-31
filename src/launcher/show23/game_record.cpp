@@ -232,15 +232,17 @@ namespace show23
         return record;
     }
 
-    bool verify_package_copy(const game_record& record, const games::game_descriptor& game)
+    bool verify_package_copy(const game_record& record, const games::game_descriptor& game,
+                             const std::function<bool()>& cancel)
     {
         const auto matches = [&](const game_folder& folder, bool update)
         {
             const auto& expected = update ? game.update : game.base;
             std::vector<finding> findings;
-            const auto actual = verify_folder(folder.path, update, expected.executable, expected.folder, findings, game);
+            const auto actual = verify_folder(folder.path, update, expected.executable, expected.folder, findings, game, cancel);
+            // Verify Files accepts extra files such as desktop.ini and rejects short directories.
             return findings_pass(findings) && actual.executable_size == folder.executable_size &&
-                actual.executable_sha256 == folder.executable_sha256 && actual.directories == folder.directories;
+                actual.executable_sha256 == folder.executable_sha256;
         };
         return matches(record.base, false) && (!record.update || matches(*record.update, true));
     }

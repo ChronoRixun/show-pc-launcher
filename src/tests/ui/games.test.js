@@ -195,6 +195,54 @@ test('moved launcher keeps or switches only on success and stays quiet on reopen
     }
 });
 
+test('copied package verification polls without blocking close, a second choice or Play cannot start', async () => {
+    const folder = 'Q:\\Old', localFolder = 'R:\\Copy';
+    for (const outcome of ['ok', 'invalid', 'close']) {
+        let game = { ...ready(folder), movedFolder: folder, localFolder };
+        let busy = true;
+        const view = open({
+            'get-show23': () => game,
+            'choose-install': 'verifying',
+            'get-verify': () => {
+                if (!busy && outcome === 'ok') game = ready(localFolder);
+                return { busy, message: busy ? '' : outcome };
+            },
+            'get-close-work': () => ({ verify: busy })
+        });
+        const { id, sent, clock } = view;
+        await clock.advance(0);
+        id('use-install').click();
+        await clock.advance(1100);
+        assert.equal(sent('get-verify').length, 2);
+        assert.equal(id('game-state').textContent, 'Verifying');
+        assert.equal(id('game-status').textContent, view.window.LauncherI18n.t('game.verifying'));
+        for (const name of ['use-install', 'choose-install', 'keep-install', 'play', 'verify']) {
+            assert.equal(id(name).disabled, true, name);
+            id(name).click();
+        }
+        await clock.advance(0);
+        assert.equal(sent('choose-install').length, 1);
+        assert.equal(sent('play-show23').length + sent('verify-show23').length, 0);
+        if (outcome === 'close') {
+            view.window.showMessageBox = async (_, body) => {
+                assert.match(body, /Verify Files will stop/);
+                return 1;
+            };
+            await view.window.requestLauncherClose();
+            assert.equal(sent('close')[0].payload.confirmed, true);
+            assert.equal(game.folder, folder);
+            continue;
+        }
+        busy = false;
+        await clock.advance(500);
+        assert.equal(id('game-status').hidden, true);
+        assert.equal(id('play').disabled, false);
+        assert.equal(id('moved-install').hidden, outcome === 'ok');
+        assert.equal(id('game-meta').querySelector('.mono').textContent, outcome === 'ok' ? localFolder : folder);
+        if (outcome === 'invalid') assert.equal(view.toasts.at(-1)[0], view.window.LauncherI18n.t('game.invalidInstall'));
+    }
+});
+
 test('choosing a complete install with a missing game source offers Set up again', async () => {
     const folder = 'Q:\\Old\\Install';
     let game = { folder, movedFolder: folder, folderMissing: true };

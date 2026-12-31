@@ -659,7 +659,12 @@ TEST(game_record_copied_package_requires_both_local_folders_and_their_fingerprin
     write(update / "eboot.bin", "xyz");
     CHECK(offer() && !check());
     write(update / "eboot.bin", "abc");
-    write(base / "PS4/asset.bin", "12345");
+    write(base / "PS4/desktop.ini", "extra");
+    CHECK(check());
+    fs::remove(base / "PS4/desktop.ini");
+    fs::remove(base / "PS4/asset.bin");
+    CHECK(offer() && !check());
+    write(base / "PS4/asset.bin", "123");
     CHECK(offer() && !check());
     write(base / "PS4/asset.bin", "1234");
     fs::rename(update, f.root / "unfinished");

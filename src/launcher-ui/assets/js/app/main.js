@@ -155,6 +155,7 @@
 
     function tileSummary(tile) {
         if (windowsOnly(tile)) return { tone: 'warn', key: 'show26.windowsOnly' };
+        if (tile.choosingInstall && tile.verifying) return { tone: 'accent', key: 'common.verifying' };
         const game = tile.game;
         if (phaseActive(tile)) return { tone: 'accent', key: playPhaseKey(tile.play.phase) };
         const originals = originalsStatus(game);
@@ -645,21 +646,40 @@
     async function selectInstall(action) {
         const tile = cur();
         const { movedFolder: folder, localFolder } = tile.game;
-        if (!folder || tile.choosingInstall) return;
+        if (!folder || tile.choosingInstall || tile.verifying) return;
         tile.choosingInstall = true;
-        paintMovedInstall(tile);
+        paintHome();
         try {
             const chosen = action === 'browse' ? await run('browse-folder') : action === 'local' ? localFolder : '';
             if (action !== 'keep' && !chosen) return;
-            const result = await run('choose-install', { game: tile.desc.key, folder, chosen });
+            let result = await run('choose-install', { game: tile.desc.key, folder, chosen });
+            if (result === 'verifying') {
+                beginVerification(tile);
+                paintHome();
+                do {
+                    await sleep(500);
+                    const progress = await run(tile.desc.commands.verifyStatus);
+                    if (!progress?.busy) result = progress?.message;
+                } while (result === 'verifying');
+            }
             if (result !== 'ok') return window.showToast(t(result === 'invalid' ? 'game.invalidInstall' : 'play.busy'), 'error');
             tile.chosenInstall = chosen;
+            if (chosen) {
+                tile.game = {}; // The previous Ready state is invalid even if a refresh fails.
+                tile.updateStatus = '';
+                await Promise.all([refreshParts(), window.GameChannelView?.followGame(tile.desc.key)]);
+            }
             await gameState(tile);
-            if (isCurrent(tile) && state.page === 'game') $($('play').disabled ? 'setup-open' : 'play').focus();
         } finally {
+            if (tile.verifying) {
+                tile.verifying = false;
+                tile.gameStatus = '';
+                if (isCurrent(tile)) status('game-status', '');
+            }
             tile.choosingInstall = false;
-            if (isCurrent(tile)) paintMovedInstall(tile);
+            paintHome();
         }
+        if (isCurrent(tile) && state.page === 'game') $($('play').disabled ? 'setup-open' : 'play').focus();
     }
 
     function paintHome() {
@@ -683,7 +703,7 @@
         const originalsBlocked = !!originals;
         const pillTone = setUp && !originalsBlocked ? 'ok' : 'warn';
         $('match-data-open').hidden = !features.matchData || !state.settings.developerVersus;
-        $('game-state').textContent = t(active ? playPhaseKey(phase) : originals ||
+        $('game-state').textContent = t(tile.choosingInstall && tile.verifying ? 'common.verifying' : active ? playPhaseKey(phase) : originals ||
             (ready ? 'game.ready' : setUp ? 'inPlace.gameSetUp' : missing ? 'inPlace.gameMissing' : 'game.notReady'));
         $('game-pill').hidden = unsupported;
         $('game-pill').className = 'pill ' + pillTone;
@@ -734,7 +754,7 @@
         status('runtime-update-result', tile.results.update);
         const updateAction = $('launcher-update-action');
         if (window.LauncherUpdate.status?.state === 'ready') updateAction.disabled = restartBlocked();
-        $('play').disabled = tile.startingOver || previewBusy || !canPlay || locked || active || tile.startingPlay ||
+        $('play').disabled = tile.choosingInstall || tile.startingOver || previewBusy || !canPlay || locked || active || tile.startingPlay ||
             (game.runtimeInUse && !game.cardImporting) || tile.repairing || !!shared || !!originalsBlocked || !!tile.originalsAction;
         $('play').hidden = active;
         $('show26-play-offline').hidden = !preview || !setUp || active;
@@ -774,7 +794,7 @@
         status('play-saving', saving ? [t('play.savingHelp'), state.closePending && t('play.closingAfterSave')]
             .filter(Boolean).join(' ') : '');
         paintShow24Match(tile);
-        $('verify').disabled = windowsOnly(tile) || !!locked || !!previewBusy || active || !!game.checkingRuntime || !!tile.cards.busy || tile.verifying ||
+        $('verify').disabled = tile.choosingInstall || windowsOnly(tile) || !!locked || !!previewBusy || active || !!game.checkingRuntime || !!tile.cards.busy || tile.verifying ||
             !!tile.gameUpdate;
         $('remove-game-copy').hidden = !features.removeCopy || !game.installedCopy || active || !!tile.cards.busy;
         $('play').classList.toggle('btn-primary', canPlay);
@@ -1037,7 +1057,7 @@
 
     function restartBlocked() {
         return tiles().some(tile => !!(tile.game.runtimeInUse || tile.startingPlay || phaseActive(tile) ||
-            tile.cards.busy || tile.setupBusy || tile.repairing || tile.followingRuntime || tile.gameUpdate || tile.startingOver ||
+            tile.choosingInstall || tile.cards.busy || tile.setupBusy || tile.repairing || tile.followingRuntime || tile.gameUpdate || tile.startingOver ||
             (tile.desc.features.preview && (tile.verifying || tile.startingCards || tile.game.busy))));
     }
 
@@ -2265,18 +2285,22 @@
         }
     }
 
-    async function verify() {
-        const tile = cur();
-        if (windowsOnly(tile)) return;
-        const commands = tile.desc.commands;
+    function beginVerification(tile) {
         tile.verifying = true;
-        $('verify').disabled = true;
         tile.verifyFindings = [];
         tile.gameStatus = t('game.verifying');
         if (isCurrent(tile)) {
+            $('verify').disabled = true;
             showChecklist([], 'game-verify-findings', 'game-verification');
             status('game-status', tile.gameStatus);
         }
+    }
+
+    async function verify() {
+        const tile = cur();
+        if (windowsOnly(tile) || tile.choosingInstall) return;
+        const commands = tile.desc.commands;
+        beginVerification(tile);
         try {
             const started = await run(commands.verify);
             if (tile.desc.features.preview && started && !started.busy) {
@@ -2963,7 +2987,7 @@
         const { desc, game } = tile;
         const preview = !!desc.features.preview;
         const info = window.GameChannelView?.info(desc.key);
-        const version = runtimeVersion(desc, info);
+        const version = tile.choosingInstall ? '' : runtimeVersion(desc, info);
         const summary = tileSummary(tile);
         $('scorebug-game').textContent = gameVersion(tile) || t('game.unknown');
         $('scorebug-runtime-label').textContent = t(preview ? 'show26.packageVersion' : 'gameChannel.name');
@@ -3819,13 +3843,17 @@
     // this PC has now. None offline, while the game runs, or before its runtime can be played (Set up and
     // the first download have their own panel).
     function gameUpdate(tile) {
-        const notice = window.GameChannelView?.info(tile.desc.key)?.update;
+        const info = window.GameChannelView?.info(tile.desc.key);
+        const notice = info?.update;
         const game = tile.game;
-        if (!notice?.kind || !notice.version || offlineNow() || !game.ready || phaseActive(tile) ||
+        if (tile.choosingInstall || !notice?.kind || !notice.version || offlineNow() || !game.ready || phaseActive(tile) ||
             (game.runtimeInUse && !game.cardImporting && !tile.cards.busy)) return null;
         // Update engine and server switches to the runtime the runtime check offers.
+        const installed = runtimeVersion(tile.desc, info);
         if (notice.kind === 'ready' && !tile.desc.features.preview)
-            return game.runtimeUpdateVersion ? { kind: 'ready', version: game.runtimeUpdateVersion, size: 0, launcher: '' } : null;
+            return game.runtimeUpdateVersion && game.runtimeUpdateVersion !== installed ?
+                { kind: 'ready', version: game.runtimeUpdateVersion, size: 0, launcher: '' } : null;
+        if (notice.version === installed) return null;
         if (!['available', 'ready', 'needsLauncher'].includes(notice.kind)) return null;
         return { kind: notice.kind, version: notice.version, size: notice.size || 0, launcher: notice.minLauncher || '' };
     }
@@ -4144,7 +4172,7 @@
     async function beforeVersus(key) {
         const tile = state.tiles[key];
         if (!tile) return true;
-        if (tile.startingPlay) return false;
+        if (tile.startingPlay || tile.choosingInstall) return false;
         tile.startingPlay = true;
         paintHome();
         try {
@@ -4348,7 +4376,7 @@
 
     async function startPlay(mode) {
         const tile = cur();
-        if (windowsOnly(tile) || tile.startingOver || tile.followingPlay || tile.startingPlay ||
+        if (windowsOnly(tile) || tile.choosingInstall || tile.startingOver || tile.followingPlay || tile.startingPlay ||
             tile.game.originals?.busy || tile.game.originals?.state === 'missing' || tile.originalsAction ||
             (tile.desc.features.preview && (tile.cards.busy || tile.startingCards))) return;
         tile.startingPlay = true;

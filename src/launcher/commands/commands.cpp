@@ -354,37 +354,60 @@ namespace commands
                 if (session.reset_busy() || session.originals_busy) return;
             }
             auto& session = it->second;
-            std::lock_guard lock(session.verify.mutex);
+            std::unique_lock lock(session.verify.mutex);
             const auto chosen = string(value, "chosen");
-            const auto path = show23::move_path(utils::string::utf8_to_path(chosen));
-            const auto previous = show23::move_path(utils::string::utf8_to_path(folder));
-            utils::named_mutex setup(session.descriptor.setup_mutex);
-            std::unique_lock setup_lock(setup, std::defer_lock);
-            std::optional<migration::install_choice> choice;
-            if (!chosen.empty())
+            const auto apply_choice = [&session, key, folder, chosen](std::unique_lock<std::mutex>& guard) -> const char*
             {
-                if (session.descriptor.setup_packages && !setup_lock.try_lock()) return;
-                response.SetString(rapidjson::StringRef("invalid"));
-                choice = selectable_install(path, previous, session.descriptor);
-                if (!choice) return;
-                response.SetString(rapidjson::StringRef("busy"));
-            }
-            if (parts::runtime_in_use(previous) || (choice && parts::runtime_in_use(path))) return;
-            if (!show23::input_paths::replaceable(utils::properties::get_appdata_path() / "user" / "properties.json")) return;
-            if (choice)
+                const auto path = show23::move_path(utils::string::utf8_to_path(chosen));
+                const auto previous = show23::move_path(utils::string::utf8_to_path(folder));
+                utils::named_mutex setup(session.descriptor.setup_mutex);
+                std::unique_lock setup_lock(setup, std::defer_lock);
+                if (shutting_down || parts::runtime_in_use(previous) ||
+                    !show23::input_paths::replaceable(utils::properties::get_appdata_path() / "user" / "properties.json")) return "busy";
+                if (!chosen.empty())
+                {
+                    if (session.descriptor.setup_packages && !setup_lock.try_lock()) return "busy";
+                    const auto choice = selectable_install(path, previous, session.descriptor);
+                    if (!choice) return "invalid";
+                    if (parts::runtime_in_use(path) || shutting_down) return "busy";
+                    const auto result = choice->apply(session.descriptor, [] { return shutting_down.load(); });
+                    if (result != migration::install_choice::result::ok)
+                        return result == migration::install_choice::result::invalid ? "invalid" : "busy";
+                }
+                if (!guard.owns_lock()) guard.lock();
+                const auto selected = chosen.empty() ? folder : utils::string::path_to_utf8(path);
+                if (!utils::properties::store_many({{key + "-install", selected}, {key + "-moved", ""}})) return "busy";
+                if (!chosen.empty())
+                {
+                    session.runtime_target.reset();
+                    session.sync_card_install(session.descriptor.install_folder());
+                }
+                return "ok";
+            };
+            if (chosen.empty() || !session.descriptor.setup_packages)
             {
-                const auto result = choice->apply(session.descriptor);
-                if (result == migration::install_choice::result::invalid) response.SetString(rapidjson::StringRef("invalid"));
-                if (result != migration::install_choice::result::ok) return;
+                response.SetString(rapidjson::StringRef(apply_choice(lock)));
+                return;
             }
-            const auto selected = chosen.empty() ? folder : utils::string::path_to_utf8(path);
-            if (!utils::properties::store_many({{key + "-install", selected}, {key + "-moved", ""}})) return;
-            if (!chosen.empty())
+            // Acquire and release the setup mutex on the worker. Verify Files already gates Play and Close.
+            auto& verification = session.verify;
+            verification.busy = true;
+            verification.message.clear();
+            verification.findings.clear();
+            try
             {
-                session.runtime_target.reset();
-                session.sync_card_install(session.descriptor.install_folder());
+                session.verify_worker = std::jthread([&verification, apply_choice]
+                {
+                    std::unique_lock finish(verification.mutex, std::defer_lock);
+                    const char* outcome = "busy";
+                    try { outcome = apply_choice(finish); } catch (...) {}
+                    if (!finish.owns_lock()) finish.lock();
+                    verification.message = outcome;
+                    verification.busy = false;
+                });
+                response.SetString(rapidjson::StringRef("verifying"));
             }
-            response.SetString(rapidjson::StringRef("ok"));
+            catch (...) { verification.busy = false; }
         }
 
         const char* game_session::shared_install_block() const

@@ -38,6 +38,7 @@ namespace commands::game_channel_commands
             update_notice::check_window checks;
             bool check_failed{}, check_note{};
             std::optional<game_channel::offer> offer;
+            std::filesystem::path phase_install;
             // The newest set needs a newer launcher: its version and min_launcher.
             std::string needs_version, needs_launcher;
             downloaded_zip::result import_error{};
@@ -85,6 +86,7 @@ namespace commands::game_channel_commands
         std::string_view phase_for(channel_state& state, const std::string& offered)
         {
             const auto install = install_of(state);
+            state.phase_install = install;
             const auto active = install.empty() ? std::string{} : game_channel::release_of(install);
             const auto newest = game_channel::release_of(game_channel::select_bundle(*state.hooks.game, state.hooks.launcher_bundle()));
             return update_notice::channel_phase(offered, newest, active, &state.latest);
@@ -306,7 +308,9 @@ namespace commands::game_channel_commands
             };
             std::lock_guard lock(state->mutex);
             forget_other_channel(*state);
-            if (!state->working && state->offer && state->phase == "ready" && state->latest == active)
+            // The same live offer may already be installed in the newly chosen folder.
+            if (!state->working && state->offer && (state->phase_install != install ||
+                (state->phase == "ready" && state->latest == active)))
                 state->phase = phase_for(*state, state->offer->set.version);
             response.AddMember("game", rapidjson::StringRef(game.key), a);
             response.AddMember("setting", json(game_channel::channel_setting(game)), a);

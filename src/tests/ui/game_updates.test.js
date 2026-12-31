@@ -323,6 +323,58 @@ test('game updates: the start-up check waits for the clean-up that reading the s
     assert.equal(long.view.id('game-update-badge').hidden, true);
 });
 
+test('game updates: switching installs refreshes the channel and parts before Play even during the check gap', async () => {
+    for (const game of [show23, show24]) {
+        const model = channelModel(game.key);
+        const folder = 'Q:\\Old', localFolder = 'R:\\Copy';
+        let switched = false, finish;
+        const view = open({ games: [game], channels: { [game.key]: model }, replies: {
+            [game.commands.status]: () => switched ? { ready: true, setUp: true, folder: localFolder } :
+                { ready: true, setUp: true, folder, movedFolder: folder, localFolder },
+            'get-parts': () => ({ parts: [{ part: 'emulator', version: model.active }] }),
+            'choose-install': () => {
+                switched = true;
+                model.active = '0.2.10';
+                model.offered = '0.2.11';
+                return 'ok';
+            },
+            'get-game-channel': () => switched ? new Promise(resolve => { finish = () => resolve(model.info()); }) : model.info()
+        } });
+        await view.clock.advance(0);
+        assert.equal(view.id('scorebug-runtime').textContent, '0.2.9');
+        view.id('use-install').click();
+        await view.clock.advance(0);
+        assert.equal(view.id('play').disabled, true);
+        assert.equal(view.id('game-update-badge').hidden, true);
+        assert.equal(view.id('scorebug-runtime').textContent, '—');
+        finish();
+        await view.clock.advance(0);
+        assert.equal(view.id('play').disabled, false);
+        assert.equal(view.id('scorebug-runtime').textContent, '0.2.10');
+        view.id('play').click();
+        await view.clock.advance(1000);
+        assert.equal(view.prompts[0].labels[1], 'Play 0.2.10');
+        assert.match(view.prompts[0].body, /0\.2\.10\. 0\.2\.11 is available/);
+    }
+});
+
+test('game updates: equal versions never show an offer on the tile or on Play', async () => {
+    for (const game of [show23, show24, show26]) {
+        for (const notice of ['available', 'needsLauncher', 'ready']) {
+            const model = channelModel(game.key, { notice, downloaded: notice === 'ready', offered: '0.2.9' });
+            const view = open({ games: [game], channels: { [game.key]: model },
+                status: { [game.key]: { runtimeVersion: model.active } } });
+            await view.clock.advance(0);
+            assert.equal(view.id('game-update-badge').hidden, true);
+            assert.equal(view.id(game.key).querySelector('.nav-update-status').hidden, true);
+            view.id('play').click();
+            await view.clock.advance(1000);
+            assert.equal(view.prompts.length, 0);
+            assert.equal(view.sent(game.commands.play).length, 1);
+        }
+    }
+});
+
 test('game updates: each game offers the version on its page', async () => {
     for (const key of ['show20', 'show21', 'show22', 'show23', 'show24', 'show24intl', 'show26']) {
         const base = key === 'show23' ? show23 : key === 'show26' ? show26 : show24;

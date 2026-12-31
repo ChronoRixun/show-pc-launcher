@@ -272,13 +272,16 @@ namespace migration
         return utf8(install) + "\n";
     }
 
-    install_choice::result install_choice::apply(const games::game_descriptor& game) const
+    install_choice::result install_choice::apply(const games::game_descriptor& game,
+                                                 const std::function<bool()>& cancel) const
     {
         if (!package) return result::ok;
         namespace paths = show23::input_paths;
         const auto parent = paths::inspect(package->base.path.parent_path());
         if (!parent.directory || parent.error != paths::path_error::none) return result::invalid;
-        if (!show23::verify_package_copy(*package, game)) return result::invalid;
+        const bool verified = show23::verify_package_copy(*package, game, cancel);
+        if (cancel && cancel()) return result::busy;
+        if (!verified) return result::invalid;
         if (record.empty()) return result::ok;
 
         // Keep the state just before this move. A retry can reuse an identical backup.
@@ -299,6 +302,7 @@ namespace migration
                 if (saved.error != paths::path_error::none || saved.directory || saved.links > 1) return result::busy;
                 reuse = saved.present && unchanged(saved);
             }
+            if (cancel && cancel()) return result::busy;
             if (!reuse && !paths::atomically_write(parent, backup, original)) return result::busy;
         }
         return paths::atomically_write(parent, record.filename(),

@@ -340,6 +340,12 @@ TEST(copied_package_choice_backs_up_only_in_the_copy_and_can_be_retried)
         CHECK(!migration::complete_install(copy, game, launcher_version, f.base));
         CHECK(!migration::complete_install(copy, games::show24, launcher_version, f.install));
 
+        // Closing midway through verification leaves both trees intact, even the backup.
+        const auto pending = check();
+        unsigned polls = 0;
+        CHECK(pending && pending->apply(game, [&] { return ++polls >= 4; }) == result::busy);
+        CHECK(polls >= 4 && tree(copy) == expected && tree(f.install) == old);
+
         // Status can offer a copy whose executables are present before the data copy finishes.
         const auto asset = copy / game.game_directory / (updated ? "update" : "base") / "PS4/asset.bin";
         put(asset, "12");
