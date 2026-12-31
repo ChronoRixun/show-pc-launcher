@@ -248,6 +248,14 @@ namespace migration
         return old.parent_path();
     }
 
+    bool outside_launcher(const fs::path& launcher, const fs::path& install)
+    {
+        if (launcher.empty() || install.empty() || show23::input_paths::contains(launcher, install)) return false;
+        for (auto parent = install; parent.has_relative_path(); parent = parent.parent_path())
+            if (same_folder(parent, launcher)) return false;
+        return true;
+    }
+
     std::string moved_install(const fs::path& old, const fs::path& current, const fs::path& install)
     {
         const auto folder = show23::move_path(install);

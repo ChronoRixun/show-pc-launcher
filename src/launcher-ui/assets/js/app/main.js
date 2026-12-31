@@ -808,9 +808,12 @@
         const meta = $('game-meta');
         meta.textContent = unsupported ? t('show26.windowsOnly') : '';
         if (unsupported) return;
-        const path = game.folder || game.runtimePath;
+        const folder = state.settings.portable && !game.movedFolder && !preview && tile.desc.key !== 'show15'
+            ? game.externalFolder : '';
+        const path = folder ? t('game.externalFolder', { folder }) : game.folder || game.runtimePath;
         if (!setUp && !(preview && path)) {
-            if (!missing) meta.textContent = t(preview ? 'show26.intro' : 'game.intro');
+            if (folder) meta.textContent = path;
+            else if (!missing) meta.textContent = t(preview ? 'show26.intro' : 'game.intro');
             return;
         }
         const fields = [make('span', '', t('game.versionLine', { version: gameVersion(tile) || t('game.unknown') }))];

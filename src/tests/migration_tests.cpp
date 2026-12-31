@@ -260,6 +260,20 @@ TEST(copied_launcher_distinguishes_moves_from_aliases_and_first_start)
     CHECK(migration::moved_from(old, now) == f.top);
 }
 
+TEST(portable_install_location_includes_missing_folders_and_respects_directory_boundaries)
+{
+    fixture f("location");
+    const auto launcher = f.new_root.parent_path();
+    fs::create_directories(launcher);
+    CHECK(!migration::outside_launcher(launcher, {}));
+    CHECK(!migration::outside_launcher(launcher, launcher));
+    CHECK(!migration::outside_launcher(launcher, launcher / L"Games with spaces" / L"\u00e1"));
+    CHECK(migration::outside_launcher(launcher, launcher.wstring() + L"-other"));
+    CHECK(migration::outside_launcher(launcher, f.install));
+    const auto other_drive = launcher.root_name() == L"Z:" ? L"Y:\\Missing" : L"Z:\\Missing";
+    CHECK(migration::outside_launcher(launcher, other_drive));
+}
+
 TEST(copied_launcher_accepts_only_complete_matching_installs_even_with_missing_source)
 {
     fixture f("choose");

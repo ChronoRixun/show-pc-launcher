@@ -305,6 +305,24 @@ namespace commands
             return migration::complete_install(path, game, launcher_update::running_version(), previous);
         }
 
+        void write_external_folder(rapidjson::Document& response, const games::game_descriptor& game,
+            const std::optional<show23::fs::path>& install, show23::record_state state)
+        {
+            if (!utils::properties::is_portable() || response.HasMember("movedFolder")) return;
+            // International Classic can reject a saved install when its drive is missing.
+            const auto path = install ? *install : utils::string::utf8_to_path(saved_folder(game.key));
+            if (!show23::is_local_path(path) || !migration::outside_launcher(
+                utils::properties::get_appdata_path().parent_path(), path)) return;
+            if (state == show23::record_state::absent)
+            {
+                const auto current = show23::input_paths::inspect(path);
+                if (current.error != show23::input_paths::path_error::missing && current.windows_error != ERROR_INVALID_DRIVE)
+                    return;
+            }
+            auto& a = response.GetAllocator();
+            response.AddMember("externalFolder", json(utils::string::path_to_utf8(path), a), a);
+        }
+
         void write_move_notice(rapidjson::Document& response, const games::game_descriptor& game)
         {
             const auto folder = saved_folder(game.key);
@@ -1226,6 +1244,7 @@ namespace commands
                         descriptor.key, launcher_bundle(descriptor), *install, game_channel::channel_for(descriptor)));
                 write_game_status(response, install, game, status, first_start);
                 write_move_notice(response, descriptor);
+                write_external_folder(response, descriptor, install, game.state);
                 if (install && game.record && &descriptor == &games::show24intl)
                 {
                     const auto runtime = parts::read_runtime(*install);

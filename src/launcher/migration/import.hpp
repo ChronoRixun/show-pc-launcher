@@ -19,6 +19,7 @@ namespace migration
 
     std::string root_stamp(fs::path root);
     fs::path moved_from(const std::string& saved, const std::string& current);
+    bool outside_launcher(const fs::path& launcher, const fs::path& install);
     std::string moved_install(const fs::path& old, const fs::path& current, const fs::path& install);
     // Checking an offer is read-only. Only the player's choice can apply a replacement record.
     struct install_choice

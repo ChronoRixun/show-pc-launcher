@@ -94,6 +94,41 @@ test('a PS4 game that is not set up says which copy it needs, in every language'
     }
 });
 
+test('portable external installs name the folder, even when missing', async () => {
+    const folder = 'R:\\Games with spaces\\Árbol\\日本語\\Install';
+    for (const [language, label] of [
+        ['en', 'This game uses:'], ['fr', 'Ce jeu utilise :'], ['es', 'Este juego usa:'], ['ru', 'Эта игра использует:']
+    ]) {
+        const { id, clock } = open({
+            'get-settings': { portable: true, language },
+            'get-show23': { ...ready(folder), externalFolder: folder }
+        });
+        await clock.advance(0);
+        assert.equal(id('game-meta').querySelector('.mono').textContent, label + ' ' + folder);
+        id('fixture').click();
+        await clock.advance(0);
+        assert.equal(id('game-meta').querySelector('.mono').textContent, 'Q:\\Fixture\\fixture-install');
+    }
+
+    const missing = open({ 'get-settings': { portable: true }, 'get-show23': { externalFolder: folder } });
+    await missing.clock.advance(0);
+    assert.equal(missing.id('game-meta').textContent, 'This game uses: ' + folder);
+    assert.equal(missing.id('play').disabled, true);
+});
+
+test('a nonportable install and Show 26 keep the bare path', async () => {
+    const folder = 'Q:\\Fixture\\Install';
+    const status = { ...ready(folder), externalFolder: folder };
+    const preview = { ...fixture, key: 'show26', features: { preview: true }, commands: { status: 'get-show26' } };
+    for (const view of [
+        open({ 'get-show23': status }),
+        open({ 'get-settings': { portable: true }, 'get-games': [preview], 'get-show26': status })
+    ]) {
+        await view.clock.advance(0);
+        assert.equal(view.id('game-meta').querySelector('.mono').textContent, folder);
+    }
+});
+
 test('moving a launcher shows only the affected game, including a missing folder, in all languages', async () => {
     const folder = 'Q:\\Old\\Install';
     const localFolder = 'R:\\New\\Install';
@@ -133,12 +168,18 @@ test('moving a launcher shows only the affected game, including a missing folder
 test('moved launcher keeps or switches only on success and stays quiet on reopening', async () => {
     const folder = 'Q:\\Old\\Install', localFolder = 'R:\\New\\Install';
     for (const action of ['keep-install', 'use-install', 'choose-install']) {
-        let game = { ...ready(folder), movedFolder: folder, localFolder };
+        let game = { ...ready(folder), movedFolder: folder, localFolder, externalFolder: folder };
         const { id, clock, sent } = open({
+            'get-settings': { portable: true },
             'get-show23': () => game,
-            'choose-install': (_, { chosen }) => { game = ready(chosen || folder); return 'ok'; }
+            'choose-install': (_, { chosen }) => {
+                game = ready(chosen || folder);
+                if (chosen !== localFolder) game.externalFolder = game.folder;
+                return 'ok';
+            }
         });
         await clock.advance(0);
+        assert.equal(id('game-meta').querySelector('.mono').textContent, folder);
         id(action).click();
         await clock.advance(0);
         const chosen = action === 'keep-install' ? '' : action === 'use-install' ? localFolder : 'Q:\\Fixture\\Chosen';
@@ -149,7 +190,8 @@ test('moved launcher keeps or switches only on success and stays quiet on reopen
         id('show23').click();
         await clock.advance(0);
         assert.equal(id('moved-install').hidden, true);
-        assert.ok(id('game-meta').textContent.includes(chosen || folder));
+        const expected = chosen === localFolder ? localFolder : 'This game uses: ' + (chosen || folder);
+        assert.equal(id('game-meta').querySelector('.mono').textContent, expected);
     }
 });
 
