@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.9.17-beta.6 (Beta)
 
-- **MLB The Show 26:** after you close the game, **Save logs for support** can include a small list of graphics codes to help us prepare missing graphics for everyone.
+- **Updates name both versions:** when an update is ready, the launcher says which version you have and which one is new, and the button says **Play 0.1.18**, for example, instead of "Play this version". A tester's misunderstanding showed how unclear that was.
+- **Moved or copied launcher:** MLB The Show 23, set up from a package file, can now be switched to the new folder, too. The launcher checks the copied game first. The old folder and the saves aren't changed.
+- **"This game uses: ...":** a game's page says so when the game lives outside the launcher's own folder.
+- **MLB The Show 26, Save logs for support:** the ZIP also includes a small list of the graphics your game has prepared, so that we can prepare them in advance for everyone. It holds no names, folders or game code, and it's left out while the game is open.
+- **Play online** for MLB The Show 23 and 24: a shorter explanation.
 
 ## 1.9.17-beta.5 (Beta)
 
