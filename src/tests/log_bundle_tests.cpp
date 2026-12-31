@@ -369,6 +369,31 @@ TEST(log_bundle_readme_has_the_support_facts)
     CHECK(result.folder == "custom");
 }
 
+TEST(log_bundle_reports_current_speed_switch_status_only_for_ps4)
+{
+    bundle_fixture fixture;
+    auto options = options_for(fixture);
+    options.facts.game = "show24intl";
+    options.facts.speed_switch_install = fixture.root;
+    const auto file = fixture.root / "data/profiles/default/engine/speed-switch.txt";
+    const auto readme = [&]
+    {
+        const auto result = support::create_bundle(options);
+        CHECK(result.success);
+        return zip_entry(result.path, "README.txt");
+    };
+    CHECK(has(readme(), "Speed switch file: none\n"));
+    bundle_fixture::write(file, "42\r\n");
+    CHECK(has(readme(), "Speed switch file: in use\n"));
+    bundle_fixture::write(file, "private");
+    const auto ignored = readme();
+    CHECK(has(ignored, "Speed switch file: ignored (invalid decimal)\n"));
+    CHECK(!has(ignored, "private"));
+    CHECK(!has(ignored, "speed-switch.txt"));
+    options.facts.game = "show26";
+    CHECK(!has(readme(), "Speed switch file:"));
+}
+
 TEST(log_bundle_reports_system_and_show26_settings_with_fake_values)
 {
     bundle_fixture fixture;

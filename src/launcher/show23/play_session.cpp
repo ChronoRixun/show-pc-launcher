@@ -264,6 +264,37 @@ namespace show23
         return server_stop::exited;
     }
 
+    std::string speed_switch(const fs::path& install, launch_plan* plan)
+    {
+        if (install.empty()) return "none";
+        const auto file = input_paths::inspect(install / "data/profiles/default/engine/speed-switch.txt", true, true);
+        const auto ignored = [plan](const char* reason)
+        {
+            if (plan) utils::logger::write("speed switch file ignored: {}", reason);
+            return std::format("ignored ({})", reason);
+        };
+        if (file.error == input_paths::path_error::reparse) return ignored("reparse point");
+        if (file.error != input_paths::path_error::none) return ignored("unavailable");
+        if (!file.present) return "none";
+        if (file.directory) return ignored("directory");
+        if (file.links != 1) return ignored("multiple links");
+        if (file.length > 64) return ignored("too large");
+        std::string text(static_cast<std::size_t>(file.length), '\0');
+        if (!input_paths::read_at(file.pins.back().get(), 0, text)) return ignored("read failed");
+        if (text.ends_with("\r\n")) text.resize(text.size() - 2);
+        else if (text.ends_with('\n')) text.pop_back();
+        std::uint64_t value{};
+        const auto end = text.data() + text.size();
+        const auto parsed = std::from_chars(text.data(), end, value);
+        if (parsed.ec != std::errc{} || parsed.ptr != end) return ignored("invalid decimal");
+        if (plan)
+        {
+            plan->environment.emplace_back(L"BB_TOGGLE_FILE", file.path.native());
+            utils::logger::write("speed switch file in use");
+        }
+        return "in use";
+    }
+
     launch_plan build_launch_plan(const play_request& request, const launch_paths& paths)
     {
         std::vector<std::wstring> arguments{paths.boot.native(), L"--content-profile", paths.content.native(),
@@ -698,6 +729,7 @@ namespace show23
         if (!mod_manifest.path.empty())
             plan.environment.emplace_back(manifest_variable, mod_manifest.path.native());
         apply_account(plan.environment);
+        speed_switch(request.install, &plan);
 #ifdef LAUNCHER_BUILD_TEST_HOOKS
         // Rehearsal builds: the engine variables of --test-env (names only in the log).
         if (const auto& extra = test_hooks::engine_variables(); !extra.empty())

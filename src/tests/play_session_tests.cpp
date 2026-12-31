@@ -425,6 +425,7 @@ std::optional<int> fake_play_child(const std::span<wchar_t*> given)
             fs::path(environment(L"BB_GPU_USER_DIR")) != native / "user") return 96;
         write(profile / "engine-pid", std::to_string(GetCurrentProcessId()));
         record_manifest_environment(profile / "engine-overlay");
+        write(profile / "engine-switch", utils::string::convert(environment(L"BB_TOGGLE_FILE")));
         write(profile / "engine-online", utils::string::convert(environment(L"BB_LOCAL_ACCOUNT_ID") + L"|" +
             environment(L"BB_USER_NAME")));
         write(profile / "engine-hooks", utils::string::convert(environment(L"BB_AUDIO") + L"|" + environment(L"BB_PAD_FILE")));
@@ -575,6 +576,71 @@ TEST(launch_plans_keep_the_readback_settings_for_player_faces)
         CHECK(setting(L"BB_READBACK_SMALL_GATE") == L"1");
         CHECK(setting(L"BB_READBACK_SMALL_MAX") == L"4096");
     }
+}
+
+TEST(speed_switch_only_adds_a_valid_single_file_to_ps4_plans)
+{
+    play_fixture f;
+    const auto file = (f.profile() / "engine" / "speed-switch.txt").make_preferred();
+    const auto check = [&](std::string_view status)
+    {
+        for (const auto* game : {&games::show20, &games::show21, &games::show22, &games::show23,
+                                 &games::show24, &games::show24intl})
+        {
+            auto plan = game->build_launch_plan({}, {});
+            auto expected = plan.environment;
+            if (status == "in use") expected.emplace_back(L"BB_TOGGLE_FILE", file.native());
+            CHECK(show23::speed_switch(f.request.install, &plan) == status);
+            CHECK(plan.environment == expected);
+            CHECK(plan.ignored_environment_prefix == L"BB_");
+        }
+    };
+    check("none");
+    for (const auto* text : {"0", "42\n", "18446744073709551615\r\n"})
+    {
+        write(file, text);
+        check("in use");
+    }
+    write(file, std::string(64, '0'));
+    check("in use");
+    for (const auto* text : {"", "\n", "+1", "-1", " 1", "1 ", "0x10", "1\n2", "1\n\n", "1\r",
+                             "18446744073709551616"})
+    {
+        write(file, text);
+        check("ignored (invalid decimal)");
+    }
+    write(file, std::string_view("1\0", 2));
+    check("ignored (invalid decimal)");
+    write(file, std::string(65, '0'));
+    check("ignored (too large)");
+    write(file, "1");
+    fs::create_hard_link(file, f.profile() / "second-name");
+    check("ignored (multiple links)");
+    fs::remove(file);
+    fs::create_directory(file);
+    check("ignored (directory)");
+    fs::remove(file);
+    std::error_code error;
+    fs::create_symlink(f.profile() / "second-name", file, error);
+    if (!error) check("ignored (reparse point)");
+}
+
+TEST(play_filters_inherited_speed_switch_and_only_passes_the_profile_file)
+{
+    play_fixture f;
+    f.modes("listen", "success");
+    const auto previous = environment(L"BB_TOGGLE_FILE");
+    const auto restore = utils::finally([&]
+    {
+        SetEnvironmentVariableW(L"BB_TOGGLE_FILE", previous.empty() ? nullptr : previous.c_str());
+    });
+    CHECK(SetEnvironmentVariableW(L"BB_TOGGLE_FILE", L"stale.txt"));
+    CHECK(run_play(f.request, f.options).message == std::string_view("finished"));
+    CHECK(read(f.profile() / "engine-switch").empty());
+    const auto file = (f.profile() / "engine" / "speed-switch.txt").make_preferred();
+    write(file, "42");
+    CHECK(run_play(f.request, f.options).message == std::string_view("finished"));
+    CHECK(read(f.profile() / "engine-switch") == utils::string::convert(file.native()));
 }
 
 TEST(play_roster_check_refuses_a_locked_library_before_startup)

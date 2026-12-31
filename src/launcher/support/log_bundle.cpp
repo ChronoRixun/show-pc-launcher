@@ -1,6 +1,7 @@
 #include "std_include.hpp"
 #include "log_bundle.hpp"
 #include "settings_files.hpp"
+#include "show23/play_session.hpp"
 
 #include "mods/pack_order.hpp"
 #include "games/show26_install.hpp"
@@ -952,6 +953,8 @@ namespace support
         out << "Game: " << (facts.game_name.empty() ? facts.game : facts.game_name)
             << " (" << facts.game << ")\n";
         if (!facts.resolution.empty()) out << "Window size: " << facts.resolution << '\n';
+        if (facts.speed_switch_install && facts.game != show26::key)
+            out << "Speed switch file: " << show23::speed_switch(*facts.speed_switch_install) << '\n';
         out << "Game runtime: " << (facts.runtime.empty() ? "not installed" : facts.runtime);
         if (!facts.runtime_channel.empty()) out << " (" << facts.runtime_channel << ")";
         out << "\n";

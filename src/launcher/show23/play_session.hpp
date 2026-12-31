@@ -122,6 +122,7 @@ namespace show23
     };
 
     launch_plan build_launch_plan(const play_request& request, const launch_paths& paths);
+    std::string speed_switch(const fs::path& install, launch_plan* plan = nullptr);
     enum class server_stop { exited, timed_out, cut, no_file };
     // Creates stop_file and waits up to `wait` for the server to exit. `slow` is called once if it is still
     // running after about a second; `cut` ends the wait early. The caller then stops (terminates) what is left.

@@ -445,6 +445,8 @@ namespace commands::support_commands
         options.facts.windows = windows_version();
         options.facts.gpu = graphics_card();
         options.facts.game = target->key;
+        if (target->key != show26::key && !target->outside)
+            options.facts.speed_switch_install = target->install;
         options.facts.game_name = target->name;
         if (const auto resolution = show23::load_game_resolution(target->key))
             options.facts.resolution = resolution->id;

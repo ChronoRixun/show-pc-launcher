@@ -69,6 +69,7 @@ namespace support
         std::string windows; // "Windows 11 (build 26200)", empty when unknown
         std::string gpu;     // "NVIDIA GeForce RTX 3060, 12288 MB, driver 31.0.15.3699", empty when unknown
         std::string game;
+        std::optional<std::filesystem::path> speed_switch_install;
         std::string game_name;
         std::string runtime;         // selected runtime/set version, empty when none is installed
         std::string runtime_channel; // "stable" or "beta", empty when unknown

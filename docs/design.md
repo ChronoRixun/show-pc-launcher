@@ -108,6 +108,8 @@ The supplied program takes precedence over a program in the unpacker folder. For
 
 ## Play and the bundled runtime
 
+Shows 20–24 and International Classic pass a validated profile `engine/speed-switch.txt` to the engine through `BB_TOGGLE_FILE` and report its current status in support logs.
+
 The playable portable release ships the runtime under the launcher's portable data root. The launcher verifies the bundle, stages only manifest-listed runtime files into the chosen install, and activates the version through manifests/runtime.txt after verification. A verified active runtime takes precedence. Setup's data directory stays outside publication. Release discovery for runtime parts is separate from this bundled installation.
 
 Setup and Play can stage the native runtime in a fresh install. Verify Files and Home status report a damaged runtime without changing it. Repair is a deliberate same-version replacement from the verified bundle. GUI and Windows command-line Play hold the same shared lease. Staging and Repair use the exclusive lease.
