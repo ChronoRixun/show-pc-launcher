@@ -774,7 +774,7 @@
             "online": {
                 "title": "Online play",
                 "switch": "Play online",
-                "help23": "Play online from the game’s own menus. Turn this off to play offline.\nYou only meet players with the same version. All mods must be off.",
+                "help23": "Play online from the game’s own menus.\nYou only meet players with the same version. All mods must be off.",
                 "help": "Play Diamond Dynasty against other players from the game’s own menus.\nYou only meet players with the same version, roster mods, face import and downloaded cards.",
                 "moreDetails": "More details",
                 "moreDetailsFailed": "Could not open the online play details.",
@@ -2535,7 +2535,7 @@
             "online": {
                 "title": "Jeu en ligne",
                 "switch": "Jouer en ligne",
-                "help23": "Jouez en ligne depuis les menus du jeu. Désactivez cette option pour jouer hors ligne.\nVous ne rencontrez que des joueurs avec la même version. Tous les mods doivent être désactivés.",
+                "help23": "Jouez en ligne depuis les menus du jeu.\nVous ne rencontrez que des joueurs avec la même version. Tous les mods doivent être désactivés.",
                 "help": "Jouez à Diamond Dynasty contre d’autres joueurs depuis les menus du jeu.\nVous ne rencontrez que des joueurs avec la même version, les mêmes mods d’effectifs, la même importation de visages et les mêmes cartes téléchargées.",
                 "moreDetails": "Plus de détails",
                 "moreDetailsFailed": "Impossible d’ouvrir les détails du jeu en ligne.",
@@ -4296,7 +4296,7 @@
             "online": {
                 "title": "Juego en línea",
                 "switch": "Jugar en línea",
-                "help23": "Juega en línea desde los menús del propio juego. Desactiva esta opción para jugar sin conexión.\nSolo te encuentras con jugadores que tienen la misma versión. Todos los mods deben estar desactivados.",
+                "help23": "Juega en línea desde los menús del propio juego.\nSolo te encuentras con jugadores que tienen la misma versión. Todos los mods deben estar desactivados.",
                 "help": "Juega a Diamond Dynasty contra otros jugadores desde los menús del propio juego.\nSolo te encuentras con jugadores que tienen la misma versión, los mismos mods de plantilla, la misma importación de caras y las mismas cartas descargadas.",
                 "moreDetails": "Más detalles",
                 "moreDetailsFailed": "No se pudieron abrir los detalles del juego en línea.",
@@ -6057,7 +6057,7 @@
             "online": {
                 "title": "Игра по сети",
                 "switch": "Играть по сети",
-                "help23": "Играйте по сети из меню самой игры. Отключите эту настройку, чтобы играть без сети.\nВы встретите только игроков с той же версией. Все моды должны быть отключены.",
+                "help23": "Играйте по сети из меню самой игры.\nВы встретите только игроков с той же версией. Все моды должны быть отключены.",
                 "help": "Играйте в Diamond Dynasty против других игроков из меню самой игры.\nВы встретите только игроков с той же версией, теми же модами составов, тем же импортом лиц и теми же загруженными карточками.",
                 "moreDetails": "Подробнее",
                 "moreDetailsFailed": "Не удалось открыть подробности игры по сети.",
