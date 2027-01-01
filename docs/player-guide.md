@@ -7,12 +7,13 @@ This guide has the details behind the short [README](../README.md): what each ga
 The launcher lists games by year and opens on the last game you selected or played. If that game is no longer listed or you haven't selected one yet, it opens on the first game you've set up, or on MLB The Show 23 if none are set up.
 
 - The **MLB The Show 20** tile uses its own engine and server set and install folder. **Manage updates** on its page shows the updates ([MLB The Show 20](#mlb-the-show-20)).
-- **MLB The Show 21** and **MLB The Show 22** are early versions that play offline. We've tested Exhibition the most. Each needs your own unpacked 1.00 game folder.
+- **MLB The Show 21** and **MLB The Show 22** offer offline Exhibition on **Stable**. For solo Diamond Dynasty, update the launcher to the latest beta and [choose Beta for the game](#updates). On Stable, press **OK** if the main menu shows a network error.
 - The **MLB The Show 23** tile includes Setup, Play, Diamond Dynasty against the local server and optional special-card import. Its engine and server come with the launcher.
 - The **MLB The Show 24** tile includes Setup and Play with Diamond Dynasty against the local server. Its engine and server are not in the launcher download: the launcher downloads them from the [show24-pc releases](https://github.com/ChronoRixun/show24-pc/releases) when you ask it to ([MLB The Show 24](#mlb-the-show-24)).
+- **International Classic** uses your Show 24 base folder. It has its own **Mods** page. Beta adds a tournament against the computer.
 - The **MLB The Show 26** tile downloads its package during setup and uses your own PS5 game files. See [MLB The Show 26](#mlb-the-show-26).
 
-The Cards panel can import special cards from the publisher's public website with a compatible local server.
+In **Cards**, choose **Download special cards** where available. Show 20 uses archived pages. Show 21 and 22 download the card list from the publisher's website. Show 23, 24 and 26 can also download pictures.
 
 ## Coming from show23-pc
 
@@ -29,8 +30,8 @@ The Cards panel can import special cards from the publisher's public website wit
 
 ## Download and set up
 
-1. Download the launcher ZIP from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases/latest) (`show-pc-VERSION.zip` if the release has it, otherwise `show-pc-VERSION-win64-native-portable.zip`) and extract the whole ZIP to a short folder of your choice, such as `C:\show-pc`. The ZIP ending in `-win64-native-portable.zip` holds the same files under a longer folder name; use that one for **Use a downloaded file** in the launcher's own update. Keep `show-pc.exe` and the `show-pc` folder next to each other.
-2. Run `show-pc.exe`, choose the **MLB The Show 23** tile and choose **Set up**.
+1. Download the Stable launcher ZIP from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases/latest) (`show-pc-VERSION.zip` if the release has it, otherwise `show-pc-VERSION-win64-native-portable.zip`) and extract the whole ZIP to a short folder of your choice, such as `C:\show-pc`. The ZIP ending in `-win64-native-portable.zip` holds the same files under a longer folder name; use that one for **Use a downloaded file** in the launcher's own update. Keep `show-pc.exe` and the `show-pc` folder next to each other.
+2. Run `show-pc.exe`. For the Show 23 example below, choose the **MLB The Show 23** tile and select **Set up**.
 3. Choose your base game: an unpacked 1.00 folder, or a package file together with your unpacker. You can add the 1.21 update the same way (folder with folder, package with package). The first time you use an unpacker, the launcher shows its full path and asks before running it.
 4. Pick a fresh install folder. The launcher checks the game files, records where they are and copies the bundled game engine and server into the install. It never writes inside an unpacked game folder.
 
@@ -50,17 +51,17 @@ Set the local player name, **Fullscreen**, **Minimize the launcher while a game 
 
 To remap controller buttons in Show 20, 23 or 24, edit `data\profiles\default\engine\input.ini` in the game's install folder. If the file is empty, Play restores the engine's default.
 
-Play always starts version 1.00 of the game, also when the 1.21 update is set up. The update is used for card pictures; this release has no way to play 1.21 itself.
+**Play** runs the PS4 base game (1.00) for Show 20 through 24. Optional update folders add content. Show 26 uses the PS5 version listed under [What you need](#what-you-need).
 
 ## Diamond Dynasty (MLB The Show 23)
 
 Diamond Dynasty uses the local server account. You start with a 26-player squad of Common cards from the game's own roster and 5,000 Stubs. Packs, exchanges, Programs (including Team Affinity), Showdown, Mini Seasons and Conquest all work against the local server. The Community Market and buying Stubs are switched off.
 
-With a supported install of MLB The Show 20, 23, 24 or 26, open the game tile’s **⋯** menu and choose **Start over in Diamond Dynasty…**. Read what will be set aside before confirming. **Open folder** takes you to the old progress files after a successful reset. To do this by hand, close the game and the launcher, then move every file whose name starts with `state.` to another folder. Use `player.` in Show 20 and `dd-state.` in Show 26.
+With a supported install of MLB The Show 20, 23, 24 or 26, open the game tile’s **⋯** menu and choose **Start over in Diamond Dynasty…**. Read what will be set aside before confirming. **Open folder** takes you to the old progress files after a successful reset.
 
 ## Mods
 
-1. Set up MLB The Show 23, 24 or 26 and install a version with mod support.
+1. Set up MLB The Show 23, 24, International Classic or 26 and install a version with mod support.
 2. Close the game, open its **Mods** page, then choose **Add mod (.zip)** or **Add mod folder**.
 3. Turn packs on or off with their switches. Use the arrows to set the order.
    Packs lower in the list win when they replace the same path. Press **Play** to apply changes.
@@ -73,7 +74,9 @@ from each player's own copy. See [pack format and examples](mods.md).
 
 ## Where your files are
 
-Inside each game's install folder:
+For Show 26, open **Settings > Copies of your progress** on the game page. For Show 15, choose **Open the saves folder**.
+
+For Show 20 through 24, look inside the game's install folder:
 
 | What | Where |
 |---|---|
@@ -84,7 +87,7 @@ Inside each game's install folder:
 
 **MLB The Show 15** (by Kelvin Quida) keeps its saves and its Diamond Dynasty progress in the launcher's own data folder, under `outside-saves\show15`. **Open the saves folder** on its page shows it. Copy that folder before you delete or uninstall the launcher. During a game, **Exit** in the pause menu may not react. To leave early, press **Stop** on the game's page in the launcher; that game isn't saved then. After the last out you can leave as usual.
 
-Back up `data\profiles` together with the install's `manifests` folder to keep your progress and runtime records. Always copy the whole `data\profiles` folder. MLB The Show 24 keeps part of March to October outside the saves. Next to `show-pc.exe`, the launcher keeps its settings and embedded browser logs under `show-pc\user\`. **Support → Open logs folder** opens `show-pc\data\logs\`, which contains the launcher log.
+For Show 20 through 24, back up `data\profiles` together with the install's `manifests` folder to keep your progress and runtime records. Always copy the whole `data\profiles` folder. MLB The Show 24 keeps part of March to October outside the saves. Next to `show-pc.exe`, the launcher keeps its settings and embedded browser logs under `show-pc\user\`. **Support → Open logs folder** opens `show-pc\data\logs\`, which contains the launcher log.
 
 ## MLB The Show 15
 
@@ -114,13 +117,13 @@ Without an import you have the Live roster cards from your game files, with play
 - A small number of special cards are left out of the import because they can't be matched to a player in the game's roster.
 - Stop the game first, and turn off Offline mode. You can cancel; finished pages are kept and the next run continues. Use **Download special cards** again to refresh the import.
 
-The import is optional and runs only when you press the button. It uses a website run by the publisher, so please be aware of that site's terms before you use it. Nothing is sent to this project.
+The download is optional. **Play** pauses it. It can resume after play or the next time you open the launcher online. Please check the publisher's terms before downloading. Nothing is sent to this project.
 
 The Show 23 **Cards** panel also has **Unlock all cards**. With a Show 23 profile, the switch makes the full local catalogue available on the next Play. Turning it off restores your regular lineup. Earned cards and progress stay yours.
 
 ### Show 23 head-to-head beta
 
-**Head-to-head beta.** Both players choose **Manage updates** on the MLB The Show 23 page, set the game to **Beta** and install the newest version. Both need the same one. Choose **Play** and find a match from the game's own menus. Matches go through a relay, with no ports to open. Testing so far used PCs on the same home network; play between different networks is still being confirmed. [MLB The Show 23 releases](https://github.com/ChronoRixun/show23-pc/releases)
+**Head-to-head beta.** Both players need the same Show 23 beta. Open **Manage updates** on the game page and [install the beta](#updates). Turn off **Offline mode** and all mods. Switch on **Play online**, then choose **Play** and find a match from the game's own menus. Matches go through a relay, with no ports to open. Testing so far used PCs on the same home network; play between different networks is still being confirmed. [MLB The Show 23 releases](https://github.com/ChronoRixun/show23-pc/releases)
 
 ### Head-to-head test page (developers)
 
@@ -139,7 +142,7 @@ The portable release includes `manual/README.txt`. From the extracted folder, ru
 The MLB The Show 24 tile works like the MLB The Show 23 one, with these differences:
 
 - **Set up** takes your unpacked 1.00 base folder, and optionally the unpacked 1.21 update folder. Package files are not offered for this game yet. The folders are used where they are and are not copied.
-- **Engine and server:** the launcher download does not carry them. After Set up, choose **Download engine and server** on the game's page (about 41 MB). The launcher fetches them from the [show24-pc releases](https://github.com/ChronoRixun/show24-pc/releases) (`set-v<version>`) and checks every file; the next Play installs them in the game's install folder. Until the download, Home says that the engine and server are not downloaded yet and Play stays off. Later versions arrive the same way.
+- **Engine and server:** after setup, choose **Download engine and server** on the game page. If you already downloaded the files, choose **Install engine and server**. For later updates, use **Manage updates**.
 - **Play** starts version 1.00, also when the 1.21 update is set up. The first start prepares the game and compiles shaders, so it takes a couple of minutes to reach the title screen and the first menus stutter for a while. A new profile first goes through the game's own first-start questions.
 - **Diamond Dynasty** runs against its own local server on `127.0.0.24` and includes packs, Conquest, Mini Seasons, Programs, Team Affinity, Showdown and Moments.
 - **Cards** offers **Download special cards** and **Unlock all cards** with Show 24 server part 0.1.1 or newer. Install the engine and server update to enable both controls. The download imports the catalogue and missing pictures from `mlb24.theshow.com` and is disabled in Offline mode. Stop Play before changing the unlock switch. It applies on the next Play, and turning it off restores your regular lineup.
@@ -147,13 +150,17 @@ The MLB The Show 24 tile works like the MLB The Show 23 one, with these differen
 
 ### Show 24 online play (beta)
 
-With an MLB The Show 24 engine and server release that supports online play, the game page shows an **Online play** panel. Turn on **Play online** to play the Diamond Dynasty friend challenge, Online Rated and DD Casual against other players from the game's own menus. With MLB The Show 24 `set-v0.1.8-beta.1` or newer (which needs launcher 1.8.0), the same switch also turns on Ranked Seasons, Events and Battle Royale; pick the mode in the game's Diamond Dynasty menus. The switch is on for installs made with launcher 1.9.1 or newer. An older install keeps it off until you turn it on. A change applies at the next **Play**. It cannot be changed while the game runs.
+For online matches, turn off **Offline mode** and check that **Play online** is on for Show 24 before you press **Play**. Find a match in the game's own menus. Which modes you see depends on your engine and server version.
+
+**Playing March to October, too?** Keep the switch the way it was when you started your campaign. A campaign that was started with **Play online** off and is opened with it on loses its Bonus XP for good.
+
+The switch is on for new installs. An older install keeps it off until you turn it on. A change applies at the next **Play**, and it can't be changed while the game runs.
 
 - **Online name:** other players see this name. It is the same player name as in **Settings > All games** and follows the same rules. Play asks for a name if none is saved.
-- **Same files:** both players need the same engine and server release and the same game version. Roster mods must match too, otherwise the players never see each other.
+- **Same files:** both players need the same game, engine and server versions, roster mods, face import and downloaded cards. Differences can keep you from finding each other.
 - **Pairing:** the local server pairs players through the project's own pairing service at `showpc.aethyrion.org`. No ports need to be opened.
 - **Offline:** in Offline mode or without a network, Play starts the game without online play and keeps the switch as it is.
-- If the local server cannot set up online play, Play stops before the game starts and names the reason. Turn off **Play online** to play offline.
+- If the local server cannot prepare online play, the launcher explains why and starts the game offline.
 - When a supported local server marks an online game as abandoned, the launcher shows a notice beside **Stop**. Press **Stop** to leave the game. The server records no result for that match.
 - When the game closes or you press **Stop**, the launcher asks the local server to finish. It waits up to 75 seconds, so a result from an online game is recorded first. If that takes more than a second, Home shows **Saving your match result…** and Play stays unavailable until it ends. If the server does not finish in time, the launcher stops it and says so.
 - Closing the launcher during that wait keeps its window open with the same status. It closes by itself when the server has finished. Closing again asks whether to close at once, which may lose the result.
@@ -190,7 +197,17 @@ Choose **Download special cards** in the **Cards** panel. A stopped download kee
 
 ## Updates
 
-Stable selects final native releases and Beta includes native pre-releases. The launcher download carries a game engine, local server and profile for MLB The Show 23; MLB The Show 24's come only from its own releases. Newer ones have their own releases: the launcher looks for them at start-up (at most once every three hours) and when you press **Play**, **Host** or **Join**. Each game’s **Settings > Updates** can check and download its own updates. **Check for updates** in **Settings > Launcher** checks the launcher and all games. Each game follows the launcher’s channel by default and can choose Stable or Beta. Then stop Play and choose **Update engine and server** on Home or in the game’s **Settings > Updates**. Activation keeps your game install, saves, settings, and Diamond Dynasty progress. **Verify Files** checks the selected slot.
+**Launcher updates.** Open **Settings > Launcher** and choose **Stable** or **Beta** under **Update channel**. Choose **Check for updates** to check the launcher and games. If an update appears, choose **Update** and **Restart now**.
+
+**Game updates.** For Show 20 through 24, International Classic and Show 26, stop the game. On the game page, open **Manage updates**. Pick **Stable** or **Beta** for that game. Choose **Same as the launcher** to follow the launcher’s channel. For a PS4 game you haven't set up yet, use **Set up > Updates**.
+
+1. Choose **Check for updates**. If the game needs a newer launcher, update the launcher first.
+2. Choose **Download** for the version you want.
+3. For PS4 games, choose **Update engine and server**. For Show 26, choose **Update** if offered. For a full ZIP, choose **Set up again**.
+
+**When you press Play.** If an update appears, choose **Update and play** to install it. To keep playing your installed version, choose **Play** followed by its version number or **Play this version**.
+
+The launcher can check for updates online at startup and when you press **Play**, **Host** or **Join**. Startup checks reuse results for up to three hours. Play, Host and Join can check again after 30 minutes.
 
 **Restore previous engine and server** in the game’s **Settings > Updates** is available while the retained version is compatible with your progress. Starting a newer local server can close that rollback window. **Repair runtime** restores damaged files from a matching bundle. See [Release manifests](release-manifest.md).
 

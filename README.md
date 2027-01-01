@@ -2,7 +2,7 @@
 
 A Windows launcher for PC ports of MLB The Show games. Play your own copies of **MLB The Show 20**, **21**, **22**, **23** and **24** (PS4) and **MLB The Show 26** (PS5) on PC, plus **International Classic**, our edition of Show 24 with 16 national teams. Each game has its own tile. The launcher sets each game up from your own game files and starts a native game engine. Games with Diamond Dynasty also use a local server. It is an unofficial, non-commercial fan project. It is not affiliated with or endorsed by Sony Interactive Entertainment, San Diego Studio, Major League Baseball or the MLB Players Association. The launcher never downloads or distributes game files: you need your own copy of each game you play.
 
-Download the newest release from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases/latest).
+Download [Stable](https://github.com/ChronoRixun/show-pc-launcher/releases/latest) for regular play. To try the launcher beta after installation, open **Settings > Launcher**, set **Update channel** to **Beta** and choose **Check for updates**. Choose **Update** and **Restart now** when offered.
 
 <a href="https://recomplauncher.com/game/show-pc-launcher"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
@@ -17,11 +17,12 @@ Read [Known limits](#known-limits) before you start.
 
 ## Install
 
-1. Download the launcher ZIP from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases/latest): `show-pc-VERSION.zip` if the release has it, otherwise `show-pc-VERSION-win64-native-portable.zip` (VERSION is the release number). Both hold the same files; the first extracts to a folder with a shorter name.
+1. Download the Stable launcher ZIP from the [Releases page](https://github.com/ChronoRixun/show-pc-launcher/releases/latest): `show-pc-VERSION.zip` if the release has it, otherwise `show-pc-VERSION-win64-native-portable.zip` (VERSION is the release number). Both hold the same files; the first extracts to a folder with a shorter name.
 2. Extract the whole ZIP to a short folder such as `C:\show-pc`, with `show-pc.exe` and the `show-pc` folder next to each other. A long path can make MLB The Show 26 Prepare fail.
 3. Run `show-pc.exe`.
-4. Pick a game and choose **Set up**. Choose your own game files (or your PS5 app0 folder for Show 26) and a fresh install folder.
-5. Press **Play**.
+4. Pick a game and choose **Set up**. Follow the prompts for that game.
+5. If the game page offers **Download engine and server**, choose it. If you see **Install engine and server** instead, choose that.
+6. Press **Play**.
 
 The launcher offers updates in the bar at the top of its window (**Update**).
 
@@ -33,11 +34,11 @@ PS4 (`CUSA17357`), version 1.00 as an unpacked folder; the 1.08 update folder is
 
 ### MLB The Show 21
 
-PS4 (`CUSA25016`), version 1.00 as an unpacked folder. This is an early version that plays offline. We've tested Exhibition the most. [Show 21 details](https://github.com/ChronoRixun/show21-pc#readme).
+PS4 (`CUSA25016`), version 1.00 as an unpacked folder. Stable offers offline Exhibition. For solo Diamond Dynasty, use the Beta launcher and [choose Beta for Show 21](docs/player-guide.md#updates). [Show 21 details](https://github.com/ChronoRixun/show21-pc#readme).
 
 ### MLB The Show 22
 
-PS4 (`CUSA29733`), version 1.00 as an unpacked folder. This is an early version that plays offline. We've tested Exhibition the most. [Show 22 details](https://github.com/ChronoRixun/show22-pc#readme).
+PS4 (`CUSA29733`), version 1.00 as an unpacked folder. Stable offers offline Exhibition. For solo Diamond Dynasty, use the Beta launcher and [choose Beta for Show 22](docs/player-guide.md#updates). [Show 22 details](https://github.com/ChronoRixun/show22-pc#readme).
 
 ### MLB The Show 23
 
@@ -45,11 +46,11 @@ PS4 (`CUSA35521`), version 1.00: an unpacked folder, or a package file plus your
 
 ### MLB The Show 24
 
-PS4 (`CUSA43942`), version 1.00 as an unpacked folder; the 1.21 update folder is optional, and package files are not offered yet. Its engine and server are not in the launcher download; after setup, choose **Download engine and server** on the game's page (about 41 MB). [Show 24 details](docs/player-guide.md#mlb-the-show-24).
+PS4 (`CUSA43942`), version 1.00 as an unpacked folder; the 1.21 update folder is optional, and package files are not offered yet. Its engine and server are not in the launcher download; after setup, choose **Download engine and server** on the game's page. [Show 24 details](docs/player-guide.md#mlb-the-show-24).
 
 ### International Classic (MLB The Show 24)
 
-An unofficial edition of MLB The Show 24 with 16 national teams, playable in offline Exhibition. It has its own tile, install, settings, saves and **Mods** page. You need your own unpacked version 1.00 folder of MLB The Show 24 (`CUSA43942`), which stays unchanged. [International Classic details](https://github.com/ChronoRixun/show24IC-pc#readme).
+An unofficial edition of MLB The Show 24 with 16 national teams. Stable offers offline Exhibition. Beta adds a tournament against the computer. It has its own tile, install, settings, saves and **Mods** page. You need your own unpacked version 1.00 folder of MLB The Show 24 (`CUSA43942`), which stays unchanged. [International Classic details](https://github.com/ChronoRixun/show24IC-pc#readme).
 
 ### MLB The Show 26
 
